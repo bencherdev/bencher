@@ -26,11 +26,12 @@ use bencher_schema::{
         organization::OrganizationId,
         project::{artifact, report::results::ParseRecord},
         runner::{
-            ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId, JobTimeout,
-            QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus, RunnerId, RunnerReport,
-            StatusChange, UpdateJob, UpdateJobExecution, end_job, end_job_failed, end_job_now,
-            execution_runs, finish_failed_job,
+            Canceled, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId,
+            JobStep, JobTimeout, QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus,
+            RunnerId, RunnerReport, StatusChange, UpdateJob, UpdateJobExecution, cancel_execution,
+            cancel_execution_now, end_job_failed, execution_runs, finish_failed_job,
             job_execution::{is_in_progress, timeout_limit},
+            job_profile::{MAX_ARTIFACT_ERROR_LEN, profile_output},
             settle_job, sync_job_status,
         },
         spec::QuerySpec,
@@ -39,8 +40,8 @@ use bencher_schema::{
 };
 use bencher_token::OciAction;
 use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
-    RunQueryDsl as _, dsl::exists, dsl::not,
+    BoolExpressionMethods as _, ExpressionMethods as _, NullableExpressionMethods as _,
+    OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, dsl::exists, dsl::not,
 };
 use dropshot::{
     HttpError, Path, RequestContext, WebsocketChannelResult, WebsocketConnection, channel,
@@ -119,7 +120,8 @@ enum ChannelError {
 ///
 /// If the job's executions have run longer than its timeout plus the grace period, or this
 /// execution longer than its own budget plus the grace period, the job is marked `Canceled`
-/// (ran too long). Otherwise the execution is marked `Unknown` (lost contact with runner).
+/// (ran too long). An execution that takes the job's profile is marked `Canceled` alone, also once
+/// its runner is lost. Otherwise the execution is marked `Unknown` (lost contact with runner).
 /// Returns the [`CloseReason`] for the WebSocket close frame.
 async fn handle_timeout(
     log: &slog::Logger,
@@ -127,45 +129,67 @@ async fn handle_timeout(
     execution_id: JobExecutionId,
 ) -> Result<CloseReason, ChannelError> {
     let grace_period = context.job_timeout_grace_period;
-    let conn = write_conn!(context);
-    let now = context.clock.now();
-    let execution = QueryJobExecution::get(conn, execution_id)?;
-    let job_executions = JobExecutions::get(conn, execution.job_id)?;
-    let job_id = execution.job_id;
+    let (job_id, canceled) = {
+        let conn = write_conn!(context);
+        let now = context.clock.now();
+        let execution = QueryJobExecution::get(conn, execution_id)?;
+        let job_executions = JobExecutions::get(conn, execution.job_id)?;
+        let job_id = execution.job_id;
 
-    if !execution.status.is_in_flight() || !is_in_progress(job_executions.job.status) {
-        slog::info!(log, "Heartbeat timeout: execution already in terminal state"; "execution_id" => ?execution_id, "job_id" => ?job_id);
-        return Ok(CloseReason::HeartbeatTimeout);
-    }
-
-    if job_executions.is_past_deadline(now, grace_period)
-        || execution.is_past_deadline(now, grace_period)
-    {
-        slog::warn!(log, "Marking job"; "job_id" => ?job_id, "status" => ?JobStatus::Canceled, "reason" => ?CloseReason::JobTimeoutExceeded);
-        if end_job(conn, job_id, JobStatus::Canceled, now)? {
-            context.callbacks.fire(log, job_id);
-        } else {
-            slog::info!(log, "Timeout: job already changed state"; "job_id" => ?job_id);
+        if !execution.status.is_in_flight() || !is_in_progress(job_executions.job.status) {
+            slog::info!(log, "Heartbeat timeout: execution already in terminal state"; "execution_id" => ?execution_id, "job_id" => ?job_id);
+            return Ok(CloseReason::HeartbeatTimeout);
         }
-        return Ok(CloseReason::JobTimeoutExceeded);
-    }
 
-    slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Unknown, "reason" => ?CloseReason::HeartbeatTimeout);
-    let updated = UpdateJobExecution::set_status(ExecutionStatus::Unknown).execute_if_any_status(
-        conn,
-        execution_id,
-        &[ExecutionStatus::Sent, ExecutionStatus::Running],
-    )?;
-    if updated > 0 {
-        sync_job_status(conn, job_id, now)?;
-        #[cfg(feature = "otel")]
-        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
-            bencher_otel::JobStatusKind::Unknown,
-        ));
-    } else {
-        slog::info!(log, "Timeout: execution already changed state"; "execution_id" => ?execution_id);
+        if !job_executions.is_overdue(&execution, now, grace_period) {
+            slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Unknown, "reason" => ?CloseReason::HeartbeatTimeout);
+            let updated = UpdateJobExecution::set_status(ExecutionStatus::Unknown)
+                .execute_if_any_status(
+                    conn,
+                    execution_id,
+                    &[ExecutionStatus::Sent, ExecutionStatus::Running],
+                )?;
+            if updated > 0 {
+                sync_job_status(conn, job_id, now)?;
+                #[cfg(feature = "otel")]
+                bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
+                    bencher_otel::JobStatusKind::Unknown,
+                ));
+            } else {
+                slog::info!(log, "Timeout: execution already changed state"; "execution_id" => ?execution_id);
+            }
+            return Ok(CloseReason::HeartbeatTimeout);
+        }
+
+        slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Canceled, "reason" => ?CloseReason::JobTimeoutExceeded);
+        (job_id, cancel_execution(conn, execution_id, now)?)
+    };
+    finish_canceled(log, context, job_id, canceled).await?;
+    Ok(CloseReason::JobTimeoutExceeded)
+}
+
+/// Once the lock that [`cancel_execution`] held is released, fire the callback of the job it ended,
+/// or settle the job that goes on without its profile. Returns whether the job ended with it.
+async fn finish_canceled(
+    log: &slog::Logger,
+    context: &ApiContext,
+    job_id: JobId,
+    canceled: Canceled,
+) -> Result<bool, ChannelError> {
+    match canceled {
+        Canceled::Nothing => {
+            slog::info!(log, "Job already changed state"; "job_id" => ?job_id);
+            Ok(false)
+        },
+        Canceled::Job => {
+            context.callbacks.fire(log, job_id);
+            Ok(true)
+        },
+        Canceled::Profile => {
+            settle_job(log, context, job_id).await?;
+            Ok(false)
+        },
     }
-    Ok(CloseReason::HeartbeatTimeout)
 }
 
 /// Handle a message from the runner and return the appropriate response
@@ -315,7 +339,7 @@ async fn handle_heartbeat(
 
     // Hold the write lock for both read and write to prevent a concurrent
     // call from advancing last_billed_minute between our read and write.
-    let bill_info = {
+    let beat = {
         let conn = write_conn!(context);
         let execution = QueryJobExecution::get(conn, execution_id)?;
         let job_executions = JobExecutions::get(conn, execution.job_id)?;
@@ -331,43 +355,50 @@ async fn handle_heartbeat(
             || execution.is_past_deadline(now, grace_period)
         {
             slog::warn!(log, "Job timeout exceeded during heartbeat"; "job_id" => ?job.id, "used" => job_executions.used_secs(now), "timeout" => u32::from(job.timeout));
-            if end_job(conn, job.id, JobStatus::Canceled, now)? {
-                context.callbacks.fire(log, job.id);
+            let canceled = cancel_execution(conn, execution_id, now)?;
+            Beat::PastDeadline(job.id, canceled)
+        } else {
+            UpdateJobExecution::heartbeat(now).execute_if_any_status(
+                conn,
+                execution_id,
+                &ExecutionStatus::IN_FLIGHT,
+            )?;
+
+            let billing = BillingDelta::new(job, job_executions.used_secs(now));
+            let update = match &billing {
+                Some(b) => UpdateJob::heartbeat_with_billing(now, b.minutes),
+                None => UpdateJob::heartbeat(now),
+            };
+            update.execute_if_any_status(
+                conn,
+                job.id,
+                &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
+            )?;
+
+            if let Err(e) = QueryRunner::record_heartbeat(conn, execution.runner_id, now) {
+                slog::warn!(log, "Failed to record runner heartbeat"; "error" => %e);
+            }
+
+            Beat::Alive(job.id, billing)
+        }
+    };
+    // write lock released here
+
+    let (job_id, billing) = match beat {
+        Beat::Alive(job_id, billing) => (job_id, billing),
+        Beat::PastDeadline(job_id, canceled) => {
+            if finish_canceled(log, context, job_id, canceled).await? {
                 #[cfg(feature = "otel")]
                 bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
                     bencher_otel::JobStatusKind::Canceled,
                 ));
             }
             return Ok(Some(ServerMessage::Cancel));
-        }
-
-        UpdateJobExecution::heartbeat(now).execute_if_any_status(
-            conn,
-            execution_id,
-            &ExecutionStatus::IN_FLIGHT,
-        )?;
-
-        let billing = BillingDelta::new(job, job_executions.used_secs(now));
-        let update = match &billing {
-            Some(b) => UpdateJob::heartbeat_with_billing(now, b.minutes),
-            None => UpdateJob::heartbeat(now),
-        };
-        update.execute_if_any_status(
-            conn,
-            job.id,
-            &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
-        )?;
-
-        if let Err(e) = QueryRunner::record_heartbeat(conn, execution.runner_id, now) {
-            slog::warn!(log, "Failed to record runner heartbeat"; "error" => %e);
-        }
-
-        billing.map(|billing| (job.id, billing))
+        },
     };
-    // write lock released here
 
     // Bill Stripe best-effort: the delta is already claimed in the DB.
-    if let Some((job_id, billing)) = bill_info {
+    if let Some(billing) = billing {
         bill_stripe_best_effort(
             log,
             context,
@@ -380,6 +411,14 @@ async fn handle_heartbeat(
     }
 
     Ok(None)
+}
+
+/// What a heartbeat found, under the write lock.
+enum Beat {
+    /// The execution goes on, and the job's new minutes, if any, are to bill.
+    Alive(JobId, Option<BillingDelta>),
+    /// The execution was past its deadline, or its job's.
+    PastDeadline(JobId, Canceled),
 }
 
 /// Calculate elapsed minutes using ceiling division (bill as soon as any part of a minute starts).
@@ -554,7 +593,8 @@ impl BillingState {
 /// `last_billed_minute` (which may have been updated by prior heartbeats or another
 /// execution's end), bills any remaining partial-minute delta of the executions' summed
 /// seconds, and persists the new `last_billed_minute`. Executions that end close together
-/// bill once, since each reads the minute the other wrote.
+/// bill once, since each reads the minute the other wrote. A profile still in flight, whose runner
+/// went silent, is billed to its last heartbeat.
 ///
 /// This ensures that if a job completes mid-minute (e.g., at 90 seconds),
 /// the final partial minute is billed even when no heartbeat fires between
@@ -589,7 +629,8 @@ async fn bill_final_minutes_inner(
         let conn = write_conn!(context);
         let job_executions = JobExecutions::get(conn, job_id)?;
 
-        let Some(billing) = BillingDelta::new(&job_executions.job, job_executions.used_secs(now))
+        let Some(billing) =
+            BillingDelta::new(&job_executions.job, job_executions.billable_secs(now))
         else {
             return Ok(());
         };
@@ -638,8 +679,9 @@ enum RunResult {
 /// `Failed` fails its job. A completed run that failed fails its job too, unless the job allows
 /// failure, in which case its iteration is a gap. Output that Bencher cannot read fails its job,
 /// with or without `allow_failure`. A runner that acknowledges a cancel ends the execution, and
-/// the job if it has no outcome yet. A result for an execution or job that already has its outcome
-/// is acknowledged and discarded.
+/// the job if it has no outcome yet. An execution that takes the job's profile is never parsed, and
+/// ends only itself, whatever its runner reports. A result for an execution or job that already has
+/// its outcome is acknowledged and discarded.
 ///
 /// Uses status filters on the UPDATEs to avoid TOCTOU races.
 async fn handle_result(
@@ -686,10 +728,9 @@ async fn handle_result(
         && (execution.is_past_deadline(now, grace_period)
             || job_executions.is_past_deadline(now, grace_period))
     {
-        if end_job_now(context, job.id, JobStatus::Canceled).await? {
-            context.callbacks.fire(log, job.id);
-        }
+        let canceled = cancel_execution_now(context, execution_id).await?;
         discard_late_result(log, job.id, JobStatus::Canceled);
+        finish_canceled(log, context, job.id, canceled).await?;
         return Ok(());
     }
 
@@ -707,18 +748,8 @@ async fn handle_result(
         RunResult::Failed { results, error } => (results, Some(error), true),
     };
 
-    let mut results = with_missing_artifacts(context, job, execution_id, results).await?;
-    // Whatever its runner sent, a job that never asked for its counts has none.
-    if !job.config.profile.unwrap_or_default() {
-        for run in &mut results {
-            run.counters = None;
-        }
-    }
+    let output = kept_output(context, job, &execution, results, failure.clone()).await?;
     // Stored before the execution has its outcome, so a restart that finds it finds its output.
-    let output = JsonJobOutput {
-        results,
-        error: failure.clone(),
-    };
     context
         .oci_storage()
         .job_output()
@@ -730,7 +761,9 @@ async fn handle_result(
     } else {
         ExecutionStatus::Completed
     };
-    let job_failure = if let Some(error) = failure.filter(|_| fails_job) {
+    let job_failure = if execution.is_profile(job) {
+        None
+    } else if let Some(error) = failure.filter(|_| fails_job) {
         Some(JobFailure::Run(error))
     } else {
         // Parsed before the write lock, so a parse never holds it.
@@ -761,6 +794,31 @@ async fn handle_result(
         Recorded::Ended => settle_job(log, context, job.id).await?,
     }
     Ok(())
+}
+
+/// What the server stores of an execution's result, for its job's output.
+async fn kept_output(
+    context: &ApiContext,
+    job: &QueryJob,
+    execution: &QueryJobExecution,
+    results: Vec<JsonIterationOutput>,
+    failure: Option<String>,
+) -> Result<JsonJobOutput, ChannelError> {
+    if execution.is_profile(job) {
+        return Ok(profile_output(&results, failure));
+    }
+    let mut results = with_missing_artifacts(context, job, execution.id, results).await?;
+    // Whatever its runner sent, a job that never asked for its counts has none.
+    if !job.config.profile.unwrap_or_default() {
+        for run in &mut results {
+            run.counters = None;
+        }
+    }
+    Ok(JsonJobOutput {
+        results,
+        error: failure,
+        missing_profile: None,
+    })
 }
 
 /// The runs of an execution, with its runner's list of failed artifacts made exact: only the paths
@@ -807,6 +865,7 @@ async fn with_missing_artifacts(
             .map(|path| JsonFailedArtifact {
                 path: path.clone(),
                 error: "The runner did not upload the file.".to_owned(),
+                reason: None,
             })
             .collect();
         if !missing.is_empty() {
@@ -874,24 +933,15 @@ enum Recorded {
 }
 
 /// A runner that acknowledges a cancel ends its execution, and its job if the job has no outcome
-/// yet.
+/// yet and the execution runs one of its iterations.
 async fn handle_canceled(
     log: &slog::Logger,
     context: &ApiContext,
     execution_id: JobExecutionId,
     job_id: JobId,
 ) -> Result<(), ChannelError> {
-    let ended = write_transaction!(context, |conn| {
-        let now = context.clock.now();
-        UpdateJobExecution::end(ExecutionStatus::Canceled, now).execute_if_any_status(
-            conn,
-            execution_id,
-            &ExecutionStatus::IN_FLIGHT,
-        )?;
-        end_job(conn, job_id, JobStatus::Canceled, now)
-    })?;
-    if ended {
-        context.callbacks.fire(log, job_id);
+    let canceled = cancel_execution_now(context, execution_id).await?;
+    if finish_canceled(log, context, job_id, canceled).await? {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
             bencher_otel::JobStatusKind::Canceled,
@@ -933,17 +983,15 @@ fn discard_late_result(log: &slog::Logger, job_id: JobId, status: JobStatus) {
 diesel::alias!(schema::job as job_org: JobOrg);
 diesel::alias!(schema::job as job_ip: JobIp);
 
-/// The most bytes the server keeps of why a runner failed to store an artifact.
-const MAX_ARTIFACT_ERROR_LEN: usize = 1024;
-
 /// OCI registry token TTL: 10 minutes (enough for image pull, short enough to limit exposure)
 const OCI_RUNNER_TOKEN_TTL: u32 = 600;
 
-/// A job's iteration sent to a runner as 1 execution.
+/// An execution of a job claimed for a runner, with what else its message says.
 struct Claimed {
     job: QueryJob,
     execution: QueryJobExecution,
-    message: JsonClaimedJob,
+    spec: JsonSpec,
+    report: Option<ReportUuid>,
 }
 
 /// What a try at claiming an execution found.
@@ -960,7 +1008,8 @@ enum Claim {
 ///
 /// A job is eligible while it still has an iteration to send, none of its executions is in flight
 /// (`Sent`, `Running`, or `Unknown`), it has time left, and its spec is one of the runner's. Its
-/// iterations may go to different runners, one after another.
+/// iterations may go to different runners, one after another. Once they are done, a job that asked
+/// for a profile is eligible for 1 execution more, for a runner that takes profiles.
 ///
 /// Priority tiers:
 /// - Plus: Unlimited concurrent jobs
@@ -968,24 +1017,28 @@ enum Claim {
 /// - Unclaimed: 1 concurrent job per source IP
 ///
 /// A job between its iterations is still in progress, so it holds its organization or address.
-/// Among eligible jobs, the highest tier goes first, then the job whose last execution went out
-/// longest ago, with a job that has none counting as the oldest, then the oldest job.
+/// Among eligible jobs, the highest tier goes first, then a job with only its profile left, whose
+/// results wait for it, then the job whose last execution went out longest ago, with a job that has
+/// none counting as the oldest, then the oldest job.
 ///
 /// Claims nothing for a runner whose key changed or that was archived since its channel opened.
 async fn try_claim_job(
     log: &slog::Logger,
     context: &ApiContext,
     runner_key: &RunnerAuth,
+    takes_profiles: bool,
 ) -> Result<Claim, HttpError> {
-    let now = context.clock.now();
-    // Jobs out of time are passed over, and fail once the lock is released.
-    let mut out_of_time = Vec::new();
+    // Jobs with nothing left to send, as those out of time, are passed over, and get their outcome
+    // once the lock is released.
+    let mut passed_over = Vec::new();
 
     // Acquire write lock for the entire read-check-update to prevent TOCTOU races
     // where concurrent runners could bypass concurrency limits.
-    // Scoped so the lock is released before doing non-DB work (OCI token generation).
+    // Scoped so the lock is released before the jobs passed over are settled.
     let claimed = {
         let conn = write_conn!(context);
+        // Read under the lock, so no claim goes by a time before the wait for it.
+        let now = context.clock.now();
 
         if !runner_key.is_current(conn).map_err(|e| {
             bencher_schema::error::internal_error(format!("Failed to check the runner's key: {e}"))
@@ -995,11 +1048,12 @@ async fn try_claim_job(
 
         loop {
             let next_job =
-                next_eligible_job(conn, runner_key.runner_id, &out_of_time).map_err(|e| {
-                    bencher_schema::error::internal_error(format!(
-                        "Failed to query pending jobs: {e}"
-                    ))
-                })?;
+                next_eligible_job(conn, runner_key.runner_id, takes_profiles, &passed_over)
+                    .map_err(|e| {
+                        bencher_schema::error::internal_error(format!(
+                            "Failed to query pending jobs: {e}"
+                        ))
+                    })?;
             let Some(job) = next_job else {
                 break None;
             };
@@ -1007,26 +1061,21 @@ async fn try_claim_job(
             let executions = QueryJobExecution::of_job(conn, job.id)
                 .map_err(resource_conflict_err!(Job, job))?;
             let job_executions = JobExecutions { job, executions };
-            let budget = job_executions.budget_secs(now);
-            let Some(budget) = u32::try_from(budget)
+            let budget = u32::try_from(job_executions.next_budget_secs(now))
                 .ok()
                 .and_then(|budget| Timeout::try_from(budget).ok())
-            else {
-                out_of_time.push(job_executions.job.id);
+                .filter(|_| job_executions.step(now) == JobStep::Wait);
+            let Some(budget) = budget else {
+                passed_over.push(job_executions.job.id);
                 continue;
             };
             let JobExecutions { job, executions } = job_executions;
 
-            // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
-            // which no heartbeat timeout ends.
-            let execution = conn
-                .immediate_transaction(|conn| {
-                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
-                })
-                .map_err(resource_conflict_err!(Job, job))?;
-            let json_spec = QuerySpec::get(conn, job.spec_id).map(QuerySpec::into_json)?;
-            // Only a job that declares artifacts sends its report, for the runner's uploads.
-            let report = if declares_artifacts(&job) {
+            // Read before the claim, so a failed read claims nothing.
+            let spec = QuerySpec::get(conn, job.spec_id).map(QuerySpec::into_json)?;
+            // Only an execution with something to upload is sent the job's report.
+            let takes_profile = job.config.profile_iteration() == Some(executions.len());
+            let report = if declares_artifacts(&job) || takes_profile {
                 Some(
                     schema::report::table
                         .filter(schema::report::id.eq(job.report_id))
@@ -1037,37 +1086,41 @@ async fn try_claim_job(
             } else {
                 None
             };
-            break Some((job, execution, json_spec, report));
+
+            // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
+            // which no heartbeat timeout ends.
+            let execution = conn
+                .immediate_transaction(|conn| {
+                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+                })
+                .map_err(resource_conflict_err!(Job, job))?;
+            break Some(Box::new(Claimed {
+                job,
+                execution,
+                spec,
+                report,
+            }));
         }
     };
 
-    for job_id in out_of_time {
+    for job_id in passed_over {
         if let Err(e) = settle_job(log, context, job_id).await {
-            slog::error!(log, "Failed to end a job out of time"; "job_id" => ?job_id, "error" => %e);
+            slog::error!(log, "Failed to end a job with nothing left to send"; "job_id" => ?job_id, "error" => %e);
         }
     }
 
-    let Some((job, execution, json_spec, report)) = claimed else {
-        return Ok(Claim::NoJob);
-    };
-    let message = build_claimed_job(context, &job, &execution, runner_key, json_spec, report)?;
-    Ok(Claim::Execution(Box::new(Claimed {
-        job,
-        execution,
-        message,
-    })))
+    Ok(claimed.map_or(Claim::NoJob, Claim::Execution))
 }
 
-/// The next job with an iteration for the runner, other than those `passed_over`.
+/// The next job with an iteration for the runner, or the profile to take if the runner
+/// `takes_profiles`, other than those `passed_over`.
 fn next_eligible_job(
     conn: &mut bencher_schema::context::DbConnection,
     runner_id: RunnerId,
+    takes_profiles: bool,
     passed_over: &[JobId],
 ) -> diesel::QueryResult<Option<QueryJob>> {
-    use diesel::{
-        NullableExpressionMethods as _,
-        dsl::{max, sql},
-    };
+    use diesel::dsl::{max, sql};
     use schema::job::dsl::{claimed, created, id, organization_id, priority, source_ip, status};
 
     // A job between its iterations is still Claimed or Running.
@@ -1145,15 +1198,10 @@ fn next_eligible_job(
             .select(schema::runner_spec::spec_id),
     );
 
-    // The job still has an iteration to send: fewer executions than `iter`, at least 1.
-    let has_iteration_left = schema::job_execution::table
-        .filter(schema::job_execution::job_id.eq(id))
-        .count()
-        .single_value()
-        .assume_not_null()
-        .lt(sql::<diesel::sql_types::BigInt>(
-            "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)",
-        ));
+    // The job still has an execution to send. `JobExecutions::step` then says whether a job with
+    // its iterations done still waits for its profile.
+    let has_execution_left = executions_sent().lt(sql(executions_for(takes_profiles)));
+    let has_only_its_profile_left = executions_sent().ge(sql(executions_for(false)));
 
     // A job has at most 1 execution in flight, and nothing more is sent while one is silent.
     let none_in_flight = not(exists(
@@ -1179,17 +1227,44 @@ fn next_eligible_job(
         .filter(in_progress)
         .filter(eligible)
         .filter(spec_filter)
-        .filter(has_iteration_left)
+        .filter(has_execution_left)
         .filter(none_in_flight)
         .filter(not_sent_whole)
         .filter(id.ne_all(passed_over))
-        .order((priority.desc(), last_sent.asc(), created.asc(), id.asc()))
+        .order((
+            priority.desc(),
+            has_only_its_profile_left.desc(),
+            last_sent.asc(),
+            created.asc(),
+            id.asc(),
+        ))
         .first(conn)
         .optional()
 }
 
-/// Record the next iteration of `job` as an execution sent to the runner, and the runner as the
-/// job's latest. The job's first execution claims it.
+/// How many executions of a job were sent.
+#[diesel::dsl::auto_type(no_type_alias)]
+fn executions_sent() -> _ {
+    schema::job_execution::table
+        .filter(schema::job_execution::job_id.eq(schema::job::id))
+        .count()
+        .single_value()
+        .assume_not_null()
+}
+
+/// The SQL count of a job's executions for a runner: its iterations, and 1 more for the profile it
+/// asked for, if the runner `takes_profiles`.
+const fn executions_for(takes_profiles: bool) -> &'static str {
+    if takes_profiles {
+        "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)
+            + COALESCE(json_extract(job.config, '$.profile'), 0)"
+    } else {
+        "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)"
+    }
+}
+
+/// Record the next iteration of `job`, or its profile, as an execution sent to the runner, and the
+/// runner as the job's latest. The job's first execution claims it.
 fn claim_execution(
     conn: &mut bencher_schema::context::DbConnection,
     job: &QueryJob,
@@ -1233,7 +1308,9 @@ fn claim_execution(
 }
 
 /// The `Job` message for 1 execution: the job's config as 1 iteration, with what is left of the
-/// job's timeout as its timeout, under the execution's UUID, and with a pull token of its own.
+/// job's timeout as its timeout, under the execution's UUID, and with a pull token of its own. The
+/// execution that takes the job's profile is marked, and declares no file, no artifact, and no
+/// counts, as nothing else it leaves is kept.
 fn build_claimed_job(
     context: &ApiContext,
     job: &QueryJob,
@@ -1275,6 +1352,12 @@ fn build_claimed_job(
     let mut config = job.config.clone();
     config.iter = Some(Iteration(1));
     config.timeout = execution.timeout;
+    let is_profile = execution.is_profile(job);
+    if is_profile {
+        config.file_paths = None;
+        config.artifact_paths = None;
+        config.profile = None;
+    }
     Ok(JsonClaimedJob {
         uuid: execution.uuid,
         spec: json_spec,
@@ -1283,6 +1366,7 @@ fn build_claimed_job(
         timeout: execution.timeout,
         created: job.created,
         artifacts,
+        take_profile: is_profile.then_some(true),
     })
 }
 
@@ -1444,14 +1528,17 @@ pub async fn runner_channel(
         )
         .await
         {
-            Ok(ReadyOutcome::Ready(poll_timeout)) => {
+            Ok(ReadyOutcome::Ready {
+                poll_timeout,
+                takes_profiles,
+            }) => {
                 if paused {
                     paused = false;
                     slog::info!(log, "Runner pause ended");
                     #[cfg(feature = "otel")]
                     state_guard.transition(bencher_otel::RunnerStateKind::Idle);
                 }
-                (poll_timeout, true)
+                (poll_timeout, Some(takes_profiles))
             },
             Ok(ReadyOutcome::Paused(pause)) => {
                 if !paused {
@@ -1463,7 +1550,7 @@ pub async fn runner_channel(
                         count_pause(&pause.reasons);
                     }
                 }
-                (poll_timeout_secs(pause.ready.poll_timeout), false)
+                (poll_timeout_secs(pause.ready.poll_timeout), None)
             },
             Ok(ReadyOutcome::UpdateSent) => {
                 #[cfg(feature = "otel")]
@@ -1484,11 +1571,14 @@ pub async fn runner_channel(
         let deadline = tokio::time::Instant::now() + poll_tick.saturating_mul(poll_timeout);
 
         // Poll for a job, or hold a paused runner's poll, checking for WS disconnect between polls
-        let claimed_job = if claim {
+        let claimed_job = if let Some(takes_profiles) = claim {
             poll_for_job(
                 &log,
-                context,
-                &runner_key,
+                Claimant {
+                    context,
+                    runner_key: &runner_key,
+                    takes_profiles,
+                },
                 deadline,
                 &mut tx,
                 &mut rx,
@@ -1504,33 +1594,37 @@ pub async fn runner_channel(
                 let Claimed {
                     job: query_job,
                     execution,
-                    message,
+                    spec,
+                    report,
                 } = *claimed;
-                // Send Job to runner
-                let job_msg = ServerMessage::Job(Box::new(message));
-                let text = serde_json::to_string(&job_msg)
-                    .map_err(|e| bencher_schema::error::internal_error(e.to_string()))?;
-                if tx.send(Message::Text(text.into())).await.is_err() {
-                    #[cfg(feature = "otel")]
-                    bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerDisconnect);
-                    break;
-                }
 
                 // === EXECUTING STATE ===
                 #[cfg(feature = "otel")]
                 state_guard.transition(bencher_otel::RunnerStateKind::Executing);
 
-                match execute_loop(
-                    &log,
-                    context,
-                    &execution,
-                    &mut tx,
-                    &mut rx,
-                    heartbeat_timeout,
-                    shutdown,
-                )
-                .await
-                {
+                // A claim that never reaches its runner ends as any execution whose runner is gone.
+                let executed = async {
+                    let message = build_claimed_job(
+                        context,
+                        &query_job,
+                        &execution,
+                        &runner_key,
+                        spec,
+                        report,
+                    )?;
+                    send_job(&mut tx, message).await?;
+                    execute_loop(
+                        &log,
+                        context,
+                        &execution,
+                        &mut tx,
+                        &mut rx,
+                        heartbeat_timeout,
+                        shutdown,
+                    )
+                    .await
+                };
+                match executed.await {
                     Ok(ExecuteResult::JobDone) => {
                         #[cfg(feature = "otel")]
                         state_guard.transition(bencher_otel::RunnerStateKind::Idle);
@@ -1614,6 +1708,15 @@ pub async fn runner_channel(
     Ok(())
 }
 
+async fn send_job<S>(tx: &mut S, message: JsonClaimedJob) -> Result<(), ChannelError>
+where
+    S: futures::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    let text = serde_json::to_string(&ServerMessage::Job(Box::new(message)))?;
+    tx.send(Message::Text(text.into())).await?;
+    Ok(())
+}
+
 /// Close a channel whose runner's key changed or whose runner was archived since it opened.
 async fn close_revoked<S>(log: &slog::Logger, tx: &mut S)
 where
@@ -1633,7 +1736,11 @@ where
 /// Outcome of waiting for a `RunnerMessage::Ready` or `RunnerMessage::Paused` message.
 enum ReadyOutcome {
     /// Runner version matches; proceed with job polling.
-    Ready(u32),
+    Ready {
+        poll_timeout: u32,
+        /// Whether the runner may be sent the execution that takes a job's profile.
+        takes_profiles: bool,
+    },
     /// Runner version matches but the runner is paused; hold its poll without claiming.
     Paused(Box<JsonPaused>),
     /// Runner version is outdated; `Update` message was sent.
@@ -1948,11 +2055,14 @@ where
     F: Fn(url::Url) -> Fut,
     Fut: Future<Output = Result<bencher_json::Sha256, ChannelError>>,
 {
-    let timeout = poll_timeout_secs(poll_timeout);
+    let poll_timeout = poll_timeout_secs(poll_timeout);
 
     let Some(runner) = runner else {
         slog::info!(log, "Runner ready (no metadata, skipping auto-update)");
-        return Ok(ReadyOutcome::Ready(timeout));
+        return Ok(ReadyOutcome::Ready {
+            poll_timeout,
+            takes_profiles: takes_profiles(None),
+        });
     };
 
     slog::info!(log, "Runner ready"; "os" => %runner.os, "arch" => %runner.arch, "version" => &runner.version, "channel" => %runner.channel.unwrap_or_default(), "server_version" => bencher_json::BENCHER_API_VERSION);
@@ -1961,7 +2071,10 @@ where
         if send_update(log, runner_update, clock, tx, runner, &fetch_checksum).await? {
             ReadyOutcome::UpdateSent
         } else {
-            ReadyOutcome::Ready(timeout)
+            ReadyOutcome::Ready {
+                poll_timeout,
+                takes_profiles: takes_profiles(Some(runner)),
+            }
         },
     )
 }
@@ -1992,6 +2105,27 @@ where
         return Ok(ReadyOutcome::UpdateSent);
     }
     Ok(ReadyOutcome::Paused(Box::new(paused)))
+}
+
+/// The first runner version that takes profiles.
+const PROFILE_VERSION: semver::Version = semver::Version::new(0, 6, 22);
+
+/// Whether the runner's version takes profiles, so an older one never runs a job's image again for
+/// nothing. A runner that does not say its version, as one started with `--no-auto-update` does
+/// not, takes none.
+///
+/// A canary build carries the version of the release before it, so one of the server's own version
+/// may take profiles, which its version alone does not say. One built before runners took them
+/// updates itself before it gets here, unless its checksum, or the published one, is unknown. It then
+/// ignores the marker and runs the image for nothing, which costs the job only its profile.
+fn takes_profiles(runner: Option<&bencher_json::runner::JsonRunnerMetadata>) -> bool {
+    let Some(runner) = runner else {
+        return false;
+    };
+    let is_servers_canary = runner.channel == Some(bencher_json::UpdateChannel::Canary)
+        && runner.version == bencher_json::BENCHER_API_VERSION;
+    is_servers_canary
+        || semver::Version::parse(&runner.version).is_ok_and(|version| version >= PROFILE_VERSION)
 }
 
 fn poll_timeout_secs(poll_timeout: Option<bencher_json::PollTimeout>) -> u32 {
@@ -2193,6 +2327,14 @@ enum PollOutcome {
     ShuttingDown,
 }
 
+/// A runner that polls for a job.
+#[derive(Clone, Copy)]
+struct Claimant<'a> {
+    context: &'a ApiContext,
+    runner_key: &'a RunnerAuth,
+    takes_profiles: bool,
+}
+
 /// Poll for a job, checking for WS disconnect between polls.
 ///
 /// Returns `Ok(PollOutcome::Claimed)` if claimed, `Ok(PollOutcome::Deadline)` if the deadline
@@ -2200,8 +2342,7 @@ enum PollOutcome {
 /// or, having closed the channel, for a runner whose key changed or that was archived.
 async fn poll_for_job<S, R>(
     log: &slog::Logger,
-    context: &ApiContext,
-    runner_key: &RunnerAuth,
+    claimant: Claimant<'_>,
     deadline: tokio::time::Instant,
     tx: &mut S,
     rx: &mut R,
@@ -2213,9 +2354,9 @@ where
 {
     poll_until(
         log,
-        Some((context, runner_key)),
+        Some(claimant),
         deadline,
-        context.poll_tick,
+        claimant.context.poll_tick,
         tx,
         rx,
         shutdown,
@@ -2242,7 +2383,7 @@ where
 /// Until the deadline, try to claim a job for the claimant, if there is one, every `interval`.
 async fn poll_until<S, R>(
     log: &slog::Logger,
-    claimant: Option<(&ApiContext, &RunnerAuth)>,
+    claimant: Option<Claimant<'_>>,
     deadline: tokio::time::Instant,
     interval: Duration,
     tx: &mut S,
@@ -2254,8 +2395,13 @@ where
     R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
     loop {
-        if let Some((context, runner_key)) = claimant {
-            match try_claim_job(log, context, runner_key).await {
+        if let Some(Claimant {
+            context,
+            runner_key,
+            takes_profiles,
+        }) = claimant
+        {
+            match try_claim_job(log, context, runner_key, takes_profiles).await {
                 Ok(Claim::Execution(claimed)) => return Ok(PollOutcome::Claimed(claimed)),
                 Ok(Claim::Revoked) => {
                     close_revoked(log, tx).await;
@@ -2650,7 +2796,9 @@ mod tests {
         use bencher_schema::context::RunnerUpdate;
         use futures::{SinkExt as _, channel::mpsc};
 
-        use super::super::{Message, ReadyOutcome, ServerMessage, handle_paused, handle_ready};
+        use super::super::{
+            Message, ReadyOutcome, ServerMessage, handle_paused, handle_ready, takes_profiles,
+        };
         use crate::channel::ChannelError;
 
         fn test_log() -> slog::Logger {
@@ -2685,6 +2833,30 @@ mod tests {
                 channel,
                 checksum,
             }
+        }
+
+        /// Kills: a profile sent to a runner of an older release, of an unreadable version, or of
+        /// no version, and one withheld from a runner that takes them.
+        #[test]
+        fn only_a_runner_whose_version_takes_profiles_is_sent_one() {
+            let canary = Some(UpdateChannel::Canary);
+            for (channel, version, takes) in [
+                (None, "0.6.22", true),
+                (None, "0.6.23", true),
+                (None, "0.7.0", true),
+                (canary, "0.6.22", true),
+                (None, "0.6.21", false),
+                (Some(UpdateChannel::Stable), "0.6.9", false),
+                (canary, "0.6.20", false),
+                (canary, "canary", false),
+                (None, "", false),
+                // The server's own build, which has no release of its own yet.
+                (canary, bencher_json::BENCHER_API_VERSION, true),
+            ] {
+                let metadata = metadata(channel, version, None);
+                assert_eq!(takes_profiles(Some(&metadata)), takes, "{metadata:?}");
+            }
+            assert!(!takes_profiles(None), "a runner that says nothing");
         }
 
         /// A checksum fetcher that records requested URLs, counts calls,
@@ -2771,7 +2943,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 0);
             assert!(rx.try_recv().is_err(), "no message should be sent");
         }
@@ -2793,7 +2965,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 0);
         }
 
@@ -2813,7 +2985,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 0);
         }
 
@@ -2899,7 +3071,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 1);
             assert!(rx.try_recv().is_err(), "no message should be sent");
         }
@@ -2924,7 +3096,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 1);
         }
 
@@ -2980,7 +3152,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 0);
             assert!(rx.try_recv().is_err(), "no message should be sent");
         }
@@ -3005,7 +3177,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+            assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             assert_eq!(fetcher.call_count(), 1);
             assert!(rx.try_recv().is_err(), "no message should be sent");
         }
@@ -3034,7 +3206,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-                assert!(matches!(outcome, ReadyOutcome::Ready(_)));
+                assert!(matches!(outcome, ReadyOutcome::Ready { .. }));
             }
 
             assert_eq!(

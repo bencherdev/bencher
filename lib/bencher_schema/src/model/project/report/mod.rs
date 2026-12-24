@@ -632,10 +632,7 @@ impl QueryReport {
         let artifacts = match mode {
             ReportMode::Full => Some(
                 QueryArtifact::for_report(conn, id)
-                    .map_err(resource_not_found_err!(Report, uuid))?
-                    .into_iter()
-                    .map(QueryArtifact::into_json)
-                    .collect(),
+                    .map_err(resource_not_found_err!(Report, uuid))?,
             ),
             ReportMode::Expanded | ReportMode::Collapsed => None,
         };

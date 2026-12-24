@@ -1,5 +1,6 @@
 //! A remote job end to end: the API in this process, `runner up` running each execution in a real
-//! VM, and what the runner leaves: the rows and bytes of its uploads, and its guest's counts.
+//! VM, and what the runner leaves: the rows and bytes of its uploads, its guest's counts, and why the
+//! run that takes the job's profile gave none.
 
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,10 @@ use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
     JobStatus, JobUuid, JsonJob, JsonReport, JsonRunnerKey, ParameterSet, ReportUuid, Sha256,
     SpecUuid,
-    runner::{CounterEvent, CounterRing, JsonCounter, JsonFailedArtifact, JsonIterationOutput},
+    runner::{
+        CounterEvent, CounterRing, JsonCounter, JsonFailedArtifact, JsonIterationOutput,
+        MissingProfileReason,
+    },
 };
 use bencher_schema::schema;
 use camino::{Utf8Path, Utf8PathBuf};
@@ -31,6 +35,9 @@ const JOB_WAIT: Duration = Duration::from_mins(5);
 
 /// Far longer than a runner takes to kill 1 empty VM, and far shorter than a calibration.
 const STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// Where nothing listens, so a runner that asks for its update gets none.
+const NO_UPDATES: &str = "http://127.0.0.1:9/";
 
 /// How long the server waits for a sign of life from a runner, less than most calibrations take.
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -89,6 +96,7 @@ async fn remote_job(
     let server = TestServer::new_with_options(TestServerOptions {
         heartbeat_timeout: Some(HEARTBEAT_TIMEOUT),
         log: Some(log.logger()),
+        runner_update_base_url: Some(NO_UPDATES.parse()?),
         ..TestServerOptions::default()
     })
     .await;
@@ -145,6 +153,9 @@ struct Lab {
 /// What a `runner up` that was stopped after 1 job left.
 struct Stopped {
     job: JsonJob,
+    /// How many times it ran the job's image: once for each iteration, and once more for a job that
+    /// asked for a profile.
+    runs: usize,
     report: ReportUuid,
     stdout: String,
     stderr: String,
@@ -178,6 +189,14 @@ impl Lab {
                     .with_context(|| up.output())?;
                 up
             },
+            RemoteJob::Profile => {
+                let up = self.up(remote, true).await?;
+                check_artifacts(&self.server, &self.user, &self.slug, up.report, &up.job)
+                    .await
+                    .and_then(|()| processed(&up).map(drop))
+                    .with_context(|| up.output())?;
+                up
+            },
             RemoteJob::Counters { required } => {
                 let up = self.up(remote, true).await?;
                 let counted = self
@@ -188,7 +207,7 @@ impl Lab {
                     let restarted = self.up(remote, true).await?;
                     check_every_run_counted(
                         &restarted,
-                        &[&CALIBRATION[..], &[Step::Run; 2]].concat(),
+                        &[&CALIBRATION[..], &[Step::Run; 3]].concat(),
                     )
                     .and_then(|()| self.check_kept_alive(&restarted))
                     .with_context(|| restarted.output())?;
@@ -200,7 +219,7 @@ impl Lab {
                 let calibrated = self.check_uncounted(&up).with_context(|| up.output())?;
                 let next = self.up(remote, true).await?;
                 if calibrated {
-                    check_every_run_counted(&next, &[Step::Run; 2]).and_then(|()| {
+                    check_every_run_counted(&next, &[Step::Run; 3]).and_then(|()| {
                         ensure!(
                             next.counters_open == Some(true),
                             "no counter seen open in a run that was counted, so this scenario cannot tell"
@@ -238,7 +257,7 @@ impl Lab {
             state,
         } = self;
         let artifact_paths: &[&str] = match remote {
-            RemoteJob::Artifacts => &[SMALL, BIG, MISSING],
+            RemoteJob::Artifacts | RemoteJob::Profile => &[SMALL, BIG, MISSING],
             RemoteJob::Counters { .. }
             | RemoteJob::Uncounted { .. }
             | RemoteJob::StoppedCalibration { .. } => &[],
@@ -257,7 +276,9 @@ impl Lab {
                 "--poll-timeout",
                 "5",
                 "--no-tuning",
-                "--no-auto-update",
+                // A canary build of the server's own version takes profiles, also before a release.
+                "--update-channel",
+                "canary",
                 "--state-dir",
                 state.as_str(),
             ])
@@ -282,6 +303,7 @@ impl Lab {
         let job = ended.with_context(|| streams(&stdout, &stderr))?;
         Ok(Stopped {
             job,
+            runs: ITERATIONS + usize::from(profile),
             report,
             stdout,
             stderr,
@@ -303,7 +325,7 @@ impl Lab {
     fn check_counters(&self, up: &Stopped, required: bool) -> Result<bool> {
         let results = processed(up)?;
         ensure!(
-            up.logged("Run metrics") == ITERATIONS,
+            up.logged("Run metrics") == up.runs,
             "an empty VM logged as a benchmark run"
         );
         let [first, second] = results else {
@@ -321,13 +343,13 @@ impl Lab {
         };
         check_steps(
             steps(&up.stderr)?,
-            &[&[Step::Run], &CALIBRATION[..], &[Step::Run]].concat(),
+            &[&[Step::Run], &CALIBRATION[..], &[Step::Run; 2]].concat(),
         )?;
         ensure!(
             records_with(&up.stderr, "Booting VM")
                 .filter(|record| !record.contains_key("calibration"))
                 .count()
-                == ITERATIONS,
+                == up.runs,
             "an empty VM's records do not say they calibrate"
         );
         self.check_cached_host(up)?;
@@ -517,7 +539,7 @@ fn check_steps(mut steps: Vec<Step>, expected: &[Step]) -> Result<()> {
     Ok(())
 }
 
-/// Every row, its bytes, and every failure the job's 2 executions left.
+/// Every row, its bytes, and every failure the job's 2 iterations left.
 async fn check_artifacts(
     server: &TestServer,
     user: &TestUser,
@@ -608,7 +630,8 @@ fn cached_host(cache: &serde_json::Value) -> Result<&serde_json::Value> {
     field(field(first(field(cache, "entries")?)?, "key")?, "host")
 }
 
-/// The results of the job's executions, which all ran.
+/// The results of the job's iterations, which all ran, as did the profile's run, which left no
+/// result, only why it gave no profile.
 fn processed(up: &Stopped) -> Result<&[JsonIterationOutput]> {
     ensure!(
         up.job.status == JobStatus::Processed,
@@ -616,16 +639,33 @@ fn processed(up: &Stopped) -> Result<&[JsonIterationOutput]> {
         up.job.status
     );
     ensure!(
-        up.logged(BENCHMARK_RUN) == ITERATIONS,
+        up.logged(BENCHMARK_RUN) == up.runs,
         "{} runs",
         up.logged(BENCHMARK_RUN)
     );
-    Ok(&up
+    let output = up
         .job
         .output
         .as_ref()
-        .context("A processed job has its output")?
-        .results)
+        .context("A processed job has its output")?;
+    let missing = output
+        .missing_profile
+        .as_ref()
+        .map(|missing| (missing.reason, missing.error.as_deref()));
+    let expected = (up.runs > ITERATIONS).then_some((
+        MissingProfileReason::ExecutionFailed,
+        Some("This runner has no profiler"),
+    ));
+    ensure!(
+        missing == expected,
+        "the profile is missing for {missing:?}"
+    );
+    ensure!(
+        output.results.len() == ITERATIONS,
+        "{} results",
+        output.results.len()
+    );
+    Ok(&output.results)
 }
 
 /// The runner gave 1 reason for no counters, which only a host that cannot count its guests gives

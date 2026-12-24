@@ -189,13 +189,16 @@ impl Uploaded {
     }
 
     /// A line for each stored artifact, with its size and, for a run of more than one
-    /// iteration, its iteration counted from 1, as the Console counts it.
+    /// iteration, its iteration counted from 1, as the Console counts it. The profile that Bencher
+    /// took belongs to no iteration, and says so.
     pub fn stored_lines(&self, iter: Iteration) -> Vec<String> {
         self.stored
             .iter()
             .map(|artifact| {
                 let size = u64::from(artifact.size);
-                if iter.0 > 1 {
+                if artifact.profile.unwrap_or_default() {
+                    format!("{} ({size} bytes, the job's profile)", artifact.path)
+                } else if iter.0 > 1 {
                     format!(
                         "{} ({size} bytes, iteration {})",
                         artifact.path,

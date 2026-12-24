@@ -389,7 +389,7 @@ pub struct CliRunJob {
     #[clap(long, requires = "image", value_parser = check_env)]
     pub env: Option<Vec<String>>,
 
-    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles (requires: --image)
+    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles, and run the job once more to take its profile (requires: --image)
     #[clap(long, requires = "image", hide = true)]
     pub profile: bool,
 

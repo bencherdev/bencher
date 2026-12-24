@@ -2924,6 +2924,7 @@ mod tests {
                 counters: None,
             }],
             error: None,
+            missing_profile: None,
         }
     }
 

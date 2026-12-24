@@ -2,6 +2,10 @@
 //! of the job's image under its own UUID, and the server forms the iterations, orders the jobs,
 //! and owns the timeout, the failures, and the bill.
 
+// Beside this file, and a child of it, so its tests share the lab.
+#[path = "profile.rs"]
+mod profile;
+
 use std::sync::{
     Arc,
     atomic::{AtomicI64, Ordering},
@@ -21,7 +25,7 @@ use bencher_json::{
     },
     runner::{
         CounterEvent, CounterRing, CounterValue, JsonCounter, JsonIterationOutput, JsonJobOutput,
-        JsonReady,
+        JsonReady, JsonRunnerMetadata,
     },
 };
 use bencher_schema::{
@@ -36,7 +40,7 @@ use bencher_schema::{
             },
             threshold::alert::QueryAlert,
         },
-        runner::JobId,
+        runner::{JobId, settle_between_executions},
         user::digest::Digest,
     },
     schema,
@@ -59,6 +63,7 @@ use super::{
     counters::restart_before_the_last_write,
     get_status,
 };
+use profile::profiler;
 
 /// A job of 3 iterations goes out as 3 `Job` messages, each of 1 iteration under its own UUID,
 /// and its report stores the 3 runs as iterations 0, 1, and 2, in order.
@@ -448,7 +453,7 @@ async fn a_failed_execution_fails_the_job() {
 async fn an_allowed_failure_is_a_gap() {
     let lab = Lab::new("allow").await;
     let job = lab.job(Job::plus().iterations(3).allow_failure().profile(true));
-    let mut runner = lab.runner("Runner").await;
+    let mut runner = profiler(&lab, "Runner").await;
 
     let execution = runner.claim().await;
     runner.run(execution.uuid, 1.0).await;
@@ -475,6 +480,8 @@ async fn an_allowed_failure_is_a_gap() {
             results: vec![counted],
         })
         .await;
+    let profile = runner.claim().await;
+    runner.run(profile.uuid, 4.0).await;
 
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
     let mut stored = lab.stored(job);
@@ -490,7 +497,7 @@ async fn an_allowed_failure_is_a_gap() {
 #[tokio::test]
 async fn only_a_job_that_asks_keeps_its_runner_s_counts() {
     let lab = Lab::new("asks").await;
-    let mut runner = lab.runner("Runner").await;
+    let mut runner = profiler(&lab, "Runner").await;
     for (job, profile, count) in [
         (
             Job::plus().profile(true),
@@ -512,6 +519,10 @@ async fn only_a_job_that_asks_keeps_its_runner_s_counts() {
                 results: vec![counted],
             })
             .await;
+        if profile == Some(true) {
+            let profile = runner.claim().await;
+            runner.run(profile.uuid, 4.0).await;
+        }
 
         for restarted in [false, true] {
             if restarted {
@@ -933,6 +944,44 @@ async fn a_silent_execution_resent_in_the_grace_period_completes_the_job() {
 
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
     assert_eq!(lab.stored(job), vec![(0, 1.0)]);
+}
+
+/// The server is down for longer than what is left of an iteration's budget and the grace period,
+/// and the iteration ends meanwhile. Its runner still has the heartbeat timeout after the start to
+/// come back with the result, however often the server looks at its jobs before that.
+///
+/// Kills: a look at the jobs that ends an iteration whose runner is on its way back.
+#[tokio::test]
+async fn a_result_held_through_a_long_outage_is_processed() {
+    let lab = Lab::without_heartbeat_timeout("long-outage").await;
+    let mut runner = profiler(&lab, "Runner").await;
+    for (profile, down) in [(false, 60), (false, 300), (true, 60), (true, 300)] {
+        let job = lab.job(Job::plus().timeout(100).profile(profile));
+        let execution = runner.claim().await;
+        runner.running().await;
+        lab.advance(10);
+        runner.disconnect().await;
+        lab.advance(down);
+        lab.restart().await;
+        settle_between_executions(&discard(), lab.server.context()).await;
+
+        runner = runner.reconnect(&lab).await;
+        runner
+            .resend(RunnerMessage::Completed {
+                job: execution.uuid,
+                results: vec![bmf(1.0)],
+            })
+            .await;
+        // Long enough for a job to give up on its profile.
+        lab.advance(300);
+        settle_between_executions(&discard(), lab.server.context()).await;
+        assert_eq!(
+            get_status(&lab.server, job),
+            JobStatus::Processed,
+            "down for {down}s, profile: {profile}"
+        );
+        assert_eq!(lab.stored(job), vec![(0, 1.0)]);
+    }
 }
 
 /// A resend after the execution's budget plus the grace period does not land, and the job ends.
@@ -2299,12 +2348,12 @@ async fn a_deferred_job_whose_output_is_lost_fails_with_its_error() {
     assert_eq!(lab.results(job).values, Vec::new());
 }
 
-/// A live completion whose earlier executions' outputs the store cannot read fails the job, as
-/// before: only a start defers.
+/// A live completion whose earlier executions' outputs the store cannot read leaves the job in
+/// progress, and the server's next look at it, with the store back, processes it.
 ///
-/// Kills: a live completion that defers.
+/// Kills: an outage of the store that costs a job its results.
 #[tokio::test]
-async fn a_live_completion_with_an_unreadable_store_fails_the_job() {
+async fn a_live_completion_with_an_unreadable_store_waits_for_it() {
     let lab = Lab::new("live-unreadable").await;
     let job = lab.restart_job(None);
     let mut runner = lab.runner("Runner").await;
@@ -2317,9 +2366,32 @@ async fn a_live_completion_with_an_unreadable_store_fails_the_job() {
     lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
 
     run_restart(&mut runner, *last).await;
+    settle_between_executions(&discard(), lab.server.context()).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 
     lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
-    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    settle_between_executions(&discard(), lab.server.context()).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert!(!lab.stored(job).is_empty(), "its results are stored");
+}
+
+/// A live completion with an earlier execution's output gone fails the job.
+///
+/// Kills: a job that waits for good for an output no later read finds.
+#[tokio::test]
+async fn a_live_completion_with_a_lost_output_fails_the_job() {
+    let lab = Lab::new("live-lost").await;
+    let job = lab.job(Job::plus().iterations(2));
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, 1.0).await;
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, 2.0).await;
+
+    lab.assert_failed_for(job, "The output of iteration 0 is missing")
+        .await;
 }
 
 // =============================================================================
@@ -2579,6 +2651,7 @@ struct Lab {
     server: TestServer,
     time: Arc<AtomicI64>,
     heartbeat_timeout: Option<std::time::Duration>,
+    grace_period: Option<std::time::Duration>,
     poll_tick: Option<std::time::Duration>,
     /// Whether the server runs no changepoint task, so each report keeps its row in the queue.
     changepoints_held: bool,
@@ -2675,6 +2748,10 @@ impl Job {
     }
 }
 
+#[expect(
+    clippy::multiple_inherent_impl,
+    reason = "the profile's tests add their own helpers"
+)]
 impl Lab {
     async fn new(label: &str) -> Self {
         Self::with_heartbeat_timeout(label, None).await
@@ -2713,10 +2790,21 @@ impl Lab {
         let server = TestServer::new_with_options(server_options(
             &time,
             heartbeat_timeout,
+            None,
             poll_tick,
             changepoints_held,
         ))
         .await;
+        Self {
+            heartbeat_timeout,
+            poll_tick,
+            changepoints_held,
+            ..Self::on(server, time, label).await
+        }
+    }
+
+    /// A lab on this server, whose clock reads `time`.
+    async fn on(server: TestServer, time: Arc<AtomicI64>, label: &str) -> Self {
         let admin = server
             .signup("Admin", &format!("dispatch-{label}@example.com"))
             .await;
@@ -2732,9 +2820,10 @@ impl Lab {
         Self {
             server,
             time,
-            heartbeat_timeout,
-            poll_tick,
-            changepoints_held,
+            heartbeat_timeout: None,
+            grace_period: None,
+            poll_tick: None,
+            changepoints_held: false,
             admin,
             label: label.to_owned(),
             project_uuid: project.uuid,
@@ -2748,7 +2837,7 @@ impl Lab {
         self.time.fetch_add(secs, Ordering::Relaxed);
     }
 
-    /// Insert a pending job with its own report, created 1 second after the last.
+    /// Insert a pending job with its own report, created at the lab's clock.
     #[expect(clippy::expect_used, reason = "test helper")]
     fn job(&self, job: Job) -> JobUuid {
         let Job {
@@ -2768,12 +2857,8 @@ impl Lab {
             .select(schema::project::organization_id)
             .first(&mut conn)
             .expect("Failed to get the organization");
-        let created: i64 = schema::job::table
-            .count()
-            .get_result(&mut conn)
-            .expect("Failed to count jobs");
-        let created = DateTime::try_from(DateTime::TEST.timestamp() - 1000 + created)
-            .expect("Invalid timestamp");
+        let created =
+            DateTime::try_from(self.time.load(Ordering::Relaxed)).expect("Invalid timestamp");
         let uuid = JobUuid::new();
         let mut config = serde_json::json!({
             "registry": "https://registry.bencher.dev",
@@ -2848,6 +2933,7 @@ impl Lab {
             uuid: runner.uuid,
             key,
             id,
+            metadata: Some(runner_metadata()),
         }
     }
 
@@ -2858,14 +2944,23 @@ impl Lab {
         spawn_job_recovery(&log, self.server.context()).await;
     }
 
-    /// Stop the server and start another on its database, as the API's own restart does, then run
-    /// the job recovery its start runs. Nothing of the old process, its claims or its tasks,
-    /// carries over.
+    /// [`stop_and_start`](Self::stop_and_start) the server, then run the job recovery its start
+    /// runs.
     async fn reboot(self) -> Self {
+        let lab = Box::pin(self.stop_and_start()).await;
+        lab.restart().await;
+        lab
+    }
+
+    /// Stop the server and start another on its database, as the API's own restart does, up to the
+    /// job recovery its start runs. Nothing of the old process, its claims or its tasks, carries
+    /// over.
+    async fn stop_and_start(self) -> Self {
         let Self {
             server,
             time,
             heartbeat_timeout,
+            grace_period,
             poll_tick,
             changepoints_held,
             admin,
@@ -2879,16 +2974,16 @@ impl Lab {
             .restart(server_options(
                 &time,
                 heartbeat_timeout,
+                grace_period,
                 poll_tick,
                 changepoints_held,
             ))
             .await;
-        let log = slog::Logger::root(slog::Discard, slog::o!());
-        spawn_job_recovery(&log, server.context()).await;
         Self {
             server,
             time,
             heartbeat_timeout,
+            grace_period,
             poll_tick,
             changepoints_held,
             admin,
@@ -3653,6 +3748,7 @@ impl Lab {
         let output = JsonJobOutput {
             results: vec![bmf(value)],
             error: None,
+            missing_profile: None,
         };
         self.server
             .context()
@@ -3842,6 +3938,7 @@ impl Lab {
 fn server_options(
     time: &Arc<AtomicI64>,
     heartbeat_timeout: Option<std::time::Duration>,
+    grace_period: Option<std::time::Duration>,
     poll_tick: Option<std::time::Duration>,
     changepoints_held: bool,
 ) -> TestServerOptions {
@@ -3854,6 +3951,7 @@ fn server_options(
         max_body_size: Some(1024 * 1024),
         clock: Some(clock),
         heartbeat_timeout,
+        grace_period,
         poll_tick,
         changepoints_held,
         ..TestServerOptions::default()
@@ -3866,8 +3964,14 @@ struct FakeRunner {
     uuid: RunnerUuid,
     key: String,
     id: i32,
+    /// What its `Ready` says it is.
+    metadata: Option<JsonRunnerMetadata>,
 }
 
+#[expect(
+    clippy::multiple_inherent_impl,
+    reason = "the profile's tests add their own helpers"
+)]
 impl FakeRunner {
     /// Send `Ready` and return the job the server sends, if any, within 1 tick.
     #[expect(clippy::panic, reason = "test helper")]
@@ -3892,7 +3996,7 @@ impl FakeRunner {
     async fn ready(&mut self, ticks: u32) {
         let ready = RunnerMessage::Ready(JsonReady::new(
             Some(PollTimeout::try_from(ticks).expect("Invalid poll timeout")),
-            Some(runner_metadata()),
+            self.metadata.clone(),
         ));
         self.send_only(ready).await;
     }
@@ -3983,6 +4087,17 @@ impl FakeRunner {
         self.ws.close(None).await.expect("Failed to close");
     }
 
+    /// Break the connection with no close, so the server's next send on it fails.
+    #[expect(clippy::expect_used, clippy::panic, reason = "test helper")]
+    fn reset(self) {
+        let tokio_tungstenite::MaybeTlsStream::Plain(stream) = self.ws.get_ref() else {
+            panic!("The channel has no TLS");
+        };
+        stream
+            .set_zero_linger()
+            .expect("Failed to set the linger time");
+    }
+
     /// A new channel for the same runner.
     async fn reconnect(&self, lab: &Lab) -> Self {
         Self {
@@ -3990,8 +4105,13 @@ impl FakeRunner {
             uuid: self.uuid,
             key: self.key.clone(),
             id: self.id,
+            metadata: self.metadata.clone(),
         }
     }
+}
+
+fn discard() -> slog::Logger {
+    slog::Logger::root(slog::Discard, slog::o!())
 }
 
 /// A run's BMF output on stdout: one benchmark with one value.

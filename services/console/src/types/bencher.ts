@@ -175,9 +175,17 @@ export interface JsonJobConfig {
 	/** Track the file size of the output files instead of parsing their contents */
 	file_size?: boolean;
 	/**
-	 * Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
-	 * guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
-	 * the same shape yet, reports none
+	 * Count each iteration and take a profile of the job. The runner reads the hardware counts of
+	 * each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has
+	 * not measured an empty VM of the same shape yet, reports none. After the last iteration, the
+	 * job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That
+	 * run goes before the other jobs of its tier that wait for a runner, its results enter no
+	 * report, and it is billed as any other. It uses what is left of the job's timeout, and must
+	 * also end 20 seconds before twice the timeout has passed since the job was submitted. The
+	 * command must end within that time, or the job has no profile, so set a timeout with room for 1
+	 * run more. The time in the queue counts, so a job that was long in the queue has less time for
+	 * its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
+	 * the job has no profile, its results stand, and its output says why
 	 */
 	profile?: boolean;
 	/** Benchmark harness suggested central tendency */
@@ -259,12 +267,26 @@ export interface JsonJobGitHub {
 	approval_url?: Url;
 }
 
+/** The kinds of why an artifact was not stored. */
+export enum ArtifactFailureReason {
+	/** The run left no file to upload. */
+	NoFile = "no_file",
+	/** The file does not fit in the plan's limit on the artifacts of 1 run. */
+	ArtifactLimit = "artifact_limit",
+	/** The upload of the file failed. */
+	UploadFailed = "upload_failed",
+	/** A reason this version does not know. */
+	Other = "other",
+}
+
 /** A declared artifact of a run that was not stored. */
 export interface JsonFailedArtifact {
 	/** The path of the file, as the job declared it */
 	path: ArtifactPath;
 	/** Why the file was not stored */
 	error: string;
+	/** The kind of the failure, absent when its runner did not say */
+	reason?: ArtifactFailureReason;
 }
 
 /** A hardware event the runner counts. */
@@ -324,12 +346,48 @@ export interface JsonIterationOutput {
 	counters?: JsonCounter[];
 }
 
+/** The reasons a job that asked for a profile has none. */
+export enum MissingProfileReason {
+	/** The project is not claimed, so it stores no artifacts. */
+	Unclaimed = "unclaimed",
+	/** Every iteration of the job failed. */
+	IterationsFailed = "iterations_failed",
+	/**
+	 * No time was left to take it: the iterations used the job's timeout, or, with the time in the
+	 * queue, less than 20 seconds were left until twice the timeout had passed since the job was
+	 * submitted.
+	 */
+	NoTimeLeft = "no_time_left",
+	/** No runner that takes profiles was free soon enough. */
+	NoRunner = "no_runner",
+	/** The execution that takes the profile failed, or gave none. */
+	ExecutionFailed = "execution_failed",
+	/** The upload of the profile failed. */
+	UploadFailed = "upload_failed",
+	/** The profile does not fit in the plan's limit on the artifacts of 1 run. */
+	ArtifactLimit = "artifact_limit",
+	/** A reason this version does not know. */
+	Other = "other",
+}
+
+/** Why a job that asked for a profile has none. */
+export interface JsonMissingProfile {
+	reason: MissingProfileReason;
+	/** What went wrong, or what to do about it, where there is more to say than the reason */
+	error?: string;
+}
+
 /** Job output stored in blob storage after job completion or failure. */
 export interface JsonJobOutput {
 	/** Per-iteration results */
 	results: JsonIterationOutput[];
 	/** Error message (present when the job failed). */
 	error?: string;
+	/**
+	 * Why the job has no profile, present only when it asked for one with `profile` and none is
+	 * stored
+	 */
+	missing_profile?: JsonMissingProfile;
 }
 
 /** A benchmark job */
@@ -829,6 +887,11 @@ export interface JsonArtifact {
 	kind: ArtifactKind;
 	size: number;
 	digest: ArtifactDigest;
+	/**
+	 * Present and true only for the profile that Bencher took of the report's job. A file that a
+	 * job or a user stores is never marked, whatever its path.
+	 */
+	profile?: boolean;
 	created: string;
 	/**
 	 * When the artifact was evicted to keep its organization under its limit.
@@ -993,15 +1056,15 @@ export interface JsonClaimJob {
 	poll_timeout?: PollTimeout;
 }
 
-/** What a runner needs to upload an execution's artifacts. */
+/** What a runner needs to upload an execution's artifacts, or the profile it takes. */
 export interface JsonClaimedArtifacts {
 	/** The report the artifacts are stored with */
 	report: Uuid;
 	/** The execution's iteration of its job, from 0 */
 	iteration: Iteration;
 	/**
-	 * A token that may upload only the declared artifacts of this execution, to its report, until
-	 * its timeout and the grace period end
+	 * A token that may upload only the declared artifacts of this execution, or the profile it
+	 * takes, to its report, until its timeout and the grace period end
 	 */
 	token: Jwt;
 	/**
@@ -1031,8 +1094,13 @@ export interface JsonClaimedJob {
 	/** Job creation timestamp */
 	created: string;
 	/**
-	 * Where the runner uploads the artifacts the config declares, present only when it declares
-	 * any
+	 * Present and true only for the execution that takes the job's profile, whose runner uploads
+	 * the profile and nothing else. The config's `profile` alone asks the runner for its counts
+	 */
+	take_profile?: boolean;
+	/**
+	 * Where the runner uploads the artifacts the config declares, or the profile it takes, present
+	 * only when there are any
 	 */
 	artifacts?: JsonClaimedArtifacts;
 }
@@ -2823,9 +2891,17 @@ export interface JsonNewRunJob {
 	/** Track the file size of the output files instead of parsing their contents */
 	file_size?: boolean;
 	/**
-	 * Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
-	 * guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
-	 * the same shape yet, reports none
+	 * Count each iteration and take a profile of the job. The runner reads the hardware counts of
+	 * each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has
+	 * not measured an empty VM of the same shape yet, reports none. After the last iteration, the
+	 * job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That
+	 * run goes before the other jobs of its tier that wait for a runner, its results enter no
+	 * report, and it is billed as any other. It uses what is left of the job's timeout, and must
+	 * also end 20 seconds before twice the timeout has passed since the job was submitted. The
+	 * command must end within that time, or the job has no profile, so set a timeout with room for 1
+	 * run more. The time in the queue counts, so a job that was long in the queue has less time for
+	 * its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
+	 * the job has no profile, its results stand, and its output says why
 	 */
 	profile?: boolean;
 	/** Number of benchmark iterations for the runner to execute */

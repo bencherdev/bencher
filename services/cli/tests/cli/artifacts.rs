@@ -13,7 +13,10 @@ use bencher_api_tests::{
 };
 use bencher_json::{
     JobUuid, JsonArtifact, JsonProject, JsonReport, JsonReports, OrganizationUuid, ReportUuid,
-    runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
+    runner::{
+        JsonFailedArtifact, JsonIterationOutput, JsonJobOutput, JsonMissingProfile,
+        MissingProfileReason,
+    },
 };
 use diesel::RunQueryDsl as _;
 use sha2::Digest as _;
@@ -306,6 +309,7 @@ impl Fixture {
             Some(vec![JsonFailedArtifact {
                 path: "a.bin".parse().expect("Path"),
                 error: "over the limit".to_owned(),
+                reason: None,
             }]),
         )
         .await;
@@ -338,6 +342,17 @@ impl Fixture {
         job: &bencher_json::JsonJob,
         failed: Vec<Option<Vec<JsonFailedArtifact>>>,
     ) {
+        self.end_job_with(job, failed, None).await;
+    }
+
+    /// Ends the job with 1 clean run for each list of `failed` artifacts its runner sent, and with
+    /// why it has no profile, if it says.
+    async fn end_job_with(
+        &self,
+        job: &bencher_json::JsonJob,
+        failed: Vec<Option<Vec<JsonFailedArtifact>>>,
+        missing_profile: Option<JsonMissingProfile>,
+    ) {
         let run = |failed: Option<Vec<JsonFailedArtifact>>| JsonIterationOutput {
             exit_code: 0,
             stdout: Some("{\"bench\": {\"latency\": {\"value\": 1.0}}}".to_owned()),
@@ -349,6 +364,7 @@ impl Fixture {
         let output = JsonJobOutput {
             results: failed.into_iter().map(run).collect(),
             error: None,
+            missing_profile,
         };
         self.server
             .context()
@@ -416,6 +432,28 @@ impl Fixture {
             "{text}"
         );
         assert!(!text.contains("Failed to store artifact"), "{text}");
+    }
+
+    /// Leaves what the execution that takes the job's profile leaves: its row, and the profile's.
+    async fn take_profile(&self, job: &bencher_json::JsonJob) {
+        self.upload(job.report, "profile.pprof", b"samples").await;
+        let mut conn = self.db_writer();
+        for sql in [
+            "UPDATE job SET config = json_set(config, '$.profile', json('true')) WHERE uuid = ?",
+            "INSERT INTO runner (uuid, name, slug, key_hash, created, modified)
+                SELECT uuid, uuid, uuid, 'hash', 0, 0 FROM job WHERE uuid = ?",
+            "INSERT INTO job_execution (uuid, job_id, report_id, iteration, runner_id, timeout, status, sent, last_heartbeat)
+                SELECT lower(hex(randomblob(16))), job.id, job.report_id, 1, runner.id, 60, 2, 0, 0
+                FROM job INNER JOIN runner ON runner.uuid = job.uuid WHERE job.uuid = ?",
+            "UPDATE artifact SET iteration = 1, job_execution_id =
+                (SELECT job_execution.id FROM job_execution WHERE job_execution.report_id = artifact.report_id)
+                WHERE report_id = (SELECT report_id FROM job WHERE uuid = ?)",
+        ] {
+            diesel::sql_query(sql)
+                .bind::<diesel::sql_types::Text, _>(job.uuid.to_string())
+                .execute(&mut conn)
+                .expect("Failed to leave the profile's execution");
+        }
     }
 
     pub async fn upload(&self, report: ReportUuid, path: &str, data: &[u8]) -> JsonArtifact {
@@ -875,6 +913,7 @@ async fn a_stored_file_wins_over_its_listed_failure() {
             vec![Some(vec![JsonFailedArtifact {
                 path: "a.bin".parse().expect("Path"),
                 error: "The execution's time ran out before the file was stored".to_owned(),
+                reason: None,
             }])],
         )
         .await;
@@ -967,6 +1006,7 @@ async fn a_remote_job_skips_its_artifacts_if_its_project_was_unclaimed_at_submis
     let refused = JsonFailedArtifact {
         path: "a.bin".parse().expect("Path"),
         error: "refused".to_owned(),
+        reason: None,
     };
     fixture
         .store_output(&job, vec![None, Some(vec![refused])])
@@ -1017,6 +1057,60 @@ async fn a_detached_run_says_its_artifacts_were_skipped() {
     let output = finish(child).await;
     assert_success(&output);
     fixture.assert_skipped(&output).await;
+}
+
+// Fails if a missing profile fails the command, goes unsaid, or is said more than once, or if one
+// that is stored is listed as an iteration's file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_profile_is_named_and_never_fails_the_command() {
+    let fixture = fixture("profile").await;
+    let spec = fixture.spec();
+    let image = fixture.image();
+    for missing in [
+        Some(JsonMissingProfile {
+            reason: MissingProfileReason::ExecutionFailed,
+            error: Some("exited with 1".to_owned()),
+        }),
+        None,
+    ] {
+        let child = fixture
+            .command(
+                &fixture.server.url,
+                &["--image", &image, "--spec", &spec, "--detach"],
+            )
+            .spawn()
+            .expect("The CLI failed to start");
+        let job = fixture.pending_job().await;
+        let output = tokio::time::timeout(WAIT, child.wait_with_output())
+            .await
+            .expect("The CLI never finished")
+            .expect("The CLI failed to run");
+        assert_success(&output);
+        if missing.is_none() {
+            fixture.take_profile(&job).await;
+        }
+        fixture
+            .end_job_with(&job, vec![None], missing.clone())
+            .await;
+
+        let output = fixture.attach(job.uuid).await;
+        assert_success(&output);
+        let text = all(&output);
+        let named = text.matches("No profile: ").count();
+        if missing.is_some() {
+            assert_eq!(named, 1, "{text}");
+            assert!(
+                text.contains("No profile: the run that takes it failed: exited with 1\n"),
+                "{text}"
+            );
+        } else {
+            assert_eq!(named, 0, "{text}");
+            assert!(
+                text.contains("profile.pprof (7 bytes, the job's profile)"),
+                "{text}"
+            );
+        }
+    }
 }
 
 /// A proxy to the API that drops the connection of the first request that holds `request`,

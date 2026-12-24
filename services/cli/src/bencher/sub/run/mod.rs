@@ -857,6 +857,9 @@ impl Run {
             .await?;
         self.log_job_output(output.as_ref());
         let failed_artifacts = artifact::failed_in(output.as_ref());
+        let missing_profile = output
+            .as_ref()
+            .and_then(|output| output.missing_profile.clone());
         let iterations = output.as_ref().map_or(0, |output| output.results.len());
         let error = |default: &str| {
             output
@@ -882,7 +885,12 @@ impl Run {
                 let result = self
                     .display_and_check_alerts(report, unread_warnings, ci_check)
                     .await;
-                return self.report_artifacts(&uploaded).and(result);
+                let artifacts = self.report_artifacts(&uploaded);
+                // The profile explains the results and gates nothing, so the run stands without it.
+                if let Some(missing_profile) = missing_profile {
+                    cli_eprintln!("No profile: {missing_profile}");
+                }
+                return artifacts.and(result);
             },
             JobOutcome::Failed => (
                 RunError::JobFailed(error("Unknown error")),

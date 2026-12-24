@@ -437,6 +437,7 @@ async fn process_job_with_adapter(
     let output = JsonJobOutput {
         results,
         error: None,
+        missing_profile: None,
     };
     server
         .context()

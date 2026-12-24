@@ -53,6 +53,10 @@ pub struct JsonArtifact {
     pub kind: ArtifactKind,
     pub size: ArtifactSize,
     pub digest: ArtifactDigest,
+    /// Present and true only for the profile that Bencher took of the report's job. A file that a
+    /// job or a user stores is never marked, whatever its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<bool>,
     pub created: DateTime,
     /// When the artifact was evicted to keep its organization under its limit.
     /// An evicted artifact keeps its row, and its bytes are gone.
@@ -68,10 +72,16 @@ pub fn unclaimed_artifacts(
     console_url: Option<url::Url>,
 ) -> String {
     let reason = format!("Project ({project}) is not claimed, so it cannot store artifacts.");
-    let Some(mut claim_url) = console_url else {
-        return format!("{reason} Claim the project to store them.");
-    };
-    claim_url.set_path("/auth/signup");
-    claim_url.set_query(Some(&format!("claim={organization}")));
-    format!("{reason} Claim the project: {claim_url}")
+    if let Some(console_url) = console_url {
+        format!("{reason} {}", how_to_claim(organization, console_url))
+    } else {
+        format!("{reason} Claim the project to store them.")
+    }
+}
+
+/// The link that claims an unclaimed project.
+pub fn how_to_claim(organization: OrganizationUuid, mut console_url: url::Url) -> String {
+    console_url.set_path("/auth/signup");
+    console_url.set_query(Some(&format!("claim={organization}")));
+    format!("Claim the project: {console_url}")
 }

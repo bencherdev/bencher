@@ -14,8 +14,9 @@ use std::collections::{HashMap, HashSet};
 
 use bencher_json::{
     ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, ArtifactUuid, DateTime, JobUuid,
-    JsonArtifact, JsonArtifactUpload, JsonNewArtifact, Jwt, PlanLevel, PlanStatus, ProjectUuid,
-    ReportUuid, project::report::Iteration, runner::JsonJobOutput, unclaimed_artifacts,
+    JsonArtifact, JsonArtifactUpload, JsonJobConfig, JsonNewArtifact, Jwt, PlanLevel, PlanStatus,
+    ProjectUuid, ReportUuid, project::report::Iteration, runner::JsonJobOutput,
+    unclaimed_artifacts,
 };
 use bencher_oci_storage::{
     ArtifactUpload, Digest, OciStorageError, UploadId, UploadSession, UploadWriteError,
@@ -107,17 +108,35 @@ pub struct QueryArtifact {
 }
 
 impl QueryArtifact {
-    /// The report's rows, in the order of their iterations and then their uploads.
-    pub fn for_report(conn: &mut DbConnection, report_id: ReportId) -> QueryResult<Vec<Self>> {
-        schema::artifact::table
+    /// The report's artifacts, in the order of their iterations and then their uploads.
+    pub fn for_report(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+    ) -> QueryResult<Vec<JsonArtifact>> {
+        let artifacts: Vec<Self> = schema::artifact::table
             .filter(schema::artifact::report_id.eq(report_id))
             .order((schema::artifact::iteration, schema::artifact::id))
             .select(Self::as_select())
-            .load(conn)
+            .load(conn)?;
+        let profile_execution = if artifacts
+            .iter()
+            .any(|artifact| artifact.job_execution_id.is_some())
+        {
+            profile_execution(conn, report_id)?
+        } else {
+            None
+        };
+        Ok(artifacts
+            .into_iter()
+            .map(|artifact| artifact.into_json(profile_execution))
+            .collect())
     }
 
-    pub fn into_json(self) -> JsonArtifact {
+    /// `profile_execution` is the execution that took the profile of the report's job, if one did:
+    /// it alone uploads what Bencher took, and a user's upload names no execution.
+    fn into_json(self, profile_execution: Option<JobExecutionId>) -> JsonArtifact {
         let Self {
+            job_execution_id,
             uuid,
             iteration,
             path,
@@ -135,10 +154,51 @@ impl QueryArtifact {
             kind,
             size,
             digest,
+            profile: (job_execution_id.is_some() && job_execution_id == profile_execution)
+                .then_some(true),
             created,
             evicted,
         }
     }
+}
+
+/// Whether the execution that takes the job's profile stored it.
+fn profile_is_stored(conn: &mut DbConnection, job_id: JobId) -> QueryResult<bool> {
+    let report_id = schema::job::table
+        .filter(schema::job::id.eq(job_id))
+        .select(schema::job::report_id)
+        .first(conn)?;
+    Ok(
+        if let Some(execution_id) = profile_execution(conn, report_id)? {
+            execution_paths(conn, execution_id)?.contains(&ArtifactPath::profile())
+        } else {
+            false
+        },
+    )
+}
+
+/// The execution that takes the profile of the report's job, once one was sent.
+fn profile_execution(
+    conn: &mut DbConnection,
+    report_id: ReportId,
+) -> QueryResult<Option<JobExecutionId>> {
+    let job: Option<(JobId, JsonJobConfig)> = schema::job::table
+        .filter(schema::job::report_id.eq(report_id))
+        .select((schema::job::id, schema::job::config))
+        .first(conn)
+        .optional()?;
+    let Some((job_id, iteration)) = job.and_then(|(job_id, config)| {
+        let iteration = i32::try_from(config.profile_iteration()?).ok()?;
+        Some((job_id, iteration))
+    }) else {
+        return Ok(None);
+    };
+    schema::job_execution::table
+        .filter(schema::job_execution::job_id.eq(job_id))
+        .filter(schema::job_execution::iteration.eq(iteration))
+        .select(schema::job_execution::id)
+        .first(conn)
+        .optional()
 }
 
 #[derive(Debug, diesel::Insertable)]
@@ -165,6 +225,8 @@ pub struct Released {
 
 /// What a runner's token for one execution may upload: the artifacts its job declared, to its
 /// job's report, under its iteration, while it is in flight.
+///
+/// The execution that takes the job's profile uploads the profile and nothing the job declared.
 ///
 /// The token names only the execution, so the execution's own row decides the rest, and an
 /// execution that has its result uploads nothing more.
@@ -229,7 +291,11 @@ impl ExecutionUpload {
             project_id: query_job.project_id,
             report,
             iteration: Iteration(u32::try_from(query_execution.iteration).unwrap_or_default()),
-            paths: query_job.config.artifact_paths.unwrap_or_default(),
+            paths: if query_execution.is_profile(&query_job) {
+                vec![ArtifactPath::profile()]
+            } else {
+                query_job.config.artifact_paths.unwrap_or_default()
+            },
         }))
     }
 
@@ -301,7 +367,7 @@ impl ExecutionUpload {
         if !self.paths.contains(path) {
             return Err(api_error(
                 ErrorCode::ExecutionTokenScope,
-                format!("The job of execution ({execution}) did not declare artifact ({path})."),
+                format!("The token of execution ({execution}) does not upload artifact ({path})."),
             ));
         }
         Ok(())
@@ -335,11 +401,16 @@ pub fn execution_paths(
 
 /// The job's output without each failure that a runner listed for a file an execution of the job
 /// stored after all, as a finish that the completion overtook stores it: the stored row wins.
+///
+/// So does the row of the job's profile, over why the job has none.
 pub fn without_stored_failures(
     conn: &mut DbConnection,
     job_id: JobId,
     mut output: JsonJobOutput,
 ) -> QueryResult<JsonJobOutput> {
+    if output.missing_profile.is_some() && profile_is_stored(conn, job_id)? {
+        output.missing_profile = None;
+    }
     if output
         .results
         .iter()
@@ -495,7 +566,8 @@ pub async fn begin_finish(
     if let Some(row) = row_of_upload(auth_conn!(context), report_id, upload)? {
         // A restart after the row and before its session ended leaves the session for this.
         end_session(context, upload).await;
-        return Ok(Finish::Written(Box::new(row.into_json())));
+        let json = finished_json(auth_conn!(context), row)?;
+        return Ok(Finish::Written(Box::new(json)));
     }
     let session = report_session(context, query_project, report, upload).await?;
     let Some(artifact) = session.artifact().cloned() else {
@@ -608,7 +680,7 @@ pub async fn end_finish(
     }
 
     match written {
-        Ok((row, _evicted)) => Ok(row.into_json()),
+        Ok((row, _evicted)) => finished_json(auth_conn!(context), row),
         Err(WriteRow::Refused(error) | WriteRow::Failed(error)) => Err(error),
         Err(WriteRow::PerRun { report_size }) => Err(per_run_error(
             report_size,
@@ -957,7 +1029,15 @@ pub fn finished_row(
     upload: ArtifactUuid,
 ) -> Result<Option<JsonArtifact>, HttpError> {
     let report_id = report_id(conn, query_project, report)?;
-    Ok(row_of_upload(conn, report_id, upload)?.map(QueryArtifact::into_json))
+    row_of_upload(conn, report_id, upload)?
+        .map(|row| finished_json(conn, row))
+        .transpose()
+}
+
+fn finished_json(conn: &mut DbConnection, row: QueryArtifact) -> Result<JsonArtifact, HttpError> {
+    let profile_execution = profile_execution(conn, row.report_id)
+        .map_err(resource_not_found_err!(Artifact, row.uuid))?;
+    Ok(row.into_json(profile_execution))
 }
 
 fn row_of_upload(

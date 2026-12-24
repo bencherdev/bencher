@@ -14,6 +14,7 @@ use super::callback::{JsonJobCallback, JsonNewCallback};
 use super::counter::JsonCounter;
 use super::github::{JsonJobGitHub, JsonNewJobGitHub};
 use super::job_status::JobStatus;
+use super::profile::JsonMissingProfile;
 use crate::ProjectUuid;
 use crate::project::report::{Iteration, JsonAverage, JsonFold, MeasureFilter, ReportUuid};
 use crate::spec::{JsonSpec, SpecResourceId};
@@ -98,7 +99,31 @@ pub struct JsonFailedArtifact {
     pub path: ArtifactPath,
     /// Why the file was not stored
     pub error: String,
+    /// The kind of the failure, absent when its runner did not say
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ArtifactFailureReason>,
 }
+
+/// The kinds of why an artifact was not stored.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactFailureReason {
+    /// The run left no file to upload.
+    NoFile,
+    /// The file does not fit in the plan's limit on the artifacts of 1 run.
+    ArtifactLimit,
+    /// The upload of the file failed.
+    UploadFailed,
+    /// A reason this version does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// How long `bencher run` waits for a job by default, from its submit, as a multiple of the job's
+/// timeout, which leaves room for its time in the queue.
+pub const JOB_WAIT_TIMEOUTS: u32 = 2;
 
 /// Job output stored in blob storage after job completion or failure.
 #[typeshare::typeshare]
@@ -110,6 +135,10 @@ pub struct JsonJobOutput {
     /// Error message (present when the job failed).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why the job has no profile, present only when it asked for one with `profile` and none is
+    /// stored
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_profile: Option<JsonMissingProfile>,
 }
 
 /// Unchecked deserialization target for `JsonNewRunJob`.
@@ -227,9 +256,17 @@ pub struct JsonNewRunJob {
     /// Track the file size of the output files instead of parsing their contents
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_size: Option<bool>,
-    /// Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
-    /// guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
-    /// the same shape yet, reports none
+    /// Count each iteration and take a profile of the job. The runner reads the hardware counts of
+    /// each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has
+    /// not measured an empty VM of the same shape yet, reports none. After the last iteration, the
+    /// job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That
+    /// run goes before the other jobs of its tier that wait for a runner, its results enter no
+    /// report, and it is billed as any other. It uses what is left of the job's timeout, and must
+    /// also end 20 seconds before twice the timeout has passed since the job was submitted. The
+    /// command must end within that time, or the job has no profile, so set a timeout with room for 1
+    /// run more. The time in the queue counts, so a job that was long in the queue has less time for
+    /// its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
+    /// the job has no profile, its results stand, and its output says why
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<bool>,
     /// Number of benchmark iterations for the runner to execute
@@ -289,13 +326,17 @@ pub struct JsonClaimedJob {
     pub timeout: Timeout,
     /// Job creation timestamp
     pub created: DateTime,
-    /// Where the runner uploads the artifacts the config declares, present only when it declares
-    /// any
+    /// Present and true only for the execution that takes the job's profile, whose runner uploads
+    /// the profile and nothing else. The config's `profile` alone asks the runner for its counts
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_profile: Option<bool>,
+    /// Where the runner uploads the artifacts the config declares, or the profile it takes, present
+    /// only when there are any
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<JsonClaimedArtifacts>,
 }
 
-/// What a runner needs to upload an execution's artifacts.
+/// What a runner needs to upload an execution's artifacts, or the profile it takes.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -304,8 +345,8 @@ pub struct JsonClaimedArtifacts {
     pub report: ReportUuid,
     /// The execution's iteration of its job, from 0
     pub iteration: Iteration,
-    /// A token that may upload only the declared artifacts of this execution, to its report, until
-    /// its timeout and the grace period end
+    /// A token that may upload only the declared artifacts of this execution, or the profile it
+    /// takes, to its report, until its timeout and the grace period end
     pub token: Jwt,
     /// The server's grace period past the execution's timeout, in seconds. The runner stops its
     /// uploads at the timeout and half of the grace period, so its completion arrives in time.
@@ -508,9 +549,17 @@ pub struct JsonJobConfig {
     /// Track the file size of the output files instead of parsing their contents
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_size: Option<bool>,
-    /// Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
-    /// guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
-    /// the same shape yet, reports none
+    /// Count each iteration and take a profile of the job. The runner reads the hardware counts of
+    /// each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has
+    /// not measured an empty VM of the same shape yet, reports none. After the last iteration, the
+    /// job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That
+    /// run goes before the other jobs of its tier that wait for a runner, its results enter no
+    /// report, and it is billed as any other. It uses what is left of the job's timeout, and must
+    /// also end 20 seconds before twice the timeout has passed since the job was submitted. The
+    /// command must end within that time, or the job has no profile, so set a timeout with room for 1
+    /// run more. The time in the queue counts, so a job that was long in the queue has less time for
+    /// its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
+    /// the job has no profile, its results stand, and its output says why
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<bool>,
     /// Benchmark harness suggested central tendency
@@ -537,6 +586,20 @@ pub struct JsonJobConfig {
     /// Backdate the report start time
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdate: Option<DateTime>,
+}
+
+impl JsonJobConfig {
+    /// How many iterations the job measures: its `iter`, and at least 1, so a job is always sent.
+    pub fn iterations(&self) -> usize {
+        self.iter.map_or(1, Iteration::as_usize).max(1)
+    }
+
+    /// The number of the execution that takes the job's profile, or `None` for a job that asks for
+    /// no profile. Executions are numbered from 0 as the job's iterations are, so it is the number
+    /// after the last iteration's: the job's iteration count.
+    pub fn profile_iteration(&self) -> Option<usize> {
+        self.profile.unwrap_or_default().then(|| self.iterations())
+    }
 }
 
 #[cfg(test)]
@@ -583,6 +646,33 @@ mod tests {
         assert_eq!(config.bmf_version, None);
     }
 
+    /// Kills an answer of a newer runner or server that an older reader cannot read at all, which
+    /// would lose the results beside it.
+    #[test]
+    fn a_reason_a_reader_does_not_know_still_reads() {
+        let output: JsonJobOutput = serde_json::from_str(
+            r#"{"results": [{"exit_code": 0, "failed_artifacts": [
+                {"path": "a.bin", "error": "why", "reason": "a_later_reason"},
+                {"path": "b.bin", "error": "why"}
+            ]}], "missing_profile": {"reason": "a_later_reason", "error": "why"}}"#,
+        )
+        .unwrap();
+        let reasons: Vec<_> = output.results[0]
+            .failed_artifacts
+            .iter()
+            .flatten()
+            .map(|failed| failed.reason)
+            .collect();
+        assert_eq!(reasons, [Some(ArtifactFailureReason::Other), None]);
+        assert_eq!(
+            output.missing_profile,
+            Some(JsonMissingProfile {
+                reason: crate::runner::MissingProfileReason::Other,
+                error: Some("why".to_owned()),
+            })
+        );
+    }
+
     #[test]
     fn round_trip_all_fields() {
         let mut output_files = BTreeMap::new();
@@ -598,6 +688,7 @@ mod tests {
                 counters: None,
             }],
             error: Some("oops".into()),
+            missing_profile: None,
         };
 
         let json = serde_json::to_string(&original).unwrap();
@@ -622,6 +713,7 @@ mod tests {
         let original = JsonJobOutput {
             results: Vec::new(),
             error: None,
+            missing_profile: None,
         };
 
         let json = serde_json::to_string(&original).unwrap();
