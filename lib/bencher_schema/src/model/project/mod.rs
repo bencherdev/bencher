@@ -1,4 +1,4 @@
-use std::{string::ToString as _, sync::LazyLock};
+use std::{collections::HashSet, string::ToString as _};
 
 use bencher_json::{
     BmfVersion, DateTime, JsonNewProject, JsonProject, ProjectResourceId, ProjectSlug, ProjectUuid,
@@ -8,11 +8,10 @@ use bencher_json::{
 use bencher_rbac::{Organization, Project, project::Permission};
 use diesel::{
     BoolExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
-    RunQueryDsl as _, TextExpressionMethods as _,
+    RunQueryDsl as _,
 };
 use dropshot::HttpError;
 use project_role::InsertProjectRole;
-use regex::Regex;
 use slog::Logger;
 
 use crate::{
@@ -59,11 +58,6 @@ pub mod threshold;
 pub mod variant;
 
 crate::macros::typed_id::typed_id!(ProjectId);
-
-#[expect(clippy::expect_used, reason = "valid constant regex")]
-static UNIQUE_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\((\d+)\)$").expect("Failed to create regex for unique project suffix")
-});
 
 #[derive(
     Debug, Clone, diesel::Queryable, diesel::Identifiable, diesel::Associations, diesel::Selectable,
@@ -205,12 +199,6 @@ impl QueryProject {
             PublicUser::Auth(auth_user) => {
                 let query_organization =
                     QueryOrganization::get_or_create_from_user(context, auth_user).await?;
-                // The choice was either to relax the schema constraint to allow duplicate project names
-                // or to append a number to the project name to ensure uniqueness.
-                let name =
-                    Self::unique_name(log, context, &query_organization, project_name).await?;
-                let insert_project =
-                    InsertProject::new(query_organization.id, name, project_slug, None, None);
                 // If the user is authenticated, then we may have created a new personal organization for them.
                 // If so then we need to reload the permissions.
                 // This is unlikely to be the case going forward, but it is needed for backwards compatibility.
@@ -220,7 +208,8 @@ impl QueryProject {
                     context,
                     &auth_user,
                     &query_organization,
-                    insert_project,
+                    project_name,
+                    project_slug,
                 )
                 .await
             },
@@ -290,93 +279,45 @@ impl QueryProject {
         ))
     }
 
-    async fn unique_name(
-        log: &Logger,
-        context: &ApiContext,
-        query_organization: &QueryOrganization,
+    /// The project name if it is free in the organization, else the name with a number: `name (1)`.
+    /// This runs in the write transaction that inserts the project,
+    /// so no other project can take the name first.
+    fn unique_name(
+        conn: &mut DbConnection,
+        organization_id: OrganizationId,
         project_name: ResourceName,
-    ) -> Result<ResourceName, HttpError> {
-        // ` (_)`
-        const SPACE_PAREN_LEN: usize = 3;
-        let max_name_len = ResourceName::MAX_LEN - usize::MAX.to_string().len() - SPACE_PAREN_LEN;
-
-        // This needs to happen before we escape the project name
-        // so we check the possibly truncated name for originality
-        let name_str = if project_name.as_ref().len() > max_name_len {
-            const ELLIPSES_LEN: usize = 3;
-            // The max length for a `usize` is 20 characters,
-            // so we don't have to worry about the number suffix being too long.
-            let name = project_name
-                .as_ref()
-                .chars()
-                .take(max_name_len - ELLIPSES_LEN)
-                .chain(".".repeat(ELLIPSES_LEN).chars())
-                .collect::<String>();
-            slog::debug!(log, "Truncated project name: {name}");
-            name
-        } else {
-            project_name.to_string()
-        };
-
-        // Escape the project name for use in a LIKE pattern
-        // https://www.sqlite.org/lang_expr.html#the_like_glob_regexp_match_and_extract_operators
-        let escaped_name = name_str.replace('%', r"\%").replace('_', r"\_");
-        // Create a regex pattern to match the original project name or any subsequent projects with the same name
-        let pattern = format!("{escaped_name} (%)");
-        slog::debug!(log, "LIKE pattern: {pattern}");
-
+    ) -> Result<ResourceName, InsertRefusal> {
+        let base = numbered_name_base(&project_name);
+        // Every name that starts with `{base} (`, since `)` is the character after `(`.
         // Include soft-deleted projects to avoid name collisions if they are restored.
-        let Ok(highest_name) = schema::project::table
-            .filter(schema::project::organization_id.eq(query_organization.id))
+        let taken = schema::project::table
+            .filter(schema::project::organization_id.eq(organization_id))
             .filter(
                 schema::project::name
                     .eq(&project_name)
-                    .or(schema::project::name.like(&pattern)),
+                    .or(schema::project::name
+                        .ge(format!("{base} ("))
+                        .and(schema::project::name.lt(format!("{base} )")))),
             )
             .select(schema::project::name)
-            .order(schema::project::name.desc())
-            .first::<ResourceName>(auth_conn!(context))
-        else {
-            // The project name is already unique
-            slog::debug!(log, "Project name is unique: {project_name}");
-            return Ok(project_name);
-        };
+            .load::<ResourceName>(conn)?
+            .into_iter()
+            .collect::<HashSet<_>>();
 
-        let next_number = if highest_name == project_name {
-            slog::debug!(log, "First project name duplicate: {highest_name}");
-            1
-        } else if let Some(caps) = UNIQUE_SUFFIX.captures(highest_name.as_ref()) {
-            let last_number: usize = caps
-                .get(1)
-                .and_then(|m| m.as_str().parse().ok())
-                .ok_or_else(|| {
-                    issue_error(
-                        "Failed to parse project number",
-                        &format!("Failed to parse number from project ({highest_name})"),
-                        highest_name,
-                    )
-                })?;
-            slog::debug!(log, "Multiple project name duplicates: {last_number}");
-            last_number + 1
-        } else {
-            return Err(issue_error(
-                "Failed to create new project number",
-                &format!(
-                    "Failed to create new number for project ({project_name}) with highest project ({highest_name})"
-                ),
-                highest_name,
-            ));
-        };
-
-        let name_with_suffix = format!("{name_str} ({next_number})");
-        slog::debug!(log, "Unique project name: {name_with_suffix}");
-        name_with_suffix.parse().map_err(|e| {
-            issue_error(
-                "Failed to create new project name",
-                &format!("Failed to create new project name ({name_with_suffix})"),
-                e,
-            )
-        })
+        let mut name = project_name;
+        let mut number: usize = 0;
+        while taken.contains(&name) {
+            number += 1;
+            let numbered_name = format!("{base} ({number})");
+            name = numbered_name.parse().map_err(|e| {
+                InsertRefusal::Refused(issue_error(
+                    "Failed to create new project name",
+                    &format!("Failed to create new project name ({numbered_name})"),
+                    e,
+                ))
+            })?;
+        }
+        Ok(name)
     }
 
     pub async fn create(
@@ -407,7 +348,8 @@ impl QueryProject {
         context: &ApiContext,
         auth_user: &AuthUser,
         query_organization: &QueryOrganization,
-        insert_project: InsertProject,
+        project_name: ResourceName,
+        project_slug: ProjectSlug,
     ) -> Result<Self, HttpError> {
         Self::is_allowed_create(context, auth_user, query_organization)?;
 
@@ -415,12 +357,22 @@ impl QueryProject {
         // so only the request that creates the project counts toward the limit.
         let user_id = auth_user.id();
         let result = write_transaction!(context, |conn| {
-            if let Some(existing) = Self::find_slug(conn, &insert_project.slug)? {
+            if let Some(existing) = Self::find_slug(conn, &project_slug)? {
                 return Ok(GetOrCreateProject::Existing(existing));
             }
             #[cfg(feature = "plus")]
             InsertProject::rate_limit_conn(conn, &context.rate_limiting, query_organization)
                 .map_err(InsertRefusal::Refused)?;
+            // The choice was either to relax the schema constraint to allow duplicate project names
+            // or to append a number to the project name to ensure uniqueness.
+            let name = Self::unique_name(conn, query_organization.id, project_name)?;
+            let insert_project = InsertProject::new(
+                query_organization.id,
+                name,
+                project_slug.clone(),
+                None,
+                None,
+            );
             let id = Self::insert_with_maintainer(conn, &insert_project, user_id).map_err(|e| {
                 InsertRefusal::Refused(resource_conflict_error(
                     BencherResource::Project,
@@ -428,11 +380,9 @@ impl QueryProject {
                     e,
                 ))
             })?;
-            Ok::<_, InsertRefusal>(GetOrCreateProject::Inserted(
-                insert_project.clone().into_query(id),
-            ))
+            Ok::<_, InsertRefusal>(GetOrCreateProject::Inserted(insert_project.into_query(id)))
         })
-        .map_err(|refusal| refusal.into_http_error(BencherResource::Project, &insert_project))?;
+        .map_err(|refusal| refusal.into_http_error(BencherResource::Project, &project_slug))?;
 
         match result {
             GetOrCreateProject::Existing(query_project) => Ok(query_project),
@@ -792,6 +742,20 @@ impl QueryProject {
 enum GetOrCreateProject {
     Existing(QueryProject),
     Inserted(QueryProject),
+}
+
+/// What comes before the number in a numbered name, cut so that any number fits after it.
+fn numbered_name_base(project_name: &ResourceName) -> String {
+    const ELLIPSIS: &str = "...";
+    let number_len = usize::MAX.to_string().len() + " ()".len();
+    let max_len = ResourceName::MAX_LEN - number_len;
+
+    let name = project_name.as_ref();
+    if name.len() <= max_len {
+        return name.to_owned();
+    }
+    let (cut, _) = name.split_at(name.floor_char_boundary(max_len - ELLIPSIS.len()));
+    format!("{cut}{ELLIPSIS}")
 }
 
 #[derive(Debug, Clone, diesel::Insertable)]
@@ -1166,6 +1130,191 @@ mod tests {
             .first(&mut conn)
             .expect("Failed to get first project id");
         assert_ne!(rowid, first_id);
+    }
+
+    /// The name of a project that a run makes.
+    mod unique_name {
+        use std::collections::HashSet;
+
+        use bencher_json::{DateTime, ResourceName};
+        use diesel::{ExpressionMethods as _, RunQueryDsl as _};
+        use hegel::{Generator as _, TestCase, generators as gs};
+
+        use crate::{
+            context::DbConnection,
+            macros::sql::last_insert_rowid,
+            model::{organization::OrganizationId, project::QueryProject},
+            schema,
+            test_util::{create_base_entities, setup_test_db},
+        };
+
+        /// The most bytes a character boundary can cost a cut name.
+        const MAX_CHAR_LEN: usize = 4;
+
+        fn create_organization(conn: &mut DbConnection) -> OrganizationId {
+            diesel::insert_into(schema::organization::table)
+                .values((
+                    schema::organization::uuid.eq(uuid()),
+                    schema::organization::name.eq("Other Org"),
+                    schema::organization::slug.eq("other-org"),
+                    schema::organization::created.eq(DateTime::TEST),
+                    schema::organization::modified.eq(DateTime::TEST),
+                ))
+                .execute(conn)
+                .expect("Failed to insert organization");
+            diesel::select(last_insert_rowid())
+                .get_result(conn)
+                .expect("Failed to get organization id")
+        }
+
+        fn create_project(
+            conn: &mut DbConnection,
+            organization_id: OrganizationId,
+            name: &ResourceName,
+            deleted: bool,
+        ) {
+            diesel::insert_into(schema::project::table)
+                .values((
+                    schema::project::uuid.eq(uuid()),
+                    schema::project::organization_id.eq(organization_id),
+                    schema::project::name.eq(name),
+                    schema::project::slug.eq(uuid()),
+                    schema::project::visibility.eq(0),
+                    schema::project::created.eq(DateTime::TEST),
+                    schema::project::modified.eq(DateTime::TEST),
+                    schema::project::deleted.eq(deleted.then_some(DateTime::TEST)),
+                ))
+                .execute(conn)
+                .expect("Failed to insert project");
+        }
+
+        fn uuid() -> String {
+            uuid::Uuid::new_v4().to_string()
+        }
+
+        /// Short names that collide, names around the length that is cut, and names of
+        /// characters that take 2 and 3 bytes.
+        fn repositories() -> impl gs::PrintableGenerator<String> {
+            hegel::one_of!(
+                gs::from_regex(r"[xX][_% ]?[yY]?( \((old|0?[0-9]|1[0-2])\))?").fullmatch(true),
+                gs::from_regex("[a(][a_%.() ]{36,62}[a)]").fullmatch(true),
+                gs::from_regex("[a\u{e9}\u{57fa}]{10,32}").fullmatch(true),
+            )
+            .filter(|name| name.parse::<ResourceName>().is_ok())
+        }
+
+        /// Names that other projects hold: mostly the repository's, with something after it.
+        fn neighbors(repository: &str) -> impl gs::PrintableGenerator<String> {
+            const SUFFIXES: [&str; 8] = [
+                "", " (old)", " (0)", " (01)", " ()", " (1) (1)", "(1)", MAX_NUMBER,
+            ];
+            let numbered = repository.to_owned();
+            let suffixed = repository.to_owned();
+            hegel::one_of!(
+                gs::integers::<usize>()
+                    .min_value(1)
+                    .max_value(12)
+                    .map(move |number| format!("{numbered} ({number})")),
+                gs::sampled_from(SUFFIXES.to_vec())
+                    .map(move |suffix| format!("{suffixed}{suffix}")),
+                repositories(),
+            )
+            .filter(|name| name.parse::<ResourceName>().is_ok())
+        }
+
+        const MAX_NUMBER: &str = " (18446744073709551615)";
+
+        // The cases are, in order: more than 9 numbered names; names that a `LIKE` pattern
+        // would take as wildcards; a bracketed word; a name that is cut, in ASCII and where the
+        // cut is inside a character; a free name whose numbered name is taken; the highest number
+        // there is; and a deleted project.
+        #[hegel::standalone_function]
+        #[hegel::explicit_test_case(repository = "x".to_owned(), others = Vec::<String>::new(), deleted = false, runs = 12_usize)]
+        #[hegel::explicit_test_case(repository = "x_y".to_owned(), others = Vec::<String>::new(), deleted = false, runs = 3_usize)]
+        #[hegel::explicit_test_case(repository = "x%".to_owned(), others = Vec::<String>::new(), deleted = false, runs = 3_usize)]
+        #[hegel::explicit_test_case(repository = "x".to_owned(), others = vec!["x".to_owned(), "x (old)".to_owned()], deleted = false, runs = 1_usize)]
+        #[hegel::explicit_test_case(repository = "a".repeat(42), others = Vec::<String>::new(), deleted = false, runs = 3_usize)]
+        #[hegel::explicit_test_case(repository = "a".repeat(64), others = Vec::<String>::new(), deleted = false, runs = 3_usize)]
+        #[hegel::explicit_test_case(repository = "\u{57fa}".repeat(21), others = Vec::<String>::new(), deleted = false, runs = 3_usize)]
+        #[hegel::explicit_test_case(repository = "x".to_owned(), others = vec!["x (1)".to_owned()], deleted = false, runs = 1_usize)]
+        #[hegel::explicit_test_case(repository = "x".to_owned(), others = vec!["x".to_owned(), format!("x{MAX_NUMBER}")], deleted = false, runs = 1_usize)]
+        #[hegel::explicit_test_case(repository = "x".to_owned(), others = vec!["x".to_owned()], deleted = true, runs = 1_usize)]
+        fn names_each_run_s_project(
+            tc: TestCase,
+            conn: &mut DbConnection,
+            organization_id: OrganizationId,
+            elsewhere: OrganizationId,
+        ) {
+            let repository = tc.draw(repositories());
+            let others = tc.draw(gs::vecs(neighbors(&repository)).max_size(12));
+            let deleted = tc.draw(gs::booleans());
+            let runs = tc.draw(gs::integers::<usize>().min_value(1).max_value(12));
+
+            diesel::delete(schema::project::table)
+                .execute(conn)
+                .expect("Failed to delete the projects");
+            let repository: ResourceName = repository.parse().expect("Invalid name");
+            create_project(conn, elsewhere, &repository, false);
+            let mut held = HashSet::new();
+            for other in others {
+                let other: ResourceName = other.parse().expect("Invalid name");
+                if held.insert(other.clone()) {
+                    create_project(conn, organization_id, &other, deleted);
+                }
+            }
+
+            for _ in 0..runs {
+                let name = QueryProject::unique_name(conn, organization_id, repository.clone())
+                    .unwrap_or_else(|e| panic!("No name for {repository} beside {held:?}: {e:?}"));
+                assert!(!held.contains(&name), "{name} is taken: {held:?}");
+                if held.contains(&repository) {
+                    assert_numbered(&name, &repository, &held);
+                } else {
+                    assert_eq!(name, repository);
+                }
+                create_project(conn, organization_id, &name, false);
+                held.insert(name);
+            }
+        }
+
+        /// The name is the repository's, cut only as far as a number needs, with the first
+        /// number that is free.
+        fn assert_numbered(
+            name: &ResourceName,
+            repository: &ResourceName,
+            held: &HashSet<ResourceName>,
+        ) {
+            let (base, number) = name
+                .as_ref()
+                .strip_suffix(')')
+                .and_then(|name| name.rsplit_once(" ("))
+                .unwrap_or_else(|| panic!("{name} has no number"));
+            let number: usize = number.parse().expect("Invalid number");
+            for earlier in 1..number {
+                let earlier = format!("{base} ({earlier})").parse().expect("Invalid name");
+                assert!(held.contains(&earlier), "{earlier} is free, not {name}");
+            }
+
+            if base != repository.as_ref() {
+                let cut = base
+                    .strip_suffix("...")
+                    .unwrap_or_else(|| panic!("{name} is not of {repository}"));
+                assert!(repository.as_ref().starts_with(cut), "{name}");
+                let longest = format!("{base} ({})", usize::MAX);
+                assert!(
+                    longest.len() + MAX_CHAR_LEN > ResourceName::MAX_LEN,
+                    "{name} is cut too short"
+                );
+            }
+        }
+
+        #[test]
+        fn property_each_run_s_project_gets_a_free_name() {
+            let mut conn = setup_test_db();
+            let organization_id = create_base_entities(&mut conn).organization_id;
+            let elsewhere = create_organization(&mut conn);
+            names_each_run_s_project(&mut conn, organization_id, elsewhere);
+        }
     }
 
     /// Who may reach a project, and the status of each refusal, against the documented rules.

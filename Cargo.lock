@@ -1166,6 +1166,7 @@ version = "0.6.22"
 dependencies = [
  "bencher_valid",
  "gix",
+ "hegeltest",
  "schemars 0.8.22",
  "serde",
  "tempfile",
@@ -1587,7 +1588,6 @@ dependencies = [
  "mail-send",
  "oso",
  "pretty_assertions",
- "regex",
  "reqwest",
  "sentry",
  "serde",

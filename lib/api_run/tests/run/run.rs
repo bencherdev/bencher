@@ -6,6 +6,8 @@
     reason = "integration test file"
 )]
 
+use std::collections::BTreeSet;
+
 use bencher_api_tests::TestServer;
 #[cfg(feature = "plus")]
 use bencher_api_tests::oci::compute_digest;
@@ -238,6 +240,56 @@ async fn run_post_at_once_creates_the_project_once() {
             ("raced-named-project".to_owned(), user.uuid.into())
         ]
     );
+}
+
+// POST /v0/run - runs at once of one repository on many machines, all queued on the writer before
+// any of them makes its project, make a project for each machine, each with a name of its own
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn run_post_at_once_on_many_machines_creates_a_project_for_each() {
+    const MACHINES: usize = 12;
+
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Machines User", "runmachines@example.com")
+        .await;
+    let run = |machine: usize| {
+        server
+            .client
+            .post(server.api_url("/v0/run"))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&serde_json::json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": "2024-01-01T00:00:00Z",
+                "end_time": "2024-01-01T00:01:00Z",
+                "results": [bmf_v1_results().to_string()],
+                "context": {
+                    "bencher.dev/v0/repo/name": "my_repo",
+                    "bencher.dev/v0/repo/hash": "0123456789abcdef0123456789abcdef01234567",
+                    "bencher.dev/v0/testbed/fingerprint": format!("{machine:013}")
+                }
+            }))
+    };
+
+    let responses = server
+        .send_behind_the_writer(vec![(0..MACHINES).map(run).collect()])
+        .await;
+
+    let names = responses
+        .into_iter()
+        .map(|(status, body)| {
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            let report: JsonReport = serde_json::from_str(&body).expect("Failed to parse response");
+            report.project.name.to_string()
+        })
+        .collect::<BTreeSet<_>>();
+    let expected = std::iter::once("my_repo".to_owned())
+        .chain((1..MACHINES).map(|number| format!("my_repo ({number})")))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(names, expected);
 }
 
 // POST /v0/run - concurrent runs by one user to an unclaimed project, both queued on the writer

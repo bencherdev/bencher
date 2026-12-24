@@ -27,6 +27,7 @@ windows = { workspace = true, optional = true, features = [
 ] }
 
 [dev-dependencies]
+hegeltest.workspace = true
 tempfile.workspace = true
 
 [lints]

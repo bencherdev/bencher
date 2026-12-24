@@ -85,7 +85,6 @@ http.workspace = true
 # linking whatever the host happens to ship.
 libsqlite3-sys.workspace = true
 mail-send.workspace = true
-regex.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 serde_urlencoded.workspace = true
