@@ -74,6 +74,7 @@ pub fn is_conflict(error: &HttpError) -> bool {
 }
 
 /// Why a write transaction rolled back.
+#[derive(Debug)]
 pub(crate) enum InsertRefusal {
     /// The transaction itself failed.
     Diesel(diesel::result::Error),

@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+#[cfg(all(test, not(feature = "server")))]
+use hegel as _;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
