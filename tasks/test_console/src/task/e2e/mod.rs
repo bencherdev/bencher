@@ -2,7 +2,9 @@ use std::{
     fs::{self, File},
     io::{BufRead as _, BufReader},
     net::TcpListener,
+    panic::resume_unwind,
     process::{Child, Command, Stdio},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -81,9 +83,12 @@ impl E2e {
         let root = workspace_root().canonicalize_utf8()?;
         let console_dir = root.join("services/console");
 
-        let api_bin = build_bin(&root, "bencher_api", "api")?;
-        let cli_bin = build_bin(&root, "bencher_cli", "bencher")?;
-        prepare_console(self.skip_console_build, &console_dir, build_console)?;
+        let (api_bin, cli_bin) = build(self.skip_console_build, &console_dir, || {
+            Ok((
+                build_bin(&root, "bencher_api", "api")?,
+                build_bin(&root, "bencher_cli", "bencher")?,
+            ))
+        })?;
 
         let temp_dir = tempfile::tempdir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
@@ -262,6 +267,35 @@ fn workspace_root() -> Utf8PathBuf {
     Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// Build the binaries with `build_bins` and the console at the same time.
+///
+/// The WebAssembly package comes first, alone: on `aarch64` its script edits a manifest that Cargo
+/// reads. Neither side is stopped when the other fails, since a console build cut short would leave
+/// `astro.config.mjs` changed.
+fn build<T: Send>(
+    skip_console_build: bool,
+    console_dir: &Utf8Path,
+    build_bins: impl Fn() -> anyhow::Result<T> + Sync,
+) -> anyhow::Result<T> {
+    thread::scope(|scope| {
+        let mut building = None;
+        let console = prepare_console(skip_console_build, console_dir, |console_dir| {
+            npm(console_dir, &["run", "wasm"])?;
+            building = Some(scope.spawn(&build_bins));
+            build_console(console_dir)
+        });
+        let Some(building) = building else {
+            console?;
+            return build_bins();
+        };
+        let built = building.join().unwrap_or_else(|panic| resume_unwind(panic));
+        match (console, built) {
+            (Err(console), Err(bins)) => anyhow::bail!("{console:#}\n{bins:#}"),
+            (console, built) => console.and(built),
+        }
+    })
+}
+
 /// Build a binary and return its path, as Cargo reports it.
 fn build_bin(root: &Utf8Path, package: &str, bin: &str) -> anyhow::Result<Utf8PathBuf> {
     println!("Building {bin}");
@@ -317,7 +351,6 @@ fn prepare_console(
 /// Build the console with the Node adapter, leaving `astro.config.mjs` as it was.
 fn build_console(console_dir: &Utf8Path) -> anyhow::Result<()> {
     println!("Building the console");
-    npm(console_dir, &["run", "wasm"])?;
     let config_path = console_dir.join("astro.config.mjs");
     let config = fs::read_to_string(&config_path)?;
     let built = npm(console_dir, &["run", "adapter", "node"])
