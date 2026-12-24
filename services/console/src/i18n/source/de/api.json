@@ -663,5 +663,10 @@
 	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF-Version 1: eine Liste von Einträgen. Ein Eintrag nennt alles, was ein Schwellenwert prüft, daher kann eine Measure mehrere davon haben.",
 	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Das Profil, das Bencher vom Job des Berichts aufgenommen hat, mit dem Profil, mit dem es verglichen wird. Fehlt, wenn keines aufgenommen wurde, und beim Endpunkt für die Liste der Berichte.",
 	"The profile to compare it with, absent when there is none.": "Das Profil, mit dem es verglichen wird. Fehlt, wenn es keines gibt.",
-	"Why there is no base, absent when there is one.": "Warum es kein Vergleichsprofil gibt. Fehlt, wenn es eines gibt."
+	"Why there is no base, absent when there is one.": "Warum es kein Vergleichsprofil gibt. Fehlt, wenn es eines gibt.",
+	"The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.": "Die Profile, die Bencher auf den beiden Seiten des Sprungs aufgenommen hat. Fehlt, wenn keine Seite eines hat. Nur in der Ansicht eines einzelnen Changepoints enthalten.",
+	"The newest profile before the step, absent when there is none.": "Das neueste Profil vor dem Sprung. Fehlt, wenn es keines gibt.",
+	"Why there is no profile before the step, absent when there is one.": "Warum es kein Profil vor dem Sprung gibt. Fehlt, wenn es eines gibt.",
+	"The oldest profile from the step on, absent when there is none.": "Das älteste Profil ab dem Sprung. Fehlt, wenn es keines gibt.",
+	"Why there is no profile from the step on, absent when there is one.": "Warum es kein Profil ab dem Sprung gibt. Fehlt, wenn es eines gibt."
 }

@@ -31,7 +31,7 @@ import {
 import type { Flame } from "./flame";
 import { boxOf, holds, layoutOf, nodeUnder } from "./layout";
 import { type Arrow, moveFrom } from "./moves";
-import type { Opened, Undrawn } from "./open";
+import type { Opened } from "./open";
 import { nodeOf, pathOf } from "./path";
 import { foundText, nameOf, readoutOf, refusalText } from "./readout";
 import { searchFor, widestMatch } from "./search";
@@ -47,6 +47,13 @@ export interface ProfileGraphProps {
 	/** What a comparison compares; a profile with no base has one view. */
 	view: View;
 	onViewChange: (view: View) => void;
+	/** What it calls the two, to say why one is not drawn. */
+	names?: ProfileNames | undefined;
+}
+
+export interface ProfileNames {
+	profile: string;
+	base: string;
 }
 
 /** A profile, or a profile against its base, as a flame graph with its root at the top. */
@@ -54,7 +61,10 @@ const ProfileGraph = (props: ProfileGraphProps) => {
 	const narrow = useNarrow();
 	const refusal = () =>
 		props.opened && "refusal" in props.opened
-			? refusalText(props.opened.refusal, "This profile")
+			? refusalText(
+					props.opened.refusal,
+					props.names?.profile ?? "This profile",
+				)
 			: undefined;
 	return (
 		<figure aria-label="Profile" style={FIGURE}>
@@ -75,7 +85,7 @@ const ProfileGraph = (props: ProfileGraphProps) => {
 						<Graph
 							{...props}
 							flame={opened().flame}
-							base={opened().base}
+							undrawn={undrawnOf(opened(), props.names)}
 							narrow={narrow()}
 						/>
 					)}
@@ -86,6 +96,15 @@ const ProfileGraph = (props: ProfileGraphProps) => {
 };
 
 export default ProfileGraph;
+
+/** Which of the two is not in the graph, and why. */
+const undrawnOf = (
+	{ base, profile }: Extract<Opened, { flame: Flame }>,
+	names: ProfileNames | undefined,
+) =>
+	profile
+		? refusalText(profile, names?.profile ?? "This profile")
+		: base && refusalText(base, names?.base ?? "The base");
 
 /** Each a row cut in half, so a graph that goes on below is seen to. */
 const heightOf = (narrow: boolean) => (narrow ? 378 : 451);
@@ -199,8 +218,7 @@ const KEY: readonly { change: Change; sign: string; label: string }[] = [
 
 interface GraphProps extends ProfileGraphProps {
 	flame: Flame;
-	/** Why the base is not drawn. */
-	base: Undrawn | undefined;
+	undrawn: string | undefined;
 	narrow: boolean;
 }
 
@@ -493,10 +511,8 @@ const Graph = (props: GraphProps) => {
 					<Show
 						when={props.flame.base}
 						fallback={
-							<Show when={props.base}>
-								{(reason) => (
-									<span style={NOTE}>{refusalText(reason(), "The base")}</span>
-								)}
+							<Show when={props.undrawn}>
+								<span style={NOTE}>{props.undrawn}</span>
 							</Show>
 						}
 					>

@@ -13,37 +13,95 @@ export interface StoredProfile {
 /** Why the bytes of a profile are not here. */
 export type Missing = "evicted" | "forbidden" | "gone" | "network";
 
-/** Reads a stored profile, and the base to compare it with, which the profile is drawn without when it does not load. It rejects for the profile's own bytes and for `signal`. */
+/** What to read. */
+interface Asked {
+	profile: StoredProfile;
+	base: StoredProfile | undefined;
+	/** Whether the base is drawn alone where the profile never will be. */
+	baseAlone: boolean;
+}
+
+/** Reads a stored profile, and the base to compare it with, which the profile is drawn without when it does not load. It rejects for the profile's own bytes, for the base's where only it can be drawn and another try may bring them, and for `signal`. */
 export const openStored = async (
 	api: Api,
 	slug: string,
-	profile: StoredProfile,
-	base: StoredProfile | undefined,
+	{ profile, base, baseAlone }: Asked,
 	signal: AbortSignal,
 ): Promise<Opened> => {
-	const bytes = async ({ report, artifact }: StoredProfile) => {
+	const asked = new Map<StoredProfile, Promise<Blob>>();
+	const bytes = (stored: StoredProfile) => {
+		const { report, artifact } = stored;
 		const path = `/v0/projects/${encodeURIComponent(slug)}/reports/${report}/artifacts/${artifact.uuid}`;
-		return (await api.get(path, signal, (response) => response.blob())).data;
+		const file =
+			asked.get(stored) ??
+			api
+				.get(path, signal, (response) => response.blob())
+				.then(({ data }) => data);
+		asked.set(stored, file);
+		return file;
 	};
-	// A file past the limit is never drawn, so it is not downloaded.
-	const isTooLarge = ({ artifact }: StoredProfile) =>
-		artifact.size > LIMITS.compressed;
-	if (isTooLarge(profile)) {
-		return { refusal: "too-large" };
+	const open = async (profile: StoredProfile, base?: StoredProfile) => {
+		if (isTooLarge(profile)) {
+			return { refusal: "too-large" } as const;
+		}
+		const [own, other] = await Promise.all([
+			bytes(profile),
+			base &&
+				(isTooLarge(base)
+					? ("too-large" as const)
+					: bytes(base).catch(undrawnFor)),
+		]);
+		let undrawn = other;
+		if (typeof undrawn !== "string") {
+			const opened = await readProfile({ profile: own, base: undrawn }, signal);
+			if (!(undrawn && isTooSlow(opened))) {
+				return opened;
+			}
+			// Without its base, the profile may take less than the limit.
+			undrawn = "too-slow";
+		}
+		const opened = await readProfile({ profile: own, base: undefined }, signal);
+		return "flame" in opened ? { ...opened, base: undrawn } : opened;
+	};
+	const openBase = async (profile: Undrawn): Promise<Opened | undefined> => {
+		if (!(base && baseAlone)) {
+			return undefined;
+		}
+		const opened = await open(base).catch((error) => {
+			signal.throwIfAborted();
+			if (missingOf(error) === "network") {
+				throw new BaseNotLoaded();
+			}
+		});
+		return opened && "flame" in opened ? { ...opened, profile } : undefined;
+	};
+	try {
+		const opened = await open(profile, base);
+		return "flame" in opened
+			? opened
+			: ((await openBase(opened.refusal)) ?? opened);
+	} catch (error) {
+		const missing = missingOf(error);
+		const opened =
+			missing === "evicted" || missing === "gone"
+				? await openBase(missing)
+				: undefined;
+		if (!opened) {
+			throw error;
+		}
+		return opened;
 	}
-	const [own, other] = await Promise.all([
-		bytes(profile),
-		base &&
-			(isTooLarge(base)
-				? ("too-large" as const)
-				: bytes(base).catch(undrawnFor)),
-	]);
-	if (typeof other !== "string") {
-		return readProfile({ profile: own, base: other }, signal);
-	}
-	const opened = await readProfile({ profile: own, base: undefined }, signal);
-	return "flame" in opened ? { ...opened, base: other } : opened;
 };
+
+/** The base alone can be drawn, and did not load. */
+export class BaseNotLoaded extends Error {}
+
+const isTooSlow = (opened: Opened) =>
+	"refusal" in opened && opened.refusal === "too-slow";
+
+/** A file past the limit is never drawn, so it is not downloaded. */
+const isTooLarge = ({ artifact }: StoredProfile) =>
+	artifact.size > LIMITS.compressed;
 
 /** Why a base whose bytes did not come is not drawn. */
 const undrawnFor = (error: unknown): Undrawn => {

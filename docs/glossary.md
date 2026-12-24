@@ -167,6 +167,7 @@ Glossary of terms for Bencher concepts.
   The job cannot see or change it.
 - **Profile**:
   Samples of where a job spent its time, taken by Bencher in an execution of its own whose results enter no report, and stored as a `.pprof` artifact.
+  A Report compares its Profile with an earlier one, and a Changepoint compares the Profiles on the two sides of its step.
 - **Callback**:
   An HTTP request Bencher sends once when a bare metal Job reaches a terminal state, supplied with the Run.
   A Callback operates like a per-Run webhook.

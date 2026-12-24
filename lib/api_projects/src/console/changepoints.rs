@@ -559,16 +559,16 @@ fn detail(
     })
 }
 
-/// A changepoint with when it was confirmed, and with its scans when asked.
+/// A changepoint with when it was confirmed, as its own view serves it when asked.
 fn console_json(
     conn: &mut DbConnection,
     project: &QueryProject,
     query_changepoint: QueryChangepoint,
-    scans: bool,
+    view: bool,
 ) -> Result<JsonConsoleChangepoint, HttpError> {
     let confirmed = confirmed(conn, query_changepoint.id)?.unwrap_or(query_changepoint.created);
-    let changepoint = if scans {
-        query_changepoint.into_json_with_scans_for_project(conn, project)?
+    let changepoint = if view {
+        query_changepoint.into_json_view_for_project(conn, project)?
     } else {
         query_changepoint.into_json_for_project(conn, project)?
     };

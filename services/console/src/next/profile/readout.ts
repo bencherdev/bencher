@@ -78,10 +78,8 @@ export const countText = (count: number, many: string): string =>
 	`${formatCount(count)} ${count === 1 ? many.replace(/s$/, "") : many}`;
 
 /** Why a profile is not drawn, in one line. */
-export const refusalText = (
-	reason: Undrawn,
-	profile: "This profile" | "The base",
-): string => `${profile} ${REFUSALS[reason]}`;
+export const refusalText = (reason: Undrawn, profile: string): string =>
+	`${profile} ${REFUSALS[reason]}`;
 
 const REFUSALS: Readonly<Record<Undrawn, string>> = {
 	evicted: "was evicted",

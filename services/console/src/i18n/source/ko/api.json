@@ -663,5 +663,10 @@
 	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF 버전 1: 항목의 목록입니다. 항목은 임계값이 검사하는 모든 것을 명시하므로, 하나의 측정에 여러 항목이 있을 수 있습니다.",
 	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Bencher가 보고서의 작업에서 수집한 프로파일과 비교할 프로파일입니다. 수집한 것이 없을 때와 보고서 목록 엔드포인트에서는 생략됩니다.",
 	"The profile to compare it with, absent when there is none.": "비교할 프로파일입니다. 없으면 생략됩니다.",
-	"Why there is no base, absent when there is one.": "비교할 프로파일이 없는 이유입니다. 있으면 생략됩니다."
+	"Why there is no base, absent when there is one.": "비교할 프로파일이 없는 이유입니다. 있으면 생략됩니다.",
+	"The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.": "Bencher가 단계 변화의 양쪽에서 수집한 프로파일입니다. 어느 쪽에도 없으면 생략됩니다. changepoint 하나를 볼 때만 제공됩니다.",
+	"The newest profile before the step, absent when there is none.": "단계 변화 이전의 가장 최근 프로파일입니다. 없으면 생략됩니다.",
+	"Why there is no profile before the step, absent when there is one.": "단계 변화 이전의 프로파일이 없는 이유입니다. 있으면 생략됩니다.",
+	"The oldest profile from the step on, absent when there is none.": "단계 변화부터 그 이후의 가장 오래된 프로파일입니다. 없으면 생략됩니다.",
+	"Why there is no profile from the step on, absent when there is one.": "단계 변화부터 그 이후의 프로파일이 없는 이유입니다. 있으면 생략됩니다."
 }

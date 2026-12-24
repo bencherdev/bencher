@@ -1,10 +1,12 @@
-//! Reports whose jobs took a profile. No runner takes one here, so each file goes up through the
-//! API as a user's, and is then written into the API's database as the profile of the report's job.
+//! Reports whose jobs took a profile, and changepoints among them. No runner takes one here, so each
+//! file goes up through the API as a user's, and is then written into the API's database as the
+//! profile of the report's job. Only the detector writes a changepoint, so each is written as it
+//! leaves one, once the reports are in and the threshold holds its changepoint model.
 
 use anyhow::Context as _;
 use bencher_json::{
-    DateTime, JobUuid, JsonArtifact, JsonArtifactUpload, JsonOrganization, JsonProject, JsonReport,
-    Sha256,
+    ChangepointUuid, DateTime, JobUuid, JsonArtifact, JsonArtifactUpload, JsonOrganization,
+    JsonProject, JsonReport, JsonThreshold, Sha256,
 };
 use camino::Utf8Path;
 use diesel::{Connection as _, RunQueryDsl as _, SqliteConnection};
@@ -20,6 +22,13 @@ const NAME: &str = "Loaded Skins";
 const CHANGE: &str = "faster-hash";
 /// A branch with no start point, whose first profile was evicted.
 const RELEASE: &str = "release";
+/// A branch with no start point, whose latency steps at its third version.
+const NIGHTLY: &str = "nightly";
+/// Its versions: a profile in each of the first 3, none in the next, and one evicted in the last.
+const NIGHTLY_VERSIONS: std::ops::RangeInclusive<u8> = 6..=LAST;
+const STEP: u8 = 8;
+/// The newest version of every branch.
+const LAST: u8 = 10;
 
 /// About 10 seconds of a small benchmark, before and after a change to it.
 const BEFORE: &[u8] = include_bytes!("profiles/before.pprof");
@@ -49,6 +58,22 @@ pub(super) struct SeedProfiles {
     evicted: String,
     /// The next on `release`, whose base is the evicted one.
     evicted_base: String,
+    changepoints: SeedChangepoints,
+}
+
+/// Changepoints on lines of `nightly`, by the profiles around their steps.
+#[derive(Debug, Serialize)]
+struct SeedChangepoints {
+    /// One on each side.
+    both: ChangepointUuid,
+    /// The same, dismissed.
+    dismissed: ChangepointUuid,
+    /// One before, and none from the step to the next one, a version after.
+    before: ChangepointUuid,
+    /// None before, at the branch's first version.
+    after: ChangepointUuid,
+    /// One before, and an evicted one after.
+    evicted: ChangepointUuid,
 }
 
 pub(super) async fn seed(
@@ -80,6 +105,7 @@ pub(super) async fn seed(
     lab.profile(&evicted, BEFORE, true).await?;
     let evicted_base = lab.report(RELEASE, 5, None, 1).await?;
     lab.profile(&evicted_base, AFTER, false).await?;
+    let changepoints = lab.nightly().await?;
     drop(lab);
 
     Ok(SeedProfiles {
@@ -88,6 +114,7 @@ pub(super) async fn seed(
         change,
         evicted,
         evicted_base,
+        changepoints,
     })
 }
 
@@ -96,6 +123,11 @@ impl SeedProfiles {
     pub(super) fn change(&self) -> (&SeedProject, &str) {
         (&self.project, &self.change)
     }
+
+    /// The project's changepoint with a profile on each side.
+    pub(super) fn changepoint(&self) -> ChangepointUuid {
+        self.changepoints.both
+    }
 }
 
 struct Lab<'a> {
@@ -103,6 +135,22 @@ struct Lab<'a> {
     token: &'a str,
     project: &'a JsonProject,
     db: SqliteConnection,
+}
+
+const ACTIVE: i32 = 0;
+const DISMISSED: i32 = 1;
+
+fn benchmark_name(benchmark: usize) -> String {
+    format!("report::parse_{benchmark:03}")
+}
+
+/// Nanoseconds, a fifth more from the step of `nightly` on.
+fn latency(benchmark: usize, version: u8) -> usize {
+    if version < STEP {
+        1_000 + 10 * benchmark
+    } else {
+        1_200 + 12 * benchmark
+    }
 }
 
 fn hash(version: u8) -> String {
@@ -122,7 +170,99 @@ impl Lab<'_> {
         Ok(())
     }
 
-    /// A report of 2 iterations on `branch`, `6 - version` hours ago, started from `main` at the
+    /// The reports of `nightly`, the profiles of their jobs, and the changepoints on their lines.
+    async fn nightly(&mut self) -> anyhow::Result<SeedChangepoints> {
+        for version in NIGHTLY_VERSIONS {
+            let report = self.report(NIGHTLY, version, None, 5).await?;
+            match version {
+                ..STEP => self.profile(&report, BEFORE, false).await?,
+                STEP => self.profile(&report, AFTER, false).await?,
+                LAST => self.profile(&report, AFTER, true).await?,
+                _ => self.job(&report)?,
+            }
+        }
+        let thresholds = format!("/v0/projects/{}/thresholds", self.project.slug);
+        let threshold: JsonThreshold = self
+            .api
+            .send(
+                Method::Post,
+                &thresholds,
+                self.token,
+                &serde_json::json!({
+                    "branch": NIGHTLY,
+                    "testbed": TESTBED,
+                    "measure": "latency",
+                    "test": "t_test",
+                    "upper_boundary": 0.99,
+                    "changepoint_model": {
+                        "test": "changepoint",
+                        "max_sample_size": 64,
+                        "upper_boundary": 0.05,
+                        "significance": 0.001,
+                    },
+                }),
+            )
+            .await?;
+        let mut write = |benchmark: usize, version: u8, status: i32| {
+            self.changepoint(&threshold, benchmark, version, status)
+        };
+        let both = write(0, STEP, ACTIVE)?;
+        let before = write(1, STEP + 1, ACTIVE)?;
+        write(1, LAST, ACTIVE)?;
+        Ok(SeedChangepoints {
+            both,
+            dismissed: write(4, STEP, DISMISSED)?,
+            before,
+            after: write(3, 6, ACTIVE)?,
+            evicted: write(2, STEP + 1, ACTIVE)?,
+        })
+    }
+
+    /// A changepoint on the latency of a benchmark at the version, found and confirmed by 1 scan.
+    fn changepoint(
+        &mut self,
+        threshold: &JsonThreshold,
+        benchmark: usize,
+        version: u8,
+        status: i32,
+    ) -> anyhow::Result<ChangepointUuid> {
+        let uuid = ChangepointUuid::new();
+        let (before, after) = (latency(benchmark, STEP - 1), latency(benchmark, STEP));
+        let written = diesel::sql_query(format!(
+            "INSERT INTO changepoint (uuid, project_id, head_id, testbed_id, spec_id, benchmark_id, \
+             variant_id, measure_id, metric, version_id, threshold_id, model_id, mean_before, \
+             mean_after, stddev_before, stddev_after, pvalue, tstatistic, degrees_of_freedom, status, \
+             created, modified) \
+             SELECT '{uuid}', report.project_id, report.head_id, report.testbed_id, report.spec_id, \
+             benchmark.id, report_benchmark.variant_id, threshold.measure_id, 'value', \
+             report.version_id, threshold.id, threshold.changepoint_model_id, {before}, {after}, 4, 5, \
+             0.00002, -12.5, 3, {status}, {NOW}, {NOW} \
+             FROM threshold \
+             JOIN branch ON branch.id = threshold.branch_id \
+             JOIN report ON report.head_id = branch.head_id \
+             JOIN version ON version.id = report.version_id AND version.hash = '{hash}' \
+             JOIN report_benchmark ON report_benchmark.report_id = report.id \
+             AND report_benchmark.iteration = 0 \
+             JOIN benchmark ON benchmark.id = report_benchmark.benchmark_id \
+             AND benchmark.name = '{name}' \
+             WHERE threshold.uuid = '{threshold}'",
+            hash = hash(version),
+            name = benchmark_name(benchmark),
+            threshold = threshold.uuid,
+        ))
+        .execute(&mut self.db)?;
+        anyhow::ensure!(written == 1, "No line to write changepoint {uuid} on");
+        diesel::sql_query(format!(
+            "INSERT INTO changepoint_scan (changepoint_id, mean_before, mean_after, stddev_before, \
+             stddev_after, pvalue, tstatistic, degrees_of_freedom, points_hash, created) \
+             SELECT id, mean_before, mean_after, stddev_before, stddev_after, pvalue, tstatistic, \
+             degrees_of_freedom, 0, created FROM changepoint WHERE uuid = '{uuid}'"
+        ))
+        .execute(&mut self.db)?;
+        Ok(uuid)
+    }
+
+    /// A report of 2 iterations on `branch`, `11 - version` hours ago, started from `main` at the
     /// version `start_point`, with 2 lines for each of `benchmarks`.
     async fn report(
         &self,
@@ -131,16 +271,16 @@ impl Lab<'_> {
         start_point: Option<u8>,
         benchmarks: usize,
     ) -> anyhow::Result<String> {
-        let start = NOW - (6 - i64::from(version)) * HOUR;
+        let start = NOW - (1 + i64::from(LAST - version)) * HOUR;
         let results: serde_json::Map<String, serde_json::Value> = (0..benchmarks)
             .map(|benchmark| {
                 let entry = serde_json::json!([{
                     "measures": {
-                        "latency": { "value": 1_000 + 10 * benchmark },
+                        "latency": { "value": latency(benchmark, version) },
                         "throughput": { "value": 500 + benchmark },
                     },
                 }]);
-                (format!("report::parse_{benchmark:03}"), entry)
+                (benchmark_name(benchmark), entry)
             })
             .collect();
         let results = serde_json::Value::Object(results).to_string();
@@ -204,6 +344,34 @@ impl Lab<'_> {
     /// Store `bytes` as the profile that Bencher took of the report's job, after 2 iterations.
     async fn profile(&mut self, report: &str, bytes: &[u8], evicted: bool) -> anyhow::Result<()> {
         let artifact = self.upload(report, 2, PROFILE, bytes).await?.uuid;
+        self.job(report)?;
+        let evicted = if evicted {
+            NOW.to_string()
+        } else {
+            "NULL".to_owned()
+        };
+        let execution = JobUuid::new();
+        self.write(
+            report,
+            &[
+                format!(
+                    "INSERT INTO job_execution (uuid, job_id, report_id, iteration, runner_id, \
+                     timeout, status, sent, last_heartbeat) \
+                     SELECT '{execution}', job.id, job.report_id, 2, \
+                     (SELECT id FROM runner WHERE slug = 'fryer'), 3600, 2, {NOW}, {NOW} \
+                     FROM job JOIN report ON report.id = job.report_id WHERE report.uuid = '{report}'"
+                ),
+                format!(
+                    "UPDATE artifact SET evicted = {evicted}, job_execution_id = \
+                     (SELECT id FROM job_execution WHERE uuid = '{execution}') \
+                     WHERE uuid = '{artifact}'"
+                ),
+            ],
+        )
+    }
+
+    /// The report's job, processed, as one with its results in.
+    fn job(&mut self, report: &str) -> anyhow::Result<()> {
         let config = serde_json::json!({
             "registry": "https://registry.bencher.dev",
             "project": self.project.uuid,
@@ -213,40 +381,34 @@ impl Lab<'_> {
             "iter": 2,
             "profile": true,
         });
-        let evicted = if evicted {
-            NOW.to_string()
-        } else {
-            "NULL".to_owned()
-        };
-        let (job, execution) = (JobUuid::new(), JobUuid::new());
+        let job = JobUuid::new();
+        self.write(
+            report,
+            &[
+                format!(
+                    "UPDATE report SET spec_id = (SELECT id FROM spec WHERE slug = '{SPEC}') \
+                     WHERE uuid = '{report}'"
+                ),
+                format!(
+                    "INSERT INTO job (uuid, organization_id, project_id, report_id, source_ip, \
+                     spec_id, config, timeout, priority, status, started, completed, created, modified) \
+                     SELECT '{job}', project.organization_id, project.id, report.id, '127.0.0.1', \
+                     report.spec_id, '{config}', 3600, 0, 4, {NOW}, {NOW}, {NOW}, {NOW} \
+                     FROM report JOIN project ON project.id = report.project_id \
+                     WHERE report.uuid = '{report}'"
+                ),
+                format!(
+                    "INSERT INTO job_duration_by_report (report_id, job_duration) \
+                     SELECT id, {REPORT_DURATION} FROM report WHERE uuid = '{report}'"
+                ),
+            ],
+        )
+    }
+
+    fn write(&mut self, report: &str, statements: &[String]) -> anyhow::Result<()> {
         self.db
             .transaction(|conn| {
-                for statement in [
-                    format!(
-                        "UPDATE report SET spec_id = (SELECT id FROM spec WHERE slug = '{SPEC}') \
-                         WHERE uuid = '{report}'"
-                    ),
-                    // Processed, as a job with its results in.
-                    format!(
-                        "INSERT INTO job (uuid, organization_id, project_id, report_id, source_ip, \
-                         spec_id, config, timeout, priority, status, started, completed, created, modified) \
-                         SELECT '{job}', project.organization_id, project.id, report.id, '127.0.0.1', \
-                         report.spec_id, '{config}', 3600, 0, 4, {NOW}, {NOW}, {NOW}, {NOW} \
-                         FROM report JOIN project ON project.id = report.project_id \
-                         WHERE report.uuid = '{report}'"
-                    ),
-                    format!(
-                        "INSERT INTO job_execution (uuid, job_id, report_id, iteration, runner_id, \
-                         timeout, status, sent, last_heartbeat) \
-                         SELECT '{execution}', id, report_id, 2, (SELECT id FROM runner WHERE slug = 'fryer'), \
-                         3600, 2, {NOW}, {NOW} FROM job WHERE uuid = '{job}'"
-                    ),
-                    format!(
-                        "UPDATE artifact SET evicted = {evicted}, job_execution_id = \
-                         (SELECT id FROM job_execution WHERE uuid = '{execution}') \
-                         WHERE uuid = '{artifact}'"
-                    ),
-                ] {
+                for statement in statements {
                     diesel::sql_query(statement).execute(conn)?;
                 }
                 Ok::<_, diesel::result::Error>(())

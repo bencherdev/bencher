@@ -1195,7 +1195,7 @@ for (const [width, viewport] of [
 					).toBeAttached();
 				},
 				undefined,
-				"Alerts",
+				"Alerts 5 active",
 			);
 			report(`report with a profile cold load ${width}`, cost);
 			const ceiling = ceilings.profiledReportColdLoad;
@@ -1984,7 +1984,8 @@ const expectChangepointsColdLoad = (
 	cost: Cost,
 	ceiling:
 		| typeof ceilings.changepointsColdLoad
-		| typeof ceilings.changepointColdLoad,
+		| typeof ceilings.changepointColdLoad
+		| typeof ceilings.profiledChangepointColdLoad,
 ) => {
 	expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
 		ceiling.apiAnswersBeforePaint,
@@ -2050,6 +2051,30 @@ test("a cold load of a changepoint holds its speed ceilings", async ({
 	);
 	report("changepoint cold load", cost);
 	expectChangepointsColdLoad(page, cost, ceilings.changepointColdLoad);
+});
+
+// Kills a changepoint whose plot waits on its profiles, a profile whose code
+// grows or brings a stylesheet, and a page that shifts as its frame arrives.
+test("a cold load of a changepoint with a profile holds its speed ceilings", async ({
+	page,
+}) => {
+	const { project, changepoints } = seed.profiles;
+	const cost = await coldLoad(
+		page,
+		consolePath(project.slug, `alerts/changepoints/${changepoints.both}`),
+		async () => {
+			await expect(
+				page.getByRole("figure").getByRole("group").first(),
+			).toBeVisible();
+			await expect(
+				page.getByRole("region", { name: "Profile" }),
+			).toBeAttached();
+		},
+		() => 500,
+		"Alerts 5 active",
+	);
+	report("changepoint with a profile cold load", cost);
+	expectChangepointsColdLoad(page, cost, ceilings.profiledChangepointColdLoad);
 });
 
 // Kills a move to an alert that refetches the shell or the list, asks for

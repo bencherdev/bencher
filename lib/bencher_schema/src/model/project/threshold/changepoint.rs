@@ -11,7 +11,7 @@ use diesel::{
 };
 use dropshot::HttpError;
 
-use super::{QueryThreshold, ThresholdId, model::ModelId};
+use super::{QueryThreshold, ThresholdId, changepoint_profile, model::ModelId};
 use crate::{
     context::DbConnection,
     error::{BencherResource, assert_parentage, resource_not_found_err, resource_not_found_error},
@@ -407,6 +407,7 @@ impl QueryChangepoint {
             degrees_of_freedom: degrees_of_freedom.into(),
             percent_change: percent_change.is_finite().then_some(percent_change),
             scans: None,
+            profile: None,
             status,
             supersedes,
             created,
@@ -414,7 +415,35 @@ impl QueryChangepoint {
         })
     }
 
-    /// The changepoint as its own view serves it, with its scans.
+    /// The line the changepoint is on.
+    pub fn line(&self) -> ChangepointLine {
+        ChangepointLine {
+            project_id: self.project_id,
+            head_id: self.head_id,
+            testbed_id: self.testbed_id,
+            spec_id: self.spec_id,
+            benchmark_id: self.benchmark_id,
+            variant_id: self.variant_id,
+            measure_id: self.measure_id,
+            metric: self.metric.clone(),
+        }
+    }
+
+    /// The changepoint as its own view serves it, with its scans and the profiles on the two sides
+    /// of its step.
+    pub fn into_json_view_for_project(
+        self,
+        conn: &mut DbConnection,
+        project: &QueryProject,
+    ) -> Result<JsonChangepoint, HttpError> {
+        let profile = changepoint_profile::around_step(conn, &self)
+            .map_err(resource_not_found_err!(Changepoint, self.uuid))?;
+        let mut json = self.into_json_with_scans_for_project(conn, project)?;
+        json.profile = profile;
+        Ok(json)
+    }
+
+    /// The changepoint with its scans, as a change of its status answers.
     pub fn into_json_with_scans_for_project(
         self,
         conn: &mut DbConnection,

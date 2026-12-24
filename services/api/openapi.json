@@ -13498,6 +13498,15 @@
             "type": "number",
             "format": "double"
           },
+          "profile": {
+            "nullable": true,
+            "description": "The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonChangepointProfile"
+              }
+            ]
+          },
           "pvalue": {
             "description": "The two-sided p value of Student's t-test on the two sides.",
             "type": "number",
@@ -13575,6 +13584,48 @@
           "uuid",
           "variant"
         ]
+      },
+      "JsonChangepointProfile": {
+        "description": "The profiles that Bencher took on the two sides of a changepoint's step.\n\nBoth are of jobs that report the changepoint's line, with the same image repository and command. Each is the nearest to the step, and no other changepoint on the line is between them.",
+        "type": "object",
+        "properties": {
+          "after": {
+            "nullable": true,
+            "description": "The oldest profile from the step on, absent when there is none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonStepProfile"
+              }
+            ]
+          },
+          "before": {
+            "nullable": true,
+            "description": "The newest profile before the step, absent when there is none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonStepProfile"
+              }
+            ]
+          },
+          "missing_after": {
+            "nullable": true,
+            "description": "Why there is no profile from the step on, absent when there is one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissingStepProfileReason"
+              }
+            ]
+          },
+          "missing_before": {
+            "nullable": true,
+            "description": "Why there is no profile before the step, absent when there is one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissingStepProfileReason"
+              }
+            ]
+          }
+        }
       },
       "JsonChangepointScan": {
         "description": "What one scan that found a changepoint measured.",
@@ -20424,6 +20475,36 @@
           }
         }
       },
+      "JsonStepProfile": {
+        "description": "A profile on one side of a changepoint's step.",
+        "type": "object",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/JsonArtifact"
+          },
+          "report": {
+            "description": "The report that holds it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportUuid"
+              }
+            ]
+          },
+          "version": {
+            "description": "The version of that report.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonVersion"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifact",
+          "report",
+          "version"
+        ]
+      },
       "JsonTestbed": {
         "type": "object",
         "properties": {
@@ -22060,6 +22141,32 @@
           },
           {
             "description": "A reason this version does not know.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      },
+      "MissingStepProfileReason": {
+        "description": "The reasons a side of a changepoint's step has no profile.",
+        "oneOf": [
+          {
+            "description": "Bencher took none of this image and command between this step and the next changepoint on that side.",
+            "type": "string",
+            "enum": [
+              "never_taken"
+            ]
+          },
+          {
+            "description": "Every such profile that the search read was evicted.",
+            "type": "string",
+            "enum": [
+              "evicted"
+            ]
+          },
+          {
+            "description": "Another reason, such as a search that ended before it read every profile.",
             "type": "string",
             "enum": [
               "other"

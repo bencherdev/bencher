@@ -47,6 +47,8 @@ pub mod license;
 mod log;
 #[cfg(feature = "plus")]
 pub mod oci;
+#[cfg(feature = "plus")]
+pub mod profiles;
 mod seed;
 
 #[cfg(feature = "plus")]

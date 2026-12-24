@@ -966,6 +966,45 @@ export interface JsonChangepointScan {
 	created: string;
 }
 
+/** A profile on one side of a changepoint's step. */
+export interface JsonStepProfile {
+	artifact: JsonArtifact;
+	/** The report that holds it. */
+	report: Uuid;
+	/** The version of that report. */
+	version: JsonVersion;
+}
+
+/** The reasons a side of a changepoint's step has no profile. */
+export enum MissingStepProfileReason {
+	/**
+	 * Bencher took none of this image and command between this step and the next changepoint on
+	 * that side.
+	 */
+	NeverTaken = "never_taken",
+	/** Every such profile that the search read was evicted. */
+	Evicted = "evicted",
+	/** Another reason, such as a search that ended before it read every profile. */
+	Other = "other",
+}
+
+/**
+ * The profiles that Bencher took on the two sides of a changepoint's step.
+ * 
+ * Both are of jobs that report the changepoint's line, with the same image repository and command.
+ * Each is the nearest to the step, and no other changepoint on the line is between them.
+ */
+export interface JsonChangepointProfile {
+	/** The newest profile before the step, absent when there is none. */
+	before?: JsonStepProfile;
+	/** Why there is no profile before the step, absent when there is one. */
+	missing_before?: MissingStepProfileReason;
+	/** The oldest profile from the step on, absent when there is none. */
+	after?: JsonStepProfile;
+	/** Why there is no profile from the step on, absent when there is one. */
+	missing_after?: MissingStepProfileReason;
+}
+
 /** The status of a changepoint a user can see. */
 export enum ChangepointStatus {
 	/** The changepoint is active. */
@@ -1022,6 +1061,12 @@ export interface JsonChangepoint {
 	 * Served only by the view of one changepoint.
 	 */
 	scans?: JsonChangepointScan[];
+	/**
+	 * The profiles that Bencher took on the two sides of the step.
+	 * Absent when neither side has one.
+	 * Served only by the view of one changepoint.
+	 */
+	profile?: JsonChangepointProfile;
 	status: ChangepointStatus;
 	/**
 	 * The withdrawn changepoint this one supersedes: a step on the same line and side that moved

@@ -10,6 +10,7 @@
 use bencher_api_tests::{
     TestServer, TestServerOptions, TestUser,
     helpers::{base_timestamp, get_empty_variant, get_project_id, grant_project_role},
+    profiles::Profiler,
 };
 use bencher_json::{
     ChangepointUuid, DateTime, DateTimeMillis, HeadIdempotencyKey, JsonChangepoint,
@@ -745,6 +746,23 @@ async fn changepoints_name_the_changepoint_they_supersede() {
         .expect("Failed to count the changepoints");
     assert_eq!(left, 0, "the project took both changepoints");
     assert_eq!(broken_keys(&server), Vec::<String>::new());
+}
+
+/// Give the report at the version of the line's changepoints a profile, on the spec of its job.
+fn take_profile(server: &TestServer, line: &LineIds) {
+    let profiler = Profiler::new(server);
+    let report = schema::report::table
+        .filter(schema::report::version_id.eq(line.version_id.expect("a version")))
+        .filter(schema::report::testbed_id.eq(line.testbed_id))
+        .select(schema::report::uuid)
+        .first(&mut server.db_conn())
+        .expect("Failed to get the report");
+    profiler.take(server, report);
+    diesel::update(schema::changepoint::table)
+        .filter(schema::changepoint::project_id.eq(line.project_id))
+        .set(schema::changepoint::spec_id.eq(profiler.spec_id()))
+        .execute(&mut server.db_conn())
+        .expect("Failed to set the spec of the changepoints");
 }
 
 /// Link a changepoint to the withdrawn changepoint it supersedes.
@@ -2739,6 +2757,7 @@ async fn console_changepoints_change_by_filter() {
 // A changepoint's console view holds it with its scans and when it was confirmed, the withdrawn
 // changepoints it supersedes newest first, the one that supersedes it, and its line 4 weeks either
 // side of its version. A candidate, and a changepoint of another project, are not found.
+// Kills: a chain whose changepoints bring their scans, or a search for the profiles of each.
 #[tokio::test]
 async fn console_changepoint_view_holds_its_chain_and_its_line() {
     let server = TestServer::new().await;
@@ -2753,6 +2772,11 @@ async fn console_changepoint_view_holds_its_chain_and_its_line() {
     insert_scan(&server, third, 110.0, 6);
     supersede(&server, third, second);
     let candidate = insert(&server, &main, ChangepointState::Candidate, STEP, 7, 7);
+    take_profile(&server, &main);
+    let is_bare = |row: &Value| {
+        let changepoint = row["changepoint"].as_object().expect("a changepoint");
+        !changepoint.contains_key("scans") && !changepoint.contains_key("profile")
+    };
 
     let (status, body) = console(&server, &f, Method::GET, &format!("/{third}"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -2767,9 +2791,13 @@ async fn console_changepoint_view_holds_its_chain_and_its_line() {
             .map(Vec::len),
         Some(1)
     );
-    let chain = body["supersedes"]
-        .as_array()
-        .expect("a chain")
+    assert!(
+        body["changepoint"]["changepoint"]["profile"]["after"].is_object(),
+        "{body}"
+    );
+    let chain = body["supersedes"].as_array().expect("a chain");
+    assert!(chain.iter().all(is_bare), "{body}");
+    let chain = chain
         .iter()
         .map(|row| (row["changepoint"]["uuid"].clone(), row["confirmed"].clone()))
         .collect::<Vec<_>>();
@@ -2806,6 +2834,7 @@ async fn console_changepoint_view_holds_its_chain_and_its_line() {
         body["superseded_by"]["changepoint"]["uuid"],
         third.to_string()
     );
+    assert!(is_bare(&body["superseded_by"]), "{body}");
 
     let (status, body) = console(&server, &f, Method::GET, &format!("/{candidate}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");

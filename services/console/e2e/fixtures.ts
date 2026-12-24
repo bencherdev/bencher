@@ -60,7 +60,7 @@ export interface Seed {
 		/** Each with one run that alerted and still runs, which a test adds an alerting report to: one per repeat. */
 		held: SeedProject[];
 	};
-	/** A version 1 project whose jobs took profiles, and its reports by what they compare theirs with. */
+	/** A version 1 project whose jobs took profiles: its reports by what they compare theirs with, and its changepoints. */
 	profiles: {
 		project: SeedProject;
 		/** The first of `main`, with no earlier profile. */
@@ -71,6 +71,19 @@ export interface Seed {
 		evicted: string;
 		/** The next on `release`, whose base is the evicted one. */
 		evicted_base: string;
+		/** On lines of `nightly`, whose latency steps, by the profiles around their steps. */
+		changepoints: {
+			/** Of versions 1 and 2, one on each side. */
+			both: string;
+			/** The same, dismissed. */
+			dismissed: string;
+			/** One before, and none from the step to the next one. */
+			before: string;
+			/** None before the branch's first version, and one after. */
+			after: string;
+			/** One before, and an evicted one after. */
+			evicted: string;
+		};
 	};
 	/** The admin's version 1 project with the newest report, in an organization no test changes. */
 	admin_newest: SeedProject;

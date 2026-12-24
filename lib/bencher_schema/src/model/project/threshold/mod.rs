@@ -54,6 +54,8 @@ pub mod changepoint;
 #[cfg(feature = "plus")]
 pub mod changepoint_pending;
 #[cfg(feature = "plus")]
+mod changepoint_profile;
+#[cfg(feature = "plus")]
 pub mod changepoint_scan;
 #[cfg(feature = "plus")]
 pub mod changepoint_watcher;

@@ -6,6 +6,7 @@ use bencher_api_tests::{
     TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
     helpers::{oauth_server, set_job_status},
     oci::create_oci_manifest,
+    profiles::Profiler,
 };
 use bencher_json::{
     BenchmarkUuid, BranchUuid, ChangepointUuid, DateTime, DateTimeMillis, JobStatus, MeasureUuid,
@@ -925,6 +926,7 @@ async fn mcp_threshold_changepoint_model() {
 // the changepoint model it was judged against, and let a project key move one between active and
 // dismissed, and only between those two.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one assertion per tool and status")]
 async fn mcp_changepoint_tools() {
     let server = TestServer::new().await;
     let user = server.signup("MCP Steps", "mcp-steps@bencher.dev").await;
@@ -1005,11 +1007,26 @@ async fn mcp_changepoint_tools() {
         "{viewed}"
     );
 
+    // The profile that Bencher took at the step, whose job ran on a spec of its own
+    let profiler = Profiler::new(&server);
+    let report = report["uuid"].as_str().expect("Missing UUID");
+    let artifact = profiler.take(&server, report.parse().expect("Invalid UUID"));
+    diesel::update(schema::changepoint::table.filter(schema::changepoint::uuid.eq(&active)))
+        .set(schema::changepoint::spec_id.eq(profiler.spec_id()))
+        .execute(&mut server.db_conn())
+        .expect("Failed to set the changepoint's spec");
+    let viewed = tool_content(&by_key("view_changepoint", json!({"changepoint": active})).await);
+    let profile = &viewed["profile"];
+    assert_eq!(profile["after"]["artifact"]["uuid"], artifact.to_string());
+    assert_eq!(profile["after"]["report"], report, "{viewed}");
+    assert_eq!(profile["missing_before"], "never_taken", "{viewed}");
+
     for status in ["dismissed", "active"] {
         let arguments = json!({"changepoint": active, "status": status});
         let updated = tool_content(&by_key("update_changepoint", arguments).await);
         assert_eq!(updated["uuid"], active, "{updated}");
         assert_eq!(updated["status"], status, "{updated}");
+        assert_eq!(updated.get("profile"), None, "{updated}");
     }
     // A user changes a changepoint only between active and dismissed
     for (changepoint, status, message) in [
