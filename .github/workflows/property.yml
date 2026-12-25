@@ -49,7 +49,7 @@ jobs:
         with:
           working-directory: ./services/console
       - name: Install `wasm-pack`
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: wasm-pack@0.12.1
       # Vitest does not start without the package.
