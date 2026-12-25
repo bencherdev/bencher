@@ -18,6 +18,7 @@ jobs:
           command: |
             curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
             echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+      # Alerts at 0.20: this machine is shared. On Bare Metal, use 0.05.
       - run:
           name: Track pull request benchmarks with Bencher
           command: |

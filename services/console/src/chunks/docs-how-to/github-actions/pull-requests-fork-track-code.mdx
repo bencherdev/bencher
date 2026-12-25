@@ -46,6 +46,7 @@ jobs:
             core.exportVariable("PR_BASE_SHA", base.sha);
             core.exportVariable("PR_NUMBER", number);
       - uses: bencherdev/bencher@main
+      # Alerts at 0.20: the benchmarks ran on a shared runner. On Bare Metal, use 0.05.
       - name: Track Benchmarks with Bencher
         run: |
           bencher run \
