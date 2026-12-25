@@ -69,7 +69,22 @@ describe("tokenize", () => {
 		);
 		expect(tokenize("umbrales", "es")).toEqual(tokenize("umbral", "es"));
 		expect(tokenize("seuils", "fr")).toEqual(tokenize("seuil", "fr"));
-		expect(tokenize("Пороги", "ru")).toEqual(["пороги"]);
+		for (const [lang, one, many] of [
+			["fr", "alerte", "alertes"],
+			["es", "clave", "claves"],
+			["pt", "chave", "chaves"],
+			["ru", "порог", "Пороги"],
+		] as const) {
+			expect(tokenize(many, lang), lang).toEqual(tokenize(one, lang));
+		}
+	});
+
+	// Kills a page titled `APIキー` that `API キー` does not find by its title.
+	test("ends a word where an unspaced script starts or stops", () => {
+		expect(tokenize("APIキー", "ja")).toEqual(tokenize("API キー", "ja"));
+		expect(tokenize("bencher run을", "ko")).toEqual(
+			tokenize("bencher run 을", "ko"),
+		);
 	});
 
 	// Kills a Japanese or Chinese page that no query finds, since it has no spaces.
@@ -103,6 +118,93 @@ describe("SearchIndex", () => {
 			"/docs/concepts/thresholds/#multiple-thresholds",
 		]);
 		expect(index.search("thresholds criterion")).toEqual([]);
+	});
+
+	// Kills a search that finds nothing while a reader types the first character
+	// of a Japanese or Chinese word right after a Latin one.
+	test("finds a word begun with one character of an unspaced script", () => {
+		const index = indexOf(
+			[
+				{
+					u: "/ja/docs/guides/claim/#apiキーを作成する",
+					t: "プロジェクトを要求する",
+					h: "APIキーを作成する",
+					s: "guides",
+					m: "## APIキーを作成する\n\nコンソールでキーを作成します。",
+				},
+			],
+			"ja",
+		);
+		for (const typed of ["APIキ", "APIキー"]) {
+			expect(index.search(typed), typed).toHaveLength(1);
+		}
+	});
+
+	// Kills a section on a word, ranked over the page whose title the word is, or
+	// starts where the script has no spaces.
+	test("ranks the page whose title is the query over a near tie", () => {
+		for (const [lang, query, title, other] of [
+			["es", "Variantes", "Variantes", "Formato"],
+			["ja", "ベアメタル", "ベアメタルの概要", "イメージの概要"],
+		] as const) {
+			const index = indexOf(
+				[
+					{ u: "/docs/concepts/page/", t: title, s: "concepts", m: "Bencher." },
+					{
+						u: "/docs/concepts/other/",
+						t: other,
+						s: "concepts",
+						m: "Bencher ".repeat(200),
+					},
+					{
+						u: "/docs/concepts/other/#mention",
+						t: other,
+						h: query,
+						s: "concepts",
+						m: `${query} `.repeat(12),
+					},
+				],
+				lang,
+			);
+			expect(
+				index.search(query).map((hit) => hit.path),
+				query,
+			).toEqual(["/docs/concepts/page/", "/docs/concepts/other/#mention"]);
+		}
+	});
+
+	// Kills a short list that repeats a word in each item, ranked over the page
+	// named for the word.
+	test("ranks the page a word names over a list that repeats the word", () => {
+		const harnesses = ["k6", "hey", "oha", "wrk", "Vegeta", "Locust", "JMeter"];
+		const index = indexOf(
+			[
+				{
+					u: "/de/docs/concepts/thresholds/",
+					t: "Schwellenwerte & Alarme",
+					s: "concepts",
+					m: `Mit einem Schwellenwert erkennen Sie Regressionen. ${"Jeder Test vergleicht ein neues Ergebnis mit den früheren. ".repeat(40)}`,
+				},
+				{
+					u: "/de/docs/harnesses/",
+					t: "Benchmark-Harnesses",
+					s: "harnesses",
+					m: "Bencher liest die Ausgabe dieser Harnesses.",
+				},
+				{
+					u: "/de/docs/harnesses/#http",
+					t: "Benchmark-Harnesses",
+					h: "HTTP",
+					s: "harnesses",
+					m: `## HTTP\n\n${harnesses.map((name) => `- ${name}: Erster Schwellenwert \`p99\``).join("\n")}`,
+				},
+			],
+			"de",
+		);
+		expect(index.search("Schwellenwert").map((hit) => hit.path)).toEqual([
+			"/de/docs/concepts/thresholds/",
+			"/de/docs/harnesses/#http",
+		]);
 	});
 
 	// Kills a search that finds nothing until the reader finishes the word.

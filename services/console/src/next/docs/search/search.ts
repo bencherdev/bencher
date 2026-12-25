@@ -56,6 +56,25 @@ const COMMAND = /\/docs\/reference\/cli\/[^#]+$/;
 const asTyped = (text: string) =>
 	` ${(text.normalize("NFKC").toLowerCase().match(WORD) ?? []).join(" ")} `;
 
+/** What a page gains where the query names it, so it wins a near tie with a section that only mentions the word. */
+const NAMED_WEIGHT = 1.1;
+
+/**
+ * Whether the query is a page's title as typed, or starts one in a script
+ * without spaces, where nothing marks the end of the title's first word.
+ */
+const isNamed = (section: { t: string; u: string }, query: string) => {
+	if (section.u.includes("#")) {
+		return false;
+	}
+	const title = asTyped(section.t);
+	const typed = asTyped(query);
+	return (
+		title === typed ||
+		(UNSPACED.test(typed) && title.startsWith(typed.trimEnd()))
+	);
+};
+
 /** The weight of a section that every harness's page repeats, such as its GitHub Actions workflows. */
 const REPEATED: readonly [RegExp, number] = [
 	/\/docs\/harnesses\/[^/]+\/[^/]+\/#/,
@@ -187,7 +206,8 @@ export class SearchIndex {
 		return words.map((word) => {
 			const at = this.#find(word);
 			const whole = { term: word, at, weight: 1 };
-			if (word !== last || UNSPACED.test(word)) {
+			// A lone character of an unspaced script starts pairs, as a letter starts words.
+			if (word !== last || (UNSPACED.test(word) && [...word].length > 1)) {
 				return [whole];
 			}
 			// The word as typed too, before its stem drops an ending it may not have yet.
@@ -267,7 +287,10 @@ export class SearchIndex {
 				return [
 					{
 						section,
-						score: score * weightOf(section, read, asked),
+						score:
+							score *
+							weightOf(section, read, asked) *
+							(isNamed(section, read) ? NAMED_WEIGHT : 1),
 					},
 				];
 			})
