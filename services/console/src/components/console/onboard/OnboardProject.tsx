@@ -26,7 +26,6 @@ import {
 } from "../../../util/valid";
 import { PLAN_PARAM, planParam } from "../../auth/auth";
 import Field, { type FieldHandler } from "../../field/Field";
-import FieldKind from "../../field/kind";
 import CopyButton from "./CopyButton";
 import OnboardSteps from "./OnboardSteps";
 import { OnboardStep } from "./OnboardStepsInner";
@@ -228,8 +227,8 @@ const OnboardProject = () => {
 		(renameValid() ?? false);
 
 	const handleField: FieldHandler = (_key, value, valid) => {
-		setRenameProject(value as string);
-		setRenameValid(valid as boolean);
+		setRenameProject(value);
+		setRenameValid(valid);
 	};
 
 	const updateProjectFetcher = createMemo(() => {
@@ -307,12 +306,10 @@ const OnboardProject = () => {
 									}}
 								>
 									<Field
-										kind={FieldKind.INPUT}
 										fieldKey="name"
 										value={renameProject() ?? project()?.name ?? ""}
 										valid={renameValid()}
 										config={{
-											label: "Project Name",
 											type: "text",
 											placeholder: project()?.name ?? "Project Name",
 											icon: "fas fa-project-diagram",

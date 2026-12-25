@@ -27,7 +27,6 @@ import {
 } from "../../../util/valid";
 import { PLAN_PARAM, planParam } from "../../auth/auth";
 import Field, { type FieldHandler } from "../../field/Field";
-import FieldKind from "../../field/kind";
 import OnboardSteps from "./OnboardSteps";
 import { OnboardStep } from "./OnboardStepsInner";
 
@@ -208,7 +207,6 @@ const OnboardInvite = () => {
 									}}
 								>
 									<Field
-										kind={FieldKind.INPUT}
 										fieldKey="name"
 										value={form?.name?.value}
 										valid={form?.name?.valid}
@@ -216,7 +214,6 @@ const OnboardInvite = () => {
 										handleField={handleField}
 									/>
 									<Field
-										kind={FieldKind.INPUT}
 										fieldKey="email"
 										value={form?.email?.value}
 										valid={form?.email?.valid}

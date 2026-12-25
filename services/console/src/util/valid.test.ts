@@ -1,10 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-	validString,
-	validOptionString,
-	validateNumber,
-	validU32,
-} from "./valid";
+import { validOptionString, validString } from "./valid";
 
 describe("validString", () => {
 	test("passes input through validator after trimming", () => {
@@ -39,60 +34,5 @@ describe("validOptionString", () => {
 	test("delegates to validator for non-empty string", () => {
 		expect(validOptionString("test", () => true)).toBe(true);
 		expect(validOptionString("test", () => false)).toBe(false);
-	});
-});
-
-describe("validateNumber", () => {
-	test("validates numeric string", () => {
-		const isPositive = (n: number) => n > 0;
-		expect(validateNumber("42", isPositive)).toBe(true);
-	});
-
-	test("returns false for empty string", () => {
-		expect(validateNumber("", () => true)).toBe(false);
-	});
-
-	test("returns false when validator rejects", () => {
-		const isPositive = (n: number) => n > 0;
-		expect(validateNumber("-1", isPositive)).toBe(false);
-	});
-
-	test("trims whitespace", () => {
-		const isPositive = (n: number) => n > 0;
-		expect(validateNumber("  5  ", isPositive)).toBe(true);
-	});
-});
-
-describe("validU32", () => {
-	test("returns true for 0", () => {
-		expect(validU32(0)).toBe(true);
-	});
-
-	test("returns true for max u32", () => {
-		expect(validU32(4_294_967_295)).toBe(true);
-	});
-
-	test("returns true for string number", () => {
-		expect(validU32("100")).toBe(true);
-	});
-
-	test("returns false for negative", () => {
-		expect(validU32(-1)).toBe(false);
-	});
-
-	test("returns false for value exceeding u32 max", () => {
-		expect(validU32(4_294_967_296)).toBe(false);
-	});
-
-	test("returns false for float", () => {
-		expect(validU32(1.5)).toBe(false);
-	});
-
-	test("returns false for undefined", () => {
-		expect(validU32(undefined)).toBe(false);
-	});
-
-	test("returns false for empty string", () => {
-		expect(validU32("")).toBe(false);
 	});
 });

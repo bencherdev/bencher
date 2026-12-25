@@ -5,8 +5,6 @@ import { forgetReader } from "../next/memory";
 import { signInHref } from "../next/reader";
 import { ApiState, setApiState } from "./connectivity";
 
-export const X_TOTAL_COUNT = "x-total-count";
-
 enum HttpMethod {
 	GET = "GET",
 	POST = "POST",
