@@ -97,6 +97,13 @@ async fn get_inner(
             delete: allowed(Permission::Delete),
             manage: allowed(Permission::Manage),
         };
+        let member = auth_user
+            .organizations
+            .contains(&query_project.organization_id)
+            || auth_user
+                .projects
+                .iter()
+                .any(|project| project.project_id == query_project.id);
         let active_alerts = active_count(conn, &query_project).map_err(|e| {
             issue_error(
                 "Failed to count active alerts",
@@ -158,6 +165,7 @@ async fn get_inner(
             ),
             organization,
             permissions,
+            member,
             active_alerts: u32::try_from(active_alerts).unwrap_or(u32::MAX),
             active_changepoints: u32::try_from(active_changepoints).unwrap_or(u32::MAX),
             plots: u32::try_from(plots).unwrap_or(u32::MAX),

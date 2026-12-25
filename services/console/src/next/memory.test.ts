@@ -109,6 +109,7 @@ test("a browser that refuses storage keeps working without the memory", () => {
 			organizationUuid: "6b2f3b5e-0c4c-4a64-9a43-5a1f0b3f1d2e",
 			name: "Hashbrown",
 			alerts: 1,
+			member: true,
 		}),
 	).not.toThrow();
 });
@@ -119,6 +120,7 @@ describe("shell memory", () => {
 		organizationUuid: "6b2f3b5e-0c4c-4a64-9a43-5a1f0b3f1d2e",
 		name: "Hashbrown",
 		alerts: 1,
+		member: true,
 	};
 
 	// Kills one reader painting another reader's project names.

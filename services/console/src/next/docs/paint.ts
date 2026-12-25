@@ -5,6 +5,7 @@ export interface PaintKeys {
 	tabs: string;
 	reader: string;
 	versions: string;
+	shell: string;
 }
 
 /** The browser's storage, or none where reading it throws, as a blocked one does. */
@@ -38,10 +39,11 @@ export const centerSection = (doc: Document): void => {
 /**
  * What a docs page shows before its first paint: each tab group at the
  * reader's choice (else the reader's operating system, else its first tab),
- * and, for a signed in reader, their main project's slug in every sample, as
- * the console's wordmark link finds it: the most recently loaded project the
- * browser remembers. The page inlines its source after its markup, so it reads
- * nothing outside itself; the docs' script runs it again after a choice.
+ * and, for a signed in reader, their main project's slug in every sample: the
+ * most recently loaded project the browser remembers, of those the reader is a
+ * member of, never one they only opened, as by its public plot. The page
+ * inlines its source after its markup, so it reads nothing outside itself; the
+ * docs' script runs it again after a choice.
  */
 export const paint = (
 	doc: Document,
@@ -91,17 +93,20 @@ export const paint = (
 	for (const only of doc.querySelectorAll<HTMLElement>("[data-os-only]")) {
 		only.hidden = only.dataset.osOnly !== choices.os;
 	}
-	const reader = read(keys.reader) as { uuid?: unknown } | null;
-	const versions = read(keys.versions);
-	if (!(reader?.uuid && versions && typeof versions === "object")) {
-		return;
-	}
-	for (const [slug, version] of Object.entries(versions).reverse()) {
-		if (version === 0 || version === 1) {
-			for (const sample of doc.querySelectorAll('[data-sample="project"]')) {
-				sample.textContent = slug;
-			}
-			return;
+	const reader = read(keys.reader) as { uuid?: string } | null;
+	const shell = read(keys.shell) as {
+		reader?: string;
+		projects?: Record<string, { member?: boolean }>;
+	} | null;
+	const main =
+		reader?.uuid &&
+		reader.uuid === shell?.reader &&
+		Object.keys(read(keys.versions) ?? {}).findLast(
+			(slug) => shell.projects?.[slug]?.member,
+		);
+	if (main) {
+		for (const sample of doc.querySelectorAll('[data-sample="project"]')) {
+			sample.textContent = main;
 		}
 	}
 };

@@ -71,6 +71,7 @@ const Layout = (
 				organizationUuid: project.organization.uuid,
 				name: project.project.name,
 				alerts: badgeCount(project),
+				member: project.member,
 			});
 		}
 	});

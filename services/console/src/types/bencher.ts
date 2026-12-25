@@ -2046,6 +2046,11 @@ export interface JsonConsoleProject {
 	organization: JsonConsoleOrganization;
 	/** What the signed in reader may do with the project. */
 	permissions: JsonConsolePermissions;
+	/**
+	 * Whether the signed in reader has a role in the project or its organization. A server admin
+	 * has every permission without one.
+	 */
+	member: boolean;
 	/** The active alerts the Alerts list shows by default. */
 	active_alerts: number;
 	/** The active changepoints the Changepoints list shows by default. */

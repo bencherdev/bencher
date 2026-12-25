@@ -1,6 +1,6 @@
 // A docs page's behavior: the page row's sheets, the table of contents that
 // follows the reading, and the sidebar that opens at the page on screen.
-import { VERSION_KEY } from "../memory";
+import { SHELL_KEY, VERSION_KEY } from "../memory";
 import { askHref } from "./ask";
 import { READER_KEY } from "../reader";
 import { copies } from "./copy";
@@ -13,6 +13,7 @@ const KEYS = {
 	tabs: TABS_KEY,
 	reader: READER_KEY,
 	versions: VERSION_KEY,
+	shell: SHELL_KEY,
 };
 
 // The browser's storage, or none where it is blocked: a choice still shows, unkept.
