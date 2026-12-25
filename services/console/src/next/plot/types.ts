@@ -14,8 +14,11 @@ interface PlotReport {
 	title?: string;
 }
 
+/** What an axis draws: a measure, or the values of a formula. */
 export interface PlotMeasure extends MeasureUnits {
 	name: string;
+	/** Its name is a formula's expression, which is cut at its end. */
+	expression?: boolean;
 	better?: MeasureBetter;
 }
 
@@ -26,10 +29,13 @@ export interface PlotLine {
 	parameters: Readonly<Record<string, PlotParameterValue>>;
 	/** An index into `measures`, which picks the line's y axis: the first measure draws on the left axis or the top plot. */
 	measure: number;
-	metric: string;
+	/** Absent when a derived line reads more than one. */
+	metric?: string | undefined;
 	branch: string;
 	testbed: string;
 	alerting: boolean;
+	/** Calculated by a formula, so no threshold checks it. */
+	derived?: boolean;
 	/** The threshold model behind the line's limits, as the boundary names it. */
 	model?: string;
 	/** Whether only a changepoint model watches the line. */

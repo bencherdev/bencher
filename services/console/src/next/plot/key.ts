@@ -38,13 +38,19 @@ export const constantParameters = (lines: readonly PlotLine[]): string[] => {
 	);
 };
 
+interface LineDetail {
+	text: string;
+	/** Whether its last segment tells it apart, as an expression's does not. */
+	tail: boolean;
+}
+
 export interface LineName {
 	/** What the line's benchmark adds to the benchmark all lines share. */
 	rest: string;
 	/** The parameters that vary across the lines, as `key=value`, or the value alone when the key heads the key. */
 	tags: string[];
 	/** The metric, measure, branch, and testbed, each only when the lines differ in it. */
-	detail: string[];
+	detail: LineDetail[];
 	text: string;
 }
 
@@ -53,6 +59,9 @@ export interface LineNames {
 	/** What every line shares: the benchmark, the parameters with one value, and the key of the one parameter that varies. */
 	shared: { benchmark: string; parameters: string[] };
 }
+
+const whole = (text: string | undefined): LineDetail | undefined =>
+	text === undefined ? undefined : { text, tail: true };
 
 export const lineNames = (
 	lines: readonly PlotLine[],
@@ -66,7 +75,7 @@ export const lineNames = (
 		lines.every((line) => first !== undefined && first in line.parameters)
 			? first
 			: undefined;
-	const differ = (part: (line: PlotLine) => string | number) =>
+	const differ = (part: (line: PlotLine) => string | number | undefined) =>
 		new Set(lines.map(part)).size > 1;
 	const metric = differ(({ metric }) => metric);
 	const measure = differ(({ measure }) => measure);
@@ -80,12 +89,15 @@ export const lineNames = (
 			.map(([key, value]) =>
 				key === only ? shownValue(value) : tag(key, value),
 			);
+		const column = measures[line.measure];
 		const detail = [
-			metric ? line.metric : undefined,
-			measure ? measures[line.measure]?.name : undefined,
-			branch ? line.branch : undefined,
-			testbed ? line.testbed : undefined,
-		].filter((part): part is string => part !== undefined);
+			metric ? whole(line.metric) : undefined,
+			measure && column
+				? { text: column.name, tail: !column.expression }
+				: undefined,
+			branch ? whole(line.branch) : undefined,
+			testbed ? whole(line.testbed) : undefined,
+		].filter((part) => part !== undefined);
 		// A line the others tell apart by what it lacks is named by its benchmark's last segment.
 		const rest =
 			given === "" && tags.length === 0 && detail.length === 0
@@ -95,7 +107,9 @@ export const lineNames = (
 			rest,
 			tags,
 			detail,
-			text: [rest, ...tags, ...detail].filter((part) => part !== "").join(" "),
+			text: [rest, ...tags, ...detail.map(({ text }) => text)]
+				.filter((part) => part !== "")
+				.join(" "),
 		};
 	});
 	return {

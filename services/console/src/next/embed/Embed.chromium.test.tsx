@@ -10,6 +10,7 @@ import {
 	BoundaryLimit,
 	type JsonConsolePerf,
 } from "../../types/bencher";
+import { ofMeasures, throughputOf, withThroughput } from "../explore/testing";
 import Plot from "../plot/Plot";
 import { publicPlotPath } from "../public/query";
 import { type ExploreQuery, blankQuery, decodeQuery } from "../query/query";
@@ -18,7 +19,7 @@ import Embed, { type EmbedLinks, type EmbedProps } from "./Embed";
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
-const PERF: JsonConsolePerf = {
+const PERF = ofMeasures({
 	window: { start_time: 0, end_time: 1, clamped: false },
 	total: 2,
 	points: { x: [1], report: [0] },
@@ -41,7 +42,7 @@ const PERF: JsonConsolePerf = {
 		metric: "value",
 		series: { y: [variant + 1], alerts: [] },
 	})),
-};
+});
 
 const QUERY: ExploreQuery = {
 	...blankQuery(),
@@ -154,6 +155,22 @@ test("draws the plot and its key under one line that opens the public plot of th
 	expect(linked("Hashbrown").query.focus).toBeDefined();
 });
 
+// Kills an embed that draws no derived line, or whose link loses the formula.
+test("draws a formula's lines beside its measure's, on an axis of their own", async () => {
+	await page.viewport(1280, 900);
+	const query = { ...QUERY, measures: [uuid(7), throughputOf(uuid(7))] };
+	show({ query, answer: withThroughput(PERF) });
+	await expect
+		.element(page.getByRole("figure"))
+		.toHaveAccessibleName("4 lines");
+	await expect
+		.element(
+			page.getByRole("group", { name: "4 lines, Latency and Throughput" }),
+		)
+		.toBeInTheDocument();
+	expect(linked("Hashbrown").query).toEqual(query);
+});
+
 // Kills a line, plot, or key wordmark that moves as the name and the plot arrive, at any width.
 test("nothing moves as the name and the plot arrive", async () => {
 	for (const width of [1280, 600, 390, 320]) {
@@ -243,7 +260,7 @@ test("a query with no lines says so", async () => {
 });
 
 // One line whose middle report raised an alert.
-const ALERTED: JsonConsolePerf = {
+const ALERTED = ofMeasures({
 	...PERF,
 	total: 1,
 	points: { x: [1, 2, 3], report: [0, 1, 2] },
@@ -271,7 +288,7 @@ const ALERTED: JsonConsolePerf = {
 			},
 		},
 	],
-};
+});
 
 const LINKS: EmbedLinks = {
 	plot: "https://bencher.test/console/projects/hashbrown/explore",

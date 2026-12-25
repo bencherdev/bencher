@@ -82,6 +82,7 @@ const plotsApi = (
 	const state = {
 		held: (_: URL) => false,
 		refused: (_: Sent) => false,
+		gone: (_: Sent) => false,
 	};
 	const answer = (url: URL): JsonConsolePlots => {
 		const index = Number(url.searchParams.get("page") ?? 1) - 1;
@@ -137,6 +138,13 @@ const plotsApi = (
 			sent.push(change);
 			if (state.refused(change)) {
 				throw new ApiError(500, "server", "refused");
+			}
+			if (state.gone(change)) {
+				throw new ApiError(
+					404,
+					"not_found",
+					'{"error_code":"measure_not_found"}',
+				);
 			}
 			if (path.endsWith("/alerts")) {
 				return { data: { changed: 1 } as T, headers: new Headers() };
@@ -392,6 +400,47 @@ test("a move is in the cache when the page is opened again", async () => {
 	state.held = () => true;
 	mount(api, client);
 	await expect.poll(titles).toEqual(["Pin 2", "Pin 1", "Pin 3"]);
+});
+
+/** Unpins "Pin 1", then presses Undo with every pin `failing`. */
+const undoUnpin = async (failing: "refused" | "gone" | undefined) => {
+	const { api, sent, state } = plotsApi(2);
+	mount(api, newClient(api, 2));
+	await expect.element(figure("Pin 1")).toHaveAccessibleName("2 lines over 4w");
+	await page.getByRole("button", { name: "More for Pin 1" }).click();
+	await page.getByRole("menuitem", { name: "Unpin" }).click();
+	if (failing) {
+		state[failing] = ({ method }) => method === "POST";
+	}
+	await page.getByRole("button", { name: "Undo" }).click();
+	await expect.poll(() => sent.length).toBe(2);
+	return sent[1]?.body;
+};
+
+// Kills an Undo that names a pin's measures beside its formulas, which the API
+// puts before every formula, so the pin comes back in another order.
+test("undoing an unpin pins the plot again by its formulas alone", async () => {
+	const body = await undoUnpin(undefined);
+	expect(body).toMatchObject({
+		formulas: [{ expression: "m", variables: { m: { measure: "measure-0" } } }],
+		index: 0,
+	});
+	expect(body).not.toHaveProperty("measures");
+	await expect.poll(titles).toEqual(["Pin 1", "Pin 2"]);
+});
+
+// Kills an Undo refused for a deleted measure that says no more than one the API failed.
+test("undoing the unpin of a plot whose measure is gone says so", async () => {
+	await undoUnpin("gone");
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent("Bencher did not pin the plot again: a measure is gone");
+	dispose?.();
+	document.body.replaceChildren();
+	await undoUnpin("refused");
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent(/^Bencher did not pin the plot again$/);
 });
 
 // Kills a Reorder move that drops the focus to the page, so the next key press

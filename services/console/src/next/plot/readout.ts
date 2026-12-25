@@ -229,6 +229,9 @@ const limitAt = (
 	point: number,
 	measure: MeasureUnits,
 ): string | undefined => {
+	if (line.derived) {
+		return undefined;
+	}
 	if (!line.lower && !line.upper) {
 		return line.watched ? "changepoint model" : "no threshold";
 	}

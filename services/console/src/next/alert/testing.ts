@@ -5,6 +5,7 @@ import {
 	type JsonConsoleAlertDetail,
 	ModelTest,
 } from "../../types/bencher";
+import { ofMeasures } from "../explore/testing";
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 8, 15, 21, 6);
@@ -34,7 +35,7 @@ export const alertDetail = (
 	value: 20_620,
 	baseline: 18_170,
 	upper_limit: 18_730,
-	perf: {
+	perf: ofMeasures({
 		window: {
 			start_time: START - 24 * DAY,
 			end_time: START + 4 * DAY + 60_000,
@@ -103,7 +104,7 @@ export const alertDetail = (
 				upper_boundary: 0.99,
 			},
 		],
-	},
+	}),
 	...detail,
 });
 

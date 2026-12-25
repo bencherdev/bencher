@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-	type JsonConsolePerf,
 	type JsonPlot,
 	PlotLayout,
 	PlotPoints,
@@ -22,6 +21,7 @@ import {
 	shownAmong,
 	unsaved,
 } from "./pinned";
+import { ofMeasures, throughputOf, withThroughput } from "./testing";
 
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -91,6 +91,24 @@ describe("queryFromPlot", () => {
 			focus: "k2",
 			plot: uuid(50),
 		});
+	});
+
+	// Kills a formula of a pin left out or moved, one whose name reads as its
+	// measure's, and a measure deleted since drawn as a column with no name.
+	test("read a pin's formulas in order, without a measure deleted since", () => {
+		const [latency, gone] = PLOT.formulas;
+		if (!(latency && gone)) {
+			throw new Error("No formulas");
+		}
+		const clock = { ...latency, name: "Clock" };
+		const rate = throughputOf(uuid(8));
+		expect(
+			queryFromPlot({
+				...PLOT,
+				measures: [uuid(7)],
+				formulas: [rate, latency, gone, clock],
+			}).measures,
+		).toEqual([rate, uuid(7), clock]);
 	});
 
 	// Kills reading an absent filter, list, or layout as something narrower.
@@ -173,7 +191,7 @@ describe("newPlot", () => {
 			testbeds: [uuid(3)],
 			benchmarks: [uuid(5)],
 			parameters: [{ size: 64 }],
-			measures: [uuid(7)],
+			formulas: [{ expression: "m", variables: { m: { measure: uuid(7) } } }],
 			metrics: ["value"],
 			hidden: ["k1", "k3"],
 			focus: "k2",
@@ -188,6 +206,17 @@ describe("newPlot", () => {
 });
 
 describe("plotPatch", () => {
+	// Kills a save of the measures alone, which keeps a formula the reader removed and the pin's old order.
+	test("save every column in order, as formulas", () => {
+		const rate = throughputOf(uuid(7));
+		const patch = plotPatch({ ...QUERY, measures: [rate, uuid(7)] }, [], NOW);
+		expect(patch.formulas).toEqual([
+			rate,
+			{ expression: "m", variables: { m: { measure: uuid(7) } } },
+		]);
+		expect(patch).not.toHaveProperty("measures");
+	});
+
 	// Kills a save that cannot put a Median pin back to Reports.
 	test("save Reports over a Median pin", () => {
 		expect(plotPatch(QUERY, [], NOW)).toMatchObject({
@@ -230,6 +259,9 @@ describe("unsaved", () => {
 		for (const change of [
 			{ benchmarks: [uuid(5)] },
 			{ sets: [] },
+			{ measures: [uuid(7)] },
+			{ measures: [uuid(8), uuid(7)] },
+			{ measures: [uuid(7), uuid(8), throughputOf(uuid(7))] },
 			{ metrics: [] },
 			{ window: { seconds: DAY } },
 			{ xAxis: "date" },
@@ -254,7 +286,7 @@ describe("unsaved", () => {
 });
 
 describe("pinTitle", () => {
-	const PERF: JsonConsolePerf = {
+	const PERF = ofMeasures({
 		window: { start_time: 0, end_time: 1, clamped: false },
 		total: 2,
 		points: { x: [1], report: [0] },
@@ -276,13 +308,51 @@ describe("pinTitle", () => {
 			metric,
 			series: { y: [1], alerts: [] },
 		})),
-	};
+	});
 
 	// Kills naming the parameters from the drawn variants alone, which hides what varies.
 	test("name the parameters that vary across the benchmark's variants", () => {
 		const variants = new Map([[uuid(5), [{ size: 64 }, { size: 1024 }]]]);
 		expect(pinTitle(PERF, ({ metric }) => metric === "value", variants)).toBe(
 			"blake3 size=64, Latency on main",
+		);
+	});
+
+	// Kills a title that names a formula's measure, or whose expression leaves no room for the branch.
+	test("name a formula by its name, or by 32 characters of its expression", () => {
+		const perf = withThroughput(PERF);
+		const derived = ({ formula }: { formula: number }) => formula === 1;
+		expect(pinTitle(perf, derived, new Map())).toBe(
+			"blake3, value and p99 Throughput on main",
+		);
+		const titled = (expression: string) =>
+			pinTitle(
+				{
+					...perf,
+					formulas: perf.formulas.map(({ name: _name, ...formula }, at) =>
+						at === 1 ? { ...formula, expression } : formula,
+					),
+					lines: perf.lines.filter(derived).slice(0, 1),
+				},
+				() => true,
+				new Map(),
+			);
+		expect(titled("1e9 * input_bytes / latency")).toBe(
+			"blake3, 1e9 * input_bytes / latency on main",
+		);
+		expect(titled("(instructions + cycles + cache_misses) / allocated")).toBe(
+			"blake3, (instructions + cycles + cache_m… on main",
+		);
+	});
+
+	// Kills a title that says a metric for a line that reads several.
+	test("name no metric for a derived line that reads several", () => {
+		const perf = withThroughput(PERF);
+		const lines = perf.lines.map(({ metric, ...line }) =>
+			line.formula === 1 ? line : { ...line, ...(metric && { metric }) },
+		);
+		expect(pinTitle({ ...perf, lines }, () => true, new Map())).toBe(
+			"blake3, value and p99 Latency and Throughput on main",
 		);
 	});
 
@@ -299,7 +369,7 @@ describe("pinTitle", () => {
 	test("name the shown lines, with the metric when they differ in it", () => {
 		const shown =
 			(metrics: string[]) =>
-			({ metric }: { metric: string }) =>
+			({ metric = "" }: { metric?: string }) =>
 				metrics.includes(metric);
 		const variants = new Map([[uuid(5), [{ size: 64 }]]]);
 		expect(pinTitle(PERF, shown(["p99"]), variants)).toBe(

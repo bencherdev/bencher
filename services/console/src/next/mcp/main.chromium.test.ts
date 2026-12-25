@@ -2,7 +2,8 @@ import { THEME_ATTRIBUTE } from "@bencherdev/ui/ThemeToggle";
 import { PostMessageTransport } from "@modelcontextprotocol/ext-apps";
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { boot } from "./main";
+import { throughputOf, withThroughput } from "../explore/testing";
+import { boot, type PerfResult } from "./main";
 import {
 	CONSOLE,
 	INPUT,
@@ -75,6 +76,34 @@ test("draws the call's result in the host's theme, and opens its line and the wo
 
 	shown.notify("ui/notifications/host-context-changed", { theme: "light" });
 	await expect.poll(theme).toBe("light");
+});
+
+// Kills a widget that draws no derived line, or whose axis and key do not name the formula.
+test("draws a formula's lines from the call's result", async () => {
+	const result = {
+		...perf(),
+		...withThroughput(perf()),
+		url: `${URL_}&formulas=${encodeURIComponent(JSON.stringify(throughputOf(uuid(7))))}`,
+	} as PerfResult;
+	await mount(host({ first: success(result) }));
+	await expect
+		.element(
+			page.getByRole("group", { name: "4 lines, Latency and Throughput" }),
+		)
+		.toBeInTheDocument();
+	await expect
+		.element(page.getByRole("button", { name: "4 Throughput: hide its line" }))
+		.toBeVisible();
+});
+
+// Kills a chat opened again after an update, whose kept result draws a blank frame.
+test("draws a result kept from before plots had formulas", async () => {
+	const { formulas: _formulas, ...kept } = perf();
+	const lines = kept.lines.map(({ formula: _formula, ...line }) => line);
+	await mount(host({ first: success({ ...kept, lines } as PerfResult) }));
+	await expect
+		.element(page.getByRole("group", { name: "2 lines, Latency" }))
+		.toBeInTheDocument();
 });
 
 // Kills a refresh that asks for anything but the call's own query, draws

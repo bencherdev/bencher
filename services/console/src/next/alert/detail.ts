@@ -1,4 +1,7 @@
-import type { JsonConsoleAlertDetail } from "../../types/bencher";
+import type {
+	JsonConsoleAlertDetail,
+	JsonConsolePerfLine,
+} from "../../types/bencher";
 import type { Api } from "../api";
 import { changeOf, formatMeasure } from "../plot/format";
 import { fullName, tagsOf } from "../plot/readout";
@@ -16,9 +19,13 @@ export const alertQuery = (api: Api, slug: string, alert: string) => ({
 		).data,
 });
 
+/** A line that a threshold checks: a measure's own, never a calculated one. */
+type StoredLine = JsonConsolePerfLine &
+	Required<Pick<JsonConsolePerfLine, "measure" | "metric">>;
+
 /** The alert's one line, resolved against its answer's tables. */
 export const lineOf = ({ perf }: JsonConsoleAlertDetail) => {
-	const line = perf.lines[0];
+	const line = perf.lines[0] as StoredLine | undefined;
 	const branch = line && perf.branches[line.branch];
 	const testbed = line && perf.testbeds[line.testbed];
 	const benchmark = line && perf.benchmarks[line.benchmark];

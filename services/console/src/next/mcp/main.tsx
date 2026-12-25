@@ -15,6 +15,7 @@ import wordmarkLight from "../../../public/wordmark-light.svg?inline";
 import type { JsonConsolePerf, JsonProject } from "../../types/bencher";
 import Embed, { type EmbedLinks, type PlotView } from "../embed/Embed";
 import { alertPath, reportPath } from "../paths";
+import { defaultScale } from "../plot/units";
 import { type ExploreQuery, blankQuery, decodeQuery } from "../query/query";
 
 /** What `query_perf` returns: the console's plot, with its project and the link that opens it. */
@@ -53,7 +54,7 @@ export const boot = async (mount: HTMLElement, transport: Transport) => {
 			if (perf.url !== result()?.url) {
 				setQuery(decodeQuery(new URL(perf.url).search));
 			}
-			setResult(perf);
+			setResult(withFormulas(perf));
 			setRefused(undefined);
 		});
 	};
@@ -154,6 +155,24 @@ export const boot = async (mount: HTMLElement, transport: Transport) => {
 		await app.close();
 	};
 };
+
+/** A host may draw again a result it kept from an API whose plots were of measures alone. */
+const withFormulas = (perf: PerfResult): PerfResult =>
+	(perf.formulas as PerfResult["formulas"] | undefined)
+		? perf
+		: {
+				...perf,
+				formulas: perf.measures.map(({ uuid, units, scale }) => ({
+					expression: "m",
+					variables: { m: { measure: uuid } },
+					units,
+					scale: scale ?? defaultScale(units),
+				})),
+				lines: perf.lines.map((line) => ({
+					...line,
+					formula: line.measure ?? 0,
+				})),
+			};
 
 const REFUSED = "The API refused this query";
 const FAILED = "The plot did not load";

@@ -24,6 +24,10 @@ export interface BoxValue {
 	label: string;
 	/** Quiet text under the label, such as a measure's units. */
 	detail?: string | undefined;
+	/** The value's name in its remove control, when not the box's, which then says its whole label. */
+	noun?: string | undefined;
+	/** The label is an expression, which reads as code and is cut at its end. */
+	expression?: boolean | undefined;
 }
 
 export interface Option {
@@ -90,9 +94,14 @@ const Box = (props: {
 	const [open, setOpen] = createSignal(false);
 	const held = () => props.values.length + (props.rows ?? 0);
 	// A remove control names its value by what tells it apart from the others.
-	const rests = createMemo(() =>
-		restsOf(props.values.map(({ label }) => label)),
-	);
+	const names = createMemo(() => {
+		const rests = restsOf(
+			props.values.flatMap(({ noun, label }) => (noun ? [] : label)),
+		);
+		return props.values.map(({ noun, label }) =>
+			noun ? `${noun} ${label}` : `${props.noun} ${rests.shift() ?? label}`,
+		);
+	});
 	let box: HTMLFieldSetElement | undefined;
 	let add: HTMLButtonElement | undefined;
 	// A removed row takes its focused control with it: the next row's, or Add, takes focus back.
@@ -140,7 +149,12 @@ const Box = (props: {
 			<Index each={props.values}>
 				{(value, index) => (
 					<div class="ex-val" classList={{ "ex-val2": props.twoLine }}>
-						<Truncate text={value().label} tail reveal />
+						<Truncate
+							class={value().expression ? "pl-mono" : ""}
+							text={value().label}
+							tail={!value().expression}
+							reveal
+						/>
 						<Show when={props.twoLine}>
 							<span class="ex-k">{value().detail}</span>
 						</Show>
@@ -148,7 +162,7 @@ const Box = (props: {
 							<button
 								type="button"
 								class="ex-x"
-								aria-label={`Remove ${props.noun} ${rests()[index] ?? value().label}`}
+								aria-label={`Remove ${names()[index] ?? value().label}`}
 								onClick={() => props.onRemove(index)}
 							>
 								<Cross />

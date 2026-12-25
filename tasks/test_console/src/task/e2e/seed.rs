@@ -141,6 +141,9 @@ const ITERATION_SPREAD: [f64; 3] = [0.96, 1.0, 1.05];
 /// The newest run's second iteration jumps, which raises the project's one alert.
 const ITERATION_JUMP: f64 = 1.3;
 
+/// The title of the iterations project's one pin.
+const FORMULA_PIN: &str = "blake3, Latency and Hash rate on main";
+
 /// Version 0 runs a day apart, the newest three hours before [`NOW`], each
 /// with a latency and its bounds and a throughput.
 const V0_REPORTS: usize = 6;
@@ -226,7 +229,8 @@ struct SeedProjects {
     empty: SeedProject,
     /// Version 1 and private.
     private: SeedProject,
-    /// Version 1, with runs of three iterations on one line and one alert on a second iteration.
+    /// Version 1, with runs of three iterations on one line, one alert on a second iteration, and
+    /// a pin of a formula.
     iterations: SeedProject,
     /// Version 1, with runner jobs that wait, run, failed, and were canceled.
     runner: SeedProject,
@@ -298,6 +302,7 @@ impl Seed {
         check_alerts(&api, &hashbrown, token).await?;
         pins(&api, &hashbrown, token).await?;
         iteration_history(&api, &iterations, token).await?;
+        formula_pin(&api, &iterations, token).await?;
         version_zero_history(&api, &version_zero, token).await?;
         version_zero_pin(&api, &version_zero, token).await?;
         let jobs = jobs::seed(&api, db, &organization, token, admin_token).await?;
@@ -449,8 +454,8 @@ impl Seed {
     }
 
     /// The other projects' pages: a project of the version zero format, one with no report,
-    /// a private one, one of iterations with no pin, the runner's runs, and a report's profile
-    /// against its base, and a changepoint's, across its step.
+    /// a private one, one of iterations with a pin of a formula, the runner's runs with no pin,
+    /// and a report's profile against its base, and a changepoint's, across its step.
     fn other_project_routes(&self) -> Vec<Route> {
         let projects = &self.projects;
         let first_report = || Marker::heading("Send the first report");
@@ -460,7 +465,7 @@ impl Seed {
             "alerts/changepoints/{}#profile",
             self.profiles.changepoint()
         );
-        [
+        let mut routes = [
             (&projects.version_zero.slug, "", Marker::table(RUNS)),
             (
                 &projects.version_zero.slug,
@@ -475,13 +480,14 @@ impl Seed {
                 "explore",
                 Marker::labeled("section", "Query"),
             ),
+            (&projects.iterations.slug, "plots", Marker::element(PINNED)),
+            (&projects.runner.slug, "runs", Marker::table(RUNS)),
             // Reports, and no pin.
             (
-                &projects.iterations.slug,
+                &projects.runner.slug,
                 "plots",
                 Marker::element("main .plots-empty"),
             ),
-            (&projects.runner.slug, "runs", Marker::table(RUNS)),
             (
                 &profiled.slug,
                 &profile,
@@ -495,7 +501,14 @@ impl Seed {
         ]
         .into_iter()
         .map(|(slug, rest, marker)| Route::new(format!("/console/projects/{slug}/{rest}"), marker))
-        .collect()
+        .collect::<Vec<_>>();
+        // The pinned formula, opened in Explore.
+        routes.push(Route::following(
+            format!("/console/projects/{}/plots", projects.iterations.slug),
+            &[&format!("Open {FORMULA_PIN} in Explore")],
+            Marker::labeled("section", "Plot"),
+        ));
+        routes
     }
 
     /// The member's organization's pages and its own, and the public perf page.
@@ -1222,6 +1235,34 @@ async fn iteration_history(api: &Api, project: &JsonProject, token: &str) -> any
         "Expected one alert in {ITERATIONS}, found {}",
         alerts.len()
     );
+    Ok(())
+}
+
+/// A pin of a latency and of the bytes per second a formula calculates from it.
+async fn formula_pin(api: &Api, project: &JsonProject, token: &str) -> anyhow::Result<()> {
+    let uuid = async |dimension: &str, field: &str, value: &str| {
+        dimension_uuid(api, project, token, (dimension, field, value)).await
+    };
+    let body = serde_json::json!({
+        "title": FORMULA_PIN,
+        "lower_value": false,
+        "upper_value": false,
+        "lower_boundary": false,
+        "upper_boundary": false,
+        "x_axis": "date_time",
+        "window": 28 * 24 * 60 * 60,
+        "branches": [uuid("branches", "name", MAIN).await?],
+        "testbeds": [uuid("testbeds", "name", TESTBED).await?],
+        "benchmarks": [uuid("benchmarks", "name", ALERTING.benchmark).await?],
+        "measures": [uuid("measures", "slug", "latency").await?],
+        "formulas": [{
+            "name": "Hash rate",
+            "expression": "1e9 * input_bytes / latency",
+            "units": "bytes / second (B/s)",
+        }],
+    });
+    let path = format!("/v0/projects/{}/plots", project.slug);
+    let _plot: serde_json::Value = api.send(Method::Post, &path, token, &body).await?;
     Ok(())
 }
 

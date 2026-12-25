@@ -15,9 +15,9 @@ export interface Step {
 	symbol: string;
 }
 
-/** The text in a unit's first parentheses, else the whole unit. */
+/** The text in a unit's first parentheses, else the whole unit, and nothing for a value that has none. */
 export const symbolOf = (units: string): string =>
-	/\(([^)]*)\)/.exec(units)?.[1]?.trim() || units;
+	units === "unitless" ? "" : /\(([^)]*)\)/.exec(units)?.[1]?.trim() || units;
 
 /** Every step of a measure, its own units among them, from the smallest. */
 export const stepsOf = ({

@@ -35,7 +35,55 @@ const FULL: ExploreQuery = {
 	plot: uuid(10),
 };
 
+const RATE = {
+	expression: "1e9 * (n + 1) / t",
+	name: "Rate + 1, a",
+	units: "operations / second (ops/s)",
+	variables: { n: { parameter: "a,b&c=d %2C+" }, t: { measure: uuid(7) } },
+};
+const TAIL = {
+	expression: "t",
+	variables: { t: { measure: uuid(7), metric: "p99" } },
+};
+
 describe("encodeQuery and decodeQuery", () => {
+	// Kills a link of measures alone spelled another way, which changes every
+	// link in use: this one is spelled as it was before a plot had formulas.
+	test("spell a query of measures alone as it always was", () => {
+		const search = `?branches=${uuid(1)},${uuid(2)}&heads=${uuid(11)},&testbeds=${uuid(3)},${uuid(4)}&specs=,${uuid(14)}&benchmarks=${uuid(5)},${uuid(6)}&parameters={%22input_bytes%22:65536,%22simd%22:%22avx2%22}&parameters={%22fast%22:true,%22label%22:%22a,b%26c%3Dd%20%252C%2B%22}&measures=${uuid(7)},${uuid(8)}&metrics=value&metrics=p99,%20tail%20%26%20more&window=1w&end_time=1757800000000&x_axis=version&y_axis=log&points=median&layout=stacked&iteration=3&hide=k1,k2&only=k3,k4&focus=k3&report=${uuid(9)}&plot=${uuid(10)}`;
+		expect(encodeQuery(FULL)).toBe(search);
+	});
+
+	// Kills a measure behind a formula named in `measures`, which the API draws first.
+	test("name in measures only those that come first", () => {
+		const lists = (measures: ExploreQuery["measures"]) => {
+			const params = new URLSearchParams(
+				encodeQuery({ ...blankQuery(), measures }),
+			);
+			return [params.get("measures"), params.getAll("formulas").length];
+		};
+		expect(lists([uuid(7), uuid(8), RATE])).toEqual([
+			`${uuid(7)},${uuid(8)}`,
+			1,
+		]);
+		expect(lists([uuid(7), RATE, uuid(8)])).toEqual([uuid(7), 2]);
+		expect(lists([RATE, uuid(7)])).toEqual([null, 2]);
+	});
+
+	// Kills a formula spelled 2 ways by the order of its fields, which marks a pin just opened as changed.
+	test("write a formula's fields in one order", () => {
+		const { expression, name, units, variables } = RATE;
+		const backward = {
+			variables: { t: variables.t, n: variables.n },
+			units,
+			name,
+			expression,
+		};
+		expect(encodeQuery({ ...FULL, measures: [backward] })).toBe(
+			encodeQuery({ ...FULL, measures: [RATE] }),
+		);
+	});
+
 	// Kills Points left out of the link, Reports spelled into it, and a value
 	// the link cannot hold read as Median.
 	test("only Median rides in the link as Points", () => {
@@ -183,6 +231,66 @@ describe("decodeQuery", () => {
 		});
 	});
 
+	const formulas = (...texts: string[]) =>
+		decodeQuery(
+			texts.map((text) => `formulas=${encodeURIComponent(text)}`).join("&"),
+		).measures;
+
+	// Kills a page that a formula of another shape breaks as it draws.
+	test("drop a formula that is not JSON of a formula's shape", () => {
+		expect(
+			formulas(
+				"not json",
+				"null",
+				"[1]",
+				'"1e9 / t"',
+				"{}",
+				'{"expression":1}',
+				'{"expression":"t","name":1}',
+				'{"expression":"t","units":[]}',
+				'{"expression":"t","variables":[]}',
+				'{"expression":"t","variables":{"t":"latency"}}',
+				JSON.stringify(TAIL),
+			),
+		).toEqual([TAIL]);
+	});
+
+	// Kills a page that judges a formula, or drops what a newer one adds, and draws something else than the API would.
+	test("leave to the API a formula it may refuse", () => {
+		for (const formula of [
+			{ expression: "1e9 /" },
+			{ expression: "log2(t)", variables: { t: { measure: uuid(7) } } },
+			{ expression: "t", rounding: { digits: 2 } },
+			{ expression: "t", variables: { t: { measure: "latency" } } },
+		]) {
+			expect(formulas(JSON.stringify(formula))).toEqual([formula]);
+		}
+		expect(formulas('{"expression":"1 / t","name":null}')).toEqual([
+			{ expression: "1 / t" },
+		]);
+	});
+
+	// Kills a ninth column, which the API refuses, and the same lines taking 2 of the 8 places.
+	test("read each calculation once, and at most eight columns", () => {
+		const measures = [1, 2, 3, 4, 5, 6].map(uuid);
+		const rates = measures.map((measure) => ({
+			expression: "1 / t",
+			variables: { t: { measure } },
+		}));
+		const search = [
+			`measures=${measures.join(",")}`,
+			...[{ ...TAIL, variables: { t: { measure: uuid(1) } } }, ...rates].map(
+				(formula) => `formulas=${JSON.stringify(formula)}`,
+			),
+		].join("&");
+		const expected = [...measures, ...rates.slice(0, 2)];
+		expect(decodeQuery(search).measures).toEqual(expected);
+		expect(
+			decodeQuery(encodeQuery({ ...FULL, measures: [...measures, ...rates] }))
+				.measures,
+		).toEqual(expected);
+	});
+
 	// Kills an empty string value dropped, which the API reads as a value of its own.
 	test("read an empty string value", () => {
 		expect(decodeQuery('parameters={"env":""}').sets).toEqual([{ env: "" }]);
@@ -303,7 +411,11 @@ describe("readsExplore", () => {
 
 	// Kills a key Explore reads that a link at the project root would not take to Explore.
 	test("holds for each name Explore writes but the window's", () => {
-		const full = encodeQuery({ ...FULL, window: { start: 1, end: 2 } });
+		const full = encodeQuery({
+			...FULL,
+			measures: [uuid(7), RATE],
+			window: { start: 1, end: 2 },
+		});
 		const names = [...new URLSearchParams(full).keys()].filter(
 			(name) => name !== "start_time" && name !== "end_time",
 		);

@@ -7,7 +7,12 @@ import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
 import { commands, page } from "vitest/browser";
 import { drawnDuring, middle, rowsOf, tokenRgb, xLabels } from "../plot/pixels";
-import { type JsonConsolePlot, PlotPoints } from "../../types/bencher";
+import {
+	type JsonConsolePlot,
+	PlotLayout,
+	PlotPoints,
+} from "../../types/bencher";
+import { throughputOf, withThroughput } from "../explore/testing";
 import { testTile } from "./testing";
 import Tile, { drawingOf } from "./Tile";
 
@@ -120,6 +125,31 @@ test("a tile draws its plot only as it nears the screen", async () => {
 	await expect
 		.poll(() => document.querySelectorAll("canvas").length)
 		.toBeGreaterThan(0);
+});
+
+// Kills a tile that draws no derived line, or lays 2 columns out as the 1 measure among them.
+test("a tile draws its pin's formulas, stacked when its pin says so", async () => {
+	const tile = testTile();
+	const rate = throughputOf("measure-0");
+	mount([
+		{
+			plot: {
+				...tile.plot,
+				layout: PlotLayout.Stacked,
+				formulas: [...tile.plot.formulas, rate],
+			},
+			perf: withThroughput(tile.perf),
+		},
+	]);
+	const figure = page
+		.getByRole("region", { name: "Pin 1" })
+		.getByRole("figure");
+	await expect
+		.element(figure.getByRole("group", { name: "2 lines, Throughput" }))
+		.toBeInTheDocument();
+	await expect
+		.element(figure.getByRole("group", { name: "2 lines, Latency" }))
+		.toBeInTheDocument();
 });
 
 // Kills a tile that draws every line of its pin, or focuses none, whatever the

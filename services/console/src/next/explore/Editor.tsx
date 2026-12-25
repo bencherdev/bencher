@@ -10,6 +10,8 @@ import {
 import type { JsonConsolePerf } from "../../types/bencher";
 import { useProject } from "../project";
 import { useQueryResult } from "../query";
+import type { Column } from "../query/column";
+import { onlyMeasure } from "../query/formula";
 import {
 	type ExploreQuery,
 	MAX_ENTRIES,
@@ -24,6 +26,7 @@ import Box, {
 	type Option,
 	choicesOf,
 } from "./Box";
+import { namedFormula } from "./columns";
 import { exactFirst, metricNames, withValue, withoutValue } from "./edit";
 import { measuresLayout } from "./layout";
 import { matchedVariants, parameterRows } from "./parameters";
@@ -70,7 +73,7 @@ const Editor = (props: {
 }) => {
 	const { api, slug } = useProject();
 	const client = useQueryClient();
-	const uuids = (dimension: Dimension): readonly string[] =>
+	const values = (dimension: Dimension): readonly Column[] =>
 		dimension === "branches" || dimension === "testbeds"
 			? props.query[dimension].map(({ uuid }) => uuid)
 			: props.query[dimension];
@@ -89,11 +92,13 @@ const Editor = (props: {
 				searchQuery(api, slug(), dimension, text()),
 			);
 			return () => {
-				const chosen = new Set(uuids(dimension));
 				const rows = result().data?.rows ?? [];
 				return {
 					options: rows
-						.filter(({ uuid }) => !chosen.has(uuid))
+						.filter(
+							({ uuid }) =>
+								withValue(props.query, dimension, uuid) !== props.query,
+						)
 						.map(({ uuid, name, units }) => ({
 							value: uuid,
 							label: name,
@@ -119,14 +124,14 @@ const Editor = (props: {
 		<div class="ex-editor">
 			<For each={BOXES}>
 				{({ dimension, title, noun }) => {
-					const labels = useLabels(dimension, () => uuids(dimension), props);
+					const labels = useLabels(dimension, () => values(dimension), props);
 					return (
 						<Box
 							title={title}
 							noun={noun}
 							values={labels()}
 							readOnly={props.readOnly}
-							full={uuids(dimension).length >= MAX_ENTRIES}
+							full={values(dimension).length >= MAX_ENTRIES}
 							onRemove={(index) =>
 								props.onQuery(withoutValue(props.query, dimension, index))
 							}
@@ -206,10 +211,10 @@ const Editor = (props: {
 
 export default Editor;
 
-/** Each value's name: from what the plot drew, from a pick, or asked for once the plot has answered. */
+/** Each value's name: from what the plot drew, from a pick, or asked for once the plot has answered. A formula has its own, or that of the one measure it is. */
 const useLabels = (
 	dimension: Dimension,
-	uuids: Accessor<readonly string[]>,
+	values: Accessor<readonly Column[]>,
 	props: {
 		perf: JsonConsolePerf | undefined;
 		last?: JsonConsolePerf | undefined;
@@ -225,17 +230,20 @@ const useLabels = (
 		return new Map(table.map((entry) => [entry.uuid, entry]));
 	});
 	const labels = createMemo(
-		mapArray(uuids, (uuid) => {
+		mapArray(values, (value) => {
+			const uuid =
+				typeof value === "string" ? value : (onlyMeasure(value)?.measure ?? "");
 			const fetched = useQueryResult(() => ({
 				...nameQuery(api, slug(), dimension, uuid),
-				enabled: props.settled && !drawn().has(uuid),
+				enabled: props.settled && uuid !== "" && !drawn().has(uuid),
 			}));
 			return (): BoxValue => {
-				const named = drawn().get(uuid) ?? fetched().data;
-				return {
-					label: named?.name ?? uuid,
-					detail: named?.units,
-				};
+				const found = drawn().get(uuid) ?? fetched().data;
+				if (typeof value === "string") {
+					return { label: found?.name ?? value, detail: found?.units };
+				}
+				const { name, units, expression } = namedFormula(value, found);
+				return { label: name, detail: units, noun: "formula", expression };
 			};
 		}),
 	);

@@ -7,8 +7,10 @@ export interface LineIdentity {
 	readonly testbed: string;
 	readonly benchmark: string;
 	readonly parameters: Parameters;
+	/** A measure's UUID, or for a derived line what its formula calculates (`formulaKey`). */
 	readonly measure: string;
-	readonly metric: string;
+	/** Absent when a derived line reads more than one. */
+	readonly metric?: string | undefined;
 }
 
 /** A short name for a line that stays the same as the query around it changes. */

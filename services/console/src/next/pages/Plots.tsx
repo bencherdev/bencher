@@ -26,6 +26,7 @@ import type {
 	JsonPlot,
 } from "../../types/bencher";
 import { useAlertChange } from "../alerts/change";
+import { ApiError } from "../api";
 import CustomRange from "../explore/CustomRange";
 import { plotSearch, queryFromPlot } from "../explore/pinned";
 import { perfQuery, plotKey } from "../explore/queries";
@@ -306,10 +307,15 @@ const Plots = () => {
 				countPins(client, api, slug(), 1);
 			});
 			changed();
-		} catch {
+		} catch (error) {
 			batch(() => {
 				setUnpinned(gone);
-				setFailure("Bencher did not pin the plot again");
+				setFailure(
+					error instanceof ApiError &&
+						error.message.includes('"measure_not_found"')
+						? "Bencher did not pin the plot again: a measure is gone"
+						: "Bencher did not pin the plot again",
+				);
 			});
 		}
 	};
@@ -715,13 +721,14 @@ const Plots = () => {
 
 export default Plots;
 
-/** A pin as it was saved, at `index`, to pin it again. */
+/** A pin as it was saved, at `index`, to pin it again: its measures are among its formulas, which hold their order. */
 const repin = (plot: JsonPlot, index: number): JsonNewPlot => {
 	const {
 		uuid: _uuid,
 		project: _project,
 		created: _created,
 		modified: _modified,
+		measures: _measures,
 		...saved
 	} = plot;
 	return { ...saved, index };

@@ -16,6 +16,13 @@ const QUERY: ExploreQuery = {
 	measures: [uuid(7), uuid(8)],
 };
 
+const RATE = {
+	expression: "1e9 * (n + 1) / t",
+	name: "Rate, 100%2C",
+	units: "operations / second (ops/s)",
+	variables: { n: { parameter: "threads" }, t: { measure: uuid(7) } },
+};
+
 /** The search as the API reads it: each list split on commas, then each entry decoded. */
 const read = (search: string) => {
 	const params = new URLSearchParams(search);
@@ -37,6 +44,7 @@ describe("drawable", () => {
 			expect(drawable({ ...QUERY, [box]: [] })).toBe(false);
 		}
 		expect(drawable({ ...QUERY, sets: [], metrics: [] })).toBe(true);
+		expect(drawable({ ...QUERY, measures: [RATE] })).toBe(true);
 	});
 
 	// Kills a pin's link that waits to ask for the plot's code until the pin
@@ -88,6 +96,26 @@ describe("perfSearch", () => {
 		const { list } = read(perfSearch({ ...QUERY, sets, metrics }, NOW));
 		expect(list("parameters")?.map((set) => JSON.parse(set))).toEqual(sets);
 		expect(list("metrics")).toEqual(metrics);
+	});
+
+	// Kills a formula split on its own comma, its `+` read as a space, or a measure moved before it.
+	test("list the leading measures, then every other column as a formula", () => {
+		const search = (measures: ExploreQuery["measures"]) => {
+			const { params, list } = read(perfSearch({ ...QUERY, measures }, NOW));
+			return [
+				params.get("measures"),
+				list("formulas")?.map((formula) => JSON.parse(formula)),
+			];
+		};
+		expect(search([uuid(7), RATE])).toEqual([uuid(7), [RATE]]);
+		expect(search([RATE, uuid(8)])).toEqual([
+			null,
+			[RATE, { expression: "m", variables: { m: { measure: uuid(8) } } }],
+		]);
+		expect(search([uuid(7), uuid(8)])).toEqual([
+			`${uuid(7)},${uuid(8)}`,
+			undefined,
+		]);
 	});
 
 	// Kills every character of a set or a name encoded twice, which more than
@@ -150,6 +178,7 @@ describe("requestKey", () => {
 			{ benchmarks: [uuid(5)] },
 			{ sets: [{ simd: "avx2" }] },
 			{ measures: [uuid(7)] },
+			{ measures: [uuid(7), uuid(8), RATE] },
 			{ metrics: ["value"] },
 			{ window: { seconds: 7 * DAY } },
 		]) {

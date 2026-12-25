@@ -1,4 +1,11 @@
 import { PerfQueryKey, PlotKey } from "../../types/bencher";
+import {
+	type Column,
+	calculationOf,
+	columnLists,
+	isUuid,
+	readFormula,
+} from "./column";
 import { canonicalParameters } from "./parameters";
 
 export type ParameterValue = string | number | boolean;
@@ -34,8 +41,8 @@ export interface ExploreQuery {
 	readonly benchmarks: readonly string[];
 	/** The parameters box: a variant is drawn when it carries every tag of any set. */
 	readonly sets: readonly Parameters[];
-	/** Measure UUIDs. */
-	readonly measures: readonly string[];
+	/** The measures box: the plot's columns, in order. */
+	readonly measures: readonly Column[];
 	/** Metric names; none draws every metric name in the window. */
 	readonly metrics: readonly string[];
 	readonly xAxis: XAxis;
@@ -84,8 +91,9 @@ const Y_AXIS = PlotKey.YAxis;
 const RANGE = "range";
 const REPORT = "report";
 const PLOT = "plot";
-// The perf query's names, one set or metric name to each.
+// The perf query's names, one set, formula, or metric name to each.
 const PARAMETERS = PerfQueryKey.Parameters;
+const FORMULAS = "formulas";
 const METRICS = "metrics";
 const VALUE = "value";
 const BOUNDS = [PlotKey.LowerValue, PlotKey.UpperValue] as const;
@@ -107,6 +115,7 @@ const EXPLORE_KEYS: ReadonlySet<string> = new Set([
 	BENCHMARKS,
 	PARAMETERS,
 	MEASURES,
+	FORMULAS,
 	METRICS,
 	X_AXIS,
 	Y_AXIS,
@@ -131,7 +140,6 @@ const X_AXES = new Map<string | null, XAxis>([
 ]);
 const Y_SCALES: readonly YScale[] = ["auto", "linear", "log"];
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LINE_KEY = /^[0-9a-z]{1,11}$/;
 // Fifteen digits stay below 2^53, so every time reads exactly.
 const TIME = /^-?\d{1,15}$/;
@@ -216,7 +224,13 @@ export const encodeQuery = (query: ExploreQuery): string => {
 	).slice(0, MAX_ENTRIES)) {
 		add(PARAMETERS, canonicalParameters(set));
 	}
-	addList(MEASURES, capped(query.measures));
+	const { measures, formulas } = columnLists(
+		distinct(query.measures, calculationOf, MAX_ENTRIES),
+	);
+	addList(MEASURES, measures);
+	for (const formula of formulas) {
+		add(FORMULAS, formula);
+	}
 	for (const metric of capped(query.metrics, MAX_METRICS)) {
 		add(METRICS, metric);
 	}
@@ -303,7 +317,11 @@ export const decodeQuery = (search: string): ExploreQuery => {
 		sets: narrowingSets(
 			params.getAll(PARAMETERS).flatMap(readParameters),
 		).slice(0, MAX_ENTRIES),
-		measures: uuids(MEASURES),
+		measures: distinct(
+			[...uuids(MEASURES), ...params.getAll(FORMULAS).flatMap(readFormula)],
+			calculationOf,
+			MAX_ENTRIES,
+		),
 		metrics: params.has(METRICS)
 			? distinct(params.getAll(METRICS).filter(isName), itself, MAX_METRICS)
 			: classicMetrics(params),
@@ -401,7 +419,5 @@ const isName = (text: string): boolean =>
 	text.length > 0 &&
 	text === text.trim() &&
 	encoder.encode(text).length <= MAX_NAME_BYTES;
-
-const isUuid = (text: string): boolean => UUID.test(text);
 
 const isLineKey = (text: string): boolean => LINE_KEY.test(text);

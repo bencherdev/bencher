@@ -2320,6 +2320,51 @@ describe("Plot readout room", () => {
 			.toEqual(["very-long-leaf-000", "very-long-leaf-001"]);
 	});
 
+	// Kills an expression cut by its head, which would keep only what follows its last division.
+	test("cuts an expression at its end in the key and over its axis", async () => {
+		await page.viewport(320, 844);
+		const expression =
+			"(instructions + cycles + cache_references + cache_misses) / allocations";
+		const data = testData(
+			[
+				testLine({ id: "a", y: [1, 2] }),
+				testLine({ id: "b", measure: 1, derived: true, y: [3, 4] }),
+			],
+			[
+				{ name: "Latency", units: "nanoseconds (ns)" },
+				{ name: expression, units: "unitless", expression: true },
+			],
+		);
+		mount({ data, focused: null }, 292);
+		await settle();
+		const cut = [
+			...document.querySelectorAll<HTMLElement>(
+				".pl-ktog .ui-trunc, .pl-axparts .ui-trunc",
+			),
+		].filter((part) => {
+			const text = document.createRange();
+			text.selectNodeContents(part);
+			return (
+				part.textContent === expression &&
+				text.getBoundingClientRect().width > part.getBoundingClientRect().width
+			);
+		});
+		expect(cut).toHaveLength(2);
+		expect(
+			document.querySelectorAll(".pl-key [data-tail], .pl-key .pl-hold"),
+		).toHaveLength(0);
+		// The stroke beside a cut title keeps its width.
+		expect(
+			[...document.querySelectorAll(".pl-axglyph")].map(
+				(glyph) => glyph.getBoundingClientRect().width,
+			),
+		).toEqual([12, 12]);
+		// `unitless` titles no axis.
+		expect(document.querySelector(".pl-body")?.textContent).not.toContain(
+			"unitless",
+		);
+	});
+
 	/** The width a key part's tail takes drawn whole. */
 	const tailWidth = (part: HTMLElement) => {
 		const probe = document.createElement("span");

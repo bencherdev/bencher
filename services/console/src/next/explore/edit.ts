@@ -1,4 +1,5 @@
 import type { JsonConsolePerf } from "../../types/bencher";
+import { type Column, calculationOf, columnOf } from "../query/column";
 import { canonicalParameters } from "../query/parameters";
 import {
 	type ExploreQuery,
@@ -9,19 +10,19 @@ import {
 	encodeQuery,
 } from "../query/query";
 
-/** What each box adds: a UUID, a parameter set, or a metric name. */
+/** What each box adds: a UUID, a parameter set, a column, or a metric name. */
 interface BoxValues {
 	branches: string;
 	testbeds: string;
 	benchmarks: string;
 	sets: Parameters;
-	measures: string;
+	measures: Column;
 	metrics: string;
 }
 
 export type Box = keyof BoxValues;
 
-type Entry = string | Parameters | { uuid: string };
+type Entry = Column | Parameters | { uuid: string };
 
 /** The query with `value` added to the end of `box`, unless the box has it or is full. */
 export const withValue = <B extends Box>(
@@ -33,7 +34,7 @@ export const withValue = <B extends Box>(
 	const entry: Entry =
 		box === "branches" || box === "testbeds"
 			? { uuid: value as string }
-			: value;
+			: (value as Column | Parameters);
 	if (
 		entries.length >= capOf(box) ||
 		entries.some((other) => identity(box, other) === identity(box, entry))
@@ -49,6 +50,9 @@ const capOf = (box: Box): number =>
 const identity = (box: Box, entry: Entry): string => {
 	if (box === "branches" || box === "testbeds") {
 		return (entry as { uuid: string }).uuid;
+	}
+	if (box === "measures") {
+		return calculationOf(entry as Column);
 	}
 	return box === "sets"
 		? canonicalParameters(entry as Parameters)
@@ -114,9 +118,18 @@ const boxesKey = (query: ExploreQuery): string =>
 		testbeds: query.testbeds,
 		benchmarks: query.benchmarks,
 		sets: query.sets,
-		measures: query.measures,
+		measures: query.measures.map(unnamed),
 		metrics: query.metrics,
 	});
+
+/** A column without its name and units, whose change draws the same lines. */
+const unnamed = (column: Column): Column => {
+	if (typeof column === "string") {
+		return column;
+	}
+	const { name: _name, units: _units, ...calculation } = column;
+	return columnOf(calculation);
+};
 
 /** The metric names the answer drew, each once, the one with the newest point first and those with none last. */
 export const metricNames = (
@@ -124,6 +137,9 @@ export const metricNames = (
 ): string[] => {
 	const newest = new Map<string, number>();
 	for (const { metric, series } of perf.lines) {
+		if (metric === undefined) {
+			continue;
+		}
 		newest.set(
 			metric,
 			series.y.reduce<number>(

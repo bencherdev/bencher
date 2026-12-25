@@ -11,11 +11,12 @@ import { type Api, ApiError } from "../api";
 import { type ExploreQuery, blankQuery } from "../query/query";
 import { mount } from "../settings/testing";
 import Editor from "./Editor";
+import { ofMeasures, throughputOf } from "./testing";
 
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
-const PERF: JsonConsolePerf = {
+const PERF = ofMeasures({
 	window: { start_time: 0, end_time: 1, clamped: false },
 	total: 2,
 	points: { x: [1], report: [0] },
@@ -39,7 +40,7 @@ const PERF: JsonConsolePerf = {
 		metric: "value",
 		series: { y: [1], alerts: [] },
 	})),
-};
+});
 
 const QUERY: ExploreQuery = {
 	...blankQuery(),
@@ -186,6 +187,89 @@ test("a name that did not load is asked for again once the next plot answers", a
 		.toBeVisible();
 });
 
+// Kills a formula left out of the box, named by the end of its expression or by
+// its variable, shown without its units, removed with another column, or whose
+// one measure is not asked for when the plot drew no line of it.
+test("a formula is a value of the measures box, with its title over its units and a control that removes it", async () => {
+	const { name: _name, ...unnamed } = throughputOf(uuid(7));
+	const tail = {
+		expression: "t",
+		variables: { t: { measure: uuid(8), metric: "p99" } },
+	};
+	const { api, asked } = reading((path) =>
+		path.includes(uuid(8)) ? { name: "Build Time", units: "seconds (s)" } : [],
+	);
+	const measures = [uuid(7), throughputOf(uuid(7)), unnamed, tail];
+	const edits = render(api, { ...QUERY, measures }, { perf: PERF });
+	const box = page.getByRole("group", { name: "Measures" });
+	const value = (text: string) =>
+		[...box.element().querySelectorAll(".ex-val")].find(
+			(row) => row.querySelector(".ui-trunc")?.textContent === text,
+		);
+	await expect
+		.poll(() => value("Build Time")?.textContent)
+		.toBe("Build Timeseconds (s)");
+	expect(value("Latency")?.textContent).toBe("Latencyns");
+	expect(value("Throughput")?.textContent).toBe(
+		"Throughputbytes / second (B/s)",
+	);
+	const expression = "1e9 * input_bytes / latency";
+	expect(value(expression)?.textContent).toBe(
+		`${expression}bytes / second (B/s)`,
+	);
+	expect(asked).toEqual([`/v0/projects/hashbrown/measures/${uuid(8)}`]);
+	expect(
+		box
+			.getByRole("button", { name: /^Remove/ })
+			.elements()
+			.map((button) => button.getAttribute("aria-label")),
+	).toEqual([
+		"Remove measure Latency",
+		"Remove formula Throughput",
+		`Remove formula ${expression}`,
+		"Remove formula Build Time",
+	]);
+	await box.getByRole("button", { name: "Remove formula Throughput" }).click();
+	expect(edits.at(-1)?.measures).toEqual([uuid(7), unnamed, tail]);
+});
+
+// Kills an expression cut by its head, which would keep only what follows its last division.
+test("an expression too long for the box is cut at its end", async () => {
+	await page.viewport(320, 844);
+	const { name: _name, ...rate } = throughputOf(uuid(7));
+	const expression = `${"input_bytes + ".repeat(8)}1 / latency`;
+	render(
+		reading(() => []).api,
+		{ ...QUERY, measures: [{ ...rate, expression }] },
+		{ perf: PERF },
+	);
+	const value = page
+		.getByRole("group", { name: "Measures" })
+		.getByRole("button", { name: expression, exact: true });
+	await expect.element(value).toHaveAttribute("data-cut");
+	await expect.element(value).not.toHaveAttribute("data-tail");
+});
+
+// Kills a formula that takes no place among the 8 columns or in the layout.
+test("a formula counts as a column", async () => {
+	const rate = (n: number) => ({
+		...throughputOf(uuid(7)),
+		expression: `${n} / t`,
+	});
+	const measures = [uuid(7), ...[1, 2, 3, 4, 5, 6, 7].map(rate)];
+	render(reading(() => []).api, { ...QUERY, measures }, { perf: PERF });
+	await expect
+		.element(page.getByRole("button", { name: "Add measure, 8 of 8" }))
+		.toBeVisible();
+	cleanup?.();
+	render(
+		reading(() => []).api,
+		{ ...QUERY, measures: measures.slice(0, 2) },
+		{ perf: PERF },
+	);
+	await expect.element(page.getByText("two y axes")).toBeVisible();
+});
+
 // Kills a search that offers what the box already holds, a search that asks
 // anything but the console's most recently used, a typed search that never
 // reaches the API, and a pick that does not reach the query.
@@ -220,6 +304,35 @@ test("the add control searches, leaves out what the box holds, and adds the pick
 	await expect
 		.element(page.getByRole("button", { name: "Remove branch feature" }))
 		.toBeVisible();
+});
+
+// Kills a menu that offers the whole measure a named formula already is, whose
+// pick does nothing, and one that leaves out a measure the box draws only a
+// percentile of.
+test("the measures menu leaves out a measure that a formula already draws whole", async () => {
+	const { api } = reading(() => ({
+		measures: [
+			{ uuid: uuid(7), name: "Latency", units: "ns" },
+			{ uuid: uuid(8), name: "Cycles", units: "cycles" },
+		],
+	}));
+	const measures = [
+		{
+			name: "Clock",
+			expression: "cycles",
+			variables: { cycles: { measure: uuid(8) } },
+		},
+		{
+			expression: "latency",
+			variables: { latency: { measure: uuid(7), metric: "p99" } },
+		},
+	];
+	const edits = render(api, { ...QUERY, measures }, { perf: PERF });
+	await page.getByRole("button", { name: "Add measure" }).click();
+	const menu = page.getByRole("menu", { name: "Add measure" });
+	await expect.element(menu.getByRole("menuitem")).toHaveTextContent("Latency");
+	await menu.getByRole("menuitem").click();
+	expect(edits.at(-1)?.measures).toEqual([...measures, uuid(7)]);
 });
 
 // Kills suggestions read from the drawn lines alone, which miss the

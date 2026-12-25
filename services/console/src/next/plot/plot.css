@@ -196,6 +196,7 @@
 }
 
 .pl-axglyph {
+	flex: none;
 	width: 12px;
 	height: var(--spacing-2);
 	stroke: var(--color-text-muted);
