@@ -50,17 +50,6 @@ export const removeFromArray = (
 	return [array, index];
 };
 
-export const arrayFromString = (array_str: undefined | string): string[] => {
-	if (typeof array_str === "string") {
-		if (array_str === "") {
-			return [];
-		}
-		return array_str.split(",");
-	}
-	return [];
-};
-export const arrayToString = (array: string[]) => array.join();
-
 export const sizeArray = (
 	parent: string[],
 	child: (string | null)[],

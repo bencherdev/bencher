@@ -2,8 +2,6 @@ import { describe, expect, test } from "vitest";
 import { type JsonPriceTier, PlanLevel } from "../types/bencher";
 import {
 	addToArray,
-	arrayFromString,
-	arrayToString,
 	currentSeriesTier,
 	currentSeriesTierIndex,
 	dateTimeMillis,
@@ -97,34 +95,6 @@ describe("removeFromArray", () => {
 		const [arr, idx] = removeFromArray(["a"], "a");
 		expect(arr).toEqual([]);
 		expect(idx).toBe(0);
-	});
-});
-
-describe("arrayFromString", () => {
-	test("splits comma-separated string", () => {
-		expect(arrayFromString("a,b,c")).toEqual(["a", "b", "c"]);
-	});
-
-	test("returns empty array for empty string", () => {
-		expect(arrayFromString("")).toEqual([]);
-	});
-
-	test("returns empty array for undefined", () => {
-		expect(arrayFromString(undefined)).toEqual([]);
-	});
-
-	test("returns single-element array for string without commas", () => {
-		expect(arrayFromString("abc")).toEqual(["abc"]);
-	});
-});
-
-describe("arrayToString", () => {
-	test("joins array with commas", () => {
-		expect(arrayToString(["a", "b", "c"])).toBe("a,b,c");
-	});
-
-	test("returns empty string for empty array", () => {
-		expect(arrayToString([])).toBe("");
 	});
 });
 

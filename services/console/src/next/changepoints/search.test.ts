@@ -33,18 +33,9 @@ describe("the Changepoints list's link", () => {
 		).toEqual({ status: "active", branch: BRANCH, measure: MEASURE });
 	});
 
-	// Kills a default written into the link, and a search that does not come
-	// back as it went.
-	test("writes only what differs from the default, and reads back what it wrote", () => {
+	// Kills a default written into the link.
+	test("writes nothing for the default status", () => {
 		expect(encodeSearch({ status: "active" })).toBe("");
-		const search = {
-			status: "withdrawn",
-			branch: BRANCH,
-			measure: MEASURE,
-		} as const;
-		expect(decodeSearch(new URLSearchParams(encodeSearch(search)))).toEqual(
-			search,
-		);
 	});
 });
 
@@ -83,8 +74,8 @@ test("Dismiss all changes the active changepoints under the filters, up to when 
 	});
 });
 
-// Kills a version the link carries that the list does not read, write, send,
-// or count as a filter, or that Dismiss all reaches past.
+// Kills a version the link carries that the list does not read, send, or count
+// as a filter, or that Dismiss all reaches past.
 test("a version in the link narrows the list, its batches, and Dismiss all", () => {
 	const search = decodeSearch(
 		new URLSearchParams({ version: VERSION, branch: BRANCH }),
@@ -97,9 +88,6 @@ test("a version in the link narrows the list, its batches, and Dismiss all", () 
 	expect(decodeSearch(new URLSearchParams({ version: "v12" }))).toEqual({
 		status: "active",
 	});
-	expect(decodeSearch(new URLSearchParams(encodeSearch(search)))).toEqual(
-		search,
-	);
 	expect(filterCount({ status: "active", version: VERSION })).toBe(1);
 	expect(
 		new URLSearchParams(

@@ -184,35 +184,3 @@ describe("yTicks", () => {
 		}
 	});
 });
-
-describe("yTicks over many ranges", () => {
-	const random = (() => {
-		let state = 7;
-		return () => {
-			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-			return state / 4294967296;
-		};
-	})();
-
-	// Kills ticks that fall outside the axis, as nice values past either end would.
-	test("puts every tick inside the range, for every kind of scale", () => {
-		for (let run = 0; run < 400; run++) {
-			const magnitude = 10 ** Math.floor(random() * 16 - 6);
-			const min = random() * magnitude;
-			const max = min + random() * magnitude * 10 ** Math.floor(random() * 4);
-			for (const mode of ["auto", "linear", "log"] as const) {
-				const scale = yScale(mode, min, max);
-				const [lo, hi] = yRange(scale, min, max);
-				const slack = (hi - lo) * 1e-9;
-				for (const count of [3, 4, 5]) {
-					for (const tick of yTicks(scale, lo, hi, count).ticks) {
-						expect(tick, `${mode} ${lo} ${hi}`).toBeGreaterThanOrEqual(
-							lo - slack,
-						);
-						expect(tick, `${mode} ${lo} ${hi}`).toBeLessThanOrEqual(hi + slack);
-					}
-				}
-			}
-		}
-	});
-});

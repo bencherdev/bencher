@@ -28,27 +28,6 @@ describe("the list's link", () => {
 		expect(decodeSearch(params(""))).toEqual(DEFAULT_SEARCH);
 	});
 
-	// Kills a field lost between the link and the page, either way.
-	test("round trips the status, the filters, and the window", () => {
-		for (const search of [
-			{
-				...DEFAULT_SEARCH,
-				archived: true,
-				branch: BRANCH,
-				measure: MEASURE,
-				window: { kind: "rolling", days: 7 },
-			},
-			{
-				...DEFAULT_SEARCH,
-				testbed: BRANCH,
-				window: { kind: "custom", start: NOW - 9 * DAY, end: NOW },
-			},
-			{ ...DEFAULT_SEARCH, window: { kind: "rolling", days: 92 } },
-		] as const) {
-			expect(decodeSearch(params(encodeSearch(search)))).toEqual(search);
-		}
-	});
-
 	// Kills a hand edited value taken at its word: the API refuses a filter that is not a UUID.
 	test("drops what does not parse", () => {
 		expect(
@@ -124,17 +103,8 @@ describe("a threshold's link", () => {
 		expect(decodeView(params(""))).toEqual(DEFAULT_VIEW);
 	});
 
-	// Kills a status or window lost between the link and the page.
-	test("round trips the status and the window", () => {
-		for (const view of [
-			{ status: "active", window: { kind: "rolling", days: 7 } },
-			{
-				status: "dismissed",
-				window: { kind: "custom", start: NOW - DAY, end: NOW },
-			},
-		] as const) {
-			expect(decodeView(params(encodeView(view)))).toEqual(view);
-		}
+	// Kills a status a hand edit makes up sent on to the API.
+	test("reads a status it does not know as the default", () => {
 		expect(decodeView(params("status=silenced"))).toEqual(DEFAULT_VIEW);
 	});
 });

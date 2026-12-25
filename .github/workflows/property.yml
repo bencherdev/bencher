@@ -12,14 +12,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  HEGEL_DERANDOMIZE: "false"
+  HEGEL_TEST_CASES: "10000"
 
 jobs:
   property_tests:
     name: Property Tests
     runs-on: ubuntu-22.04
-    env:
-      HEGEL_DERANDOMIZE: "false"
-      HEGEL_TEST_CASES: "10000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,3 +31,32 @@ jobs:
       # No retries: a retry draws a fresh seed and would pass a real failure as flaky.
       - name: Run property tests
         run: RUST_BACKTRACE=1 cargo nextest run --all-features --no-fail-fast --retries 0 -E 'test(/(^|::)property_/)'
+
+  console_property_tests:
+    name: Console Property Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: devel
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: wasm-pack
+          mold-version: "2.34.1"
+      - uses: ./.github/actions/setup-node
+        with:
+          working-directory: ./services/console
+      - name: Install `wasm-pack`
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: wasm-pack@0.12.1
+      # Vitest does not start without the package.
+      - name: WASM pack `bencher_valid`
+        working-directory: ./services/console
+        run: npm run wasm
+      # Vitest stops a test after 5 seconds by default, and 10000 cases take longer.
+      - name: Run property tests
+        working-directory: ./services/console
+        run: npx vitest run --project unit --retry 0 --test-timeout 120000 .property.test.

@@ -45,19 +45,12 @@ describe("decodeSearch", () => {
 });
 
 describe("encodeSearch", () => {
-	// Kills a link that carries its defaults, or loses a choice on the way back.
-	test("writes only what differs from the defaults, and reads back the same", () => {
+	// Kills a link that carries its defaults.
+	test("writes only what differs from the defaults", () => {
 		expect(encodeSearch(DEFAULT_SEARCH)).toBe("");
 		expect(
 			encodeSearch({ ...DEFAULT_SEARCH, sort: "last_used", direction: "desc" }),
 		).toBe("sort=last_used");
-		for (const search of [
-			{ archived: true, sort: "name", direction: "desc", search: "pr" },
-			{ archived: false, sort: "last_used", direction: "asc", search: "" },
-			{ archived: false, sort: "created", direction: "desc", search: "a b" },
-		] as const) {
-			expect(decode(encodeSearch(search))).toEqual(search);
-		}
 	});
 });
 
