@@ -275,6 +275,10 @@ CMD ["sh", "-c", "[ ! -e /dev/vdd ] || exit 3; echo '{\"bench\": {\"latency\": {
 /// becomes `other` before init first drains the rings, so the file of `other` is by then where that of
 /// `first` was. Both write a map file for their copies, at the same path. `quiet` writes none, but the
 /// image has 1 for whatever pid it gets.
+///
+/// Each half of a turn works for many of the sampler's periods, so even the 1 turn that `first` makes has
+/// samples of both. In turns shorter than a period, the sampler could hit the same half every time, and a
+/// machine that stalls would leave too few of them.
 pub(super) const CHAIN: &str = r#"FROM rust:alpine AS build
 COPY <<'EOF' /chain.c
 #define _GNU_SOURCE
@@ -313,7 +317,7 @@ int main(int argc, char **argv) {
     struct timespec start, now;
     clock_gettime(CLOCK_MONOTONIC, &start);
     do {
-        total ^= WORK(20000) + copy(20000);
+        total ^= WORK(10000000) + copy(10000000);
         clock_gettime(CLOCK_MONOTONIC, &now);
     } while ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000 < atol(argv[1]));
     if (argc > 2)
@@ -326,11 +330,12 @@ RUN for pid in $(seq 2 999); do echo "0 7fffffffffff image_made" > /tmp/perf-$pi
 FROM busybox
 COPY --from=build /first /other /quiet /
 COPY --from=build /tmp /tmp
-CMD ["sh", "-c", "/first 40 /other 400 && /quiet 200 && echo PROFILED_VM"]"#;
+CMD ["sh", "-c", "/first 0 /other 400 && /quiet 200 && echo PROFILED_VM"]"#;
 
-/// Runs a few thousand short processes, which fills the rings with everything but samples.
+/// Runs thousands of short processes, which fills the rings with everything but samples. Only about 1
+/// sample in 20 is in the start of a program, so with fewer of them chance could leave too few to tell.
 pub(super) const FORKS: &str = r#"FROM busybox
-CMD ["sh", "-c", "i=0; while [ $i -lt 2000 ]; do /bin/true; i=$((i+1)); done; echo PROFILED_VM"]"#;
+CMD ["sh", "-c", "i=0; while [ $i -lt 6000 ]; do /bin/true; i=$((i+1)); done; echo PROFILED_VM"]"#;
 
 pub(super) const IDLE: &str = r#"FROM busybox
 CMD ["sh", "-c", "sleep 2; echo PROFILED_VM"]"#;
@@ -489,7 +494,7 @@ pub(super) fn assert_named(profile: &Profile) -> Result<()> {
 }
 
 pub(super) fn assert_forks(profile: &Profile) -> Result<()> {
-    ensure!(!profile.samples.is_empty(), "no sample of 2000 processes");
+    ensure!(!profile.samples.is_empty(), "no sample of 6000 processes");
     ensure!(
         profile
             .samples
