@@ -57,10 +57,13 @@ test("the MCP server's docs tools return the search's sections and the twins", a
 			expect(rest.startsWith(link), `${link}${rest.slice(0, 200)}`).toBe(true);
 			rest = rest.slice(link.length);
 			if ([...whole].length > MAX_SECTION) {
-				const end = `\n\n**This section is cut.** \`read_docs\` returns all of it: ${url}`;
-				const at = rest.indexOf(end);
+				const at = rest.indexOf("\n\n**This section is cut.** ");
 				expect(at, path).toBeGreaterThan(0);
-				expect([...rest.slice(0, at)].length).toBeLessThanOrEqual(MAX_SECTION);
+				const all = [...whole].length;
+				const part = [...rest.slice(0, at)].length;
+				expect(part).toBeLessThanOrEqual(MAX_SECTION);
+				const end = `\n\n**This section is cut.** ${all - part} of its ${all} characters are left out. \`read_docs\` returns all of it: ${url}`;
+				expect(rest.slice(at, at + end.length)).toBe(end);
 				rest = rest.slice(at + end.length);
 			} else {
 				expect(rest.startsWith(whole), path).toBe(true);
