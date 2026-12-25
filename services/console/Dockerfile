@@ -99,6 +99,7 @@ COPY packages/ui /usr/src/bencher/packages/ui
 WORKDIR /usr/src/bencher/services/console
 COPY services/console/package-lock.json package-lock.json
 COPY services/console/package.json package.json
+COPY services/console/.npmrc .npmrc
 
 RUN npm ci
 
@@ -121,6 +122,7 @@ FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d
 COPY --from=builder /usr/src/bencher/services/console/dist /usr/src/bencher/services/console/dist
 COPY --from=builder /usr/src/bencher/services/console/package-lock.json /usr/src/bencher/services/console/package-lock.json
 COPY --from=builder /usr/src/bencher/services/console/package.json /usr/src/bencher/services/console/package.json
+COPY --from=builder /usr/src/bencher/services/console/.npmrc /usr/src/bencher/services/console/.npmrc
 
 WORKDIR /usr/src/bencher/services/console
 # https://github.com/withastro/astro/issues/7247#issuecomment-1576200139

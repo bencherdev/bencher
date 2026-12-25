@@ -17,6 +17,7 @@ packages/ui/node_modules
 !services/runner/templates/output
 !services/console/package-lock.json
 !services/console/package.json
+!services/console/.npmrc
 !services/console/public
 !services/console/src
 !services/console/astro.config.mjs
