@@ -128,8 +128,17 @@ const KNOWN_NAMES = [
 	/^name-starts-with-text: "[^"]*" is named "[^"]*, open the alert"$/,
 ];
 
-/** A menu on screen: a popover's is in the page while it is closed too. */
-const OPEN_MENU = '[role="menu"]:not([popover]), [role="menu"]:popover-open';
+/** What opens over a page: a dialog, a menu, a list, or a popover. A tooltip goes where its control is, on screen or off it. */
+const OPENED =
+	'dialog[open], [role="dialog"], [role="alertdialog"], .ui-menu:not([popover]), .ui-popover-menu, [role="listbox"], [popover]:popover-open:not([role="tooltip"])';
+
+/** A value printed as code writes it, also with a unit right behind it, as in `NaNw ago`, or the `v` of a version before it. No name in the seed holds one, and the text Bombadil types is random. */
+const RAW =
+	/\bv?(?:undefined|NaN|Infinity|Invalid Date)|\bv?null\b|\[object \w+\]/;
+/** A label whose template was not filled in, such as `Open in {tool}`: only the docs have templates. */
+const UNFILLED = /\{[a-z]+\}/;
+/** Where the docs show a template as it is: code, and a search result, which quotes a page with its code. */
+const QUOTED = "code, pre, .dz-hit";
 
 /** How many scans a location gets before its states stop asking for one, for a page that never settles. */
 const SCANS_PER_LOCATION = 4;
@@ -509,18 +518,159 @@ const audit = extract(
 		] ?? null,
 );
 
-/**
- * How far a page drawn on the design system reaches past the viewport's right
- * edge, when it does with no menu open: a menu opened near the edge may reach
- * past it, a finding the console has yet to fix.
- */
+/** How far a page drawn on the design system reaches past the viewport's right edge, when it does. */
 const sideways = extract((state) => {
 	const { scrollWidth, clientWidth } = state.document.documentElement;
-	return scrollWidth > clientWidth &&
-		designed(state.window.location.pathname) &&
-		state.document.querySelector(OPEN_MENU) === null
+	return scrollWidth > clientWidth && designed(state.window.location.pathname)
 		? { width: state.window.innerWidth, scrollWidth, clientWidth }
 		: null;
+});
+
+type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
+
+/** Whether some of `box`, drawn in `parent`, is where no scroll down or within a box brings it on screen. */
+const outOfReach = (box: Box, parent: Element, window: Window) => {
+	const { body, documentElement } = window.document;
+	let { left, top, right, bottom } = box;
+	let position = "static";
+	for (
+		let at: Element | null = parent;
+		at && at !== body && at !== documentElement && position !== "fixed";
+		at = at.parentElement
+	) {
+		const style = window.getComputedStyle(at);
+		// What is placed against an element further out scrolls with that one.
+		if (position === "absolute" && style.position === "static") {
+			continue;
+		}
+		position = style.position;
+		const edge = at.getBoundingClientRect();
+		const cut = (overflow: string) =>
+			(overflow === "hidden" || overflow === "clip") &&
+			style.textOverflow !== "ellipsis";
+		if (
+			(cut(style.overflowX) &&
+				(left < edge.left - 1 || right > edge.right + 1)) ||
+			(cut(style.overflowY) && (top < edge.top - 1 || bottom > edge.bottom + 1))
+		) {
+			return true;
+		}
+		// A box that scrolls shows all it holds within its own edges.
+		if (style.overflowX !== "visible") {
+			left = Math.max(left, edge.left);
+			right = Math.min(right, edge.right);
+		}
+		if (style.overflowY !== "visible") {
+			top = Math.max(top, edge.top);
+			bottom = Math.min(bottom, edge.bottom);
+		}
+	}
+	const [above, below] =
+		position === "fixed"
+			? [0, window.innerHeight]
+			: [-window.scrollY, documentElement.scrollHeight - window.scrollY];
+	// A menu that opens past the right edge scrolls the page sideways as it
+	// takes the focus, so what moves with the page is measured where it was.
+	const aside = position === "fixed" ? 0 : window.scrollX;
+	return (
+		left + aside < -1 ||
+		right + aside > window.innerWidth + 1 ||
+		top < above - 1 ||
+		bottom > below + 1
+	);
+};
+
+/** The first text, picture, or field of something open over the page that a reader cannot bring on screen. */
+const offScreen = extract(({ document, window }) => {
+	for (const opened of document.querySelectorAll(OPENED)) {
+		if (
+			opened.parentElement?.closest(OPENED) ||
+			!opened.checkVisibility() ||
+			opened
+				.getAnimations({ subtree: true })
+				.some(
+					(animation) =>
+						animation.playState === "running" &&
+						animation.effect?.getTiming().iterations !==
+							Number.POSITIVE_INFINITY,
+				)
+		) {
+			continue;
+		}
+		const nodes = document.createTreeWalker(opened);
+		for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+			const parent = node.parentElement;
+			const drawn =
+				node instanceof Element
+					? node.matches("svg, img, input, select, textarea")
+					: node.nodeValue?.trim();
+			if (
+				!(parent && drawn) ||
+				parent.closest(".sr-only") ||
+				!parent.checkVisibility({
+					opacityProperty: true,
+					visibilityProperty: true,
+				})
+			) {
+				continue;
+			}
+			const range = document.createRange();
+			range.selectNode(node);
+			const { left, top, right, bottom } = range.getBoundingClientRect();
+			if (
+				right - left > 1 &&
+				bottom - top > 1 &&
+				outOfReach({ left, top, right, bottom }, parent, window)
+			) {
+				return {
+					opened: opened.getAttribute("aria-label") ?? opened.className,
+					part: (node.nodeValue ?? parent.textContent ?? "")
+						.trim()
+						.slice(0, 60),
+					left,
+					top,
+					right,
+					bottom,
+				};
+			}
+		}
+	}
+	return null;
+});
+
+/** The first text or name on the page that holds a raw value, or in the docs a template. */
+const broken = extract(({ document, window }) => {
+	const { pathname } = window.location;
+	if (!designed(pathname)) {
+		return null;
+	}
+	const docs = DOCS.has(pathname);
+	const wrong = docs ? UNFILLED : RAW;
+	const found = (text: string | null, at: Element | null) =>
+		text !== null &&
+		wrong.test(text) &&
+		!at?.closest(`script, style${docs ? `, ${QUOTED}` : ""}`);
+	if (found(document.title, null)) {
+		return document.title;
+	}
+	const texts = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+	for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+		if (found(node.nodeValue, node.parentElement)) {
+			return node.nodeValue;
+		}
+	}
+	const named = ["aria-label", "title", "placeholder", "alt"];
+	for (const element of document.querySelectorAll(
+		named.map((name) => `[${name}]`).join(),
+	)) {
+		for (const name of named) {
+			const value = element.getAttribute(name);
+			if (found(value, element)) {
+				return `${name}: ${value}`;
+			}
+		}
+	}
+	return null;
 });
 
 /** A visit whose arrival is not yet counted. */
@@ -612,10 +762,16 @@ export const axeFindsNothing = checked(
 	always(() => (audit.current?.violations.length ?? 0) === 0),
 );
 
-/** Kills a page drawn on the design system that scrolls sideways at any width, with no menu open. */
+/** Kills a page drawn on the design system that scrolls sideways at any width. */
 export const noSidewaysScroll = checked(
 	always(() => sideways.current === null),
 );
+
+/** Kills a dialog, a menu, or a popover with a part past the edge of the screen that no scroll brings back, or only one sideways. */
+export const whatOpensFits = checked(always(() => offScreen.current === null));
+
+/** Kills `undefined`, `NaN`, and the like where a value belongs, and in the docs a template left as it is. */
+export const noBrokenValues = checked(always(() => broken.current === null));
 
 /** Kills Back or Forward that changes the location but leaves the page another entry drew. */
 export const historyRestoresPages = checked(
