@@ -142,6 +142,12 @@ Glossary of terms for Bencher concepts.
   It goes out at the hour each user picks in their own time zone,
   sends nothing on a day with no new Alert or Changepoint, and each user can turn it off.
   "Digest" alone stays the OCI content hash.
+- **Usage Alert**:
+  The email that tells an organization's Leaders that its usage nears or passes a price tier or the Bare Metal amount:
+  80% of a Benchmark Series tier and the tier's upper bound, or 80% and 100% of a dollar amount of Bare Metal.
+  Each step sends at most one email in each billing period.
+  A Usage Alert never limits usage.
+  "Alert" alone stays the crossing of a Threshold.
 
 ## Bare Metal
 

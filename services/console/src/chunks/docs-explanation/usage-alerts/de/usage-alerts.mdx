@@ -1,0 +1,91 @@
+Ein Nutzungsalarm ist eine E-Mail, die den Leadern einer Organisation mitteilt,
+dass deren Nutzung eine Preisstaffel oder den Bare-Metal-Betrag fast erreicht oder überschreitet.
+Er gilt für die zwei Arten von Nutzung, die in einem [kostenpflichtigen Plan][pricing] auf Bencher Cloud berechnet werden:
+Benchmark Series und [Bare Metal][bare metal].
+Er hilft Ihnen, eine überraschend hohe Rechnung zu vermeiden, und begrenzt Ihre Nutzung nie: Er stoppt weder einen Lauf noch einen Job.
+
+## Benchmark Series
+
+Ihr Plan hat Preisstaffeln für die aktiven Benchmark Series in jedem Abrechnungszeitraum.
+Eine Benchmark Series ist eine eindeutige Kombination aus Testbed, Variante und Measure,
+und sie ist aktiv, wenn ein Bericht im Abrechnungszeitraum ein Ergebnis für sie enthält.
+
+Sie erhalten eine E-Mail bei jeder Schwelle: wenn Ihre Anzahl 80 % der Obergrenze einer Staffel erreicht und wenn sie die Obergrenze überschreitet.
+Im Pro-Plan sind das folgende Werte:
+
+| Aktive Benchmark Series | Preis        | E-Mail bei 80 % | E-Mail bei Überschreitung |
+| ----------------------- | ------------ | --------------- | ------------------------- |
+| 0 bis 250               | $100 / Monat | 200             | 251                       |
+| 251 bis 375             | $150 / Monat | 300             | 376                       |
+| 376 bis 500             | $200 / Monat | 400             | 501                       |
+
+Jede E-Mail nennt Ihre Anzahl, den Abrechnungszeitraum und den Preis der Benchmark Series.
+Die E-Mail bei 80 % nennt auch den Preis oberhalb der Obergrenze.
+Im Pro-Plan steigt der Preis über 500 mit jeder weiteren Benchmark Series, und Sie erhalten in diesem Abrechnungszeitraum keine E-Mails zu Benchmark Series mehr.
+In einem Enterprise-Plan ergeben sich die Schwellen aus den Staffeln seines eigenen Preises.
+
+## Bare Metal
+
+Bencher vergleicht den Preis Ihrer Bare-Metal-Runner-Zeit im Abrechnungszeitraum mit einem Betrag in Dollar.
+Sie erhalten eine E-Mail bei jeder Schwelle: wenn der Preis 80 % des Betrags erreicht und wenn er den Betrag erreicht.
+
+Standardmäßig ist der Betrag der Preis Ihrer aktuellen Staffel von Benchmark Series.
+Im Pro-Plan mit bis zu 250 aktiven Benchmark Series sind das $100, Sie erhalten also eine E-Mail bei $80 und bei $100.
+Wechselt Ihre Anzahl in eine höhere Staffel, steigt der Betrag auf den Preis dieser Staffel, im Pro-Plan bis höchstens $200.
+Jeder Abrechnungszeitraum beginnt wieder mit der niedrigsten Staffel.
+Hat Ihr Plan keinen Staffelpreis, erhalten Sie keine E-Mail zu Bare Metal, bis ein Leader einen Betrag festlegt.
+
+## Wer sie erhält
+
+Jeder Leader einer Organisation mit einem Pro- oder Enterprise-Plan auf Bencher Cloud erhält deren Nutzungsalarme.
+Das gilt auch für eine Organisation im kostenlosen Testzeitraum.
+Die E-Mail sagt dann, dass für den Testzeitraum nichts berechnet wird.
+Eine E-Mail zu Benchmark Series nennt auch den Preis nach dem Testzeitraum, außer wenn der Plan zur Kündigung vorgemerkt ist.
+Ein Plan mit einer überfälligen Zahlung sendet keine Nutzungsalarme, bis sie beglichen ist.
+Nutzungsalarme gehen nur an eine verifizierte E-Mail-Adresse.
+Ihre E-Mail-Adresse ist verifiziert, sobald Sie sich mit ihr in der Konsole anmelden.
+
+## Wann sie gesendet werden
+
+Bencher prüft Ihre Nutzung nach jedem Bericht und nach jeder Minute, die ein Bare-Metal-Job läuft.
+Die E-Mail wird innerhalb von etwa einer Minute nach Erreichen der Schwelle gesendet.
+Jede E-Mail verlinkt die Seite Billing Ihrer Organisation, die Ihre Nutzung zeigt.
+
+Jede Schwelle sendet höchstens eine E-Mail pro Abrechnungszeitraum, und der nächste Abrechnungszeitraum beginnt von vorn.
+Überschreitet ein einzelner Bericht mehrere Schwellen für Benchmark Series, erhalten Sie eine E-Mail, und zwar für die höchste überschrittene Staffel.
+
+## Den Bare-Metal-Betrag ändern
+
+Ein Leader kann den Betrag für die ganze Organisation ändern.
+Die Seite Billing der Organisation in der Konsole hat eine Karte **Usage alerts** mit drei Optionen für **Bare metal**:
+
+- **Tier price**: Der Preis Ihrer aktuellen Staffel von Benchmark Series. Das ist der Standard.
+- **Amount**: Ihr eigener Betrag in Dollar.
+- **Off**: Keine E-Mails zu Bare Metal.
+
+Das CLI-Subkommando [`bencher plan update`][plan update] setzt ihn ebenfalls,
+mit seiner Option `--bare-metal-alert`: `tier`, ein Betrag in Dollar wie `300` oder `never`.
+Nach einer Änderung des Betrags erhalten Sie nur für Schwellen eine E-Mail, die über der zuletzt gemeldeten liegen.
+Pro Abrechnungszeitraum erhalten Sie höchstens 20 E-Mails zu Bare Metal.
+Für die Schwellen der Benchmark Series gibt es keine Einstellung, denn sie ergeben sich aus dem Preis Ihres Plans.
+
+## Abschalten
+
+Ihre Profilseite in der Konsole hat eine Einstellung für Ihre Nutzungsalarme aus allen Organisationen:
+
+- **Usage alerts**: `Immediate` oder `Never`.
+
+Das CLI-Subkommando [`bencher user update`][user update] setzt sie ebenfalls, mit seiner Option `--usage-alert`.
+
+Jeder Nutzungsalarm hat einen Link `Unsubscribe from usage alerts`.
+Er öffnet eine Seite mit einer Schaltfläche, die Ihre Nutzungsalarme abschaltet, ohne Anmeldung.
+Es ist auch die Abmeldung, die Ihr E-Mail-Programm neben der E-Mail anzeigen kann.
+Die anderen Leader erhalten ihre weiterhin, und Ihr täglicher [Alarm-Digest][alert digest] bleibt, wie er ist.
+
+> 🐰 Bencher Self-Hosted sendet keine Nutzungsalarme.
+
+[pricing]: /pricing
+[bare metal]: /de/docs/concepts/bare-metal/
+[plan update]: /de/docs/reference/cli/plan/update/
+[user update]: /de/docs/reference/cli/user/update/
+[alert digest]: /de/docs/concepts/alert-digest/
