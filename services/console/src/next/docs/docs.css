@@ -560,6 +560,7 @@
 	inset: auto;
 	margin: 0;
 	width: 248px;
+	max-height: calc(100dvh - 16px);
 }
 .ui-menu.dz-menu:not(:popover-open) {
 	display: none;

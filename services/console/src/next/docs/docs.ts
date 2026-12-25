@@ -5,6 +5,7 @@ import { askHref } from "./ask";
 import { READER_KEY } from "../reader";
 import { copies } from "./copy";
 import { ADAPTER_KEY, paintHarness } from "./harness";
+import { menus } from "./menus";
 import { TABS_KEY, centerSection, paint, storageOf } from "./paint";
 import { currentHeading } from "./reading";
 
@@ -306,8 +307,7 @@ const copyTwin = async (control: HTMLElement, twin: string) => {
 /**
  * The page's actions: a guide's Copy prompt, which names the page's twin and
  * the guide's task, Copy as Markdown, the chats that open with a prompt about
- * the page, the MCP command to copy, and the menus that open under their
- * controls.
+ * the page, and the MCP command to copy.
  */
 const actions = () => {
 	for (const link of document.querySelectorAll<HTMLAnchorElement>(
@@ -335,50 +335,6 @@ const actions = () => {
 			write(command, command.dataset.copyText);
 		}
 	});
-	for (const menu of document.querySelectorAll<HTMLElement>(
-		".dz-menu[popover]",
-	)) {
-		const opener = document.querySelector<HTMLElement>(
-			`[popovertarget="${menu.id}"]`,
-		);
-		opener?.setAttribute("aria-expanded", "false");
-		menu.addEventListener("toggle", (event) => {
-			const open = (event as ToggleEvent).newState === "open";
-			opener?.setAttribute("aria-expanded", String(open));
-			if (!(open && opener)) {
-				return;
-			}
-			const anchor = (
-				opener.closest(".dz-split") ?? opener
-			).getBoundingClientRect();
-			const { offsetWidth: width, offsetHeight: height } = menu;
-			menu.style.left = `${Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))}px`;
-			menu.style.top = `${
-				anchor.bottom + 6 + height > innerHeight
-					? Math.max(8, anchor.top - 6 - height)
-					: anchor.bottom + 6
-			}px`;
-			menu
-				.querySelector<HTMLElement>(
-					'.ui-menu-item[aria-checked="true"], .ui-menu-item',
-				)
-				?.focus();
-		});
-		menu.addEventListener("keydown", (event) => {
-			const items = [...menu.querySelectorAll<HTMLElement>(".ui-menu-item")];
-			const at = items.indexOf(document.activeElement as HTMLElement);
-			const next = {
-				ArrowDown: at + 1,
-				ArrowUp: at - 1,
-				Home: 0,
-				End: items.length - 1,
-			}[event.key];
-			if (next !== undefined && items.length > 0) {
-				event.preventDefault();
-				items[(next + items.length) % items.length]?.focus();
-			}
-		});
-	}
 };
 
 /** A harness chosen, or cleared, on the quickstart: its command follows. */
@@ -415,6 +371,7 @@ void document.fonts.ready.then(() => centerSection(document));
 followReading();
 harnesses();
 actions();
+menus();
 openAtPage(document.querySelector<HTMLElement>(".dz-rail"));
 filters();
 printing();
