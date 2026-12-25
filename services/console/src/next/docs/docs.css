@@ -551,7 +551,7 @@
 	color: var(--color-text-success);
 }
 .dz-title > .dz-acts {
-	flex: none;
+	flex-wrap: wrap;
 	padding-top: 6px;
 }
 /* A menu of the page's actions, in the top layer under the control that opened it. */
