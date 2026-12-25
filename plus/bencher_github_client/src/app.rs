@@ -1,7 +1,7 @@
 use std::{fmt, time::Duration};
 
 use bencher_valid::{
-    DateTime, GitHash, GitHubAppSlug, GitHubInstallationId, GitHubRepositoryId,
+    DateTime, GitHash, GitHubAppSlug, GitHubInstallationId, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, Jwt, NonEmpty, Secret, ValidError,
 };
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::{
     GitHubCommitsError, GitHubHost, GitHubInstallationChange, GitHubWebhookError,
-    api::{GitHubApi, GitHubApiError, JsonOwner},
+    api::{Authorization, GitHubApi, GitHubApiError, JsonOwner},
     webhook,
 };
 
@@ -170,7 +170,7 @@ impl GitHubApp {
                 CHECKS_AND_PULL_REQUESTS_WRITE,
             )
             .await?;
-        let full_name = minted_name(repository, &repositories)?;
+        let (_, full_name) = minted_repository(repository, &repositories)?;
         Ok(GitHubInstallationToken { token, full_name })
     }
 
@@ -188,9 +188,10 @@ impl GitHubApp {
         } = self
             .mint_for(now, installation, repository, CONTENTS_READ)
             .await?;
-        let full_name = minted_name(repository, &repositories)?;
+        let (owner_id, full_name) = minted_repository(repository, &repositories)?;
         Ok(GitHubReadToken {
             token,
+            owner_id,
             full_name,
             expires_at,
         })
@@ -248,7 +249,7 @@ impl GitHubApp {
             .api
             .get_following_redirect(
                 &["repos", full_name.owner(), full_name.name(), "installation"],
-                &jwt,
+                Authorization::Bearer(&jwt),
             )
             .await
         {
@@ -298,21 +299,27 @@ impl fmt::Debug for GitHubApp {
     }
 }
 
-/// The full name of the one repository a token was minted for, if it is the one requested.
-fn minted_name(
+/// The owner and the full name of the one repository a token was minted for, if it is the one
+/// requested.
+fn minted_repository(
     requested: GitHubRepositoryId,
     repositories: &[JsonMintedRepository],
-) -> Result<GitHubRepositoryName, GitHubAppError> {
+) -> Result<(GitHubOwnerId, GitHubRepositoryName), GitHubAppError> {
     if let [
         JsonMintedRepository {
             id,
-            owner: JsonOwner { login },
+            owner: JsonOwner {
+                id: owner_id,
+                login,
+            },
             name,
         },
     ] = repositories
         && *id == requested
     {
-        return GitHubRepositoryName::new(login, name).map_err(GitHubAppError::RepositoryName);
+        return GitHubRepositoryName::new(login, name)
+            .map(|full_name| (*owner_id, full_name))
+            .map_err(GitHubAppError::RepositoryName);
     }
     Err(GitHubAppError::Repositories {
         requested,
@@ -334,10 +341,11 @@ impl fmt::Debug for GitHubInstallationToken {
     }
 }
 
-/// An installation token that can read the one repository, its current full name, and when the
-/// token expires.
+/// An installation token that can read the one repository, the repository's owner and current full
+/// name, and when the token expires.
 pub struct GitHubReadToken {
     pub token: Secret,
+    pub owner_id: GitHubOwnerId,
     pub full_name: GitHubRepositoryName,
     pub expires_at: DateTime,
 }
@@ -345,6 +353,7 @@ pub struct GitHubReadToken {
 impl fmt::Debug for GitHubReadToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GitHubReadToken")
+            .field("owner_id", &self.owner_id)
             .field("full_name", &self.full_name)
             .field("expires_at", &self.expires_at)
             .finish_non_exhaustive()
@@ -420,7 +429,9 @@ mod tests {
     use std::time::Duration;
 
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use bencher_valid::{DateTime, GitHash, GitHubInstallationId, GitHubRepositoryId, Jwt, Secret};
+    use bencher_valid::{
+        DateTime, GitHash, GitHubInstallationId, GitHubOwnerId, GitHubRepositoryId, Jwt, Secret,
+    };
     use jsonwebtoken::{Algorithm, DecodingKey, Validation};
     use serde::Deserialize;
 
@@ -436,6 +447,7 @@ mod tests {
     const INSTALLATION_ID: u64 = 2048;
     const REPOSITORY_ID: u64 = 4096;
     const OTHER_REPOSITORY_ID: u64 = 8192;
+    const OWNER_ID: u64 = 1024;
     const OTHER_INSTALLATION_ID: u64 = 6000;
     const ELSEWHERE: &str = "https://elsewhere.example/repositories/4096/installation";
     const TOKEN: &str = "installation-token-marker";
@@ -513,7 +525,7 @@ mod tests {
 
     fn named_minted_repository(id: u64, name: &str) -> String {
         format!(
-            r#"{{"id": {id}, "name": "{name}", "full_name": "octo-cat/{name}", "owner": {{"login": "octo-cat", "id": 1}}}}"#
+            r#"{{"id": {id}, "name": "{name}", "full_name": "octo-cat/{name}", "owner": {{"login": "octo-cat", "id": {OWNER_ID}}}}}"#
         )
     }
 
@@ -649,7 +661,8 @@ mod tests {
     }
 
     // Kills a read mint that asks for any permission but contents read, or for any other or
-    // more repositories, sends anywhere else, or reads the expiry or the name from anywhere else.
+    // more repositories, sends anywhere else, or reads the expiry, the owner, or the name from
+    // anywhere else.
     #[tokio::test]
     async fn the_read_mint_asks_for_one_repository_with_contents_read() {
         let (private_key, public) = key_pair();
@@ -662,6 +675,7 @@ mod tests {
 
         assert_eq!(token.token.as_ref(), TOKEN);
         assert_eq!(token.expires_at.timestamp(), 1_720_682_580);
+        assert_eq!(u64::from(token.owner_id), OWNER_ID);
         assert_eq!(
             (token.full_name.owner(), token.full_name.name()),
             ("octo-cat", format!("repo-{REPOSITORY_ID}").as_str())
@@ -1203,6 +1217,7 @@ mod tests {
         };
         let read = GitHubReadToken {
             token: TOKEN.parse().unwrap(),
+            owner_id: GitHubOwnerId::try_from(OWNER_ID).unwrap(),
             full_name: "octo-cat/repo".parse().unwrap(),
             expires_at: DateTime::TEST,
         };

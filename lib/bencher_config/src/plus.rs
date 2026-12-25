@@ -3,7 +3,7 @@
 use std::{path::Path, sync::Arc};
 
 use bencher_billing::Biller;
-use bencher_github_client::{GitHubApp, GitHubClient, GitHubHost};
+use bencher_github_client::{GitHubActions, GitHubApp, GitHubClient, GitHubHost};
 use bencher_google_client::GoogleClient;
 use bencher_json::{
     PROD_BENCHER_URL, is_bencher_cloud,
@@ -24,6 +24,7 @@ use url::Url;
 pub struct Plus {
     pub github_client: Option<GitHubClient>,
     pub github_app: Option<Arc<GitHubApp>>,
+    pub github_actions: Arc<GitHubActions>,
     pub google_client: Option<GoogleClient>,
     pub indexer: Option<Indexer>,
     pub stats: StatsSettings,
@@ -46,6 +47,8 @@ pub enum PlusError {
     GitHubServerUrlCredentials,
     #[error("Failed to set up the GitHub App: {0}")]
     GitHubApp(bencher_github_client::GitHubAppError),
+    #[error("Failed to set up GitHub Actions: {0}")]
+    GitHubActions(bencher_github_client::GitHubActionsSetupError),
     #[error("Failed to create Google OAuth redirect URL: {0}")]
     RedirectUrl(url::ParseError),
     #[error("Tried to init Bencher Cloud for other Console URL: {0}")]
@@ -74,9 +77,15 @@ impl Plus {
         let Some(plus) = plus else {
             // No Plus config, but still provide local OCI storage
             info!(log, "Using local filesystem registry storage");
+            let GitHub {
+                client: github_client,
+                app: github_app,
+                actions: github_actions,
+            } = GitHub::new(None)?;
             return Ok(Self {
-                github_client: None,
-                github_app: None,
+                github_client,
+                github_app,
+                github_actions: Arc::new(github_actions),
                 google_client: None,
                 indexer: None,
                 stats: StatsSettings::default(),
@@ -129,7 +138,11 @@ impl Plus {
         )
         .map_err(PlusError::OciStorage)?;
 
-        let (github_client, github_app) = github(plus.github)?;
+        let GitHub {
+            client: github_client,
+            app: github_app,
+            actions: github_actions,
+        } = GitHub::new(plus.github)?;
 
         let google_client = plus
             .google
@@ -161,6 +174,7 @@ impl Plus {
             return Ok(Self {
                 github_client,
                 github_app,
+                github_actions: Arc::new(github_actions),
                 google_client,
                 indexer: None,
                 stats,
@@ -192,6 +206,7 @@ impl Plus {
         Ok(Self {
             github_client,
             github_app,
+            github_actions: Arc::new(github_actions),
             google_client,
             indexer,
             stats,
@@ -212,47 +227,65 @@ fn default_registry_url(console_url: &Url) -> Url {
     }
 }
 
-fn github(
-    github: Option<JsonGitHub>,
-) -> Result<(Option<GitHubClient>, Option<Arc<GitHubApp>>), PlusError> {
-    let Some(JsonGitHub {
-        server_url,
-        client_id,
-        client_secret,
-        app,
-    }) = github
-    else {
-        return Ok((None, None));
-    };
-    let host = server_url
-        .map(|url| url.try_into().map_err(PlusError::GitHubServerUrl))
-        .transpose()?
-        .map(github_host)
-        .transpose()?
-        .unwrap_or_default();
-    let github_app = app
-        .map(
-            |JsonGitHubApp {
-                 slug,
-                 private_key,
-                 webhook_secret,
-             }| {
-                GitHubApp::new_with_host(
-                    client_id.clone(),
-                    slug,
-                    &private_key,
-                    webhook_secret,
-                    host.clone(),
-                )
-                .map(Arc::new)
-            },
-        )
-        .transpose()
-        .map_err(PlusError::GitHubApp)?;
-    Ok((
-        Some(GitHubClient::new_with_host(client_id, client_secret, &host)),
-        github_app,
-    ))
+/// The server's one GitHub: sign-in and the GitHub App where they are configured, and GitHub Actions
+/// on every server.
+struct GitHub {
+    client: Option<GitHubClient>,
+    app: Option<Arc<GitHubApp>>,
+    actions: GitHubActions,
+}
+
+impl GitHub {
+    fn new(github: Option<JsonGitHub>) -> Result<Self, PlusError> {
+        let Some(JsonGitHub {
+            server_url,
+            client_id,
+            client_secret,
+            app,
+        }) = github
+        else {
+            return Ok(Self {
+                client: None,
+                app: None,
+                actions: GitHubActions::new(GitHubHost::default())
+                    .map_err(PlusError::GitHubActions)?,
+            });
+        };
+        let host = server_url
+            .map(|url| url.try_into().map_err(PlusError::GitHubServerUrl))
+            .transpose()?
+            .map(github_host)
+            .transpose()?
+            .unwrap_or_default();
+        let app = app
+            .map(
+                |JsonGitHubApp {
+                     slug,
+                     private_key,
+                     webhook_secret,
+                 }| {
+                    GitHubApp::new_with_host(
+                        client_id.clone(),
+                        slug,
+                        &private_key,
+                        webhook_secret,
+                        host.clone(),
+                    )
+                    .map(Arc::new)
+                },
+            )
+            .transpose()
+            .map_err(PlusError::GitHubApp)?;
+        let client = GitHubClient::new_with_host(client_id.clone(), client_secret.clone(), &host);
+        let actions = GitHubActions::new(host)
+            .map_err(PlusError::GitHubActions)?
+            .with_client(client_id, client_secret);
+        Ok(Self {
+            client: Some(client),
+            app,
+            actions,
+        })
+    }
 }
 
 /// Bencher Cloud's Turnstile, which checks that a person starts each sign-in by email. With no
@@ -296,11 +329,12 @@ mod tests {
 
     use bencher_github_client::{
         GitHubHost,
-        test_server::{app_key, install_crypto_provider},
+        test_server::{Server, app_key, install_crypto_provider},
     };
+    use bencher_json::DateTime;
     use bencher_json::system::config::{JsonGitHub, JsonGitHubApp, JsonTurnstile};
 
-    use super::{PlusError, TurnstileOff, cloud_turnstile, github};
+    use super::{GitHub, Plus, PlusError, TurnstileOff, cloud_turnstile};
 
     const WEBHOOK_SECRET: &str = "webhook-secret-marker";
     /// A state in the shape of a JWT.
@@ -319,6 +353,59 @@ mod tests {
         }
     }
 
+    /// Why the config is refused.
+    fn refusal(config: JsonGitHub) -> PlusError {
+        match GitHub::new(Some(config)) {
+            Ok(_) => panic!("The config is not refused"),
+            Err(error) => error,
+        }
+    }
+
+    // Kills a server that checks no GitHub Actions token because it configures no GitHub, or no
+    // Plus at all.
+    #[test]
+    fn a_server_with_no_github_has_actions_on_github_com() {
+        install_crypto_provider();
+        let dir = tempfile::tempdir().unwrap();
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+
+        let plus = Plus::new(
+            &log,
+            &"https://bencher.example".parse().unwrap(),
+            None,
+            &dir.path().join("bencher.db"),
+        )
+        .unwrap();
+        let GitHub { actions, .. } = GitHub::new(None).unwrap();
+
+        for actions in [plus.github_actions, Arc::new(actions)] {
+            assert_eq!(actions.host(), &GitHubHost::default());
+        }
+    }
+
+    // Kills a repository read by nobody while the server has a client that GitHub allows more.
+    #[tokio::test]
+    async fn the_config_reads_repositories_as_its_client() {
+        let github = Server::start(vec![(404, "{}".to_owned())]).await;
+        let mut config = config("not-a-key");
+        config.app = None;
+
+        GitHub::new(Some(config))
+            .unwrap()
+            .actions
+            .with_base_url(github.base())
+            .unwrap()
+            .read_repository(DateTime::now(), &"octo-cat/repo".parse().unwrap())
+            .await
+            .unwrap();
+
+        let [request] = github.received().await.try_into().ok().unwrap();
+        assert_eq!(
+            request.header("authorization"),
+            Some("Basic SXYxLjAxMjM0NTY3ODlhYmNkZWY6Y2xpZW50LXNlY3JldA==")
+        );
+    }
+
     // Kills a config that never builds the app, that hands it any secret but the webhook secret,
     // or that drops a bad key's error.
     #[test]
@@ -326,8 +413,8 @@ mod tests {
         install_crypto_provider();
         let (private_key, _public_key) = app_key();
 
-        let (client, app) = github(Some(config(private_key.as_ref()))).unwrap();
-        let error = github(Some(config("not-a-key"))).unwrap_err();
+        let GitHub { client, app, .. } = GitHub::new(Some(config(private_key.as_ref()))).unwrap();
+        let error = refusal(config("not-a-key"));
 
         assert!(client.is_some());
         assert_eq!(app.unwrap().webhook_secret().as_ref(), WEBHOOK_SECRET);
@@ -421,7 +508,7 @@ mod tests {
             let mut config = config(private_key.as_ref());
             config.server_url = Some(server_url.parse().unwrap());
 
-            let error = github(Some(config)).unwrap_err();
+            let error = refusal(config);
 
             assert!(
                 matches!(error, PlusError::GitHubServerUrlCredentials),
@@ -435,9 +522,10 @@ mod tests {
         }
     }
 
-    // Kills a config that drops the server URL, or that hands it to the app or to sign-in alone.
+    // Kills a config that drops the server URL, or that keeps it from the app, from GitHub Actions,
+    // or from sign-in.
     #[test]
-    fn the_config_puts_the_app_and_sign_in_on_the_server_url() {
+    fn the_config_puts_every_part_on_the_server_url() {
         install_crypto_provider();
         let (private_key, _public_key) = app_key();
         let enterprise = GitHubHost::new("https://github.example.com".parse().unwrap());
@@ -448,9 +536,14 @@ mod tests {
             let mut config = config(private_key.as_ref());
             config.server_url = server_url.map(|url| url.parse().unwrap());
 
-            let (client, app) = github(Some(config)).unwrap();
+            let GitHub {
+                client,
+                app,
+                actions,
+            } = GitHub::new(Some(config)).unwrap();
 
             assert_eq!(app.unwrap().host(), &expected, "{server_url:?}");
+            assert_eq!(actions.host(), &expected, "{server_url:?}");
             let authorize = client.unwrap().auth_url_with_redirect(
                 STATE.parse().unwrap(),
                 "https://console.example/github/return".parse().unwrap(),

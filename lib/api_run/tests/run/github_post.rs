@@ -2447,7 +2447,7 @@ impl Fake {
                     (
                         201,
                         format!(
-                            r#"{{"token": "{TOKEN}", "expires_at": "2024-07-11T07:23:00Z", "repositories": [{{"id": {REPOSITORY}, "name": "{name}", "owner": {{"login": "{owner}"}}}}]}}"#
+                            r#"{{"token": "{TOKEN}", "expires_at": "2024-07-11T07:23:00Z", "repositories": [{{"id": {REPOSITORY}, "name": "{name}", "owner": {{"login": "{owner}", "id": 1}}}}]}}"#
                         ),
                     )
                 }

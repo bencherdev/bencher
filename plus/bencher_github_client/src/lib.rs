@@ -13,6 +13,7 @@ use octocrab::{Octocrab, service::middleware::retry::RetryConfig};
 use serde::Deserialize;
 use url::Url;
 
+mod actions;
 mod api;
 mod app;
 mod graphql;
@@ -21,6 +22,10 @@ mod host;
 pub mod test_server;
 mod webhook;
 
+pub use actions::{
+    GitHubActions, GitHubActionsClaims, GitHubActionsError, GitHubActionsSetupError,
+    GitHubKeySetError, GitHubRepositoryRead,
+};
 #[cfg(any(test, feature = "test-base-url"))]
 use api::join_path;
 use api::{CONNECT_TIMEOUT, TIMEOUT};
@@ -28,7 +33,7 @@ pub use api::{GitHubApi, GitHubApiError, GitHubRepository};
 pub use app::{GitHubApp, GitHubAppError, GitHubInstallationToken, GitHubReadToken};
 pub use bencher_valid::GitHubInstallationPermission;
 pub use graphql::GitHubCommitsError;
-pub use host::GitHubHost;
+pub use host::{GitHubActionsIssuer, GitHubHost};
 pub use webhook::{GitHubInstallationChange, GitHubWebhookError};
 
 #[derive(Debug, Clone)]
@@ -536,7 +541,7 @@ mod tests {
             ),
             (
                 200,
-                r#"{"total_count": 1, "repositories": [{"id": 1, "name": "repo", "owner": {"login": "octo-cat"}, "permissions": {"push": true}}]}"#
+                r#"{"total_count": 1, "repositories": [{"id": 1, "name": "repo", "owner": {"login": "octo-cat", "id": 1}, "permissions": {"push": true}}]}"#
                     .to_owned(),
             ),
         ])

@@ -79,13 +79,13 @@ pub use plus::{
     Architecture, ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, CardBrand, CardCvc,
     CardNumber, CiId, Cpu, Disk, Entitlements, ExpirationMonth, ExpirationYear, GitHubAppSlug,
     GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission, GitHubIssueNumber,
-    GitHubRepositoryId, GitHubRepositoryName, GracePeriod, HeartbeatTimeout, ImageReference,
-    LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken, OAuthClientId, OAuthCode,
-    OAuthCodeChallenge, OAuthCodeHash, OAuthCodeVerifier, OAuthDevice, OAuthIssuer, OAuthMaxAge,
-    OAuthNonce, OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState, OAuthResource, OAuthScope,
-    OAuthScopes, OAuthTokenHash, OperatingSystem, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
-    ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RunnerKey, RunnerKeyHash,
-    Sandbox, Sha256, Timeout, UpdateChannel,
+    GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, GracePeriod, HeartbeatTimeout,
+    ImageReference, LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken,
+    OAuthClientId, OAuthCode, OAuthCodeChallenge, OAuthCodeHash, OAuthCodeVerifier, OAuthDevice,
+    OAuthIssuer, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState,
+    OAuthResource, OAuthScope, OAuthScopes, OAuthTokenHash, OperatingSystem, PkceVerifier,
+    PlanLevel, PlanStatus, PollTimeout, ProviderAccountId, ProviderNonce, ProviderState,
+    ProviderStateHash, RunnerKey, RunnerKeyHash, Sandbox, Sha256, Timeout, UpdateChannel,
 };
 pub use resource_id::{IntoResourceId, ResourceId};
 pub use resource_name::ResourceName;
