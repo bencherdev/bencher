@@ -495,17 +495,72 @@ const unscanned = extract((state) => {
 	);
 });
 
+/** A history entry and the address it holds now, since a redirect or a filter gives an entry another, and with it another title. */
+const pageOf = (entry: NavigationHistoryEntry | null | undefined) =>
+	entry?.url ? `${entry.key} ${entry.url}` : undefined;
+
+/** The page Back or Forward last led to, and the title drawn each time one was pressed since the last new history entry. */
+const RETURNED = Symbol.for("bombadil:returned");
+type Returned = typeof globalThis & {
+	[RETURNED]?: { page: string | undefined; left: string[] };
+};
+
+if (typeof document !== "undefined") {
+	const scope = globalThis as Returned;
+	window.navigation?.addEventListener(
+		"currententrychange",
+		({ navigationType }) => {
+			if (navigationType === "traverse") {
+				scope[RETURNED] = {
+					page: pageOf(window.navigation?.currentEntry),
+					left: [...(scope[RETURNED]?.left ?? []), document.title],
+				};
+			} else if (navigationType === "push") {
+				delete scope[RETURNED];
+			}
+		},
+	);
+}
+
+/** The title each page settled on, by `pageOf`. */
+const titlesOf = (window: Window) =>
+	read<Record<string, string>>(() => window.sessionStorage, TITLES, {});
+
+/**
+ * Whether the page drawn is not the address's, by a fault of the router: once
+ * Back or Forward overtook a press, the next press on a link to the page the
+ * overtaken one was on draws that page and leaves the address behind for good.
+ * So this holds only on the page Back or Forward led to, when its title is one
+ * that Back or Forward left and not its own. Any other address that does not
+ * follow a press is a finding. This goes once `@solidjs/router` forgets the
+ * `referrers` of a press that Back or Forward overtook.
+ */
+const elsewhere = (document: Document, window: Window) => {
+	const returned = (window as unknown as Returned)[RETURNED];
+	const page = pageOf(window.navigation?.currentEntry);
+	if (!returned || !page || returned.page !== page) {
+		return false;
+	}
+	const own = titlesOf(window)[page];
+	return (
+		own !== undefined &&
+		own !== document.title &&
+		returned.left.includes(document.title)
+	);
+};
+
+/** Whether this state's title is not noted and the page not reloaded, for the trace to show: beside the router's fault, a page that Back or Forward has yet to draw is in it for a moment. */
+const astray = extract(({ document, window }) => elsewhere(document, window));
+
 /** Whether this state asks for its title alone: the run that covered the routes scanned it, so no scan here notes what Back and Forward must bring back. */
 const untitled = extract(({ document, window }) => {
 	if (SCANNED_BEFORE.size === 0 || !scannable(window)) {
 		return false;
 	}
-	const entry = window.navigation?.currentEntry?.key;
+	const page = pageOf(window.navigation?.currentEntry);
 	return (
-		entry !== undefined &&
-		read<Record<string, string>>(() => window.sessionStorage, TITLES, {})[
-			entry
-		] === undefined &&
+		page !== undefined &&
+		titlesOf(window)[page] === undefined &&
 		SCANNED_BEFORE.has(keyOf(document, window))
 	);
 });
@@ -694,14 +749,10 @@ const neighbours = extract((state) => {
 	} catch {
 		// A document of an opaque origin keeps no history it shows.
 	}
-	const titles = read<Record<string, string>>(
-		() => state.window.sessionStorage,
-		TITLES,
-		{},
-	);
+	const titles = titlesOf(state.window);
 	const neighbour = (offset: number) => {
 		const entry = entries[index + offset];
-		const title = entry ? titles[entry.key] : undefined;
+		const title = titles[pageOf(entry) ?? ""];
 		return entry?.sameDocument && entry.url && title !== undefined
 			? { url: entry.url, title }
 			: null;
@@ -788,6 +839,7 @@ export const reloadKeepsState = checked(
 const scan = registerCustomAction("scan", async (document, window) => {
 	await drawTiles(document, window);
 	await quiet(document);
+	noteTitle(document, window);
 	const key = keyOf(document, window);
 	const scope = window as Window & { axe?: typeof import("axe-core") };
 	if (!scope.axe) {
@@ -865,7 +917,6 @@ const scan = registerCustomAction("scan", async (document, window) => {
 			animation.play();
 		}
 	}
-	noteTitle(document, window);
 	const scans = read<Record<string, number>>(
 		() => window.sessionStorage,
 		SCANS,
@@ -920,15 +971,12 @@ const scan = registerCustomAction("scan", async (document, window) => {
 
 /** Notes the title of a settled page, which a return to its history entry must bring back. */
 const noteTitle = (document: Document, window: Window) => {
-	const entry = window.navigation?.currentEntry?.key;
-	if (entry) {
-		const titles = read<Record<string, string>>(
-			() => window.sessionStorage,
+	const page = pageOf(window.navigation?.currentEntry);
+	if (page && !elsewhere(document, window)) {
+		window.sessionStorage.setItem(
 			TITLES,
-			{},
+			JSON.stringify({ ...titlesOf(window), [page]: document.title }),
 		);
-		titles[entry] = document.title;
-		window.sessionStorage.setItem(TITLES, JSON.stringify(titles));
 	}
 };
 
@@ -1157,10 +1205,14 @@ const travel = registerCustomAction(
 );
 
 /**
- * What a title says of the page drawn, without the project and the site it
- * ends with: a rename of the project in Settings changes every page's title.
+ * What a title says of the page drawn, without the site it ends with, and
+ * without the project before that: a rename of the project in Settings changes
+ * every page's title. The pages of an account and the docs name no project.
  */
-const drawn = (title: string) => title.split(" | ").slice(0, -2).join(" | ");
+const drawn = (title: string) => {
+	const parts = title.split(" | ");
+	return parts.slice(0, parts.length > 2 ? -2 : -1).join(" | ");
+};
 
 /** After a return through history, records whether the page settled on the title it settled on before. */
 const compareHistory = registerCustomAction(
@@ -1195,7 +1247,7 @@ const compareHistory = registerCustomAction(
 	},
 );
 
-/** Notes what the page shows once settled, then reloads it. */
+/** Notes what the page shows once settled, then reloads it, unless it is not the address's page. */
 const reloadPage = registerCustomAction(
 	"reloadPage",
 	async (document, window) => {
@@ -1206,6 +1258,9 @@ const reloadPage = registerCustomAction(
 		if (profile) {
 			profile.scrollIntoView({ behavior: "instant" });
 			await quiet(document);
+		}
+		if (elsewhere(document, window)) {
+			return;
 		}
 		const check: ReloadCheck = {
 			scroll: window.scrollY,
@@ -1312,7 +1367,12 @@ const wander = weighted([
 	[30, approach],
 	[30, unfold],
 	[30, history],
-	[10, actions(() => (reloadable.current ? [reloadPage()] : []))],
+	[
+		10,
+		actions(() =>
+			reloadable.current && !astray.current ? [reloadPage()] : [],
+		),
+	],
 ]);
 
 const resize = (at: Layout): ActionTemplate => ({ SetViewport: LAYOUTS[at] });
