@@ -33,12 +33,18 @@ When the Console server's `BENCHER_API_URL` is unset or names a loopback address
 its `INTERNAL_API_URL` is `http://bencher_api:6610`, unless you set it with [the `--console-env` option][console env].
 Otherwise, it relays to `BENCHER_API_URL`.
 
+The API server reads the docs for [Bencher MCP][bencher mcp] from the Console server's container in the same way:
+its `INTERNAL_CONSOLE_URL` is `http://bencher_console:3000`, unless you set it with [the `--api-env` option][api env].
+`bencher up api` sets it only when a `bencher_console` container is running, which it connects to the network. When that fails, it warns and starts the API server without it.
+
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
 [claim]: /docs/guides/claim/
 [keep your data]: #keep-your-data
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
+[bencher mcp]: /docs/agents/mcp-server/#docs-tools
 
 <UpService />
 

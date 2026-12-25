@@ -1,3 +1,5 @@
+#[cfg(feature = "plus")]
+use std::env::VarError;
 use std::{
     fs,
     num::NonZeroUsize,
@@ -48,9 +50,9 @@ use dropshot::{
 };
 use slog::{Logger, debug, error, info};
 
-#[cfg(feature = "plus")]
-use super::plus::Plus;
 use super::{Config, DEFAULT_BUSY_TIMEOUT, DEFAULT_CACHE_SIZE};
+#[cfg(feature = "plus")]
+use super::{INTERNAL_CONSOLE_URL, plus::Plus};
 
 const DATABASE_URL: &str = "DATABASE_URL";
 const SQLITE_TMPDIR: &str = "SQLITE_TMPDIR";
@@ -73,6 +75,17 @@ pub enum ConfigTxError {
     Polar(Box<oso::OsoError>),
     #[error("Invalid endpoint URL: {0}")]
     Endpoint(bencher_json::ValidError),
+    #[cfg(feature = "plus")]
+    #[error("Failed to read `{INTERNAL_CONSOLE_URL}`: {0}")]
+    InternalConsoleVar(VarError),
+    #[cfg(feature = "plus")]
+    #[error("Invalid `{INTERNAL_CONSOLE_URL}`: {0}")]
+    InternalConsoleUrl(url::ParseError),
+    #[cfg(feature = "plus")]
+    #[error(
+        "Invalid `{INTERNAL_CONSOLE_URL}`: it must be `http` or `https` with a host and no path, such as `http://bencher_console:3000`"
+    )]
+    InternalConsoleOrigin,
     #[error("Failed to connect to database ({0}): {1}")]
     DatabaseConnection(String, diesel::ConnectionError),
     #[error("Failed to create database connection pool ({0}): {1}")]
@@ -296,6 +309,8 @@ async fn into_context(
         new: new_plus,
     } = plus_setup;
     let console_url: url::Url = console.url.try_into().map_err(ConfigTxError::Endpoint)?;
+    #[cfg(feature = "plus")]
+    let internal_console_url = internal_console_url(std::env::var(INTERNAL_CONSOLE_URL))?;
 
     let rbac = init_rbac().map_err(ConfigTxError::Polar)?.into();
 
@@ -525,6 +540,8 @@ async fn into_context(
     debug!(log, "Creating API context");
     Ok(ApiContext {
         console_url,
+        #[cfg(feature = "plus")]
+        internal_console_url,
         request_body_max_bytes,
         token_key,
         rbac,
@@ -623,6 +640,34 @@ fn new_callbacks(
             schedule: bencher_schema::context::CallbackSchedule::default(),
         },
     )
+}
+
+/// The address in `INTERNAL_CONSOLE_URL`, where an empty one counts as none.
+#[cfg(feature = "plus")]
+fn internal_console_url(var: Result<String, VarError>) -> Result<Option<url::Url>, ConfigTxError> {
+    let url = match var {
+        Ok(url) => url,
+        Err(VarError::NotPresent) => return Ok(None),
+        Err(err @ VarError::NotUnicode(_)) => {
+            return Err(ConfigTxError::InternalConsoleVar(err));
+        },
+    };
+    if url.is_empty() {
+        return Ok(None);
+    }
+    let url: url::Url = url.parse().map_err(ConfigTxError::InternalConsoleUrl)?;
+    // Only the origin is used, so anything past it would be dropped without a word.
+    let is_origin = matches!(url.scheme(), "http" | "https")
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    if is_origin {
+        Ok(Some(url))
+    } else {
+        Err(ConfigTxError::InternalConsoleOrigin)
+    }
 }
 
 // Set the diesel `DATABASE_URL` env var to the database path
@@ -935,7 +980,7 @@ async fn daily_stats(
 #[cfg(test)]
 #[cfg(feature = "plus")]
 mod tests {
-    use std::{net::SocketAddr, path::Path, time::Duration};
+    use std::{env::VarError, net::SocketAddr, path::Path, time::Duration};
 
     #[cfg(feature = "test-stub")]
     use bencher_billing::{
@@ -969,7 +1014,7 @@ mod tests {
 
     use super::{
         ConfigTx, ConfigTxError, PlusSetup, check_disaster_recovery, disaster_recovery_gate,
-        into_context,
+        internal_console_url, into_context,
     };
     #[cfg(feature = "test-stub")]
     use crate::plus::PlusError;
@@ -1337,5 +1382,47 @@ mod tests {
             .unwrap();
         let licensed = self_hosted(dir.path(), true).await.unwrap();
         stop(&licensed);
+    }
+
+    // Kills a server that starts with an address it cannot use and fails on the first docs call,
+    // one that drops what follows the host without a word, and an empty value that stops it.
+    #[test]
+    fn internal_console_url_is_an_origin_or_nothing() {
+        assert!(matches!(
+            internal_console_url(Err(VarError::NotPresent)),
+            Ok(None)
+        ));
+        assert!(matches!(internal_console_url(Ok(String::new())), Ok(None)));
+        for url in [
+            "http://bencher_console:3000",
+            "http://bencher_console:3000/",
+            "https://10.0.0.5",
+        ] {
+            let internal = internal_console_url(Ok(url.to_owned())).unwrap().unwrap();
+            assert_eq!(
+                internal.origin().ascii_serialization(),
+                url.trim_end_matches('/'),
+                "{url}"
+            );
+        }
+        for url in [
+            "bencher_console",
+            "bencher_console:3000",
+            "//bencher_console:3000",
+            "http://",
+            "http://bencher_console:port",
+            "ftp://bencher_console",
+            "http://bencher_console:3000/docs",
+            "http://bencher_console:3000/?a=b",
+            "http://bencher_console:3000/#a",
+            "http://user:password@bencher_console:3000",
+            " ",
+        ] {
+            let error = internal_console_url(Ok(url.to_owned()))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("`INTERNAL_CONSOLE_URL`"), "{url}: {error}");
+            assert!(!error.contains("password"), "{url}: {error}");
+        }
     }
 }

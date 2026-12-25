@@ -54,14 +54,22 @@ pub struct Console {
 }
 
 impl Console {
-    #[expect(clippy::expect_used, reason = "test helper binding to loopback")]
     pub async fn start(routes: Vec<Route>) -> Self {
+        Self::start_with(|_origin| routes).await
+    }
+
+    /// Start with routes that name the console's own origin.
+    #[expect(clippy::expect_used, reason = "test helper binding to loopback")]
+    pub async fn start_with<F>(routes: F) -> Self
+    where
+        F: FnOnce(&str) -> Vec<Route>,
+    {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("Failed to bind the console");
-        let url = format!("http://{}", listener.local_addr().expect("Missing address"))
-            .parse()
-            .expect("Invalid console URL");
+        let origin = format!("http://{}", listener.local_addr().expect("Missing address"));
+        let url = origin.parse().expect("Invalid console URL");
+        let routes = routes(&origin);
         let requests = Arc::new(Mutex::new(Vec::new()));
         let received = Arc::clone(&requests);
         let mut server = JoinSet::new();

@@ -1,7 +1,10 @@
 use std::{string::FromUtf8Error, sync::LazyLock, time::Duration};
 
 use bencher_egress::error_chain;
-use bencher_schema::error::{ErrorCode, api_error};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+};
 use dropshot::HttpError;
 use http::{StatusCode, header};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -23,16 +26,24 @@ const MAX_QUERY_CHARS: usize = 256;
 const MARKDOWN: &str = "text/markdown";
 const JSON: &str = "application/json";
 
-/// Keeps no connection open, so it outlives any one runtime.
-static CLIENT: LazyLock<Result<reqwest::Client, reqwest::Error>> = LazyLock::new(|| {
-    reqwest::Client::builder()
+type Client = LazyLock<Result<reqwest::Client, reqwest::Error>>;
+
+/// Reads `console_url` as the host reaches the internet, through its proxy if it has one.
+static CLIENT: Client = LazyLock::new(|| client(reqwest::Client::builder()));
+
+/// Reads `internal_console_url`, a direct address by definition, which a proxy cannot resolve.
+static DIRECT_CLIENT: Client = LazyLock::new(|| client(reqwest::Client::builder().no_proxy()));
+
+/// A client that keeps no connection open, so it outlives any one runtime.
+fn client(builder: reqwest::ClientBuilder) -> Result<reqwest::Client, reqwest::Error> {
+    builder
         .user_agent(USER_AGENT)
         .redirect(redirect::Policy::none())
         .pool_max_idle_per_host(0)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)
         .build()
-});
+}
 
 /// The server's own console, the only host the docs are read from.
 ///
@@ -41,6 +52,10 @@ pub struct Console<'a> {
     log: &'a Logger,
     /// The scheme, host, and port that every address in an answer starts with.
     origin: String,
+    /// The scheme, host, and port that the docs are read from. Where it is not `origin`, it names a
+    /// private network, so it goes to the log alone.
+    internal_origin: String,
+    client: &'static Client,
 }
 
 /// Why the console did not answer with its docs.
@@ -93,10 +108,22 @@ enum Answer {
 }
 
 impl<'a> Console<'a> {
-    pub fn new(log: &'a Logger, console_url: &reqwest::Url) -> Self {
+    pub fn new(log: &'a Logger, context: &ApiContext) -> Self {
+        let ApiContext {
+            console_url,
+            internal_console_url,
+            ..
+        } = context;
+        let origin = console_url.origin().ascii_serialization();
+        let (internal_origin, client) = internal_console_url.as_ref().map_or_else(
+            || (origin.clone(), &CLIENT),
+            |url| (url.origin().ascii_serialization(), &DIRECT_CLIENT),
+        );
         Self {
             log,
-            origin: console_url.origin().ascii_serialization(),
+            origin,
+            internal_origin,
+            client,
         }
     }
 
@@ -132,8 +159,10 @@ impl<'a> Console<'a> {
             match self.get(&page.twin(), MARKDOWN).await? {
                 Answer::Found(markdown) => return Ok(Some(Twin { page, markdown })),
                 Answer::Moved(location) => {
-                    let moved = DocsPage::new(&location, &[self.origin.as_str()], None)
-                        .ok_or(ConsoleError::Redirect)?;
+                    // The console may name itself by either address. Only the path is used.
+                    let origins = [self.internal_origin.as_str(), self.origin.as_str()];
+                    let moved =
+                        DocsPage::new(&location, &origins, None).ok_or(ConsoleError::Redirect)?;
                     page = page.moved_to(moved);
                 },
                 Answer::Missing => return Ok(None),
@@ -148,13 +177,13 @@ impl<'a> Console<'a> {
         slog::warn!(
             self.log,
             "Failed to read the docs";
-            "console" => origin,
+            "console" => &self.internal_origin,
             "error" => error_chain(error),
         );
         api_error(
             ErrorCode::DocsUnavailable,
             format!(
-                "The docs at the Bencher Console ({origin}) are unavailable: {error}. The API server reads the docs from its own Console, which must be up, reachable from the API server at that address, and at the API server's version ({version}).",
+                "The docs at the Bencher Console ({origin}) are unavailable: {error}. The API server reads the docs from its own Console, which must be up and at the API server's version ({version}). Where the API server reaches its Console at another address, as a container does, it needs `INTERNAL_CONSOLE_URL`.",
                 version = env!("CARGO_PKG_VERSION"),
             ),
         )
@@ -165,10 +194,10 @@ impl<'a> Console<'a> {
         path_and_query: &str,
         media_type: &'static str,
     ) -> Result<Answer, ConsoleError> {
-        let mut response = CLIENT
+        let mut response = LazyLock::force(self.client)
             .as_ref()
             .map_err(ConsoleError::Client)?
-            .get(format!("{}{path_and_query}", self.origin))
+            .get(format!("{}{path_and_query}", self.internal_origin))
             .header(header::ACCEPT, media_type)
             .send()
             .await

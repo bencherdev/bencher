@@ -3,3 +3,9 @@
 | 名称  |             示例              |         默认值          | 是否必填 |              描述               |
 | :---: | :---------------------------: | :---------------------: | :------: | :-----------------------------: |
 |  url  | `"https://bencher.example.com"` | `"http://localhost:3000"` |    是    | 指定 [Bencher 控制台主机](/zh/docs/reference/console-config/)的 URL。 |
+
+`INTERNAL_CONSOLE_URL` 环境变量是 API 服务器自身访问其 Console 的地址，用于该地址不是 `url` 的情况。
+API 服务器从那里为 [Bencher MCP](/zh/docs/agents/mcp-server/#文档工具) 读取文档，而回答中的每个链接仍然以 `url` 开头。
+[Docker Compose](/zh/docs/reference/bencher-compose/) 将其设置为 `http://bencher_console:3000`，即两者共享的 Docker 网络上 Console 的容器，`bencher up` 也会这样设置。
+它必须是带主机且不带路径的 `http` 或 `https` 地址，否则 API 服务器不会启动。
+在其他情况下，默认未设置。

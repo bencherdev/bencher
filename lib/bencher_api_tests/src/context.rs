@@ -296,6 +296,7 @@ impl TestServer {
             callback_schedule: None,
             busy_timeout: None,
             console_url: None,
+            internal_console_url: None,
         })
         .await
     }
@@ -351,6 +352,7 @@ impl TestServer {
             callback_schedule,
             busy_timeout,
             console_url,
+            internal_console_url,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
@@ -372,6 +374,7 @@ impl TestServer {
         );
         let context = ApiContext {
             console_url: console_url.unwrap_or_else(default_console_url),
+            internal_console_url,
             request_body_max_bytes: max_body_size.map_or(DEFAULT_MAX_BODY_SIZE, |s| {
                 usize::try_from(s).expect("max_body_size exceeds usize")
             }),
@@ -1083,6 +1086,8 @@ pub struct TestServerOptions {
     pub busy_timeout: Option<std::time::Duration>,
     /// Where the server's console is. Unset, an address where nothing answers.
     pub console_url: Option<url::Url>,
+    /// Where the server itself reaches its console, when that is not `console_url`.
+    pub internal_console_url: Option<url::Url>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.

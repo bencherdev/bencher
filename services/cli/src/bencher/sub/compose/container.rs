@@ -11,6 +11,7 @@ const BENCHER_CONSOLE_CONTAINER: &str = "bencher_console";
 
 const BENCHER_API_URL: &str = "BENCHER_API_URL";
 const INTERNAL_API_URL: &str = "INTERNAL_API_URL";
+const INTERNAL_CONSOLE_URL: &str = "INTERNAL_CONSOLE_URL";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Container {
@@ -63,9 +64,7 @@ impl Container {
         };
         let mut env = env.unwrap_or_default();
         for name in [BENCHER_API_URL, INTERNAL_API_URL] {
-            if named(&env, name).is_some_and(str::is_empty) {
-                env.retain(|var| var.split_once('=').is_none_or(|(key, _)| key != name));
-            }
+            drop_empty(&mut env, name);
         }
         if named(&env, INTERNAL_API_URL).is_some()
             || named(&env, BENCHER_API_URL).is_some_and(|url| !is_loopback(url))
@@ -76,6 +75,31 @@ impl Container {
             "{INTERNAL_API_URL}=http://{BENCHER_API_CONTAINER}:{BENCHER_API_PORT}"
         ));
         Some(env)
+    }
+}
+
+/// The environment `env` the user passed for an API container with a console container beside it,
+/// which reaches that console over their shared network, unless the user named another address.
+pub fn beside_console(env: Option<Vec<String>>) -> Vec<String> {
+    let mut env = env.unwrap_or_default();
+    drop_empty(&mut env, INTERNAL_CONSOLE_URL);
+    if named(&env, INTERNAL_CONSOLE_URL).is_none() {
+        env.push(format!(
+            "{INTERNAL_CONSOLE_URL}=http://{BENCHER_CONSOLE_CONTAINER}:{BENCHER_CONSOLE_PORT}"
+        ));
+    }
+    env
+}
+
+/// Whether the user named the address at which the API container reaches its console.
+pub fn names_console(env: &[String]) -> bool {
+    named(env, INTERNAL_CONSOLE_URL).is_some_and(|url| !url.is_empty())
+}
+
+/// Drop every value of `name` from `env` when the one Docker takes is empty.
+fn drop_empty(env: &mut Vec<String>, name: &str) {
+    if named(env, name).is_some_and(str::is_empty) {
+        env.retain(|var| var.split_once('=').is_none_or(|(key, _)| key != name));
     }
 }
 

@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Подключайте ИИ-агентов и ассистентов к Bencher через размещённый MCP-сервер для запроса данных бенчмарков и отправки результатов"
 heading: "Как использовать Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:46:00Z"
+modified: "2026-12-24T23:48:00Z"
 sortOrder: 1
 ---
 
@@ -151,4 +151,4 @@ API-ключ пользователя имеет доступ ко всем пр
 
 Инструменты отвечают по документации того сервера, к которому вы подключены, поэтому Bencher Self-Hosted отвечает для запущенного на нём релиза.
 API-сервер читает её из своей Console по адресу `url` из раздела [`console`](/ru/docs/reference/server-config/#console) конфигурации сервера.
-В Docker `http://localhost:3000` указывает на собственный контейнер API-сервера, поэтому задайте URL, доступный и вашему браузеру, и этому контейнеру.
+Если он достигает своей Console по другому адресу, как в Docker, он читает её по адресу [`INTERNAL_CONSOLE_URL`](/ru/docs/reference/server-config/#console), который задают `bencher up` и Docker Compose.

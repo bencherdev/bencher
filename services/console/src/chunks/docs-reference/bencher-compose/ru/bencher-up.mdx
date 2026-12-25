@@ -33,12 +33,18 @@ import Help from "./cli/help.mdx";
 его `INTERNAL_API_URL` равен `http://bencher_api:6610`, если вы не зададите его с помощью [опции `--console-env`][console env].
 Иначе он передаёт запросы на `BENCHER_API_URL`.
 
+Сервер API точно так же читает документацию для [Bencher MCP][bencher mcp] из контейнера сервера Console:
+его `INTERNAL_CONSOLE_URL` равен `http://bencher_console:3000`, если вы не зададите его с помощью [опции `--api-env`][api env].
+`bencher up api` задаёт его, только когда работает контейнер `bencher_console`, который он подключает к сети. Если это не удаётся, он предупреждает и запускает сервер API без него.
+
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
 [claim]: /ru/docs/guides/claim/
 [keep your data]: #сохранение-данных
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
+[bencher mcp]: /ru/docs/agents/mcp-server/#инструменты-документации
 
 <UpService />
 
