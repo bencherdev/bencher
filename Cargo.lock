@@ -8503,6 +8503,7 @@ dependencies = [
  "bencher_json",
  "camino",
  "clap",
+ "hegeltest",
  "pretty_assertions",
  "rustls",
  "serde_json",
