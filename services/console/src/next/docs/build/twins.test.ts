@@ -5,8 +5,10 @@ import { describe, expect, test } from "vitest";
 import { siteOrigin } from "./agents.mjs";
 import { STALE, agentBlock } from "./block.mjs";
 import { COMPONENTS } from "./forms.mjs";
+import { pageSections } from "./sections.mjs";
 import {
 	isRedirect,
+	pageAnchors,
 	pageTwin,
 	redirectTwin,
 	redirected,
@@ -116,7 +118,9 @@ describe("pageTwin", () => {
 		expect(twin.markdown).not.toMatch(
 			/Benchmarking\]|Copy as Markdown|\bCopy\b|Last modified|Link to this section|Start for free|Start now|Signed up/,
 		);
-		expect(twin.markdown).toContain("\n## Multiple Thresholds\n");
+		expect(twin.markdown).toContain(
+			"\n## Multiple Thresholds {#multiple-thresholds}\n",
+		);
 		expect(twin.markdown).toContain(
 			"\n# Thresholds & Alerts with `bencher run`\n",
 		);
@@ -251,7 +255,7 @@ describe("pageTwin", () => {
 			].join("\n"),
 		);
 		expect(twin.markdown).toContain(
-			"- `--key <KEY>` (repeatable): The key.\n  - Environment variable: `BENCHER_API_KEY`\n  - Default: `none`\n",
+			"- `--key <KEY>` {#--key} (repeatable): The key.\n  - Environment variable: `BENCHER_API_KEY`\n  - Default: `none`\n",
 		);
 		expect(twin.markdown).toContain(
 			"- [`bencher run`](https://bencher.dev/docs/reference/cli/run.md): Run benchmarks",
@@ -261,11 +265,46 @@ describe("pageTwin", () => {
 		);
 	});
 
+	// Kills an anchor that a twin marks and its list lacks, or the other way around.
+	test("lists the anchors that it marks", () => {
+		expect([...pageAnchors(PAGE)]).toEqual([
+			"multiple-thresholds",
+			"--key",
+			"not-found",
+		]);
+	});
+
+	// Kills a section that an agent cannot ask for by its anchor, and a mark in
+	// the text that search indexes.
+	test("marks each section with its anchor, and nothing else", () => {
+		expect(
+			[...twin.markdown.matchAll(/\{#([^}]+)\}/g)].map(([, id]) => id),
+		).toEqual(["multiple-thresholds", "--key", "not-found"]);
+		// A section keeps an older anchor, on an empty element above its heading,
+		// and one in a list item is marked as any other.
+		const kept = pageTwin(
+			'<main><p>Before.</p><span id="old"></span>\n<h2 id="new">New</h2><span id="inline"></span><p>After.</p><h2 id="next">Next</h2><ul><li><h3 id="held">Held</h3><p>In an item.</p></li></ul></main>',
+			{
+				path: "/docs/x/",
+				site: SITE,
+				origin: "",
+				pages: PAGES,
+				diagram: () => "",
+			},
+		).markdown;
+		expect(kept).toContain("\n## New {#new} {#old}\n");
+		expect(kept).toContain("\n## Next {#next}\n");
+		expect(kept).toContain("\n- ### Held {#held}\n");
+		const sections = pageSections(PAGE, "/docs/x/", "concepts");
+		expect(sections.map(({ u }) => u)).toContain("/docs/x/#--key");
+		expect(JSON.stringify(sections)).not.toContain("{#");
+	});
+
 	// Kills an errors index that loses its kinds, a code's link, its status,
 	// or its cause, and one that carries the filter's own words.
 	test("keeps each error under its kind", () => {
 		expect(twin.markdown).toContain(
-			"## Not Found\n\n- [`gone`](https://bencher.dev/docs/reference/errors/gone.md) (404 Not Found · API): It is `gone`.\n",
+			"## Not Found {#not-found}\n\n- [`gone`](https://bencher.dev/docs/reference/errors/gone.md) (404 Not Found · API): It is `gone`.\n",
 		);
 		expect(twin.markdown).not.toMatch(/Filter by|No error matches/);
 	});
@@ -299,6 +338,28 @@ describe("pageTwin", () => {
 		);
 		expect(cloud.markdown).toContain(
 			"[Talks](https://bencher.dev/learn/talks.md#a), [Pricing](https://bencher.dev/pricing/)",
+		);
+	});
+
+	// Kills a link to an old path that loses its section, one sent to the move's
+	// section in place of its own, and one to a section that the new page lacks.
+	test("keeps the section of a link to an old path where the new page has it", () => {
+		const { markdown } = pageTwin(
+			'<main><p><a href="/docs/explanation/thresholds/#t-test">Own</a>, <a href="/docs/explanation/thresholds/#gone">Gone</a>, <a href="/docs/harnesses/go/">Moved</a>, <a href="/docs/harnesses/go/#rust">Both</a>, <a href="/docs/concepts/thresholds/#gone">New</a></p></main>',
+			{
+				path: "/docs/x/",
+				site: SITE,
+				origin: "",
+				pages: new Set(["/docs/concepts/thresholds/", "/docs/harnesses/"]),
+				diagram: () => "",
+				marked: (path, anchor) =>
+					(path === "/docs/harnesses/" ? ["go", "rust"] : ["t-test"]).includes(
+						anchor,
+					),
+			},
+		);
+		expect(markdown).toContain(
+			"[Own](/docs/concepts/thresholds.md#t-test), [Gone](/docs/concepts/thresholds.md), [Moved](/docs/harnesses.md#go), [Both](/docs/harnesses.md#rust), [New](/docs/concepts/thresholds.md#gone)",
 		);
 	});
 

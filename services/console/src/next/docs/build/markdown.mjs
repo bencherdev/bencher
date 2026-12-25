@@ -11,6 +11,7 @@
  *   unknown: (name: string) => void,
  *   adapters?: ReadonlyMap<string, string>,
  *   cell?: boolean,
+ *   marked?: (anchor: string) => unknown,
  * }} Options
  */
 
@@ -559,7 +560,7 @@ const twinBlock = (node, options) => {
 						.filter((part) => part !== name)
 						.map((part) => plain(part, options))
 						.filter(Boolean);
-					const lead = `${inline([name], options)}${marks.length > 0 ? ` (${marks.join(", ")})` : ""}`;
+					const lead = `${inline([name], options)}${anchorMark(head, options)}${marks.length > 0 ? ` (${marks.join(", ")})` : ""}`;
 					const about = blocks(
 						(field.children ?? []).filter((child) => child !== head),
 						options,
@@ -713,15 +714,22 @@ export const blocks = (nodes, options) => {
 			runs.push({ flows, nodes: [node] });
 		}
 	}
+	/** The ids of the empty elements since the last block: a heading's older anchors. @type {unknown[]} */
+	let above = [];
 	return runs.flatMap(({ flows, nodes: run }) => {
 		if (flows) {
 			const paragraph = inline(run, options).trim();
+			above = paragraph
+				? []
+				: [...above, ...run.map((node) => node.properties?.id)];
 			return paragraph ? [paragraph] : [];
 		}
 		const [node] = run;
 		if (node?.type !== "element" || skipped(node, options)) {
 			return [];
 		}
+		const kept = above;
+		above = [];
 		if (options.twin) {
 			const form = twinBlock(node, options);
 			if (form) {
@@ -733,7 +741,7 @@ export const blocks = (nodes, options) => {
 		const heading = /^h([1-6])$/.exec(tag);
 		if (heading) {
 			return [
-				`${"#".repeat(Number(heading[1]))} ${inline(children, options).trim()}`,
+				`${"#".repeat(Number(heading[1]))} ${inline(children, options).trim()}${anchorMark(node, options, kept)}`,
 			];
 		}
 		switch (note(node) ? "blockquote" : tag) {
@@ -816,6 +824,27 @@ export const blocks = (nodes, options) => {
 		}
 	});
 };
+
+/**
+ * The marks a twin ends a section's heading or a flag's name with, `{#anchor}`,
+ * by which an agent links it and the MCP server's `read_docs` finds it
+ * (`plus/api_mcp/src/docs/markdown.rs`): its own anchor, then the older ones
+ * that `kept` holds.
+ *
+ * @param {HastNode | undefined} node
+ * @param {Options} options
+ * @param {readonly unknown[]} [kept]
+ */
+const anchorMark = (node, options, kept = []) =>
+	options.twin
+		? [node?.properties?.id, ...kept]
+				.filter((id) => typeof id === "string")
+				.map((id) => {
+					options.marked?.(id);
+					return ` {#${id}}`;
+				})
+				.join("")
+		: "";
 
 /** The plain text of a node, as search reads a heading. @param {HastNode} node @param {Options} options */
 export const plain = (node, options) => squash(text(node, options)).trim();

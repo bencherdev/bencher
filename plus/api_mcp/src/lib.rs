@@ -16,7 +16,7 @@
 //! a DNS alias for the API server, so the connector URL is
 //! `https://mcp.bencher.dev/mcp`.
 //!
-//! The tool surface mirrors the operations available to a project API key
+//! The project tools mirror the operations available to a project API key
 //! (`bencher_run_`): project-scoped reads and writes, with no delete tools.
 //! Authentication accepts the same `Authorization: Bearer` credentials as
 //! the REST API (project key, user key, or token) by reusing the REST
@@ -33,9 +33,14 @@
 //! A host that renders MCP Apps draws `query_perf`'s result with Explore's plot,
 //! a page served as the `ui://` resource that the tool's `_meta` names.
 //!
-//! Also serves `GET /.well-known/openai-apps-challenge` (`unpublished`).
+//! `search_docs` and `read_docs` read no project: they answer from the docs that the server's own
+//! console serves, so a self-hosted server answers for the release it runs.
+//!
+//! Also serves `GET /mcp/server-card` and `GET /.well-known/openai-apps-challenge` (`unpublished`).
 
+mod card;
 mod challenge;
+mod docs;
 mod endpoint;
 mod principal;
 mod server;
@@ -59,6 +64,8 @@ impl Registrar for Api {
         // `unpublished` so the OpenAPI spec is unaffected either way
         api_description.register(endpoint::mcp_options)?;
         api_description.register(endpoint::mcp_post)?;
+        api_description.register(card::server_card_options)?;
+        api_description.register(card::server_card_get)?;
         api_description.register(challenge::openai_apps_challenge_options)?;
         api_description.register(challenge::openai_apps_challenge_get)?;
         Ok(())

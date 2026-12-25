@@ -390,6 +390,7 @@ error_codes! {
     ServerBusy = "server_busy", 503, "The server could not finish the request right now. A retry is likely to succeed.";
     ServerUnhealthy = "server_unhealthy", 503, "The server could not reach its database.";
     BillingUnavailable = "billing_unavailable", 503, "The billing provider did not answer, so the plan could not be read or changed.";
+    DocsUnavailable = "docs_unavailable", 503, "The server could not read the docs from its Bencher Console.";
     InvalidCredential = "invalid_credential", 401, "The credential is not valid: it is unknown, revoked, or expired, or its user is locked.";
     AuthenticationRequired = "authentication_required", 401, "The request needs a credential, such as an API key, and it sent none.";
     TokenNotAccepted = "token_not_accepted", 401, "The credential is a kind of token that this endpoint does not accept.";
@@ -443,6 +444,7 @@ error_codes! {
     OAuthNotConfigured = "oauth_not_configured", 404, "The server has no OAuth or OpenID Connect configured.";
     OAuthRequestNotFound = "oauth_request_not_found", 404, "The request to connect does not exist, or it has expired.";
     SubscriptionNotFound = "subscription_not_found", 404, "The billing provider has no such subscription.";
+    DocsNotFound = "docs_not_found", 404, "The docs have no such page, or the page has no such section.";
     StatsUnavailable = "stats_unavailable", 404, "The server could not open its database to count its stats.";
     StatsInterrupted = "stats_interrupted", 408, "Counting the server's stats was interrupted.";
     ThresholdBoundaryFailed = "threshold_boundary_failed", 400, "The threshold could not compute a boundary limit from its history.";

@@ -63,6 +63,21 @@ describe("pageSections", () => {
 		);
 	});
 
+	// Kills a section that runs on past a heading of the body that ranks over it,
+	// where the section that `read_docs` returns ends.
+	test("starts a section at a level 1 heading of the body, and not at the title", () => {
+		const sections = pageSections(
+			'<article data-search-body><h1 id="title">Tuning</h1><p>Open.</p><h2 id="planner">Planner</h2><p>One.</p><h1 id="expert">Expert</h1><p>Two.</p></article>',
+			"/learn/x/",
+			"learn",
+		);
+		expect(sections.map(({ u, t, m }) => [u, t, m])).toEqual([
+			["/learn/x/", "Tuning", "Open."],
+			["/learn/x/#planner", "Tuning", "## Planner\n\nOne."],
+			["/learn/x/#expert", "Tuning", "# Expert\n\nTwo."],
+		]);
+	});
+
 	// Kills a page without a searchable body taken into the index.
 	test("reads nothing from a page without a searchable body", () => {
 		expect(

@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Connectez des agents et assistants IA à Bencher avec le serveur MCP hébergé pour interroger les données de benchmark et soumettre des résultats"
 heading: "Comment utiliser Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-13T23:14:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ Vous approuvez tous les scopes demandés par une application, ou aucun :
 | `email` | Voir votre adresse e-mail et si elle est vérifiée |
 | `profile` | Voir votre nom et votre nom d'utilisateur |
 
-Les outils de lecture (`list_*`, `view_*` et `query_perf`) nécessitent `projects:read`.
+Les outils de lecture (`list_*`, `view_*`, `query_perf`, `search_docs` et `read_docs`) nécessitent `projects:read`.
 Tous les autres outils nécessitent `projects:write`, qui inclut `projects:read`.
 Une application qui ne demande ni l'un ni l'autre obtient `projects:read`.
 Une application connectée sans `projects:write` est invitée à se reconnecter lorsqu'elle appelle un outil qui écrit.
@@ -107,7 +107,7 @@ Un identifiant qui n'est pas valide est refusé à chaque requête et n'est jama
 
 ### Sans se connecter
 
-Les projets publics peuvent être lus sans aucun identifiant.
+Les projets publics et la documentation de Bencher peuvent être lus sans aucun identifiant.
 Les requêtes anonymes partagent une limite de débit par adresse IP, tandis que les requêtes connectées sont décomptées de vos propres limites.
 Lorsqu'OAuth est configuré sur le serveur, Bencher MCP demande à votre client de se connecter lorsqu'un appel d'outil anonyme le nécessite :
 
@@ -122,6 +122,7 @@ L'ensemble des outils reflète ce qu'une clé d'API de projet (`bencher_run_*`) 
 des lectures et des écritures limitées au projet, sans outil de suppression.
 Il n'existe aucun outil de renommage, et avec une clé d'API de projet les mises à jour d'alertes se limitent au statut.
 La plupart des outils prennent un argument `project` qui accepte le slug ou l'UUID du projet.
+Les [outils de documentation](#outils-de-documentation) lisent cette documentation, et aucun projet.
 
 | Outil | Rôle |
 | :--- | :--- |
@@ -138,3 +139,16 @@ La plupart des outils prennent un argument `project` qui accepte le slug ou l'UU
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | Graphiques enregistrés du tableau de bord |
 | `list_jobs`, `view_job` | Jobs des runners bare metal |
+| `search_docs`, `read_docs` | La documentation de Bencher |
+
+### Outils de documentation
+
+`search_docs` cherche dans cette documentation et renvoie les meilleures sections, chacune avec son URL.
+Une section de plus de 4 000 caractères est coupée, et `read_docs` la renvoie en entier.
+`read_docs` renvoie une page en Markdown, ou une seule section si l'URL la nomme, comme `#outils-de-documentation`.
+Une page de plus de 48 000 caractères est coupée elle aussi, et se termine par la liste des sections manquantes, chacune lisible par son ancre.
+Les deux acceptent un `lang`, comme `de`.
+
+Les outils répondent à partir de la documentation du serveur auquel vous vous connectez, donc Bencher Self-Hosted répond pour la version qu'il exécute.
+Le serveur d'API la lit depuis sa Console, à l'`url` de la section [`console`](/fr/docs/reference/server-config/#console) de la configuration du serveur.
+Dans Docker, `http://localhost:3000` est le conteneur du serveur d'API lui-même. Définissez donc une URL que votre navigateur et ce conteneur peuvent tous deux atteindre.

@@ -15,10 +15,11 @@ export const SERVED: { sitemap: string[]; legacy: string[] } = JSON.parse(
 export const isDocs = (path: string) =>
 	/^(?:\/(?:de|es|fr|ja|ko|pt|ru|zh))?\/(?:docs|learn)\//.test(path);
 
-/** The Markdown twin of a page's path, in both of its forms. A twin has no anchor. */
+/** The Markdown twin of a page's path, in both of its forms, each at the path's section. */
 export const twins = (path: string): [string, string] => {
-	const [page = ""] = path.split("#");
-	return [`${page.replace(/\/$/, "")}.md`, `${page}index.md`];
+	const [page = "", section] = path.split("#");
+	const hash = section === undefined ? "" : `#${section}`;
+	return [`${page.replace(/\/$/, "")}.md${hash}`, `${page}index.md${hash}`];
 };
 
 /**

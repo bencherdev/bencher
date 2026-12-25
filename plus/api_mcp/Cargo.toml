@@ -15,6 +15,8 @@ plus = [
     "api_projects/plus",
     "dep:api_run",
     "api_run/plus",
+    "dep:bencher_egress",
+    "bencher_egress/plus",
     "dep:bencher_endpoint",
     "bencher_endpoint/plus",
     "dep:bencher_json",
@@ -27,12 +29,15 @@ plus = [
     "dep:futures",
     "dep:http",
     "dep:http-body-util",
+    "dep:percent-encoding",
+    "dep:reqwest",
     "dep:rmcp",
     "dep:schemars",
     "dep:serde",
     "dep:serde_json",
     "dep:slog",
     "dep:strum",
+    "dep:thiserror",
 ]
 otel = ["dep:bencher_otel"]
 
@@ -40,6 +45,7 @@ otel = ["dep:bencher_otel"]
 api_organizations = { workspace = true, optional = true }
 api_projects = { workspace = true, optional = true }
 api_run = { workspace = true, optional = true }
+bencher_egress = { workspace = true, optional = true }
 bencher_endpoint = { workspace = true, optional = true }
 bencher_json = { workspace = true, features = ["server", "schema"], optional = true }
 bencher_otel = { workspace = true, optional = true }
@@ -50,12 +56,15 @@ dropshot = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 http-body-util = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true, features = ["rustls-no-provider"] }
 rmcp = { workspace = true, optional = true, features = ["server", "transport-streamable-http-server"] }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 slog = { workspace = true, optional = true }
 strum = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 bencher_api_tests.workspace = true
@@ -65,7 +74,7 @@ http.workspace = true
 jsonschema.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 
 [lints]
 workspace = true

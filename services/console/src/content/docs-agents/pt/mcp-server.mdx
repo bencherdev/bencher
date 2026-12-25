@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Conecte agentes e assistentes de IA ao Bencher com o servidor MCP hospedado para consultar dados de benchmark e enviar resultados"
 heading: "Como usar o Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-13T23:14:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ Você aprova todos os escopos que um aplicativo pede, ou nenhum deles:
 | `email` | Ver o seu endereço de e-mail e se ele está verificado |
 | `profile` | Ver o seu nome e nome de usuário |
 
-As ferramentas de leitura (`list_*`, `view_*` e `query_perf`) precisam de `projects:read`.
+As ferramentas de leitura (`list_*`, `view_*`, `query_perf`, `search_docs` e `read_docs`) precisam de `projects:read`.
 Todas as outras ferramentas precisam de `projects:write`, que inclui `projects:read`.
 Um aplicativo que não pede nenhum dos dois recebe `projects:read`.
 Um aplicativo que entrou sem `projects:write` é solicitado a entrar novamente quando chama uma ferramenta que grava.
@@ -107,7 +107,7 @@ Uma credencial que não é válida é recusada em todas as requisições e nunca
 
 ### Sem entrar
 
-Projetos públicos podem ser lidos sem nenhuma credencial.
+Projetos públicos e a documentação do Bencher podem ser lidos sem nenhuma credencial.
 Requisições anônimas compartilham um limite de taxa por endereço IP, enquanto requisições autenticadas contam para os seus próprios limites.
 Quando o servidor tem OAuth configurado, o Bencher MCP pede ao seu cliente que entre quando uma chamada anônima de ferramenta precisa disso:
 
@@ -122,6 +122,7 @@ O conjunto de ferramentas espelha o que uma chave de API de projeto (`bencher_ru
 leituras e gravações com escopo de projeto, sem ferramentas de exclusão.
 Não há ferramentas de renomeação, e com uma chave de API de projeto as atualizações de alertas se limitam ao status.
 A maioria das ferramentas aceita um argumento `project`, que pode ser o slug ou o UUID do projeto.
+As [ferramentas de documentação](#ferramentas-de-documentação) leem esta documentação e nenhum projeto.
 
 | Ferramenta | Propósito |
 | :--- | :--- |
@@ -138,3 +139,16 @@ A maioria das ferramentas aceita um argumento `project`, que pode ser o slug ou 
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | Gráficos salvos do painel |
 | `list_jobs`, `view_job` | Jobs de runners bare metal |
+| `search_docs`, `read_docs` | A documentação do Bencher |
+
+### Ferramentas de documentação
+
+`search_docs` pesquisa nesta documentação e retorna as melhores seções, cada uma com sua URL.
+Uma seção com mais de 4.000 caracteres é cortada, e `read_docs` a retorna inteira.
+`read_docs` retorna uma página em Markdown, ou apenas uma seção quando a URL a nomeia, como `#ferramentas-de-documentação`.
+Uma página com mais de 48.000 caracteres também é cortada e termina com uma lista das seções que faltam, cada uma legível pela sua âncora.
+Ambas aceitam um `lang`, como `de`.
+
+As ferramentas respondem com a documentação do servidor ao qual você se conecta, então o Bencher Self-Hosted responde pela versão que executa.
+O servidor de API a lê do seu Console, na `url` da seção [`console`](/pt/docs/reference/server-config/#console) da configuração do servidor.
+No Docker, `http://localhost:3000` é o próprio contêiner do servidor de API, então defina uma URL que tanto o seu navegador quanto esse contêiner consigam acessar.

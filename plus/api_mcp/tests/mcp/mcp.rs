@@ -19,11 +19,17 @@ use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::{StatusCode, header::WWW_AUTHENTICATE};
 use serde_json::{Value, json};
 
-const MCP_TOOL_COUNT: usize = 39;
+use crate::{console::Console, docs::docs};
+
+const MCP_TOOL_COUNT: usize = 41;
 const PROTOCOL_VERSION_2026: &str = "2026-07-28";
 
 /// Build a JSON-RPC POST to /mcp, optionally with a bearer credential.
-fn mcp_request(server: &TestServer, bearer: Option<&str>, body: &Value) -> reqwest::RequestBuilder {
+pub fn mcp_request(
+    server: &TestServer,
+    bearer: Option<&str>,
+    body: &Value,
+) -> reqwest::RequestBuilder {
     let mut request = server.client.post(server.api_url("/mcp")).json(body);
     if let Some(bearer) = bearer {
         request = request.header(
@@ -36,7 +42,11 @@ fn mcp_request(server: &TestServer, bearer: Option<&str>, body: &Value) -> reqwe
 
 /// POST a JSON-RPC message to /mcp, optionally with a bearer credential.
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn mcp_post(server: &TestServer, bearer: Option<&str>, body: &Value) -> reqwest::Response {
+pub async fn mcp_post(
+    server: &TestServer,
+    bearer: Option<&str>,
+    body: &Value,
+) -> reqwest::Response {
     mcp_request(server, bearer, body)
         .send()
         .await
@@ -68,7 +78,7 @@ async fn mcp_post_2026(
 }
 
 /// POST a JSON-RPC request and return the `result` member of the response.
-async fn mcp_result(server: &TestServer, bearer: Option<&str>, body: &Value) -> Value {
+pub async fn mcp_result(server: &TestServer, bearer: Option<&str>, body: &Value) -> Value {
     let result = json_rpc_result(mcp_post(server, bearer, body).await, body).await;
     if is_tool_success(body, &result) {
         assert_output_schema(&list_tools(server).await, body, &result);
@@ -179,7 +189,7 @@ fn initialize_request(protocol_version: &str) -> Value {
     })
 }
 
-fn call_tool_request(name: &str, arguments: &Value) -> Value {
+pub fn call_tool_request(name: &str, arguments: &Value) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": 42,
@@ -204,7 +214,7 @@ fn request_2026(method: &str, mut params: Value) -> Value {
 }
 
 /// Assert a successful tool call and return its `structuredContent`.
-fn tool_content(result: &Value) -> Value {
+pub fn tool_content(result: &Value) -> Value {
     assert_ne!(result["isError"], true, "Unexpected tool error: {result}");
     result["structuredContent"].clone()
 }
@@ -215,7 +225,7 @@ fn tool_content(result: &Value) -> Value {
     clippy::indexing_slicing,
     reason = "test helper; indexing a serde_json value never panics"
 )]
-fn tool_error(result: &Value) -> String {
+pub fn tool_error(result: &Value) -> String {
     assert_eq!(result["isError"], true, "Expected tool error: {result}");
     result["content"][0]["text"]
         .as_str()
@@ -509,7 +519,14 @@ async fn mcp_tools_list() {
         .iter()
         .map(|tool| tool["name"].as_str().expect("Missing tool name"))
         .collect();
-    for name in ["submit_run", "query_perf", "list_alerts", "view_project"] {
+    for name in [
+        "submit_run",
+        "query_perf",
+        "list_alerts",
+        "view_project",
+        "search_docs",
+        "read_docs",
+    ] {
         assert!(names.contains(&name), "Missing tool: {name}");
     }
     assert!(!names.contains(&"view_metric"), "view_metric is removed");
@@ -534,7 +551,12 @@ async fn mcp_tools_list() {
             assert!(annotations[hint].is_boolean(), "Missing {hint}: {tool}");
         }
         assert_eq!(annotations["openWorldHint"], true, "{tool}");
-        assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
+        // A docs tool answers with Markdown alone
+        assert_eq!(
+            tool["outputSchema"]["type"] != "object",
+            matches!(tool["name"].as_str(), Some("search_docs" | "read_docs")),
+            "{tool}"
+        );
     }
 
     let result = mcp_result_2026(&server, None, &request_2026("tools/list", json!({}))).await;
@@ -1181,7 +1203,12 @@ async fn mcp_submit_run_project_key() {
 // including the types whose JSON is written by hand
 #[tokio::test]
 async fn mcp_tool_results_match_output_schemas() {
-    let server = TestServer::new().await;
+    let console = Console::start(docs()).await;
+    let server = TestServer::new_with_options(TestServerOptions {
+        console_url: Some(console.url()),
+        ..TestServerOptions::default()
+    })
+    .await;
     let user = server
         .signup("MCP Schemas", "mcp-schemas@bencher.dev")
         .await;
@@ -1208,13 +1235,15 @@ async fn mcp_tool_results_match_output_schemas() {
 }
 
 // With OAuth on, every tool declares the scope it needs and whether an anonymous caller may use it,
-// and means it: only the read tools other than `list_projects` declare `noauth` and work
+// and means it: only the read tools, the docs tools included, other than `list_projects` declare `noauth` and work
 // anonymously on a public project without a challenge, and every other tool, `submit_run` to an
 // unclaimed project included, asks to sign in
 #[tokio::test]
 async fn mcp_tools_declare_how_to_sign_in() {
+    let console = Console::start(docs()).await;
     let server = TestServer::new_with_options(TestServerOptions {
         oauth: Some(oauth_server()),
+        console_url: Some(console.url()),
         ..TestServerOptions::default()
     })
     .await;
@@ -1539,13 +1568,22 @@ async fn seed_every_tool(
         ),
         ("create_report", run(4, 10.0)),
         ("submit_run", run(5, 10.0)),
+        ("search_docs", json!({"query": "threshold limit"})),
+        ("read_docs", json!({"url": "/docs/concepts/thresholds/"})),
     ];
-    for (tool, arguments) in &mut every_tool {
-        if *tool != "list_projects" {
-            arguments["project"] = json!(project_slug);
+    name_project(&mut every_tool, project_slug);
+    every_tool
+}
+
+/// Name the project in the arguments of each tool that works on one.
+fn name_project(every_tool: &mut [(&str, Value)], project_slug: &str) {
+    for (tool, arguments) in every_tool {
+        if !matches!(*tool, "list_projects" | "search_docs" | "read_docs")
+            && let Some(arguments) = arguments.as_object_mut()
+        {
+            arguments.insert("project".to_owned(), json!(project_slug));
         }
     }
-    every_tool
 }
 
 /// A changepoint model at the docs' settings.

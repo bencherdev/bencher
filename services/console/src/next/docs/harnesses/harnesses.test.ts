@@ -73,7 +73,7 @@ describe("the harnesses", () => {
 				`/docs/harnesses/#${group}`,
 			);
 			expect(redirectOf(`/ja/docs/harnesses/${group}.md`)).toBe(
-				"/ja/docs/harnesses.md",
+				`/ja/docs/harnesses.md#${group}`,
 			);
 		}
 	});

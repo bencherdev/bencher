@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "호스팅된 MCP 서버로 AI 에이전트와 어시스턴트를 Bencher에 연결하여 벤치마크 데이터를 조회하고 결과를 제출하세요"
 heading: "Bencher MCP 사용 방법"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-13T23:14:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ Claude Code는 서버가 Claude Code의 클라이언트 메타데이터 문서�
 | `email` | 이메일 주소와 인증 여부를 조회 |
 | `profile` | 이름과 사용자 이름을 조회 |
 
-읽기 도구(`list_*`, `view_*`, `query_perf`)에는 `projects:read`가 필요합니다.
+읽기 도구(`list_*`, `view_*`, `query_perf`, `search_docs`, `read_docs`)에는 `projects:read`가 필요합니다.
 그 밖의 모든 도구에는 `projects:read`를 포함하는 `projects:write`가 필요합니다.
 둘 다 요청하지 않는 앱은 `projects:read`를 받습니다.
 `projects:write` 없이 로그인한 앱은 쓰기 도구를 호출하면 다시 로그인하라는 요청을 받습니다.
@@ -107,7 +107,7 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 
 ### 로그인하지 않고
 
-공개 프로젝트는 자격 증명 없이 읽을 수 있습니다.
+공개 프로젝트와 Bencher 문서는 자격 증명 없이 읽을 수 있습니다.
 익명 요청은 IP 주소별 요청 제한을 함께 사용하고, 로그인한 요청은 사용자 자신의 제한에 계산됩니다.
 서버에 OAuth가 구성되어 있으면, 익명 도구 호출에 로그인이 필요할 때 Bencher MCP가 클라이언트에 로그인을 요청합니다:
 
@@ -122,6 +122,7 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 프로젝트 범위의 읽기와 쓰기이며, 삭제 도구는 없습니다.
 이름 변경 도구도 없으며, 프로젝트 API 키로는 알림 업데이트가 상태 변경으로 제한됩니다.
 대부분의 도구는 프로젝트 슬러그 또는 UUID를 받는 `project` 인수를 사용합니다.
+[문서 도구](#문서-도구)는 이 문서를 읽으며, 프로젝트는 읽지 않습니다.
 
 | 도구 | 용도 |
 | :--- | :--- |
@@ -138,3 +139,16 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | 저장된 대시보드 플롯 |
 | `list_jobs`, `view_job` | 베어 메탈 러너 작업 |
+| `search_docs`, `read_docs` | Bencher 문서 |
+
+### 문서 도구
+
+`search_docs`는 이 문서를 검색하여 가장 적합한 섹션을 각각의 URL과 함께 반환합니다.
+4,000자를 넘는 섹션은 잘리며, `read_docs`가 전체를 반환합니다.
+`read_docs`는 한 페이지를 Markdown으로 반환하며, URL이 `#문서-도구`처럼 섹션을 지정하면 그 섹션만 반환합니다.
+48,000자를 넘는 페이지도 잘리며, 끝에 빠진 섹션의 목록이 붙습니다. 각 섹션은 앵커로 읽을 수 있습니다.
+두 도구 모두 `de`와 같은 `lang`을 받습니다.
+
+도구는 연결한 서버의 문서로 답하므로, Bencher Self-Hosted는 실행 중인 릴리스에 대해 답합니다.
+API 서버는 서버 구성의 [`console`](/ko/docs/reference/server-config/#console) 섹션에 있는 `url`의 Console에서 문서를 읽습니다.
+Docker에서 `http://localhost:3000`은 API 서버 자신의 컨테이너이므로, 브라우저와 그 컨테이너가 모두 접근할 수 있는 URL을 설정하세요.
