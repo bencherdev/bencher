@@ -4,36 +4,76 @@ import { hitOrigin, readIndex } from "./searchRuntime";
 
 type Reader = (lang: Language) => Promise<string | undefined>;
 
-const indexes = new Map<Language, Promise<SearchIndex>>();
+/** An index on its way, and when its read started. */
+interface Reading {
+	index: Promise<SearchIndex>;
+	started: number;
+}
+
+type Held = Map<Language, SearchIndex | Reading>;
+
+const indexes: Held = new Map();
+
+/** The longest that searches wait for another search's read of an index, in milliseconds. */
+export const READ_MS = 2_048;
 
 /**
  * A locale's index, parsed from the static file the build wrote beside the
- * pages when it is first searched, and held from then on: each is 5 to 10 MB
- * of heap, and up to 30 MB while it is read, so every locale's fits a Worker's
- * 128 MB as long as the Worker itself stays small (`built/worker.built.ts`). A
- * file that is missing or does not parse fails the same way on every search
- * until the server restarts, without reading it again.
+ * pages when it is first searched, and held from then on.
+ *
+ * Each is 5 to 8 MB of heap, and up to 25 MB while it is read, so every
+ * locale's fits a Worker's 128 MB as long as the Worker itself stays small
+ * (`built/worker.built.ts`) and the searches that arrive before it is parsed
+ * share one read.
+ *
+ * On a Worker, a read can end with the request that started it: it then never
+ * settles, or fails for the searches that share it alone. So they wait for it
+ * no longer than `READ_MS`, after which one of them reads again, and whichever
+ * search sees a read fail drops it, so the next one reads again.
  */
-export const indexFor = (
+export const indexFor = async (
 	lang: Language,
 	read: Reader = readIndex,
-	held: Map<Language, Promise<SearchIndex>> = indexes,
-) => {
-	let index = held.get(lang);
-	if (!index) {
-		index = read(lang).then((json) => {
-			if (json === undefined) {
-				throw new Error(`this build has no search index for ${lang}`);
-			}
-			return new SearchIndex(JSON.parse(json), lang);
-		});
-		index.catch((error: unknown) =>
-			console.error(`Search in ${lang} is unavailable:`, error),
-		);
-		held.set(lang, index);
+	held: Held = indexes,
+): Promise<SearchIndex> => {
+	const found = held.get(lang);
+	if (found instanceof SearchIndex) {
+		return found;
 	}
-	return index;
+	const left = found ? found.started + READ_MS - Date.now() : 0;
+	const reading =
+		found && left > 0
+			? found
+			: { index: parsed(lang, read), started: Date.now() };
+	held.set(lang, reading);
+	try {
+		const index = await (reading === found
+			? Promise.race([reading.index, sleep(left)])
+			: reading.index);
+		if (index) {
+			held.set(lang, index);
+			return index;
+		}
+	} catch (error) {
+		if (held.get(lang) === reading) {
+			held.delete(lang);
+			console.error(`Search in ${lang} is unavailable:`, error);
+		}
+		throw error;
+	}
+	return indexFor(lang, read, held);
 };
+
+const parsed = async (lang: Language, read: Reader) => {
+	const json = await read(lang);
+	if (json === undefined) {
+		throw new Error(`this build has no search index for ${lang}`);
+	}
+	return new SearchIndex(JSON.parse(json), lang);
+};
+
+const sleep = (ms: number) =>
+	new Promise<undefined>((resolve) => setTimeout(resolve, ms));
 
 const MAX_LIMIT = 20;
 const DEFAULT_LIMIT = 8;
