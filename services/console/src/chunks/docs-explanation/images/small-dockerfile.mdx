@@ -1,0 +1,15 @@
+```dockerfile title="Dockerfile"
+FROM rust:1-bookworm AS build
+WORKDIR /app
+COPY . .
+RUN cargo bench --bench '*' --no-run
+RUN mkdir /benches && cargo bench --bench '*' --no-run --message-format=json \
+  | sed -n 's/.*"kind":\["bench"\].*"executable":"\([^"]*\)".*/\1/p' \
+  | xargs cp -t /benches
+
+FROM debian:bookworm-slim
+WORKDIR /app
+COPY . .
+COPY --from=build /benches /benches
+ENTRYPOINT ["sh", "-c", "for bench in /benches/*; do $bench --bench || exit 1; done"]
+```

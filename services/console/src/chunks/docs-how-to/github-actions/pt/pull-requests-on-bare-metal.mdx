@@ -49,6 +49,8 @@ Com uma licença do Bencher Plus Enterprise, um servidor do Bencher Self-Hosted 
 Uma execução desanexada ainda precisa da opção `--github-actions`. Sem ela, o Bencher não publica Verificação do GitHub nem comentário.
 Essa opção diz ao Bencher em qual commit e em qual Pull Request publicar.
 
+Se o push ou o pull da sua Imagem for lento, ou se você atingir um limite de transferência, [reduza a Imagem][make the image smaller].
+
 ### Branch base em Bare Metal
 
 O Limiar de porcentagem do pull request o compara com os resultados do seu Branch base no mesmo [Testbed][testbed].
@@ -227,6 +229,7 @@ ele recebe um segundo comentário para elas, do bot do GitHub Actions.
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #branch-base
+[make the image smaller]: /pt/docs/concepts/images/#reduzir-a-imagem
 [bare metal base branch]: #branch-base-em-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-de-forks

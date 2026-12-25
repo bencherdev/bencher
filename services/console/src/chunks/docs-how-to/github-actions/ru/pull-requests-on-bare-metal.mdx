@@ -49,6 +49,8 @@ Bencher создает токен для связанного репозитор
 Отсоединенному запуску все равно нужна опция `--github-actions`. Без нее Bencher не публикует ни проверку GitHub, ни комментарий.
 Эта опция сообщает Bencher, для какого коммита и Pull Request публиковать результаты.
 
+Если отправка или загрузка вашего образа идет медленно или вы достигли лимита передачи данных, [уменьшите образ][make the image smaller].
+
 ### Базовая ветка на Bare Metal
 
 Процентный порог pull request сравнивает его с результатами его базовой ветки на том же [тестовом стенде][testbed].
@@ -227,6 +229,7 @@ Job без Pull Request, например от события `push`, получ
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #основная-ветка
+[make the image smaller]: /ru/docs/concepts/images/#уменьшение-образа
 [bare metal base branch]: #базовая-ветка-на-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #запросы-на-вытягивание-из-форков

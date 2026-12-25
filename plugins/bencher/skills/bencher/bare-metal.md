@@ -62,6 +62,8 @@ ENTRYPOINT ["cargo", "bench", "--offline"]
 ```
 Shared runners have no network access, so the build downloads the dependencies.
 With this entrypoint, leave the command out of `bencher run`.
+If the push or the pull is slow, or the project reaches a transfer limit, use the 2 stages of
+[Make the Image Smaller](https://bencher.dev/docs/concepts/images/#make-the-image-smaller).
 
 Example for Go:
 ```dockerfile

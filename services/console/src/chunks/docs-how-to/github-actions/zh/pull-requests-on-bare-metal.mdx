@@ -44,6 +44,8 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 分离的运行仍然需要 `--github-actions`。没有它，Bencher 不会发布 GitHub 检查，也不会发布评论。
 该选项告诉 Bencher 要将结果发布到哪个提交和拉取请求。
 
+如果镜像的推送或拉取很慢，或者达到传输限制，请[缩小镜像][make the image smaller]。
+
 ### 裸机上的基础分支
 
 拉取请求的百分比阈值会将它与其基础分支在同一[测试平台][testbed]上的结果进行比较。
@@ -211,6 +213,7 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #基础分支
+[make the image smaller]: /zh/docs/concepts/images/#缩小镜像
 [bare metal base branch]: #裸机上的基础分支
 [pull requests]: #pull-requests
 [pull requests from forks]: #从-fork-中的拉取请求

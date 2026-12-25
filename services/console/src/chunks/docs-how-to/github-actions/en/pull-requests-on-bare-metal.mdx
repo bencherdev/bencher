@@ -49,6 +49,8 @@ With a Bencher Plus Enterprise license, a Bencher Self-Hosted server can use [Gi
 A detached run still needs `--github-actions`. Without it, Bencher posts no GitHub Check and no comment.
 The option tells Bencher which commit and pull request to post to.
 
+If the push or the pull of your Image is slow, or you reach a transfer limit, [make the Image smaller][make the image smaller].
+
 ### Bare Metal Base Branch
 
 The pull request's percentage Threshold compares it with the results of its base Branch on the same [Testbed][testbed].
@@ -227,6 +229,7 @@ it gets a second comment for them, from the GitHub Actions bot.
 [command argument]: /docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #base-branch
+[make the image smaller]: /docs/concepts/images/#make-the-image-smaller
 [bare metal base branch]: #bare-metal-base-branch
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-from-forks

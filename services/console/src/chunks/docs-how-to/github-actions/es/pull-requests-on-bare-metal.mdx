@@ -49,6 +49,8 @@ Con una licencia de Bencher Plus Enterprise, un servidor de Bencher Self-Hosted 
 Una ejecución desacoplada sigue necesitando la opción `--github-actions`. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
 La opción le dice a Bencher en qué commit y en qué Pull Request publicar.
 
+Si el push o la descarga de tu Imagen es lenta, o alcanzas un límite de transferencia, [reduce la Imagen][make the image smaller].
+
 ### Rama base en Bare Metal
 
 El Umbral de porcentaje del pull request lo compara con los resultados de su Rama base en el mismo [Testbed][testbed].
@@ -227,6 +229,7 @@ obtiene un segundo comentario para ellas, del bot de GitHub Actions.
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #rama-base
+[make the image smaller]: /es/docs/concepts/images/#reducir-la-imagen
 [bare metal base branch]: #rama-base-en-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-desde-forks
