@@ -605,8 +605,14 @@
 .dz-date time {
 	color: var(--color-text-secondary);
 }
-.console .dz-end > .ui-button {
+.dz-endbtns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
 	margin-right: -10px;
+	margin-left: auto;
+}
+.console .dz-endbtns > .ui-button {
 	color: var(--color-text-secondary);
 }
 
@@ -752,7 +758,7 @@
 		flex-direction: column;
 		align-items: flex-start;
 	}
-	.console .dz-end > .ui-button {
+	.dz-endbtns {
 		margin-right: 0;
 		margin-left: -10px;
 	}
@@ -775,7 +781,7 @@
 	.dz-acts,
 	.dz-copy,
 	.dz-kg,
-	.dz-end > .ui-button {
+	.dz-endbtns {
 		display: none;
 	}
 	.dz,

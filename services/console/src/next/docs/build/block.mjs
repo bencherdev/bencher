@@ -1,5 +1,5 @@
-// The block for agents at the top of each Markdown twin: where to search and
-// what changed since a model's training. Plain JavaScript, since the build's
+// The block for agents at the top of each Markdown twin: where to search,
+// what changed since a model's training, and how to report a wrong page. Plain JavaScript, since the build's
 // integration loads it before anything compiles.
 import { readFileSync } from "node:fs";
 
@@ -10,6 +10,12 @@ import { readFileSync } from "node:fs";
  */
 export const STALE = readFileSync(
 	new URL("../stale.md", import.meta.url),
+	"utf8",
+);
+
+/** What an agent does when a page was wrong, as Markdown: it drafts a report, and the user sends it. */
+export const FEEDBACK = readFileSync(
+	new URL("../feedback.md", import.meta.url),
 	"utf8",
 );
 
@@ -38,7 +44,8 @@ export const indexOf = (path) => {
 
 /**
  * The block for agents, as a blockquote: search instead of crawl, the page's
- * index, how to read a page as Markdown, and what changed since training.
+ * index, how to read a page as Markdown, what changed since training, and how
+ * to report a wrong page.
  *
  * @param {{ path: string, origin: string }} options `origin` starts each URL:
  * the site on Bencher Cloud, none on a self-hosted server, which serves the
@@ -58,6 +65,10 @@ export const agentBlock = ({ path, origin }) => {
 		"**What changed since your training:**",
 		"",
 		...STALE.trim().split("\n"),
+		"",
+		"**When a page was wrong, outdated, or missing something you needed:**",
+		"",
+		...FEEDBACK.trim().split("\n"),
 	]
 		.map((line) => `> ${line}`.trimEnd())
 		.join("\n");

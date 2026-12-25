@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { siteOrigin } from "./agents.mjs";
-import { STALE, agentBlock } from "./block.mjs";
+import { FEEDBACK, STALE, agentBlock } from "./block.mjs";
 import { COMPONENTS } from "./forms.mjs";
 import { pageSections } from "./sections.mjs";
 import {
@@ -603,6 +603,12 @@ describe("agentBlock", () => {
 			...STALE.trim()
 				.split("\n")
 				.map((line) => `> ${line}`),
+			">",
+			"> **When a page was wrong, outdated, or missing something you needed:**",
+			">",
+			...FEEDBACK.trim()
+				.split("\n")
+				.map((line) => `> ${line}`.trimEnd()),
 		]);
 		expect(STALE).toContain("`BENCHER_API_KEY` replaces `BENCHER_API_TOKEN`.");
 		// The 2 traps that a run falls into with no error: a threshold that checks
@@ -612,6 +618,17 @@ describe("agentBlock", () => {
 		);
 		expect(STALE).toContain("(`--detach`) also needs `--github-actions`");
 		expect(STALE).toContain("`bencher auth login`");
+	});
+
+	// Kills a block that lets an agent send a report on its own, put what is the
+	// user's or a self-hosted server's address in a public one, or make a link
+	// that GitHub refuses for its length.
+	test("leaves the report to the user", () => {
+		expect(FEEDBACK).toContain("Never submit it yourself");
+		expect(FEEDBACK).toContain("the user's code, names, and secrets");
+		expect(FEEDBACK).toContain("Note the `url` at the top of the page");
+		expect(FEEDBACK).toContain("under 4,000 characters");
+		expect(FEEDBACK).toContain("Routine debugging is not a report.");
 	});
 
 	// Kills a learn post sent to a docs section, a locale's search that

@@ -1,10 +1,11 @@
 ---
 import { BENCHER_GITHUB_URL } from "../../util/ext";
 import type { Language } from "../../i18n/ui";
+import { reportHref } from "./feedback";
 import Glyph from "./Glyph.astro";
-import { editOnGitHub, lastModified } from "./labels";
+import { editOnGitHub, lastModified, reportAProblem } from "./labels";
 
-// The end of a page: when it last changed, and where to edit it.
+// The end of a page: when it last changed, where to edit it, and where to report it.
 interface Props {
 	lang: Language;
 	modified?: undefined | string;
@@ -21,25 +22,32 @@ const date = modified
 	: undefined;
 ---
 
-{
-	(date || source) && (
-		<footer class="dz-end">
-			{date && (
-				<span class="dz-date">
-					{lastModified(lang)} <time datetime={modified}>{date}</time>
-				</span>
-			)}
-			{source && (
-				<a
-					class="ui-button"
-					data-variant="ghost"
-					data-size="sm"
-					href={`${BENCHER_GITHUB_URL}/edit/devel/services/console/src/content/${source}`}
-				>
-					<Glyph name="github" />
-					{editOnGitHub(lang)}
-				</a>
-			)}
-		</footer>
-	)
-}
+<footer class="dz-end" data-search-skip>
+	{date && (
+		<span class="dz-date">
+			{lastModified(lang)} <time datetime={modified}>{date}</time>
+		</span>
+	)}
+	<span class="dz-endbtns">
+		{source && (
+			<a
+				class="ui-button"
+				data-variant="ghost"
+				data-size="sm"
+				href={`${BENCHER_GITHUB_URL}/edit/devel/services/console/src/content/${source}`}
+			>
+				<Glyph name="github" />
+				{editOnGitHub(lang)}
+			</a>
+		)}
+		<a
+			class="ui-button"
+			data-variant="ghost"
+			data-size="sm"
+			href={reportHref(Astro.url.pathname)}
+		>
+			<Glyph name="flag" />
+			{reportAProblem(lang)}
+		</a>
+	</span>
+</footer>
