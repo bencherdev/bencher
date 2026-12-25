@@ -19,6 +19,15 @@ impl JobDeadline {
         }
     }
 
+    /// A deadline whose whole `timeout` has just passed.
+    #[cfg(test)]
+    pub(crate) fn passed(timeout: Duration) -> Self {
+        Self {
+            start: Instant::now().checked_sub(timeout).unwrap(),
+            timeout,
+        }
+    }
+
     pub fn started_at(&self) -> Instant {
         self.start
     }
@@ -45,25 +54,28 @@ impl JobDeadline {
 /// What a test reads back from a timeout message.
 #[cfg(test)]
 pub(crate) mod timeout_message {
+    use std::ops::RangeInclusive;
     use std::time::Duration;
 
-    /// How much shorter than the time left just before a wait the time a
-    /// message names may be, for the work between the two readings.
-    const SLACK: Duration = Duration::from_millis(150);
-
-    /// Asserts that `message` names, as `{:.1?}` prints it and just before
-    /// "it had", a time no longer than `left`, read just before the wait, and
-    /// at most [`SLACK`] shorter.
-    pub(crate) fn assert_names_the_time_left(message: &str, left: Duration) {
-        let had = message
-            .split_once(" it had")
-            .and_then(|(named, _)| named.rsplit_once(' '))
-            .and_then(|(_, named)| debug_duration(named));
-        // A millisecond over, for the rounding to one decimal place.
+    /// Asserts that `message` names a time in `left`, from the time left once
+    /// the wait had begun to the time left just before it.
+    pub(crate) fn assert_names_the_time_left(message: &str, left: RangeInclusive<Duration>) {
+        // The rounding of a time under a second to one decimal place.
+        let rounding = Duration::from_millis(1);
         assert!(
-            had.is_some_and(|had| had <= left + Duration::from_millis(1) && had + SLACK >= left),
-            "expected the {left:?} left before the wait, got: {message}"
+            time_named(message)
+                .is_some_and(|had| had + rounding >= *left.start()
+                    && had <= *left.end() + rounding),
+            "expected a time in {left:?}, got: {message}"
         );
+    }
+
+    /// The time that `message` names, as `{:.1?}` prints it, just before "it
+    /// had".
+    pub(crate) fn time_named(message: &str) -> Option<Duration> {
+        let (named, _) = message.split_once(" it had")?;
+        let (_, named) = named.rsplit_once(' ')?;
+        debug_duration(named)
     }
 
     fn debug_duration(named: &str) -> Option<Duration> {

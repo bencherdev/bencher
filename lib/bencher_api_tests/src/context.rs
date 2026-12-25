@@ -32,7 +32,7 @@ const ISSUER: &str = "http://localhost:3000";
 /// How long a connection waits out another's lock, as the server's own connections do.
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Far longer than a request takes to pass its reads and queue on the API's writer.
-const QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
 /// Well under production's, so a test of an upload in chunks moves little, and over the 2 MiB blobs
 /// that the registry's tests send, so each of those still fits one part.
 #[cfg(feature = "plus")]

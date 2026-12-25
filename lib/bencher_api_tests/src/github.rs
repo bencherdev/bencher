@@ -1,6 +1,6 @@
 use aws_lc_rs::hmac;
 pub use bencher_github_client::test_server::{
-    Answer, HOLD, Received, Server as GitHubServer, Unscripted,
+    Answer, HOLD, Received, Server as GitHubServer, Unscripted, run_out,
 };
 use bencher_github_client::{
     GitHubApp, GitHubHost,

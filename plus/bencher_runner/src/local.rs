@@ -657,6 +657,8 @@ fn collect_artifacts(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read as _;
+
     use camino::Utf8PathBuf;
 
     use super::*;
@@ -719,18 +721,51 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
 
         for deadline in [sooner, later] {
-            let child = Command::new("sleep").arg("10").spawn().unwrap();
-            let left = deadline.remaining();
+            let (mut waited_on, line) = std::io::pipe().unwrap();
+            // The wait closes the process's input as it begins, and the process
+            // then writes a line.
+            let child = Command::new("sh")
+                .args(["-c", "read closed; echo; exec sleep 10"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(line)
+                .spawn()
+                .unwrap();
+            let before = deadline.remaining();
+            let after = std::thread::spawn(move || {
+                // Nothing comes from a process killed before its line.
+                drop(waited_on.read(&mut [0]));
+                deadline.remaining()
+            });
 
             let Err(error) = wait_with_timeout(child, deadline, None) else {
                 panic!("the process must time out");
             };
+            let after = after.join().unwrap();
 
             let RunnerError::Execution(ExecutionError::Timeout(message)) = error else {
                 panic!("the process must time out, got: {error}");
             };
-            assert_names_the_time_left(&message, left);
+            assert_names_the_time_left(&message, after..=before);
         }
+    }
+
+    #[test]
+    fn a_process_has_only_the_time_left_not_the_whole_timeout() {
+        // Kills a wait that gives the process the whole timeout again, which
+        // runs a benchmark past the time the server gave the Job. The process
+        // outlasts a stall of up to 4 seconds, so a wait late by less passes.
+        let child = Command::new("sleep").arg("4").spawn().unwrap();
+        let deadline = JobDeadline::passed(Duration::from_mins(1));
+
+        let result = wait_with_timeout(child, deadline, None).map(|output| output.exit_code);
+
+        assert!(
+            matches!(
+                result,
+                Err(RunnerError::Execution(ExecutionError::Timeout(_)))
+            ),
+            "a process still up at its deadline must time out, got: {result:?}"
+        );
     }
 
     #[test]

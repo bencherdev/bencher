@@ -428,7 +428,7 @@ mod tests {
     use crate::{
         GitHubApiError, GitHubCommitsError, GitHubHost,
         api::USER_AGENT,
-        test_server::{HOLD, Received, Server, app_key, install_crypto_provider},
+        test_server::{HOLD, Received, Server, app_key, install_crypto_provider, run_out},
     };
 
     const CLIENT_ID: &str = "Iv1.0123456789abcdef";
@@ -950,9 +950,9 @@ mod tests {
     // a request that never answers read as anything but a timeout.
     #[tokio::test]
     async fn a_mint_gives_up_after_the_app_s_timeout() {
-        const TIMEOUT: Duration = Duration::from_millis(250);
+        const TIMEOUT: Duration = Duration::from_secs(5);
         /// Shorter than the app's default timeout.
-        const GIVEN_UP: Duration = Duration::from_secs(8);
+        const GIVEN_UP: Duration = Duration::from_secs(9);
         let (private_key, _public) = key_pair();
         let server =
             Server::start_with_headers(vec![(200, vec![(HOLD, String::new())], String::new())])
@@ -961,14 +961,18 @@ mod tests {
             .with_timeout(TIMEOUT)
             .unwrap();
 
-        let minted = tokio::time::timeout(
-            GIVEN_UP,
-            app.mint_post(DateTime::TEST, installation(), repository()),
-        )
-        .await
-        .expect("The mint waited on GitHub past the app's timeout");
+        let (minted, ()) = tokio::join!(
+            tokio::time::timeout(
+                GIVEN_UP,
+                app.mint_post(DateTime::TEST, installation(), repository()),
+            ),
+            async {
+                server.until_held().await;
+                run_out(TIMEOUT).await;
+            }
+        );
+        let minted = minted.expect("The mint waited on GitHub past the app's timeout");
 
-        server.until_held().await;
         let Err(GitHubAppError::Mint(GitHubApiError::Request(error))) = minted else {
             panic!("{minted:?}");
         };

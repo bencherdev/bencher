@@ -642,18 +642,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
 
         for deadline in [sooner, later] {
-            let left = deadline.remaining();
+            let before = deadline.remaining();
+            let mut after = Duration::ZERO;
 
             let result = wait_in_time(
                 VmPurpose::Benchmark(GuestCounters::Off),
                 deadline,
-                |_until| Ok(None),
+                |_until| {
+                    after = deadline.remaining();
+                    Ok(None)
+                },
             );
 
             let Err(FirecrackerError::Timeout(message)) = result else {
                 panic!("a VM still up at its deadline must time out, got: {result:?}");
             };
-            assert_names_the_time_left(&message, left);
+            assert_names_the_time_left(&message, after..=before);
         }
     }
 

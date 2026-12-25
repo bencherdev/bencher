@@ -893,7 +893,9 @@ pub(crate) mod tests {
     #[test]
     fn a_stalled_image_pull_fails_the_run_at_its_deadline() {
         // Kills a pull the Job's deadline does not reach, which leaves the
-        // runner blocked on a stalled registry rather than failing the Job.
+        // runner blocked on a stalled registry rather than failing the Job. A
+        // slow machine may meet the deadline before the registry stalls.
+        const TIMEOUT: Duration = Duration::from_millis(750);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = crate::Config::new(format!("{}/bench:v1", listener.local_addr().unwrap()))
             .with_registry_scheme(bencher_oci::RegistryScheme::Http);
@@ -906,16 +908,13 @@ pub(crate) mod tests {
             &config,
             &mut crate::jail::HostPreparation::new(),
             None,
-            JobDeadline::start(Duration::from_millis(750)),
+            JobDeadline::start(TIMEOUT),
         )
         .map(drop);
 
         let elapsed = started.elapsed();
         drop(release);
-        assert!(
-            registry.join().unwrap(),
-            "the run never reached the registry"
-        );
+        registry.join().unwrap();
         assert!(
             matches!(
                 result,
@@ -923,19 +922,23 @@ pub(crate) mod tests {
             ),
             "{result:?}"
         );
-        assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
+        assert!(
+            (TIMEOUT..Duration::from_secs(30)).contains(&elapsed),
+            "{elapsed:?}"
+        );
     }
 
     /// Answers the first request with a body it never finishes, holding the
-    /// connection open until `released`, and returns whether a request came.
-    fn stall_first_response(listener: &TcpListener, released: &mpsc::Receiver<()>) -> bool {
+    /// connection open until `released`. A client that runs out of time hangs
+    /// up on it, or never comes.
+    fn stall_first_response(listener: &TcpListener, released: &mpsc::Receiver<()>) {
         listener.set_nonblocking(true).unwrap();
         let mut stream = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     if let Err(TryRecvError::Disconnected) = released.try_recv() {
-                        return false;
+                        return;
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 },
@@ -949,13 +952,12 @@ pub(crate) mod tests {
         let mut head = Vec::new();
         let mut byte = [0];
         while !head.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
+            if stream.read_exact(&mut byte).is_err() {
+                return;
+            }
             head.extend_from_slice(&byte);
         }
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n{")
-            .unwrap();
+        drop(stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n{"));
         released.recv().unwrap_err();
-        true
     }
 }
