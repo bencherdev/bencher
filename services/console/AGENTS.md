@@ -136,17 +136,21 @@ console error; no 4xx or 5xx on the page's own document (not on an API response,
 which only the Playwright fixture above checks); axe in both themes on each page
 drawn on the design system; no sideways scroll; Back, Forward, and a reload
 bring a page back. Its route list comes from the seed
-(`tasks/test_console/src/task/e2e/seed.rs`). Of `--time-limit`, each reader gets
-30 seconds and its part of the rest by its routes. The run fails unless each
-reader scanned every route at 1280 and 390 px, at the route's own path (or where
-its presses led) and with the route's marker drawn, an element only that page or
-state draws; it names each route it missed. CI runs it in a job of its own,
-Console Bombadil, which CI Success needs and Deploy does not. A reader's trace
-lands in `bombadil/results/<reader>`; open it with
+(`tasks/test_console/src/task/e2e/seed.rs`). Each reader first covers its
+routes, visiting one after another and nothing else, and its run ends once it
+has. Then the readers share what is left of `--time-limit` to wander: 20 seconds
+each and a part of the rest by its routes. So a slow machine wanders less, and
+the line `Every route is covered` says how many seconds it had. The run fails
+unless each reader scanned every route at 1280 and 390 px, at the route's own
+path (or where its presses led) and with the route's marker drawn, an element
+only that page or state draws; it names each route it missed. CI runs it in a
+job of its own, Console Bombadil, which CI Success needs and Deploy does not. A
+reader's traces land in `bombadil/results/<reader>` and
+`bombadil/results/<reader>-wander`; open one with
 `npx bombadil browser inspect bombadil/results/member`. A browser that dies gets
-one more try, and the trace of the try that failed stays as
-`bombadil/results/<reader>.failed`. Bombadil needs Chrome or Chromium on the
-`PATH`, or `CHROME` naming one.
+one more try, and the trace of the try that failed stays beside them, its name
+ending in `.failed`. Bombadil needs Chrome or Chromium on the `PATH`, or
+`CHROME` naming one.
 
 `e2e/frame.e2e.ts` holds the end-to-end suite's one budget in real time. It is a
 Playwright project of its own, `frame`, which depends on the rest, so it runs

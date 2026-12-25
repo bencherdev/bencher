@@ -1,8 +1,13 @@
-use std::{collections::BTreeSet, fs};
+use std::{
+    collections::BTreeSet,
+    fs,
+    time::{Duration, Instant},
+};
 
 use anyhow::Context as _;
 use camino::Utf8Path;
 use futures_concurrency::future::Race as _;
+use serde::Serialize;
 
 use super::{
     RELAY_SECRET, Servers, build, build_bin, free_port, seed, spawn_api, spawn_console,
@@ -35,9 +40,9 @@ const EXPLORED: [&str; 11] = [
 /// The layouts whose scans stand in for the end-to-end tests Bombadil replaced: every route is
 /// scanned at each, or the run fails.
 const COVERED: [(&str, u16); 2] = [("desktop", 1280), ("phone", 390)];
-/// The seconds each reader gets before its part of the rest: a browser under load has
-/// stalled a scan for 15 seconds.
-const FLOOR: u64 = 30;
+/// The seconds each reader wanders before its part of the rest: even the few pages of some
+/// readers hold much to click.
+const FLOOR: u64 = 20;
 /// Bombadil's exit code for an error that is not a violation, such as a browser that dies.
 const ERRORED: i32 = 1;
 /// Bombadil's exit code for a property it found violated, which its argument parser also uses for a refused argument.
@@ -47,7 +52,7 @@ const VIOLATION: i32 = 2;
 #[derive(Debug)]
 pub struct Bombadil {
     skip_console_build: bool,
-    /// The whole run, shared among the readers by their routes.
+    /// The whole run: every reader covers its routes first, then they share what is left.
     time_limit: String,
 }
 
@@ -135,29 +140,42 @@ impl Bombadil {
         wait_until_up(&format!("{console_url}/auth/login")).await?;
         fs::create_dir_all(console_dir.join(RESULTS))?;
 
+        let end = Instant::now() + Duration::from_secs(seconds(&self.time_limit)?);
+        // One reader at a time, each in a browser of its own, so the run costs one browser.
+        let mut scanned = Vec::new();
+        for reader in &readers {
+            scanned.push(
+                self.explore_as(reader, Pass::Cover, &console_url, console_dir, end)
+                    .await?,
+            );
+        }
         let routes: Vec<u64> = readers
             .iter()
             .map(|reader| reader.exploration.routes().len() as u64)
             .collect();
-        let limits = limits(seconds(&self.time_limit)?, &routes);
-        // One reader at a time, each in a browser of its own, so the run costs one browser.
-        for (reader, limit) in readers.iter().zip(limits) {
-            let limit = format!("{limit}s");
-            self.explore_as(reader, &console_url, console_dir, &limit)
+        let left = end.saturating_duration_since(Instant::now()).as_secs();
+        println!("Every route is covered, with {left} seconds left to wander");
+        let mut end = Instant::now();
+        for ((reader, limit), scanned) in readers.iter().zip(limits(left, &routes)).zip(scanned) {
+            end += Duration::from_secs(limit);
+            let pass = Pass::Wander { scanned };
+            self.explore_as(reader, pass, &console_url, console_dir, end)
                 .await?;
         }
         Ok(())
     }
 
-    /// Explore as `reader` for `limit`, with its session as a cookie, or none when signed out,
-    /// then check that it scanned every route at every covered layout.
+    /// Explore as `reader` until `end`, with its session as a cookie, or none when signed out.
+    /// A pass that covers its routes ends once it has, and fails if it has not by then; it gives
+    /// the key of each state it scanned.
     async fn explore_as(
         &self,
         reader: &seed::Explorer<'_>,
+        pass: Pass,
         console_url: &str,
         console_dir: &Utf8Path,
-        limit: &str,
-    ) -> anyhow::Result<()> {
+        end: Instant,
+    ) -> anyhow::Result<BTreeSet<String>> {
         let seed::Explorer {
             name,
             session,
@@ -165,54 +183,62 @@ impl Bombadil {
         } = reader;
         fs::write(
             console_dir.join(RUN),
-            serde_json::to_string_pretty(exploration)?,
+            serde_json::to_string_pretty(&RunFile {
+                pass: &pass,
+                exploration,
+            })?,
         )?;
         let start = format!("{console_url}{}", exploration.start());
-        let trace = console_dir.join(RESULTS).join(name);
-        println!("Running Bombadil as {name} against {console_url} for {limit}");
+        let name = match pass {
+            Pass::Cover => (*name).to_owned(),
+            Pass::Wander { .. } => format!("{name}-wander"),
+        };
+        let trace = console_dir.join(RESULTS).join(&name);
         // Not through `npx`, whose child would outlive it when a stop kills it.
         let bombadil = console_dir.join("node_modules/.bin/bombadil");
-        let mut command = tokio::process::Command::new(&bombadil);
-        command
-            .args(["browser", "test", "--headless", "--no-sandbox"])
-            .arg("--exit-on-violation")
-            .args(["--time-limit", limit])
-            // Playwright's Desktop Chrome, which the end-to-end suite runs at.
-            .args(["--width", "1280", "--height", "720"]);
-        if let Some(session) = session {
-            command.arg("--cookie").arg(format!(
-                "{}={session}; Secure; HttpOnly; Path=/",
-                seed::SESSION_COOKIE
-            ));
-        }
-        command
-            .arg("--output-path")
-            .arg(&trace)
-            .arg("--output-path-overwrite")
-            .args(
-                EXPLORED
-                    .iter()
-                    .flat_map(|path| ["--allow-url".to_owned(), format!("{console_url}/{path}")]),
-            )
-            .args(
-                exploration
-                    .docs()
-                    .flat_map(|path| ["--allow-url".to_owned(), format!("{console_url}{path}")]),
-            )
-            .arg(&start)
-            .arg(SPECIFICATION)
-            .current_dir(console_dir)
-            .kill_on_drop(true);
         let mut first_try = true;
         loop {
+            let limit = time_limit(Instant::now(), end);
+            println!("Running Bombadil as {name} against {console_url} for up to {limit}");
+            let mut command = tokio::process::Command::new(&bombadil);
+            command
+                .args(["browser", "test", "--headless", "--no-sandbox"])
+                .arg("--exit-on-violation")
+                .args(["--time-limit", &limit])
+                // Playwright's Desktop Chrome, which the end-to-end suite runs at.
+                .args(["--width", "1280", "--height", "720"]);
+            if let Some(session) = session {
+                command.arg("--cookie").arg(format!(
+                    "{}={session}; Secure; HttpOnly; Path=/",
+                    seed::SESSION_COOKIE
+                ));
+            }
+            command
+                .arg("--output-path")
+                .arg(&trace)
+                .arg("--output-path-overwrite")
+                .args(
+                    EXPLORED.iter().flat_map(|path| {
+                        ["--allow-url".to_owned(), format!("{console_url}/{path}")]
+                    }),
+                )
+                .args(
+                    exploration.docs().flat_map(|path| {
+                        ["--allow-url".to_owned(), format!("{console_url}{path}")]
+                    }),
+                )
+                .args([&start, SPECIFICATION])
+                .current_dir(console_dir)
+                .kill_on_drop(true);
             let status = command.status().await.context("Failed to run Bombadil")?;
-            let missed = if status.success() {
-                missing(&visited(&bombadil, &trace)?, &exploration.routes())
+            let (scanned, missed) = if status.success() && matches!(pass, Pass::Cover) {
+                let Coverage { visited, scanned } = coverage(&bombadil, &trace)?;
+                (scanned, missing(&visited, &exploration.routes()))
             } else {
-                Vec::new()
+                (BTreeSet::new(), Vec::new())
             };
             match outcome(status.code(), first_try, missed) {
-                Outcome::Covered => return Ok(()),
+                Outcome::Covered => return Ok(scanned),
                 Outcome::Retry => {
                     let failed = trace.with_extension("failed");
                     if trace.exists() {
@@ -236,10 +262,31 @@ impl Bombadil {
     }
 }
 
+/// What a run as one reader is for. A reader covers its routes, visiting one after another and
+/// nothing else, before any reader wanders, so a slow machine wanders less and still covers all.
+#[derive(Debug, Serialize)]
+#[serde(tag = "pass", rename_all = "snake_case")]
+enum Pass {
+    Cover,
+    /// The states already scanned, which a scan would find the same.
+    Wander {
+        scanned: BTreeSet<String>,
+    },
+}
+
+/// What `RUN` holds.
+#[derive(Debug, Serialize)]
+struct RunFile<'run> {
+    #[serde(flatten)]
+    pass: &'run Pass,
+    #[serde(flatten)]
+    exploration: &'run seed::Exploration,
+}
+
 /// What a run as one reader comes to.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
-    /// No property violated, and every route scanned at every covered width.
+    /// No property violated, and no route left to cover.
     Covered,
     /// An error that is not a finding, such as a browser that dies, on the first try.
     Retry,
@@ -273,8 +320,16 @@ fn outcome(code: Option<i32>, first_try: bool, missed: Vec<String>) -> Outcome {
     }
 }
 
-/// Every `<layout> <route index>` the trace at `trace` counts as scanned on arrival.
-fn visited(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<BTreeSet<String>> {
+/// What the trace of a pass that covers its routes shows.
+#[derive(Debug, Default)]
+struct Coverage {
+    /// Every `<layout> <route index>` counted as scanned on arrival.
+    visited: BTreeSet<String>,
+    /// The key of every state scanned.
+    scanned: BTreeSet<String>,
+}
+
+fn coverage(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<Coverage> {
     let output = std::process::Command::new(bombadil)
         .args(["trace", "--json"])
         .arg(trace)
@@ -285,25 +340,34 @@ fn visited(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<BTreeSet<Str
         "Failed to read Bombadil's trace {trace}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let mut visited = BTreeSet::new();
+    let mut coverage = Coverage::default();
     for line in String::from_utf8(output.stdout)?.lines() {
         let state: serde_json::Value = serde_json::from_str(line)?;
         let snapshots = state
             .pointer("/metadata/snapshots")
             .and_then(serde_json::Value::as_array);
         for snapshot in snapshots.into_iter().flatten() {
-            if snapshot.get("name").and_then(serde_json::Value::as_str) == Some("visited")
-                && let Some(seen) = snapshot.get("value").and_then(serde_json::Value::as_array)
-            {
-                visited.extend(
-                    seen.iter()
+            let value = snapshot.get("value");
+            match snapshot.get("name").and_then(serde_json::Value::as_str) {
+                Some("visited") => coverage.visited.extend(
+                    value
+                        .and_then(serde_json::Value::as_array)
+                        .into_iter()
+                        .flatten()
                         .filter_map(serde_json::Value::as_str)
                         .map(str::to_owned),
-                );
+                ),
+                Some("audit") => coverage.scanned.extend(
+                    value
+                        .and_then(|audit| audit.get("key"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                ),
+                _ => {},
             }
         }
     }
-    Ok(visited)
+    Ok(coverage)
 }
 
 /// Each route `visited` lacks at a covered layout, as the route and the width.
@@ -321,15 +385,20 @@ fn missing(visited: &BTreeSet<String>, routes: &[String]) -> Vec<String> {
 }
 
 /// Each reader's seconds of `total`, for readers with `routes` routes each: a
-/// floor that a stalled browser may spend, and its part of the rest by its
-/// routes, which the time to scan them all grows with.
+/// floor, less when `total` is short of it, and its part of the rest by its routes.
 fn limits(total: u64, routes: &[u64]) -> Vec<u64> {
-    let rest = total.saturating_sub(FLOOR * routes.len() as u64);
+    let floor = FLOOR.min(total.checked_div(routes.len() as u64).unwrap_or_default());
+    let rest = total - floor * routes.len() as u64;
     let all: u64 = routes.iter().sum();
     routes
         .iter()
-        .map(|count| FLOOR + (rest * count).checked_div(all).unwrap_or_default())
+        .map(|count| floor + (rest * count).checked_div(all).unwrap_or_default())
         .collect()
+}
+
+/// The seconds from `now` to `end` as Bombadil reads them, and at least one: it refuses none.
+fn time_limit(now: Instant, end: Instant) -> String {
+    format!("{}s", end.saturating_duration_since(now).as_secs().max(1))
 }
 
 /// `limit` in seconds, written as Bombadil reads it: `90s` or `3m`.
@@ -347,9 +416,12 @@ fn seconds(limit: &str) -> anyhow::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::{
+        collections::BTreeSet,
+        time::{Duration, Instant},
+    };
 
-    use super::{FLOOR, Outcome, limits, missing, outcome, seconds};
+    use super::{FLOOR, Outcome, limits, missing, outcome, seconds, time_limit};
 
     // Kills a limit read in the wrong unit, and one that takes a unit Bombadil refuses.
     #[test]
@@ -358,6 +430,17 @@ mod tests {
         assert_eq!(seconds("3m").ok(), Some(180));
         assert_eq!(seconds("3h").ok(), None);
         assert_eq!(seconds("m").ok(), None);
+    }
+
+    // Kills a limit of no time once a run's end is past, which Bombadil refuses with the exit
+    // code of a violation.
+    #[test]
+    fn a_run_past_its_end_still_gets_a_time_limit() {
+        let now = Instant::now();
+        let later = now + Duration::from_secs(90);
+        assert_eq!(time_limit(now, later), "90s");
+        assert_eq!(time_limit(now, now), "1s");
+        assert_eq!(time_limit(later, now), "1s");
     }
 
     // Kills a retry on any exit but an error on the first try: a violation, a
@@ -388,11 +471,13 @@ mod tests {
         );
     }
 
-    // Kills a split that leaves a reader no floor, or that splits the rest other than by routes.
+    // Kills a split that leaves a reader no floor, that splits the rest other than by routes,
+    // or that hands out more than there is.
     #[test]
     fn each_reader_gets_the_floor_and_its_part_of_the_rest_by_routes() {
         assert_eq!(limits(FLOOR * 2 + 90, &[2, 1]), [FLOOR + 60, FLOOR + 30]);
-        assert_eq!(limits(FLOOR, &[2, 1]), [FLOOR, FLOOR]);
+        assert_eq!(limits(FLOOR * 2 - 10, &[2, 1]), [FLOOR - 5, FLOOR - 5]);
+        assert_eq!(limits(0, &[2, 1]), [0, 0]);
     }
 
     // Kills a check that reads one covered width as enough, or that stops before the last route.
