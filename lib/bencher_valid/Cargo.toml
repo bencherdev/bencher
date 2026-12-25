@@ -61,14 +61,15 @@ pretty_assertions.workspace = true
 serde_json.workspace = true
 wasm-bindgen-test.workspace = true
 
-# TODO use per-target profiles
-# https://github.com/rust-lang/cargo/issues/4897
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = true
-# On Apple Silicon, wasm-opt is not available
+
+# On arm64 Linux, wasm-opt is not available
 # Error: no prebuilt wasm-opt binaries are available for this platform: Unrecognized target!
-# To disable `wasm-opt`, add `wasm-opt = true` to your package metadata in your `Cargo.toml`.
-# wasm-opt = true
+# TODO use per-target profiles
+# https://github.com/rust-lang/cargo/issues/4897
+[package.metadata.wasm-pack.profile.profiling]
+wasm-opt = false
 
 [lints]
 workspace = true
