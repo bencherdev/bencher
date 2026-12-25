@@ -1,7 +1,7 @@
 use slog::Logger;
 use url::Url;
 
-use super::{FmtBody, escape};
+use super::{FmtBody, escape, one_line};
 
 #[derive(Debug)]
 pub struct NewUserBody {
@@ -26,6 +26,7 @@ impl FmtBody for NewUserBody {
             method,
             github,
         } = self;
+        let [admin, name, email] = [admin, name, email].map(|text| one_line(text));
         let github = github
             .as_ref()
             .map_or_default(|github| format!("\n        GitHub: {github}"));
@@ -53,10 +54,10 @@ impl FmtBody for NewUserBody {
             github,
         } = self;
         let (admin, console_url, name, email, method) = (
-            escape(admin),
+            escape(&one_line(admin)),
             escape(console_url.as_str()),
-            escape(name),
-            escape(email),
+            escape(&one_line(name)),
+            escape(&one_line(email)),
             escape(method),
         );
         let github_link = github.as_ref().map_or_default(|github| {

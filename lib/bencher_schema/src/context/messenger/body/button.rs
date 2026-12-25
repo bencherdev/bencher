@@ -1,6 +1,6 @@
 use slog::Logger;
 
-use super::{FmtBody, escape, inline_css};
+use super::{FmtBody, escape, inline_css, one_line};
 
 #[derive(Debug)]
 pub struct ButtonBody {
@@ -39,7 +39,7 @@ impl Button {
             </div>
           </div>",
             url = escape(url),
-            text = escape(text),
+            text = escape(&one_line(text)),
         )
     }
 }
@@ -64,12 +64,16 @@ impl FmtBody for ButtonBody {
             settings_url,
             ..
         } = self;
+        let [greeting, pre_body, post_body, closing, signature] =
+            [greeting, pre_body, post_body, closing, signature].map(|text| one_line(text));
         let button = button
             .as_ref()
-            .map_or_default(|Button { text, url }| format!("\n{text}: {url}"));
+            .map_or_default(|Button { text, url }| format!("\n{}: {url}", one_line(text)));
         let clipboard = clipboard
             .as_ref()
-            .map_or_default(|Clipboard { text, target }| format!("\n{text}: {target}"));
+            .map_or_default(|Clipboard { text, target }| {
+                format!("\n{}: {}", one_line(text), one_line(target))
+            });
 
         format!(
             "\n{greeting}\n{pre_body}{button}{clipboard}\n{post_body}\n{closing}\n{signature}\nBencher - Continuous Benchmarking\nManage email settings ({settings_url})"
@@ -97,10 +101,10 @@ impl ButtonBody {
             signature,
             settings_url,
         } = self;
-        let title = escape(title);
-        let preheader = escape(preheader);
-        let greeting = escape(greeting);
-        let pre_body = escape(pre_body);
+        let title = escape(&one_line(title));
+        let preheader = escape(&one_line(preheader));
+        let greeting = escape(&one_line(greeting));
+        let pre_body = escape(&one_line(pre_body));
         let button = button.as_ref().map_or_default(Button::template);
         let clipboard = clipboard
             .as_ref()
@@ -113,12 +117,12 @@ impl ButtonBody {
               {target}
             </code>
           </div>",
-                    target = escape(target)
+                    target = escape(&one_line(target))
                 )
             });
-        let post_body = escape(post_body);
-        let closing = escape(closing);
-        let signature = escape(signature);
+        let post_body = escape(&one_line(post_body));
+        let closing = escape(&one_line(closing));
+        let signature = escape(&one_line(signature));
         let settings_url = escape(settings_url);
 
         format!(

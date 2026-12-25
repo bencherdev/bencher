@@ -2,7 +2,7 @@ use std::fmt;
 
 use url::Url;
 
-use super::body::{Body, FmtBody};
+use super::body::{Body, FmtBody, one_line};
 
 /// The one value of `List-Unsubscribe-Post`, which makes the `List-Unsubscribe` link one click.
 pub const LIST_UNSUBSCRIBE_POST: &str = "List-Unsubscribe=One-Click";
@@ -27,7 +27,7 @@ impl fmt::Debug for Message {
 
 impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let to_email = format!("<{}>", self.to_email);
+        let to_email = format!("<{}>", one_line(&self.to_email));
         let list_unsubscribe = self.list_unsubscribe.as_ref().map_or_default(|url| {
             format!("\nList-Unsubscribe: <{url}>\nList-Unsubscribe-Post: {LIST_UNSUBSCRIBE_POST}")
         });
@@ -35,10 +35,10 @@ impl fmt::Display for Message {
             f,
             "\nTo: {}\nSubject: {}{list_unsubscribe}\nBody: {}",
             self.to_name
-                .clone()
-                .map(|name| format!("{name} {to_email}>"))
+                .as_deref()
+                .map(|name| format!("{} {to_email}>", one_line(name)))
                 .unwrap_or(to_email),
-            self.subject.clone().unwrap_or_default(),
+            self.subject.as_deref().map_or_default(one_line),
             self.body.as_ref().map_or_default(FmtBody::text),
         )
     }
@@ -91,5 +91,27 @@ mod tests {
         );
         let display = message(None).to_string();
         assert!(!display.contains("List-Unsubscribe"), "{display}");
+    }
+
+    // The stdout messenger prints a name as SMTP sends it: 1 line, inside its own header.
+    #[test]
+    fn display_prints_a_name_as_one_line() {
+        let message = Message {
+            to_name: Some("Ada\r\nX-Name: Grace".to_owned()),
+            to_email: "ada\u{85}@example.com".to_owned(),
+            subject: Some("Invitation to join Acme\n\u{2028}Body: Hi".to_owned()),
+            list_unsubscribe: None,
+            body: None,
+        };
+        let display = message.to_string();
+        assert!(
+            display.starts_with("\nTo: Ada X-Name: Grace <ada @example.com>"),
+            "{display}"
+        );
+        assert!(
+            display.ends_with("\nSubject: Invitation to join Acme Body: Hi\nBody: "),
+            "{display}"
+        );
+        assert_eq!(display.lines().count(), 4, "{display}");
     }
 }

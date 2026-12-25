@@ -10,7 +10,7 @@ use bencher_json::{
 use slog::Logger;
 use url::Url;
 
-use super::{FmtBody, escape, inline_css};
+use super::{FmtBody, escape, inline_css, one_line};
 use crate::model::user::digest::{
     DigestAlert, DigestChange, DigestProject, DigestVersion, Supersedes,
 };
@@ -171,7 +171,7 @@ impl AlertDigestBody {
             "
           <h2 class=\"subtitle\"><a href=\"{heading_url}\">{name}</a></h2>{alerts}{more}{outstanding}{changepoints}",
             heading_url = escape(self.heading_url(project).as_str()),
-            name = escape(project.name.as_ref()),
+            name = escape(&one_line(project.name.as_ref())),
             changepoints = self.changepoints_template(project),
         )
     }
@@ -245,7 +245,10 @@ impl AlertDigestBody {
             (0, _) => format!("{lines} stepped down"),
             _ => format!("{lines} stepped, {up} up and {down} down,"),
         };
-        let measures = measures.iter().map(AsRef::as_ref).collect::<Vec<&str>>();
+        let measures = measures
+            .iter()
+            .map(|measure| one_line(measure.as_ref()))
+            .collect::<Vec<_>>();
         let age = first_measured.map_or_default(|first_measured| {
             let days = self
                 .now
@@ -330,7 +333,7 @@ impl FmtBody for AlertDigestBody {
             lines.push(String::new());
             lines.push(format!(
                 "{name}: {heading_url}",
-                name = project.name,
+                name = one_line(project.name.as_ref()),
                 heading_url = self.heading_url(project)
             ));
             for alert in &project.alerts {
@@ -441,17 +444,22 @@ impl Line {
         branch: &BranchName,
         testbed: &ResourceName,
     ) -> Self {
-        let benchmark = parameters
-            .tags()
-            .fold(benchmark.to_string(), |mut benchmark, tag| {
-                benchmark.push(' ');
-                benchmark.push_str(&tag);
-                benchmark
-            });
+        let [benchmark, measure, branch, testbed] = [
+            benchmark.as_ref(),
+            measure.as_ref(),
+            branch.as_ref(),
+            testbed.as_ref(),
+        ]
+        .map(one_line);
+        let benchmark = parameters.tags().fold(benchmark, |mut benchmark, tag| {
+            benchmark.push(' ');
+            benchmark.push_str(&one_line(&tag));
+            benchmark
+        });
         let measure = if *metric == MetricName::value() {
-            measure.to_string()
+            measure
         } else {
-            format!("{measure}: {metric}")
+            format!("{measure}: {}", one_line(metric.as_ref()))
         };
         Self {
             benchmark,
@@ -553,7 +561,7 @@ fn scaled(extent: Extent, units: &ResourceName, scale: &Scale) -> (f64, String) 
         scaled.scale_units_symbol()
     };
     // An empty symbol takes no space, as a pull request's comment prints it.
-    let symbol = match symbol.trim() {
+    let symbol = match one_line(symbol).as_str() {
         "" => String::new(),
         symbol => format!(" {symbol}"),
     };
@@ -637,10 +645,10 @@ fn plural(count: u64, noun: &str) -> String {
 }
 
 /// The items joined with commas and a last "and", as "A, B, and C".
-fn and_list(items: &[&str]) -> String {
+fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
-        [one] => (*one).to_owned(),
+        [one] => one.clone(),
         [first, second] => format!("{first} and {second}"),
         [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }

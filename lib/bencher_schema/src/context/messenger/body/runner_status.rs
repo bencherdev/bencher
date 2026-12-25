@@ -5,7 +5,7 @@ use bencher_json::runner::{
 };
 use slog::Logger;
 
-use super::FmtBody;
+use super::{FmtBody, one_line};
 use crate::model::runner::{PAUSE_NOTICE_HOURS, RunnerNotice};
 
 #[derive(Debug)]
@@ -18,6 +18,7 @@ pub struct RunnerStatusBody {
 impl RunnerStatusBody {
     pub fn subject(&self) -> String {
         let Self { runner, notice, .. } = self;
+        let runner = one_line(runner);
         match notice {
             RunnerNotice::Health { health, .. } => {
                 format!("🐰 Runner {runner}: disk health {}", state(&health.state))
@@ -37,6 +38,7 @@ impl FmtBody for RunnerStatusBody {
             runner,
             notice,
         } = self;
+        let [admin, runner] = [admin, runner].map(|name| one_line(name));
         let mut lines = vec![format!("Ahoy {admin},"), String::new()];
         match notice {
             RunnerNotice::Health { was, health, new } => {
@@ -51,7 +53,7 @@ impl FmtBody for RunnerStatusBody {
                 lines.extend(health.findings.iter().map(|finding| {
                     format!(
                         "- {}: {}, {}{}",
-                        finding.device,
+                        one_line(&finding.device),
                         kind(&finding.kind),
                         state(&finding.state),
                         if is_new(new, finding) { " (new)" } else { "" }
@@ -103,17 +105,17 @@ fn is_new(new: &[JsonHealthFinding], finding: &JsonHealthFinding) -> bool {
         .any(|seen| seen.device == finding.device && seen.kind == finding.kind)
 }
 
-fn state(state: &HealthState) -> &str {
-    match state {
+fn state(state: &HealthState) -> String {
+    one_line(match state {
         HealthState::Ok => "ok",
         HealthState::Warning => "warning",
         HealthState::Failing => "failing",
         HealthState::Other(other) => other,
-    }
+    })
 }
 
-fn kind(kind: &HealthFindingKind) -> &str {
-    match kind {
+fn kind(kind: &HealthFindingKind) -> String {
+    one_line(match kind {
         HealthFindingKind::Degraded => "degraded",
         HealthFindingKind::CriticalWarning => "critical warning",
         HealthFindingKind::AvailableSpare => "available spare",
@@ -121,7 +123,7 @@ fn kind(kind: &HealthFindingKind) -> &str {
         HealthFindingKind::MediaErrors => "media errors",
         HealthFindingKind::Temperature => "temperature",
         HealthFindingKind::Other(other) => other,
-    }
+    })
 }
 
 fn pause_reason(reason: &PauseReason) -> String {
@@ -137,7 +139,8 @@ fn pause_reason(reason: &PauseReason) -> String {
                 .zip(*total)
                 .map_or_default(|(done, total)| format!(", {done} of {total} sectors"));
             format!(
-                "RAID array {array} is running {}{progress}",
+                "RAID array {} is running {}{progress}",
+                one_line(array),
                 sync_action(action)
             )
         },
@@ -151,8 +154,8 @@ fn pause_reason(reason: &PauseReason) -> String {
     }
 }
 
-fn sync_action(action: &MdSyncAction) -> &str {
-    match action {
+fn sync_action(action: &MdSyncAction) -> String {
+    one_line(match action {
         MdSyncAction::Resync => "resync",
         MdSyncAction::Recover => "recover",
         MdSyncAction::Check => "check",
@@ -161,7 +164,7 @@ fn sync_action(action: &MdSyncAction) -> &str {
         MdSyncAction::Frozen => "frozen",
         MdSyncAction::Idle => "idle",
         MdSyncAction::Other(other) => other,
-    }
+    })
 }
 
 // Runner strings reach the mail, so they are escaped before they become HTML.
