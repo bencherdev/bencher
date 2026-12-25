@@ -169,7 +169,7 @@
 	"email_change_expired": "Запросите смену email снова в настройках учетной записи, затем откройте самую новую ссылку.",
 	"email_change_used": "Оставьте все как есть: новый email уже подтвержден.",
 	"email_change_elsewhere": "Откройте ссылку подтверждения в браузере, в котором вы запросили смену email, выполнив вход.",
-	"invalid_unsubscribe": "Отключите сводку оповещений в настройках учетной записи или с помощью [`bencher user update --digest never`](/ru/docs/reference/cli/user/update/#--digest).",
+	"invalid_unsubscribe": "Отключите сводку оповещений или оповещения об использовании в настройках учетной записи или с помощью [`bencher user update --digest never`](/ru/docs/reference/cli/user/update/#--digest) или [`bencher user update --usage-alert never`](/ru/docs/reference/cli/user/update/#--usage-alert).",
 	"cli_internal_error": "Повторите команду. Если она снова завершится сбоем, сообщите о проблеме, приложив сообщение.",
 	"arguments_invalid": "Исправьте флаг или значение, которое называет сообщение. Запустите команду с `--help`, чтобы вывести список ее флагов.",
 	"api_unreachable": "Проверьте [`--host`](/ru/docs/reference/cli/run/#--host) или `BENCHER_HOST` и вашу сеть, затем повторите. Для медленного соединения увеличьте [`--attempts`](/ru/docs/reference/cli/run/#--attempts) или [`--timeout`](/ru/docs/reference/cli/run/#--timeout).",

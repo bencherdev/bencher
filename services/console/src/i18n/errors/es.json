@@ -169,7 +169,7 @@
 	"email_change_expired": "Vuelva a solicitar el cambio de correo electrónico desde la configuración de su cuenta, y luego abra el enlace más reciente.",
 	"email_change_used": "Déjelo como está: el nuevo correo electrónico ya está confirmado.",
 	"email_change_elsewhere": "Abra el enlace de confirmación en el navegador donde solicitó el cambio de correo electrónico, con la sesión iniciada.",
-	"invalid_unsubscribe": "Desactive el resumen de alertas en la configuración de su cuenta, o con [`bencher user update --digest never`](/es/docs/reference/cli/user/update/#--digest).",
+	"invalid_unsubscribe": "Desactive el resumen de alertas o las alertas de uso en la configuración de su cuenta, o con [`bencher user update --digest never`](/es/docs/reference/cli/user/update/#--digest) o [`bencher user update --usage-alert never`](/es/docs/reference/cli/user/update/#--usage-alert).",
 	"cli_internal_error": "Reintente el comando. Si vuelve a fallar, reporte el problema con el mensaje.",
 	"arguments_invalid": "Corrija la bandera o el valor que nombra el mensaje. Ejecute el comando con `--help` para listar sus banderas.",
 	"api_unreachable": "Compruebe [`--host`](/es/docs/reference/cli/run/#--host) o `BENCHER_HOST` y su red, y luego reintente. Aumente [`--attempts`](/es/docs/reference/cli/run/#--attempts) o [`--timeout`](/es/docs/reference/cli/run/#--timeout) para una conexión lenta.",

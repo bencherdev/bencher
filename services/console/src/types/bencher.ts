@@ -3699,6 +3699,16 @@ export enum AlertDigest {
 	Never = "never",
 }
 
+/**
+ * When a user gets usage alerts: the emails that tell an organization's Leaders that its usage
+ * nears or passes a step in its price.
+ */
+export enum UsageAlert {
+	/** As soon as usage nears or passes a price tier or the bare metal amount. */
+	Immediate = "immediate",
+	Never = "never",
+}
+
 export interface JsonUser {
 	uuid: Uuid;
 	name: UserName;
@@ -3719,6 +3729,11 @@ export interface JsonUser {
 	 * Optional for backwards compatibility with older servers.
 	 */
 	digest_hour?: Hour;
+	/**
+	 * When the user gets usage alerts.
+	 * Optional for backwards compatibility with older servers.
+	 */
+	usage_alert?: UsageAlert;
 	admin: boolean;
 	locked: boolean;
 	/**
@@ -4093,6 +4108,8 @@ export interface JsonUpdateUser {
 	digest?: AlertDigest;
 	/** The new hour of the day, from 0 to 23 in the user's time zone, for their alert digest. */
 	digest_hour?: Hour;
+	/** When the user gets usage alerts. */
+	usage_alert?: UsageAlert;
 	/**
 	 * Update whether the user is an admin.
 	 * Must be an admin to update this field.
@@ -4332,10 +4349,16 @@ export enum SignInRefusal {
 	 */
 	EmailChangeElsewhere = "email_change_elsewhere",
 	/**
-	 * The alert digest's unsubscribe link is not valid: its token is not one, has expired, or
+	 * An email's unsubscribe link is not valid: its token is not one, has expired, or
 	 * names a user who no longer exists.
 	 */
 	InvalidUnsubscribe = "invalid_unsubscribe",
+}
+
+/** The emails that an unsubscribe link turns off. */
+export enum UnsubscribeScope {
+	Digest = "digest",
+	UsageAlert = "usage_alert",
 }
 
 export enum UpdateChannel {

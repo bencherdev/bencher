@@ -169,7 +169,7 @@
 	"email_change_expired": "Ask for the email change again from your account settings, then open the newest link.",
 	"email_change_used": "Leave it as it is: the new email is already confirmed.",
 	"email_change_elsewhere": "Open the confirmation link in the browser where you asked for the email change, while signed in.",
-	"invalid_unsubscribe": "Turn off the alert digest in your account settings, or with [`bencher user update --digest never`](/docs/reference/cli/user/update/#--digest).",
+	"invalid_unsubscribe": "Turn off the alert digest or usage alerts in your account settings, or with [`bencher user update --digest never`](/docs/reference/cli/user/update/#--digest) or [`bencher user update --usage-alert never`](/docs/reference/cli/user/update/#--usage-alert).",
 	"cli_internal_error": "Retry the command. If it fails again, report the issue with the message.",
 	"arguments_invalid": "Fix the flag or value the message names. Run the command with `--help` to list its flags.",
 	"api_unreachable": "Check [`--host`](/docs/reference/cli/run/#--host) or `BENCHER_HOST` and your network, then retry. Raise [`--attempts`](/docs/reference/cli/run/#--attempts) or [`--timeout`](/docs/reference/cli/run/#--timeout) for a slow connection.",

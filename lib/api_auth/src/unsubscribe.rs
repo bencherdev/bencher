@@ -1,12 +1,13 @@
-//! A way out of the alert digest by the token its email carries, which needs no sign-in: a mail
-//! client's own unsubscribe button posts here, and so does the page the email's link opens.
+//! A way out of the alert digest or usage alerts by the token the email carries, which needs no
+//! sign-in: a mail client's own unsubscribe button posts here, and so does the page the email's
+//! link opens.
 
 use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
 use bencher_json::{Jwt, SignInRefusal};
 use bencher_schema::{
     context::ApiContext,
     error::{ErrorCode, api_error, issue_error},
-    model::user::digest,
+    model::user::unsubscribe::unsubscribe,
     write_conn,
 };
 use dropshot::{HttpError, Query, RequestContext, endpoint};
@@ -18,7 +19,7 @@ const INVALID_UNSUBSCRIBE: &str = "This unsubscribe link is not valid";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct AuthUnsubscribeQuery {
-    /// The token from the alert digest's email.
+    /// The token from the email.
     pub token: String,
 }
 
@@ -33,10 +34,10 @@ pub async fn auth_unsubscribe_options(
     Ok(Endpoint::cors(&[Post.into()]))
 }
 
-/// Unsubscribe from the alert digest
+/// Unsubscribe from the alert digest or usage alerts
 ///
-/// Turn off the alert digest of the user the token names, and change nothing else of theirs. A
-/// mail client's one-click unsubscribe (RFC 8058) posts its form from no origin, so the token
+/// Turn off the emails the token names, for the user it names, and change nothing else of theirs.
+/// A mail client's one-click unsubscribe (RFC 8058) posts its form from no origin, so the token
 /// alone authorizes the request, whatever its body.
 #[endpoint {
     method = POST,
@@ -59,13 +60,14 @@ pub async fn auth_unsubscribe_post(
                 .ok()
         })
         .ok_or_else(invalid_unsubscribe)?;
-    let unsubscribed = digest::unsubscribe(write_conn!(context), claims.sub).map_err(|e| {
-        issue_error(
-            "Failed to unsubscribe from the alert digest",
-            "Failed to turn off a user's alert digest:",
-            e,
-        )
-    })?;
+    let unsubscribed =
+        unsubscribe(write_conn!(context), claims.sub, claims.scope).map_err(|e| {
+            issue_error(
+                "Failed to unsubscribe",
+                "Failed to turn off a user's emails:",
+                e,
+            )
+        })?;
     if unsubscribed {
         Ok(Post::pub_response_ok(()))
     } else {

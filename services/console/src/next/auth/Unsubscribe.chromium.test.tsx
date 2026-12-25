@@ -71,6 +71,38 @@ test("one press unsubscribes once and says so", async () => {
 	await expect.element(openProfile()).toHaveAttribute("href", PROFILE);
 });
 
+/** A token that holds `claims`, encoded as the API encodes them. */
+const tokenOf = (claims: unknown) =>
+	`aaaa.${btoa(JSON.stringify(claims))
+		.replaceAll("+", "-")
+		.replaceAll("/", "_")
+		.replaceAll("=", "")}.cccc`;
+
+// Kills a heading that names the other kind of email, one a token with no scope
+// or a scope this page does not know leaves empty, a payload read as plain
+// base64, and a page that a token it cannot read breaks.
+test.each([
+	[tokenOf({ scope: "usage_alert" }), "Usage alerts"],
+	// Its payload holds both characters that base64url writes another way.
+	[tokenOf({ iss: "~~~???", scope: "usage_alert" }), "Usage alerts"],
+	[tokenOf({ scope: "digest" }), "Alert digest"],
+	[tokenOf({ sub: "user-uuid" }), "Alert digest"],
+	[tokenOf({ scope: "everything" }), "Alert digest"],
+	[tokenOf(null), "Alert digest"],
+	[TOKEN, "Alert digest"],
+])("the token %s is headed %s", async (token, text) => {
+	const fx = effects();
+	mount(fx, { token });
+
+	await expect.element(heading()).toHaveTextContent(text);
+	await press().click();
+	await expect
+		.element(page.getByRole("status"))
+		.toHaveTextContent("Unsubscribed");
+	await expect.element(heading()).toHaveTextContent(text);
+	expect(fx.unsubscribe).toHaveBeenCalledExactlyOnceWith(token);
+});
+
 // Kills a press left live while its request is on the way.
 test("the press holds while its request is on the way", async () => {
 	const fx = effects();

@@ -13,7 +13,7 @@ use serde::{Serialize, de::DeserializeOwned};
 #[cfg(feature = "plus")]
 use bencher_json::{
     DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid, ProjectUuid,
-    RunnerUuid, UserUuid,
+    RunnerUuid, UnsubscribeScope, UserUuid,
 };
 
 #[cfg(feature = "plus")]
@@ -222,13 +222,14 @@ impl TokenKey {
         })
     }
 
-    /// A link that turns `user`'s alert digest off.
+    /// A link that turns off the emails that `scope` names for `user`.
     #[cfg(feature = "plus")]
     pub fn new_unsubscribe(
         &self,
         now: DateTime,
         ttl: u32,
         user: UserUuid,
+        scope: UnsubscribeScope,
     ) -> Result<Jwt, TokenError> {
         let (iat, exp) = issued_and_expires(now, ttl);
         self.encode_claims(&UnsubscribeClaims {
@@ -237,6 +238,7 @@ impl TokenKey {
             iat,
             iss: self.issuer.clone(),
             sub: user,
+            scope,
         })
     }
 
@@ -490,7 +492,7 @@ mod tests {
     #[cfg(feature = "plus")]
     use bencher_json::{
         DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid,
-        ProjectUuid, RunnerUuid, UserUuid,
+        ProjectUuid, RunnerUuid, UnsubscribeScope, UserUuid,
     };
     use bencher_json::{Email, Jwt};
     use hegel::{TestCase, generators as gs};
@@ -619,6 +621,8 @@ mod tests {
         #[cfg(feature = "plus")]
         user: UserUuid,
         #[cfg(feature = "plus")]
+        unsubscribe: UnsubscribeScope,
+        #[cfg(feature = "plus")]
         execution: JobUuid,
     }
 
@@ -640,6 +644,8 @@ mod tests {
             runner: RunnerUuid::new(),
             #[cfg(feature = "plus")]
             user: UserUuid::new(),
+            #[cfg(feature = "plus")]
+            unsubscribe: UnsubscribeScope::UsageAlert,
             #[cfg(feature = "plus")]
             execution: JobUuid::new(),
         }
@@ -729,7 +735,7 @@ mod tests {
                 #[cfg(feature = "plus")]
                 Kind::Unsubscribe => Read {
                     audience,
-                    subject: Some(self.user.to_string()),
+                    subject: Some(format!("{} {:?}", self.user, self.unsubscribe)),
                     lifetime,
                     scope: None,
                 },
@@ -804,7 +810,9 @@ mod tests {
                 )
             },
             #[cfg(feature = "plus")]
-            Kind::Unsubscribe => key.new_unsubscribe(at(now), ttl, subject.user),
+            Kind::Unsubscribe => {
+                key.new_unsubscribe(at(now), ttl, subject.user, subject.unsubscribe)
+            },
             #[cfg(feature = "plus")]
             Kind::RunnerArtifact => key.new_runner_artifact(at(now), ttl, subject.execution),
         }
@@ -902,6 +910,7 @@ mod tests {
                     iat,
                     iss,
                     sub: subject.user,
+                    scope: subject.unsubscribe,
                 },
             ),
             #[cfg(feature = "plus")]
@@ -1005,7 +1014,7 @@ mod tests {
                 let claims = key.validate_unsubscribe(token, at(now))?;
                 Read {
                     audience: Some(claims.aud),
-                    subject: Some(claims.sub.to_string()),
+                    subject: Some(format!("{} {:?}", claims.sub, claims.scope)),
                     lifetime: Some(claims.exp - claims.iat),
                     scope: None,
                 }

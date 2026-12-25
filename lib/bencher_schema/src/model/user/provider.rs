@@ -341,9 +341,9 @@ mod tests {
         let mut conn = setup_test_db();
         conn.batch_execute(
             "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
-                    digest_through, admin, locked, created, modified)
-                VALUES (1, '00000000-0000-4000-8000-000000000001', 'Ada', 'ada', 'ada@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0),
-                    (2, '00000000-0000-4000-8000-000000000002', 'Grace', 'grace', 'grace@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0);",
+                    digest_through, usage_alert, admin, locked, created, modified)
+                VALUES (1, '00000000-0000-4000-8000-000000000001', 'Ada', 'ada', 'ada@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0),
+                    (2, '00000000-0000-4000-8000-000000000002', 'Grace', 'grace', 'grace@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0);",
         )
         .unwrap();
         let (ada, grace) = (UserId::from_raw(1), UserId::from_raw(2));

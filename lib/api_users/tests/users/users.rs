@@ -492,6 +492,66 @@ async fn digest_settings_refuse_an_unknown_zone_or_hour() {
     assert_settings(&json, "UTC", "daily", utc_hour(created));
 }
 
+// A new user gets usage alerts. They turn them off and on again themselves, with a user API key and
+// no fresh sign-in; another user cannot, and a server admin can. The digest stays as it was.
+// Kills a setting that never reaches the user or the database, a change by anyone else, and one
+// that writes the digest.
+#[tokio::test]
+async fn usage_alert_setting_is_the_users_own() {
+    let (server, admin, user) = setup_admin_and_user().await;
+    let other = server.signup("Other User", "usageother@example.com").await;
+    let set = |bearer, usage_alert: &str| {
+        let body = json!({ "usage_alert": usage_alert });
+        let (server, user) = (&server, &user);
+        async move { patch_user_json(server, bearer, user, &body).await }
+    };
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "immediate", "{json}");
+
+    let (status, json) = set(&user.token, "never").await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["usage_alert"], "never", "{json}");
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "never", "{json}");
+    assert_eq!(json["digest"], "daily", "{json}");
+
+    let (status, json) = set(&other.token, "immediate").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "never", "{json}");
+
+    let (status, json) = set(&user.token, "immediate").await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "immediate", "{json}");
+
+    let (status, json) = set(&admin.token, "never").await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "never", "{json}");
+}
+
+// A usage alert setting that is not a choice is refused, the digest's own choice included, and
+// changes nothing, not even the field beside it.
+#[tokio::test]
+async fn usage_alert_setting_refuses_an_unknown_choice() {
+    let (server, _admin, user) = setup_admin_and_user().await;
+
+    for body in [
+        json!({"usage_alert": "daily"}),
+        json!({"usage_alert": ""}),
+        json!({"usage_alert": 1}),
+        json!({"usage_alert": false}),
+        json!({"digest": "never", "usage_alert": "off"}),
+    ] {
+        let (status, _json) = patch_user_json(&server, &user.token, &user, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let json = user_json(&server, &user.token, &user).await;
+    assert_eq!(json["usage_alert"], "immediate", "{json}");
+    assert_eq!(json["digest"], "daily", "{json}");
+}
+
 // A name the server knows in another case is stored as the time zone database spells it.
 #[tokio::test]
 async fn time_zone_is_stored_as_the_database_spells_it() {

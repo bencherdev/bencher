@@ -196,7 +196,7 @@ pub enum SignInRefusal {
     /// The email change's confirm came from no session, or from one other than the live session
     /// that asked for the change, which alone confirms it.
     EmailChangeElsewhere,
-    /// The alert digest's unsubscribe link is not valid: its token is not one, has expired, or
+    /// An email's unsubscribe link is not valid: its token is not one, has expired, or
     /// names a user who no longer exists.
     InvalidUnsubscribe,
 }
