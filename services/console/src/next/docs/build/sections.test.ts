@@ -42,6 +42,20 @@ describe("pageSections", () => {
 		}
 	});
 
+	// Kills a harness's section that search cannot find by the command it runs.
+	test("gives each section the command its page names", () => {
+		const page = PAGE.replace(
+			"data-search-body",
+			'data-search-body data-search-command="cargo bench"',
+		);
+		expect(
+			pageSections(page, "/docs/harnesses/rust/criterion/", "harnesses").map(
+				({ c }) => c,
+			),
+		).toEqual(["cargo bench", "cargo bench", "cargo bench"]);
+		expect(sections[0]).not.toHaveProperty("c");
+	});
+
 	// Kills a section's Markdown that loses its code's language, its links, its lists, or its tables.
 	test("writes each section as Markdown", () => {
 		expect(sections[0]?.m).toBe(

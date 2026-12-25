@@ -84,10 +84,10 @@ const REPEATED: readonly [RegExp, number] = [
 /**
  * A section's weight, in full where the query's words name its kind of page or
  * hold its command's whole name, and with no loss for a harness's section where
- * they name the harness.
+ * they name the harness, or hold the whole command it runs.
  */
 const weightOf = (
-	section: { s: string; t: string; u: string },
+	section: Pick<Section, "s" | "t" | "u" | "c">,
 	query: string,
 	asked: readonly string[],
 ) =>
@@ -101,7 +101,9 @@ const weightOf = (
 		: (SECTION_WEIGHTS[section.s] ?? 1) *
 			(PAGE_WEIGHTS.find(([path]) => path.test(section.u))?.[1] ?? 1) *
 			(REPEATED[0].test(section.u) &&
-			!tokenize(section.t).every((word) => asked.includes(word))
+			![section.t, ...(section.c ? [section.c] : [])].some((name) =>
+				tokenize(name).every((word) => asked.includes(word)),
+			)
 				? REPEATED[1]
 				: 1);
 

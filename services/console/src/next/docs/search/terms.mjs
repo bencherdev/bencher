@@ -8,6 +8,7 @@
  * @property {string} [h] The section's heading; none for a page's opening.
  * @property {string} s The docs section, or `learn`.
  * @property {string} m The section as Markdown.
+ * @property {string} [c] The command its page is about, as `cargo bench`.
  */
 
 /**

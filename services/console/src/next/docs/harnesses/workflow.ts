@@ -17,6 +17,19 @@ export interface HarnessRun {
 	setup?: string | undefined;
 }
 
+/**
+ * The program and the subcommand a command starts with, as `cargo bench`: the
+ * words before its first option or file, with no toolchain. None for a program
+ * alone, as `node`, which does not tell the harness, and none for a pipeline or
+ * a list, whose first program is not the harness's.
+ */
+export const commandName = (command: string) => {
+	const [, start = ""] =
+		/^(?:\w+=\S+\s+)*((?:\+?\w[\w-]*(?:\s+|$))*)/.exec(command) ?? [];
+	const words = start.split(/\s+/).filter((word) => /^\w/.test(word));
+	return words.length < 2 || /[|;]|&&/.test(command) ? "" : words.join(" ");
+};
+
 /** The `bencher run` flags that read the harness's output. */
 export const runArgs = (harness: Harness, run: HarnessRun): string[][] => {
 	const adapter = ["--adapter", harness.adapter];

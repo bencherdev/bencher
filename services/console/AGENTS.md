@@ -407,6 +407,11 @@ Worker's assets on Bencher Cloud and from disk on Node
 adapter), and holds it from then on: each is some 2.5 MB of heap. A dev server
 has no index, so its search answers 503; build to search.
 
+A page about a command names it in `data-search-command`, which each of its
+sections keeps: a harness's page gives the program and the subcommand of its own
+command, such as `cargo bench`, so a query that holds them ranks its sections in
+full.
+
 ### Markdown Twins
 
 Each docs page and learn post, in every locale, has a Markdown twin beside it,

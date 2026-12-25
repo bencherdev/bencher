@@ -337,6 +337,32 @@ describe("SearchIndex", () => {
 		expect(found("github actions")[0]).toBe("github-actions");
 	});
 
+	// Kills a command answered by a page that only mentions it as often as the
+	// harness that runs it, and a harness ranked over that page for one word of
+	// its command.
+	test("finds a harness's own section where the query holds its command", () => {
+		const page = (u: string, t: string, c?: string): Section[] => {
+			const named = { t, s: "docs", ...(c ? { c } : {}) };
+			return [
+				{ ...named, u, m: "An opening." },
+				{ ...named, u: `${u}#adapter`, h: "Adapter", m: "Run `cargo bench`." },
+			];
+		};
+		const index = indexOf([
+			...page(
+				"/docs/harnesses/rust/libtest-bench/",
+				"libtest bench",
+				"cargo bench",
+			),
+			...page("/docs/concepts/images/", "Images"),
+		]);
+		const first = (query: string) => index.search(query)[0]?.path;
+		for (const query of ["cargo bench", "run cargo bench"]) {
+			expect(first(query), query).toContain("libtest-bench");
+		}
+		expect(first("cargo")).toContain("images");
+	});
+
 	// Kills a ranking of the written pages that the many short CLI and error sections move.
 	test("ranks the written pages the same with the generated pages in the index", () => {
 		const written = [
