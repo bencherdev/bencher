@@ -46,6 +46,7 @@ import {
 	adapterCommand,
 	baseWorkflow,
 	closedWorkflow,
+	commandName,
 	pullWorkflow,
 	thresholdCommand,
 } from "./workflow";
@@ -123,6 +124,7 @@ const source = `docs-harnesses/${entry.id}.mdx`;
   lang={lang}
   section="harnesses"
   source={source}
+  command={commandName(run.command)}
 >
   <p class="dz-chips">
     <span class="ui-token" data-variant="soft">{t(harness.family_name)}</span>{" "}

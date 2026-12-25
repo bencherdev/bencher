@@ -59,6 +59,8 @@ interface Props {
 	source?: undefined | string;
 	/** The page's Atom feed, which a feed reader finds in its head. */
 	feed?: undefined | string;
+	/** The command the page is about, as `cargo bench`, which search finds its sections by. */
+	command?: undefined | string;
 	/** The deepest heading On this page lists: 2 lists a CLI page's flag groups alone. */
 	tocDepth?: undefined | 2 | 3;
 }
@@ -74,6 +76,7 @@ const {
 	section,
 	layout = "page",
 	source,
+	command,
 	tocDepth = 3,
 	author,
 	feed,
@@ -206,7 +209,7 @@ const painter = await inlineScript(
 				)
 			}
 			<main class="dz-main" id="dz-main" tabindex="-1">
-				<article class="dz-prose" data-search-body={layout === "home" ? undefined : ""}>
+				<article class="dz-prose" data-search-body={layout === "home" ? undefined : ""} data-search-command={command || undefined}>
 					{
 						heading && (
 							<div class="dz-title">

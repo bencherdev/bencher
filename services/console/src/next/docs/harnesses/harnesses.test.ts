@@ -15,6 +15,7 @@ import {
 	adapterCommand,
 	baseWorkflow,
 	closedWorkflow,
+	commandName,
 	pullWorkflow,
 	thresholdCommand,
 } from "./workflow";
@@ -160,6 +161,24 @@ describe("the harnesses", () => {
 				thresholdCommand(harness, { command: "bench", file: "results.json" }),
 				harness.name,
 			).toContain("--threshold-max-sample-size 1 \\");
+		}
+	});
+
+	// Kills a page that search ranks for a file, an option, or a program that other
+	// harnesses run too, or for the first program of a pipeline.
+	test("name a command by its program and its subcommand", () => {
+		for (const [command, name] of [
+			["cargo bench", "cargo bench"],
+			["cargo +nightly bench", "cargo bench"],
+			["VALGRIND_OPTS=--cache-sim=yes cargo bench", "cargo bench"],
+			["go test -json -bench . -benchmem", "go test"],
+			["swift package benchmark --format influx", "swift package benchmark"],
+			["python3 benchmark.py", ""],
+			["./benchmarks -r xml", ""],
+			["echo GET http://localhost:8080/ | vegeta attack", ""],
+			["rm -rf build && ./gradlew linuxX64Benchmark", ""],
+		] as const) {
+			expect(commandName(command), command).toBe(name);
 		}
 	});
 

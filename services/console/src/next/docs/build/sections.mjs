@@ -5,7 +5,7 @@ import { SEARCH, blocks, find, plain, skipped } from "./markdown.mjs";
 
 /**
  * @typedef {import("./markdown.mjs").HastNode} HastNode
- * @typedef {{ u: string, t: string, h?: string, s: string, m: string }} Section
+ * @typedef {{ u: string, t: string, h?: string, s: string, m: string, c?: string }} Section
  */
 
 /**
@@ -29,6 +29,7 @@ const holdsHeading = (node) =>
 /**
  * Each section of a built page: its title and opening first, then each first-,
  * second-, and third-level heading with an id and what follows it, as Markdown.
+ * Each also has the command that its page names, if it names one.
  *
  * @param {string} html The page's HTML.
  * @param {string} path The page's path, which each section's URL starts with.
@@ -50,6 +51,7 @@ export const pageSections = (html, path, section) => {
 		(node) => node.type === "element" && node.tagName === "h1",
 	);
 	const title = h1 ? plain(h1, SEARCH) : "";
+	const command = body.properties?.dataSearchCommand;
 	/** @type {Section[]} */
 	const sections = [];
 	/** @type {{ id?: string, heading?: string, parts: HastNode[] }} */
@@ -63,6 +65,7 @@ export const pageSections = (html, path, section) => {
 				...(current.heading ? { h: current.heading } : {}),
 				s: section,
 				m: markdown,
+				...(typeof command === "string" ? { c: command } : {}),
 			});
 		}
 	};

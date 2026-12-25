@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { Language } from "../src/i18n/ui";
 import { expect, signedOut, test } from "./fixtures";
 
 const CONCEPT = "/docs/concepts/thresholds/";
@@ -147,12 +148,25 @@ test("a German bench finds the harnesses named bench", async ({ request }) => {
 	expect(await page("bench")).toMatch(
 		/^\/de\/docs\/harnesses\/[^/]+\/[^/]+-bench\/$/,
 	);
-	expect(await page("cargo bench")).toBe(
-		"/de/docs/harnesses/rust/libtest-bench/",
-	);
 	const named = await ranked(request, "bencher", "de");
 	expect(named.length).toBeGreaterThan(0);
 	expect(named[0]).not.toContain("harnesses");
+});
+
+// Kills a harness's command answered by a page whose sample repeats it.
+test("a harness's command finds the harness in every locale", async ({
+	request,
+}) => {
+	for (const lang of Object.values(Language)) {
+		for (const query of ["cargo bench", "bencher run cargo bench"]) {
+			expect(
+				(await ranked(request, query, lang))[0]?.split("#")[0],
+				`${lang}: ${query}`,
+			).toBe(
+				`${lang === Language.en ? "" : `/${lang}`}/docs/harnesses/rust/libtest-bench/`,
+			);
+		}
+	}
 });
 
 // Kills a ranking that sends an agent with a job to the wrong page: the first
