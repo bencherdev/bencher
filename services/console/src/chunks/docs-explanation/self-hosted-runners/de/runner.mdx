@@ -22,6 +22,7 @@ Bencher gibt den neuen Runner zusammen mit seinem Schlüssel zurück:
 
 Der Schlüssel wird nur einmal angezeigt, bewahren Sie ihn also sicher auf.
 Sie übergeben ihn dem `runner`-Binary, wenn Sie den Runner starten.
+Erstellen Sie für jeden Host einen eigenen Runner: Ein Schlüssel gilt immer nur für einen Host zur selben Zeit.
 Falls ein Schlüssel jemals verloren geht oder durchsickert, rotieren Sie ihn mit der [`POST /v0/runners/{runner}/key`-API][runner key api],
 was den vorherigen Schlüssel sofort ungültig macht.
 

@@ -1769,6 +1769,18 @@ impl UpdateJob {
         }
     }
 
+    /// Undo [`claim`](Self::claim) for a job with nothing left of it, so it is `Pending` as before.
+    pub fn unclaim(now: DateTime) -> Self {
+        Self {
+            status: Some(JobStatus::Pending),
+            runner_id: Some(None),
+            claimed: Some(None),
+            last_heartbeat: Some(None),
+            modified: Some(now),
+            ..Default::default()
+        }
+    }
+
     /// Apply this changeset to a job unconditionally (no status filter).
     pub fn execute(&self, conn: &mut DbConnection, job_id: JobId) -> QueryResult<usize> {
         diesel::update(schema::job::table.filter(schema::job::id.eq(job_id)))
@@ -2003,6 +2015,7 @@ async fn mark_orphaned_completed_unknown(log: &Logger, context: &ApiContext, job
         let Some(runner_id) = job.runner_id else {
             return Ok(Some(None));
         };
+        let sent = job.claimed.unwrap_or(job.created);
         diesel::insert_into(schema::job_execution::table)
             .values(InsertJobExecution {
                 uuid: job.uuid,
@@ -2012,8 +2025,9 @@ async fn mark_orphaned_completed_unknown(log: &Logger, context: &ApiContext, job
                 runner_id,
                 timeout: job.timeout,
                 status: ExecutionStatus::Unknown,
-                sent: job.claimed.unwrap_or(job.created),
-                started: job.started,
+                sent,
+                // It completed, so its runner started it, whatever the job recorded.
+                started: Some(job.started.unwrap_or(sent)),
                 last_heartbeat: job.last_heartbeat.unwrap_or(now),
             })
             .execute(conn)?;

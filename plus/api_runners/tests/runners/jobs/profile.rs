@@ -20,7 +20,7 @@ use crate::jobs::common::{assert_no_callback, insert_whole_job_execution, set_jo
 const PROFILE: &str = "profile.pprof";
 
 /// The longest a job waits for a runner to take its profile, in seconds.
-const LONGEST_WAIT: i64 = 300;
+pub(super) const LONGEST_WAIT: i64 = 300;
 
 /// The profile goes out as 1 more execution once every iteration ran, marked, with no file, no
 /// declared artifact, and no counts to take, and with a token to upload under its own number. The
@@ -496,12 +496,13 @@ async fn an_endless_profile_never_outlasts_the_wait_of_bencher_run() {
     }
 }
 
-/// A runner gone between the claim and the send of its execution leaves an execution that never
-/// starts: the server marks it unknown, as any whose runner is gone, and a profile then ends alone.
+/// A runner whose connection breaks before it answers its claim, and that never comes back, leaves an
+/// execution that may have started: the server marks it unknown, as any whose runner is gone, and a
+/// profile then ends alone.
 ///
 /// Kills: a claim that nothing ends until the server restarts.
 #[tokio::test]
-async fn a_claim_that_never_reaches_its_runner_ends() {
+async fn an_unanswered_claim_whose_runner_stays_away_ends() {
     let lab = Lab::new("profile-unsent").await;
     for profile in [false, true] {
         let job = lab.job(Job::plus().timeout(1000).profile(profile));
@@ -509,7 +510,8 @@ async fn a_claim_that_never_reaches_its_runner_ends() {
         if profile {
             runner.measure(&[1.0]).await;
         }
-        runner.claim_and_vanish(&lab, job).await;
+        runner.claim().await;
+        drop(runner);
         lab.advance(10);
         lab.until(job, "the execution is unknown", |status| {
             status == ExecutionState::UNKNOWN
@@ -1719,7 +1721,7 @@ pub(super) async fn profiler(lab: &Lab, name: &str) -> FakeRunner {
 
 /// Declare the job's artifacts, as its submit does.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn declare_artifacts(lab: &Lab, job: JobUuid, paths: &[&str]) {
+pub(super) fn declare_artifacts(lab: &Lab, job: JobUuid, paths: &[&str]) {
     diesel::sql_query(
         "UPDATE job SET config = json_set(config, '$.artifact_paths', json(?)) WHERE uuid = ?",
     )
@@ -1734,16 +1736,20 @@ fn uploads(claimed: &JsonClaimedJob) -> &JsonClaimedArtifacts {
     claimed.artifacts.as_ref().expect("The execution uploads")
 }
 
-fn token_of(claimed: &JsonClaimedJob) -> (String, ReportUuid) {
+pub(super) fn token_of(claimed: &JsonClaimedJob) -> (String, ReportUuid) {
     let uploads = uploads(claimed);
     (uploads.token.as_ref().to_owned(), uploads.report)
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn parse<T: serde::de::DeserializeOwned>(body: &str) -> T {
+pub(super) fn parse<T: serde::de::DeserializeOwned>(body: &str) -> T {
     serde_json::from_str(body).expect("Failed to parse")
 }
 
+#[expect(
+    clippy::multiple_inherent_impl,
+    reason = "each file of the lab's tests adds its own helpers"
+)]
 impl FakeRunner {
     /// Claim and run 1 execution for each value.
     async fn measure(&mut self, values: &[f64]) {
@@ -1759,30 +1765,6 @@ impl FakeRunner {
         self.running().await;
         lab.advance(secs);
         self.complete(execution.uuid, value).await;
-    }
-
-    /// Claim the job's next execution on a new channel whose connection breaks before the server
-    /// sends it. The server reads `Ready`, then waits for the lock of its database, which this
-    /// holds while the connection breaks. A break it sees before it reads `Ready` claims nothing,
-    /// so this tries again and waits longer.
-    #[expect(clippy::panic, reason = "test helper")]
-    async fn claim_and_vanish(&self, lab: &Lab, job: JobUuid) {
-        let before = lab.executions(job).len();
-        for wait in [200, 1000, 5000] {
-            let mut vanishing = self.reconnect(lab).await;
-            let lock = lab.server.context().database.connection.lock().await;
-            vanishing.ready(1).await;
-            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-            vanishing.reset();
-            drop(lock);
-            for _ in 0..20 {
-                if lab.executions(job).len() > before {
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        }
-        panic!("The server never claimed the execution");
     }
 
     /// Close the channel, and wait until the server has left it.
@@ -1820,6 +1802,10 @@ struct Outcome {
     span: i64,
 }
 
+#[expect(
+    clippy::multiple_inherent_impl,
+    reason = "each file of the lab's tests adds its own helpers"
+)]
 impl Lab {
     async fn with_artifact_limits(label: &str, limits: ArtifactLimits) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
@@ -1909,14 +1895,14 @@ impl Lab {
         parse(&body)
     }
 
-    async fn artifacts(&self, job: JobUuid) -> Vec<JsonArtifact> {
+    pub(super) async fn artifacts(&self, job: JobUuid) -> Vec<JsonArtifact> {
         self.report(job).await.artifacts.unwrap_or_default()
     }
 
     /// Write the row of a profile that `execution` stored under `iteration`, as a finish that the
     /// job's outcome overtook does.
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn insert_artifact(&self, job: JobUuid, execution: JobUuid, iteration: i32) {
+    pub(super) fn insert_artifact(&self, job: JobUuid, execution: JobUuid, iteration: i32) {
         let mut conn = self.server.db_conn();
         let execution: i32 = schema::job_execution::table
             .filter(schema::job_execution::uuid.eq(execution))
@@ -2001,7 +1987,7 @@ impl Lab {
     }
 
     /// Wait, up to 20 seconds, until the job has nothing in flight.
-    async fn until_nothing_is_in_flight(&self, job: JobUuid) {
+    pub(super) async fn until_nothing_is_in_flight(&self, job: JobUuid) {
         self.until(job, "nothing is in flight", |status| {
             ![0, ExecutionState::RUNNING, ExecutionState::UNKNOWN].contains(&status)
         })
@@ -2075,7 +2061,11 @@ impl Lab {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn request(&self, token: &str, request: reqwest::RequestBuilder) -> (StatusCode, String) {
+    pub(super) async fn request(
+        &self,
+        token: &str,
+        request: reqwest::RequestBuilder,
+    ) -> (StatusCode, String) {
         let response = request
             .header(
                 bencher_json::AUTHORIZATION,
@@ -2090,14 +2080,14 @@ impl Lab {
         )
     }
 
-    fn uploads_url(&self, report: ReportUuid) -> String {
+    pub(super) fn uploads_url(&self, report: ReportUuid) -> String {
         self.server.api_url(&format!(
             "/v0/projects/{}/reports/{report}/uploads",
             self.project_uuid
         ))
     }
 
-    async fn start(
+    pub(super) async fn start(
         &self,
         token: &str,
         report: ReportUuid,
@@ -2116,7 +2106,7 @@ impl Lab {
         .await
     }
 
-    async fn patch(
+    pub(super) async fn patch(
         &self,
         token: &str,
         report: ReportUuid,
@@ -2136,7 +2126,7 @@ impl Lab {
         .await
     }
 
-    async fn finish(
+    pub(super) async fn finish(
         &self,
         token: &str,
         report: ReportUuid,

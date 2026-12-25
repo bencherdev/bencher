@@ -9,7 +9,8 @@ A Job stays `running` from its first execution until its outcome, between its ex
 | --------- | ----------- | ---------------------------------------------------------------------- |
 | pending   | claimed     | A Runner takes the Job's first execution                               |
 | pending   | canceled    | A user cancels the Job                                                  |
-| claimed   | running     | The Runner sends `running`                                              |
+| claimed   | running     | The Runner sends `running`, or a result whose `running` never arrived   |
+| claimed   | pending     | The Runner never started the Job's first execution, which goes back to the queue |
 | claimed   | failed      | The Runner sends `failed`                                              |
 | claimed   | unknown     | The server loses contact with the Runner                               |
 | claimed   | canceled    | A user cancels the Job                                                  |
@@ -17,7 +18,8 @@ A Job stays `running` from its first execution until its outcome, between its ex
 | running   | failed      | The Runner sends `failed`, a run fails without `allow_failure`, its output cannot be read, or the Job's time runs out |
 | running   | unknown     | The server loses contact with the Runner of its only execution in flight |
 | running   | canceled    | A user cancels the Job, or the hard Job timeout is exceeded             |
-| unknown   | running     | The Runner resends its result, and the Job has iterations left         |
+| unknown   | pending     | The Runner never started the Job's first execution, which goes back to the queue |
+| unknown   | running     | The Runner resends its result, and the Job has iterations left, or a later execution goes back to the queue |
 | unknown   | completed   | The Runner resends its result, and every iteration has its outcome     |
 | unknown   | failed      | The Runner sends `failed`, or resends output that cannot be read |
 | unknown   | canceled    | A user cancels the Job, or the hard Job timeout is exceeded            |
@@ -30,6 +32,7 @@ A Job stays `running` from its first execution until its outcome, between its ex
 `completed` transitions to `processed` once the results are parsed, to `failed` if they cannot be processed, or to `unknown` if the server finds at startup that they were lost.
 `unknown` means the server has lost contact with the Runner and does not yet know the outcome.
 It is resolved when the Runner speaks again, with the result it sends,
+by a return to the queue when the Runner never started the execution,
 or as `canceled` when the Job's deadline passes.
 Every transition uses a status filter on its database update,
 so a Job that was concurrently modified is re-read rather than overwritten.

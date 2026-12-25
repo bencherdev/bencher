@@ -406,6 +406,7 @@ impl TestServer {
             poll_tick: poll_tick.unwrap_or(POLL_TICK),
             job_timeout_grace_period: grace_period.unwrap_or(std::time::Duration::from_mins(1)),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
+            handouts: bencher_schema::context::Handouts::new(),
             processing_jobs: bencher_schema::context::ProcessingJobs::new(),
             callback_key,
             callbacks: tasks.callbacks,

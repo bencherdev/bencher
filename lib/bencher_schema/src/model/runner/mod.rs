@@ -47,7 +47,7 @@ pub use job_execution::{
     QueryJobExecution, UpdateJobExecution, cancel_execution, cancel_execution_now,
     cancel_overdue_profile_now, end_job, end_job_failed, end_job_failed_now, in_flight_executions,
     jobs_between_executions, mark_orphaned_sent_executions_unknown, overdue_profiles,
-    sync_job_status,
+    return_execution, start_unanswered, sync_job_status, unanswered_executions, unfinished_jobs,
 };
 pub use job_github::{InsertJobGitHub, PostOutcome, QueryJobGitHub, QueryJobGitHubView};
 pub use job_outcome::{

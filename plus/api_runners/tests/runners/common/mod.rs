@@ -718,6 +718,23 @@ pub async fn claim_via_channel(
     (ws, job)
 }
 
+/// [`claim_via_channel`], and answer `Running`, as a runner does before it runs the job. A runner that
+/// says `Ready` again before it answers gives the job back.
+pub async fn start_via_channel(
+    server: &TestServer,
+    runner_uuid: RunnerUuid,
+    runner_key: &str,
+    poll_timeout: u32,
+) -> (WsStream, Option<JsonClaimedJob>) {
+    let (mut ws, job) = claim_via_channel(server, runner_uuid, runner_key, poll_timeout).await;
+    if job.is_some() {
+        send_runner_msg(&mut ws, &RunnerMessage::Running).await;
+        let answer = recv_server_msg(&mut ws).await;
+        assert!(matches!(answer, ServerMessage::Ack { .. }), "{answer:?}");
+    }
+    (ws, job)
+}
+
 /// The job a `Job` message sends an execution of: the message names the execution.
 #[expect(clippy::expect_used, reason = "test helper")]
 pub fn job_of(server: &TestServer, claimed: &JsonClaimedJob) -> JobUuid {

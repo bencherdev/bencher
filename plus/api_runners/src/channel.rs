@@ -20,7 +20,7 @@ use bencher_json::{
 use bencher_oci_storage::OciStorageError;
 use bencher_schema::{
     auth_conn,
-    context::{ApiContext, CancellationToken},
+    context::{ApiContext, CancellationToken, DbConnection, RunnerChannel},
     error::{resource_conflict_err, resource_not_found_err},
     model::{
         organization::OrganizationId,
@@ -32,7 +32,8 @@ use bencher_schema::{
             cancel_execution_now, end_job_failed, execution_runs, finish_failed_job,
             job_execution::{is_in_progress, timeout_limit},
             job_profile::{MAX_ARTIFACT_ERROR_LEN, profile_output},
-            settle_job, sync_job_status,
+            return_execution, settle_job, start_unanswered, sync_job_status, unanswered_executions,
+            unfinished_jobs,
         },
         spec::QuerySpec,
     },
@@ -46,7 +47,7 @@ use diesel::{
 use dropshot::{
     HttpError, Path, RequestContext, WebsocketChannelResult, WebsocketConnection, channel,
 };
-use futures::{SinkExt as _, StreamExt as _};
+use futures::{FutureExt as _, SinkExt as _, StreamExt as _};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio_tungstenite::tungstenite::{
@@ -78,17 +79,6 @@ enum ChannelError {
 
     #[error("{0}")]
     Storage(#[from] OciStorageError),
-
-    /// An execution is in an unexpected state for the requested transition.
-    #[error(
-        "Invalid state transition to {target:?} for execution {execution_id:?} of job {job_id:?}, found {current:?}"
-    )]
-    InvalidStateTransition {
-        job_id: JobId,
-        execution_id: JobExecutionId,
-        target: ExecutionStatus,
-        current: ExecutionStatus,
-    },
 
     #[error("Failed to parse runner download URL: {0}")]
     UpdateUrl(url::ParseError),
@@ -126,13 +116,17 @@ enum ChannelError {
 async fn handle_timeout(
     log: &slog::Logger,
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    execution_uuid: JobUuid,
 ) -> Result<CloseReason, ChannelError> {
     let grace_period = context.job_timeout_grace_period;
     let (job_id, canceled) = {
         let conn = write_conn!(context);
         let now = context.clock.now();
-        let execution = QueryJobExecution::get(conn, execution_id)?;
+        let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
+            slog::info!(log, "Heartbeat timeout: execution went back to the queue"; "execution" => %execution_uuid);
+            return Ok(CloseReason::HeartbeatTimeout);
+        };
+        let execution_id = execution.id;
         let job_executions = JobExecutions::get(conn, execution.job_id)?;
         let job_id = execution.job_id;
 
@@ -213,7 +207,7 @@ async fn handle_runner_message(
         },
         RunnerMessage::Running => {
             slog::info!(log, "Job running"; "job_id" => ?execution.job_id, "execution_id" => ?execution.id);
-            if let Some(cancel) = handle_running(log, context, execution.id).await? {
+            if let Some(cancel) = handle_running(log, context, execution.uuid).await? {
                 return Ok((cancel, Some(CloseReason::JobCanceled)));
             }
             return Ok((ack, None));
@@ -221,7 +215,7 @@ async fn handle_runner_message(
         RunnerMessage::Heartbeat => {
             slog::debug!(log, "Job heartbeat"; "job_id" => ?execution.job_id, "execution_id" => ?execution.id);
             if let Some(cancel) =
-                handle_heartbeat(log, context, execution.id, billing_state).await?
+                handle_heartbeat(log, context, execution.uuid, billing_state).await?
             {
                 return Ok((cancel, Some(CloseReason::JobCanceled)));
             }
@@ -247,7 +241,7 @@ async fn handle_runner_message(
             (RunResult::Canceled, CloseReason::JobCanceledByRunner)
         },
     };
-    handle_result(log, context, execution.id, result).await?;
+    handle_result(log, context, execution, result).await?;
     bill_final_minutes(log, context, execution.job_id, billing_state).await;
     Ok((ack, Some(close_reason)))
 }
@@ -267,17 +261,22 @@ fn warn_if_mismatched(
 
 /// Handle a Running message: transition the execution from Sent to Running, and its job from
 /// Claimed to Running on its first execution, or update the heartbeat if the execution is already
-/// Running (reconnection case). An execution whose job already has its outcome gets `Cancel`.
+/// Running (reconnection case). An execution whose job already has its outcome gets `Cancel`, and so
+/// does one that went back to the queue, which another runner may have by now.
 ///
 /// Uses conditional UPDATEs with status filters to avoid TOCTOU races.
 async fn handle_running(
     log: &slog::Logger,
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    execution_uuid: JobUuid,
 ) -> Result<Option<ServerMessage>, ChannelError> {
     let now = context.clock.now();
     let conn = write_conn!(context);
-    let execution = QueryJobExecution::get(conn, execution_id)?;
+    let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
+        slog::warn!(log, "Running for an execution that went back to the queue"; "execution" => %execution_uuid);
+        return Ok(Some(ServerMessage::Cancel));
+    };
+    let execution_id = execution.id;
     let job = QueryJob::get(conn, execution.job_id)?;
 
     if execution.status == ExecutionStatus::Canceled || job.status.has_run() {
@@ -331,7 +330,7 @@ async fn handle_running(
 async fn handle_heartbeat(
     log: &slog::Logger,
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    execution_uuid: JobUuid,
     billing_state: &mut BillingState,
 ) -> Result<Option<ServerMessage>, ChannelError> {
     let now = context.clock.now();
@@ -341,7 +340,11 @@ async fn handle_heartbeat(
     // call from advancing last_billed_minute between our read and write.
     let beat = {
         let conn = write_conn!(context);
-        let execution = QueryJobExecution::get(conn, execution_id)?;
+        // It went back to the queue, and another runner may have it by now
+        let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
+            return Ok(Some(ServerMessage::Cancel));
+        };
+        let execution_id = execution.id;
         let job_executions = JobExecutions::get(conn, execution.job_id)?;
         let job = &job_executions.job;
 
@@ -670,6 +673,18 @@ enum RunResult {
     Canceled,
 }
 
+impl RunResult {
+    /// Whether it shows that the execution ran. A `Failed` with no results may come from a runner that
+    /// never started it, as a paused one does not.
+    fn ran(&self) -> bool {
+        match self {
+            Self::Completed(_) => true,
+            Self::Failed { results, .. } => !results.is_empty(),
+            Self::Canceled => false,
+        }
+    }
+}
+
 /// Handle a runner's result for an execution, from its channel or resent after a reconnect.
 ///
 /// A run that completed has its output stored as the execution's own blob at once, and parsed,
@@ -679,24 +694,27 @@ enum RunResult {
 /// with or without `allow_failure`. A runner that acknowledges a cancel ends the execution, and
 /// the job if it has no outcome yet. An execution that takes the job's profile is never parsed, and
 /// ends only itself, whatever its runner reports. A result for an execution or job that already has
-/// its outcome is acknowledged and discarded.
+/// its outcome is acknowledged and discarded, and so is one for an execution that went back to the
+/// queue. A result that shows that the execution [`ran`](RunResult::ran) makes it count as started also
+/// if the server never read its `Running`, as when the server restarted meanwhile.
+///
+/// `sent` is the execution as its caller read it, which may have changed since.
 ///
 /// Uses status filters on the UPDATEs to avoid TOCTOU races.
 async fn handle_result(
     log: &slog::Logger,
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    sent: &QueryJobExecution,
     result: RunResult,
 ) -> Result<(), ChannelError> {
     let now = context.clock.now();
-    let grace_period = context.job_timeout_grace_period;
-    let (execution, job_executions) = {
-        let conn = auth_conn!(context);
-        let execution = QueryJobExecution::get(conn, execution_id)?;
-        let job_executions = JobExecutions::get(conn, execution.job_id)?;
-        (execution, job_executions)
-    };
+    let (execution, job_executions) = read_execution(log, context, sent, result.ran(), now).await?;
     let job = &job_executions.job;
+    let Some(execution) = execution else {
+        discard_late_result(log, job.id, job.status);
+        return Ok(());
+    };
+    let execution_id = execution.id;
 
     if !execution.status.is_in_flight() || !is_in_progress(job.status) {
         let duplicate = match &result {
@@ -712,20 +730,8 @@ async fn handle_result(
         return Ok(());
     }
 
-    if matches!(result, RunResult::Completed(_)) && execution.status == ExecutionStatus::Sent {
-        return Err(ChannelError::InvalidStateTransition {
-            job_id: job.id,
-            execution_id,
-            target: ExecutionStatus::Completed,
-            current: execution.status,
-        });
-    }
-
-    // A silent execution's result is taken until it is overrun.
-    if execution.status == ExecutionStatus::Unknown
-        && job_executions.is_overrun(&execution, now, grace_period)
-    {
-        let canceled = cancel_execution_now(context, execution_id).await?;
+    if is_too_late(context, &job_executions, &execution, now) {
+        let canceled = cancel_execution_now(context, execution.uuid).await?;
         discard_late_result(log, job.id, JobStatus::Canceled);
         finish_canceled(log, context, job.id, canceled).await?;
         return Ok(());
@@ -735,7 +741,7 @@ async fn handle_result(
     // of time, or lost its runner is never a gap.
     let (results, failure, fails_job) = match result {
         RunResult::Canceled => {
-            return handle_canceled(log, context, execution_id, job.id).await;
+            return handle_canceled(log, context, execution.uuid, job.id).await;
         },
         RunResult::Completed(results) => {
             let failure = run_failure(&results, execution.is_profile(job));
@@ -777,7 +783,7 @@ async fn handle_result(
         // Read after the store, under the lock, so a heartbeat of another execution of the job
         // never bills to a later time than this execution's end.
         let now = context.clock.now();
-        record_result(conn, execution_id, job, status, job_failure, now)
+        record_result(conn, execution.uuid, job, status, job_failure, now)
     })?;
 
     match recorded {
@@ -791,6 +797,50 @@ async fn handle_result(
         Recorded::Ended => settle_job(log, context, job.id).await?,
     }
     Ok(())
+}
+
+/// Whether the result of an execution in flight is not taken any more, which for a silent one is once
+/// it is overrun.
+fn is_too_late(
+    context: &ApiContext,
+    job_executions: &JobExecutions,
+    execution: &QueryJobExecution,
+    now: bencher_json::DateTime,
+) -> bool {
+    execution.status == ExecutionStatus::Unknown
+        && job_executions.is_overrun(execution, now, context.job_timeout_grace_period)
+}
+
+/// Read an execution, if it is still there, and its job, for a result of it. One that `ran` counts as
+/// started, though its runner may never have answered it, unless its result comes too late.
+async fn read_execution(
+    log: &slog::Logger,
+    context: &ApiContext,
+    sent: &QueryJobExecution,
+    ran: bool,
+    now: bencher_json::DateTime,
+) -> Result<(Option<QueryJobExecution>, JobExecutions), ChannelError> {
+    let read = |conn: &mut DbConnection| {
+        diesel::QueryResult::Ok((
+            QueryJobExecution::from_uuid(conn, sent.uuid)?,
+            JobExecutions::get(conn, sent.job_id)?,
+        ))
+    };
+    let (execution, job_executions) = read(auth_conn!(context))?;
+    let starts = ran
+        && execution.as_ref().is_some_and(|execution| {
+            execution.is_unanswered() && !is_too_late(context, &job_executions, execution, now)
+        });
+    if !starts {
+        return Ok((execution, job_executions));
+    }
+    slog::info!(log, "Result of an execution never reported running"; "job_id" => ?sent.job_id, "execution" => %sent.uuid);
+    // Committed before the result is stored, so if that fails, the runner's next `Ready` does not send
+    // the execution out again, even to a server that restarted in between.
+    Ok(write_transaction!(context, |conn| {
+        start_unanswered(conn, sent.uuid, context.clock.now())?;
+        read(conn)
+    })?)
 }
 
 /// What the server stores of an execution's result, for its job's output.
@@ -876,16 +926,19 @@ async fn with_missing_artifacts(
 /// End an execution with `status`, and fail its job with `job_failure`, if any, or else bring the
 /// job's status up to date.
 fn record_result(
-    conn: &mut bencher_schema::context::DbConnection,
-    execution_id: JobExecutionId,
+    conn: &mut DbConnection,
+    execution_uuid: JobUuid,
     job: &QueryJob,
     status: ExecutionStatus,
     job_failure: Option<JobFailure>,
     now: bencher_json::DateTime,
 ) -> diesel::QueryResult<Recorded> {
+    let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
+        return Ok(Recorded::Late);
+    };
     let updated = UpdateJobExecution::end(status, now).execute_if_any_status(
         conn,
-        execution_id,
+        execution.id,
         &ExecutionStatus::IN_FLIGHT,
     )?;
     Ok(if updated == 0 {
@@ -920,7 +973,7 @@ enum JobFailure {
 
 /// What recording an execution's result did.
 enum Recorded {
-    /// The execution was no longer in flight, so its result is late.
+    /// The execution was no longer in flight, or no longer there, so its result is late.
     Late,
     /// The execution ended, and its job goes on or has its outcome.
     Ended,
@@ -935,10 +988,10 @@ enum Recorded {
 async fn handle_canceled(
     log: &slog::Logger,
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    execution_uuid: JobUuid,
     job_id: JobId,
 ) -> Result<(), ChannelError> {
-    let canceled = cancel_execution_now(context, execution_id).await?;
+    let canceled = cancel_execution_now(context, execution_uuid).await?;
     if finish_canceled(log, context, job_id, canceled).await? {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
@@ -1001,6 +1054,8 @@ enum Claim {
     NoJob,
     /// The runner's key changed, or the runner was archived, since its channel opened.
     Revoked,
+    /// The runner has left the channel.
+    Left,
 }
 
 /// Attempt to claim the next execution of a job with tier-based concurrency limits.
@@ -1020,13 +1075,22 @@ enum Claim {
 /// results wait for it, then the job whose last execution went out longest ago, with a job that has
 /// none counting as the oldest, then the oldest job.
 ///
-/// Claims nothing for a runner whose key changed or that was archived since its channel opened.
-async fn try_claim_job(
+/// Claims nothing for a runner whose key changed or that was archived since its channel opened, nor
+/// for one that has left the channel or last spoke on a newer one, as nobody would read the job.
+async fn try_claim_job<R>(
     log: &slog::Logger,
-    context: &ApiContext,
-    runner_key: &RunnerAuth,
-    takes_profiles: bool,
-) -> Result<Claim, HttpError> {
+    claimant: Claimant<'_>,
+    rx: &mut R,
+) -> Result<Claim, HttpError>
+where
+    R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let Claimant {
+        context,
+        runner_key,
+        channel,
+        takes_profiles,
+    } = claimant;
     // Jobs with nothing left to send, as those out of time, are passed over, and get their outcome
     // once the lock is released.
     let mut passed_over = Vec::new();
@@ -1043,6 +1107,13 @@ async fn try_claim_job(
             bencher_schema::error::internal_error(format!("Failed to check the runner's key: {e}"))
         })? {
             return Ok(Claim::Revoked);
+        }
+        // Looked at once the lock is held, since the runner can leave during the wait for it.
+        if has_left(log, rx) {
+            return Ok(Claim::Left);
+        }
+        if !context.handouts.is_heard(channel) {
+            return Ok(Claim::NoJob);
         }
 
         loop {
@@ -1093,6 +1164,7 @@ async fn try_claim_job(
                     claim_execution(conn, &job, executions.len(), runner_key, budget, now)
                 })
                 .map_err(resource_conflict_err!(Job, job))?;
+            context.handouts.sends(channel);
             break Some(Box::new(Claimed {
                 job,
                 execution,
@@ -1111,10 +1183,31 @@ async fn try_claim_job(
     Ok(claimed.map_or(Claim::NoJob, Claim::Execution))
 }
 
+/// How many messages the last look at a channel reads. The look holds the only write lock, and a
+/// runner can send without pause.
+const LAST_LOOK: usize = 16;
+
+/// Whether the runner has left the channel, as far as the next few messages on it say.
+fn has_left<R>(log: &slog::Logger, rx: &mut R) -> bool
+where
+    R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    for _ in 0..LAST_LOOK {
+        let Some(message) = rx.next().now_or_never() else {
+            return false;
+        };
+        if let Err(e) = polled(log, message) {
+            slog::info!(log, "Runner left before its claim"; "error" => %e);
+            return true;
+        }
+    }
+    false
+}
+
 /// The next job with an iteration for the runner, or the profile to take if the runner
 /// `takes_profiles`, other than those `passed_over`.
 fn next_eligible_job(
-    conn: &mut bencher_schema::context::DbConnection,
+    conn: &mut DbConnection,
     runner_id: RunnerId,
     takes_profiles: bool,
     passed_over: &[JobId],
@@ -1265,7 +1358,7 @@ const fn executions_for(takes_profiles: bool) -> &'static str {
 /// Record the next iteration of `job`, or its profile, as an execution sent to the runner, and the
 /// runner as the job's latest. The job's first execution claims it.
 fn claim_execution(
-    conn: &mut bencher_schema::context::DbConnection,
+    conn: &mut DbConnection,
     job: &QueryJob,
     iteration: usize,
     runner_key: &RunnerAuth,
@@ -1411,10 +1504,80 @@ fn claimed_artifacts(
 enum ExecuteResult {
     /// Job reached a terminal state (Completed/Failed/Canceled).
     JobDone,
-    /// Runner disconnected or heartbeat timed out.
+    /// The runner closed the channel, so everything it sent on it before has arrived, or the job never
+    /// reached the runner, so there was nothing to send.
+    Closed,
+    /// The connection broke or the heartbeat timed out, so what the runner sent last may be lost.
     Disconnected,
     /// The server is shutting down; close the channel so `server.close()` can complete.
     ShuttingDown,
+}
+
+/// End the server's wait on an execution whose channel ended with nothing from its runner lost: it
+/// goes back to the queue if the runner never answered it, or else the runner may be back with its
+/// result.
+async fn end_unanswered(
+    log: &slog::Logger,
+    context: &ApiContext,
+    execution_uuid: JobUuid,
+) -> Result<(), ChannelError> {
+    let returned = {
+        let conn = write_conn!(context);
+        // Read under the lock, since its runner may have answered it since it was sent.
+        QueryJobExecution::from_uuid(conn, execution_uuid).and_then(|execution| {
+            execution
+                .filter(QueryJobExecution::is_unanswered)
+                .map_or(Ok(false), |execution| {
+                    return_to_queue(log, context, conn, &execution)
+                })
+        })
+    };
+    match returned {
+        Ok(true) => return Ok(()),
+        Ok(false) => {},
+        Err(e) => {
+            slog::error!(log, "Failed to give back an execution"; "execution" => %execution_uuid, "error" => %e);
+        },
+    }
+    spawn_inflight_heartbeat_timeout(log, context, execution_uuid, "client close").await
+}
+
+/// [`return_execution`] under the write lock, unless its runner reported on it, though the database
+/// holds no start, or its job has gone back too often.
+fn return_to_queue(
+    log: &slog::Logger,
+    context: &ApiContext,
+    conn: &mut DbConnection,
+    execution: &QueryJobExecution,
+) -> diesel::QueryResult<bool> {
+    let job_id = execution.job_id;
+    let handouts = &context.handouts;
+    let left = if handouts.has_reported(execution.runner_id, execution.uuid) {
+        Some("its runner reported on it, and its start is not stored")
+    } else if handouts.may_return(job_id, execution.iteration) {
+        None
+    } else {
+        Some("no runner answers its job")
+    };
+    if let Some(reason) = left {
+        // Its runner asks for a job many times until then.
+        if handouts.leaves(execution.runner_id, execution.uuid) {
+            slog::warn!(log, "Leaving an execution to its deadline"; "job_id" => ?job_id, "execution" => %execution.uuid, "reason" => reason);
+        }
+        return Ok(false);
+    }
+    handouts.retain_returns(&unfinished_jobs(conn, &handouts.returned_jobs())?);
+    let now = context.clock.now();
+    let returned =
+        conn.immediate_transaction(|conn| return_execution(conn, execution.uuid, now))?;
+    if returned {
+        handouts.returned(job_id, execution.iteration);
+        context.heartbeat_tasks.cancel(&execution.id);
+        slog::warn!(log, "Runner never started its execution, back to the queue"; "job_id" => ?job_id, "execution" => %execution.uuid);
+        #[cfg(feature = "otel")]
+        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobReturn);
+    }
+    Ok(returned)
 }
 
 /// Spawn a heartbeat timeout for an execution whose channel ended (client disconnect, execute
@@ -1424,15 +1587,15 @@ enum ExecuteResult {
 async fn spawn_inflight_heartbeat_timeout(
     log: &slog::Logger,
     context: &ApiContext,
-    heartbeat_timeout: Duration,
-    execution_id: JobExecutionId,
+    execution_uuid: JobUuid,
     reason: &str,
 ) -> Result<(), ChannelError> {
-    let execution = QueryJobExecution::get(auth_conn!(context), execution_id)?;
-    if execution.status.is_in_flight() {
+    if let Some(execution) = QueryJobExecution::from_uuid(auth_conn!(context), execution_uuid)?
+        && execution.status.is_in_flight()
+    {
         slog::info!(log, "Channel ended ({reason}) for in-flight execution, spawning heartbeat timeout"; "job_id" => ?execution.job_id, "execution_id" => ?execution.id);
         JobTimeout {
-            heartbeat: heartbeat_timeout,
+            heartbeat: context.heartbeat_timeout,
             grace_period: context.job_timeout_grace_period,
         }
         .spawn(
@@ -1504,6 +1667,7 @@ pub async fn runner_channel(
     let heartbeat_timeout = context.heartbeat_timeout;
     let poll_tick = context.poll_tick;
     let shutdown = &context.shutdown;
+    let channel = context.handouts.open(runner_key.runner_id);
 
     #[cfg(feature = "otel")]
     let mut state_guard = RunnerStateGuard::new(bencher_otel::RunnerStateKind::Idle);
@@ -1519,7 +1683,7 @@ pub async fn runner_channel(
         let (poll_timeout, claim) = match wait_for_ready(
             &log,
             context,
-            runner_key.runner_id,
+            channel,
             &mut tx,
             &mut rx,
             heartbeat_timeout,
@@ -1576,6 +1740,7 @@ pub async fn runner_channel(
                 Claimant {
                     context,
                     runner_key: &runner_key,
+                    channel,
                     takes_profiles,
                 },
                 deadline,
@@ -1590,43 +1755,26 @@ pub async fn runner_channel(
 
         match claimed_job {
             Ok(PollOutcome::Claimed(claimed)) => {
-                let Claimed {
-                    job: query_job,
-                    execution,
-                    spec,
-                    report,
-                } = *claimed;
+                let execution = claimed.execution.clone();
 
                 // === EXECUTING STATE ===
                 #[cfg(feature = "otel")]
                 state_guard.transition(bencher_otel::RunnerStateKind::Executing);
 
-                // A claim that never reaches its runner ends as any execution whose runner is gone.
-                let executed = async {
-                    let message = build_claimed_job(
-                        context,
-                        &query_job,
-                        &execution,
-                        &runner_key,
-                        spec,
-                        report,
-                    )?;
-                    send_job(&mut tx, message).await?;
-                    execute_loop(
-                        &log,
-                        context,
-                        &execution,
-                        &mut tx,
-                        &mut rx,
-                        heartbeat_timeout,
-                        shutdown,
-                    )
-                    .await
-                };
+                let executed =
+                    send_and_execute(&log, context, *claimed, &runner_key, &mut tx, &mut rx);
                 match executed.await {
                     Ok(ExecuteResult::JobDone) => {
                         #[cfg(feature = "otel")]
                         state_guard.transition(bencher_otel::RunnerStateKind::Idle);
+                    },
+                    Ok(ExecuteResult::Closed) => {
+                        #[cfg(feature = "otel")]
+                        bencher_otel::ApiMeter::increment(
+                            bencher_otel::ApiCounter::RunnerDisconnect,
+                        );
+                        end_unanswered(&log, context, execution.uuid).await?;
+                        break;
                     },
                     Ok(ExecuteResult::Disconnected) => {
                         #[cfg(feature = "otel")]
@@ -1636,8 +1784,7 @@ pub async fn runner_channel(
                         spawn_inflight_heartbeat_timeout(
                             &log,
                             context,
-                            heartbeat_timeout,
-                            execution.id,
+                            execution.uuid,
                             "client disconnect",
                         )
                         .await?;
@@ -1658,12 +1805,11 @@ pub async fn runner_channel(
                         bencher_otel::ApiMeter::increment(
                             bencher_otel::ApiCounter::RunnerDisconnect,
                         );
-                        slog::error!(log, "Execute loop error"; "error" => %e, "job_id" => ?query_job.id);
+                        slog::error!(log, "Execute loop error"; "error" => %e, "job_id" => ?execution.job_id);
                         spawn_inflight_heartbeat_timeout(
                             &log,
                             context,
-                            heartbeat_timeout,
-                            execution.id,
+                            execution.uuid,
                             "execute error",
                         )
                         .await?;
@@ -1705,6 +1851,46 @@ pub async fn runner_channel(
     }
 
     Ok(())
+}
+
+/// Send the runner the execution it claimed, and handle its messages until the execution or the channel
+/// ends.
+async fn send_and_execute<S, R>(
+    log: &slog::Logger,
+    context: &ApiContext,
+    claimed: Claimed,
+    runner_key: &RunnerAuth,
+    tx: &mut S,
+    rx: &mut R,
+) -> Result<ExecuteResult, ChannelError>
+where
+    S: futures::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+    R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let Claimed {
+        job,
+        execution,
+        spec,
+        report,
+    } = claimed;
+    let sent = match build_claimed_job(context, &job, &execution, runner_key, spec, report) {
+        Ok(message) => send_job(tx, message).await,
+        Err(e) => Err(e.into()),
+    };
+    if let Err(e) = sent {
+        slog::warn!(log, "Failed to send the job"; "error" => %e, "job_id" => ?job.id);
+        return Ok(ExecuteResult::Closed);
+    }
+    execute_loop(
+        log,
+        context,
+        &execution,
+        tx,
+        rx,
+        context.heartbeat_timeout,
+        &context.shutdown,
+    )
+    .await
 }
 
 async fn send_job<S>(tx: &mut S, message: JsonClaimedJob) -> Result<(), ChannelError>
@@ -1828,7 +2014,7 @@ async fn fetch_runner_checksum(binary_url: url::Url) -> Result<bencher_json::Sha
 async fn wait_for_ready<S, R>(
     log: &slog::Logger,
     context: &ApiContext,
-    runner_id: RunnerId,
+    channel: RunnerChannel,
     tx: &mut S,
     rx: &mut R,
     idle_timeout: Duration,
@@ -1865,7 +2051,7 @@ where
                 let runner_msg: RunnerMessage = serde_json::from_str(&text)?;
                 match runner_msg {
                     RunnerMessage::Ready(ready) => {
-                        record_status(log, context, runner_id, RunnerReport::ready(&ready)).await;
+                        record_status(log, context, channel, RunnerReport::ready(&ready)).await;
                         // Boxed to keep the long-lived `runner_channel` future small;
                         // this runs once per poll cycle, so the allocation is cheap.
                         return Box::pin(handle_ready(
@@ -1880,7 +2066,7 @@ where
                         .await;
                     },
                     RunnerMessage::Paused(paused) => {
-                        record_status(log, context, runner_id, RunnerReport::paused(&paused)).await;
+                        record_status(log, context, channel, RunnerReport::paused(&paused)).await;
                         return Box::pin(handle_paused(
                             log,
                             &context.runner_update,
@@ -1899,7 +2085,7 @@ where
                         Box::pin(handle_idle_terminal(
                             log,
                             context,
-                            runner_id,
+                            channel.runner_id(),
                             tx,
                             terminal_msg,
                         ))
@@ -1926,19 +2112,29 @@ where
     }
 }
 
-/// Note that the runner is alive, store its status if it changed, and mail admins about news,
-/// without failing the channel.
+/// Note that the runner is alive, store its status if it changed, give back what it was sent and
+/// never answered, and mail admins about news, without failing the channel.
+///
+/// A runner that says `Ready` or `Paused` no longer has what it was sent on an older channel: it never
+/// read it, was killed while it ran it, or gave up on sending its result. An execution that this server
+/// never heard of from the runner goes back, though it may have run in part.
 async fn record_status(
     log: &slog::Logger,
     context: &ApiContext,
-    runner_id: RunnerId,
+    channel: RunnerChannel,
     report: RunnerReport,
 ) {
+    let runner_id = channel.runner_id();
     let now = context.clock.now();
     let change = {
         let conn = write_conn!(context);
         if let Err(e) = QueryRunner::record_heartbeat(conn, runner_id, now) {
             slog::warn!(log, "Failed to record runner heartbeat"; "error" => %e);
+        }
+        if context.handouts.speaks(channel)
+            && let Err(e) = return_unanswered(log, context, conn, runner_id)
+        {
+            slog::error!(log, "Failed to give back what the runner never answered"; "error" => %e);
         }
         QueryRunnerStatus::record(conn, runner_id, report, now)
     };
@@ -1952,6 +2148,22 @@ async fn record_status(
         Ok(None) => {},
         Err(e) => slog::warn!(log, "Failed to record runner status"; "error" => %e),
     }
+}
+
+/// Give back each execution that the runner was sent and never answered.
+fn return_unanswered(
+    log: &slog::Logger,
+    context: &ApiContext,
+    conn: &mut DbConnection,
+    runner_id: RunnerId,
+) -> diesel::QueryResult<()> {
+    let executions = unanswered_executions(conn, runner_id)?;
+    let unanswered: Vec<JobUuid> = executions.iter().map(|execution| execution.uuid).collect();
+    context.handouts.retain_unanswered(runner_id, &unanswered);
+    for execution in executions {
+        return_to_queue(log, context, conn, &execution)?;
+    }
+    Ok(())
 }
 
 async fn notify_admins(
@@ -2010,10 +2222,11 @@ where
         },
     };
 
+    context.handouts.reports(runner_id, execution_uuid);
     if let Some(execution) =
         lookup_runner_execution(log, context, runner_id, execution_uuid).await?
     {
-        handle_result(log, context, execution.id, result).await?;
+        handle_result(log, context, &execution, result).await?;
         bill_final_minutes(log, context, execution.job_id, &mut BillingState::new()).await;
     }
 
@@ -2331,6 +2544,7 @@ enum PollOutcome {
 struct Claimant<'a> {
     context: &'a ApiContext,
     runner_key: &'a RunnerAuth,
+    channel: RunnerChannel,
     takes_profiles: bool,
 }
 
@@ -2394,17 +2608,17 @@ where
     R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
     loop {
-        if let Some(Claimant {
-            context,
-            runner_key,
-            takes_profiles,
-        }) = claimant
-        {
-            match try_claim_job(log, context, runner_key, takes_profiles).await {
+        if let Some(claimant) = claimant {
+            match try_claim_job(log, claimant, rx).await {
                 Ok(Claim::Execution(claimed)) => return Ok(PollOutcome::Claimed(claimed)),
                 Ok(Claim::Revoked) => {
                     close_revoked(log, tx).await;
                     return Err(ChannelError::Revoked);
+                },
+                Ok(Claim::Left) => {
+                    return Err(ChannelError::WebSocket(
+                        tokio_tungstenite::tungstenite::Error::ConnectionClosed,
+                    ));
                 },
                 Ok(Claim::NoJob) => {},
                 Err(e) => {
@@ -2424,26 +2638,38 @@ where
             .await
         {
             None => return Ok(PollOutcome::ShuttingDown),
-            Some(Ok(Some(Ok(Message::Close(_))) | None)) => {
-                return Err(ChannelError::WebSocket(
-                    tokio_tungstenite::tungstenite::Error::ConnectionClosed,
-                ));
-            },
             Some(Ok(Some(Ok(Message::Ping(data))))) => {
                 if tx.send(Message::Pong(data)).await.is_err() {
                     slog::warn!(log, "Failed to send pong during polling");
                 }
             },
-            Some(Ok(Some(Err(e)))) => return Err(ChannelError::WebSocket(e)),
-            Some(Ok(Some(Ok(Message::Text(text))))) => {
-                slog::warn!(log, "Unexpected text message during polling"; "text" => %text);
-            },
-            Some(Ok(Some(Ok(Message::Binary(data))))) => {
-                slog::warn!(log, "Unexpected binary message during polling"; "len" => data.len());
-            },
-            Some(Ok(Some(Ok(Message::Pong(_) | Message::Frame(_)))) | Err(_)) => {},
+            Some(Ok(message)) => polled(log, message)?,
+            Some(Err(_elapsed)) => {},
         }
     }
+}
+
+/// Pass over what a runner sends while its poll is held, or fail once it has left the channel. The
+/// WebSocket itself answers a `Ping`.
+fn polled(
+    log: &slog::Logger,
+    message: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+) -> Result<(), ChannelError> {
+    match message.transpose()? {
+        None | Some(Message::Close(_)) => {
+            return Err(ChannelError::WebSocket(
+                tokio_tungstenite::tungstenite::Error::ConnectionClosed,
+            ));
+        },
+        Some(Message::Text(text)) => {
+            slog::warn!(log, "Unexpected text message during polling"; "len" => text.len());
+        },
+        Some(Message::Binary(data)) => {
+            slog::warn!(log, "Unexpected binary message during polling"; "len" => data.len());
+        },
+        Some(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {},
+    }
+    Ok(())
 }
 
 /// Run an execution on the channel: handle messages until terminal or disconnect.
@@ -2493,7 +2719,7 @@ where
             Some(Err(_elapsed)) => {
                 // Heartbeat timeout — best-effort bill any remaining partial minute before marking job
                 bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
-                let reason = handle_timeout(log, context, execution.id).await?;
+                let reason = handle_timeout(log, context, execution.uuid).await?;
                 let reason_json = serde_json::to_string(&reason)?;
                 let close_frame = CloseFrame {
                     code: CloseCode::Normal,
@@ -2531,6 +2757,11 @@ where
                     runner_msg,
                     RunnerMessage::Ready(_) | RunnerMessage::Paused(_)
                 );
+                if !is_idle {
+                    context
+                        .handouts
+                        .reports(execution.runner_id, execution.uuid);
+                }
 
                 let (response, close_reason) =
                     handle_runner_message(log, context, execution, runner_msg, &mut billing_state)
@@ -2552,7 +2783,7 @@ where
             Message::Close(_) => {
                 slog::info!(log, "Channel closed by client during execution");
                 bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
-                return Ok(ExecuteResult::Disconnected);
+                return Ok(ExecuteResult::Closed);
             },
             Message::Ping(data) => {
                 // Respond to Ping but do NOT reset heartbeat timeout
@@ -2607,6 +2838,18 @@ mod tests {
             created: DateTime::TEST,
             modified: DateTime::TEST,
         }
+    }
+
+    /// A runner sends without pause, and what it sent last is far behind the rest.
+    ///
+    /// Kills: a last look that reads all that has arrived, however much, while no one else can write.
+    #[test]
+    fn has_left_reads_only_a_few_messages() {
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let mut messages = futures::stream::iter(0..10_000)
+            .map(|_| Ok(Message::Ping(Vec::new().into())))
+            .chain(futures::stream::iter([Ok(Message::Close(None))]));
+        assert!(!has_left(&log, &mut messages));
     }
 
     // --- elapsed_minutes tests (ceil division) ---

@@ -1118,8 +1118,7 @@ async fn channel_binary_message() {
 // Status Transition Edge Cases
 // =============================================================================
 
-/// Completed sent before Running (job is still Claimed) should be rejected.
-/// The server requires Running status for a Completed transition.
+/// Completed sent before Running, as when the Running was lost, is the job's result.
 #[tokio::test]
 async fn channel_completed_before_running() {
     let server = TestServer::new().await;
@@ -1143,11 +1142,9 @@ async fn channel_completed_before_running() {
     )
     .await;
 
-    // The server should reject this (invalid state transition) and close
-    assert_ws_closed(&mut ws).await;
-
-    // Job should still be Claimed (not Completed) since the transition was invalid
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Claimed);
+    let resp = recv_msg(&mut ws).await;
+    assert!(matches!(resp, ServerMessage::Ack { .. }), "{resp:?}");
+    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Processed);
 }
 
 /// Failed sent from Claimed state (before Running) should succeed.
@@ -2916,38 +2913,6 @@ async fn channel_failed_idempotent_duplicate() {
     ws.close(None).await.expect("Failed to close WebSocket");
 }
 
-/// Completed still errors on unexpected non-terminal state (Claimed).
-/// This verifies the fix didn't weaken the safety check.
-#[tokio::test]
-async fn channel_completed_rejects_non_terminal_unexpected_state() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) =
-        setup_claimed_job(&server, "done-bad-state").await;
-
-    // Job is Claimed (not Running) — send Completed directly
-    send_msg(
-        &mut ws,
-        &RunnerMessage::Completed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: None,
-                stderr: None,
-                output: None,
-                failed_artifacts: None,
-                counters: None,
-            }],
-        },
-    )
-    .await;
-
-    // Should still error — Claimed is not a terminal state, so the error branch fires
-    assert_ws_closed(&mut ws).await;
-
-    // Job should remain Claimed
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Claimed);
-}
-
 // =============================================================================
 // Bug Fix 3: Heartbeat handler checks job timeout
 // =============================================================================
@@ -3737,7 +3702,8 @@ async fn channel_failed_wrong_job_uuid_during_idle() {
 }
 
 /// Two WS clients connect with the same runner key.
-/// Both should connect. When a job is available, only one should claim it.
+/// Both should connect. When a job is available, only one should run it: if the second one's `Ready`
+/// takes the job back before the first one answers, the first one's `Running` gets a `Cancel`.
 #[tokio::test]
 async fn channel_concurrent_connections_same_runner() {
     let server = TestServer::new().await;
@@ -3770,21 +3736,31 @@ async fn channel_concurrent_connections_same_runner() {
     send_msg(&mut ws1, &ready).await;
     send_msg(&mut ws2, &ready).await;
 
-    // Collect responses - one should get Job, the other NoJob
     let resp1 = recv_msg(&mut ws1).await;
     let resp2 = recv_msg(&mut ws2).await;
 
-    let got_job1 = matches!(&resp1, ServerMessage::Job(j) if job_of(&server, j) == job_uuid);
-    let got_job2 = matches!(&resp2, ServerMessage::Job(j) if job_of(&server, j) == job_uuid);
-
-    // Exactly one should have claimed the job
-    assert!(
-        got_job1 || got_job2,
-        "At least one connection should claim the job: resp1={resp1:?}, resp2={resp2:?}"
-    );
-    // It's possible both get it if timing is tricky with single-threaded SQLite,
-    // but only one should because the claim is atomic under write_conn!.
-    // If this assertion fails flakily, it indicates a concurrency bug.
+    let mut runs = 0;
+    for (ws, resp) in [(&mut ws1, resp1), (&mut ws2, resp2)] {
+        if let ServerMessage::Job(_) = resp {
+            send_msg(ws, &RunnerMessage::Running).await;
+            let answer = recv_msg(ws).await;
+            match answer {
+                ServerMessage::Ack { job: Some(job) } => {
+                    assert_eq!(job, latest_execution(&server, job_uuid));
+                    runs += 1;
+                },
+                ServerMessage::Cancel => {},
+                other @ (ServerMessage::Ack { job: None }
+                | ServerMessage::Job(_)
+                | ServerMessage::NoJob
+                | ServerMessage::Update { .. }) => {
+                    panic!("Expected Ack or Cancel, got: {other:?}")
+                },
+            }
+        }
+    }
+    assert_eq!(runs, 1, "one connection runs the job");
+    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Running);
 
     ws1.close(None).await.expect("Failed to close ws1");
     ws2.close(None).await.expect("Failed to close ws2");

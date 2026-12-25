@@ -7,7 +7,7 @@
 | `ack`    | 确认收到的消息                   | 可选的 `job`（`job` 消息的 UUID）                               |
 | `job`    | 将 Job 的一次执行分配给 Runner           | 该次执行的 UUID、Job 的 Spec、作为一次迭代且带有 Job 超时剩余部分的 Job 配置、一个短期有效的 OCI 拉取令牌；对于声明了工件的 Job，还有一个工件上传令牌，附带 Report、迭代和宽限期 |
 | `no_job` | 轮询超时到期且没有可用的 Job    | 无                                                             |
-| `cancel` | Job 已取消或超时；停止执行 | 无                                                             |
+| `cancel` | Job 已取消或超时，或该执行已回到队列；停止执行 | 无                                                             |
 | `update` | Runner 应自我更新到新版本    | `version`、`url`（下载 URL）和 `checksum`（SHA-256）        |
 
 `job` 消息中的 OCI 拉取令牌为该次执行生成，且从不存储。

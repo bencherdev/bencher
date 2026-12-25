@@ -214,6 +214,7 @@ pub enum ApiCounter {
     RunnerMinutesBilledFailed,
     RunnerHeartbeatTimeout,
     RunnerJobTimeout,
+    RunnerJobReturn,
     RunnerLateResultDiscarded,
     RunnerDisconnect,
     RunnerSelfUpdateSent(UpdateChannelKind),
@@ -311,7 +312,7 @@ impl ApiCounter {
             Self::OciUploadSweep(_) => "{action}",
 
             Self::RunnerCreate | Self::RunnerUpdate => "{runner}",
-            Self::RunnerJobClaim | Self::RunnerJobUpdate(_) => "{job}",
+            Self::RunnerJobClaim | Self::RunnerJobReturn | Self::RunnerJobUpdate(_) => "{job}",
             Self::RunnerMinutesBilled | Self::RunnerMinutesBilledFailed => "{minute}",
             Self::RunnerHeartbeatTimeout | Self::RunnerJobTimeout => "{timeout}",
             Self::RunnerLateResultDiscarded => "{result}",
@@ -424,6 +425,7 @@ impl ApiCounter {
             Self::RunnerMinutesBilledFailed => "runner.minutes.billed.failed",
             Self::RunnerHeartbeatTimeout => "runner.heartbeat.timeout",
             Self::RunnerJobTimeout => "runner.job.timeout",
+            Self::RunnerJobReturn => "runner.job.return",
             Self::RunnerLateResultDiscarded => "runner.late_result.discarded",
             Self::RunnerDisconnect => "runner.disconnect",
             Self::RunnerSelfUpdateSent(_) => "runner.self_update.sent",
@@ -600,6 +602,9 @@ impl ApiCounter {
             Self::RunnerJobTimeout => {
                 "Counts the number of jobs canceled due to exceeding job timeout"
             },
+            Self::RunnerJobReturn => {
+                "Counts the number of executions that went back to the queue because their runner never started them"
+            },
             Self::RunnerLateResultDiscarded => {
                 "Counts the number of late runner results discarded because the job already had an outcome"
             },
@@ -679,6 +684,7 @@ impl ApiCounter {
             | Self::RunnerMinutesBilledFailed
             | Self::RunnerHeartbeatTimeout
             | Self::RunnerJobTimeout
+            | Self::RunnerJobReturn
             | Self::RunnerLateResultDiscarded
             | Self::RunnerDisconnect => Vec::new(),
             Self::Run(priority)

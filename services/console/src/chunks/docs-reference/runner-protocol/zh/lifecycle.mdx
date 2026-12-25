@@ -9,7 +9,8 @@ Job 从第一次执行起直到有结果为止都保持 `running`，在各次执
 | --------- | ----------- | ---------------------------------------------------------------------- |
 | pending   | claimed     | Runner 接收该 Job 的第一次执行                                    |
 | pending   | canceled    | 用户取消该 Job                                                  |
-| claimed   | running     | Runner 发送 `running`                                              |
+| claimed   | running     | Runner 发送 `running`，或发送其 `running` 从未到达的结果 |
+| claimed   | pending     | Runner 从未开始该 Job 的第一次执行，该执行回到队列                                        |
 | claimed   | failed      | Runner 发送 `failed`                                                     |
 | claimed   | unknown     | 服务器与 Runner 失去联系                                                       |
 | claimed   | canceled    | 用户取消该 Job                                                  |
@@ -17,7 +18,8 @@ Job 从第一次执行起直到有结果为止都保持 `running`，在各次执
 | running   | failed      | Runner 发送 `failed`，某次运行在没有 `allow_failure` 时失败，其输出无法读取，或 Job 的时间用完 |
 | running   | unknown     | 服务器与其唯一进行中执行的 Runner 失去联系                                     |
 | running   | canceled    | 用户取消该 Job，或超过了硬性 Job 超时             |
-| unknown   | running     | Runner 重新发送其结果，且 Job 还有剩余迭代                               |
+| unknown   | pending     | Runner 从未开始该 Job 的第一次执行，该执行回到队列                                        |
+| unknown   | running     | Runner 重新发送其结果，且 Job 还有剩余迭代；或之后的某次执行回到队列 |
 | unknown   | completed   | Runner 重新发送其结果，且每次迭代都有了结果                              |
 | unknown   | failed      | Runner 发送 `failed`，或重新发送无法读取的输出 |
 | unknown   | canceled    | 用户取消该 Job，或超过了硬性 Job 超时                                                |
@@ -30,6 +32,7 @@ Job 从第一次执行起直到有结果为止都保持 `running`，在各次执
 `completed` 在结果被解析后转换为 `processed`，在结果无法处理时转换为 `failed`，在服务器启动时发现结果丢失时转换为 `unknown`。
 `unknown` 表示服务器已与 Runner 失去联系，尚不知道结果。
 当 Runner 再次通信时，它会以 Runner 发送的结果解决；
+如果 Runner 从未开始该执行，它会随该执行回到队列而解决；
 当 Job 的截止时间过去时，它会以 `canceled` 解决。
 每次转换在其数据库更新上都使用状态过滤器，
 因此被并发修改的 Job 会被重新读取而不是被覆盖。

@@ -31,6 +31,8 @@ mod changepoints;
 mod commit_titles;
 mod database;
 #[cfg(feature = "plus")]
+mod handouts;
+#[cfg(feature = "plus")]
 mod heartbeat_tasks;
 #[cfg(feature = "plus")]
 mod indexer;
@@ -61,6 +63,8 @@ pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
 pub use database::{Database, DbConnection};
+#[cfg(feature = "plus")]
+pub use handouts::{Handouts, RunnerChannel};
 #[cfg(feature = "plus")]
 pub use heartbeat_tasks::HeartbeatTasks;
 #[cfg(feature = "plus")]
@@ -147,6 +151,8 @@ pub struct ApiContext {
     pub job_timeout_grace_period: std::time::Duration,
     #[cfg(feature = "plus")]
     pub heartbeat_tasks: HeartbeatTasks,
+    #[cfg(feature = "plus")]
+    pub handouts: Handouts,
     #[cfg(feature = "plus")]
     pub processing_jobs: ProcessingJobs,
     #[cfg(feature = "plus")]

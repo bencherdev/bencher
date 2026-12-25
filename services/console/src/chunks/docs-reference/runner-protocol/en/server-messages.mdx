@@ -7,7 +7,7 @@ Messages sent from the server to the Runner.
 | `ack`    | Acknowledges a received message                   | Optional `job` (the UUID of the `job` message)                   |
 | `job`    | Assigns one execution of a Job to the Runner      | The execution's UUID, the Job's Spec, its Job config as one iteration with what is left of the Job timeout, a short-lived OCI pull token, and for a Job that declares artifacts, an artifact upload token with the Report, the iteration, and the grace period |
 | `no_job` | The poll timeout expired with no Job available    | None                                                             |
-| `cancel` | The Job was canceled or timed out; stop execution | None                                                             |
+| `cancel` | The Job was canceled or timed out, or the execution went back to the queue; stop execution | None                                                             |
 | `update` | The Runner should self-update to a new version    | `version`, `url` (download URL), and `checksum` (SHA-256)        |
 
 The OCI pull token in a `job` message is generated for that execution and is never stored.

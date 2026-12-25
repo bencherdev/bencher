@@ -9,7 +9,8 @@ Un Job permanece `running` desde su primera ejecución hasta su resultado, tambi
 | --------- | ----------- | ---------------------------------------------------------------------- |
 | pending   | claimed     | Un Runner toma la primera ejecución del Job                             |
 | pending   | canceled    | Un usuario cancela el Job                                               |
-| claimed   | running     | El Runner envía `running`                                               |
+| claimed   | running     | El Runner envía `running`, o un resultado cuyo `running` nunca llegó    |
+| claimed   | pending     | El Runner nunca empezó la primera ejecución del Job, que vuelve a la cola |
 | claimed   | failed      | El Runner envía `failed`                                               |
 | claimed   | unknown     | El servidor pierde el contacto con el Runner                           |
 | claimed   | canceled    | Un usuario cancela el Job                                               |
@@ -17,7 +18,8 @@ Un Job permanece `running` desde su primera ejecución hasta su resultado, tambi
 | running   | failed      | El Runner envía `failed`, una ejecución falla sin `allow_failure`, su salida no se puede leer, o se agota el tiempo del Job |
 | running   | unknown     | El servidor pierde el contacto con el Runner de su única ejecución en curso |
 | running   | canceled    | Un usuario cancela el Job, o se excede el tiempo de espera duro del Job |
-| unknown   | running     | El Runner reenvía su resultado, y al Job le quedan iteraciones         |
+| unknown   | pending     | El Runner nunca empezó la primera ejecución del Job, que vuelve a la cola |
+| unknown   | running     | El Runner reenvía su resultado, y al Job le quedan iteraciones, o una ejecución posterior vuelve a la cola |
 | unknown   | completed   | El Runner reenvía su resultado, y cada iteración tiene su resultado    |
 | unknown   | failed      | El Runner envía `failed`, o reenvía una salida que no se puede leer |
 | unknown   | canceled    | Un usuario cancela el Job, o se excede el tiempo de espera duro del Job |
@@ -30,6 +32,7 @@ Un Job permanece `running` desde su primera ejecución hasta su resultado, tambi
 `completed` pasa a `processed` una vez que se analizan los resultados, a `failed` si no se pueden procesar, o a `unknown` si al arrancar el servidor descubre que se perdieron.
 `unknown` significa que el servidor perdió el contacto con el Runner y aún no conoce el resultado.
 Se resuelve cuando el Runner vuelve a comunicarse, con el resultado que envía,
+con la vuelta a la cola cuando el Runner nunca empezó la ejecución,
 o como `canceled` cuando vence el plazo del Job.
 Cada transición usa un filtro de estado en su actualización de base de datos,
 de modo que un Job que fue modificado de forma concurrente se vuelve a leer en lugar de sobrescribirse.

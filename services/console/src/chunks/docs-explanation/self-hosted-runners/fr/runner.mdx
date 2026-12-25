@@ -22,6 +22,7 @@ Bencher renvoie le nouveau Runner accompagné de sa clé :
 
 La clé n'est affichée qu'une seule fois, conservez-la donc en lieu sûr.
 Vous la transmettrez au binaire `runner` lorsque vous démarrerez le Runner.
+Créez un Runner pour chaque hôte : une clé ne vaut que pour un seul hôte à la fois.
 Si une clé est perdue ou divulguée, faites-la tourner avec l'[API `POST /v0/runners/{runner}/key`][runner key api],
 ce qui invalide immédiatement la clé précédente.
 

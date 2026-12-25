@@ -19,6 +19,7 @@ The server enforces a hard maximum execution duration independent of Runner beha
 so a buggy or compromised Runner cannot run indefinitely by sending heartbeats.
 The Job timeout bounds the time inside the Job's own executions, summed:
 each execution counts from its `running` to its result,
+or from when it was sent if its `running` never arrived,
 and the time between executions, when other Jobs run, does not count.
 Each `job` message carries what is left of the Job timeout as its timeout.
 When the sum exceeds the limit (the Job timeout plus a grace period),
@@ -35,18 +36,36 @@ If the Runner has reconnected and resumed heartbeats, the execution continues;
 otherwise the execution is marked `unknown`, or the Job `canceled` if it had exceeded the hard timeout.
 The server checks an `unknown` execution again at its deadline:
 the time it was sent with plus the grace period, counted from when it started.
-An execution is never sent again to another Runner.
 On startup, the server also marks orphaned executions that were sent but never started `unknown`,
 reschedules timeouts for executions in flight,
 leaves a Job between its executions `running` for its next execution,
 and re-processes `completed` Jobs whose results were stored but not yet parsed;
 a `completed` Job whose results were lost is marked `unknown` so the Runner can resend them.
 
+### Executions That Never Started
+
+An execution that its Runner never started goes back to the queue, for any Runner of the Job's Spec:
+
+- At once, if the Runner closes the connection before it answers the `job` message, or if the message cannot be sent.
+- Once the same Runner sends `ready` or `paused` again, if the connection broke or the server restarted before an answer arrived. Until then the Runner may be running it, so no other Runner gets it.
+
+It goes out again under a new UUID, and the time in between does not count toward the Job.
+An execution that the server heard about from its Runner, with `running`, `heartbeat`, a result, or a stored artifact, is never sent again.
+An artifact upload that only began counts until the server restarts.
+A Job goes back at most twice in a row without an answer: the third time, it stays with its Runner until its deadline.
+
+This asks three things of a Runner:
+
+- Send `running` before the run starts.
+- Never send `ready` or `paused` while a run goes on or its result is still owed. If its `running` never arrived, the server would send the Job out a second time.
+- Use a Runner key on one host at a time. The server cannot tell two hosts with the same key apart, so the `ready` of one can give back what the other runs.
+
 ### Reconnection & Result Delivery
 
 Reconnection is supported and idempotent.
 Resending `running` for an already-running Job only refreshes its liveness,
 and resending a terminal `completed`, `failed`, or `canceled` message is always safe.
+A result is taken even if the `running` of its execution never arrived.
 Terminal messages carry the execution's UUID and receive an `ack`;
 if the connection drops before the `ack` arrives,
 the Runner stores the result and resends it on the next connection before going idle.
