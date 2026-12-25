@@ -1,8 +1,6 @@
 ---
 export const prerender = false;
 
-import { getEntry, render } from "astro:content";
-
 import { BENCHER_API_URL } from "astro:env/server";
 import { IS_BENCHER_CLOUD } from "astro:env/client";
 
@@ -10,15 +8,13 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 import OnboardRun from "../../../components/console/onboard/OnboardRun";
 import OnboardStepsFallback from "../../../components/console/onboard/OnboardStepsFallback";
 import { OnboardStep } from "../../../components/console/onboard/OnboardStepsInner";
-import Collection from "../../../util/collection";
+// A chunk, since one server route that reads a content collection brings every
+// page of the site into the server.
+import * as InstallCli from "../../../chunks/onboard/install-cli.mdx";
+import * as InstallCliVersion from "../../../chunks/onboard/install-cli-version.mdx";
 import ThemeScript from "../../../components/navbar/theme/ThemeScript.astro";
 
-const collection = Collection.onboard;
-const cloudPage = await getEntry(collection, "en/install-cli");
-const selfHostedPage = await getEntry(collection, "en/install-cli-version");
-const { Content } = IS_BENCHER_CLOUD
-	? await render(cloudPage)
-	: await render(selfHostedPage);
+const { Content } = IS_BENCHER_CLOUD ? InstallCli : InstallCliVersion;
 ---
 
 <BaseLayout

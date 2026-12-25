@@ -21,7 +21,6 @@ describe("collectionPath", () => {
 		[Collection.case_study, "case-study"],
 		[Collection.engineering, "engineering"],
 		[Collection.learn_talks, "talks"],
-		[Collection.onboard, "onboard"],
 	];
 
 	test.each(cases)("%s -> %s", (collection, expected) => {
