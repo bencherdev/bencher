@@ -79,15 +79,18 @@ pub(crate) struct Settings {
 
 /// What init does beside waiting for the command.
 pub(crate) trait Watch {
-    /// Called over and over while the command runs.
-    fn poll(&mut self);
+    /// Does what is due while the command runs, and gives how long init may then sleep: `None` is until
+    /// the command prints or ends.
+    fn poll(&mut self) -> Option<Duration>;
     /// Called once, right after the command has ended.
     fn ended(&mut self, duration: Duration, exit_code: i32);
 }
 
 /// A measured VM, whose init only waits.
 impl Watch for () {
-    fn poll(&mut self) {}
+    fn poll(&mut self) -> Option<Duration> {
+        None
+    }
     fn ended(&mut self, _duration: Duration, _exit_code: i32) {}
 }
 
@@ -212,11 +215,16 @@ fn naming_ends(ended: Instant, deadline: Instant) -> Instant {
 }
 
 impl Watch for Profiler {
-    fn poll(&mut self) {
-        if let State::Sampling(sampler) = &mut self.state
-            && let Err(e) = sampler.poll()
-        {
-            self.state = State::Failed(e);
+    fn poll(&mut self) -> Option<Duration> {
+        let State::Sampling(sampler) = &mut self.state else {
+            return None;
+        };
+        match sampler.poll() {
+            Ok(wait) => Some(wait),
+            Err(e) => {
+                self.state = State::Failed(e);
+                None
+            },
         }
     }
 
