@@ -200,7 +200,7 @@
 	"An `--artifact` path is not valid.": "`--artifact` 경로가 유효하지 않습니다.",
 	"The CLI could not copy or store the run's artifacts.": "CLI가 실행의 아티팩트를 복사하거나 저장할 수 없습니다.",
 	"The API server is too old to store a report's artifacts.": "API 서버가 너무 오래되어 보고서의 아티팩트를 저장할 수 없습니다.",
-	"The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`.": "아티팩트 자체의 파일 이름이 일반 파일 이름이 아니거나, 같은 이름의 파일이 이미 존재하므로, 다운로드에 `--output`이 필요합니다.",
+	"The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`.": "아티팩트 자체의 파일 이름이 일반 파일 이름이 아니거나, 점으로 시작하거나, 같은 이름의 파일이 이미 존재하므로, 다운로드에 `--output`이 필요합니다.",
 	"The CLI could not write the artifact to the file or to standard output.": "CLI가 아티팩트를 파일이나 표준 출력에 쓸 수 없습니다.",
 	"The connection dropped before the end of the artifact.": "아티팩트가 끝나기 전에 연결이 끊어졌습니다.",
 	"The downloaded bytes do not have the size or the digest that the report states for the artifact.": "다운로드한 바이트의 크기 또는 다이제스트가 보고서가 아티팩트에 대해 명시한 값과 일치하지 않습니다.",

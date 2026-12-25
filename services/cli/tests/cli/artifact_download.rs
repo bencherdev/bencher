@@ -312,8 +312,9 @@ async fn a_replaced_file_keeps_its_permissions_and_links() {
     assert!(dir.join("link").is_symlink(), "the link is gone");
 }
 
-// Fails if a path that ends in no plain file name is written anywhere by default, or refused
-// without asking for `--output`, or if `--output` does not then take the artifact.
+// Fails if a path that ends in no plain file name, or in a hidden one, is written anywhere by
+// default, or refused without asking for `--output`, or if `--output` does not then take the
+// artifact.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_path_without_a_file_name_needs_an_output() {
     let mut stored = stored("refused", "out/..", b"bytes").await;
@@ -324,6 +325,7 @@ async fn a_path_without_a_file_name_needs_an_output() {
         ("..", not_plain),
         ("../..", not_plain),
         ("out\\..", not_plain),
+        ("out/.hidden", "the name starts with a dot"),
         (&long, "Failed to check for"),
     ] {
         stored.artifact = stored.fixture.upload(stored.report, path, b"bytes").await;

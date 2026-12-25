@@ -200,7 +200,7 @@
 	"An `--artifact` path is not valid.": "Путь `--artifact` недействителен.",
 	"The CLI could not copy or store the run's artifacts.": "CLI не смог скопировать или сохранить артефакты запуска.",
 	"The API server is too old to store a report's artifacts.": "API-сервер слишком старый, чтобы хранить артефакты отчета.",
-	"The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`.": "Собственное имя файла артефакта не является простым именем файла, или файл с таким именем уже существует, поэтому для скачивания нужен `--output`.",
+	"The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`.": "Собственное имя файла артефакта не является простым именем файла или начинается с точки, или файл с таким именем уже существует, поэтому для скачивания нужен `--output`.",
 	"The CLI could not write the artifact to the file or to standard output.": "CLI не смог записать артефакт в файл или в стандартный вывод.",
 	"The connection dropped before the end of the artifact.": "Соединение прервалось до конца артефакта.",
 	"The downloaded bytes do not have the size or the digest that the report states for the artifact.": "Размер или дайджест скачанных байтов не совпадает с тем, что отчет указывает для артефакта.",
