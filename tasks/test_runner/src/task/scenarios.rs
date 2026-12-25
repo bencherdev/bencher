@@ -57,8 +57,8 @@ struct Scenario {
     /// SIGTERM a booted run twice, then run the image again in the same state
     /// directory, whose output `validate` sees.
     cancelled_twice: bool,
-    /// SIGTERM the runner once it starts parsing its image, well before its jail.
-    cancelled_while_preparing: bool,
+    /// End the run before its VM boots.
+    cut: Option<Cut>,
     /// Whether to use `--sandbox firecracker` (default: true).
     sandboxed: bool,
     /// Run up to this many times while the scenario's run fails, each a full
@@ -123,6 +123,18 @@ struct Scenario {
     validate: fn(&ScenarioOutput) -> Result<()>,
 }
 
+/// How a run ends before its VM boots.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// SIGTERM the runner once it logs this record.
+    CancelAt(&'static str),
+    /// SIGTERM the runner while it builds its disk with an `mkfs.ext4` that never ends by itself, and
+    /// fail if that outlives the runner.
+    CancelInMkfs,
+    /// The same with the run's own `--timeout` in place of the SIGTERM.
+    TimeoutInMkfs,
+}
+
 impl Default for Scenario {
     fn default() -> Self {
         Self {
@@ -133,7 +145,7 @@ impl Default for Scenario {
             planted_between_jobs: false,
             cancel_after_secs: None,
             cancelled_twice: false,
-            cancelled_while_preparing: false,
+            cut: None,
             setup: None,
             teardown: None,
             probe: None,
@@ -809,8 +821,8 @@ fn run_and_validate(
         )
     } else if scenario.cancelled_twice {
         run_runner_cancelled_twice(image_path, &args, state_dir, runner_bin)
-    } else if scenario.cancelled_while_preparing {
-        run_runner_cancelled_while_preparing(image_path, &args, runner_bin)
+    } else if let Some(cut) = scenario.cut {
+        run_runner_cut(image_path, &args, cut, runner_bin)
     } else if scenario.orphan_then_rerun {
         run_runner_after_orphan(image_path, &args, state_dir, state_dir, runner_bin)
     } else if scenario.orphan_elsewhere_then_rerun {
@@ -1585,7 +1597,7 @@ CMD ["printf", "%s_%s\\n", "CANCELLED_TWICE", "a7f3b2c9"]"#,
             description: "SIGTERM while the image is prepared ends the job before its jail is built",
             dockerfile: r#"FROM busybox
 CMD ["printf", "%s_%s\\n", "CANCELLED_EARLY", "a7f3b2c9"]"#,
-            cancelled_while_preparing: true,
+            cut: Some(Cut::CancelAt("Parsing OCI image config")),
             extra_args: &["--timeout", "120"],
             validate: |output| {
                 assert_cancelled(output)?;
@@ -1597,6 +1609,83 @@ CMD ["printf", "%s_%s\\n", "CANCELLED_EARLY", "a7f3b2c9"]"#,
                     output.stderr
                 );
                 Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "job_cancelled_while_unpacking",
+            description: "SIGTERM as the image is unpacked ends the job within that step",
+            dockerfile: r#"FROM busybox
+CMD ["printf", "%s_%s\n", "CANCELLED_UNPACKING", "a7f3b2c9"]"#,
+            cut: Some(Cut::CancelAt(UNPACKING)),
+            extra_args: &["--timeout", "120"],
+            validate: |output| {
+                assert_cancelled(output)?;
+                assert_never_reached(output, "Writing init config")
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "job_cancelled_while_its_disk_is_built",
+            description: "SIGTERM as the VM's disk is built ends the job and its `mkfs.ext4`, and leaves no jail",
+            dockerfile: r#"FROM busybox
+CMD ["printf", "%s_%s\n", "CANCELLED_BUILDING", "a7f3b2c9"]"#,
+            cut: Some(Cut::CancelInMkfs),
+            extra_args: &["--timeout", "120"],
+            validate: |output| {
+                assert_cancelled(output)?;
+                assert_never_reached(output, FLUSHED)?;
+                assert_no_chroot_remains(&scenario_state_dir())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "timeout_while_unpacking",
+            description: "A timeout that runs out as the image is unpacked ends the job within that step, and says so",
+            dockerfile: r#"FROM busybox
+CMD ["printf", "%s_%s\n", "LATE_UNPACKING", "a7f3b2c9"]"#,
+            stopped_at: Some(UNPACKING),
+            extra_args: &["--timeout", "3"],
+            validate: |output| {
+                assert_timed_out_before(output, "the image was unpacked")?;
+                assert_never_reached(output, "Writing init config")
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "timeout_while_the_disk_is_built",
+            description: "A timeout that runs out as the VM's disk is built ends the job and its `mkfs.ext4`, says so, and leaves no jail",
+            dockerfile: r#"FROM busybox
+CMD ["printf", "%s_%s\n", "LATE_BUILDING", "a7f3b2c9"]"#,
+            cut: Some(Cut::TimeoutInMkfs),
+            extra_args: &["--timeout", "5"],
+            validate: |output| {
+                assert_timed_out_before(output, "the disk was built")?;
+                assert_never_reached(output, FLUSHED)?;
+                assert_no_chroot_remains(&scenario_state_dir())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "profile_out_of_time_before_its_vm",
+            description: "A run whose time ends before the profile's VM boots says which step it ended in",
+            // Its measured run leaves the profile's less time than the runner is then stopped for.
+            dockerfile: r#"FROM busybox
+CMD ["sh", "-c", "sleep 5; printf '%s_%s\\n' PROFILED VM"]"#,
+            stopped_at: Some("Executing a run to profile its guest"),
+            extra_args: &[
+                "--timeout",
+                "10",
+                "--profile",
+                "--profile-output",
+                "/nonexistent/profile.pprof",
+            ],
+            validate: |output| {
+                assert_job_succeeded(output, "PROFILED_VM")?;
+                assert_no_profile(
+                    output,
+                    "the timeout ran out before the disk was built (timeout 10s)",
+                )
             },
             ..Scenario::default()
         },
@@ -3265,19 +3354,33 @@ fn run_runner_cancelled_twice(
     Ok(output)
 }
 
-/// The jail comes tens of milliseconds after the parse line, far longer than
-/// the signal takes to land.
-fn run_runner_cancelled_while_preparing(
+fn run_runner_cut(
     image_path: &Utf8Path,
     args: &[&str],
+    cut: Cut,
+    runner_bin: &Utf8Path,
+) -> Result<ScenarioOutput> {
+    match cut {
+        Cut::CancelAt(record) => run_runner_cancelled_at(image_path, args, record, runner_bin),
+        Cut::CancelInMkfs => run_runner_with_an_endless_mkfs(image_path, args, true, runner_bin),
+        Cut::TimeoutInMkfs => run_runner_with_an_endless_mkfs(image_path, args, false, runner_bin),
+    }
+}
+
+/// Each step from the parse to the boot takes tens of milliseconds, far longer
+/// than the signal takes to land.
+fn run_runner_cancelled_at(
+    image_path: &Utf8Path,
+    args: &[&str],
+    record: &str,
     runner_bin: &Utf8Path,
 ) -> Result<ScenarioOutput> {
     let mut child = spawn_runner(image_path, args, runner_bin)?;
     let mut streamed = StreamedOutput::start(&mut child);
-    let parsing = streamed.wait_for_record("Parsing OCI image config");
+    let logged = streamed.wait_for_record(record);
     kill_pid(
         child.id(),
-        if parsing.is_ok() {
+        if logged.is_ok() {
             libc::SIGTERM
         } else {
             libc::SIGKILL
@@ -3296,7 +3399,7 @@ fn run_runner_cancelled_while_preparing(
         std::thread::sleep(PROBE_INTERVAL);
     };
     let (stdout, stderr) = streamed.join();
-    parsing.with_context(|| format!("stdout: {stdout}\nstderr: {stderr}"))?;
+    logged.with_context(|| format!("stdout: {stdout}\nstderr: {stderr}"))?;
     let status = status.with_context(|| {
         format!(
             "The runner did not exit within {CANCEL_GRACE:?} of the SIGTERM.\nstdout: {stdout}\nstderr: {stderr}"
@@ -3310,6 +3413,71 @@ fn run_runner_cancelled_while_preparing(
 }
 
 const CANCEL_GRACE: Duration = Duration::from_secs(30);
+
+/// The stand-in is the first `mkfs.ext4` in the runner's `PATH`, and writes its pid where the harness
+/// finds it.
+fn run_runner_with_an_endless_mkfs(
+    image_path: &Utf8Path,
+    args: &[&str],
+    is_canceled: bool,
+    runner_bin: &Utf8Path,
+) -> Result<ScenarioOutput> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = super::work_dir().join("endless-mkfs");
+    drop(fs::remove_dir_all(&dir));
+    fs::create_dir_all(&dir)?;
+    let pid_file = dir.join("pid");
+    let mkfs = dir.join("mkfs.ext4");
+    fs::write(
+        &mkfs,
+        format!(
+            "#!/bin/sh\necho $$ > {pid_file}.new\nmv {pid_file}.new {pid_file}\nexec sleep 3600\n"
+        ),
+    )?;
+    fs::set_permissions(&mkfs, fs::Permissions::from_mode(0o755))?;
+    let path = std::env::var("PATH").context("The harness has no PATH")?;
+
+    let mut child = runner_command(image_path, args, runner_bin)
+        .env("PATH", format!("{dir}:{path}"))
+        .spawn()?;
+    let drained = drain_output(&mut child);
+    let started = wait_for_pid(&pid_file);
+    if is_canceled || started.is_err() {
+        kill_pid(child.id(), libc::SIGTERM);
+    }
+    let status = exit_within(&mut child, CANCEL_GRACE);
+    let lives_on = started
+        .as_ref()
+        .is_ok_and(|pid| Path::new(&format!("/proc/{pid}")).exists());
+    if let (true, Ok(pid)) = (lives_on, &started) {
+        kill_pid(*pid, libc::SIGKILL);
+    }
+    let (stdout, stderr) = drained.join();
+    started.with_context(|| format!("stdout: {stdout}\nstderr: {stderr}"))?;
+    let status = status.with_context(|| format!("stdout: {stdout}\nstderr: {stderr}"))?;
+    anyhow::ensure!(
+        !lives_on,
+        "The `mkfs.ext4` of the run outlived its runner.\nstdout: {stdout}\nstderr: {stderr}"
+    );
+    Ok(ScenarioOutput {
+        stdout,
+        stderr,
+        exit_code: status.code().unwrap_or(-1),
+    })
+}
+
+fn wait_for_pid(pid_file: &Utf8Path) -> Result<u32> {
+    let deadline = std::time::Instant::now() + CANCEL_GRACE;
+    while !pid_file.exists() {
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "The runner never started its `mkfs.ext4` within {CANCEL_GRACE:?}"
+        );
+        std::thread::sleep(PROBE_INTERVAL);
+    }
+    Ok(fs::read_to_string(pid_file)?.trim().parse()?)
+}
 
 /// Standard signals do not queue, so the second is sent only once the first
 /// has been delivered, which resets its handler.
@@ -3630,16 +3798,19 @@ fn jail_contention_scenarios() -> Vec<Scenario> {
             dockerfile: r#"FROM busybox
 CMD ["printf", "%s_%s\\n", "QUEUED", "a7f3b2c9"]"#,
             extra_args: &["--timeout", "3"],
-            // Once its iteration starts, past the run's own check of its
-            // timeout and far ahead of the boot, so the run comes to the check
+            // Past the last step before the boot, so the run comes to the check
             // before boot with no time left.
-            stopped_at: Some("Executing benchmark run"),
+            stopped_at: Some(FLUSHED),
             control_marker: Some("QUEUED_a7f3b2c9"),
             validate: |output| {
                 anyhow::ensure!(
                     output.exit_code == 1
-                        && runner_error(output)
-                            .is_some_and(|error| error.contains("ran out before the VM booted"))
+                        && runner_error(output).is_some_and(|error| {
+                            // The flush itself, if the stop lands before its thread ends.
+                            ["the VM booted", "the run's files were flushed to disk"]
+                                .iter()
+                                .any(|done| error.contains(&format!("ran out before {done}")))
+                        })
                         && records_with(&output.stderr, "Booting VM").next().is_none()
                         && guest_printed(output, "QUEUED_a7f3b2c9") == 0,
                     "Expected the run to fail on its timeout before its VM booted, got exit code {}.\nstdout: {}\nstderr: {}",
@@ -4313,6 +4484,9 @@ fn run_runner_stopped_at(
     })?;
     Ok(output)
 }
+
+/// The record the runner logs as it starts to unpack a run's image.
+const UNPACKING: &str = "Unpacking OCI image";
 
 /// The record the runner logs once it has flushed a run's files, just before
 /// the VM boots or the command starts.
@@ -5031,6 +5205,29 @@ fn assert_cancelled(output: &ScenarioOutput) -> Result<()> {
             && runner_error(output).is_some_and(|error| error.contains("Job cancelled")),
         "Expected the job to end cancelled, got exit code {}.\nstdout: {}\nstderr: {}",
         output.exit_code,
+        output.stdout,
+        output.stderr
+    );
+    Ok(())
+}
+
+fn assert_timed_out_before(output: &ScenarioOutput, done: &str) -> Result<()> {
+    let expected = format!("Timeout: the timeout ran out before {done}");
+    anyhow::ensure!(
+        output.exit_code == 1
+            && runner_error(output).is_some_and(|error| error.contains(&expected)),
+        "Expected the job to fail with {expected:?}, got exit code {}.\nstdout: {}\nstderr: {}",
+        output.exit_code,
+        output.stdout,
+        output.stderr
+    );
+    Ok(())
+}
+
+fn assert_never_reached(output: &ScenarioOutput, record: &str) -> Result<()> {
+    anyhow::ensure!(
+        records_with(&output.stderr, record).next().is_none(),
+        "The job went on to {record:?}.\nstdout: {}\nstderr: {}",
         output.stdout,
         output.stderr
     );

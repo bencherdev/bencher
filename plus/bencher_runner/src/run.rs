@@ -10,6 +10,7 @@ use bencher_oci::BlobStore;
 
 use crate::JobDeadline;
 use crate::artifact::FileRegion;
+use crate::cutoff::Cutoff;
 use crate::error::RunnerError;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::tuning::{TuningConfig, preflight};
@@ -185,22 +186,65 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
         }
     }
 
-    let mut host = crate::jail::HostPreparation::new();
+    run_on(log, args, &config, crate::jail::HostPreparation::new())
+}
 
+/// Runs the image on `host`, and returns once the run's files are gone.
+fn run_on(
+    log: &Logger,
+    args: &RunArgs,
+    config: &crate::Config,
+    mut host: crate::jail::HostPreparation,
+) -> Result<(), RunnerError> {
+    let ran = run_image(log, args, config, &mut host);
+    #[cfg(target_os = "linux")]
+    if let Err(error) = &ran
+        && !host.leftovers().are_gone()
+    {
+        warn!(log, "Run failed, and its files are still being removed";
+            "error" => bencher_logger::capped(error),
+        );
+    }
+    ran
+}
+
+fn run_image(
+    log: &Logger,
+    args: &RunArgs,
+    config: &crate::Config,
+    host: &mut crate::jail::HostPreparation,
+) -> Result<(), RunnerError> {
     // Like a Job's, the timeout spans every iteration, and the image is pulled
     // once for all of them.
     let deadline = JobDeadline::start(Duration::from_secs(args.timeout_secs));
-    let iter_count = args.iter.as_usize();
-    if iter_count == 0 {
+    if args.iter.as_usize() == 0 {
         return Ok(());
     }
-    let image = PreparedImage::prepare(
-        log,
-        &config,
-        &mut host,
-        Some(crate::signal::stop_flag()),
-        deadline,
-    )?;
+    let cancel_flag = Some(crate::signal::stop_flag());
+    let image = PreparedImage::prepare(log, config, host, cancel_flag, deadline)?;
+    let ran = run_iterations(log, args, config, host, &image, deadline);
+    if args.profile && matches!(ran, Ok(true)) {
+        run_profile(log, args, image, config, host, deadline);
+        return Ok(());
+    }
+    image.discard(host, cancel_flag, deadline);
+    let has_passed = ran?;
+    if args.profile && !has_passed {
+        warn!(log, "No profile"; "reason" => %NoProfile::NoPass);
+    }
+    Ok(())
+}
+
+/// Returns whether any iteration passed.
+fn run_iterations(
+    log: &Logger,
+    args: &RunArgs,
+    config: &crate::Config,
+    host: &mut crate::jail::HostPreparation,
+    image: &PreparedImage,
+    deadline: JobDeadline,
+) -> Result<bool, RunnerError> {
+    let iter_count = args.iter.as_usize();
     let mut has_passed = false;
     for iteration in 0..iter_count {
         if crate::signal::stop_requested() {
@@ -218,8 +262,8 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
         }
         match image.execute(
             log,
-            &config,
-            &mut host,
+            config,
+            host,
             Some(crate::signal::stop_flag()),
             deadline,
         ) {
@@ -257,14 +301,7 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
             },
         }
     }
-    if args.profile {
-        if has_passed {
-            run_profile(log, args, &image, &config, &mut host, deadline);
-        } else {
-            warn!(log, "No profile"; "reason" => %NoProfile::NoPass);
-        }
-    }
-    Ok(())
+    Ok(has_passed)
 }
 
 /// Run the image once more for its profile. A run without one still succeeds, since its iterations
@@ -272,7 +309,7 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
 fn run_profile(
     log: &Logger,
     args: &RunArgs,
-    image: &PreparedImage,
+    image: PreparedImage,
     config: &crate::Config,
     host: &mut crate::jail::HostPreparation,
     deadline: JobDeadline,
@@ -389,18 +426,33 @@ impl PreparedImage {
         }
     }
 
-    /// Runs one iteration, which has only what is left of `deadline`.
-    ///
-    /// A `cancel_flag` set to `true` aborts the run at its next stage or while
-    /// it waits for the VM.
+    /// Removes the image and what was unpacked of it, and waits for that until
+    /// the Job's cutoff.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(
             unused_variables,
             clippy::needless_pass_by_ref_mut,
-            reason = "host preparation is Linux-only, as is the VM executor it prepares for"
+            reason = "only Linux keeps what a removal leaves"
         )
     )]
+    pub(crate) fn discard(
+        self,
+        host: &mut crate::jail::HostPreparation,
+        cancel_flag: Option<&AtomicBool>,
+        deadline: JobDeadline,
+    ) {
+        #[cfg(target_os = "linux")]
+        host.leftovers()
+            .discard(Cutoff::local(cancel_flag, deadline), self);
+        #[cfg(not(target_os = "linux"))]
+        drop(self);
+    }
+
+    /// Runs one iteration, which has only what is left of `deadline`.
+    ///
+    /// A `cancel_flag` set to `true` aborts the run at its next stage or while
+    /// it waits for the VM.
     pub(crate) fn execute(
         &self,
         log: &Logger,
@@ -415,7 +467,7 @@ impl PreparedImage {
                 crate::vm::vm_execute(log, config, tree, host, cancel_flag, deadline)
             },
             Self::Local(image) => {
-                crate::local::local_execute(log, config, image, cancel_flag, deadline)
+                crate::local::local_execute(log, config, image, host, cancel_flag, deadline)
             },
         }?;
         info!(log, "Command finished";
@@ -428,29 +480,33 @@ impl PreparedImage {
     /// Runs the image once more to profile its guest, within what is left of `deadline`. No result of
     /// that run is kept, and nothing that goes wrong with it says anything of another run. A profile of
     /// a command that failed there is one all the same.
+    ///
+    /// It is the last use of the image, which goes as with [`discard`](Self::discard), since its tree
+    /// now asks every VM for a profile.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(
             unused_variables,
-            clippy::needless_pass_by_ref_mut,
-            reason = "host preparation is Linux-only, as is the VM executor it prepares for"
+            reason = "the VM executor that the config is for is Linux-only"
         )
     )]
     pub(crate) fn profile(
-        &self,
+        self,
         log: &Logger,
         config: &crate::Config,
         host: &mut crate::jail::HostPreparation,
         cancel_flag: Option<&AtomicBool>,
         deadline: JobDeadline,
     ) -> Result<GuestProfile, NoProfile> {
-        let profile = match self {
+        let profiled = match &self {
             #[cfg(target_os = "linux")]
             Self::Sandboxed(tree) => {
                 crate::vm::vm_profile(log, config, tree, host, cancel_flag, deadline)
             },
             Self::Local(_) => Err(NoProfile::NoSandbox),
-        }?;
+        };
+        self.discard(host, cancel_flag, deadline);
+        let profile = profiled?;
         match &profile.exit_code {
             Ok(0) => {},
             Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => *exit_code),
@@ -524,11 +580,21 @@ impl PulledImage {
         })
     }
 
-    /// Unpacks the image's layers into `tree`.
-    pub(crate) fn unpack(&self, log: &Logger, tree: &Utf8Path) -> Result<(), RunnerError> {
+    /// Unpacks the image's layers into `tree`, which a run that ends at its
+    /// cutoff leaves in part.
+    pub(crate) fn unpack(
+        &self,
+        log: &Logger,
+        tree: &Utf8Path,
+        cutoff: Cutoff<'_>,
+    ) -> Result<(), RunnerError> {
         info!(log, "Unpacking OCI image"; "unpack_dir" => tree.as_str());
-        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree)?;
-        Ok(())
+        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, &|| cutoff.is_reached())
+            .map_err(|e| {
+                cutoff
+                    .error("the image was unpacked")
+                    .unwrap_or_else(|| e.into())
+            })
     }
 
     /// The temporary directory, removed with the image.
@@ -685,13 +751,144 @@ pub fn resolve_oci_config(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{self, Read as _, Write as _};
     use std::net::TcpListener;
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::Instant;
 
     use super::*;
+
+    // Kills a cut `runner run` that says why it failed only once all its files are gone, and one that
+    // exits before they are, or before the image is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_run_says_why_before_it_waits_for_its_files_to_be_gone() {
+        const RECORD: &str = "Run failed, and its files are still being removed";
+        let dir = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let messages = crate::log::Messages::default();
+        let log = messages.logger();
+        let mut host = crate::jail::HostPreparation::new();
+        let gate = host.leftovers().gate();
+        let held = gate.lock();
+
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| run_on(&log, &no_time_args(), &config, host));
+            let started = Instant::now();
+            while !messages.contains(RECORD) && started.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let has_ended = run.is_finished();
+            drop(held);
+            let ran = run.join().unwrap();
+
+            assert!(messages.contains(RECORD), "{ran:?}");
+            assert!(!has_ended, "it left its files");
+            assert!(
+                matches!(
+                    ran,
+                    Err(RunnerError::Execution(
+                        crate::error::ExecutionError::Timeout(_)
+                    ))
+                ),
+                "{ran:?}"
+            );
+        });
+    }
+
+    // Kills a run for a profile that waits past its cutoff until its image is removed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_profile_out_of_time_does_not_wait_for_its_image_to_be_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let log = crate::log::discard();
+        let over = JobDeadline::start(Duration::ZERO);
+        let image = PreparedImage::Local(PulledImage::pull(&log, &config, over).unwrap());
+        let mut host = crate::jail::HostPreparation::new();
+        let gate = host.leftovers().gate();
+        let held = gate.lock();
+
+        let profile = image.profile(&log, &config, &mut host, None, over);
+
+        assert!(matches!(profile, Err(NoProfile::NoSandbox)), "{profile:?}");
+        assert!(!host.leftovers().are_gone());
+        drop(held);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn no_time_args() -> RunArgs {
+        RunArgs {
+            image: String::new(),
+            token: None,
+            vcpus: None,
+            memory: None,
+            disk: None,
+            timeout_secs: 0,
+            file_paths: None,
+            max_output_size: None,
+            max_file_count: None,
+            max_symlinks: None,
+            entrypoint: None,
+            cmd: None,
+            env: None,
+            network: false,
+            profile: false,
+            profile_output: Utf8PathBuf::new(),
+            iter: "1".parse().unwrap(),
+            allow_failure: false,
+            tuning: TuningConfig::disabled(),
+            sandbox_log_level: crate::SandboxLogLevel::default(),
+            sandbox: None,
+            state_dir: Utf8PathBuf::new(),
+            jail_user: crate::jail::JailUser::default(),
+        }
+    }
+
+    /// For the image that this lays out in `dir`, with 1 file.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn local_image(dir: &std::path::Path) -> crate::Config {
+        let dir = Utf8Path::from_path(dir).unwrap();
+        let blobs = dir.join("blobs/sha256");
+        std::fs::create_dir_all(&blobs).unwrap();
+        let put = |media_type: &str, bytes: &[u8]| {
+            let digest = bencher_json::Sha256::compute(bytes).to_string();
+            std::fs::write(blobs.join(&digest), bytes).unwrap();
+            serde_json::json!({
+                "mediaType": media_type,
+                "digest": format!("sha256:{digest}"),
+                "size": bytes.len(),
+            })
+        };
+        let mut layer = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o755);
+        layer
+            .append_data(&mut header, "bench", io::empty())
+            .unwrap();
+        let config = serde_json::json!({
+            "architecture": "amd64",
+            "os": "linux",
+            "config": { "Cmd": ["/bench"] },
+            "rootfs": { "type": "layers", "diff_ids": [] },
+        });
+        let media_type = |kind| format!("application/vnd.oci.image.{kind}");
+        let manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": media_type("manifest.v1+json"),
+            "config": put(&media_type("config.v1+json"), config.to_string().as_bytes()),
+            "layers": [put(&media_type("layer.v1.tar"), &layer.into_inner().unwrap())],
+        });
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "manifests": [put(&media_type("manifest.v1+json"), manifest.to_string().as_bytes())],
+        });
+        std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+        std::fs::write(dir.join("oci-layout"), r#"{"imageLayoutVersion":"1.0.0"}"#).unwrap();
+        crate::Config::new(dir.as_str())
+    }
 
     #[test]
     fn a_stalled_image_pull_fails_the_run_at_its_deadline() {

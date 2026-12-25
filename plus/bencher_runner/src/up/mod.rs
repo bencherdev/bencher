@@ -296,15 +296,19 @@ fn execute_effect(
     stopped: impl Fn() -> bool,
 ) -> EffectResult {
     match effect {
-        Effect::Connect => match JobChannel::connect(channel_url, key) {
-            Ok(new_ws) => {
-                *ws = Some(Arc::new(Mutex::new(new_ws)));
-                EffectResult::Input(Input::Connected)
-            },
-            Err(e) => {
-                warn!(log, "Channel connection failed"; "error" => bencher_logger::capped(&e));
-                EffectResult::Input(Input::ConnectionFailed)
-            },
+        Effect::Connect => {
+            // The channel can stay down for long after the last Job's files are gone.
+            host.release_job_lock();
+            match JobChannel::connect(channel_url, key) {
+                Ok(new_ws) => {
+                    *ws = Some(Arc::new(Mutex::new(new_ws)));
+                    EffectResult::Input(Input::Connected)
+                },
+                Err(e) => {
+                    warn!(log, "Channel connection failed"; "error" => bencher_logger::capped(&e));
+                    EffectResult::Input(Input::ConnectionFailed)
+                },
+            }
         },
         Effect::Send(msg) => match try_send(ws.as_ref(), &msg) {
             Ok(()) => EffectResult::Continue,
@@ -313,11 +317,16 @@ fn execute_effect(
                 EffectResult::Input(Input::ConnectionFailed)
             },
         },
-        Effect::Probe => {
-            EffectResult::Input(Input::Probed(probe_host(log, config, host, ws.as_deref())))
-        },
+        Effect::Probe => EffectResult::Input(Input::Probed(probe_host(
+            log,
+            Utf8Path::new(RUN_DIR),
+            config,
+            host,
+            ws.as_deref(),
+            stopped,
+        ))),
         Effect::ReleaseJobLock => {
-            host.turn.release();
+            host.release_job_lock();
             EffectResult::Continue
         },
         Effect::PauseBegan(reasons) => {
@@ -372,12 +381,19 @@ fn execute_effect(
             version,
             url,
             checksum,
-        } => match self_update(log, &version, &url, &checksum, config.max_download_size) {
-            Ok(()) => EffectResult::Exit,
-            Err(e) => {
-                warn!(log, "Self-update failed"; "error" => bencher_logger::capped(&e));
-                EffectResult::Input(Input::SelfUpdateFailed)
-            },
+        } => {
+            // The update replaces this process, and with it every thread.
+            #[cfg(target_os = "linux")]
+            if !host.preparation.leftovers().settle(stopped) {
+                return EffectResult::Input(Input::SelfUpdateFailed);
+            }
+            match self_update(log, &version, &url, &checksum, config.max_download_size) {
+                Ok(()) => EffectResult::Exit,
+                Err(e) => {
+                    warn!(log, "Self-update failed"; "error" => bencher_logger::capped(&e));
+                    EffectResult::Input(Input::SelfUpdateFailed)
+                },
+            }
         },
         Effect::Exit => EffectResult::Exit,
     }
@@ -406,19 +422,36 @@ fn note_stale_shapes(
     }
 }
 
-fn probe_host(
+/// Probes the host once what the last Job left on the disk is gone, and calibrates behind a clear
+/// probe.
+///
+/// The probe lets go of the job lock and takes it again, so host maintenance that is due has its turn
+/// then, and never beside a Job's files that still go.
+fn probe_host<S>(
     log: &Logger,
+    run_dir: &Utf8Path,
     config: &UpConfig,
     host: &mut Host,
     ws: Option<&Mutex<JobChannel>>,
-) -> Probe {
+    stopped: S,
+) -> Probe
+where
+    S: Fn() -> bool,
+{
     let Host {
         preparation,
         turn,
         health,
     } = host;
-    let run_dir = Utf8Path::new(RUN_DIR);
-    probe_and_calibrate(
+    if !settle_leftovers(log, config, preparation, ws, &stopped) {
+        // The runner is about to exit, with its turn.
+        return Probe {
+            reasons: Vec::new(),
+            health: None,
+            now: bencher_json::DateTime::now(),
+        };
+    }
+    probe_then_work(
         || {
             probe(
                 log,
@@ -429,24 +462,77 @@ fn probe_host(
                 health,
             )
         },
-        || calibrate_uncalibrated(log, run_dir, config, preparation, ws, host_can_count),
+        || {
+            // A calibration that is cut leaves files too.
+            calibrate_uncalibrated(log, run_dir, config, preparation, ws, host_can_count)
+                && settle_leftovers(log, config, preparation, ws, &stopped)
+        },
     )
 }
 
-/// Probe, and calibrate behind a clear probe, with the job lock held and before `Ready`, so no job
-/// waits on the empty VMs. Maintenance or a RAID sync can begin while they boot, so the answer is
-/// always a probe that no calibration followed.
-fn probe_and_calibrate<P, C>(mut probe: P, mut calibrate: C) -> Probe
+/// Probe, and do the runner's own `work` behind a clear probe, with the job lock held and before
+/// `Ready`, so no job waits for it. Maintenance or a RAID sync can begin meanwhile, so the answer is
+/// always a probe that no work followed.
+fn probe_then_work<P, W>(mut probe: P, mut work: W) -> Probe
 where
     P: FnMut() -> Probe,
-    C: FnMut() -> bool,
+    W: FnMut() -> bool,
 {
     loop {
         let probed = probe();
-        if !probed.reasons.is_empty() || !calibrate() {
+        if !probed.reasons.is_empty() || !work() {
             return probed;
         }
     }
+}
+
+/// Waits for what the last Job left on the disk, however long that takes, unless the runner is
+/// `stopped`, and returns whether all of it is gone.
+#[cfg(target_os = "linux")]
+fn settle_leftovers<S>(
+    log: &Logger,
+    config: &UpConfig,
+    preparation: &mut crate::jail::HostPreparation,
+    ws: Option<&Mutex<JobChannel>>,
+    stopped: S,
+) -> bool
+where
+    S: Fn() -> bool,
+{
+    let leftovers = preparation.leftovers();
+    if leftovers.are_gone() {
+        return true;
+    }
+    info!(log, "Waiting for the last Job's files to be gone");
+    keep_channel(log, config, ws, || leftovers.settle(stopped))
+}
+
+/// Only Linux keeps what a Job leaves.
+#[cfg(not(target_os = "linux"))]
+fn settle_leftovers<S>(
+    _log: &Logger,
+    _config: &UpConfig,
+    _preparation: &mut crate::jail::HostPreparation,
+    _ws: Option<&Mutex<JobChannel>>,
+    _stopped: S,
+) -> bool
+where
+    S: Fn() -> bool,
+{
+    true
+}
+
+/// Runs `work` with a sign of life to the server, where there is a channel to it.
+#[cfg(target_os = "linux")]
+fn keep_channel<W, T>(log: &Logger, config: &UpConfig, ws: Option<&Mutex<JobChannel>>, work: W) -> T
+where
+    W: FnOnce() -> T,
+{
+    let Some(ws) = ws else {
+        return work();
+    };
+    let cores = job::housekeeping_cores(config);
+    keep_alive::keep_alive(log, ws, &cores, keep_alive::PING_INTERVAL, work)
 }
 
 /// Take a baseline of each shape an execution or the runner's start noted, unless `run_dir` holds a
@@ -467,7 +553,7 @@ fn calibrate_uncalibrated(
         || marker_present(run_dir.as_std_path()),
         can_count,
         |preparation, shape| {
-            let mut calibrate = || {
+            keep_channel(log, config, ws, || {
                 let Some(calibration) = job::calibration_config(config, shape) else {
                     return Ok(());
                 };
@@ -477,12 +563,7 @@ fn calibrate_uncalibrated(
                     preparation,
                     Some(crate::signal::stop_flag()),
                 )
-            };
-            let Some(ws) = ws else {
-                return calibrate();
-            };
-            let cores = job::housekeeping_cores(config);
-            keep_alive::keep_alive(log, ws, &cores, keep_alive::PING_INTERVAL, calibrate)
+            })
         },
     )
 }
@@ -556,12 +637,25 @@ where
     tried
 }
 
-/// What the driver keeps of the host between effects.
+/// What the driver keeps of the host between effects, dropped in this order, so the runner's turn
+/// outlasts the files that its exit waits for.
 #[derive(Default)]
 struct Host {
     preparation: crate::jail::HostPreparation,
     turn: Turn,
     health: Health,
+}
+
+impl Host {
+    /// Ends the runner's turn, unless what its last Job left is still on the disk, beside which host
+    /// maintenance would run.
+    fn release_job_lock(&mut self) {
+        #[cfg(target_os = "linux")]
+        if !self.preparation.leftovers().are_gone() {
+            return;
+        }
+        self.turn.release();
+    }
 }
 
 /// The runner's turn at the job lock, held from a clear probe until the
@@ -1148,6 +1242,164 @@ mod tests {
         });
     }
 
+    // Kills a runner that is ready while the files of its last Job still go, which the next Job then
+    // waits for in its own time, one that says nothing to the server meanwhile, and one whose stop
+    // waits for them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_runner_is_ready_once_the_last_jobs_files_are_gone() {
+        use crate::leftovers::tests::leave_files;
+        use keep_alive::tests::{Heard, with_server};
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let config = probe_config(dir, false, None);
+        with_server(|channel, heard| {
+            let mut host = host();
+            let (release, gone) = leave_files(host.preparation.leftovers());
+            let mut probe = |stopped: bool| {
+                probe_host(
+                    &crate::log::discard(),
+                    dir,
+                    &config,
+                    &mut host,
+                    Some(channel),
+                    || stopped,
+                )
+            };
+
+            probe(true);
+            assert!(!gone.load(Ordering::SeqCst), "a stop ends the wait");
+            assert_eq!(heard.recv(), Ok(Heard::Ping));
+            std::thread::scope(|scope| {
+                let gone_when_probed = scope.spawn(|| {
+                    assert_eq!(probe(false).reasons, []);
+                    gone.load(Ordering::SeqCst)
+                });
+                let pinged = heard.recv();
+                drop(release);
+                assert_eq!(pinged, Ok(Heard::Ping));
+                assert!(gone_when_probed.join().unwrap(), "ready beside the files");
+            });
+        });
+    }
+
+    // Kills a runner that ends its turn as its Job ends, or as it stops, while the Job's files still go,
+    // so host maintenance runs beside that, and one that keeps its turn for as long as it cannot reach
+    // the server, though the files are gone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_job_lock_is_held_until_the_last_jobs_files_are_gone() {
+        use crate::leftovers::tests::leave_files;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let config = probe_config(dir, false, None);
+        let log = crate::log::discard();
+        let is_held =
+            || crate::job_lock::JobLock::take_at(&log, dir, crate::jail::current_euid()).is_err();
+        let mut host = host();
+        assert_eq!(
+            probe_host(&log, dir, &config, &mut host, None, || false).reasons,
+            []
+        );
+        let (release, _gone) = leave_files(host.preparation.leftovers());
+
+        execute(Effect::ReleaseJobLock, &mut host, || false);
+        assert!(is_held(), "released beside the files");
+        probe_host(&log, dir, &config, &mut host, None, || true);
+        assert!(is_held(), "a stop of the runner released it beside them");
+
+        drop(release);
+        assert!(host.preparation.leftovers().settle(|| false));
+        execute(Effect::Connect, &mut host, || false);
+        // Another test's child has a copy of the lock until its exec.
+        let started = Instant::now();
+        while is_held() {
+            assert!(started.elapsed() < Duration::from_secs(30), "kept for good");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // Kills a runner that is ready by a probe from before its wait for the last Job's files, which
+    // misses maintenance that is due since.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn maintenance_that_is_due_during_the_wait_for_files_is_in_the_answer() {
+        use crate::leftovers::tests::leave_files;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let config = probe_config(dir, false, None);
+        let mut host = host();
+        let (release, _gone) = leave_files(host.preparation.leftovers());
+
+        let probed = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                std::fs::write(dir.join(crate::maintenance::MARKER), "").unwrap();
+                drop(release);
+            });
+            probe_host(
+                &crate::log::discard(),
+                dir,
+                &config,
+                &mut host,
+                None,
+                || false,
+            )
+        });
+
+        assert_eq!(
+            probed.reasons,
+            [PauseReason::Maintenance {
+                marker: true,
+                lock: false
+            }]
+        );
+    }
+
+    // Kills an update that replaces the runner while the files of its last Job still go, which then
+    // stay for good, and one that a stop of the runner has to wait for.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_update_waits_until_the_last_jobs_files_are_gone() {
+        use crate::leftovers::tests::leave_files;
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", server.local_addr().unwrap())).unwrap();
+        let mut host = host();
+        let (release, gone) = leave_files(host.preparation.leftovers());
+        let mut update = |stopped: bool| {
+            let update = Effect::SelfUpdate {
+                version: "0.0.0".to_owned(),
+                url: url.clone(),
+                checksum: bencher_valid::Sha256::compute(b""),
+            };
+            let result = execute(update, &mut host, || stopped);
+            assert!(matches!(
+                result,
+                EffectResult::Input(Input::SelfUpdateFailed)
+            ));
+        };
+
+        update(true);
+        assert!(!gone.load(Ordering::SeqCst), "a stop ends the wait");
+        std::thread::scope(|scope| {
+            // Closes the connection of the download, which fails the update.
+            let was_gone = scope.spawn(|| {
+                drop(server.accept().unwrap());
+                gone.load(Ordering::SeqCst)
+            });
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(release);
+            });
+            update(false);
+            assert!(was_gone.join().unwrap(), "updated beside the files");
+        });
+    }
+
     /// A shape with a kernel of its own, which is taken off the list and boots no VM.
     #[cfg(target_os = "linux")]
     fn own_kernel() -> VmShape {
@@ -1166,7 +1418,7 @@ mod tests {
     // from before its empty VMs, which misses maintenance that began behind it, and one that
     // probes again though nothing was calibrated.
     #[test]
-    fn a_calibration_waits_for_a_clear_probe_and_is_followed_by_another() {
+    fn work_waits_for_a_clear_probe_and_is_followed_by_another() {
         let maintenance = PauseReason::Maintenance {
             marker: true,
             lock: false,
@@ -1192,7 +1444,7 @@ mod tests {
             let mut reasons = reasons.into_iter();
             let mut left = tries;
 
-            let probed = probe_and_calibrate(
+            let probed = probe_then_work(
                 || {
                     taken.borrow_mut().push('p');
                     Probe {

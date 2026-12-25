@@ -1,5 +1,6 @@
 //! OCI layer extraction.
 
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::PathBuf;
@@ -89,25 +90,29 @@ pub enum LayerCompression {
 /// * `layer_path` - Path to the layer blob
 /// * `target_dir` - Directory to extract to
 /// * `compression` - Compression type
+/// * `should_stop` - Asked throughout, and once it says so, the extraction fails
 pub fn extract_layer(
     layer_path: &Utf8Path,
     target_dir: &Utf8Path,
     compression: LayerCompression,
+    should_stop: &dyn Fn() -> bool,
 ) -> Result<(), OciError> {
-    let file = File::open(layer_path)?;
-    let reader = BufReader::new(file);
+    let reader = BufReader::new(StoppableReader {
+        reader: File::open(layer_path)?,
+        should_stop,
+    });
 
     match compression {
         LayerCompression::None => {
-            extract_tar(reader, target_dir)?;
+            extract_tar(reader, target_dir, should_stop)?;
         },
         LayerCompression::Gzip => {
             let decoder = GzDecoder::new(reader);
-            extract_tar(decoder, target_dir)?;
+            extract_tar(decoder, target_dir, should_stop)?;
         },
         LayerCompression::Zstd => {
             let decoder = zstd::Decoder::new(reader)?;
-            extract_tar(decoder, target_dir)?;
+            extract_tar(decoder, target_dir, should_stop)?;
         },
     }
 
@@ -131,16 +136,74 @@ struct DeferredHardLink {
 struct DeferredDirPermission {
     /// Path to the directory.
     path: Utf8PathBuf,
+    /// How many components the path has.
+    depth: usize,
     /// Permission mode from the tar header.
     mode: u32,
+}
+
+/// Fails the first read once `should_stop` says so.
+///
+/// It wraps both the blob of a layer and its unpacked bytes: a few bytes of the
+/// blob can hold a large file, and a decoder can take in many that hold nothing.
+struct StoppableReader<'a, R> {
+    reader: R,
+    should_stop: &'a dyn Fn() -> bool,
+}
+
+impl<R: Read> Read for StoppableReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        refuse_stopped(self.should_stop).map_err(std::io::Error::other)?;
+        self.reader.read(buf)
+    }
+}
+
+/// How long the headers of 1 file may be in all, since `tar` holds them in memory
+/// and goes over them several times with no read in between. Go's `archive/tar`,
+/// and so Docker, refuses one over 1 MiB, of which a file has 3 at most: its pax
+/// header, its long name, and its long link name.
+const MAX_HEADERS: u64 = 4 << 20;
+
+/// Fails a read past `end`, so that no more of an archive is read than is asked
+/// for by then.
+struct BoundedReader<'a, R> {
+    reader: R,
+    /// How much of the archive has been read.
+    position: &'a Cell<u64>,
+    end: &'a Cell<u64>,
+}
+
+impl<R: Read> Read for BoundedReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.end.get().saturating_sub(self.position.get());
+        if left == 0 {
+            return Err(std::io::Error::other(OciError::HeadersTooLong(MAX_HEADERS)));
+        }
+        let len = self.reader.by_ref().take(left).read(buf)?;
+        self.position.set(self.position.get() + len as u64);
+        Ok(len)
+    }
 }
 
 /// Extract a tar archive to a directory.
 ///
 /// Hard links are deferred until after all regular files are extracted,
 /// since the link target might appear later in the archive.
-fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError> {
-    let mut archive = Archive::new(reader);
+fn extract_tar<R: Read>(
+    reader: R,
+    target_dir: &Utf8Path,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(), OciError> {
+    let position = Cell::new(0);
+    let end = Cell::new(0);
+    let mut archive = Archive::new(BoundedReader {
+        reader: StoppableReader {
+            reader,
+            should_stop,
+        },
+        position: &position,
+        end: &end,
+    });
 
     // Set options for extraction
     archive.set_overwrite(true);
@@ -156,15 +219,28 @@ fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError
     // re-apply permissions on already-existing directories.
     let mut deferred_dir_perms: Vec<DeferredDirPermission> = Vec::new();
 
-    for entry in archive.entries()? {
-        let mut entry = entry?;
+    let mut entries = archive.entries()?;
+    // Where the data of the last file ends, which is skipped if nothing read it.
+    let mut data_end = 0;
+    loop {
+        end.set(position.get().max(data_end).saturating_add(MAX_HEADERS));
+        let Some(entry) = entries.next() else {
+            break;
+        };
+        let mut entry = entry.map_err(|e| e.downcast().unwrap_or_else(OciError::Io))?;
+        end.set(u64::MAX);
+        // The size of a sparse file counts its holes, and `unpack` reads all its data.
+        if entry.header().entry_type() != EntryType::GNUSparse {
+            data_end = position.get().saturating_add(entry.size());
+        }
+
         let path = entry.path()?.to_path_buf();
 
         // Handle whiteout files (deletions)
         if let Some(name) = path.file_name().and_then(|n| n.to_str())
             && name.starts_with(".wh.")
         {
-            handle_whiteout(target_dir, &path)?;
+            handle_whiteout(target_dir, &path, should_stop)?;
             continue;
         }
 
@@ -230,6 +306,7 @@ fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError
         {
             deferred_dir_perms.push(DeferredDirPermission {
                 path: target_path.clone(),
+                depth: target_path.components().count(),
                 mode,
             });
         }
@@ -242,6 +319,7 @@ fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError
 
     // Now create all deferred hard links
     for hardlink in deferred_hardlinks {
+        refuse_stopped(should_stop)?;
         std::fs::hard_link(
             hardlink.link_target.as_std_path(),
             hardlink.link_path.as_std_path(),
@@ -254,16 +332,19 @@ fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError
         })?;
     }
 
-    // Apply deferred directory permissions (deepest first so parent permission
-    // restrictions don't block child updates)
-    deferred_dir_perms.sort_by(|a, b| {
-        b.path
-            .components()
-            .count()
-            .cmp(&a.path.components().count())
-    });
+    apply_dir_permissions(deferred_dir_perms, should_stop)
+}
+
+/// Applies them deepest first, so that parent permission restrictions don't
+/// block child updates.
+fn apply_dir_permissions(
+    mut deferred_dir_perms: Vec<DeferredDirPermission>,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(), OciError> {
+    deferred_dir_perms.sort_by_key(|dir_perm| std::cmp::Reverse(dir_perm.depth));
     for dir_perm in &deferred_dir_perms {
         use std::os::unix::fs::PermissionsExt as _;
+        refuse_stopped(should_stop)?;
         let perms = std::fs::Permissions::from_mode(dir_perm.mode);
         std::fs::set_permissions(&dir_perm.path, perms)?;
     }
@@ -276,7 +357,11 @@ fn extract_tar<R: Read>(reader: R, target_dir: &Utf8Path) -> Result<(), OciError
 /// Whiteout files indicate that a file should be deleted in this layer.
 /// Format: `.wh.<filename>` - delete that file
 /// Special: `.wh..wh..opq` - delete all files in the directory (opaque)
-fn handle_whiteout(target_dir: &Utf8Path, whiteout_path: &std::path::Path) -> Result<(), OciError> {
+fn handle_whiteout(
+    target_dir: &Utf8Path,
+    whiteout_path: &std::path::Path,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(), OciError> {
     let name = whiteout_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -291,13 +376,7 @@ fn handle_whiteout(target_dir: &Utf8Path, whiteout_path: &std::path::Path) -> Re
             if target_path.exists() {
                 // Remove all contents but keep the directory
                 for entry in std::fs::read_dir(&target_path)? {
-                    let entry = entry?;
-                    let path = entry.path();
-                    if path.is_dir() {
-                        std::fs::remove_dir_all(&path)?;
-                    } else {
-                        std::fs::remove_file(&path)?;
-                    }
+                    remove(&entry?.path(), should_stop)?;
                 }
             }
         }
@@ -311,15 +390,34 @@ fn handle_whiteout(target_dir: &Utf8Path, whiteout_path: &std::path::Path) -> Re
         let target_path = safe_join(target_dir, &whiteout_target)?;
 
         if target_path.exists() {
-            if target_path.is_dir() {
-                std::fs::remove_dir_all(&target_path)?;
-            } else {
-                std::fs::remove_file(&target_path)?;
-            }
+            remove(target_path.as_std_path(), should_stop)?;
         }
     }
 
     Ok(())
+}
+
+/// Removes `path` and all it holds, of a link only the link, and asks for a stop
+/// before each entry, which [`std::fs::remove_dir_all`] cannot.
+fn remove(path: &std::path::Path, should_stop: &dyn Fn() -> bool) -> Result<(), OciError> {
+    refuse_stopped(should_stop)?;
+    if path.symlink_metadata()?.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            remove(&entry?.path(), should_stop)?;
+        }
+        std::fs::remove_dir(path)?;
+    } else {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+fn refuse_stopped(should_stop: &dyn Fn() -> bool) -> Result<(), OciError> {
+    if should_stop() {
+        Err(OciError::Stopped)
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -357,7 +455,7 @@ mod tests {
 
         let layer = Utf8Path::from_path(&layer_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_layer(layer, target, LayerCompression::Zstd).unwrap();
+        extract_layer(layer, target, LayerCompression::Zstd, &|| false).unwrap();
         assert_eq!(
             std::fs::read(extract_dir.join("hello.txt")).unwrap(),
             content
@@ -449,7 +547,7 @@ mod tests {
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
         // Should not fail with "Resolved parent escapes target directory: ./"
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
         assert!(extract_dir.join("hello.txt").exists());
     }
 
@@ -483,7 +581,7 @@ mod tests {
         // Extract
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify permissions
         let meta = std::fs::metadata(extract_dir.join("mydir")).unwrap();
@@ -522,7 +620,7 @@ mod tests {
         // Extract
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify executable bit is set
         let meta = std::fs::metadata(extract_dir.join("test.sh")).unwrap();
@@ -571,7 +669,7 @@ mod tests {
         // Extract
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify both directory permissions
         let parent_mode = std::fs::metadata(extract_dir.join("parent"))
@@ -624,7 +722,7 @@ mod tests {
 
         // Extract layer 1
         let reader1 = File::open(&tar1_path).unwrap();
-        extract_tar(reader1, target).unwrap();
+        extract_tar(reader1, target, &|| false).unwrap();
 
         // Verify the symlink was created
         assert!(
@@ -657,7 +755,7 @@ mod tests {
 
         // Extract layer 2 — should fail with PathTraversal
         let reader2 = File::open(&tar2_path).unwrap();
-        let err = extract_tar(reader2, target).unwrap_err();
+        let err = extract_tar(reader2, target, &|| false).unwrap_err();
         assert!(
             matches!(err, OciError::PathTraversal(_)),
             "expected PathTraversal error, got: {err}"
@@ -711,7 +809,7 @@ mod tests {
 
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify the symlink resolves correctly
         assert!(
@@ -761,7 +859,7 @@ mod tests {
 
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify the symlink was created
         assert!(
@@ -827,7 +925,7 @@ mod tests {
         }
 
         let reader1 = File::open(&tar1_path).unwrap();
-        extract_tar(reader1, target).unwrap();
+        extract_tar(reader1, target, &|| false).unwrap();
         assert!(extract_dir.join("mydir/file1.txt").exists());
         assert!(extract_dir.join("mydir/file2.txt").exists());
 
@@ -851,7 +949,7 @@ mod tests {
         }
 
         let reader2 = File::open(&tar2_path).unwrap();
-        extract_tar(reader2, target).unwrap();
+        extract_tar(reader2, target, &|| false).unwrap();
 
         // Directory should still exist but be empty
         assert!(extract_dir.join("mydir").exists());
@@ -888,7 +986,7 @@ mod tests {
         }
 
         let reader1 = File::open(&tar1_path).unwrap();
-        extract_tar(reader1, target).unwrap();
+        extract_tar(reader1, target, &|| false).unwrap();
         assert!(extract_dir.join("removeme.txt").exists());
 
         // Layer 2: whiteout to delete the file
@@ -910,7 +1008,7 @@ mod tests {
         }
 
         let reader2 = File::open(&tar2_path).unwrap();
-        extract_tar(reader2, target).unwrap();
+        extract_tar(reader2, target, &|| false).unwrap();
         assert!(!extract_dir.join("removeme.txt").exists());
     }
 
@@ -942,7 +1040,7 @@ mod tests {
 
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
         // Should complete without error
     }
 
@@ -988,7 +1086,7 @@ mod tests {
 
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Both files should exist with the same content
         assert!(extract_dir.join("target.txt").exists());
@@ -1040,7 +1138,7 @@ mod tests {
 
         let reader = File::open(&tar_path).unwrap();
         let target = Utf8Path::from_path(&extract_dir).unwrap();
-        extract_tar(reader, target).unwrap();
+        extract_tar(reader, target, &|| false).unwrap();
 
         // Verify they share the same inode
         let original_meta = std::fs::metadata(extract_dir.join("original.txt")).unwrap();

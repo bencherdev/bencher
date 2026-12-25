@@ -7,6 +7,7 @@
 - Every docs page and learn post ends with Report a problem, which opens a [docs feedback form](/docs/agents/feedback/) on GitHub with the page filled in. The block for agents in each Markdown twin asks an agent to draft the same report, and leaves it to you to submit it
 - Docs search ranks better outside English: `Schwellenwert` and `しきい値` find Thresholds first, not a list of harnesses that repeats the word, and a page whose title is the query wins a near tie. More French, Spanish, Portuguese, and Russian words match their plural, such as `alerte` and `alertes`, and `API` matches in a word such as `APIキー`
 - Fix a self-hosted Console that could show another Parameter key than the link names, such as a backslash for a quotation mark, while a public plot's page loaded: the Node.js 26.12.0 in its Docker image read some keys of a JSON object wrongly, and the image now runs Node.js 26.15.0, which also has the Node.js security fixes since then
+- The Runner now stops within about a second of a Bare Metal Job's timeout or cancel also while it unpacks the Job's image or builds its disk, and the Job's error names that step, where before a large image with a short timeout held the Runner until both were done
 
 ## `v0.6.22` (2026-12-24)
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own

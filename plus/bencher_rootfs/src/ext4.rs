@@ -8,7 +8,10 @@
 //! - Has good performance
 
 use std::fs::File;
-use std::process::Command;
+use std::io::Read as _;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use camino::Utf8Path;
 
@@ -19,6 +22,9 @@ const DEFAULT_IMAGE_SIZE_MIB: u64 = 1024;
 
 /// Minimum ext4 image size in MiB.
 const MIN_IMAGE_SIZE_MIB: u64 = 64;
+
+/// How often a running `mkfs.ext4` is checked for a stop.
+const STOP_POLL: Duration = Duration::from_millis(20);
 
 /// Create an ext4 image from a directory.
 ///
@@ -43,7 +49,7 @@ const MIN_IMAGE_SIZE_MIB: u64 = 64;
 /// )?;
 /// ```
 pub fn create_ext4(source_dir: &Utf8Path, output_path: &Utf8Path) -> Result<(), RootfsError> {
-    create_ext4_with_size(source_dir, output_path, DEFAULT_IMAGE_SIZE_MIB)
+    create_ext4_with_size(source_dir, output_path, DEFAULT_IMAGE_SIZE_MIB, &|| false)
 }
 
 /// Create an ext4 image with a specific size.
@@ -53,10 +59,13 @@ pub fn create_ext4(source_dir: &Utf8Path, output_path: &Utf8Path) -> Result<(), 
 /// * `source_dir` - The directory to pack into ext4
 /// * `output_path` - Path to write the ext4 image
 /// * `size_mib` - Size of the image in MiB
+/// * `should_stop` - Asked while `mkfs.ext4` runs, which is killed once it says so,
+///   and an image that is not whole is left to the caller
 pub fn create_ext4_with_size(
     source_dir: &Utf8Path,
     output_path: &Utf8Path,
     size_mib: u64,
+    should_stop: &dyn Fn() -> bool,
 ) -> Result<(), RootfsError> {
     let size_mib = size_mib.max(MIN_IMAGE_SIZE_MIB);
 
@@ -69,7 +78,7 @@ pub fn create_ext4_with_size(
     // lazy_itable_init=0 and lazy_journal_init=0 fully initialize metadata
     // at creation time, preventing the guest kernel from deferring writes
     // that could re-sparsify the backing file.
-    let output = Command::new("mkfs.ext4")
+    let mkfs = Command::new("mkfs.ext4")
         .args([
             "-F", // Force, even if the file exists
             "-q", // Quiet mode
@@ -81,11 +90,15 @@ pub fn create_ext4_with_size(
             source_dir.as_str(), // Populate from directory
             output_path.as_str(),
         ])
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| RootfsError::Ext4(format!("failed to run mkfs.ext4: {e}")))?;
+    let (status, stderr) = wait_or_kill(mkfs, should_stop)?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
         return Err(RootfsError::Ext4(format!("mkfs.ext4 failed: {stderr}")));
     }
 
@@ -97,6 +110,35 @@ pub fn create_ext4_with_size(
     allocate_file(output_path, size_mib)?;
 
     Ok(())
+}
+
+/// Waits for `child` to exit, and returns what it wrote to its stderr, or kills
+/// it once `should_stop` says so. Either way it is gone when this returns.
+fn wait_or_kill(
+    mut child: Child,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(ExitStatus, Vec<u8>), RootfsError> {
+    let stderr = child.stderr.take();
+    std::thread::scope(|scope| {
+        // It holds its stderr open until it exits, so the end of that is seen at
+        // once, where a look at the process now and then would be late.
+        let (sender, ended) = mpsc::sync_channel(1);
+        scope.spawn(move || {
+            let mut text = Vec::new();
+            let read = stderr.map(|mut stderr| stderr.read_to_end(&mut text));
+            drop(sender.send(read.transpose().map(|_len| text)));
+        });
+        loop {
+            if should_stop() {
+                child.kill()?;
+                child.wait()?;
+                return Err(RootfsError::Stopped);
+            }
+            if let Ok(text) = ended.recv_timeout(STOP_POLL) {
+                return Ok((child.wait()?, text?));
+            }
+        }
+    })
 }
 
 /// Create a file of the specified size using `set_len`.
@@ -144,6 +186,41 @@ fn allocate_file(_path: &Utf8Path, _size_mib: u64) -> Result<(), RootfsError> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::time::Instant;
+
+    #[test]
+    fn a_stop_kills_the_process_and_waits_until_it_is_gone() {
+        // Kills a build that nothing ends before its `mkfs.ext4` does, and one that returns while the
+        // process still reads the tree that its caller then removes.
+        let child = Command::new("sleep")
+            .arg("60")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id().to_string();
+        let started = Instant::now();
+
+        let result = wait_or_kill(child, &|| started.elapsed() > Duration::from_millis(100));
+
+        assert!(matches!(result, Err(RootfsError::Stopped)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(30));
+        let still_there = Command::new("ps").args(["-p", &pid]).output().unwrap();
+        assert!(!still_there.status.success(), "{still_there:?}");
+    }
+
+    #[test]
+    fn a_process_that_ends_gives_its_status_and_its_stderr() {
+        // Kills a wait that drops why `mkfs.ext4` failed, or that takes its end for a stop.
+        let child = Command::new("sh")
+            .args(["-c", "echo why >&2; exit 3"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let (status, stderr) = wait_or_kill(child, &|| false).unwrap();
+
+        assert_eq!((status.code(), stderr.as_slice()), (Some(3), &b"why\n"[..]));
+    }
 
     #[test]
     fn create_file_correct_size() {
@@ -207,7 +284,7 @@ mod tests {
         fs::write(source_dir.join("hello.txt"), "hello world").unwrap();
 
         // Run the full pipeline: create_file -> mkfs.ext4 -> fallocate
-        create_ext4_with_size(&source_dir, &image_path, 64).unwrap();
+        create_ext4_with_size(&source_dir, &image_path, 64, &|| false).unwrap();
 
         let metadata = fs::metadata(&image_path).unwrap();
         assert_eq!(

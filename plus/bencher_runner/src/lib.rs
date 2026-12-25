@@ -21,6 +21,8 @@ mod counter;
 #[cfg(feature = "plus")]
 pub mod cpu;
 #[cfg(feature = "plus")]
+mod cutoff;
+#[cfg(feature = "plus")]
 mod deadline;
 #[cfg(feature = "plus")]
 mod error;
@@ -42,6 +44,8 @@ pub mod jailer_bin;
 mod job_lock;
 #[cfg(all(feature = "plus", target_os = "linux"))]
 pub mod kernel;
+#[cfg(all(feature = "plus", target_os = "linux"))]
+mod leftovers;
 #[cfg(feature = "plus")]
 mod local;
 #[cfg(feature = "plus")]

@@ -14,6 +14,9 @@ pub enum RootfsError {
     #[error("ext4 error: {0}")]
     Ext4(String),
 
+    #[error("Stopped before the ext4 image was built")]
+    Stopped,
+
     #[error("Path error: {0}")]
     Path(String),
 }
