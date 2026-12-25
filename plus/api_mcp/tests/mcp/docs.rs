@@ -162,7 +162,7 @@ async fn search_docs_cuts_a_long_section() {
     assert_eq!(
         markdown(&result),
         format!(
-            "[Long]({url}#fits)\n\n{part}\n\n---\n\n[Long]({url}#long)\n\n{part}\n\n**This section is cut.** `read_docs` returns all of it: {url}#long"
+            "[Long]({url}#fits)\n\n{part}\n\n---\n\n[Long]({url}#long)\n\n{part}\n\n**This section is cut.** 100 of its 4099 characters are left out. `read_docs` returns all of it: {url}#long"
         )
     );
 }

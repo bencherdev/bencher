@@ -52,7 +52,7 @@ pub fn search_tool(name: &'static str) -> Tool {
         "Search the Bencher docs, and return the best sections, each with its URL. \
          Use it first for a question about how Bencher works: `bencher` CLI flags, thresholds, \
          benchmark harnesses, CI workflows, the REST API, error codes, or self-hosting. \
-         A section over 4,000 characters is cut, and `read_docs` returns all of it at its URL. \
+         A section over 4,000 characters is cut: the rest can hold the answer, and `read_docs` returns all of it at its URL. \
          It does not search a project's data.",
         json_schema::<SearchDocsInput>(),
     )
@@ -99,7 +99,10 @@ fn found(hit: Hit, origin: &str) -> String {
     let name = heading.map_or_else(|| title.clone(), |heading| format!("{title}: {heading}"));
     let markdown = absolute(&markdown, origin);
     let section = if let Some(part) = cut(&markdown, MAX_SECTION_CHARS) {
-        format!("{part}\n\n**This section is cut.** `read_docs` returns all of it: {url}")
+        format!(
+            "{part}\n\n{note} `read_docs` returns all of it: {url}",
+            note = cut_note("section", &part, &markdown),
+        )
     } else {
         markdown.trim_end().to_owned()
     };
@@ -185,8 +188,6 @@ fn fit(markdown: &str, limit: usize, name: &str) -> String {
         .map(ToOwned::to_owned)
         .or_else(|| cut(markdown, room))
         .unwrap_or_default();
-    let all = markdown.trim_end().chars().count();
-    let missing = all.saturating_sub(part.chars().count());
     let rest = anchors(markdown).split_off(anchors(&part).len());
     let next = if rest.is_empty() {
         " Fetch the page from the web for the rest.".to_owned()
@@ -197,8 +198,16 @@ fn fit(markdown: &str, limit: usize, name: &str) -> String {
         )
     };
     format!(
-        "{part}\n\n---\n\n**This {name} is cut.** {missing} of its {all} characters are left out.{next}"
+        "{part}\n\n---\n\n{note}{next}",
+        note = cut_note(name, &part, markdown),
     )
+}
+
+/// The note that an answer holds only `part` of a page or section, and how much it leaves out.
+fn cut_note(name: &str, part: &str, markdown: &str) -> String {
+    let all = markdown.trim_end().chars().count();
+    let left_out = all.saturating_sub(part.chars().count());
+    format!("**This {name} is cut.** {left_out} of its {all} characters are left out.")
 }
 
 /// The anchors, one on each line, up to a limit.
