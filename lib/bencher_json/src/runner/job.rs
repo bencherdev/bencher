@@ -143,6 +143,11 @@ pub struct JsonJobOutput {
     /// stored
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing_profile: Option<JsonMissingProfile>,
+    /// The exit code of the command in the run that took the job's profile, present only when the
+    /// profile is stored and the command failed there. A command that a signal ended has 128 plus the
+    /// signal's number
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_exit_code: Option<i32>,
 }
 
 /// Unchecked deserialization target for `JsonNewRunJob`.
@@ -694,6 +699,7 @@ mod tests {
             }],
             error: Some("oops".into()),
             missing_profile: None,
+            profile_exit_code: None,
         };
 
         let json = serde_json::to_string(&original).unwrap();
@@ -719,6 +725,7 @@ mod tests {
             results: Vec::new(),
             error: None,
             missing_profile: None,
+            profile_exit_code: None,
         };
 
         let json = serde_json::to_string(&original).unwrap();

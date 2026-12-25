@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { fold } from "./flame";
 import { LIMITS } from "./limits";
-import { foundText, readoutOf } from "./readout";
+import { failedText, foundText, readoutOf } from "./readout";
 import { searchFor } from "./search";
 import { flameOf, nodeAt, profileOf } from "./testing";
 
@@ -110,4 +110,45 @@ test("says how many frames a search found, and their time", () => {
 	expect(text("c", nodeAt(flame, "a"))).toBe("1 frame, none in this zoom");
 	expect(text("a", nodeAt(flame, "a;b"))).toBe("1 frame, 300.00 ms, 30.0%");
 	expect(text("b", nodeAt(flame, "a"))).toBe("1 frame, 300.00 ms, 30.0%");
+});
+
+// Kills a command that failed in silence, one said of the wrong side, and the exit
+// code of one side given for both.
+test.each<[string, [number?, number?], string | undefined]>([
+	["neither", [0, 0], undefined],
+	["files that do not say", [], undefined],
+	[
+		"the profile's own",
+		[3, 0],
+		"The command failed while it was profiled: exit code 3",
+	],
+	[
+		"the base's, by a signal",
+		[0, 139],
+		"The command of the base failed while it was profiled: exit code 139 (signal 11)",
+	],
+	[
+		"both",
+		[3, 3],
+		"Both commands failed while they were profiled: exit code 3",
+	],
+	[
+		"both, in 2 ways",
+		[137, 255],
+		"Both commands failed while they were profiled: exit code 137 (signal 9), was 255",
+	],
+])("says that a command failed for %s", (_, [exitCode, baseExitCode], text) => {
+	expect(failedText({ exitCode, baseExitCode })).toBe(text);
+});
+
+// Kills a signal that no system has, and the first or the last one left out.
+test.each([
+	[128, "128"],
+	[129, "129 (signal 1)"],
+	[192, "192 (signal 64)"],
+	[193, "193"],
+])("says exit code %i as %s", (exitCode, text) => {
+	expect(failedText({ exitCode })).toBe(
+		`The command failed while it was profiled: exit code ${text}`,
+	);
 });

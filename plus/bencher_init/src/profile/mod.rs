@@ -82,13 +82,13 @@ pub(crate) trait Watch {
     /// Called over and over while the command runs.
     fn poll(&mut self);
     /// Called once, right after the command has ended.
-    fn ended(&mut self, duration: Duration);
+    fn ended(&mut self, duration: Duration, exit_code: i32);
 }
 
 /// A measured VM, whose init only waits.
 impl Watch for () {
     fn poll(&mut self) {}
-    fn ended(&mut self, _duration: Duration) {}
+    fn ended(&mut self, _duration: Duration, _exit_code: i32) {}
 }
 
 /// A profile VM's sampler and drives, all opened before the command starts, so the job cannot put
@@ -220,10 +220,10 @@ impl Watch for Profiler {
         }
     }
 
-    fn ended(&mut self, duration: Duration) {
+    fn ended(&mut self, duration: Duration, exit_code: i32) {
         let sampling = State::Failed(io::ErrorKind::Other.into());
         self.state = match std::mem::replace(&mut self.state, sampling) {
-            State::Sampling(sampler) => match sampler.stop(duration) {
+            State::Sampling(sampler) => match sampler.stop(duration, exit_code) {
                 Ok(stacks) => State::Ended {
                     stacks,
                     at: Instant::now(),

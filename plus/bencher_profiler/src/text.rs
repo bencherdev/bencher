@@ -130,6 +130,20 @@ mod tests {
         );
     }
 
+    // Kills the first of 2 names at 1 address, where the last one listed names the code.
+    #[test]
+    fn the_last_of_2_names_at_1_address_is_the_kernels() {
+        let list = b"\
+0000000000000100 T memcpy
+0000000000000100 T __memcpy
+0000000000000200 T next
+";
+
+        let names = kernel_names(&list[..], &[0x100, 0x180], &mut clock());
+
+        assert_eq!(names.unwrap(), owned(&[(0, "__memcpy"), (1, "__memcpy")]));
+    }
+
     // Kills 1 name for the whole kernel, which a guest that hides its addresses lists at 0.
     #[test]
     fn a_list_without_addresses_names_nothing() {

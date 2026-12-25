@@ -48,3 +48,39 @@ test.each<[string, string[], Opened]>([
 	);
 	expect(opened).toEqual(expected);
 });
+
+// Kills the exit code of a command whose profile the base takes the place of, one
+// that then reads as the base's own, and the base's lost where neither is drawn.
+test.each<[string, Opened, Opened]>([
+	[
+		"in its place",
+		{ flame: BASE as unknown as Flame, exitCode: 139 },
+		{
+			flame: BASE as unknown as Flame,
+			profile: "empty",
+			exitCode: 3,
+			baseExitCode: 139,
+		},
+	],
+	[
+		"no more than it",
+		{ refusal: "empty", exitCode: 139 },
+		{ refusal: "empty", exitCode: 3, baseExitCode: 139 },
+	],
+])(
+	"says how both commands ended with the base drawn %s",
+	async (_, alone, expected) => {
+		vi.mocked(readProfile).mockImplementation(async ({ profile }) =>
+			(await profile.text()) === OWN
+				? { refusal: "empty", exitCode: 3 }
+				: alone,
+		);
+		const opened = await openStored(
+			api,
+			"hashbrown",
+			{ profile: stored(OWN), base: stored(BASE), baseAlone: true },
+			new AbortController().signal,
+		);
+		expect(opened).toEqual(expected);
+	},
+);

@@ -2183,6 +2183,7 @@ async fn completed_output(
                     results: Vec::new(),
                     error: Some(error),
                     missing_profile: None,
+                    profile_exit_code: None,
                 };
                 store_output(log, context, job, &output).await;
             },

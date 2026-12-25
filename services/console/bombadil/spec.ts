@@ -238,6 +238,9 @@ const locationOf = (window: Window) =>
 const keyOf = (document: Document, window: Window) =>
 	`${locationOf(window)} ${shape(document)}`;
 
+/** The part of a control's name that counts what its page drew before it, so each load has its own. */
+const GENERATED = /^cl-\d+-/;
+
 /**
  * What a reload must bring back: the location and the title, and with a
  * query, every filter shown outside a dialog, since the query is where they
@@ -268,7 +271,9 @@ const signatureOf = (document: Document, window: Window) => {
 						),
 					]
 						.filter((radio) => radio.checked)
-						.map((radio) => `${radio.name}=${radio.value}`),
+						.map(
+							(radio) => `${radio.name.replace(GENERATED, "")}=${radio.value}`,
+						),
 					selects: [
 						...document.querySelectorAll<HTMLSelectElement>(
 							"select:not(dialog *, [role=dialog] *)",
@@ -917,6 +922,13 @@ const reloadPage = registerCustomAction(
 	"reloadPage",
 	async (document, window) => {
 		await quiet(document);
+		// A profile draws once its reader comes near it, and stays drawn after they
+		// leave, so only a place near it brings its view back.
+		const profile = document.querySelector("#profile");
+		if (profile) {
+			profile.scrollIntoView({ behavior: "instant" });
+			await quiet(document);
+		}
 		const check: ReloadCheck = {
 			scroll: window.scrollY,
 			before: signatureOf(document, window),
@@ -940,12 +952,16 @@ const compareReload = registerCustomAction(
 		if (!check) {
 			return;
 		}
-		// A plot draws once it is on screen, and a reload may start at the top.
-		window.scrollTo(0, check.scroll);
+		// A plot draws once it is on screen, a reload may start at the top, and the
+		// page may still be too short for the place it was at.
+		const goBack = () =>
+			window.scrollTo({ top: check.scroll, behavior: "instant" });
+		goBack();
 		const deadline = performance.now() + SETTLE_MS;
 		let after = signatureOf(document, window);
 		while (after !== check.before && performance.now() < deadline) {
 			await new Promise((resolve) => setTimeout(resolve, 50));
+			goBack();
 			after = signatureOf(document, window);
 		}
 		window.sessionStorage.setItem(

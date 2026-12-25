@@ -22,7 +22,7 @@ use crate::{
             ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, cancel_overdue_profile_now,
             end_job_failed_now, jobs_between_executions, overdue_profiles,
         },
-        job_profile::missing_profile,
+        job_profile::{ProfileOutcome, profile_outcome},
     },
     write_conn,
 };
@@ -224,6 +224,7 @@ pub async fn finish_failed_job(
         results,
         error: Some(error),
         missing_profile: None,
+        profile_exit_code: None,
     };
     if let Err(e) = context
         .oci_storage()
@@ -405,7 +406,7 @@ pub fn is_unparsable(error: &bencher_oci_storage::OciStorageError) -> bool {
 }
 
 /// The job's output, with its results to process from each iteration's stored output, in order, and
-/// why it has no profile, if it asked for one.
+/// what became of its profile, if it asked for one.
 pub async fn assemble_output(
     log: &Logger,
     context: &ApiContext,
@@ -416,10 +417,12 @@ pub async fn assemble_output(
     for (execution, output) in stored_outputs(context, job_executions).await? {
         results.extend(execution_runs(job, execution, execution.status, output));
     }
+    let ProfileOutcome { missing, exit_code } = profile_outcome(log, context, job_executions).await;
     Ok(JsonJobOutput {
         results,
         error: None,
-        missing_profile: missing_profile(log, context, job_executions).await,
+        missing_profile: missing,
+        profile_exit_code: exit_code,
     })
 }
 
@@ -500,6 +503,7 @@ fn gap(output: JsonJobOutput, declared: &[ArtifactPath]) -> JsonIterationOutput 
         results,
         error,
         missing_profile: _,
+        profile_exit_code: _,
     } = output;
     // The artifacts that failed to upload are named whether or not the run counts, and an
     // execution with no run stored none of its declared artifacts.

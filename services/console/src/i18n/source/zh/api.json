@@ -335,6 +335,7 @@
 	"➕ Bencher Plus: List all jobs for a project. The job output is not included in the list response. If the project is public, then the user does not need to be authenticated. If the project is private, then the user must be authenticated and have `view` permissions for the project, or provide a valid project key for the project. By default, the jobs are sorted by creation date time in reverse chronological order. The HTTP response header `X-Total-Count` contains the total number of jobs.": "➕ Bencher Plus：列出项目的所有 Job。列表响应中不包含 Job 的输出。如果项目是公开的，则用户无需经过身份验证。如果项目是私有的，则用户必须经过身份验证并对该项目拥有 `view` 权限，或者提供该项目的有效项目密钥。默认情况下，Job 按创建日期时间倒序排序。HTTP 响应头 `X-Total-Count` 包含 Job 的总数。",
 	"Filter by job status.": "按 Job 状态过滤。",
 	"Why the job has no profile, present only when it asked for one with `profile` and none is stored": "Job 没有性能剖析的原因，仅当它用 `profile` 请求了性能剖析而没有存储任何性能剖析时存在",
+	"The exit code of the command in the run that took the job's profile, present only when the profile is stored and the command failed there. A command that a signal ended has 128 plus the signal's number": "在采集 Job 性能剖析的那次运行中，命令的退出码，仅当性能剖析已存储且命令在那次运行中失败时存在。被信号终止的命令，其值为 128 加上信号编号",
 	"Present only for a job submitted with a callback": "仅对提交时带有回调的 Job 存在",
 	"The HTTP status of the last response, if any attempt got one": "最后一次响应的 HTTP 状态（如果有任何一次尝试收到响应）",
 	"Job configuration (only included when claimed by a runner)": "Job 配置（仅在被 Runner 认领时包含）",

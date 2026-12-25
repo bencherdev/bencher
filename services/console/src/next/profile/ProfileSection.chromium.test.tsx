@@ -14,6 +14,7 @@ import ReportProfile from "../report/ReportProfile";
 import type { View } from "./changes";
 import go from "./fixtures/go.pprof?url";
 import { LIMITS } from "./limits";
+import { endedWith, withoutSamples } from "./testing";
 
 const OWN = "00000000-0000-4000-8000-0000000000b1";
 const BASE = "00000000-0000-4000-8000-0000000000b2";
@@ -280,6 +281,135 @@ test.each<[string, JsonBaseProfile, Answer, string]>([
 	},
 );
 
+// Kills a failed command that goes unsaid, one said of the wrong side, a graph that
+// it hides, and one said of a file that the job wrote itself or that says nothing.
+test.each<
+	[string, number | undefined, number | undefined, boolean, string | undefined]
+>([
+	[
+		"the profile",
+		3,
+		undefined,
+		true,
+		"The command failed while it was profiled: exit code 3",
+	],
+	[
+		"its base",
+		0,
+		137,
+		true,
+		"The command of the base failed while it was profiled: exit code 137 (signal 9)",
+	],
+	[
+		"both",
+		3,
+		3,
+		true,
+		"Both commands failed while they were profiled: exit code 3",
+	],
+	["a file of the job", 3, undefined, false, undefined],
+	["a profile that does not say", undefined, undefined, true, undefined],
+])(
+	"draws and says of %s that its command failed",
+	async (_, own, other, isBenchers, text) => {
+		const file = await goFile();
+		const ended = async (exitCode: number | undefined) =>
+			exitCode === undefined ? file : endedWith(file, exitCode);
+		open(
+			{ [OWN]: await ended(own), [BASE]: await ended(other) },
+			isBenchers
+				? { base: base() }
+				: { own: { path: "out/parser.pprof", profile: false } },
+		);
+		await expect.element(graph()).toBeInTheDocument();
+		const said = page.getByText(/failed while/).elements();
+		expect(said.map((element) => element.textContent)).toEqual(
+			text ? [text] : [],
+		);
+		// A warning, above the graph that it is about.
+		for (const line of said) {
+			const banner = line.closest<HTMLElement>("[data-status]");
+			expect(banner?.dataset.status).toBe("warning");
+			expect(banner?.role).toBe("status");
+			expect(line.compareDocumentPosition(graph().element())).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		}
+	},
+);
+
+// Kills a command that failed before its first sample, where only the missing
+// samples are said, one said of the wrong side, and one read from a job's own file.
+test.each<[string, boolean, boolean, boolean, string, string | undefined]>([
+	[
+		"the profile",
+		true,
+		false,
+		true,
+		"This profile has no samples",
+		"The command failed while it was profiled: exit code 3",
+	],
+	[
+		"its base",
+		false,
+		true,
+		true,
+		"The base has no samples",
+		"The command of the base failed while it was profiled: exit code 3",
+	],
+	[
+		"both",
+		true,
+		true,
+		true,
+		"This profile has no samples",
+		"Both commands failed while they were profiled: exit code 3",
+	],
+	[
+		"a file of the job",
+		true,
+		false,
+		false,
+		"This profile has no samples",
+		undefined,
+	],
+])(
+	"says of %s without samples that its command failed",
+	async (_, own, other, isBenchers, empty, text) => {
+		const file = await goFile();
+		const failed = await endedWith(await withoutSamples(file), 3);
+		open(
+			{ [OWN]: own ? failed : file, [BASE]: other ? failed : file },
+			isBenchers
+				? { base: base() }
+				: { own: { path: "out/parser.pprof", profile: false } },
+		);
+		await expect.element(page.getByText(empty)).toBeInTheDocument();
+		expect(graph().elements()).toHaveLength(own ? 0 : 1);
+		const said = page.getByText(/failed while/).elements();
+		expect(said.map((element) => element.textContent)).toEqual(
+			text ? [text] : [],
+		);
+	},
+);
+
+// Kills the graph of the last file, and how its command ended, that stand for the
+// next one while it loads.
+test("another file takes down the graph and the failed command at once", async () => {
+	const { setOwn } = open({
+		[OWN]: await endedWith(await goFile(), 3),
+		[BASE]: "never",
+	});
+	const said = page.getByText(/failed while/);
+	await expect.element(said).toBeInTheDocument();
+	setOwn(artifact(BASE));
+	await expect
+		.element(page.getByRole("img", { name: "Loading the profile" }))
+		.toBeInTheDocument();
+	expect(said.elements()).toEqual([]);
+	expect(graph().elements()).toEqual([]);
+});
+
 // Kills files that load for a reader who never comes near them.
 test("asks for the files once the reader comes near", async () => {
 	const { asked, setOwn } = open({ [OWN]: await goFile() }, { above: 5_000 });
@@ -336,7 +466,7 @@ test("a long branch name never pushes a phone sideways", async () => {
 	expect(link.right).toBeLessThanOrEqual(PHONE);
 });
 
-test("axe finds nothing in a comparison, a missing base, a failure, or a file that is gone", async () => {
+test("axe finds nothing in a comparison, a missing base, a failed command, a failure, or a file that is gone", async () => {
 	const file = await goFile();
 	const cases: [
 		Parameters<typeof open>[0],
@@ -352,6 +482,11 @@ test("axe finds nothing in a comparison, a missing base, a failure, or a file th
 			{ [OWN]: file },
 			{ missingBase: MissingBaseReason.NoneBefore },
 			() => expect.element(graph()).toBeInTheDocument(),
+		],
+		[
+			{ [OWN]: await endedWith(file, 3) },
+			{},
+			() => expect.element(page.getByText(/failed while/)).toBeInTheDocument(),
 		],
 		[
 			{ [OWN]: "network" },

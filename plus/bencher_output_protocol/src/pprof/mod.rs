@@ -30,6 +30,7 @@ pub fn encode(stacks: &Stacks, lines: &[Vec<Line>]) -> Vec<u8> {
         programs,
         stacks,
         counts,
+        exit_code,
         runtimes: _,
     } = stacks;
     let mut profile = Profile {
@@ -62,12 +63,13 @@ pub fn encode(stacks: &Stacks, lines: &[Vec<Line>]) -> Vec<u8> {
         cut,
         overflowed,
     } = counts;
-    for (name, count) in [
-        ("lost_samples", lost),
-        ("cut_stacks", cut),
-        ("overflowed_samples", overflowed),
+    for comment in [
+        format!("lost_samples: {lost}"),
+        format!("cut_stacks: {cut}"),
+        format!("overflowed_samples: {overflowed}"),
+        format!("exit_code: {exit_code}"),
     ] {
-        comments.push(profile.strings.index(&format!("{name}: {count}")));
+        comments.push(profile.strings.index(&comment));
     }
 
     let main = main_file(stacks, programs);
@@ -597,6 +599,7 @@ mod tests {
                 cut: 5,
                 overflowed: 6,
             },
+            exit_code: 139,
         }
     }
 
@@ -670,7 +673,12 @@ mod tests {
         );
         assert_eq!(
             profile.comments,
-            ["lost_samples: 4", "cut_stacks: 5", "overflowed_samples: 6"]
+            [
+                "lost_samples: 4",
+                "cut_stacks: 5",
+                "overflowed_samples: 6",
+                "exit_code: 139"
+            ]
         );
         let [file, kernel, ..] = profile.mappings.as_slice() else {
             panic!("a file and the kernel are mapped");

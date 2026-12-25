@@ -408,14 +408,19 @@ pub fn execution_paths(
 /// The job's output without each failure that a runner listed for a file an execution of the job
 /// stored after all, as a finish that the completion overtook stores it: the stored row wins.
 ///
-/// So does the row of the job's profile, over why the job has none.
+/// So does the row of the job's profile, over why the job has none. How the command of a profile
+/// failed is said only beside its row.
 pub fn without_stored_failures(
     conn: &mut DbConnection,
     job_id: JobId,
     mut output: JsonJobOutput,
 ) -> QueryResult<JsonJobOutput> {
-    if output.missing_profile.is_some() && profile_is_stored(conn, job_id)? {
-        output.missing_profile = None;
+    if output.missing_profile.is_some() || output.profile_exit_code.is_some() {
+        if profile_is_stored(conn, job_id)? {
+            output.missing_profile = None;
+        } else {
+            output.profile_exit_code = None;
+        }
     }
     if output
         .results

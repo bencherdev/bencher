@@ -738,7 +738,7 @@ async fn handle_result(
             return handle_canceled(log, context, execution_id, job.id).await;
         },
         RunResult::Completed(results) => {
-            let failure = run_failure(&results);
+            let failure = run_failure(&results, execution.is_profile(job));
             let fails_job = !job.config.allow_failure.unwrap_or_default();
             (results, failure, fails_job)
         },
@@ -815,6 +815,7 @@ async fn kept_output(
         results,
         error: failure,
         missing_profile: None,
+        profile_exit_code: None,
     })
 }
 
@@ -948,14 +949,15 @@ async fn handle_canceled(
 }
 
 /// Why a run the runner reported as completed failed, if it did: it has no result, or it exited
-/// non-zero, which a runner reports as completed under `allow_failure`.
-fn run_failure(results: &[JsonIterationOutput]) -> Option<String> {
+/// non-zero, which a runner reports as completed under `allow_failure`. A run that takes the job's
+/// profile takes it whatever its command exits with.
+fn run_failure(results: &[JsonIterationOutput], is_profile: bool) -> Option<String> {
     if results.is_empty() {
         return Some("The runner reported no result for the run".to_owned());
     }
     results
         .iter()
-        .find(|result| result.exit_code != 0)
+        .find(|result| result.exit_code != 0 && !is_profile)
         .map(|result| {
             format!(
                 "Benchmark exited with non-zero exit code: {}",

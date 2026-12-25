@@ -87,8 +87,9 @@ impl Sampler {
         Ok(())
     }
 
-    /// Stops the clock, and folds what is left for a command that ran for `duration`.
-    pub(super) fn stop(mut self, duration: Duration) -> io::Result<Stacks> {
+    /// Stops the clock, and folds what is left for a command that ran for `duration` and ended with
+    /// `exit_code`.
+    pub(super) fn stop(mut self, duration: Duration, exit_code: i32) -> io::Result<Stacks> {
         for ring in &self.rings {
             ring.stop()?;
         }
@@ -99,7 +100,7 @@ impl Sampler {
             .map(Ring::lost)
             .sum::<io::Result<_>>()?;
         let duration = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
-        Ok(self.folder.finish(PERIOD, duration, lost))
+        Ok(self.folder.finish(PERIOD, duration, exit_code, lost))
     }
 
     fn drain(&mut self, settled: u64) {

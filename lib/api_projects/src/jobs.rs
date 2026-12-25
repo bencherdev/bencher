@@ -362,11 +362,16 @@ fn with_recorded_error(
     let Some(error) = error else {
         return stored;
     };
-    let (results, missing_profile) =
-        stored.map_or_default(|output| (output.results, output.missing_profile));
-    Some(JsonJobOutput {
-        results,
-        error: Some(error),
-        missing_profile,
+    Some(match stored {
+        Some(output) => JsonJobOutput {
+            error: Some(error),
+            ..output
+        },
+        None => JsonJobOutput {
+            results: Vec::new(),
+            error: Some(error),
+            missing_profile: None,
+            profile_exit_code: None,
+        },
     })
 }

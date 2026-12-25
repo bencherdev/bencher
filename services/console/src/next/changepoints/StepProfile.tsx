@@ -15,33 +15,41 @@ const StepProfile = (props: {
 	onZoomChange: (zoom: string | undefined) => void;
 	view: View;
 	onViewChange: (view: View) => void;
-}) => (
-	<ProfileSection
-		id={PROFILE_ID}
-		ref={props.ref}
-		profile={props.profile.after ?? props.profile.before}
-		base={props.profile.after ? props.profile.before : undefined}
-		baseAlone
-		sides={() => [
-			sideOf("Before", props.profile.before, props.profile.missing_before),
-			sideOf("After", props.profile.after, props.profile.missing_after),
-		]}
-		names={{
-			profile: props.profile.after ? nameOf("After") : nameOf("Before"),
-			base: nameOf("Before"),
-		}}
-		zoom={props.zoom}
-		onZoomChange={props.onZoomChange}
-		view={props.view}
-		onViewChange={props.onViewChange}
-	/>
-);
+}) => {
+	const drawn = () => (props.profile.after ? "After" : "Before");
+	return (
+		<ProfileSection
+			id={PROFILE_ID}
+			ref={props.ref}
+			profile={props.profile.after ?? props.profile.before}
+			base={props.profile.after ? props.profile.before : undefined}
+			baseAlone
+			sides={() => [
+				sideOf("Before", props.profile.before, props.profile.missing_before),
+				sideOf("After", props.profile.after, props.profile.missing_after),
+			]}
+			names={{
+				profile: nameOf("profile", drawn()),
+				base: nameOf("profile", "Before"),
+			}}
+			commands={{
+				command: nameOf("command", drawn()),
+				baseCommand: nameOf("command", "Before"),
+			}}
+			zoom={props.zoom}
+			onZoomChange={props.onZoomChange}
+			view={props.view}
+			onViewChange={props.onViewChange}
+		/>
+	);
+};
 
 export default StepProfile;
 
 type Place = "Before" | "After";
 
-const nameOf = (place: Place) => `The profile ${place.toLowerCase()} the step`;
+const nameOf = (what: "profile" | "command", place: Place) =>
+	`The ${what} ${place.toLowerCase()} the step`;
 
 const sideOf = (
 	place: Place,
@@ -52,8 +60,8 @@ const sideOf = (
 		return { label: place, report: profile.report, version: profile.version };
 	}
 	return missing === "evicted"
-		? `${nameOf(place)} was evicted`
+		? `${nameOf("profile", place)} was evicted`
 		: missing === "never_taken"
 			? `No profile ${place.toLowerCase()} the step`
-			: `${nameOf(place)} was not found`;
+			: `${nameOf("profile", place)} was not found`;
 };

@@ -14822,6 +14822,12 @@
               }
             ]
           },
+          "profile_exit_code": {
+            "nullable": true,
+            "description": "The exit code of the command in the run that took the job's profile, present only when the profile is stored and the command failed there. A command that a signal ended has 128 plus the signal's number",
+            "type": "integer",
+            "format": "int32"
+          },
           "results": {
             "description": "Per-iteration results",
             "type": "array",

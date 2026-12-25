@@ -58,6 +58,7 @@ export const profileOf = (
 		periodType: { type: "cpu", unit: "nanoseconds" },
 		duration: 10e9,
 		lost: undefined,
+		exitCode: undefined,
 		text: 0,
 		...over,
 	};
@@ -67,6 +68,75 @@ export const flameOf = (
 	own: Readonly<Record<string, number>>,
 	base?: Readonly<Record<string, number>>,
 ): Flame => fold(profileOf(own), base && profileOf(base), LIMITS);
+
+/** A gzipped pprof whose writer also says how its command ended. */
+export const endedWith = async (
+	file: Blob,
+	exitCode: number,
+): Promise<Blob> => {
+	const bytes = await inflated(file);
+	const strings = fieldsOf(bytes).filter(({ field }) => field === STRING);
+	const text = new TextEncoder().encode(`exit_code: ${exitCode}`);
+	// A message takes more fields at its end: 1 more string, and a comment that is it.
+	const more = Uint8Array.of(
+		(STRING << 3) | 2,
+		text.length,
+		...text,
+		COMMENT << 3,
+		...varint(strings.length),
+	);
+	return gzipped([bytes, more]);
+};
+
+/** A gzipped pprof less its samples, as a command that ends at once leaves it. */
+export const withoutSamples = async (file: Blob): Promise<Blob> => {
+	const bytes = await inflated(file);
+	return gzipped(
+		fieldsOf(bytes)
+			.filter(({ field }) => field !== SAMPLE)
+			.map(({ start, end }) => bytes.subarray(start, end)),
+	);
+};
+
+const inflated = async (file: Blob) => {
+	const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
+	return new Uint8Array(await new Response(stream).arrayBuffer());
+};
+
+const gzipped = (parts: Uint8Array<ArrayBuffer>[]) =>
+	new Response(
+		new Blob(parts).stream().pipeThrough(new CompressionStream("gzip")),
+	).blob();
+
+const SAMPLE = 2;
+const STRING = 6;
+const COMMENT = 13;
+
+const varint = (value: number): number[] =>
+	value < 0x80 ? [value] : [(value & 0x7f) | 0x80, ...varint(value >>> 7)];
+
+/** A message's fields, and where each lies in it. */
+const fieldsOf = (bytes: Uint8Array) => {
+	const fields: { field: number; start: number; end: number }[] = [];
+	let at = 0;
+	const next = () => {
+		let [value, shift, byte] = [0, 0, 0];
+		do {
+			byte = bytes[at++] as number;
+			value += (byte & 0x7f) * 2 ** shift;
+			shift += 7;
+		} while (byte >= 0x80);
+		return value;
+	};
+	while (at < bytes.length) {
+		const start = at;
+		const tag = next();
+		const value = next();
+		at += (tag & 7) === 2 ? value : 0;
+		fields.push({ field: tag >>> 3, start, end: at });
+	}
+	return fields;
+};
 
 /** The node at the end of a path of names from the root, `main;parse`. */
 export const nodeAt = (flame: Flame, path: string): number => {

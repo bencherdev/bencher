@@ -296,6 +296,18 @@ describe("a file pprof-format wrote", () => {
 		).toBe(12);
 	});
 
+	// Kills a file whose failed command goes unread, and one said to have failed
+	// by a comment of something else.
+	test.each([
+		[["lost_samples: 0", "exit_code: 139"], 139],
+		[["exit_code: 0"], 0],
+		[["built with exit_code: 3"], undefined],
+		[["exit_code: 3 of 4"], undefined],
+		[[], undefined],
+	])("reads how the command ended from %j", (comments, expected) => {
+		expect(read(written({ comments })).exitCode).toBe(expected);
+	});
+
 	test("refuses a value no JavaScript number holds exactly", () => {
 		const values = [1, 2n ** 53n + 1n];
 		expect(

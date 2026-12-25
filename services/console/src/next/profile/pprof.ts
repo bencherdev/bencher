@@ -26,6 +26,8 @@ export interface Profile {
 	duration: number;
 	/** The samples the profiler could not keep, when the file says. */
 	lost: number | undefined;
+	/** What the profiled command ended with, when the file says: 128 more than its number for a signal. */
+	exitCode: number | undefined;
 	/** Characters of the strings read from the file. */
 	text: number;
 }
@@ -43,8 +45,9 @@ export interface PprofFunction {
 /** A line whose function the file does not name. */
 export const NONE = 0xffffffff;
 
-/** The comment that carries the count of lost samples, since pprof has no field for it. */
+/** The comments that carry the count of lost samples and the command's exit code, since pprof has no field for them. */
 const LOST = /^lost_samples: (\d{1,15})$/;
+const EXIT_CODE = /^exit_code: (\d{1,15})$/;
 
 const VARINT = 0;
 const FIXED64 = 1;
@@ -189,6 +192,13 @@ export const readPprof = (bytes: Uint8Array, limits: Limits): Profile => {
 		stackStarts[sample] = stacks.length;
 	});
 
+	const comments = messages.comments.map(text);
+	const numberIn = (comment: RegExp) =>
+		comments
+			.map((each) => comment.exec(each)?.[1])
+			.map((number) => (number === undefined ? undefined : Number(number)))
+			.find((number) => number !== undefined);
+
 	return {
 		types,
 		values,
@@ -202,10 +212,8 @@ export const readPprof = (bytes: Uint8Array, limits: Limits): Profile => {
 		period,
 		periodType: valueTypes(messages.periodType).at(-1),
 		duration,
-		lost: messages.comments
-			.map((comment) => LOST.exec(text(comment))?.[1])
-			.map((count) => (count === undefined ? undefined : Number(count)))
-			.find((count) => count !== undefined),
+		lost: numberIn(LOST),
+		exitCode: numberIn(EXIT_CODE),
 		text: strings.length,
 	};
 };
@@ -280,7 +288,7 @@ const readTop = (bytes: Uint8Array, limits: Limits) => {
 	return { messages, period, duration };
 };
 
-/** How many comments are searched for the lost samples. */
+/** How many comments are read. */
 const COMMENTS = 64;
 
 const each = (

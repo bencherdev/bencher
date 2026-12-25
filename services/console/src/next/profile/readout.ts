@@ -3,7 +3,7 @@ import { formatChange, formatMeasure } from "../plot/format";
 import { amountOf, type Change, changeOf, type View } from "./changes";
 import { type Flame, type Side, textOf } from "./flame";
 import { holds } from "./layout";
-import type { Undrawn } from "./open";
+import type { Ended, Undrawn } from "./open";
 import type { Found } from "./search";
 
 /** What the status line says of a node. */
@@ -94,6 +94,41 @@ const REFUSALS: Readonly<Record<Undrawn, string>> = {
 	"long-name": "has a name too long to draw",
 	"too-slow": "takes too long to draw",
 	failed: "did not load",
+};
+
+/** Which of the profiled commands failed, and how, in one line; undefined for none. */
+export const failedText = (
+	{ exitCode, baseExitCode }: Ended,
+	{ command, baseCommand }: CommandNames = COMMANDS,
+): string | undefined => {
+	if (exitCode && baseExitCode) {
+		const was =
+			exitCode === baseExitCode ? "" : `, was ${endText(baseExitCode)}`;
+		return `Both commands failed while they were profiled: exit code ${endText(exitCode)}${was}`;
+	}
+	const failed = exitCode || baseExitCode;
+	return failed
+		? `${exitCode ? command : baseCommand} failed while it was profiled: exit code ${endText(failed)}`
+		: undefined;
+};
+
+/** What it calls the command of a profile, and that of its base. */
+export interface CommandNames {
+	command: string;
+	baseCommand: string;
+}
+
+const COMMANDS: CommandNames = {
+	command: "The command",
+	baseCommand: "The command of the base",
+};
+
+/** An exit code, with the signal that it stands for, if it does. */
+const endText = (exitCode: number) => {
+	const signal = exitCode - 128;
+	return signal >= 1 && signal <= 64
+		? `${exitCode} (signal ${signal})`
+		: `${exitCode}`;
 };
 
 const bothSides = (flame: Flame, text: (side: Side) => string): string =>

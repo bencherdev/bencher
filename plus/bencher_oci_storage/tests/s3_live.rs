@@ -452,6 +452,7 @@ async fn job_output(storage: &OciStorage, path: &str, project: &bencher_oci_stor
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
 
     storage

@@ -438,6 +438,7 @@ async fn process_job_with_adapter(
         results,
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
