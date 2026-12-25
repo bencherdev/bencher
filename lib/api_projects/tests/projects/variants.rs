@@ -4556,6 +4556,7 @@ async fn a_near_miss_of_a_reserved_key_is_refused() {
             "bencher\u{fe0f}.source",
             r"`bencher\u{fe0f}.source` is reserved",
         ),
+        ("bencher\u{1}.source", r"`bencher\u{1}.source` is reserved"),
     ]
     .into_iter()
     .enumerate()

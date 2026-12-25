@@ -81,6 +81,9 @@ pub fn is_valid_parameter_key(parameter_key: &str) -> bool {
 /// Whether the key starts with the reserved prefix, in any ASCII case, once NFKC folds its
 /// compatibility forms and every character that does not show is removed, with the whitespace that
 /// only such a character kept from the start of the key.
+///
+/// A letter of another script that looks like an ASCII one is another letter here, so only the
+/// exact key, and never how it reads, says that Bencher wrote a line.
 fn is_reserved_parameter_key(parameter_key: &str) -> bool {
     let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(parameter_key);
     let mut shown = normalized
@@ -94,11 +97,14 @@ fn is_reserved_parameter_key(parameter_key: &str) -> bool {
     })
 }
 
-/// Whether the character does not show by itself, as a zero width space or a variation selector.
-/// NFKC gives each one only others like it, so removing them before it would find no more keys.
+/// Whether the character does not show by itself, as a zero width space, a variation selector, or a
+/// control character. NFKC gives each one only others like it, so removing them before it would
+/// find no more keys.
 fn is_hidden(character: char) -> bool {
-    CodePointMapData::<GeneralCategory>::new().get(character) == GeneralCategory::Format
-        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
+    matches!(
+        CodePointMapData::<GeneralCategory>::new().get(character),
+        GeneralCategory::Control | GeneralCategory::Format
+    ) || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
 }
 
 /// The string value of one benchmark parameter.
@@ -190,6 +196,10 @@ mod tests {
             "\u{200b}\tbencher.source",
             "\u{feff}\u{a0}bencher.source",
             "\u{200b} \u{200b} bencher.source",
+            "\u{1}bencher.source",
+            "bencher\u{1}.source",
+            "ben\tcher.source",
+            "bencher\u{85}.source",
         ] {
             assert!(is_reserved(key), "{key:?}");
         }
@@ -199,6 +209,7 @@ mod tests {
             "my.bencher.source",
             "benchers.source",
             "b\u{e9}ncher.source",
+            "b\u{435}ncher.source",
             "\u{65e5}\u{672c}\u{8a9e}",
             "\u{200b} my bencher.source",
             "ben cher.source",
@@ -213,11 +224,16 @@ mod tests {
     fn a_reserved_key_reads_as_one_through_any_character_that_does_not_show() {
         let categories = CodePointMapData::<GeneralCategory>::new();
         let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
-        let hidden =
-            |c: &char| categories.get(*c) == GeneralCategory::Format || ignorable.contains(*c);
+        let hidden = |c: &char| {
+            matches!(
+                categories.get(*c),
+                GeneralCategory::Control | GeneralCategory::Format
+            ) || ignorable.contains(*c)
+        };
         let key = "bencher.source";
         for character in ('\0'..=char::MAX).filter(hidden) {
-            for at in 0..key.len() {
+            // No key starts with whitespace, which some control characters are.
+            for at in usize::from(character.is_whitespace())..key.len() {
                 let mut hiding = key.to_owned();
                 hiding.insert(at, character);
                 assert!(is_reserved(&hiding), "{hiding:?}");
