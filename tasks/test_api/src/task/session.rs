@@ -42,7 +42,7 @@ pub enum ApiLog {
 pub enum Mark {
     /// The file's length.
     Len(u64),
-    /// Every message Fly held.
+    /// Every line Fly returned.
     Seen(HashSet<String>),
 }
 
@@ -67,6 +67,20 @@ impl ApiLog {
             Self::File(_) => (Duration::from_secs(10), Duration::from_millis(100)),
             // Fly ships each line to its log store a few seconds after the app writes it.
             Self::Fly(_) => (Duration::from_mins(1), Duration::from_secs(2)),
+        }
+    }
+
+    /// How long an email the API should not have sent gets to show up, once the log holds every
+    /// email it should have.
+    #[cfg(feature = "plus")]
+    fn extra_wait(&self) -> Duration {
+        match self {
+            // The API writes its lines in the order it logs them, so the file never holds an email
+            // without every earlier one.
+            Self::File(_) => Duration::ZERO,
+            // Fly promises neither an order nor a time of arrival, so an extra email gets as long
+            // as a missing one.
+            Self::Fly(_) => self.wait().0,
         }
     }
 
@@ -98,17 +112,36 @@ impl ApiLog {
         })
     }
 
-    /// The code in the newest sign-in email to `email` that the API logged after `mark`, once
-    /// there is one.
+    /// Check that the API logged exactly `sent` sign-in emails to `email` after `mark`, given that
+    /// the last sign-in it answered was for `last`.
     #[cfg(feature = "plus")]
-    pub fn sign_in_code(&self, mark: &Mark, email: &str) -> anyhow::Result<String> {
-        logged(self, mark, email, code)
-    }
-
-    /// How many sign-in emails to `email` the API logged after `mark`.
-    #[cfg(feature = "plus")]
-    pub fn sign_in_emails(&self, mark: &Mark, email: &str) -> anyhow::Result<usize> {
-        Ok(emails(&self.lines_after(mark)?, email, code).count())
+    pub fn check_sign_in_emails(
+        &self,
+        mark: &Mark,
+        email: &str,
+        sent: usize,
+        last: &str,
+    ) -> anyhow::Result<()> {
+        let (wait, poll) = self.wait();
+        let mut emails = SignInEmails {
+            email,
+            sent,
+            last,
+            wait,
+            extra_wait: self.extra_wait(),
+            lines: Vec::new(),
+        };
+        let started = Instant::now();
+        loop {
+            let waited = started.elapsed();
+            let settled = emails
+                .poll(self.lines_after(mark)?, waited)
+                .map_err(|e| anyhow::anyhow!("In {}: {e}", self.describe()))?;
+            if settled {
+                return Ok(());
+            }
+            thread::sleep(poll);
+        }
     }
 
     fn describe(&self) -> String {
@@ -119,7 +152,63 @@ impl ApiLog {
     }
 }
 
-/// Every line the Fly.io app logged that Fly still holds, oldest first.
+/// The sign-in emails an API log must hold: `sent` to `email`, and 1 to `last`. A poll of the log may
+/// give a line late, out of order, or no longer, so each line that any poll gave counts, once: the
+/// API stamps every line with its time to the nanosecond, so no 2 emails share one.
+#[cfg(feature = "plus")]
+struct SignInEmails<'a> {
+    email: &'a str,
+    sent: usize,
+    last: &'a str,
+    /// How long the log gets to hold every email.
+    wait: Duration,
+    /// How long the log gets to hold an extra one.
+    extra_wait: Duration,
+    /// Each line a poll gave so far.
+    lines: Vec<String>,
+}
+
+#[cfg(feature = "plus")]
+impl SignInEmails<'_> {
+    /// Add the `lines` a poll gave `waited` after the last sign-in, and return whether the count is
+    /// settled. It fails once the wait is over and an email is missing or extra.
+    fn poll(&mut self, lines: Vec<String>, waited: Duration) -> anyhow::Result<bool> {
+        for line in lines {
+            if !self.lines.contains(&line) {
+                self.lines.push(line);
+            }
+        }
+        let emails = self.times(self.email);
+        let last = self.times(self.last);
+        let complete = emails.len() == self.sent && !last.is_empty();
+        anyhow::ensure!(
+            complete || waited < self.wait,
+            "{email} got {count} of {sent} sign-in emails, and {last_email} got {last_count} of 1. \
+             After {waited:.1?} the log held {lines} lines, with sign-in emails to {email} at \
+             {emails:?} and to {last_email} at {last:?}",
+            email = self.email,
+            count = emails.len(),
+            sent = self.sent,
+            last_email = self.last,
+            last_count = last.len(),
+            lines = self.lines.len(),
+        );
+        Ok(complete && waited >= self.extra_wait)
+    }
+
+    /// When the API logged each sign-in email to `email`, oldest first.
+    fn times(&self, email: &str) -> Vec<String> {
+        let mut times: Vec<_> = emails(&self.lines, email, code)
+            .map(|(time, _code)| time)
+            .collect();
+        times.sort_unstable();
+        times
+    }
+}
+
+/// The newest lines of the Fly.io app, at most 100. Fly promises neither their order nor when a new
+/// line is among them.
+/// <https://fly.io/docs/monitoring/logs-api-options/>
 fn fly_logs(app: &str) -> anyhow::Result<Vec<String>> {
     let output = Command::new("flyctl")
         .args(["logs", "--app", app, "--no-tail", "--json"])
@@ -146,8 +235,13 @@ fn fly_lines(output: &str) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
-/// What `read` finds in each email to `email` among the API's log `lines`, oldest first.
-fn emails<F>(lines: &[String], email: &str, read: F) -> impl DoubleEndedIterator<Item = String>
+/// When the API logged each email to `email` among its log `lines`, and what `read` finds in it, in
+/// the order of the lines.
+fn emails<F>(
+    lines: &[String],
+    email: &str,
+    read: F,
+) -> impl DoubleEndedIterator<Item = (String, String)>
 where
     F: Fn(&str) -> Option<String>,
 {
@@ -158,7 +252,11 @@ where
         if !message.contains(&recipient) {
             return None;
         }
-        read(message)
+        let time = line
+            .get("ts")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("an unknown time");
+        Some((time.to_owned(), read(message)?))
     })
 }
 
@@ -167,7 +265,9 @@ fn newest_email<F>(lines: &[String], email: &str, read: F) -> Option<String>
 where
     F: Fn(&str) -> Option<String>,
 {
-    emails(lines, email, read).next_back()
+    emails(lines, email, read)
+        .next_back()
+        .map(|(_time, found)| found)
 }
 
 /// The code a sign-in email carries.
@@ -898,5 +998,152 @@ mod tests {
         fly_lines(r#"{"level": "info"}"#).unwrap_err();
         fly_lines("not json").unwrap_err();
         assert_eq!(fly_lines("").unwrap(), Vec::<String>::new());
+    }
+
+    #[cfg(feature = "plus")]
+    mod sign_in_emails {
+        use std::{collections::HashSet, time::Duration};
+
+        use hegel::{TestCase, generators as gs};
+
+        use super::super::SignInEmails;
+
+        const EMAIL: &str = "courage@nowhere.com";
+        const LAST: &str = "shirley@nowhere.com";
+        const CODE: &str = "612491";
+        const WAIT: Duration = Duration::from_secs(60);
+
+        /// How many of the first lines of [`log`] are sign-in emails to [`EMAIL`].
+        const EMAILS: usize = 4;
+        /// Where the sign-in email to [`LAST`] is in [`log`].
+        const LAST_EMAIL: usize = EMAILS;
+
+        /// What an API could log: sign-in emails to [`EMAIL`], one to [`LAST`], and lines that are
+        /// neither.
+        fn log() -> Vec<String> {
+            let line = |second: usize, message: &str| {
+                serde_json::json!({
+                    "msg": message,
+                    "ts": format!("2026-12-25T06:32:0{second}.123456789Z"),
+                })
+                .to_string()
+            };
+            let sign_in = |email: &str| {
+                format!(
+                    "\nTo: <{email}>\nSubject: Your Bencher code is {CODE}\nBody: {CODE}\n\n\
+                     Sign in: http://localhost:3000/auth/confirm#a-link-secret"
+                )
+            };
+            let mut log: Vec<_> = (0..EMAILS)
+                .map(|second| line(second, &sign_in(EMAIL)))
+                .collect();
+            log.push(line(LAST_EMAIL, &sign_in(LAST)));
+            log.push(line(5, &sign_in("muriel.bagge@nowhere.com")));
+            log.push(line(
+                6,
+                &format!("\nTo: <{EMAIL}>\nSubject: Invitation to join Bagge\nBody: "),
+            ));
+            log.push(line(7, "request completed"));
+            log.push("INFO Main child exited normally with code: 0".to_owned());
+            log
+        }
+
+        /// What comes of `sent` emails to [`EMAIL`] and one to [`LAST`], in a log each poll of which
+        /// gives the lines of [`log`] at its indexes, the last poll at the end of the wait: the poll
+        /// that settled the count, or the failure.
+        fn poll_all(
+            sent: usize,
+            extra_wait: Duration,
+            polls: &[Vec<usize>],
+        ) -> Result<Option<usize>, String> {
+            let log = log();
+            let mut emails = SignInEmails {
+                email: EMAIL,
+                sent,
+                last: LAST,
+                wait: WAIT,
+                extra_wait,
+                lines: Vec::new(),
+            };
+            for (poll, indexes) in polls.iter().enumerate() {
+                let lines = indexes.iter().map(|&index| log[index].clone()).collect();
+                let waited = if poll + 1 == polls.len() {
+                    WAIT
+                } else {
+                    Duration::ZERO
+                };
+                if emails.poll(lines, waited).map_err(|e| e.to_string())? {
+                    return Ok(Some(poll));
+                }
+            }
+            Ok(None)
+        }
+
+        // Kills a count of one poll alone, of the lines before the one to the last address, or of a
+        // line again each time a poll gives it, and a count that settles before an extra email had
+        // the whole wait to arrive.
+        #[hegel::test]
+        // Late: an email arrives after the one to the last address.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![0usize, 4], vec![0, 4, 1]])]
+        // Out of order.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![4usize, 7, 1, 0]])]
+        // Pushed out: no poll holds every email.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![0usize], vec![1, 7], vec![4, 5]])]
+        // 1 missing.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![0usize, 4], vec![0, 4]])]
+        // 1 extra, which arrives last.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![0usize, 1, 4], vec![0, 1, 4, 2]])]
+        // The email to the last address missing.
+        #[hegel::explicit_test_case(sent = 2usize, polls = vec![vec![0usize, 1], vec![0, 1]])]
+        fn property_each_email_counts_once_however_the_polls_split_the_log(tc: TestCase) {
+            let sent = tc.draw(gs::integers::<usize>().min_value(1).max_value(EMAILS - 1));
+            let polls = tc.draw(
+                gs::vecs(gs::vecs(gs::integers::<usize>().max_value(log().len() - 1)).max_size(6))
+                    .min_size(1)
+                    .max_size(4),
+            );
+
+            let held: HashSet<_> = polls.iter().flatten().copied().collect();
+            let emails = held.iter().filter(|&&index| index < EMAILS).count();
+            let settled = poll_all(sent, WAIT, &polls);
+            if emails == sent && held.contains(&LAST_EMAIL) {
+                assert_eq!(settled, Ok(Some(polls.len() - 1)));
+            } else {
+                settled.unwrap_err();
+            }
+        }
+
+        // Kills a wait for an extra email in a log that holds its lines in order, and a missing email
+        // that fails before the wait is over.
+        #[test]
+        fn a_log_in_order_settles_once_it_holds_every_email() {
+            let settled = |polls: &[Vec<usize>]| poll_all(2, Duration::ZERO, polls);
+            assert_eq!(settled(&[vec![0, 1, 4], vec![0, 1, 4]]), Ok(Some(0)));
+            assert_eq!(
+                settled(&[vec![], vec![0], vec![0, 1], vec![0, 1, 4], vec![]]),
+                Ok(Some(3))
+            );
+            settled(&[vec![0, 4], vec![0, 4]]).unwrap_err();
+            settled(&[vec![0, 1, 2, 4], vec![]]).unwrap_err();
+        }
+
+        // Kills a failure that leaves out when the emails were logged, or that shows a code or a link.
+        #[test]
+        fn a_failure_tells_when_each_email_was_logged_and_no_secret() {
+            assert_eq!(
+                poll_all(2, WAIT, &[vec![4, 7], vec![1]]).unwrap_err(),
+                "courage@nowhere.com got 1 of 2 sign-in emails, and shirley@nowhere.com got 1 of 1. \
+                 After 60.0s the log held 3 lines, with sign-in emails to courage@nowhere.com at \
+                 [\"2026-12-25T06:32:01.123456789Z\"] and to shirley@nowhere.com at \
+                 [\"2026-12-25T06:32:04.123456789Z\"]"
+            );
+            assert_eq!(
+                poll_all(2, WAIT, &[vec![1, 0]]).unwrap_err(),
+                "courage@nowhere.com got 2 of 2 sign-in emails, and shirley@nowhere.com got 0 of 1. \
+                 After 60.0s the log held 2 lines, with sign-in emails to courage@nowhere.com at \
+                 [\"2026-12-25T06:32:00.123456789Z\", \"2026-12-25T06:32:01.123456789Z\"] and to \
+                 shirley@nowhere.com at []"
+            );
+        }
     }
 }

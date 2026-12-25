@@ -22,5 +22,8 @@ serde_json.workspace = true
 ureq.workspace = true
 url.workspace = true
 
+[dev-dependencies]
+hegeltest.workspace = true
+
 [lints]
 workspace = true

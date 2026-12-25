@@ -3002,8 +3002,8 @@ impl SeedTest {
         /// The longest wait the cap for the minute gives, in seconds: an email counts for the
         /// minute and at most a twelfth of a minute longer.
         const MINUTE_CAP_WAIT: u32 = 65;
-        /// An address emailed after the start at the cap, so that once its email is in the log, so
-        /// is any email that start sent.
+        /// An address emailed after the start at the cap, so that its email shows that the log
+        /// reaches past that start.
         const AFTER_THE_CAP: &str = "shirley@nowhere.com";
         let mark = self.api_log.mark()?;
         let mut sent = 0;
@@ -3031,13 +3031,8 @@ impl SeedTest {
         );
         let after = BrowserSession::start_sign_in(&self.url, AFTER_THE_CAP)?;
         anyhow::ensure!(after.wait.is_none(), "{AFTER_THE_CAP} was at its cap");
-        self.api_log.sign_in_code(&mark, AFTER_THE_CAP)?;
-        let emailed = self.api_log.sign_in_emails(&mark, email)?;
-        anyhow::ensure!(
-            emailed == sent,
-            "{email} got {emailed} sign-in emails from {sent} sign-ins before its cap and 1 at it"
-        );
-        Ok(())
+        self.api_log
+            .check_sign_in_emails(&mark, email, sent, AFTER_THE_CAP)
     }
 
     #[cfg(feature = "plus")]
