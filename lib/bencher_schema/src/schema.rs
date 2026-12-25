@@ -637,6 +637,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    runner_minute (id) {
+        id -> Integer,
+        organization_id -> Integer,
+        minutes -> Integer,
+        created -> BigInt,
+    }
+}
+
+diesel::table! {
     runner_spec (id) {
         id -> Integer,
         runner_id -> Integer,
@@ -911,6 +920,7 @@ diesel::joinable!(report_benchmark -> benchmark (benchmark_id));
 diesel::joinable!(report_benchmark -> report (report_id));
 diesel::joinable!(report_benchmark -> variant (variant_id));
 diesel::joinable!(report_warning -> report (report_id));
+diesel::joinable!(runner_minute -> organization (organization_id));
 diesel::joinable!(runner_spec -> runner (runner_id));
 diesel::joinable!(runner_spec -> spec (spec_id));
 diesel::joinable!(runner_status -> runner (runner_id));
@@ -979,6 +989,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     report_benchmark,
     report_warning,
     runner,
+    runner_minute,
     runner_spec,
     runner_status,
     series_last_seen,

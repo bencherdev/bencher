@@ -20,9 +20,9 @@ use bencher_schema::{
                 ACTIVE_SERIES_WINDOW, OrganizationLicense, QueryLicensePeak, count_active_series,
             },
             plan::QueryPlan,
+            runner_minute::count_runner_minutes,
         },
         project::{metric::QueryMetric, series},
-        runner::job::QueryJob,
         user::auth::{AuthUser, BearerToken},
     },
 };
@@ -133,8 +133,7 @@ fn licensed_usage(
     let term_end = license.claims.term_end();
     let peak = QueryLicensePeak::for_term(conn, query_organization.id, term_end)?;
     let previous_peak = QueryLicensePeak::previous(conn, query_organization.id, Some(term_end))?;
-    let runner_minutes =
-        QueryJob::runner_minutes_usage(conn, query_organization.id, start_time, end_time)?;
+    let runner_minutes = count_runner_minutes(conn, query_organization.id, start_time, end_time)?;
     Ok(JsonUsage {
         organization: query_organization.uuid,
         kind: UsageKind::SelfHostedLicensed,
@@ -238,8 +237,7 @@ fn query_usage(
     end_time: DateTime,
 ) -> Result<(u32, u32), HttpError> {
     let metrics = QueryMetric::usage(conn, organization_id, start_time, end_time)?;
-    let runner_minutes =
-        QueryJob::runner_minutes_usage(conn, organization_id, start_time, end_time)?;
+    let runner_minutes = count_runner_minutes(conn, organization_id, start_time, end_time)?;
     Ok((metrics, runner_minutes))
 }
 
@@ -285,8 +283,7 @@ fn metered_plan_usage(
     end_time: DateTime,
 ) -> Result<MeteredUsage, HttpError> {
     let active_series = series::count_active(conn, organization_id, start_time, end_time)?;
-    let runner_minutes =
-        QueryJob::runner_minutes_usage(conn, organization_id, start_time, end_time)?;
+    let runner_minutes = count_runner_minutes(conn, organization_id, start_time, end_time)?;
     Ok(MeteredUsage {
         active_series,
         runner_minutes,

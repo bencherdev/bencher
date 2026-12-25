@@ -49,6 +49,7 @@ pub mod license;
 pub mod member;
 pub mod organization_role;
 pub mod plan;
+pub mod runner_minute;
 pub mod sso;
 
 crate::macros::typed_id::typed_id!(OrganizationId);

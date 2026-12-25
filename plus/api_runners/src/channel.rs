@@ -23,7 +23,7 @@ use bencher_schema::{
     context::{ApiContext, CancellationToken, DbConnection, RunnerChannel},
     error::{resource_conflict_err, resource_not_found_err},
     model::{
-        organization::OrganizationId,
+        organization::{OrganizationId, runner_minute::InsertRunnerMinutes},
         project::{artifact, report::results::ParseRecord},
         runner::{
             Canceled, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId,
@@ -242,7 +242,7 @@ async fn handle_runner_message(
         },
     };
     handle_result(log, context, execution, result).await?;
-    bill_final_minutes(log, context, execution.job_id, billing_state).await;
+    bill_final_minutes(log, context, execution, billing_state).await;
     Ok((ack, Some(close_reason)))
 }
 
@@ -365,16 +365,22 @@ async fn handle_heartbeat(
                 &ExecutionStatus::IN_FLIGHT,
             )?;
 
-            let billing = BillingDelta::new(job, job_executions.used_secs(now));
-            let update = match &billing {
-                Some(b) => UpdateJob::heartbeat_with_billing(now, b.minutes),
-                None => UpdateJob::heartbeat(now),
-            };
-            update.execute_if_any_status(
-                conn,
-                job.id,
-                &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
-            )?;
+            let billing = BillingDelta::new(job, job_executions.used_secs(now))
+                .map(|billing| {
+                    let update_job = UpdateJob::heartbeat_with_billing(now, billing.minutes);
+                    billing
+                        .claim(conn, job.id, &update_job, now)
+                        .map(|()| billing)
+                })
+                .transpose();
+            // A claim that commits moves the job's heartbeat with it.
+            if !matches!(billing, Ok(Some(_))) {
+                UpdateJob::heartbeat(now).execute_if_any_status(
+                    conn,
+                    job.id,
+                    &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
+                )?;
+            }
 
             if let Err(e) = QueryRunner::record_heartbeat(conn, execution.runner_id, now) {
                 slog::warn!(log, "Failed to record runner heartbeat"; "error" => %e);
@@ -398,17 +404,22 @@ async fn handle_heartbeat(
         },
     };
 
-    // Bill Stripe best-effort: the delta is already claimed in the DB.
-    if let Some(billing) = billing {
-        bill_stripe_best_effort(
-            log,
-            context,
-            job_id,
-            billing.delta,
-            billing.organization_id,
-            billing_state,
-        )
-        .await;
+    match billing {
+        // Bill Stripe best-effort: the delta is already claimed in the DB.
+        Ok(Some(billing)) => {
+            bill_stripe_best_effort(log, context, job_id, &billing, now, billing_state).await;
+        },
+        Ok(None) => {},
+        // The job goes on, and its next heartbeat claims the same minutes.
+        Err(e) => {
+            if billing_state.first_failure() {
+                slog::error!(log, "Failed to claim runner minutes"; "job_id" => ?job_id, "error" => %e);
+                #[cfg(feature = "sentry")]
+                sentry::capture_error(&e);
+            } else {
+                slog::warn!(log, "Failed again to claim runner minutes"; "job_id" => ?job_id, "error" => %e);
+            }
+        },
     }
 
     Ok(None)
@@ -416,8 +427,9 @@ async fn handle_heartbeat(
 
 /// What a heartbeat found, under the write lock.
 enum Beat {
-    /// The execution goes on, and the job's new minutes, if any, are to bill.
-    Alive(JobId, Option<BillingDelta>),
+    /// The execution goes on, and the job's new minutes, if any, are to bill, unless their claim
+    /// failed.
+    Alive(JobId, diesel::QueryResult<Option<BillingDelta>>),
     /// The execution was past its deadline, or its job's.
     PastDeadline(JobId, Canceled),
 }
@@ -472,17 +484,45 @@ impl BillingDelta {
             organization_id: job.organization_id,
         })
     }
+
+    /// Claim the minutes: advance the job's `last_billed_minute` with `update_job`, and record
+    /// them in the organization's ledger, both or neither.
+    ///
+    /// The caller holds the write lock since it read the job, so its status needs no filter.
+    fn claim(
+        &self,
+        conn: &mut DbConnection,
+        job_id: JobId,
+        update_job: &UpdateJob,
+        now: bencher_json::DateTime,
+    ) -> diesel::QueryResult<()> {
+        conn.immediate_transaction(|conn| {
+            update_job.execute(conn, job_id)?;
+            InsertRunnerMinutes {
+                organization_id: self.organization_id,
+                minutes: self.delta.into(),
+                created: now,
+            }
+            .insert(conn)
+        })
+    }
 }
 
-/// Report runner usage to Stripe best-effort. Errors are logged but not propagated.
+/// Report runner usage claimed at `when` to Stripe best-effort. Errors are logged but not
+/// propagated.
 async fn bill_stripe_best_effort(
     log: &slog::Logger,
     context: &ApiContext,
     job_id: JobId,
-    delta: u32,
-    organization_id: OrganizationId,
+    billing: &BillingDelta,
+    when: bencher_json::DateTime,
     billing_state: &mut BillingState,
 ) {
+    let BillingDelta {
+        delta,
+        minutes: _,
+        organization_id,
+    } = *billing;
     let customer_id = match billing_state.customer_id(context, organization_id).await {
         Ok(Some(id)) => id,
         Ok(None) => return,
@@ -498,7 +538,7 @@ async fn bill_stripe_best_effort(
         return;
     };
 
-    if let Err(e) = biller.record_runner_usage(&customer_id, delta).await {
+    if let Err(e) = biller.record_runner_usage(&customer_id, delta, when).await {
         slog::warn!(log, "Failed to record runner billing"; "job_id" => ?job_id, "delta" => delta, "error" => %e);
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerMinutesBilledFailed);
@@ -523,22 +563,20 @@ enum CachedCustomer {
     Some(CustomerId),
 }
 
-/// Per-job billing state: caches the customer ID lookup and tracks Sentry
-/// reporting so only the first billing failure per job is sent.
+/// Per-execution billing state: caches the customer ID lookup and tracks failures to post minutes
+/// or to claim them on a heartbeat, so only the first is sent to Sentry.
 ///
-/// Created at the start of each job execution and dropped when the job finishes.
+/// Created at the start of each job execution and dropped when the execution finishes.
 struct BillingState {
     customer: CachedCustomer,
-    #[cfg(feature = "sentry")]
-    reported: bool,
+    failed: bool,
 }
 
 impl BillingState {
     fn new() -> Self {
         Self {
             customer: CachedCustomer::Unknown,
-            #[cfg(feature = "sentry")]
-            reported: false,
+            failed: false,
         }
     }
 
@@ -581,10 +619,14 @@ impl BillingState {
     /// Report a billing failure to Sentry (first failure only).
     #[cfg(feature = "sentry")]
     fn report_err(&mut self, error: &bencher_billing::BillingError) {
-        if !self.reported {
-            self.reported = true;
+        if self.first_failure() {
             sentry::capture_error(error);
         }
+    }
+
+    /// Note a failure, and return whether it is the execution's first.
+    fn first_failure(&mut self) -> bool {
+        !std::mem::replace(&mut self.failed, true)
     }
 }
 
@@ -595,7 +637,8 @@ impl BillingState {
 /// execution's end), bills any remaining partial-minute delta of the executions' summed
 /// seconds, and persists the new `last_billed_minute`. Executions that end close together
 /// bill once, since each reads the minute the other wrote. A profile still in flight, whose runner
-/// went silent, is billed to its last heartbeat.
+/// went silent, is billed to its last heartbeat. An execution that went back to the queue bills
+/// nothing: its job's minutes belong to the runs of others.
 ///
 /// This ensures that if a job completes mid-minute (e.g., at 90 seconds),
 /// the final partial minute is billed even when no heartbeat fires between
@@ -606,11 +649,11 @@ impl BillingState {
 async fn bill_final_minutes(
     log: &slog::Logger,
     context: &ApiContext,
-    job_id: JobId,
+    execution: &QueryJobExecution,
     billing_state: &mut BillingState,
 ) {
-    if let Err(e) = bill_final_minutes_inner(log, context, job_id, billing_state).await {
-        slog::error!(log, "Final billing failed"; "job_id" => ?job_id, "error" => %e);
+    if let Err(e) = bill_final_minutes_inner(log, context, execution, billing_state).await {
+        slog::error!(log, "Final billing failed"; "job_id" => ?execution.job_id, "error" => %e);
         #[cfg(feature = "sentry")]
         sentry::capture_error(&e);
     }
@@ -619,16 +662,24 @@ async fn bill_final_minutes(
 async fn bill_final_minutes_inner(
     log: &slog::Logger,
     context: &ApiContext,
-    job_id: JobId,
+    execution: &QueryJobExecution,
     billing_state: &mut BillingState,
 ) -> Result<(), ChannelError> {
     let now = context.clock.now();
+    let job_id = execution.job_id;
 
     // Hold the write lock for both read and write to prevent a concurrent
     // heartbeat from advancing last_billed_minute between our read and write.
     let bill_info = {
         let conn = write_conn!(context);
         let job_executions = JobExecutions::get(conn, job_id)?;
+        if !job_executions
+            .executions
+            .iter()
+            .any(|held| held.uuid == execution.uuid)
+        {
+            return Ok(());
+        }
 
         let Some(billing) =
             BillingDelta::new(&job_executions.job, job_executions.billable_secs(now))
@@ -637,28 +688,14 @@ async fn bill_final_minutes_inner(
         };
 
         let update_job = UpdateJob::final_billing(billing.minutes, now);
-        // No status filter needed here (unlike `handle_heartbeat` which uses
-        // `execute_if_any_status`): the write lock held since `write_conn!`
-        // prevents concurrent heartbeats from advancing `last_billed_minute`
-        // between our read and write, and `UpdateJob::final_billing` only
-        // touches `last_billed_minute`/`modified` — not status — so it is safe
-        // regardless of the current job status.
-        update_job.execute(conn, job_id)?;
+        billing.claim(conn, job_id, &update_job, now)?;
 
         billing
     };
     // write lock released here
 
     // Bill Stripe best-effort — the delta is already claimed in the DB.
-    bill_stripe_best_effort(
-        log,
-        context,
-        job_id,
-        bill_info.delta,
-        bill_info.organization_id,
-        billing_state,
-    )
-    .await;
+    bill_stripe_best_effort(log, context, job_id, &bill_info, now, billing_state).await;
 
     Ok(())
 }
@@ -2227,7 +2264,7 @@ where
         lookup_runner_execution(log, context, runner_id, execution_uuid).await?
     {
         handle_result(log, context, &execution, result).await?;
-        bill_final_minutes(log, context, execution.job_id, &mut BillingState::new()).await;
+        bill_final_minutes(log, context, &execution, &mut BillingState::new()).await;
     }
 
     let ack = serde_json::to_string(&ServerMessage::Ack {
@@ -2713,12 +2750,12 @@ where
             Some(Ok(Some(msg_result))) => msg_result,
             Some(Ok(None)) => {
                 // Stream ended (client disconnected) — best-effort bill any remaining partial minute
-                bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
+                bill_final_minutes(log, context, execution, &mut billing_state).await;
                 return Ok(ExecuteResult::Disconnected);
             },
             Some(Err(_elapsed)) => {
                 // Heartbeat timeout — best-effort bill any remaining partial minute before marking job
-                bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
+                bill_final_minutes(log, context, execution, &mut billing_state).await;
                 let reason = handle_timeout(log, context, execution.uuid).await?;
                 let reason_json = serde_json::to_string(&reason)?;
                 let close_frame = CloseFrame {
@@ -2734,7 +2771,7 @@ where
             Ok(msg) => msg,
             Err(e) => {
                 slog::warn!(log, "WebSocket error during execution"; "error" => %e);
-                bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
+                bill_final_minutes(log, context, execution, &mut billing_state).await;
                 return Ok(ExecuteResult::Disconnected);
             },
         };
@@ -2782,7 +2819,7 @@ where
             },
             Message::Close(_) => {
                 slog::info!(log, "Channel closed by client during execution");
-                bill_final_minutes(log, context, execution.job_id, &mut billing_state).await;
+                bill_final_minutes(log, context, execution, &mut billing_state).await;
                 return Ok(ExecuteResult::Closed);
             },
             Message::Ping(data) => {

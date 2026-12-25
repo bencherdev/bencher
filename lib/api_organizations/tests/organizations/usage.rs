@@ -179,30 +179,71 @@ async fn usage_self_hosted_without_a_valid_license_is_free() {
     );
 }
 
-// GET /v0/organizations/{organization}/usage - a Self-Hosted license counts the bare metal runner
-// minutes of the last 30 days, as it does its Benchmark Series.
+// GET /v0/organizations/{organization}/usage - on every plan, the runner minutes are those billed to
+// the organization from the start of the usage to before its end.
+//
+// Kills: a minute at the start that is left out, one at the end that is counted, and another
+// organization's.
 #[cfg(feature = "plus")]
 #[tokio::test]
-async fn usage_self_hosted_license_counts_runner_minutes_over_30_days() {
+async fn usage_counts_the_runner_minutes_from_its_start_to_before_its_end() {
     use bencher_api_tests::{
-        helpers::seed_runner_minutes,
-        license::{DAY, after},
+        TestClock, TestServerOptions,
+        helpers::{insert_metered_plan, seed_runner_minutes},
+        license::{after, stripe_cloud},
+        stripe_stub::{self as stub, NOW, StripeStub, StubObjects},
     };
+    use bencher_json::DateTime;
 
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "usageminutes@example.com").await;
-    let org = server.create_org(&user, "Usage Minutes Org").await;
-    server.license_org(&user, &org).await;
-    let inside = server
-        .create_project(&user, &org, "Usage Minutes Inside")
+    for kind in [
+        UsageKind::SelfHostedFree,
+        UsageKind::SelfHostedLicensed,
+        UsageKind::CloudFree,
+        UsageKind::CloudMetered,
+    ] {
+        let stub = StripeStub::new(StubObjects::default()).await;
+        let cloud = matches!(kind, UsageKind::CloudFree | UsageKind::CloudMetered);
+        // Inside the current period of every subscription in the stub.
+        let clock = TestClock::new(DateTime::try_from(NOW).expect("Invalid test time"));
+        let server = TestServer::new_with_options(TestServerOptions {
+            clock: Some(clock.clock()),
+            cloud_routes: cloud,
+            cloud: cloud.then(|| stripe_cloud(&stub)),
+            ..TestServerOptions::default()
+        })
         .await;
-    let outside = server
-        .create_project(&user, &org, "Usage Minutes Outside")
-        .await;
-    let now = server.now();
-    // 2 minutes inside the 30 days, and 5 minutes 1 second outside them.
-    seed_runner_minutes(&server, &inside, after(now, -DAY), 120);
-    seed_runner_minutes(&server, &outside, after(now, -30 * DAY - 1), 300);
+        let user = server.signup("Test User", "usageminutes@example.com").await;
+        let org = server.create_org(&user, "Usage Minutes Org").await;
+        let other = server.create_org(&user, "Usage Minutes Other").await;
+        if kind == UsageKind::SelfHostedLicensed {
+            server.license_org(&user, &org).await;
+        }
+        if kind == UsageKind::CloudMetered {
+            insert_metered_plan(&server, &org, "sub_plan");
+            stub.set_subscription(stub::cloud_plan(
+                "sub_plan",
+                "active",
+                stub::pro_item(),
+                &org.uuid.to_string(),
+            ));
+        }
 
-    assert_eq!(server.usage(&user, &org).await.runner_minutes, Some(2));
+        let empty = server.usage(&user, &org).await;
+        assert_eq!(empty.kind, kind);
+        assert_eq!(empty.runner_minutes, Some(0), "{kind:?}");
+
+        // Each row has its own bit, so the sum names the rows it counts.
+        seed_runner_minutes(&server, &org, after(empty.start_time, -1), 1);
+        seed_runner_minutes(&server, &org, empty.start_time, 2);
+        seed_runner_minutes(&server, &org, after(empty.end_time, -1), 4);
+        seed_runner_minutes(&server, &org, empty.end_time, 8);
+        seed_runner_minutes(&server, &other, empty.start_time, 16);
+
+        let usage = server.usage(&user, &org).await;
+        assert_eq!(
+            (usage.start_time, usage.end_time),
+            (empty.start_time, empty.end_time)
+        );
+        assert_eq!(usage.runner_minutes, Some(2 + 4), "{kind:?}");
+    }
 }
