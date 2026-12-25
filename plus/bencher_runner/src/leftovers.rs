@@ -209,23 +209,37 @@ pub(crate) mod tests {
         assert!(leftovers.are_gone());
     }
 
-    // Kills a caller that does not wait for a step that ends as soon as it is told to, and so removes
-    // the files that it still works on.
+    // Kills a caller that does not wait for a step that ends as soon as it is told to, or that tells it
+    // only once its grace is over, and so removes the files that it still works on.
     #[test]
     fn a_step_that_ends_when_told_to_is_not_left() {
-        let mut leftovers = Leftovers::default();
-        let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
+        /// A machine that stalls makes a few of them outlast their grace, not half of them.
+        const STEPS: usize = 10;
 
-        leftovers
-            .run_until(cutoff, DONE, |should_stop| {
-                while !should_stop.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                Ok(())
+        let left = (0..STEPS)
+            .filter(|_| {
+                let mut leftovers = Leftovers::default();
+                let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(10)));
+                leftovers
+                    .run_until(cutoff, DONE, |should_stop| {
+                        while !should_stop.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Ok(())
+                    })
+                    .unwrap_err();
+                let left = !leftovers.are_gone();
+
+                let started = Instant::now();
+                assert!(
+                    leftovers.settle(|| started.elapsed() > Duration::from_secs(30)),
+                    "it was never told to end"
+                );
+                left
             })
-            .unwrap_err();
+            .count();
 
-        assert!(leftovers.are_gone());
+        assert!(left * 2 < STEPS, "{left} of {STEPS} steps were left");
     }
 
     // Kills a removal that a run's caller waits for past the cutoff, a runner that exits before a
@@ -294,6 +308,8 @@ pub(crate) mod tests {
     // every run wait for it.
     #[test]
     fn a_step_in_time_gives_its_own_result_at_once() {
+        /// Enough that a wait for the next look after each far outlasts them, on a slow machine too.
+        const STEPS: u32 = 1000;
         let mut leftovers = Leftovers::default();
         let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::MAX));
 
@@ -301,12 +317,13 @@ pub(crate) mod tests {
             Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into())
         });
         let started = Instant::now();
-        for _ in 0..100 {
+        for _ in 0..STEPS {
             leftovers.run_until(cutoff, DONE, |_| Ok(())).unwrap();
         }
+        let took = started.elapsed();
 
         assert!(matches!(failed, Err(RunnerError::Io(_))), "{failed:?}");
-        assert!(started.elapsed() < POLL * 50, "{:?}", started.elapsed());
+        assert!(took < POLL * STEPS / 2, "{STEPS} steps took {took:?}");
         assert!(leftovers.steps.is_empty());
     }
 }

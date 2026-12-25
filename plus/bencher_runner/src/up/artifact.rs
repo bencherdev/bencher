@@ -460,9 +460,13 @@ where
 #[cfg(test)]
 pub(super) mod tests {
     use std::collections::HashMap;
-    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::io::{BufRead as _, BufReader, Seek as _, Write as _};
     use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc::{SyncSender, sync_channel};
     use std::sync::{Arc, Mutex};
+
+    use ureq::unversioned::resolver::DefaultResolver;
+    use ureq::unversioned::transport::{ConnectionDetails, Connector};
 
     use super::*;
 
@@ -977,20 +981,20 @@ pub(super) mod tests {
         // Kills uploads with no cut-off, which outlast the server's deadline and lose the job's
         // results, and a request whose wait runs past the cut-off.
         let server = TestServer::start(Faults {
-            slow_patch: Some(Duration::from_secs(5)),
+            slow_patch: Some(SLOW),
             ..Faults::default()
         });
         let started = std::time::Instant::now();
 
         let failed = server.upload_until(
             vec![artifact("slow.bin", b"slow"), artifact("next.bin", b"next")],
-            JobDeadline::start(Duration::from_millis(500)),
+            JobDeadline::start(CUT),
         );
 
+        let elapsed = started.elapsed();
         assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "the uploads ran {:?} past a cut-off of 500 ms",
-            started.elapsed()
+            elapsed < BOUND,
+            "the uploads ran {elapsed:?} past a cut-off of {CUT:?}"
         );
         let failed: Vec<(String, String)> = failed
             .into_iter()
@@ -1098,6 +1102,79 @@ pub(super) mod tests {
         assert_eq!(failed, [("a.bin".to_owned(), TIME_RAN_OUT.to_owned())]);
     }
 
+    /// Connects to no server, and sends the time that each request has in all.
+    #[derive(Debug)]
+    struct NoServer(SyncSender<Option<Duration>>);
+
+    impl Connector for NoServer {
+        type Out = ();
+
+        fn connect(
+            &self,
+            details: &ConnectionDetails,
+            _chained: Option<()>,
+        ) -> Result<Option<()>, ureq::Error> {
+            _ = self.0.send(details.config.timeouts().global);
+            Err(ureq::Error::ConnectionFailed)
+        }
+    }
+
+    #[test]
+    fn each_request_has_only_the_time_left() {
+        // Kills a request with twice the time left, or with the whole time again, which ends past
+        // the cut-off, and one with less, which gives up on a slow server too soon.
+        let log = crate::log::discard();
+        let cancel_flag = AtomicBool::new(false);
+        let cut_off = JobDeadline::start(Duration::from_mins(1));
+        let (server, asked) = sync_channel(1);
+        let mut uploader = Uploader::new(
+            &log,
+            &"http://127.0.0.1/".parse().unwrap(),
+            ProjectUuid::new(),
+            &TestServer::claimed(),
+            &cancel_flag,
+            Uploads {
+                retry: FAST,
+                cut_off,
+            },
+        );
+        uploader.agent = ureq::Agent::with_parts(
+            uploader.agent.config().clone(),
+            NoServer(server),
+            DefaultResolver::default(),
+        );
+        let upload = ArtifactUuid::new();
+        let region = file_of(b"chunk");
+        let new_artifact = JsonNewArtifact {
+            iteration: Iteration(1),
+            path: "a.bin".parse().unwrap(),
+            size: ArtifactSize::try_from(region.len()).unwrap(),
+        };
+        let finish = JsonArtifactFinish {
+            digest: uploader.digest(&region).unwrap(),
+        };
+        let requests: [(&str, &dyn Fn()); 4] = [
+            ("start", &|| drop(uploader.start(&new_artifact))),
+            ("chunk", &|| {
+                drop(uploader.patch(upload, 0, &region, region.len()));
+            }),
+            ("offset", &|| drop(uploader.offset(upload))),
+            ("finish", &|| drop(uploader.finish(upload, &finish))),
+        ];
+
+        for (name, request) in requests {
+            let before = cut_off.remaining();
+            request();
+            let after = cut_off.remaining();
+
+            let had = asked.try_recv().unwrap();
+            assert!(
+                had.is_some_and(|had| (after..=before).contains(&had)),
+                "the {name} had {had:?} of the {before:?} left"
+            );
+        }
+    }
+
     #[test]
     fn a_slow_start_ends_at_the_cut_off() {
         // Kills a start with no timeout, which waits for the server's answer past the cut-off.
@@ -1167,28 +1244,26 @@ pub(super) mod tests {
 
     #[test]
     fn a_long_hash_ends_at_the_cut_off_and_sends_nothing() {
-        // Kills a hash of the file with no cut-off, which reads the whole file past it.
+        // Kills a hash of the file with no cut-off, or one that seldom looks at it, which reads on
+        // past it. The file's position tells how far the hash read, which no stall adds to.
+        const LEN: u64 = 4 * 1024 * 1024 * 1024;
         let server = TestServer::start(Faults::default());
         let file = tempfile::tempfile().unwrap();
-        file.set_len(4 * 1024 * 1024 * 1024).unwrap();
-        let cut = Duration::from_millis(300);
-        let started = std::time::Instant::now();
+        file.set_len(LEN).unwrap();
+        let file = Arc::new(file);
 
         let failed = upload_to(
             server.host(),
             vec![ArtifactFile {
                 path: "sparse.bin".into(),
-                contents: Ok(FileRegion::whole(file).unwrap()),
+                contents: Ok(FileRegion::new(Arc::clone(&file), 0, LEN)),
             }],
             Retry::DEFAULT,
-            JobDeadline::start(cut),
+            JobDeadline::start(Duration::from_millis(10)),
         );
 
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_millis(1200),
-            "the hash ran {elapsed:?} past a cut-off of {cut:?}"
-        );
+        let read = (&*file).stream_position().unwrap();
+        assert!(read < 64 * 1024 * 1024, "the hash read {read} bytes");
         assert_eq!(failed.len(), 1, "{failed:?}");
         assert_eq!(failed[0].error, TIME_RAN_OUT);
         assert_eq!(server.seen.lock().unwrap().requests, 0);
