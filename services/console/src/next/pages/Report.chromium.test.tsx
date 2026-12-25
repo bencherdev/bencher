@@ -6,7 +6,14 @@ import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { page, userEvent } from "vitest/browser";
 import {
 	Adapter,
@@ -2579,13 +2586,26 @@ test("a report with no profile links no row to one, and draws none", async () =>
 });
 
 // Kills a profile above the lines or with no base named, a link that opens at
-// the top of the page, and later batches that push the graph off the screen.
+// the top of the page or scrolls there smoothly, and later batches that push
+// the graph off the screen.
 test("arriving at a report's profile by its link scrolls to it, and holds the later lines", async () => {
 	atTop();
+	const tops: number[] = [];
+	const onScroll = () => {
+		const section = document.getElementById("profile");
+		if (section && window.scrollY > 0) {
+			tops.push(section.getBoundingClientRect().top);
+		}
+	};
+	window.addEventListener("scroll", onScroll);
+	onTestFinished(() => window.removeEventListener("scroll", onScroll));
 	const { api, requests } = await profiledApi();
 	mount(api, impatient(), `${PATH}#profile`);
 	await expect.element(flameGraph()).toBeInTheDocument();
 	await expect.poll(profileInView).toBe(true);
+	await expect.poll(() => tops.length).toBeGreaterThan(0);
+	// While the browser scrolls there smoothly, it takes back a scroll by the reader.
+	expect(Math.max(...tops)).toBeLessThan(5);
 	expect(document.activeElement).toBe(document.body);
 	await expect
 		.element(profileSection().getByRole("link", { name: "main v23 bbbbbbb" }))
@@ -2616,9 +2636,8 @@ test("arriving at a report's profile by its link scrolls to it, and holds the la
 	atTop();
 });
 
-// Kills lines asked for before the reader went to the profile that push it off
-// the screen as they land.
-test("a batch of lines already on its way keeps the profile on the screen", async () => {
+/** The report scrolled to its end while its second batch of lines is on its way, and what lands that batch. */
+const waitingForLines = async () => {
 	atTop();
 	const report = profiled();
 	const file = await (await fetch(go)).blob();
@@ -2643,15 +2662,104 @@ test("a batch of lines already on its way keeps the profile on the screen", asyn
 			return requests.filter(isReport).map(pageOf);
 		})
 		.toEqual(["1", "2"]);
+	return async () => {
+		const height = document.documentElement.scrollHeight;
+		late.resolve();
+		await expect
+			.poll(() => document.documentElement.scrollHeight)
+			.toBeGreaterThan(height + 500);
+		await resting();
+	};
+};
+
+// Kills lines asked for before the reader went to the profile that push it off
+// the screen as they land.
+test("a batch of lines already on its way keeps the profile on the screen", async () => {
+	const land = await waitingForLines();
 	await userEvent.click(page.getByRole("link", { name: "View profile.pprof" }));
-	// It lands while the page still scrolls there.
-	const height = document.documentElement.scrollHeight;
-	late.resolve();
+	await land();
+	expect(profileInView()).toBe(true);
+	atTop();
+});
+
+// Kills a batch that takes the reader back to the top of the profile, or that
+// leaves them where they were in a browser that does not follow what it shows.
+test.each([
+	["up", -100],
+	["down", 100],
+])(
+	"a batch of lines leaves the profile where the reader who scrolled %s has it",
+	async (_, by) => {
+		// Room to scroll down below the profile's top.
+		await page.viewport(1280, 400);
+		const style = document.createElement("style");
+		style.textContent = "* { overflow-anchor: none; }";
+		document.head.append(style);
+		onTestFinished(() => style.remove());
+		const land = await waitingForLines();
+		await userEvent.click(
+			page.getByRole("link", { name: "View profile.pprof" }),
+		);
+		await expect.element(flameGraph()).toBeInTheDocument();
+		await resting();
+		const top = () => profileSection().element().getBoundingClientRect().top;
+		const opened = top();
+		window.scrollBy({ top: by, behavior: "instant" });
+		expect(top()).toBeCloseTo(opened - by, 0);
+		await land();
+		expect(top()).toBeCloseTo(opened - by, 0);
+		atTop();
+	},
+);
+
+// Kills a report that takes the reader who already scrolls it to the profile
+// once that is drawn, and one that holds the lines they scroll through.
+test("a reader who scrolls before the profile is drawn stays there", async () => {
+	await page.viewport(1280, 200);
+	atTop();
+	const report = profiled();
+	const late = Promise.withResolvers<void>();
+	const { api, requests } = fakeApi(async (url) => {
+		if (!isReport(url)) {
+			return { data: bootstrapOf() };
+		}
+		await late.promise;
+		return { data: batchOf(report, url) };
+	});
+	mount(api, impatient(), `${PATH}#profile`);
 	await expect
 		.poll(() => document.documentElement.scrollHeight)
-		.toBeGreaterThan(height + 500);
-	await resting();
-	expect(profileInView()).toBe(true);
+		.toBeGreaterThan(300);
+	window.dispatchEvent(new Event("wheel"));
+	window.scrollTo({ top: 40, behavior: "instant" });
+	await frame();
+	await frame();
+	late.resolve();
+	await expect.element(profileSection()).toBeInTheDocument();
+	await settled();
+	expect(window.scrollY).toBe(40);
+	bottom();
+	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
+	atTop();
+});
+
+// Kills a report that takes a scroll by the browser, which on Back brings the
+// page to where it was left, for the reader's.
+test("a scroll with no input before the report goes to its profile does not stop it", async () => {
+	atTop();
+	const drawn = new MutationObserver(() => {
+		if (document.getElementById("profile")) {
+			drawn.disconnect();
+			window.scrollTo({ top: 10, behavior: "instant" });
+		}
+	});
+	drawn.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => drawn.disconnect());
+	// So short that its profile is on the screen as it is drawn.
+	const { api } = await profiledApi(profiled(longReport(3)));
+	mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await expect.poll(() => window.scrollY).toBeGreaterThan(100);
 	atTop();
 });
 
