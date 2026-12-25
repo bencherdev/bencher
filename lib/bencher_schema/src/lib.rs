@@ -181,7 +181,7 @@ mod tests {
     /// its UUID, or a hash, or its ID never leaves the transaction that reads it. The 2 are found
     /// by more than the held ID: `head_version`, held by a start point, by its head and its version
     /// too, and `report_benchmark`, held by a report's delete, by its report too.
-    const IDS_GIVEN_AGAIN: [&str; 20] = [
+    const IDS_GIVEN_AGAIN: [&str; 21] = [
         "artifact",
         "boundary",
         "changepoint_scan",
@@ -201,6 +201,7 @@ mod tests {
         "runner_spec",
         "server",
         "sso",
+        "usage_alert",
         "wrong_code",
     ];
 
