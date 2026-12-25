@@ -1959,7 +1959,7 @@
           "plan"
         ],
         "summary": "Update an organization's metered subscription plan.",
-        "description": "Schedules or clears a cancel-at-period-end for the organization's metered subscription. Available to organization managers and requires a user session: a user API key or a deprecated user API token is refused. An Enterprise plan ends with its contract, so its cancel and resume are refused.",
+        "description": "Schedules or clears a cancel-at-period-end for the organization's metered subscription, sets its bare metal usage alert, or both. Available to organization managers. A cancel or a resume requires a user session: a user API key or a deprecated user API token is refused. An Enterprise plan ends with its contract, so its cancel and resume are refused.",
         "operationId": "org_plan_patch",
         "parameters": [
           {
@@ -12619,6 +12619,12 @@
         "type": "string",
         "format": "uuid"
       },
+      "BareMetalAmount": {
+        "description": "An amount of bare metal, in whole cents above zero.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 1
+      },
       "BenchmarkName": {
         "type": "string"
       },
@@ -13252,6 +13258,59 @@
         "enum": [
           "mean",
           "median"
+        ]
+      },
+      "JsonBareMetalAlert": {
+        "description": "The amount of bare metal in a billing period that sends an organization's Leaders a usage alert.",
+        "oneOf": [
+          {
+            "description": "The price of the plan's current tier of Benchmark Series.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tier"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "An amount of its own, in cents.",
+            "type": "object",
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/BareMetalAmount"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "amount"
+                ]
+              }
+            },
+            "required": [
+              "amount",
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "never"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
         ]
       },
       "JsonBaseProfile": {
@@ -17570,6 +17629,15 @@
       "JsonPlan": {
         "type": "object",
         "properties": {
+          "bare_metal_alert": {
+            "nullable": true,
+            "description": "The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonBareMetalAlert"
+              }
+            ]
+          },
           "cancel_at_period_end": {
             "description": "Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).",
             "type": "boolean"
@@ -21285,14 +21353,21 @@
       "JsonUpdatePlan": {
         "type": "object",
         "properties": {
+          "bare_metal_alert": {
+            "nullable": true,
+            "description": "The new bare metal usage alert. Only applies to metered subscriptions, an Enterprise plan's included, not licensed (Self-Hosted) plans.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonBareMetalAlert"
+              }
+            ]
+          },
           "cancel_at_period_end": {
+            "nullable": true,
             "description": "Update the subscription's scheduled cancellation. Set to `false` to resume a plan scheduled to cancel at period end, or `true` to schedule it to cancel at the end of the current period. Only applies to metered subscriptions, not licensed (Self-Hosted) plans, and not to an Enterprise plan, which ends with its contract.",
             "type": "boolean"
           }
-        },
-        "required": [
-          "cancel_at_period_end"
-        ]
+        }
       },
       "JsonUpdatePlot": {
         "anyOf": [

@@ -413,7 +413,7 @@ error_codes! {
     GitHubGrantInvalid = "github_grant_invalid", 400, "The GitHub grant or link state is not valid.";
     GitHubRepositoriesUnreadable = "github_repositories_unreadable", 400, "GitHub did not return the user's repositories.";
     WebhookPayloadInvalid = "webhook_payload_invalid", 400, "The GitHub webhook's payload is not valid JSON of the event it names.";
-    NoMeteredPlan = "no_metered_plan", 400, "The organization has no metered subscription, so its cancellation cannot change.";
+    NoMeteredPlan = "no_metered_plan", 400, "The organization has no metered subscription, so its plan cannot be updated.";
     PlanAttachRefused = "plan_attach_refused", 400, "The subscription cannot be attached to the organization.";
     RunProjectMissing = "run_project_missing", 400, "The run names no project, and it has no context to name one from.";
     ImageInvalid = "image_invalid", 400, "The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.";

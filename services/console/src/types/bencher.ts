@@ -11,6 +11,9 @@ export type ArtifactKind = string;
 /** The path of an output file, as the run declared it. */
 export type ArtifactPath = string;
 
+/** An amount of bare metal, in whole cents above zero. */
+export type BareMetalAmount = number;
+
 export type BenchmarkName = string;
 
 /** A benchmark UUID, slug, or name. */
@@ -3374,6 +3377,14 @@ export enum PlanStatus {
 	Unpaid = "unpaid",
 }
 
+/** The amount of bare metal in a billing period that sends an organization's Leaders a usage alert. */
+export type JsonBareMetalAlert = 
+	/** The price of the plan's current tier of Benchmark Series. */
+	| { kind: "tier", amount?: undefined }
+	/** An amount of its own, in cents. */
+	| { kind: "amount", amount: BareMetalAmount }
+	| { kind: "never", amount?: undefined };
+
 export interface JsonPlan {
 	organization: Uuid;
 	/**
@@ -3417,6 +3428,11 @@ export interface JsonPlan {
 	 */
 	cancel_at_period_end: boolean;
 	license?: JsonLicense;
+	/**
+	 * The bare metal usage alert. Absent when the plan has no price above zero for a
+	 * runner minute.
+	 */
+	bare_metal_alert?: JsonBareMetalAlert;
 }
 
 /** The return from a self-serve checkout. */
@@ -3802,7 +3818,12 @@ export interface JsonUpdatePlan {
 	 * subscriptions, not licensed (Self-Hosted) plans, and not to an Enterprise
 	 * plan, which ends with its contract.
 	 */
-	cancel_at_period_end: boolean;
+	cancel_at_period_end?: boolean;
+	/**
+	 * The new bare metal usage alert. Only applies to metered subscriptions, an
+	 * Enterprise plan's included, not licensed (Self-Hosted) plans.
+	 */
+	bare_metal_alert?: JsonBareMetalAlert;
 }
 
 export interface JsonUpdateProjectKey {

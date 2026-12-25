@@ -38,7 +38,7 @@ const PLAN = {
 		{ "up_to": 250, "unit_amount": null, "flat_amount": 10000 },
 		{ "up_to": 375, "unit_amount": null, "flat_amount": 15000 },
 		{ "up_to": 500, "unit_amount": null, "flat_amount": 20000 },
-		{ "up_to": null, "unit_amount": null, "flat_amount": 0 }
+		{ "up_to": null, "unit_amount": 40, "flat_amount": null }
 	]`),
 	tiers_mode: "volume",
 	// A dollar an hour, in cents a runner minute.
@@ -194,7 +194,8 @@ describe("a paid plan", () => {
 		await expect.element(plan).toHaveTextContent("Charged Nov 1");
 	});
 
-	// Kills a band table that marks no band, the wrong band, or prices the open one.
+	// Kills a band table that marks no band or the wrong band, or an open band with no price or
+	// no way to talk about a deal.
 	test("the price bands mark this period's band", async () => {
 		open(PRO);
 		const rows = page
@@ -207,8 +208,76 @@ describe("a paid plan", () => {
 			"0 to 250$100 a monthThis period",
 			"251 to 375$150 a month",
 			"376 to 500$200 a month",
-			"501 or moreGet in touch",
+			"501 or more$0.40 a series Get in touch",
 		]);
+	});
+
+	// Kills a bill that hides what Pro costs above its last bound, or a price there without the
+	// way to talk about a deal.
+	test.each([
+		["volume", PLAN.tiers],
+		[
+			"graduated",
+			JSON.parse(`[
+				{ "up_to": 250, "unit_amount": null, "flat_amount": 10000 },
+				{ "up_to": 375, "unit_amount": null, "flat_amount": 5000 },
+				{ "up_to": 500, "unit_amount": null, "flat_amount": 5000 },
+				{ "up_to": null, "unit_amount": 40, "flat_amount": null }
+			]`),
+		],
+	])(
+		"Pro above its last bound shows its price and its bill (%s)",
+		async (mode, tiers) => {
+			open({
+				...PRO,
+				active_series: 512,
+				runner_minutes: 0,
+				plan: { ...PLAN, tiers, tiers_mode: mode },
+			} as unknown as JsonUsage);
+			await expect
+				.element(region("Pro Plan"))
+				.toHaveTextContent("Estimated bill$204.80Charged");
+			const open_band = page
+				.getByRole("table", { name: "Pro price bands" })
+				.getByRole("row", { name: "501 or more" });
+			await expect
+				.element(open_band)
+				.toHaveTextContent("$0.40 a series Get in touchThis period");
+			await expect
+				.element(open_band.getByRole("link", { name: "Get in touch" }))
+				.toHaveAttribute("href", "https://calendly.com/bencher/demo");
+		},
+	);
+
+	// Kills a price beside its link that pushes the period's mark out of a phone's table.
+	test.each([212, 512])(
+		"the price bands fit a phone at %i series",
+		async (series) => {
+			await page.viewport(390, 800);
+			open({ ...PRO, active_series: series } as JsonUsage);
+			const bands = page.getByRole("table", { name: "Pro price bands" });
+			await expect.element(bands).toBeVisible();
+			const track = bands.element().parentElement;
+			expect(track?.scrollWidth).toBe(track?.clientWidth);
+		},
+	);
+
+	// Kills an open band without a price that shows an empty cell.
+	test("Pro's open band without a price is a conversation alone", async () => {
+		open({
+			...PRO,
+			plan: {
+				...PLAN,
+				tiers: [{ up_to: 250, flat_amount: 10_000 }, { up_to: null }],
+			},
+		} as unknown as JsonUsage);
+		await expect
+			.element(
+				page
+					.getByRole("table", { name: "Pro price bands" })
+					.getByRole("row", { name: "251 or more" }),
+			)
+			.toHaveTextContent(/^251 or more Get in touch$/);
 	});
 
 	// Kills a payment method that names the wrong card or drops its expiry.
@@ -548,6 +617,283 @@ describe("a paid plan without a card", () => {
 		expect(payment.element().textContent).not.toContain("Invoice");
 		await expect.element(button("Manage billing")).toBeVisible();
 	});
+});
+
+describe("usage alerts", () => {
+	const alerted = (alert: unknown, plan: object = PLAN) =>
+		({
+			...PRO,
+			plan: { ...plan, bare_metal_alert: alert },
+		}) as unknown as JsonUsage;
+	const TIER = { kind: "tier" };
+	const card = page.getByRole("form", { name: "Usage alerts" });
+	const choice = (name: string) => card.getByRole("radio", { name });
+	const amount = card.getByRole("textbox", { name: "Amount in dollars" });
+	const save = card.getByRole("button", { name: "Save changes" });
+	const discard = card.getByRole("button", { name: "Discard" });
+	const changed = async ({ body }: { body?: unknown }) => ({
+		...PLAN,
+		...(body as object),
+	});
+
+	// Kills a card out of its place, with another setting or a sentence of its own, that marks a
+	// choice other than the plan's, or that asks for an amount the choice does not have.
+	test.each([
+		["a Pro plan", "Pro Plan", PLAN, "$100"],
+		["an Enterprise plan", "Enterprise Plan", ENTERPRISE, "$2,500"],
+	])(
+		"%s has one, between the plan and its payment",
+		async (_, title, plan, price) => {
+			open(alerted(TIER, plan));
+			await expect.element(choice("Tier price")).toBeChecked();
+			expect(card.element().textContent).toBe(
+				`Usage alertsBare metalTier priceAmountOff${price}Save changes`,
+			);
+			expect(
+				[...document.querySelectorAll("main h2")].map(
+					(heading) => heading.textContent,
+				),
+			).toEqual([title, "Usage alerts", "Payment method", "Danger"]);
+			await expect.element(save).toBeDisabled();
+		},
+	);
+
+	// Kills a choice that never reaches the API, or reaches it as another one or in dollars, a card
+	// that does not say it saved, one that shows an amount other than the plan's, and the payer
+	// cached from the plan that a save answers with.
+	test("each choice saves", async () => {
+		const { api, client, sent } = open(alerted(TIER), { answer: changed });
+		await choice("Amount").click();
+		await expect.element(save).toBeDisabled();
+		await amount.fill("300.5");
+		await save.click();
+		await expect.element(card.getByRole("status")).toHaveTextContent("Saved");
+		await expect.element(amount).toHaveValue("$300.50");
+		await expect.element(discard).not.toBeInTheDocument();
+		expect(document.activeElement?.id).toBe("sec-alerts");
+
+		await amount.fill("$1,000");
+		await save.click();
+		await expect.element(amount).toHaveValue("$1,000");
+		await choice("Off").click();
+		await expect.element(amount).not.toBeInTheDocument();
+		await save.click();
+		await expect.element(discard).not.toBeInTheDocument();
+		await choice("Tier price").click();
+		await save.click();
+		await expect.element(discard).not.toBeInTheDocument();
+
+		expect(sent).toEqual(
+			[
+				{ kind: "amount", amount: 30_050 },
+				{ kind: "amount", amount: 100_000 },
+				{ kind: "never" },
+				TIER,
+			].map((alert) => ({
+				method: "PATCH",
+				path: "/v0/organizations/o1/plan",
+				body: { bare_metal_alert: alert },
+			})),
+		);
+		const cached = client.getQueryData<{ plan: object }>(
+			usageQuery(api, "pompeii-llc").queryKey,
+		);
+		expect(cached?.plan).toHaveProperty("bare_metal_alert", TIER);
+		expect(cached?.plan).not.toHaveProperty("customer");
+	});
+
+	// Kills a tier price that stands for the wrong tier, is nothing in a trial, shows beside another
+	// choice, or shows for a price that has none.
+	test("the tier price shows what it stands for now", async () => {
+		open({
+			...alerted(TIER, { ...PLAN, status: "trialing" }),
+			active_series: 512,
+		} as JsonUsage);
+		const shown = card.getByText("$200", { exact: true });
+		await expect.element(shown).toBeVisible();
+		await choice("Off").click();
+		await expect.element(shown).not.toBeInTheDocument();
+		await choice("Amount").click();
+		await expect.element(shown).not.toBeInTheDocument();
+		await choice("Tier price").click();
+		await expect.element(shown).toBeVisible();
+		dispose?.();
+
+		open(
+			alerted(TIER, {
+				...ENTERPRISE,
+				tiers: [{ up_to: null, unit_amount: 40 }],
+			}),
+		);
+		await expect.element(choice("Tier price")).toBeChecked();
+		expect(card.element().textContent).not.toContain("$");
+	});
+
+	// Kills an amount that the API would refuse sent to it, or held back without a word.
+	test("an amount that is not one is held back", async () => {
+		const { sent } = open(alerted({ kind: "amount", amount: 30_000 }), {
+			answer: changed,
+		});
+		await expect.element(choice("Amount")).toBeChecked();
+		await expect.element(amount).toHaveValue("$300");
+		for (const text of [
+			"0",
+			"0.00",
+			"-5",
+			"1.005",
+			"3e2",
+			"x",
+			"42949672.96",
+			"300,50",
+			",5",
+			"3$0",
+			"300$",
+			"$$300",
+			"$ 300",
+			"1 2 3",
+			"1,00",
+			"10,00.5",
+			"1000,000",
+			"1,0000",
+			"1,000,00",
+			"1,,000",
+			",100",
+			"300.",
+			".50",
+			"3.0.0",
+		]) {
+			await amount.fill(text);
+			await expect
+				.element(amount)
+				.toHaveAccessibleDescription("A dollar amount above zero");
+			await expect.element(amount).toHaveAttribute("aria-invalid", "true");
+			await expect.element(save).toBeDisabled();
+		}
+		await amount.fill("");
+		await expect.element(save).toBeDisabled();
+		await expect.element(amount).not.toHaveAttribute("aria-invalid");
+		await amount.fill("300.00");
+		await expect.element(save).toBeDisabled();
+		await expect.element(amount).not.toHaveAttribute("aria-invalid");
+		await expect.element(discard).not.toBeInTheDocument();
+		await amount.fill("42949672.95");
+		await expect.element(save).toBeEnabled();
+		expect(sent).toEqual([]);
+	});
+
+	// Kills an amount in dollars that is refused, or saved as another one.
+	test.each([
+		["300", 30_000],
+		["$300", 30_000],
+		[" $300 ", 30_000],
+		["300.5", 30_050],
+		["$1,000", 100_000],
+		["$1,000.50", 100_050],
+		["12,345.50", 1_234_550],
+		["1,234,567", 123_456_700],
+		["1234567.89", 123_456_789],
+	])("%s saves as %i cents", async (text, cents) => {
+		const { sent } = open(alerted({ kind: "amount", amount: 1 }), {
+			answer: changed,
+		});
+		await amount.fill(text);
+		await save.click();
+		await expect.element(discard).not.toBeInTheDocument();
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ bare_metal_alert: { kind: "amount", amount: cents } },
+		]);
+	});
+
+	// Kills a "Saved" that stays beside a change that is not.
+	test("Saved goes away at the next edit", async () => {
+		open(alerted(TIER), { answer: changed });
+		const saved = card.getByText("Saved", { exact: true });
+		await choice("Off").click();
+		await save.click();
+		await expect.element(saved).toBeVisible();
+		await choice("Amount").click();
+		await expect.element(saved).not.toBeInTheDocument();
+
+		await amount.fill("300");
+		await save.click();
+		await expect.element(saved).toBeVisible();
+		await amount.fill("400");
+		await expect.element(saved).not.toBeInTheDocument();
+	});
+
+	// Kills a Discard that keeps the reader's choice or sends anything.
+	test("Discard puts the saved choice back", async () => {
+		const { sent } = open(alerted({ kind: "amount", amount: 30_000 }));
+		await amount.fill("400");
+		await choice("Off").click();
+		await discard.click();
+
+		await expect.element(choice("Amount")).toBeChecked();
+		await expect.element(amount).toHaveValue("$300");
+		await expect.element(discard).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
+	});
+
+	// Kills a refused save that does not say why, says it saved, or loses the reader's choice.
+	test("a refused save says why and keeps the choice", async () => {
+		open(alerted(TIER), {
+			answer: async () => {
+				throw refused("Plan not found");
+			},
+		});
+		await choice("Off").click();
+		await save.click();
+
+		await expect
+			.element(card.getByRole("alert"))
+			.toHaveTextContent("Bencher did not save the changes: Plan not found");
+		await expect.element(choice("Off")).toBeChecked();
+		expect(card.getByRole("status").query()).toBeNull();
+		await expect.element(save).toBeEnabled();
+	});
+
+	// Kills a card, or a space held for one, on a plan that has no alert to set.
+	test("a plan without the field has none", async () => {
+		open(PRO);
+		await expect.element(region("Payment method")).toBeVisible();
+		expect(document.querySelector(".hold-alerts")).toBeNull();
+		expect(page.getByText("Usage alerts").query()).toBeNull();
+	});
+
+	const AMOUNT = { kind: "amount", amount: 1_000_050 };
+
+	// Kills a page that moves when the card's code arrives, at any width, whatever the choice.
+	test.each(
+		[320, 390, 768, 820, 1280].flatMap((width) =>
+			[TIER, AMOUNT, { kind: "never" }].map((alert) => [width, alert] as const),
+		),
+	)("the space held for it is its own size (%i, %o)", async (width, alert) => {
+		await page.viewport(width, 800);
+		open(alerted(alert, ENTERPRISE));
+		await expect.element(choice("Off")).toBeVisible();
+		const held = document.createElement("div");
+		held.className = "ui-skeleton hold-alerts";
+		held.dataset.size = "card";
+		card.element().before(held);
+
+		expect(held.offsetHeight).toBe(
+			(card.element() as HTMLElement).offsetHeight,
+		);
+	});
+
+	// Kills a field too narrow to read its amount in, and a card wider than its page.
+	test.each([320, 390, 768, 820, 1280])(
+		"the whole amount shows at %i px",
+		async (width) => {
+			await page.viewport(width, 800);
+			open(alerted(AMOUNT));
+			await expect.element(amount).toHaveValue("$10,000.50");
+			const field = amount.element();
+			expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
+			const form = card.element();
+			expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+		},
+	);
 });
 
 describe("the Free plan", () => {

@@ -26,7 +26,7 @@
 	"The GitHub grant or link state is not valid.": "GitHub 권한 부여 또는 연결 상태가 유효하지 않습니다.",
 	"GitHub did not return the user's repositories.": "GitHub가 사용자의 저장소를 반환하지 않았습니다.",
 	"The GitHub webhook's payload is not valid JSON of the event it names.": "GitHub 웹훅의 페이로드가 그 이벤트에 맞는 유효한 JSON이 아닙니다.",
-	"The organization has no metered subscription, so its cancellation cannot change.": "조직에 종량제 구독이 없으므로 취소 상태를 변경할 수 없습니다.",
+	"The organization has no metered subscription, so its plan cannot be updated.": "조직에 종량제 구독이 없으므로 요금제를 업데이트할 수 없습니다.",
 	"The subscription cannot be attached to the organization.": "구독을 조직에 연결할 수 없습니다.",
 	"The run names no project, and it has no context to name one from.": "실행이 프로젝트를 지정하지 않았고, 프로젝트를 정할 컨텍스트도 없습니다.",
 	"The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.": "이미지 참조, 태그, 저장소 또는 다이제스트가 유효하지 않거나 확인되지 않습니다.",

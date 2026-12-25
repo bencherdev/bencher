@@ -750,6 +750,16 @@
 }
 
 /* billing */
+/* As tall as the usage alerts card, whose code arrives after the page and whose
+   field wraps under the choice where there is no room beside it. */
+.hold-alerts {
+	min-height: 167px;
+}
+@media (max-width: 849px) {
+	.hold-alerts {
+		min-height: 209px;
+	}
+}
 .stats {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -806,6 +816,9 @@
 	.setcard-foot .ui-button {
 		flex: 1;
 	}
+	.hold-alerts {
+		min-height: 212.5px;
+	}
 	.inrow .ui-button {
 		flex: 1 1 100%;
 	}
@@ -822,6 +835,12 @@
 		align-items: center;
 		min-height: 44px;
 		margin: -12px 0 -6px;
+	}
+}
+
+@media (max-width: 385px) {
+	.hold-alerts {
+		min-height: 268.5px;
 	}
 }
 

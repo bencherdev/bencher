@@ -236,6 +236,7 @@ mod portal {
             .values((
                 schema::plan::organization_id.eq(organization_id(server, org)),
                 schema::plan::metered_plan.eq(subscription),
+                schema::plan::bare_metal_alert.eq(0),
                 schema::plan::created.eq(&now),
                 schema::plan::modified.eq(&now),
             ))
@@ -723,6 +724,7 @@ mod self_hosted {
                 schema::plan::organization_id.eq(organization_id(server, org)),
                 schema::plan::licensed_plan.eq(subscription),
                 schema::plan::license.eq(license),
+                schema::plan::bare_metal_alert.eq(0),
                 schema::plan::created.eq(&now),
                 schema::plan::modified.eq(&now),
             ))

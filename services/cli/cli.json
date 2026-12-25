@@ -2463,9 +2463,9 @@
               "plan",
               "update"
             ],
-            "usage": "bencher plan update [OPTIONS] <--cancel|--resume> <ORGANIZATION>",
+            "usage": "bencher plan update [OPTIONS] <--cancel|--resume|--bare-metal-alert <BARE_METAL_ALERT>> <ORGANIZATION>",
             "about": "Update a subscription plan",
-            "long_about": "Update a subscription plan\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
+            "long_about": "Update a subscription plan\n\nThe API takes `--cancel` and `--resume` only from a browser session and refuses an API key: cancel or resume in the Bencher Console.",
             "args": [
               {
                 "id": "organization",
@@ -2479,12 +2479,24 @@
               {
                 "id": "cancel",
                 "long": "cancel",
+                "conflicts_with": [
+                  "resume"
+                ],
                 "help": "Schedule the metered subscription to cancel at the end of the current billing period"
               },
               {
                 "id": "resume",
                 "long": "resume",
                 "help": "Resume a metered subscription scheduled to cancel at the end of the current billing period"
+              },
+              {
+                "id": "bare_metal_alert",
+                "long": "bare-metal-alert",
+                "value_names": [
+                  "BARE_METAL_ALERT"
+                ],
+                "takes_value": true,
+                "help": "Bare metal usage alert: `tier` for the price of the current tier of Benchmark Series, `never`, or an amount in dollars, such as `300` or `300.50`"
               }
             ],
             "backend": [
@@ -2501,12 +2513,13 @@
             ],
             "groups": [
               {
-                "id": "cancellation",
+                "id": "update",
                 "args": [
                   "cancel",
-                  "resume"
+                  "resume",
+                  "bare_metal_alert"
                 ],
-                "multiple": false,
+                "multiple": true,
                 "required": true
               }
             ]
@@ -8029,7 +8042,7 @@
         ],
         "usage": "bencher auth <COMMAND>",
         "about": "Sign the CLI in to a Bencher server through the browser",
-        "long_about": "Sign the CLI in to a Bencher server through the browser\n\nOnce you are signed in, each command that calls the API acts as you, without an API key. In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.\n\nA sign-in cannot create API keys, invite members, or change an email, a plan, or a member's role. Do those in the Bencher Console.",
+        "long_about": "Sign the CLI in to a Bencher server through the browser\n\nOnce you are signed in, each command that calls the API acts as you, without an API key. In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.\n\nA sign-in cannot create API keys, invite members, cancel or resume a plan, or change an email or a member's role. Do those in the Bencher Console.",
         "subcommands": [
           {
             "path": [
