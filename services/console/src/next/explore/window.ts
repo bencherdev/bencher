@@ -39,8 +39,8 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** A date input's value for `time`, in the reader's time zone. */
 export const dateValue = (time: number) => {
 	const date = new Date(time);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+	const pad = (n: number, length = 2) => String(n).padStart(length, "0");
+	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
 /** The whole days from `from` through `to`, or none when they are not a range. */
@@ -54,7 +54,12 @@ export const customRange = (
 		return undefined;
 	}
 	const day = ([, y, m, d]: RegExpExecArray, offset = 0) =>
-		new Date(Number(y), Number(m) - 1, Number(d) + offset).getTime();
+		// `new Date(y, m, d)` takes a year under 100 as one in the 1900s.
+		new Date(2000, 0, 1).setFullYear(
+			Number(y),
+			Number(m) - 1,
+			Number(d) + offset,
+		);
 	const start = day(first);
 	const end = day(last, 1) - 1;
 	return start < end ? { start, end } : undefined;

@@ -28,11 +28,15 @@ test("property_an_alerts_link_gives_back_its_search", () =>
 			branch: UUID,
 			testbed: UUID,
 			measure: UUID,
-			window: { kind: "custom", start: 0, end: MAX_TIME },
+			window: { kind: "custom", start: -MAX_TIME, end: MAX_TIME },
 		})
 		.example({
 			status: "active",
 			window: { kind: "custom", start: MAX_TIME, end: MAX_TIME },
+		})
+		.example({
+			status: "active",
+			window: { kind: "custom", start: -1, end: 0 },
 		})
 		.example({
 			status: "active",

@@ -153,6 +153,7 @@ test("property_an_explore_link_gives_back_its_query", () =>
 	})
 		.example(FULL)
 		.example({ ...blankQuery(), window: { start: MAX_TIME, end: MAX_TIME } })
+		.example({ ...blankQuery(), window: { start: -MAX_TIME, end: -1 } })
 		.example({ ...blankQuery(), window: { start: 0 } })
 		.example({ ...blankQuery(), window: { seconds: 1 } })
 		.example({ ...blankQuery(), window: { seconds: DEFAULT_WINDOW, end: 0 } })

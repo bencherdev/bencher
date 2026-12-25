@@ -45,7 +45,7 @@ impl TryFrom<i64> for DateTimeMillis {
     type Error = ValidError;
 
     fn try_from(timestamp: i64) -> Result<Self, Self::Error> {
-        date_time_millis(timestamp)
+        chrono::DateTime::from_timestamp_millis(timestamp)
             .map(|dt| Self(TimestampMillis(dt.timestamp_millis())))
             .ok_or(ValidError::DateTimeMillis(timestamp))
     }
@@ -59,7 +59,7 @@ impl From<DateTimeMillis> for i64 {
 
 impl From<DateTimeMillis> for DateTime {
     fn from(date_time: DateTimeMillis) -> Self {
-        let date_time = date_time_millis(date_time.into());
+        let date_time = chrono::DateTime::from_timestamp_millis(date_time.into());
         debug_assert!(date_time.is_some(), "DateTimeMillis is invalid");
         Self(date_time.unwrap_or_default())
     }
@@ -75,21 +75,6 @@ impl From<chrono::DateTime<Utc>> for DateTime {
     fn from(date_time: chrono::DateTime<Utc>) -> Self {
         Self(date_time)
     }
-}
-
-fn date_time_millis(millis: i64) -> Option<chrono::DateTime<Utc>> {
-    const MILLIS_PER_SECOND: i64 = 1_000;
-    const MILLIS_PER_NANO: i64 = 1_000_000;
-    Utc.timestamp_opt(
-        millis.checked_div(MILLIS_PER_SECOND)?,
-        u32::try_from(
-            millis
-                .checked_rem(MILLIS_PER_SECOND)?
-                .checked_mul(MILLIS_PER_NANO)?,
-        )
-        .ok()?,
-    )
-    .single()
 }
 
 impl DateTime {
@@ -223,9 +208,10 @@ mod tests {
     // A JSON number reads as unsigned when it is positive, so both signs must read.
     #[test]
     fn date_time_millis_reads_a_json_number_of_either_sign() {
-        for millis in [1_720_678_980_123i64, -1_000] {
+        for millis in [1_720_678_980_123i64, -1, -1_000] {
             let read: DateTimeMillis = serde_json::from_str(&millis.to_string()).unwrap();
             assert_eq!(i64::from(read), millis);
+            assert_eq!(DateTime::from(read).timestamp_millis(), millis);
         }
         // Wrapped to `i64` this would be -1000, a valid time.
         serde_json::from_str::<DateTimeMillis>(&(u64::MAX - 999).to_string()).unwrap_err();
