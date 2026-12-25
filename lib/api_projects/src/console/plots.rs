@@ -2,8 +2,8 @@ use std::{collections::HashMap, time::Duration};
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_json::{
-    BenchmarkUuid, BranchUuid, DateTime, JsonPerfQuery, MeasureUuid, ProjectResourceId,
-    TestbedUuid,
+    BenchmarkUuid, BranchUuid, DateTime, JsonFormula, JsonPerfQuery, MeasureUuid,
+    ProjectResourceId, TestbedUuid,
     project::console::{
         DEFAULT_CONSOLE_PLOTS_PER_PAGE, JsonConsolePerfQuery, JsonConsolePlot,
         JsonConsolePlotTitle, JsonConsolePlots, JsonConsolePlotsQueryParams, JsonConsoleWindow,
@@ -180,10 +180,14 @@ fn drawn_plot(
                 .as_ref()
                 .filter(|filter| !filter.is_match_all())
                 .map(|filter| filter.sets().to_vec()),
-            measures: measures.clone(),
+            measures: Vec::new(),
             start_time: None,
             end_time: None,
         },
+        formulas: measures
+            .iter()
+            .map(|measure| JsonFormula::of_measure(*measure, None))
+            .collect(),
         metrics: plot
             .metrics
             .as_ref()
@@ -196,7 +200,7 @@ fn drawn_plot(
         clamped: false,
     };
     let window = Window::new(start_time, end_time);
-    let perf = draw(conn, project, query, window, echoed)?;
+    let perf = draw(conn, project, &query, window, echoed)?;
     Ok(JsonConsolePlot {
         plot: plot.into_json_with(project, branches, testbeds, benchmarks, measures),
         perf,

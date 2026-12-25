@@ -1,6 +1,6 @@
 use api_projects::console::perf::{self, ProjConsolePerfParams};
 use bencher_json::{
-    JsonProject, Url,
+    JsonNewFormula, JsonProject, Url,
     project::{
         console::{JsonConsolePerf, JsonConsolePerfQuery, JsonConsolePerfQueryParams},
         plot::PlotPoints,
@@ -9,7 +9,7 @@ use bencher_json::{
 use bencher_schema::{
     actor_conn,
     context::ApiContext,
-    error::{ErrorCode, api_error},
+    error::{ErrorCode, api_error, internal_error},
     model::user::actor::ApiActor,
 };
 use dropshot::HttpError;
@@ -25,7 +25,7 @@ struct QueryPerfInput {
     #[serde(flatten)]
     path: ProjConsolePerfParams,
     #[serde(flatten)]
-    query: JsonConsolePerfQueryParams,
+    query: JsonConsolePerfQueryParams<Vec<JsonNewFormula>>,
     /// What the plot draws of each line: `reports` draws each report's point,
     /// and `median` draws the median of each version's points.
     /// Defaults to `reports` when omitted.
@@ -50,6 +50,12 @@ pub fn query_tool(name: &'static str) -> Tool {
          This is the primary tool for investigating performance history and regressions. \
          `branches`, `testbeds`, `benchmarks`, and `measures` are comma-separated lists of UUIDs; \
          use the corresponding list tools to find them. \
+         `formulas` is an optional array of calculations over the measures, each with an `expression` and its `units`, \
+         such as `{\"expression\": \"1e9 / latency\", \"units\": \"operations / second (ops/s)\"}`: \
+         a name in an expression reads the measure with that slug, or else the benchmark parameter with that key, \
+         with `_` for any other character than a lowercase letter or a digit, \
+         and `variables` binds a name to anything else. \
+         A query needs `measures`, `formulas`, or both. \
          `metrics` is an optional comma-separated list of the metric names to draw, such as `value` or `p99`; \
          without it, each branch, testbed, variant, and measure draws every metric name it reported in the window. \
          `start_time` and `end_time` bound the window in milliseconds since epoch; \
@@ -57,6 +63,9 @@ pub fn query_tool(name: &'static str) -> Tool {
          The result's `window` is the window read, which is at most three months for an anonymous caller. \
          Each of its `lines` is one branch, testbed, benchmark variant, measure, and metric name, \
          with indices into `branches`, `testbeds`, `benchmarks`, `variants`, `measures`, and `models`. \
+         `formula` indexes into `formulas`, which list each measure and formula drawn, with its units; \
+         a line that a formula calculates has no `measure` and no threshold, \
+         and a formula draws none for a variant without a value for each of its names. \
          A line's `series.y` holds one value or null for each of the shared `points`. \
          `series.baseline`, `series.lower`, and `series.upper` hold the threshold's baseline and limits at each point, \
          and `series.alerts` names the points that alerted. \
@@ -87,14 +96,10 @@ pub async fn query(
     let query: JsonConsolePerfQuery = query
         .try_into()
         .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
-    let (project, perf) = perf::get_inner(context, path, query.clone(), api_actor).await?;
-    let mut url = query.perf.to_console_url(
-        &context.console_url,
-        &project.slug,
-        project.is_public(),
-        query.metrics.as_deref().unwrap_or_default(),
-        None,
-    );
+    let (project, query, perf) = perf::get_inner(context, path, query, api_actor).await?;
+    let mut url = query
+        .to_console_url(&context.console_url, &project.slug, project.is_public())
+        .map_err(|e| internal_error(format!("Failed to write the plot's link: {e}")))?;
     // Explore's own key, which leaves Reports out.
     if points == PlotPoints::Median {
         url.query_pairs_mut().append_pair("points", "median");

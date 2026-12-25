@@ -83,6 +83,24 @@ impl ParameterSet {
         })
     }
 
+    /// Every key of the set.
+    pub fn keys(&self) -> impl Iterator<Item = &ValidParameterKey> {
+        self.0.keys().map(|key| &key.0)
+    }
+
+    /// The value at `key` when it is a number, and a string of digits is not one.
+    pub fn number(&self, key: &ValidParameterKey) -> Option<f64> {
+        self.0.iter().find_map(|(name, value)| {
+            if let ParameterScalar::Number(number) = value
+                && name.0 == *key
+            {
+                Some(number.into_inner())
+            } else {
+                None
+            }
+        })
+    }
+
     /// Whether this is the empty parameter set.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -557,6 +575,16 @@ mod tests {
             .tags()
             .collect::<Vec<_>>();
         assert_eq!(tags, vec!["ratio=0.5", "simd=avx2", "size=16", "warm=true"]);
+    }
+
+    #[test]
+    fn only_a_number_reads_as_one() {
+        let parameters = parse(r#"{"size": 16.5, "text": "16", "warm": true}"#);
+        let number = |key: &str| parameters.number(&key.parse().unwrap());
+        assert_eq!(number("size"), Some(16.5));
+        for key in ["text", "warm", "Size", "missing"] {
+            assert_eq!(number(key), None, "{key}");
+        }
     }
 
     /// A one key parameter set holding an exact `f64`, built without a parsing

@@ -20,6 +20,21 @@ impl VariableName {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
     }
+
+    /// How a formula spells `text`: with a `_` for every character that a name cannot hold in its
+    /// place. Text that is too long for a name is spelled in full, which no name matches.
+    pub fn spelling(text: &str) -> String {
+        text.chars()
+            .enumerate()
+            .map(|(place, c)| {
+                if c.is_ascii_lowercase() || (place > 0 && c.is_ascii_digit()) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    }
 }
 
 impl TryFrom<String> for VariableName {
@@ -60,6 +75,21 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::VariableName;
+
+    #[test]
+    fn a_spelling_has_an_underscore_for_what_a_name_cannot_hold() {
+        for (text, spelling) in [
+            ("latency", "latency"),
+            ("input_bytes", "input_bytes"),
+            ("build-time", "build_time"),
+            ("Input Bytes", "_nput__ytes"),
+            ("99th", "_9th"),
+            ("p99", "p99"),
+            ("d\u{e9}bit", "d_bit"),
+        ] {
+            assert_eq!(VariableName::spelling(text), spelling);
+        }
+    }
 
     /// Names, names around the longest, near misses, and any text at all.
     fn candidate() -> impl gs::PrintableGenerator<String> {

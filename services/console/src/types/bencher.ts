@@ -1368,7 +1368,7 @@ export interface JsonConsoleLineChangepoint {
 
 /**
  * One line of a plot: one metric name of one measure of one variant, on one
- * branch and one testbed.
+ * branch and one testbed, or what a formula calculates there.
  */
 export interface JsonConsolePerfLine {
 	/** An index into `branches`. */
@@ -1379,9 +1379,15 @@ export interface JsonConsolePerfLine {
 	benchmark: number;
 	/** An index into `variants`. */
 	variant: number;
-	/** An index into `measures`. */
-	measure: number;
-	metric: string;
+	/** An index into `formulas`. */
+	formula: number;
+	/** An index into `measures`. Absent when the line is calculated. */
+	measure?: number;
+	/**
+	 * The metric name the line reads. A calculated line has the one its measures are paired by,
+	 * or else the only one it reads, and none when it reads more than one.
+	 */
+	metric?: string;
 	/**
 	 * The model of the threshold that checked the line's latest checked point,
 	 * an index into `models`. Absent when no threshold checked it.
@@ -1465,6 +1471,23 @@ export interface JsonConsoleMeasure {
 	scale?: Scale;
 }
 
+/** A formula as a plot draws it. */
+export interface JsonConsoleFormula {
+	/**
+	 * The name of the formula.
+	 * Absent when it has none.
+	 */
+	name?: ResourceName;
+	/** The expression of the formula over its variables. */
+	expression: string;
+	/** What each variable of the expression reads. */
+	variables: Record<string, { measure: Uuid; metric?: string } | { parameter: string }>;
+	/** The units of its lines, which are its measure's when it is only a measure. */
+	units: ResourceName;
+	/** The units its lines print in besides `units`, or `[]` when there are none. */
+	scale: Scale;
+}
+
 /** A threshold model, which the line or series it checked refers to by index. */
 export interface JsonConsoleModel {
 	uuid: Uuid;
@@ -1488,7 +1511,7 @@ export interface JsonConsolePerf {
 	total: number;
 	/**
 	 * The lines in the order the boxes name them: branch, testbed, benchmark,
-	 * variant, measure, and metric. A line with no point in the window has only
+	 * variant, formula, and metric. A line with no point in the window has only
 	 * nulls.
 	 */
 	lines: JsonConsolePerfLine[];
@@ -1499,6 +1522,12 @@ export interface JsonConsolePerf {
 	benchmarks: JsonConsoleBenchmark[];
 	variants: JsonConsoleVariant[];
 	measures: JsonConsoleMeasure[];
+	/**
+	 * What the plot draws, in order: each measure of the query as a formula that is only that
+	 * measure, then its formulas. One that reads a measure the project does not have is left
+	 * out, and so is a formula that is the same as one before it.
+	 */
+	formulas: JsonConsoleFormula[];
 	models: JsonConsoleModel[];
 }
 

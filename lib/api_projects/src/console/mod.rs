@@ -56,6 +56,7 @@ use dropshot::HttpError;
 pub mod alerts;
 pub mod changepoints;
 pub mod dimensions;
+mod formula;
 pub mod perf;
 pub mod plots;
 pub mod report;

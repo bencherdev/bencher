@@ -1318,7 +1318,7 @@ async fn console_alert_is_the_alert_its_report_raised() {
                 "testbed": perf.testbeds[line.testbed as usize].uuid,
                 "benchmark": perf.benchmarks[line.benchmark as usize].uuid,
                 "variant": perf.variants[line.variant as usize].uuid,
-                "measure": perf.measures[line.measure as usize].uuid,
+                "measure": perf.measures[line.measure.expect("a stored line") as usize].uuid,
                 "metric": line.metric,
                 "threshold": model.threshold,
                 "model": model.uuid,

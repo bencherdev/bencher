@@ -107,7 +107,7 @@ pub use project::{
     },
     formula::{
         FormulaBinding, FormulaBindingInput, FormulaError, FormulaVariablesInput, JsonFormula,
-        JsonNewFormula,
+        JsonNewFormula, PlotFormulasError,
     },
     head::{HeadIdempotencyKey, HeadUuid, JsonHead, JsonStartPoint, VersionUuid},
     key::{

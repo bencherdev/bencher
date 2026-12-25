@@ -590,8 +590,8 @@ async fn console_plots_draw_each_plot_through_its_filters() {
             (
                 named(line.benchmark, &benchmarks),
                 named(line.variant, &variants),
-                named(line.measure, &measures),
-                line.metric.to_string(),
+                named(line.measure.expect("a stored line"), &measures),
+                line.metric.as_ref().expect("a metric name").to_string(),
             )
         })
         .collect::<Vec<_>>();

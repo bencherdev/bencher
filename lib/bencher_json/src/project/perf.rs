@@ -99,83 +99,95 @@ impl TryFrom<JsonPerfQueryParams> for JsonPerfQuery {
     type Error = UrlEncodedError;
 
     fn try_from(query_params: JsonPerfQueryParams) -> Result<Self, Self::Error> {
-        let JsonPerfQueryParams {
-            branches,
-            heads,
-            testbeds,
-            specs,
-            benchmarks,
-            parameters,
-            measures,
-            start_time,
-            end_time,
-        } = query_params;
-
-        if branches.is_empty() {
-            return Err(UrlEncodedError::EmptyBranches);
-        }
-        if testbeds.is_empty() {
-            return Err(UrlEncodedError::EmptyTestbeds);
-        }
-        if benchmarks.is_empty() {
-            return Err(UrlEncodedError::EmptyBenchmarks);
-        }
-        if measures.is_empty() {
+        let query = perf_query(query_params)?;
+        if query.measures.is_empty() {
             return Err(UrlEncodedError::EmptyMeasures);
         }
-
-        let mut branches: Vec<BranchUuid> = from_urlencoded_list(&branches)?;
-        branches.truncate(MAX_DIMENSION_ENTRIES);
-        let heads = from_urlencoded_nullable_list(heads.as_deref())?;
-        let mut testbeds: Vec<TestbedUuid> = from_urlencoded_list(&testbeds)?;
-        testbeds.truncate(MAX_DIMENSION_ENTRIES);
-        let mut benchmarks: Vec<BenchmarkUuid> = from_urlencoded_list(&benchmarks)?;
-        benchmarks.truncate(MAX_DIMENSION_ENTRIES);
-        let mut measures: Vec<MeasureUuid> = from_urlencoded_list(&measures)?;
-        measures.truncate(MAX_DIMENSION_ENTRIES);
-
-        // Guarantee that the `heads` array is the same length as the `branches` array.
-        let heads = size_heads_to_branches(&branches, &heads);
-
-        // Guarantee that the `specs` array is the same length as the `testbeds` array.
-        #[cfg(feature = "plus")]
-        let specs = {
-            let specs = from_urlencoded_nullable_list(specs.as_deref())?;
-            size_specs_to_testbeds(&testbeds, &specs)
-        };
-        #[cfg(not(feature = "plus"))]
-        let _specs = specs;
-
-        // An empty string is not a list of one empty element, it is no filter.
-        let parameters = if let Some(parameters) = parameters.as_deref()
-            && !parameters.is_empty()
-        {
-            let mut entries: Vec<String> = from_urlencoded_list(parameters)?;
-            entries.truncate(MAX_FILTER_SETS);
-            Some(
-                entries
-                    .iter()
-                    .filter_map(|entry| entry.parse::<ParameterSetInput>().ok())
-                    .map(Into::into)
-                    .collect(),
-            )
-        } else {
-            None
-        };
-
-        Ok(Self {
-            branches,
-            heads,
-            testbeds,
-            #[cfg(feature = "plus")]
-            specs,
-            benchmarks,
-            parameters,
-            measures,
-            start_time: start_time.map(Into::into),
-            end_time: end_time.map(Into::into),
-        })
+        Ok(query)
     }
+}
+
+/// The query of `query_params`, which may name no measure.
+pub(super) fn perf_query(
+    query_params: JsonPerfQueryParams,
+) -> Result<JsonPerfQuery, UrlEncodedError> {
+    let JsonPerfQueryParams {
+        branches,
+        heads,
+        testbeds,
+        specs,
+        benchmarks,
+        parameters,
+        measures,
+        start_time,
+        end_time,
+    } = query_params;
+
+    if branches.is_empty() {
+        return Err(UrlEncodedError::EmptyBranches);
+    }
+    if testbeds.is_empty() {
+        return Err(UrlEncodedError::EmptyTestbeds);
+    }
+    if benchmarks.is_empty() {
+        return Err(UrlEncodedError::EmptyBenchmarks);
+    }
+
+    let mut branches: Vec<BranchUuid> = from_urlencoded_list(&branches)?;
+    branches.truncate(MAX_DIMENSION_ENTRIES);
+    let heads = from_urlencoded_nullable_list(heads.as_deref())?;
+    let mut testbeds: Vec<TestbedUuid> = from_urlencoded_list(&testbeds)?;
+    testbeds.truncate(MAX_DIMENSION_ENTRIES);
+    let mut benchmarks: Vec<BenchmarkUuid> = from_urlencoded_list(&benchmarks)?;
+    benchmarks.truncate(MAX_DIMENSION_ENTRIES);
+    let mut measures: Vec<MeasureUuid> = if measures.is_empty() {
+        Vec::new()
+    } else {
+        from_urlencoded_list(&measures)?
+    };
+    measures.truncate(MAX_DIMENSION_ENTRIES);
+
+    // Guarantee that the `heads` array is the same length as the `branches` array.
+    let heads = size_heads_to_branches(&branches, &heads);
+
+    // Guarantee that the `specs` array is the same length as the `testbeds` array.
+    #[cfg(feature = "plus")]
+    let specs = {
+        let specs = from_urlencoded_nullable_list(specs.as_deref())?;
+        size_specs_to_testbeds(&testbeds, &specs)
+    };
+    #[cfg(not(feature = "plus"))]
+    let _specs = specs;
+
+    // An empty string is not a list of one empty element, it is no filter.
+    let parameters = if let Some(parameters) = parameters.as_deref()
+        && !parameters.is_empty()
+    {
+        let mut entries: Vec<String> = from_urlencoded_list(parameters)?;
+        entries.truncate(MAX_FILTER_SETS);
+        Some(
+            entries
+                .iter()
+                .filter_map(|entry| entry.parse::<ParameterSetInput>().ok())
+                .map(Into::into)
+                .collect(),
+        )
+    } else {
+        None
+    };
+
+    Ok(JsonPerfQuery {
+        branches,
+        heads,
+        testbeds,
+        #[cfg(feature = "plus")]
+        specs,
+        benchmarks,
+        parameters,
+        measures,
+        start_time: start_time.map(Into::into),
+        end_time: end_time.map(Into::into),
+    })
 }
 
 // Guarantee that the `heads` array is the same length as the `branches` array.
@@ -259,7 +271,9 @@ impl JsonPerfQuery {
             query.append_pair(SPECS, &specs);
         }
         query.append_pair(BENCHMARKS, &self.benchmarks());
-        query.append_pair(MEASURES, &self.measures());
+        if !self.measures.is_empty() {
+            query.append_pair(MEASURES, &self.measures());
+        }
         if let Some(start_time) = self.start_time_str() {
             query.append_pair(START_TIME, &start_time);
         }
