@@ -89,7 +89,7 @@ export const encodeSearch = (search: ThresholdsSearch) => {
 };
 
 const time = (value: string | null) =>
-	value && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
+	value && /^-?\d{1,15}$/.test(value) ? Number(value) : undefined;
 
 const decodeWindow = (params: URLSearchParams): AlertsWindow => {
 	const start = time(params.get("start_time"));

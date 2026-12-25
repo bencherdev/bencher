@@ -386,6 +386,32 @@ test("a window change keeps the rows on screen, dimmed and busy, until the new l
 	expect(drawn()).toEqual([2]);
 });
 
+// Kills a custom range that ends, or a date that changes under the reader, at
+// the first digit of a year: the input reads a year half typed as an early one.
+test("a From date typed digit by digit keeps the custom range and becomes its start", async () => {
+	const { api, requests } = fakeApi(() => answered([runFixture(0)], 1));
+	const local = (year: number, month: number, day: number) =>
+		new Date(year, month - 1, day).getTime();
+	const end = local(2026, 9, 1) - 1;
+	mount(
+		api,
+		client(),
+		`${PATH}?start_time=${local(2026, 8, 1)}&end_time=${end}`,
+	);
+
+	const from = page.getByLabelText("From", { exact: true });
+	(from.element() as HTMLElement).focus();
+	await userEvent.keyboard("07042025");
+
+	await expect.element(from).toHaveValue("2025-07-04");
+	await expect.element(from).toHaveFocus();
+	const start = String(local(2025, 7, 4));
+	expect(mounted?.get()).toBe(`${PATH}?start_time=${start}&end_time=${end}`);
+	await expect
+		.poll(() => requests.at(-1)?.searchParams.get("start_time"))
+		.toBe(start);
+});
+
 // Kills a pick that asks the API again for the name its option already showed,
 // for the branch or for the testbed.
 test("a picked branch or testbed is named from its option, not asked for again", async () => {

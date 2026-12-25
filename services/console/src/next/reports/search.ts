@@ -131,7 +131,7 @@ const name = (value: string | null) => {
 };
 
 const time = (value: string | null) =>
-	value && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
+	value && /^-?\d{1,15}$/.test(value) ? Number(value) : undefined;
 
 const decodeWindow = (params: URLSearchParams): ReportsWindow => {
 	const start = time(params.get("start_time"));
@@ -335,7 +335,12 @@ export const customWindow = (
 		return undefined;
 	}
 	const day = ([, y, m, d]: RegExpExecArray, offset = 0) =>
-		new Date(Number(y), Number(m) - 1, Number(d) + offset).getTime();
+		// `new Date(y, m, d)` takes a year under 100 as one in the 1900s.
+		new Date(2000, 0, 1).setFullYear(
+			Number(y),
+			Number(m) - 1,
+			Number(d) + offset,
+		);
 	const window = {
 		kind: "custom",
 		start: day(start),
@@ -347,6 +352,6 @@ export const customWindow = (
 /** A time as a date input's local value. */
 export const dateValue = (time: number) => {
 	const date = new Date(time);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+	const pad = (n: number, length = 2) => String(n).padStart(length, "0");
+	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };

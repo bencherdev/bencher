@@ -134,7 +134,7 @@ const Y_SCALES: readonly YScale[] = ["auto", "linear", "log"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LINE_KEY = /^[0-9a-z]{1,11}$/;
 // Fifteen digits stay below 2^53, so every time reads exactly.
-const TIME = /^\d{1,15}$/;
+const TIME = /^-?\d{1,15}$/;
 const ITERATION_NUMBER = /^[1-9]\d{0,3}$/;
 const ROLLING = /^(\d{1,10})([wds])$/;
 const UNIT_SECONDS = new Map([

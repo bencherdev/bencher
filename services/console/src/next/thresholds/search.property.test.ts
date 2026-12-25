@@ -34,8 +34,9 @@ const views = gs.composite(
 	}),
 );
 
-const WIDEST = { kind: "custom", start: 0, end: MAX_TIME } as const;
+const WIDEST = { kind: "custom", start: -MAX_TIME, end: MAX_TIME } as const;
 const NARROWEST = { kind: "custom", start: MAX_TIME, end: MAX_TIME } as const;
+const AROUND_1970 = { kind: "custom", start: -1, end: 0 } as const;
 
 // Kills a status, a filter, or a window that the Thresholds list loses when its
 // link is opened again.
@@ -54,6 +55,7 @@ test("property_a_thresholds_link_gives_back_its_search", () =>
 			window: WIDEST,
 		})
 		.example({ archived: false, window: NARROWEST })
+		.example({ archived: false, window: AROUND_1970 })
 		.example({ archived: false, window: { kind: "rolling", days: 7 } })
 		.example({ archived: false, window: { kind: "rolling", days: 92 } })
 		.runSync());
@@ -67,6 +69,7 @@ test("property_a_threshold_link_gives_back_its_view", () =>
 	})
 		.example({ status: "active", window: WIDEST })
 		.example({ status: "dismissed", window: NARROWEST })
+		.example({ status: "active", window: AROUND_1970 })
 		.example({ status: "all", window: { kind: "rolling", days: 7 } })
 		.example({ status: "all", window: { kind: "rolling", days: 92 } })
 		.runSync());

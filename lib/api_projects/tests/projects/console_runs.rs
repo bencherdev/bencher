@@ -564,7 +564,7 @@ async fn console_runs_filters() {
 
 // Kills: a window that reads any report's start rather than the run's first,
 // that keeps a run whose first report started before it, or that cuts a run
-// to its reports inside it.
+// to its reports inside it, and a window before 1970 refused.
 #[tokio::test]
 async fn console_runs_window_reads_the_first_report() {
     let server = TestServer::new_at(at(NOW)).await;
@@ -600,6 +600,12 @@ async fn console_runs_window_reads_the_first_report() {
     let since = format!("?start_time={}", millis("2024-02-01T00:00:00Z"));
     let since = runs_heads(&server, &fixture, &since).await;
     assert_eq!(since, [SPLIT, H2]);
+
+    let early = format!("?start_time={}", millis("0002-07-04T00:00:00Z"));
+    let all = runs_heads(&server, &fixture, &early).await;
+    assert_eq!(all, [SPLIT, H2, H1]);
+    let before = runs_heads(&server, &fixture, &format!("{early}&end_time=-1")).await;
+    assert_eq!(before, Vec::<String>::new());
 }
 
 async fn runs_heads(server: &TestServer, fixture: &Fixture, query: &str) -> Vec<String> {

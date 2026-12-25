@@ -1,10 +1,19 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { expect, test } from "vitest";
-import { MAX_DAYS, MAX_TIME, optionally, windows } from "../generators";
+import {
+	DATE_RANGES,
+	MAX_DAYS,
+	MAX_TIME,
+	dateRanges,
+	optionally,
+	windows,
+} from "../generators";
 import {
 	ADAPTERS,
 	type ReportsSearch,
+	customWindow,
+	dateValue,
 	decodeSearch,
 	encodeSearch,
 } from "./search";
@@ -34,7 +43,7 @@ test("property_a_runs_link_gives_back_its_search", () =>
 		);
 	})
 		.example({
-			window: { kind: "custom", start: 0, end: MAX_TIME },
+			window: { kind: "custom", start: -MAX_TIME, end: MAX_TIME },
 			branch: "m".repeat(MAX_NAME),
 			testbed: "100% of a+b&c=d, é漢🦀",
 			adapter: "json",
@@ -44,6 +53,7 @@ test("property_a_runs_link_gives_back_its_search", () =>
 			window: { kind: "custom", start: MAX_TIME, end: MAX_TIME },
 			alerts: false,
 		})
+		.example({ window: { kind: "custom", start: -1, end: 0 }, alerts: false })
 		.example({
 			window: { kind: "rolling", days: 1 },
 			branch: "412/merge",
@@ -52,3 +62,21 @@ test("property_a_runs_link_gives_back_its_search", () =>
 		.example({ window: { kind: "rolling", days: MAX_DAYS }, alerts: false })
 		.example({ window: { kind: "all" }, alerts: false })
 		.runSync());
+
+// Kills a date of a custom range that its link or its date input shows as
+// another date, as a year under 100 or before 1970 was.
+test("property_a_custom_range_shows_the_dates_picked", () => {
+	const range = new hegel.Hegel((tc) => {
+		const [from, to] = tc.draw(dateRanges, "range");
+		const window = customWindow(from, to) ?? { kind: "all" };
+		const link = encodeSearch({ window, alerts: false });
+		const opened = decodeSearch(new URLSearchParams(link)).window;
+		expect(
+			opened.kind === "custom" && [
+				dateValue(opened.start),
+				dateValue(opened.end),
+			],
+		).toEqual([from, to]);
+	});
+	DATE_RANGES.reduce((each, dates) => each.example(dates), range).runSync();
+});
