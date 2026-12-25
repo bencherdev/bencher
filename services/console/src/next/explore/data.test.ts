@@ -113,6 +113,23 @@ describe("plotData", () => {
 		]);
 	});
 
+	// Kills a plot that prints in the default of its measures' units, not in their scales, or that reads no steps as none sent.
+	test("keeps each measure's scale", () => {
+		const [latency, throughput] = PERF.measures;
+		if (!(latency && throughput)) {
+			throw new Error("No measures");
+		}
+		const scale = [{ factor: 10, units: "shakes (sh)" }];
+		const data = plotData({
+			...PERF,
+			measures: [
+				{ ...latency, scale },
+				{ ...throughput, scale: [] },
+			],
+		});
+		expect(data.measures.map((measure) => measure.scale)).toEqual([scale, []]);
+	});
+
 	// Kills a column, a report, or an axis read from the wrong place.
 	test("keep the points, the reports, and each line's columns", () => {
 		const data = plotData(PERF);

@@ -4,6 +4,7 @@ import { For, type JSX, Show, Suspense, createMemo, lazy } from "solid-js";
 import InlineHistory from "../plot/InlineHistory";
 import { changeOf, type Guard } from "../plot/format";
 import { inlineOf } from "../plot/inline";
+import type { PlotMeasure } from "../plot/types";
 import type { AlignedSeries } from "./lines";
 import { type ParameterSet, iterationTag, lineLabel, rowNumbers } from "./row";
 import { rowClick } from "./rowClick";
@@ -14,7 +15,7 @@ interface RowLine {
 	key: string;
 	benchmark: { name: string };
 	parameters: ParameterSet;
-	measure: { name: string; units: string };
+	measure: PlotMeasure;
 	metric: string;
 	value: number;
 	baseline: number | undefined;
@@ -99,7 +100,7 @@ const LineRow = (props: LineRowProps) => {
 				alert: props.line.alert,
 			},
 			props.line.guard,
-			props.line.measure.units,
+			props.line.measure,
 		);
 	const short = () => props.name ?? label().name;
 	const region = () => `lr-ex-${props.line.key}`;

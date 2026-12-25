@@ -238,6 +238,7 @@ export const plotOf = (
 		{
 			name: line.measure.name,
 			units: line.measure.units,
+			...(line.measure.scale && { scale: line.measure.scale }),
 			...(line.measure.better && { better: line.measure.better }),
 		},
 	],

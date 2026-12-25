@@ -1,5 +1,11 @@
 import type { MeasureBetter } from "../../types/bencher";
-import { familyOf, symbolOf } from "./units";
+import {
+	type MeasureUnits,
+	type Step,
+	stepAt,
+	stepsOf,
+	symbolOf,
+} from "./units";
 
 /** The side or sides of a line that its threshold guards. */
 export type Guard = "lower" | "upper" | "both";
@@ -14,45 +20,77 @@ export interface Delta {
 export const NUMBER_MAX = 12;
 
 /**
- * A measure's value in its own tier of the unit, two decimals from a tenth to
+ * A measure's value in its own step of the scale, two decimals from a tenth to
  * a thousand of it, else as a power of ten. Past twelve characters it sheds
  * decimals while two significant digits remain, then its symbol, never a digit.
  */
-export const formatMeasure = (value: number, units: string): string => {
+export const formatMeasure = (value: number, measure: MeasureUnits): string => {
 	if (!Number.isFinite(value)) {
 		return "n/a";
 	}
 	if (value === 0) {
 		return "0";
 	}
-	const place = placeOf(Math.abs(value), units);
+	const place = placeOf(Math.abs(value), measure);
 	if ("factor" in place) {
 		const mantissa = value / place.factor;
-		return bounded(
+		return withSymbol(
 			(decimals) => mantissa.toFixed(decimals),
-			cut(place.symbol),
+			place.symbol,
 			Math.floor(Math.log10(Math.abs(mantissa))) + 1,
 		);
 	}
 	const exponent = Number(value.toExponential().split("e")[1]);
-	return bounded(
+	return withSymbol(
 		(decimals) => exponential(value, decimals, place.step),
-		cut(place.symbol),
+		place.symbol,
 		exponent - Math.floor(exponent / place.step) * place.step + 1,
 	);
 };
 
-const SYMBOL_MAX = 5;
+/** The most characters of a symbol that prints whole, and of one cut short. */
+const SYMBOL_MAX = 7;
+const SYMBOL_CUT = 5;
 
-/** A value's symbol in five characters at most; an axis title carries it whole. */
+/** A symbol in five characters at most; an axis title carries it whole. */
 const cut = (symbol: string) => {
 	const characters = [...symbol];
-	return characters.length > SYMBOL_MAX
-		? `${characters.slice(0, SYMBOL_MAX - 1).join("")}…`
+	return characters.length > SYMBOL_CUT
+		? `${characters.slice(0, SYMBOL_CUT - 1).join("")}…`
 		: symbol;
 };
 
-/** How an axis prints its ticks: in `factor` of the unit, and past its unit's tiers over a shared `e{exponent}`. */
+/** At least three digits before any power of ten. */
+const THREE_DIGITS = /^-?\d(\.?\d){2}/;
+
+/** `number` with its symbol whole where three digits of it fit beside that, else with the symbol cut. */
+const withSymbol = (
+	number: (decimals: number) => string,
+	symbol: string,
+	whole: number,
+): string => {
+	const short = bounded(number, cut(symbol), whole);
+	const { length } = [...symbol];
+	if (length <= SYMBOL_CUT || length > SYMBOL_MAX) {
+		return short;
+	}
+	for (let decimals = DECIMALS; decimals >= 0; decimals--) {
+		const text = number(decimals);
+		// 999.87 of a step never reads as 1000 of it to make room for the symbol.
+		const carried =
+			Math.abs(Number(text)) === FIXED_MAX && !short.startsWith(`${text} `);
+		if (
+			text.length + 1 + length <= NUMBER_MAX &&
+			THREE_DIGITS.test(text) &&
+			!carried
+		) {
+			return `${text} ${symbol}`;
+		}
+	}
+	return short;
+};
+
+/** How an axis prints its ticks: in `factor` of the measure's own units, and where no step fits over a shared `e{exponent}`. */
 export interface AxisTier {
 	factor: number;
 	symbol: string;
@@ -60,12 +98,9 @@ export interface AxisTier {
 }
 
 /** The tier of an axis whose largest tick is `largest`. */
-export const axisTier = (largest: number, units: string): AxisTier => {
+export const axisTier = (largest: number, measure: MeasureUnits): AxisTier => {
 	const size = Math.abs(largest);
-	const place =
-		size > 0 && Number.isFinite(size)
-			? placeOf(size, units)
-			: { factor: 1, symbol: symbolOf(units) };
+	const place = placeOf(Number.isFinite(size) ? size : 0, measure);
 	return "factor" in place
 		? { ...place, exponent: 0 }
 		: {
@@ -231,48 +266,46 @@ export const formatWhenSeconds = (ms: number, timeZone?: string): string =>
 export const formatDate = (ms: number, timeZone?: string): string =>
 	cached(dateFormats, timeZone, { month: "short", day: "numeric" }).format(ms);
 
-/** Where a size prints: in a tier of its unit, `factor` of the unit to one of the tier, or as a power of ten, a multiple of `step`. */
-type Place =
-	| { factor: number; symbol: string }
-	| { step: 1 | 3; symbol: string };
+/** Where a size prints: in a step of its measure's scale, or in its own units as a power of ten, a multiple of `step`. */
+type Place = Step | { step: 1 | 3; symbol: string };
 
-/** Under a tenth of the first tier, or at a thousand of the last, a size leaves the tiers. */
-const FIXED_MIN = 0.1;
+/** Under a tenth of the smallest step, or at a thousand of one whose next is further than `GAP_MAX`, a size leaves the steps. */
 const FIXED_MAX = 1000;
+const GAP_MAX = 1024;
 
-const placeOf = (size: number, units: string): Place => {
-	const symbol = symbolOf(units);
-	const family = familyOf(units);
-	if (!family) {
-		return size >= FIXED_MIN && rounded(size) < FIXED_MAX
-			? { factor: 1, symbol }
-			: { step: 3, symbol };
-	}
-	const { tiers, base } = family;
-	const scaled = size * base;
-	let index = tiers.length - 1;
-	while (index > 0 && scaled < (tiers[index]?.factor ?? 0)) {
-		index--;
-	}
-	// Rounding carries a size into the next tier, so 59.999 seconds reads as a minute.
-	const next = tiers[index + 1];
+/** The units whose powers of ten are scientific; every other unit's are in thousands. */
+const SCIENTIFIC = ["nanoseconds (ns)", "seconds (s)", "bytes (B)"];
+
+const placeOf = (size: number, measure: MeasureUnits): Place => {
+	const steps = stepsOf(measure);
+	const reached = stepAt(steps, size);
+	const index = carries(size, steps[reached], steps[reached + 1])
+		? reached + 1
+		: reached;
+	const step = steps[index];
+	const next = steps[index + 1];
 	if (
-		next &&
-		rounded(scaled / (tiers[index]?.factor ?? 1)) >=
-			next.factor / (tiers[index]?.factor ?? 1)
+		!step ||
+		// Multiplied, as 1e-10 / 1e-9 is under a tenth in a double.
+		(index === 0 && size > 0 && size * 10 < step.factor) ||
+		(rounded(size / step.factor) >= FIXED_MAX &&
+			!(next && rounded(next.factor / step.factor) <= GAP_MAX))
 	) {
-		index++;
+		return {
+			step: SCIENTIFIC.includes(measure.units) ? 1 : 3,
+			symbol: symbolOf(measure.units),
+		};
 	}
-	const tier = tiers[index];
-	if (
-		!tier ||
-		(index === 0 && scaled / tier.factor < FIXED_MIN) ||
-		(index === tiers.length - 1 && rounded(scaled / tier.factor) >= FIXED_MAX)
-	) {
-		return { step: 1, symbol };
-	}
-	return { factor: tier.factor / base, symbol: tier.symbol };
+	return step;
 };
+
+/** Whether rounding carries a size into the next step, so 59.999 seconds reads as a minute, but never as under 1 of it. */
+const carries = (size: number, step?: Step, next?: Step) =>
+	step !== undefined &&
+	next !== undefined &&
+	// Both rounded, as 1e-6 / 1e-9 is over 1,000 in a double.
+	rounded(size / step.factor) >= rounded(next.factor / step.factor) &&
+	rounded(size / next.factor) >= 1;
 
 const DECIMALS = 2;
 

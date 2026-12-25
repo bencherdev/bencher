@@ -63,26 +63,35 @@ describe("stepsOf", () => {
 });
 
 describe("stepFacts", () => {
+	const NS = { units: "nanoseconds (ns)" };
+
 	// Kills a version, a mean, or a status read from the wrong field, means in
 	// another unit, and a change measured the wrong way round.
 	test("reads out the version, the means in the measure's units, the change, and the status", () => {
-		expect(stepFacts(step(101), "nanoseconds (ns)")).toEqual({
+		expect(stepFacts(step(101), NS)).toEqual({
 			version: "v101",
 			before: "100.00 ns",
 			after: "125.00 ns",
 			change: { text: "+25.0%", arrow: "↑", tone: "worse" },
 			status: "Active",
 		});
-		expect(stepFacts(step(100, "dismissed"), "nanoseconds (ns)").status).toBe(
-			"Dismissed",
-		);
+		expect(stepFacts(step(100, "dismissed"), NS).status).toBe("Dismissed");
+	});
+
+	// Kills means in the default of their units where the measure has steps of its own.
+	test("reads the means in their measure's scale", () => {
+		expect(
+			stepFacts(step(101), {
+				...NS,
+				scale: [{ factor: 10, units: "shakes (sh)" }],
+			}),
+		).toMatchObject({ before: "10.00 sh", after: "12.50 sh" });
 	});
 
 	// Kills a fall read as better: a changepoint is recorded only on a side its model guards.
 	test("a fall is a regression too", () => {
 		expect(
-			stepFacts({ ...step(101), before: 100, after: 80 }, "nanoseconds (ns)")
-				.change,
+			stepFacts({ ...step(101), before: 100, after: 80 }, NS).change,
 		).toEqual({ text: "-20.0%", arrow: "↓", tone: "worse" });
 	});
 });

@@ -13,7 +13,6 @@ export const factsOf = (changepoint: JsonChangepoint) => {
 	const lower = model?.lower_boundary != null;
 	const upper = model?.upper_boundary != null;
 	const guard: Guard = lower && upper ? "both" : lower ? "lower" : "upper";
-	const units = threshold.measure.units;
 	const version = threshold.branch.head.version;
 	return {
 		benchmark: benchmark.name,
@@ -29,8 +28,8 @@ export const factsOf = (changepoint: JsonChangepoint) => {
 			metric,
 		),
 		version: versionText(version),
-		before: formatMeasure(changepoint.mean_before, units),
-		after: formatMeasure(changepoint.mean_after, units),
+		before: formatMeasure(changepoint.mean_before, threshold.measure),
+		after: formatMeasure(changepoint.mean_after, threshold.measure),
 		change: changeOf(
 			changepoint.mean_after,
 			changepoint.mean_before,

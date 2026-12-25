@@ -247,6 +247,25 @@ describe("plotOf", () => {
 		]);
 	});
 
+	// Kills an expanded plot that prints in the default of its measure's units, not in its scale, or that reads no steps as none sent.
+	test.each([[undefined], [[]], [[{ factor: 10, units: "shakes (sh)" }]]])(
+		"keeps a measure's scale of %o",
+		(scale) => {
+			const batch = reportFixture();
+			const [latency] = batch.measures;
+			if (!latency) {
+				throw new Error("No measures");
+			}
+			const [line] = linesOf({
+				...batch,
+				measures: [{ ...latency, ...(scale && { scale }) }],
+			});
+			expect(
+				plotOf(line as never, "main", "ubuntu-latest").measures[0]?.scale,
+			).toEqual(scale);
+		},
+	);
+
 	// Kills a row plot that drops its line's changepoints, or one that keeps a silenced or withdrawn one.
 	test("marks the line's active and dismissed changepoints", () => {
 		const changepoint = {
