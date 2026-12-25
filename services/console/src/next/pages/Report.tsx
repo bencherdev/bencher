@@ -348,7 +348,7 @@ const Report = () => {
 	const below = () =>
 		(at() === WARNINGS_ID && warnings() !== undefined) ||
 		(at() === PROFILE_ID && drawn() !== undefined);
-	/** Whether the page still scrolls down to the section, so a scroll back up is not the reader's. */
+	/** Whether the page has yet to reach the section, so a scroll is not the reader's unless they use an input. */
 	let going = false;
 	const ask = (id: string, followed: boolean) => {
 		going = true;
@@ -367,10 +367,12 @@ const Report = () => {
 	};
 	/** Goes to the section, unless the reader has left it since. */
 	const goThere = () => {
+		setAsked();
 		const section = sections()[at()];
 		if (section) {
 			going = isBelowScreen(section);
-			section.scrollIntoView();
+			// During a smooth scroll the browser drops a turn of the wheel, and can undo any other scroll.
+			section.scrollIntoView({ behavior: "instant" });
 		}
 		return section;
 	};
@@ -389,7 +391,6 @@ const Report = () => {
 	createEffect(() => {
 		const link = asked();
 		if (link && sections()[link.id]) {
-			setAsked();
 			if (link.followed) {
 				goThere()?.focus({ preventScroll: true });
 			} else {
@@ -398,13 +399,23 @@ const Report = () => {
 			}
 		}
 	});
-	// A batch already on its way when the reader went to a section lands above it.
-	createEffect(
-		on([linesKey, () => loaded().length], ([key, count], last) => {
-			if (key === last?.[0] && count > last[1]) {
-				goThere();
-			}
-		}),
+	// A batch already on its way when the reader went to a section lands above it, so the section stays where they have it on the screen.
+	createComputed(
+		on(
+			() => loaded().length,
+			() => {
+				const section = sections()[at()];
+				if (section?.isConnected) {
+					const { top } = section.getBoundingClientRect();
+					createEffect(() =>
+						window.scrollBy({
+							top: section.getBoundingClientRect().top - top,
+							behavior: "instant",
+						}),
+					);
+				}
+			},
+		),
 	);
 	onMount(() => {
 		let last = window.scrollY;
@@ -413,8 +424,10 @@ const Report = () => {
 			last = window.scrollY;
 			const section = sections()[at()];
 			const isBelow = !section || isBelowScreen(section);
-			going &&= isBelow;
-			if (isUp && !going && (isBelow || last <= 0)) {
+			// Before the page goes there, the browser may scroll it, on Back for one, and any scroll by the reader keeps it where they are.
+			const isAsked = asked() !== undefined;
+			going &&= isBelow || isAsked;
+			if (!going && (isAsked || (isUp && (isBelow || last <= 0)))) {
 				leave();
 			}
 		};

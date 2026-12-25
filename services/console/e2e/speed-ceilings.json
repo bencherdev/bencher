@@ -170,7 +170,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 80246,
+		"jsBytes": 80315,
 		"deferredJsBytes": 118002,
 		"stylesheets": 1,
 		"htmlBytes": 2743,
@@ -182,7 +182,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 80246,
+		"jsBytes": 80315,
 		"deferredJsBytes": 116876,
 		"stylesheets": 1,
 		"lateModules": 0

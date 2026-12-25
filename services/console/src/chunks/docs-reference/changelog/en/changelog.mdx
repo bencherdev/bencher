@@ -16,6 +16,7 @@
 - A Measure has a [Scale](/docs/concepts/benchmarking/#scale), the larger and smaller units that its values print in, so rates now print as `5.24 GB/s` in the Console, the pull request comment, `--format html`, and the alert digest; change it on the Measure's page, with `bencher measure update --scale`, or with `scale` in the API
 - A Plot can draw a [Formula](/docs/guides/plot-formulas/) over its Measures and Parameters, such as `1e9 / latency` for throughput, in Explore, with `bencher plot create --formula`, or with `formulas` in the API and in the MCP `query_perf`, `create_plot`, and `update_plot` tools; `measures` on a Plot is deprecated
 - Fix an Explore link, a share link, an embed, and a pinned Plot opened and saved in Explore losing every Metric name past the eighth; each now keeps up to 32, as does the Explore link for lines chosen on a Report or in Alerts
+- Fix a report opened at its warnings, by a link or from the count at its top, that could take back the reader's own scroll: the page now goes there at once, where before it scrolled there and ignored the mouse wheel on the way
 
 ## `v0.6.22` (2026-12-24)
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own
