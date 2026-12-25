@@ -37,6 +37,7 @@ import {
 	MeasureCards,
 	RecordCard,
 	type RunsState,
+	ScaleSteps,
 	TestbedCards,
 } from "./Cards";
 import {
@@ -86,6 +87,9 @@ export const prefetchInspect = (
 	];
 	for (const query of queries) {
 		client.prefetchQuery(query as Parameters<QueryClient["prefetchQuery"]>[0]);
+	}
+	if (dimension === "measures") {
+		ScaleSteps.preload().catch(() => {});
 	}
 };
 
@@ -138,8 +142,14 @@ const Inspect = (props: {
 			enabled: props.dimension === "benchmarks",
 		})),
 	);
-	// The page paints once its first round has answered, so nothing on it moves
-	// as the answers arrive; later changes keep it painted.
+	const [coded, setCoded] = createSignal(props.dimension !== "measures");
+	if (!coded()) {
+		ScaleSteps.preload()
+			.catch(() => {})
+			.then(() => setCoded(true));
+	}
+	// The page paints once its first round has answered and its code is here, so
+	// nothing on it moves as they arrive; later changes keep it painted.
 	const [painted, setPainted] = createSignal(false);
 	createComputed(() => {
 		const settled = (result: QueryObserverResult<unknown>) =>
@@ -148,7 +158,8 @@ const Inspect = (props: {
 				!result.isPlaceholderData);
 		if (
 			detail().isLoadingError ||
-			(settled(detail()) &&
+			(coded() &&
+				settled(detail()) &&
 				[
 					row(),
 					thresholds.first(),

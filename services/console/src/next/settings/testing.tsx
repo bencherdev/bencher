@@ -78,6 +78,7 @@ export interface Sent {
 	method: Method;
 	path: string;
 	body: unknown;
+	keepalive?: boolean;
 }
 
 /** An API that answers each change with `answer`, recording what it was sent, and each read with `read`, by default never. */
@@ -88,8 +89,13 @@ export const fakeApi = (
 	const sent: Sent[] = [];
 	const api: Api = {
 		get: read,
-		send: async <T,>(method: Method, path: string, body?: unknown) => {
-			const change = { method, path, body };
+		send: async <T,>(
+			method: Method,
+			path: string,
+			body?: unknown,
+			options?: { keepalive: boolean },
+		) => {
+			const change = { method, path, body, ...options };
 			sent.push(change);
 			return { data: (await answer(change)) as T, headers: new Headers() };
 		},

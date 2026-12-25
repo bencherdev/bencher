@@ -210,9 +210,114 @@
 .dm-kvs {
 	margin: 0;
 }
+.kv:has(.dm-steps) > dd {
+	flex: 1;
+}
+.dm-kvs .ferror {
+	font-weight: var(--font-weight-normal);
+}
 .dm-uuid {
 	font-size: 12px;
 	font-weight: var(--font-weight-normal);
+}
+/* A step: how many of the measure's own units make 1 of its own, those units, its cross, and its fault. */
+.dm-steps {
+	display: grid;
+	grid-template-columns: max-content repeat(2, minmax(0, max-content));
+	gap: 2px 8px;
+	font-weight: var(--font-weight-normal);
+}
+.dm-edit {
+	grid-template-columns:
+		186px minmax(0, max-content) minmax(0, 248px)
+		28px minmax(0, 1fr);
+	gap: 6px 8px;
+}
+.dm-step {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+}
+.dm-factor,
+.dm-own {
+	font: 12.5px var(--font-family-code);
+	text-align: right;
+}
+.dm-own {
+	display: inline-flex;
+	min-width: 0;
+	max-width: 96px;
+	color: var(--color-text-muted);
+}
+.dm-factor,
+.dm-units {
+	min-width: 0;
+	text-overflow: ellipsis;
+}
+/* The measure's own units, in line with the text in the fields around them. */
+.dm-step > span:is(.dm-factor, .dm-units) {
+	padding-inline: 11px;
+}
+.dm-steps:not(.dm-edit) .dm-factor {
+	padding-inline: 0;
+}
+.dm-edit .dm-step-own {
+	min-height: 28px;
+}
+.dm-step [aria-invalid="true"] {
+	border-color: var(--color-error);
+}
+.dm-fault {
+	white-space: nowrap;
+}
+/* Where the row has no room beside it, a fault goes under it. */
+@container setwrap (width < 1060px) {
+	.dm-fault {
+		grid-column: 1 / -1;
+	}
+}
+/* Where a step has no room for both its fields side by side, its units go under its factor, and its cross beside both. */
+@container setwrap (width < 960px) {
+	.dm-edit {
+		grid-template-columns: minmax(0, 248px) minmax(0, max-content) 28px;
+	}
+	.dm-edit .dm-step {
+		row-gap: 6px;
+		padding-bottom: 10px;
+		border-bottom: var(--border-width) solid var(--color-border);
+	}
+	.ui-input.dm-factor {
+		text-align: left;
+	}
+	.ui-input.dm-units {
+		grid-area: 2 / 1 / auto / span 2;
+	}
+	.dm-x {
+		grid-area: 1 / 3 / span 2;
+	}
+	.dm-edit .dm-step-own {
+		display: flex;
+		gap: 8px;
+	}
+	.dm-edit .dm-step-own > .dm-factor {
+		padding-inline-end: 0;
+	}
+}
+/* A choice wider than its card beside its label goes under it. */
+@container setwrap (width < 362px) {
+	.dm-kvs > .kv:has(.ui-segmented) {
+		flex-direction: column;
+	}
+}
+.dm-scale-foot {
+	display: flex;
+	gap: 14px;
+	margin-block: 8px 4px;
+	font-weight: var(--font-weight-normal);
+}
+.dm-scale-foot > .ex-add {
+	width: 186px;
 }
 .dm-section {
 	display: flex;
@@ -327,6 +432,21 @@
 	.dm-param {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 6px;
+	}
+	/* The steps take the card's width. */
+	.kv:has(.dm-steps) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.dm-edit {
+		grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 44px;
+	}
+	/* Under 16px a phone zooms into a field. */
+	.ui-input.dm-factor {
+		font-size: var(--font-size-base);
+	}
+	.dm-scale-foot > .ex-add {
+		flex: 1;
 	}
 }
 

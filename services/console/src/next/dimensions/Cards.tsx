@@ -4,7 +4,7 @@ import Skeleton from "@bencherdev/ui/Skeleton";
 import Table from "@bencherdev/ui/Table";
 import Truncate from "@bencherdev/ui/Truncate";
 import { useQueryClient } from "@tanstack/solid-query";
-import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
+import { For, type JSX, Show, createMemo, createSignal, lazy } from "solid-js";
 import type {
 	JsonBranch,
 	JsonConsoleBranchRow,
@@ -31,6 +31,7 @@ import {
 import { variantList } from "./lists";
 import { archiveImpact } from "./impact";
 import { Actions, Impact, focusRow } from "./RowTable";
+import { NotChanged, createSaves } from "./saves";
 import { modelText } from "../thresholds/text";
 import { thresholdLinkName } from "./threshold";
 import { shortDate, shortDay } from "./time";
@@ -326,9 +327,14 @@ export const MeasureCards = (props: {
 				<Kv k="units">{props.measure?.units}</Kv>
 				<Show when={props.measure}>
 					{(measure) => (
-						<Kv k="better">
-							<Better measure={measure()} edit={props.edit} />
-						</Kv>
+						<Show when={measure().uuid} keyed>
+							<Kv k="better">
+								<Better measure={measure()} edit={props.edit} />
+							</Kv>
+							<Kv k="scale">
+								<ScaleRow measure={measure()} edit={props.edit} />
+							</Kv>
+						</Show>
 					)}
 				</Show>
 			</dl>
@@ -353,44 +359,17 @@ type BetterChoice = (typeof BETTER)[number]["value"];
 
 /** Which direction of a measure is better, which an editor sets or makes unknown. */
 const Better = (props: { measure: JsonMeasure; edit: boolean }) => {
-	const { api, slug } = useProject();
-	const client = useQueryClient();
 	const [chosen, setChosen] = createSignal<BetterChoice>(
 		props.measure.better ?? "unknown",
 	);
-	const [failure, setFailure] = createSignal("");
-	// Changes reach the API in the order they were made, and a refusal returns
-	// the choice to what the API last confirmed.
-	let queue: Promise<unknown> = Promise.resolve();
-	let confirmed = chosen();
+	const { save, confirm, failure } = createSaves(props.measure.uuid);
+	const first = chosen();
+	confirm(() => setChosen(first));
 	const change = (choice: BetterChoice) => {
 		setChosen(choice);
-		setFailure("");
-		const project = slug();
-		const sent: Promise<unknown> = queue
-			.catch(() => {})
-			.then(async () => {
-				try {
-					await api.send(
-						"PATCH",
-						`/v0/projects/${encodeURIComponent(project)}/measures/${props.measure.uuid}`,
-						{ better: choice === "unknown" ? null : choice },
-					);
-					confirmed = choice;
-					// Every page of the project that colors a change reads the measure again.
-					client.invalidateQueries({
-						predicate: ({ queryKey }) =>
-							queryKey[0] === "console" && queryKey[2] === project,
-					});
-				} catch (error) {
-					// A later change is on its way and says what the page shows.
-					if (queue === sent) {
-						setChosen(confirmed);
-					}
-					setFailure(failureOf(error, "Not changed"));
-				}
-			});
-		queue = sent;
+		save({ better: choice === "unknown" ? null : choice }, () =>
+			setChosen(choice),
+		);
 	};
 	return (
 		<>
@@ -406,11 +385,21 @@ const Better = (props: { measure: JsonMeasure; edit: boolean }) => {
 					onChange={change}
 				/>
 			</Show>
-			<Show when={failure()}>
-				<p class="ferror" role="alert">
-					<Truncate text={failure()} reveal />
-				</p>
-			</Show>
+			<NotChanged failure={failure()} />
+		</>
+	);
+};
+
+/** Its table's code loads on a measure's page alone. */
+export const ScaleSteps = lazy(() => import("./Steps"));
+
+/** The units a measure's values print in, which an editor sets. */
+const ScaleRow = (props: { measure: JsonMeasure; edit: boolean }) => {
+	const saves = createSaves(props.measure.uuid);
+	return (
+		<>
+			<ScaleSteps measure={props.measure} edit={props.edit} saves={saves} />
+			<NotChanged failure={saves.failure()} />
 		</>
 	);
 };

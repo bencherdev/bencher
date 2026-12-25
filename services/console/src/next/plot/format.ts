@@ -53,7 +53,7 @@ const SYMBOL_MAX = 7;
 const SYMBOL_CUT = 5;
 
 /** A symbol in five characters at most; an axis title carries it whole. */
-const cut = (symbol: string) => {
+export const cut = (symbol: string) => {
 	const characters = [...symbol];
 	return characters.length > SYMBOL_CUT
 		? `${characters.slice(0, SYMBOL_CUT - 1).join("")}…`
