@@ -14,8 +14,9 @@ const SIGN_IN_LINK: &str = "/auth/confirm#";
 pub struct LogCapture(Arc<Mutex<Vec<String>>>);
 
 impl LogCapture {
+    /// A logger that this keeps the lines of, without the query of any request, as the server's own.
     pub fn logger(&self) -> slog::Logger {
-        slog::Logger::root(self.clone(), slog::o!())
+        bencher_logger::without_queries(slog::Logger::root(self.clone(), slog::o!()))
     }
 
     pub fn lines(&self) -> Vec<String> {
