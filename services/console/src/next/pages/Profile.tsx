@@ -11,6 +11,7 @@ import { useNavigate, useParams } from "@solidjs/router";
 import { useQueryClient } from "@tanstack/solid-query";
 import {
 	For,
+	type JSX,
 	Show,
 	createEffect,
 	createMemo,
@@ -32,20 +33,23 @@ import {
 	problemsOf,
 } from "../account/profile";
 import { accountPath } from "../account/paths";
+import { isBencherCloud } from "../cloud";
 import { userQuery } from "../queries";
 import { useQueryResult } from "../query";
 
 const FIELDS: readonly Field[] = ["name", "slug", "email"];
-const DIGESTS = [
-	{ value: "daily", label: "Daily" },
-	{ value: "never", label: "Never" },
+const NEVER = { value: "never", label: "Never" } as const;
+const DIGESTS = [{ value: "daily", label: "Daily" }, NEVER] as const;
+const USAGE_ALERTS = [
+	{ value: "immediate", label: "Immediate" },
+	NEVER,
 ] as const;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /**
- * The reader's name, slug, email, time zone, and alert digest, and a link to
- * any legacy tokens; to a server admin, any user's, with their Admin and Locked
- * switches.
+ * The reader's name, slug, email, time zone, alert digest, and usage alerts,
+ * and a link to any legacy tokens; to a server admin, any user's, with their
+ * Admin and Locked switches.
  */
 const Profile = () => {
 	const { api, reader, keepUser } = useAccount();
@@ -244,12 +248,10 @@ const ProfileForm = (props: {
 		id: Field,
 		label: string,
 		input: { type?: string; class?: string; autocomplete: string },
-	) => (
-		<div class="formrow">
-			<div class="fl">
-				<label for={`f-${id}`}>{label}</label>
-			</div>
-			<div class="field">
+	) =>
+		row(
+			<label for={`f-${id}`}>{label}</label>,
+			<>
 				<TextInput
 					id={`f-${id}`}
 					type={input.type ?? "text"}
@@ -269,9 +271,60 @@ const ProfileForm = (props: {
 						</p>
 					)}
 				</Show>
-			</div>
-		</div>
-	);
+			</>,
+		);
+
+	const select = <Id extends "time_zone" | "digest_hour">(
+		id: Id,
+		label: string,
+		values: () => readonly Draft[Id][],
+		textOf: (value: Draft[Id]) => string = String,
+	) =>
+		row(
+			<label for={`f-${id}`}>{label}</label>,
+			<Selector
+				id={`f-${id}`}
+				onChange={(event) =>
+					edit({ [id]: values()[event.currentTarget.selectedIndex] })
+				}
+			>
+				<For each={values()}>
+					{(value) => (
+						// Selector sets its value before its options exist.
+						<option value={value} selected={value === draft()[id]}>
+							{textOf(value)}
+						</option>
+					)}
+				</For>
+			</Selector>,
+		);
+
+	const choice = <Id extends "digest" | "usage_alert">(
+		id: Id,
+		label: string,
+		options: readonly { value: Draft[Id]; label: string }[],
+	) =>
+		row(
+			<span id={`l-${id}`}>{label}</span>,
+			<Segmented
+				name={id}
+				aria-labelledby={`l-${id}`}
+				options={options}
+				value={draft()[id]}
+				onChange={(value) => edit({ [id]: value })}
+			/>,
+		);
+
+	const rows = () => [
+		field("name", "Name", { autocomplete: "name" }),
+		field("slug", "Slug", { class: "mono", autocomplete: "off" }),
+		field("email", "Email", { type: "email", autocomplete: "email" }),
+		select("time_zone", "Time zone", timeZones),
+		choice("digest", "Alert digest", DIGESTS),
+		select("digest_hour", "Digest hour", () => HOURS, clockOf),
+		// A self-hosted server sends no usage alerts.
+		isBencherCloud() && choice("usage_alert", "Usage alerts", USAGE_ALERTS),
+	];
 
 	return (
 		<>
@@ -288,71 +341,7 @@ const ProfileForm = (props: {
 						You
 					</h2>
 				</div>
-				<div class="formrows">
-					{field("name", "Name", { autocomplete: "name" })}
-					{field("slug", "Slug", { class: "mono", autocomplete: "off" })}
-					{field("email", "Email", { type: "email", autocomplete: "email" })}
-					<div class="formrow">
-						<div class="fl">
-							<label for="f-time_zone">Time zone</label>
-						</div>
-						<div class="field">
-							<Selector
-								id="f-time_zone"
-								onChange={(event) =>
-									edit({ time_zone: event.currentTarget.value })
-								}
-							>
-								<For each={timeZones()}>
-									{(zone) => (
-										// Selector sets its value before its options exist.
-										<option value={zone} selected={zone === draft().time_zone}>
-											{zone}
-										</option>
-									)}
-								</For>
-							</Selector>
-						</div>
-					</div>
-					<div class="formrow">
-						<div class="fl">
-							<span id="l-digest">Alert digest</span>
-						</div>
-						<div class="field">
-							<Segmented
-								name="digest"
-								aria-labelledby="l-digest"
-								options={DIGESTS}
-								value={draft().digest}
-								onChange={(digest) => edit({ digest })}
-							/>
-						</div>
-					</div>
-					<div class="formrow">
-						<div class="fl">
-							<label for="f-digest_hour">Digest hour</label>
-						</div>
-						<div class="field">
-							<Selector
-								id="f-digest_hour"
-								onChange={(event) =>
-									edit({ digest_hour: Number(event.currentTarget.value) })
-								}
-							>
-								<For each={HOURS}>
-									{(hour) => (
-										<option
-											value={hour}
-											selected={hour === draft().digest_hour}
-										>
-											{clockOf(hour)}
-										</option>
-									)}
-								</For>
-							</Selector>
-						</div>
-					</div>
-				</div>
+				<div class="formrows">{rows()}</div>
 				<div
 					class="setcard-foot"
 					ref={(element) => {
@@ -448,6 +437,14 @@ const ProfileForm = (props: {
 		</>
 	);
 };
+
+/** One setting of the form: its label, then its control. */
+const row = (label: JSX.Element, control: JSX.Element) => (
+	<div class="formrow">
+		<div class="fl">{label}</div>
+		<div class="field">{control}</div>
+	</div>
+);
 
 const sameEmail = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 

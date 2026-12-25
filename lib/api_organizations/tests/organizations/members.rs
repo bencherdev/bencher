@@ -471,7 +471,7 @@ async fn members_invite_invalid_email() {
 
 // PATCH and DELETE /v0/organizations/{organization}/members/{user} - a role change or a removal
 // that fails on a conflict names the member by UUID, and its body holds neither their email nor
-// their digest settings.
+// their digest or usage alert settings.
 // Kills an error that shows a Leader the member's whole user row.
 #[tokio::test]
 async fn a_member_conflict_names_the_member_by_uuid() {
@@ -507,7 +507,7 @@ async fn a_member_conflict_names_the_member_by_uuid() {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert!(body.contains(&member.uuid.to_string()), "{body}");
         let email: &str = member.email.as_ref();
-        for leak in [email, "digest", "time_zone"] {
+        for leak in [email, "digest", "usage_alert", "time_zone"] {
             assert!(!body.contains(leak), "{leak} in {body}");
         }
     }

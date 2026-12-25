@@ -500,6 +500,8 @@
 	"Each day at the digest hour": "毎日、ダイジェストの時刻に",
 	"Never": "受け取らない",
 	"Hour of the day, from 0 to 23 in the user's time zone, for the alert digest": "アラートダイジェストの時刻。ユーザーのタイムゾーンでの0から23までの時",
+	"When the user gets usage alerts": "ユーザーが使用量アラートを受け取るタイミング",
+	"As soon as usage nears or passes a price tier or the bare metal amount": "使用量が料金の段階またはベアメタルの金額に近づくか、それを超えたらすぐに",
 	"User is admin": "ユーザーは管理者です",
 	"User is locked": "ユーザーはロックされています",
 	"Manage user API keys": "ユーザーのAPIキーを管理する",

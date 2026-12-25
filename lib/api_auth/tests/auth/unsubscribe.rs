@@ -4,16 +4,16 @@
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
-//! Integration tests for turning the alert digest off by the token its email carries, from a mail
-//! client's one-click unsubscribe and from the console's page.
+//! Integration tests for turning the alert digest or usage alerts off by the token the email
+//! carries, from a mail client's one-click unsubscribe and from the console's page.
 
 use bencher_api_tests::{TestServer, TestUser};
-use bencher_json::{AlertDigest, DateTime, Jwt, ProjectUuid};
+use bencher_json::{AlertDigest, DateTime, Jwt, ProjectUuid, UnsubscribeScope, UsageAlert};
 use bencher_schema::{model::user::QueryUser, schema};
 use bencher_token::TokenKey;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const UNSUBSCRIBE: &str = "/v0/auth/unsubscribe";
 const YEAR: u32 = 365 * 24 * 60 * 60;
@@ -72,6 +72,46 @@ async fn turns_the_digest_off_and_nothing_else_and_again() {
     );
 }
 
+// A usage alert's token turns usage alerts off, and a token with no scope, as a digest already in
+// an inbox can carry, turns the digest off. Each changes nothing else of the user's.
+// Kills an endpoint that ignores the scope, turns both off, or refuses a token with none.
+#[tokio::test]
+async fn turns_off_only_what_the_token_names() {
+    let server = TestServer::new().await;
+    let ada = server.signup("Ada", "ada@example.com").await;
+    let grace = server.signup("Grace", "grace@example.com").await;
+    let row = |user| format!("{:?}", user_row(&server, user));
+
+    let before = user_row(&server, &ada);
+    let token = scoped_token(&server, &ada, UnsubscribeScope::UsageAlert);
+    let (status, json) = post(&server, token.as_ref(), Sent::OneClick).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let no_usage_alerts = QueryUser {
+        usage_alert: UsageAlert::Never,
+        ..before
+    };
+    assert_eq!(row(&ada), format!("{no_usage_alerts:?}"));
+
+    let before = user_row(&server, &grace);
+    let token = raw_token(&server, &grace, &json!({}));
+    let (status, json) = post(&server, token.as_ref(), Sent::Page).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let no_digest = QueryUser {
+        digest: AlertDigest::Never,
+        ..before
+    };
+    assert_eq!(row(&grace), format!("{no_digest:?}"));
+
+    let token = raw_token(&server, &ada, &json!({}));
+    let (status, json) = post(&server, token.as_ref(), Sent::OneClick).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let neither = QueryUser {
+        digest: AlertDigest::Never,
+        ..no_usage_alerts
+    };
+    assert_eq!(row(&ada), format!("{neither:?}"));
+}
+
 // A mail client posts its one-click form from no origin, as a URL encoded or a multipart form,
 // and either turns the digest off.
 // Kills an endpoint that asks the console's origin of a one-click request, or that cannot take
@@ -97,8 +137,8 @@ async fn one_click_form_turns_the_digest_off() {
 }
 
 // A token that is not one, one of another audience, an expired one, one another key signed, one
-// whose signature changed, and one for a user who no longer exists get one refusal, which names
-// nobody, and change nothing.
+// whose signature changed, one whose scope changed, one with a scope the server does not know, and
+// one for a user who no longer exists get one refusal, which names nobody, and change nothing.
 // Kills an endpoint that tells the cases apart, names the user, or writes on a refusal.
 #[tokio::test]
 async fn refuses_every_bad_token_alike_and_names_nobody() {
@@ -117,12 +157,16 @@ async fn refuses_every_bad_token_alike_and_names_nobody() {
     let state = token_key
         .new_github_state(now, YEAR, ada.uuid, ProjectUuid::new())
         .expect("Failed to make a GitHub state");
-    let expired = token_key
-        .new_unsubscribe(days_before(now, 2), 1, ada.uuid)
-        .expect("Failed to make a token");
+    let [expired_digest, expired_usage_alert] =
+        [UnsubscribeScope::Digest, UnsubscribeScope::UsageAlert].map(|scope| {
+            token_key
+                .new_unsubscribe(days_before(now, 2), 1, ada.uuid, scope)
+                .expect("Failed to make a token")
+        });
     let signed_elsewhere = other_key
-        .new_unsubscribe(now, YEAR, ada.uuid)
+        .new_unsubscribe(now, YEAR, ada.uuid, UnsubscribeScope::UsageAlert)
         .expect("Failed to make a token");
+    let unknown_scope = raw_token(&server, &ada, &json!({"scope": "everything"}));
     let token = unsubscribe_token(&server, &ada);
     let (unsigned, signature) = token.as_ref().rsplit_once('.').expect("No signature");
     let changed = if signature.starts_with('A') { 'B' } else { 'A' };
@@ -130,6 +174,9 @@ async fn refuses_every_bad_token_alike_and_names_nobody() {
         "{unsigned}.{changed}{}",
         signature.get(1..).expect("Empty signature")
     );
+    let usage_alert = scoped_token(&server, &ada, UnsubscribeScope::UsageAlert);
+    let (rescoped, _) = usage_alert.as_ref().rsplit_once('.').expect("No signature");
+    let rescoped = format!("{rescoped}.{signature}");
     let gone = server.signup("Gone", "gone@example.com").await;
     let gone_token = unsubscribe_token(&server, &gone);
     delete_user(&server, &gone);
@@ -138,9 +185,12 @@ async fn refuses_every_bad_token_alike_and_names_nobody() {
     for token in [
         "not-a-token",
         state.as_ref(),
-        expired.as_ref(),
+        expired_digest.as_ref(),
+        expired_usage_alert.as_ref(),
         signed_elsewhere.as_ref(),
         tampered.as_str(),
+        rescoped.as_str(),
+        unknown_scope.as_ref(),
         gone_token.as_ref(),
     ] {
         for sent in [Sent::Page, Sent::OneClick] {
@@ -210,10 +260,39 @@ async fn post(server: &TestServer, token: &str, sent: Sent) -> (StatusCode, Valu
 }
 
 fn unsubscribe_token(server: &TestServer, user: &TestUser) -> Jwt {
+    scoped_token(server, user, UnsubscribeScope::Digest)
+}
+
+fn scoped_token(server: &TestServer, user: &TestUser, scope: UnsubscribeScope) -> Jwt {
     server
         .token_key()
-        .new_unsubscribe(server.context().clock.now(), YEAR, user.uuid)
+        .new_unsubscribe(server.context().clock.now(), YEAR, user.uuid, scope)
         .expect("Failed to make a token")
+}
+
+/// A token the server signed with the claims every unsubscribe token has carried, and `more`.
+fn raw_token(server: &TestServer, user: &TestUser, more: &Value) -> Jwt {
+    let token_key = server.token_key();
+    let now = server.context().clock.now().timestamp();
+    let mut claims = json!({
+        "aud": "unsubscribe",
+        "exp": now + i64::from(YEAR),
+        "iat": now,
+        "iss": token_key.issuer,
+        "sub": user.uuid,
+    });
+    claims
+        .as_object_mut()
+        .expect("No claims")
+        .extend(more.as_object().expect("Not an object").clone());
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &claims,
+        &token_key.encoding,
+    )
+    .expect("Failed to sign the claims")
+    .parse()
+    .expect("Not a JWT")
 }
 
 fn user_row(server: &TestServer, user: &TestUser) -> QueryUser {

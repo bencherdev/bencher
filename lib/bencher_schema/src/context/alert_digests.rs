@@ -274,7 +274,7 @@ mod tests {
     };
 
     use bencher_json::{
-        AlertDigest, Clock, DateTime, Hour, TimeZone, UserUuid,
+        AlertDigest, Clock, DateTime, Hour, TimeZone, UsageAlert, UserUuid,
         project::{alert::AlertStatus, boundary::BoundaryLimit},
         system::config::JsonSmtp,
     };
@@ -1219,6 +1219,7 @@ mod tests {
                     schema::user::digest.eq(AlertDigest::Daily),
                     schema::user::digest_hour.eq(Hour::try_from(hour).unwrap()),
                     schema::user::digest_through.eq(at(14, u32::from(hour) - 1, 0)),
+                    schema::user::usage_alert.eq(UsageAlert::Immediate),
                     schema::user::admin.eq(false),
                     schema::user::locked.eq(false),
                     schema::user::created.eq(DateTime::TEST),

@@ -785,6 +785,7 @@ diesel::table! {
         digest -> Integer,
         digest_hour -> Integer,
         digest_through -> BigInt,
+        usage_alert -> Integer,
         admin -> Bool,
         locked -> Bool,
         created -> BigInt,

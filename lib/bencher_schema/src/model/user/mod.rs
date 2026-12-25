@@ -1,6 +1,6 @@
 use bencher_json::{
     AlertDigest, DateTime, Email, Hour, JsonPubUser, JsonUpdateUser, JsonUser, Sanitize, TimeZone,
-    UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
+    UsageAlert, UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
 };
 use diesel::{
     AggregateExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
@@ -39,6 +39,8 @@ pub mod public;
 pub mod session;
 pub mod sign_in;
 pub mod token;
+#[cfg(feature = "plus")]
+pub mod unsubscribe;
 
 crate::macros::typed_id::typed_id!(UserId);
 
@@ -72,6 +74,7 @@ pub struct QueryUser {
     pub digest_hour: Hour,
     /// The end of the last window the user's digest sent.
     pub digest_through: DateTime,
+    pub usage_alert: UsageAlert,
     pub admin: bool,
     pub locked: bool,
     pub created: DateTime,
@@ -173,6 +176,7 @@ impl QueryUser {
             time_zone,
             digest,
             digest_hour,
+            usage_alert,
             admin,
             locked,
             created,
@@ -186,6 +190,7 @@ impl QueryUser {
             time_zone: Some(time_zone),
             digest: Some(digest),
             digest_hour: Some(digest_hour),
+            usage_alert: Some(usage_alert),
             admin,
             locked,
             created: Some(created),
@@ -193,7 +198,7 @@ impl QueryUser {
     }
 
     /// The user as a server's stats carry them, which a self-hosted server sends to Bencher
-    /// Cloud: their alert digest settings stay home.
+    /// Cloud: their alert digest and usage alert settings stay home.
     #[cfg(feature = "plus")]
     pub fn into_stats_json(self) -> JsonUser {
         let Self {
@@ -214,6 +219,7 @@ impl QueryUser {
             time_zone: None,
             digest: None,
             digest_hour: None,
+            usage_alert: None,
             admin,
             locked,
             created: Some(created),
@@ -245,6 +251,7 @@ pub struct InsertUser {
     pub digest: AlertDigest,
     pub digest_hour: Hour,
     pub digest_through: DateTime,
+    pub usage_alert: UsageAlert,
     pub admin: bool,
     pub locked: bool,
     pub created: DateTime,
@@ -253,7 +260,7 @@ pub struct InsertUser {
 
 impl InsertUser {
     /// A new user at `now`, in `time_zone` or else UTC, whose digest goes out daily at the hour
-    /// they signed up there, with nothing before `now` to send.
+    /// they signed up there, with nothing before `now` to send, and who gets usage alerts.
     fn new(
         conn: &mut DbConnection,
         name: UserName,
@@ -273,6 +280,7 @@ impl InsertUser {
             digest_hour: time_zone.hour(now),
             time_zone,
             digest_through: now,
+            usage_alert: UsageAlert::Immediate,
             admin: false,
             locked: false,
             created: now,
@@ -386,6 +394,7 @@ pub struct UpdateUser {
     pub digest: Option<AlertDigest>,
     pub digest_hour: Option<Hour>,
     pub digest_through: Option<DateTime>,
+    pub usage_alert: Option<UsageAlert>,
     pub admin: Option<bool>,
     pub locked: Option<bool>,
 }
@@ -399,6 +408,7 @@ impl From<JsonUpdateUser> for UpdateUser {
             time_zone,
             digest,
             digest_hour,
+            usage_alert,
             admin,
             locked,
         } = update;
@@ -410,6 +420,7 @@ impl From<JsonUpdateUser> for UpdateUser {
             digest,
             digest_hour,
             digest_through: None,
+            usage_alert,
             admin,
             locked,
         }
@@ -444,14 +455,20 @@ mod tests {
 
     const EMAIL_VERIFIED_MIGRATION: &str = "20261014120000";
     const DIGEST_MIGRATION: &str = "20261201150000";
+    const USAGE_ALERT_MIGRATION: &str = "20261225130000";
     /// Every user column, in order, before the email verified migration.
     const USER_COLUMNS: &str = "id, uuid, name, slug, email, admin, locked, created, modified";
     /// Every user column, in order, before the digest migration.
     const VERIFIED_USER_COLUMNS: &str =
         "id, uuid, name, slug, email, email_verified, admin, locked, created, modified";
-    /// Every user column, in order, after both.
-    const USER_COLUMNS_NOW: &str = "id, uuid, name, slug, email, email_verified, time_zone, \
+    /// Every user column, in order, before the usage alert migration.
+    const DIGEST_USER_COLUMNS: &str = "id, uuid, name, slug, email, email_verified, time_zone, \
         digest, digest_hour, digest_through, admin, locked, created, modified";
+    /// Every user column, in order, after all three.
+    const USER_COLUMNS_NOW: &str = "id, uuid, name, slug, email, email_verified, time_zone, \
+        digest, digest_hour, digest_through, usage_alert, admin, locked, created, modified";
+    /// The user columns with a unique index of their own, by name.
+    const UNIQUE_COLUMNS: &str = "email, slug, uuid";
     /// 2023-11-14T23:30:00Z
     const HALF_PAST_23: i64 = 1_700_004_600;
     /// The tables whose rows hang off a user, which rebuilding the user table must leave alone.
@@ -595,15 +612,86 @@ mod tests {
         assert_eq!(child_counts(&mut conn), children);
     }
 
+    // Rebuilding the user table must keep every user and everything that hangs off one, with usage
+    // alerts right after the digest and on for each user, whatever their digest. Down, the user is
+    // as before, and up again, usage alerts are on again. A server from before the migration, which
+    // names no usage alert, still inserts a user, with usage alerts on.
+    #[test]
+    fn usage_alert_migration_keeps_every_user() {
+        let mut conn = setup_test_db();
+        revert_through(&mut conn, DIGEST_MIGRATION);
+        seed_users(&mut conn, 1024, "jwt_hash");
+        run_migrations(&mut conn).unwrap();
+        revert_through(&mut conn, USAGE_ALERT_MIGRATION);
+        conn.batch_execute(
+            "UPDATE user SET email_verified = created + 1 WHERE id % 3 = 0;
+            UPDATE user SET time_zone = 'Asia/Kolkata' WHERE id % 4 = 0;
+            UPDATE user SET digest = id % 2, digest_hour = id % 24, digest_through = 1600000000 + id;",
+        )
+        .unwrap();
+        assert_eq!(user_columns(&mut conn), DIGEST_USER_COLUMNS);
+        assert_eq!(unique_columns(&mut conn), UNIQUE_COLUMNS);
+        let users = user_rows(&mut conn, DIGEST_USER_COLUMNS);
+        let children = child_counts(&mut conn);
+
+        for _ in 0..2 {
+            // The path the server takes at startup.
+            run_migrations(&mut conn).unwrap();
+            assert_eq!(user_columns(&mut conn), USER_COLUMNS_NOW);
+            assert_eq!(unique_columns(&mut conn), UNIQUE_COLUMNS);
+            assert_eq!(user_rows(&mut conn, DIGEST_USER_COLUMNS), users);
+            assert_eq!(child_counts(&mut conn), children);
+            assert_eq!(
+                count(
+                    &mut conn,
+                    "SELECT COUNT(*) AS count FROM pragma_foreign_key_check"
+                ),
+                0
+            );
+            assert_eq!(
+                count(
+                    &mut conn,
+                    "SELECT COUNT(*) AS count FROM user WHERE usage_alert = 0"
+                ),
+                1024,
+                "immediate"
+            );
+
+            conn.batch_execute("UPDATE user SET usage_alert = 1")
+                .unwrap();
+            revert_through(&mut conn, USAGE_ALERT_MIGRATION);
+            assert_eq!(user_columns(&mut conn), DIGEST_USER_COLUMNS);
+            assert_eq!(unique_columns(&mut conn), UNIQUE_COLUMNS);
+            assert_eq!(user_rows(&mut conn, DIGEST_USER_COLUMNS), users);
+            assert_eq!(child_counts(&mut conn), children);
+        }
+
+        run_migrations(&mut conn).unwrap();
+        conn.batch_execute(&format!(
+            "INSERT INTO user ({DIGEST_USER_COLUMNS})
+                VALUES (1025, 'uuid-older', 'Older', 'older', 'older@example.com', NULL, 'UTC', 1,
+                    22, 1700000000, 0, 0, 1700000000, 1700000000)"
+        ))
+        .unwrap();
+        assert_eq!(
+            count(
+                &mut conn,
+                "SELECT COUNT(*) AS count FROM user WHERE id = 1025 AND usage_alert = 0"
+            ),
+            1,
+            "immediate"
+        );
+    }
+
     // The update is guarded by the address, so a proof of an old address never verifies a new one.
     #[test]
     fn verify_email_needs_the_current_address() {
         let mut conn = setup_test_db();
         conn.batch_execute(
             "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
-                    digest_through, admin, locked, created, modified)
+                    digest_through, usage_alert, admin, locked, created, modified)
                 VALUES (1, '00000000-0000-4000-8000-000000000001', 'User 1', 'user-1',
-                    'user1@example.com', 'UTC', 0, 22, 1700000000, 0, 0, 1700000000, 1700000000)",
+                    'user1@example.com', 'UTC', 0, 22, 1700000000, 0, 0, 0, 1700000000, 1700000000)",
         )
         .unwrap();
         let email: Email = "user1@example.com".parse().unwrap();
@@ -674,6 +762,19 @@ mod tests {
         text(
             conn,
             "SELECT group_concat(name, ', ') AS text FROM pragma_table_info('user')",
+        )
+    }
+
+    fn unique_columns(conn: &mut diesel::SqliteConnection) -> String {
+        text(
+            conn,
+            "SELECT group_concat(name, ', ') AS text FROM (
+                SELECT indexed.name AS name
+                FROM pragma_index_list('user') AS listed
+                JOIN pragma_index_info(listed.name) AS indexed
+                WHERE listed.\"unique\" = 1
+                ORDER BY indexed.name
+            )",
         )
     }
 

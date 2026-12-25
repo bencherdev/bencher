@@ -649,6 +649,7 @@ mod tests {
                     schema::user::digest.eq(0),
                     schema::user::digest_hour.eq(0),
                     schema::user::digest_through.eq(0i64),
+                    schema::user::usage_alert.eq(0),
                     schema::user::admin.eq(false),
                     schema::user::locked.eq(false),
                     schema::user::created.eq(DateTime::TEST),

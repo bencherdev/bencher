@@ -423,9 +423,13 @@ describe("the error reference", () => {
 				// These fixes explain the value of a flag that the reader has already
 				// given, or name a flag that the API takes from an API key.
 				if (
-					!["--subscription", "--checkout", "--slug", "--digest"].includes(
-						flag ?? "",
-					)
+					![
+						"--subscription",
+						"--checkout",
+						"--slug",
+						"--digest",
+						"--usage-alert",
+					].includes(flag ?? "")
 				) {
 					expect(refused, `${code}: ${segment.href}`).not.toContain(page);
 				}

@@ -5,7 +5,7 @@ use std::{cmp::Ordering, collections::HashMap};
 
 use bencher_json::{
     AlertDigest, AlertUuid, BenchmarkName, BranchName, DateTime, GitHash, MetricName, ParameterSet,
-    ProjectSlug, ProjectUuid, ResourceName, UserUuid, VersionUuid,
+    ProjectSlug, ProjectUuid, ResourceName, UnsubscribeScope, VersionUuid,
     project::{alert::AlertStatus, boundary::BoundaryLimit, head::VersionNumber},
 };
 use bencher_token::{TokenError, TokenKey};
@@ -83,7 +83,8 @@ impl Digest {
         now: DateTime,
     ) -> Result<Message, TokenError> {
         let Self { user, projects, .. } = self;
-        let token = token_key.new_unsubscribe(now, UNSUBSCRIBE_TTL, user.uuid)?;
+        let token =
+            token_key.new_unsubscribe(now, UNSUBSCRIBE_TTL, user.uuid, UnsubscribeScope::Digest)?;
         let body = AlertDigestBody::new(console_url, &user.slug, projects.clone(), &token, now);
         Ok(Message {
             to_name: None,
@@ -104,14 +105,6 @@ impl Digest {
             .execute(conn)
             .map(drop)
     }
-}
-
-/// Turn the user's digest off, and change nothing else of theirs. Whether the user exists.
-pub fn unsubscribe(conn: &mut DbConnection, user: UserUuid) -> diesel::QueryResult<bool> {
-    diesel::update(schema::user::table.filter(schema::user::uuid.eq(user)))
-        .set(schema::user::digest.eq(AlertDigest::Never))
-        .execute(conn)
-        .map(|updated| updated > 0)
 }
 
 /// The alerts created in `[start, end)` are new.
@@ -829,8 +822,8 @@ where
 mod tests {
     use bencher_changepoint::Changepoint;
     use bencher_json::{
-        AlertDigest, AlertUuid, DateTime, Jwt, MetricName, ParameterSet, ProjectUuid, UserUuid,
-        VersionUuid,
+        AlertDigest, AlertUuid, DateTime, Jwt, MetricName, ParameterSet, ProjectUuid,
+        UnsubscribeScope, UsageAlert, UserUuid, VersionUuid,
         project::{alert::AlertStatus, boundary::BoundaryLimit, head::VersionNumber},
     };
     use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
@@ -1431,6 +1424,7 @@ mod tests {
         assert_eq!(list_unsubscribe, list_unsubscribe_url(&console_url, &token));
         let claims = token_key.validate_unsubscribe(&token, now()).unwrap();
         assert_eq!(claims.sub, digest.user.uuid);
+        assert_eq!(claims.scope, UnsubscribeScope::Digest);
         let year = DateTime::try_from(now().timestamp() + 365 * 24 * 60 * 60).unwrap();
         token_key.validate_unsubscribe(&token, year).unwrap();
         let past_year = DateTime::try_from(year.timestamp() + 1).unwrap();
@@ -2295,6 +2289,7 @@ mod tests {
                 schema::user::digest.eq(AlertDigest::Daily),
                 schema::user::digest_hour.eq(bencher_json::Hour::try_from(hour).unwrap()),
                 schema::user::digest_through.eq(through),
+                schema::user::usage_alert.eq(UsageAlert::Immediate),
                 schema::user::admin.eq(false),
                 schema::user::locked.eq(false),
                 schema::user::created.eq(DateTime::TEST),

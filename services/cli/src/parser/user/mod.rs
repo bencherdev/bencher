@@ -79,6 +79,9 @@ pub struct CliUserUpdate {
     /// Hour of the day, from 0 to 23 in the user's time zone, for the alert digest
     #[clap(long)]
     pub digest_hour: Option<Hour>,
+    /// When the user gets usage alerts
+    #[clap(value_enum, long)]
+    pub usage_alert: Option<CliUsageAlert>,
     /// User is admin
     #[clap(long)]
     pub admin: Option<bool>,
@@ -95,6 +98,15 @@ pub struct CliUserUpdate {
 pub enum CliAlertDigest {
     /// Each day at the digest hour
     Daily,
+    /// Never
+    Never,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy)]
+#[clap(rename_all = "snake_case")]
+pub enum CliUsageAlert {
+    /// As soon as usage nears or passes a price tier or the bare metal amount
+    Immediate,
     /// Never
     Never,
 }

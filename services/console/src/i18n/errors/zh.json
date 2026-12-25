@@ -169,7 +169,7 @@
 	"email_change_expired": "从你的账户设置中再次请求更改电子邮件，然后打开最新的链接。",
 	"email_change_used": "保持现状：新的电子邮件已经确认。",
 	"email_change_elsewhere": "在你请求更改电子邮件的浏览器中，以登录状态打开确认链接。",
-	"invalid_unsubscribe": "在你的账户设置中关闭警报摘要，或使用 [`bencher user update --digest never`](/zh/docs/reference/cli/user/update/#--digest) 关闭。",
+	"invalid_unsubscribe": "在你的账户设置中关闭警报摘要或用量警报，或使用 [`bencher user update --digest never`](/zh/docs/reference/cli/user/update/#--digest) 或 [`bencher user update --usage-alert never`](/zh/docs/reference/cli/user/update/#--usage-alert) 关闭。",
 	"cli_internal_error": "重试该命令。如果再次失败，请使用该消息报告问题。",
 	"arguments_invalid": "修正消息所指的标志或值。使用 `--help` 运行该命令以列出其标志。",
 	"api_unreachable": "检查 [`--host`](/zh/docs/reference/cli/run/#--host) 或 `BENCHER_HOST` 以及你的网络，然后重试。如果连接较慢，请调高 [`--attempts`](/zh/docs/reference/cli/run/#--attempts) 或 [`--timeout`](/zh/docs/reference/cli/run/#--timeout)。",

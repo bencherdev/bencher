@@ -500,6 +500,8 @@
 	"Each day at the digest hour": "每天在摘要时刻",
 	"Never": "从不",
 	"Hour of the day, from 0 to 23 in the user's time zone, for the alert digest": "警报摘要发送的时刻，为用户时区中一天里的 0 到 23 点",
+	"When the user gets usage alerts": "用户何时接收用量警报",
+	"As soon as usage nears or passes a price tier or the bare metal amount": "用量接近或超过某个价格层级或裸机金额时立即发送",
 	"User is admin": "用户是管理员",
 	"User is locked": "用户已锁定",
 	"Manage user API keys": "管理用户 API 密钥",

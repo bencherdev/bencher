@@ -9,6 +9,8 @@ pub mod provider;
 pub mod session;
 pub mod sign_in;
 pub mod token;
+pub mod unsubscribe;
+pub mod usage_alert;
 use bencher_valid::{DateTime, Email, Hour, ResourceId, TimeZone, UserName};
 
 #[cfg(feature = "schema")]
@@ -16,6 +18,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use digest::AlertDigest;
+use usage_alert::UsageAlert;
 
 crate::typed_uuid::typed_uuid!(UserUuid);
 crate::typed_slug::typed_slug!(UserSlug, UserName);
@@ -50,6 +53,10 @@ pub struct JsonUser {
     /// Optional for backwards compatibility with older servers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest_hour: Option<Hour>,
+    /// When the user gets usage alerts.
+    /// Optional for backwards compatibility with older servers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_alert: Option<UsageAlert>,
     pub admin: bool,
     pub locked: bool,
     /// The time at which the user account was created.
@@ -88,6 +95,8 @@ pub struct JsonUpdateUser {
     pub digest: Option<AlertDigest>,
     /// The new hour of the day, from 0 to 23 in the user's time zone, for their alert digest.
     pub digest_hour: Option<Hour>,
+    /// When the user gets usage alerts.
+    pub usage_alert: Option<UsageAlert>,
     /// Update whether the user is an admin.
     /// Must be an admin to update this field.
     pub admin: Option<bool>,

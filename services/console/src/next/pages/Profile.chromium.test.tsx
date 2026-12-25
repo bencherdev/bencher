@@ -83,12 +83,17 @@ const mount = (
 	{
 		reader = READER,
 		user = USER.slug,
-	}: { reader?: Reader; user?: string } = {},
+		cloud = true,
+	}: { reader?: Reader; user?: string; cloud?: boolean } = {},
 ) => {
 	const history = createMemoryHistory();
 	history.set({ value: `/users/${user}/settings`, replace: true });
 	const root = document.createElement("div");
+	root.id = "console";
 	root.className = "console";
+	if (cloud) {
+		root.dataset.cloud = "";
+	}
 	document.body.append(root);
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -192,6 +197,39 @@ describe("the form", () => {
 
 		await expect.element(textbox("Slug")).toHaveValue(USER.slug);
 		await expect.element(save()).toBeDisabled();
+	});
+
+	// Kills a control that shows another choice than the saved one, one that
+	// writes the digest, and a save that sends anything else.
+	test("usage alerts are saved on Bencher Cloud", async () => {
+		const { api, sent } = userApi(0);
+		mount(api);
+		const usageAlerts = page.getByRole("radiogroup", { name: "Usage alerts" });
+
+		await expect
+			.element(usageAlerts.getByRole("radio", { name: "Immediate" }))
+			.toBeChecked();
+		await usageAlerts.getByRole("radio", { name: "Never" }).click();
+		await save().click();
+
+		await expect.element(page.getByRole("status")).toHaveTextContent("Saved");
+		expect(sent.map(({ body }) => body)).toEqual([{ usage_alert: "never" }]);
+		await expect
+			.element(usageAlerts.getByRole("radio", { name: "Never" }))
+			.toBeChecked();
+		await expect
+			.element(page.getByRole("radio", { name: "Daily" }))
+			.toBeChecked();
+	});
+
+	// Kills a control for emails a self-hosted server never sends.
+	test("a self-hosted server shows no usage alerts", async () => {
+		mount(userApi(0).api, { cloud: false });
+
+		await expect
+			.element(page.getByRole("radiogroup", { name: "Alert digest" }))
+			.toBeVisible();
+		expect(page.getByText("Usage alerts").query()).toBeNull();
 	});
 
 	// Kills a slug the API would refuse sent anyway, and a name left empty.
