@@ -19,11 +19,15 @@
  * @property {number[]} w The term's weighted count in each of those sections.
  */
 
-// Scripts written without spaces between words, searched by their pairs of characters.
+// Scripts written without spaces between words, searched by their pairs of
+// characters, and the long mark, which Unicode puts in none of them.
 export const UNSPACED =
-	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-/** A word, or a date whole. */
-export const WORD = /\d{4}-\d{2}-\d{2}|[\p{L}\p{N}_]+/gu;
+	/[ー\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** A word, which ends where an unspaced script starts or stops, as in `APIキー`, or a date whole. */
+export const WORD = new RegExp(
+	`\\d{4}-\\d{2}-\\d{2}|${UNSPACED.source}+|(?:(?!${UNSPACED.source})[\\p{L}\\p{N}_])+`,
+	"gu",
+);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Names a stem would turn into another word, as German turns Bencher into bench.
@@ -38,7 +42,8 @@ const NAMES = new Set([
 /**
  * A word's stem in a locale whose plurals and common endings are cheap to
  * drop: the whole of English's, and the plurals of the others. A stem keeps
- * at least five letters where it drops a German ending.
+ * at least five letters where it drops a German ending. A French, Spanish, or
+ * Portuguese word in `e` loses it, as its plural in `es` does.
  *
  * @type {Readonly<Record<string, (word: string) => string>>}
  */
@@ -73,9 +78,10 @@ const STEMS = {
 			? word.slice(0, word.length - ending.length)
 			: word;
 	},
-	es: (word) => (word.length > 4 ? word.replace(/(?:es|s)$/, "") : word),
-	fr: (word) => (word.length > 4 ? word.replace(/(?:es|s|x)$/, "") : word),
-	pt: (word) => (word.length > 4 ? word.replace(/(?:es|s)$/, "") : word),
+	es: (word) => (word.length > 4 ? word.replace(/(?:es|s|e)$/, "") : word),
+	fr: (word) => (word.length > 4 ? word.replace(/(?:es|s|x|e)$/, "") : word),
+	pt: (word) => (word.length > 4 ? word.replace(/(?:es|s|e)$/, "") : word),
+	ru: (word) => word.replace(/(?<=.{4})[иы]$/, ""),
 };
 
 /**
@@ -145,6 +151,12 @@ const GENERATED =
  * text.
  */
 const WEIGHTS = { title: 12, heading: 3, page: 0.5, text: 1 };
+/**
+ * The most a term counts in a section's text, just under its weight in a
+ * title: a short list that repeats a word in each item, as the harnesses' does,
+ * ranks after the page named for the word.
+ */
+const MOST_TEXT = 11;
 const FIELDS = /** @type {(keyof typeof WEIGHTS)[]} */ (Object.keys(WEIGHTS));
 
 /**
@@ -216,9 +228,11 @@ export const buildIndex = (sections, lang = "en") => {
 			const { terms, length } = each[field];
 			const norm = 1 - B + (B * length) / average[field];
 			for (const [term, count] of terms) {
+				const weight = (WEIGHTS[field] * count) / norm;
 				weighted.set(
 					term,
-					(weighted.get(term) ?? 0) + (WEIGHTS[field] * count) / norm,
+					(weighted.get(term) ?? 0) +
+						(field === "text" ? Math.min(weight, MOST_TEXT) : weight),
 				);
 			}
 		}

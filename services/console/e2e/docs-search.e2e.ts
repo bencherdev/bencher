@@ -112,9 +112,15 @@ const ranked = async (
 // over the docs page a query names.
 test("a query finds the docs page it names first", async ({ request }) => {
 	// The page counts, whichever of its sections ranks first.
-	expect((await ranked(request, "threshold"))[0]?.split("#")[0]).toBe(
-		"/docs/concepts/thresholds/",
-	);
+	for (const [lang, query] of [
+		["en", "threshold"],
+		["de", "Schwellenwert"],
+		["ja", "しきい値"],
+	] as const) {
+		expect((await ranked(request, query, lang))[0]?.split("#")[0]).toBe(
+			`${lang === "en" ? "" : `/${lang}`}/docs/concepts/thresholds/`,
+		);
+	}
 	const run = await ranked(request, "bencher run");
 	expect(run[0]).toBe("/docs/reference/cli/run/");
 	expect(run.slice(0, 3)).toContain("/docs/concepts/bencher-run/");
