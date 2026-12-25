@@ -58,8 +58,9 @@ Ejecuta también la Rama base en Bare Metal, antes del primer pull request, con 
 Ambas ejecuciones necesitan `--threshold-measure` y `--threshold-metric`.
 Sin un resultado anterior de Bare Metal en esa Rama, el GitHub Check pasa sin haber comparado nada.
 
-Ambos workflows construyen la misma Imagen. Este `Dockerfile` es para [Criterion][criterion].
-Los Runners de Bare Metal compartidos no tienen acceso a la red, así que descarga las dependencias y compila los benchmarks cuando construyes la Imagen.
+Ambos workflows construyen la misma Imagen a partir de un `Dockerfile` en la raíz del repositorio.
+Haz commit de este, que es para [Criterion][criterion]. Sin él, ambos workflows se detienen antes de `bencher run`.
+Los Runners de Bare Metal compartidos no tienen acceso a la red, así que el `Dockerfile` descarga las dependencias y compila los benchmarks cuando construyes la Imagen.
 
 <BareMetalDockerfile />
 
@@ -69,7 +70,9 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que descar
    (ej: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. Ejecuta en eventos de `push` a la rama `main`.
    (ej: `on: push: branches: main`)
-3. Construye la Imagen del commit enviado y súbela al [registro de Bencher][registry], como en el workflow de Pull Request de más abajo.
+3. Construye la Imagen del commit enviado a partir del `Dockerfile` y súbela al [registro de Bencher][registry].
+   Si el registro del Proyecto ya tiene tu Imagen, omite este paso e indica esa Imagen en `--image`.
+   La ejecución mide el código de la Imagen.
    (ej: `docker build --tag "$IMAGE" .`)
 4. Establece la opción `--branch` a la Rama base, y la opción `--hash` al commit enviado.
    La Pull Request parte de esta Rama en su propio commit base.
@@ -110,7 +113,10 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que descar
    (ej: `uses: actions/checkout@v6`)
 9. Instala el Bencher CLI usando [la GitHub Action][bencher cli github action].
    (ej: `uses: bencherdev/bencher@main`)
-10. Construye la imagen de benchmarks de la pull request y súbela al [registro de Bencher][registry].
+10. Construye la imagen de benchmarks de la pull request a partir del `Dockerfile` de [Rama base en Bare Metal][bare metal base branch]
+    y súbela al [registro de Bencher][registry].
+    Si el registro del Proyecto ya tiene tu imagen, omite este paso e indica esa imagen en `--image`.
+    La ejecución mide el código de la imagen.
     Inicia sesión con el slug del Proyecto como nombre de usuario y la clave de API del Proyecto como contraseña.
     La etiqueta es el hash `git` de la rama PR, así que cada ejecución obtiene la imagen de su propio código.
     Consulta [Imágenes de Bare Metal][images] para saber qué necesita una imagen.
@@ -218,5 +224,6 @@ obtiene un segundo comentario para ellas, del bot de GitHub Actions.
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #rama-base
+[bare metal base branch]: #rama-base-en-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-desde-forks

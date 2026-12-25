@@ -53,8 +53,9 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 两次运行都需要 `--threshold-measure` 和 `--threshold-metric`。
 如果该分支上没有更早的裸机结果，GitHub Check 会在没有比较任何东西的情况下通过。
 
-两个工作流构建相同的镜像。此 `Dockerfile` 适用于 [Criterion][criterion]。
-共享的裸机运行器没有网络访问权限，因此它会在您构建镜像时下载依赖并构建基准测试。
+两个工作流都用仓库根目录下的 `Dockerfile` 构建相同的镜像。
+请提交下面这个适用于 [Criterion][criterion] 的 `Dockerfile`。没有它，两个工作流都会在 `bencher run` 之前停止。
+共享的裸机运行器没有网络访问权限，因此这个 `Dockerfile` 会在您构建镜像时下载依赖并构建基准测试。
 
 <BareMetalDockerfile />
 
@@ -64,7 +65,9 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
    （例如：`.github/workflows/base_bare_metal_benchmarks.yml`）
 2. 在推送到 `main` 分支的 `push` 事件上运行。
    （例如：`on: push: branches: main`）
-3. 像下面的拉取请求工作流一样，构建所推送提交的镜像，并将其推送到 [Bencher 注册表][registry]。
+3. 用 `Dockerfile` 构建所推送提交的镜像，并将其推送到 [Bencher 注册表][registry]。
+   如果项目的注册表中已有您的镜像，请省略此步骤，并在 `--image` 中指定该镜像。
+   运行测量的是镜像中的代码。
    （例如：`docker build --tag "$IMAGE" .`）
 4. 将 `--branch` 选项设置为基础分支，将 `--hash` 选项设置为所推送的提交。
    拉取请求从该分支上它自己的基础提交开始。
@@ -104,7 +107,9 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
    （例如：`uses: actions/checkout@v6`）
 9. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
    （例如：`uses: bencherdev/bencher@main`）
-10. 构建拉取请求的基准测试镜像，并将其推送到 [Bencher 注册表][registry]。
+10. 用[裸机上的基础分支][bare metal base branch]中的 `Dockerfile` 构建拉取请求的基准测试镜像，并将其推送到 [Bencher 注册表][registry]。
+    如果项目的注册表中已有您的镜像，请省略此步骤，并在 `--image` 中指定该镜像。
+    运行测量的是镜像中的代码。
     登录时使用项目 slug 作为用户名，使用项目的 API 密钥作为密码。
     标签是 PR 分支的 `git` hash，因此每次运行都会使用其自身代码的镜像。
     有关镜像的要求，请参见[裸机镜像][images]。
@@ -203,5 +208,6 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #基础分支
+[bare metal base branch]: #裸机上的基础分支
 [pull requests]: #pull-requests
 [pull requests from forks]: #从-fork-中的拉取请求

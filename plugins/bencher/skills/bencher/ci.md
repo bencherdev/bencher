@@ -118,11 +118,14 @@ With only an `ubuntu-latest` run on `main`, the check passes with nothing compar
 Leave `--testbed` out of both.
 
 Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
-never benchmarks an old image. See [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for
-the image, whose entrypoint runs the benchmarks here. Before the push, log in to
-`registry.bencher.dev`: the username is the project slug, and the password is the
-project's API key. With a user API key, the username is the user's email. The command is in
-[Build and Push](./bare-metal.md#build-and-push), and its step needs `BENCHER_API_KEY` in its `env:`.
+never benchmarks an old image. The build needs a `Dockerfile` committed at the root of the repository:
+without one, the job stops before `bencher run`, so write it with the workflows. See
+[Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for the image, whose entrypoint runs the
+benchmarks here. Before the push, log in to `registry.bencher.dev`: the username is the project slug,
+and the password is the project's API key. With a user API key, the username is the user's email. The
+command is in [Build and Push](./bare-metal.md#build-and-push), and its step needs `BENCHER_API_KEY`
+in its `env:`. If the project's registry already has the image to measure, leave out the login, the
+build, and the push, and name that image in `--image`.
 
 ```yaml
 # on: push, to main
@@ -135,6 +138,7 @@ submit_base_benchmarks:
     - uses: bencherdev/bencher@main
     # Log in to registry.bencher.dev here.
     - run: |
+        # Needs a `Dockerfile` committed at the root of the repository
         docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
         docker push "registry.bencher.dev/my-project:$HEAD_SHA"
         bencher run \
@@ -167,6 +171,7 @@ submit_pr_benchmarks:
     - uses: bencherdev/bencher@main
     # Log in to registry.bencher.dev here.
     - run: |
+        # Needs a `Dockerfile` committed at the root of the repository
         docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
         docker push "registry.bencher.dev/my-project:$HEAD_SHA"
         bencher run \

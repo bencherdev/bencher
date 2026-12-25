@@ -1,0 +1,23 @@
+import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+
+## 이미지 빌드하기
+
+이미지에는 벤치마크 코드, 그 툴체인과 의존성, 그리고 벤치마크를 실행하고 하네스의 출력을 표시하는 엔트리포인트가 필요합니다.
+이미지에 엔트리포인트가 없으면 대신 그 명령을 `bencher run`에 전달합니다.
+
+이 `Dockerfile`은 [Criterion][criterion]용입니다.
+[공유 베어 메탈 Runner][runner]는 네트워크에 접근할 수 없으므로, 이미지를 빌드할 때 의존성을 다운로드하고 벤치마크를 빌드합니다.
+다른 [벤치마크 하네스][harnesses]를 사용하려면 `FROM`의 툴체인, `RUN`의 빌드, `ENTRYPOINT`의 명령을 바꿉니다.
+
+<BareMetalDockerfile />
+
+Bencher Cloud의 Runner는 x86_64이므로, Apple silicon Mac과 같은 ARM 머신에서는 `docker build --platform linux/amd64`로 이미지를 빌드합니다.
+
+그런 다음 Bencher 레지스트리에 [이미지를 푸시][push]합니다.
+CI에서 빌드하고 푸시하려면 [베어 메탈에서의 Pull Requests][ci]를 참조하세요.
+
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[runner]: /ko/docs/concepts/bare-metal/#runner
+[harnesses]: /ko/docs/harnesses/
+[push]: /ko/docs/start/bare-metal/#벤치마크-이미지-푸시
+[ci]: /ko/docs/guides/github-actions/#베어-메탈에서의-pull-requests

@@ -21,6 +21,7 @@ jobs:
           echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev \
           --username project-abc4567-wxyz123456789 \
           --password-stdin
+          # Needs a `Dockerfile` committed at the root of the repository
           docker build --tag "$IMAGE" .
           docker push "$IMAGE"
       - name: Submit base branch benchmarks with Bencher

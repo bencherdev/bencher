@@ -1,0 +1,23 @@
+import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+
+## 构建镜像
+
+镜像需要包含您的基准测试代码、其工具链和依赖，以及一个运行基准测试并打印测试工具输出的入口点。
+如果镜像没有入口点，请改为将该命令传给 `bencher run`。
+
+此 `Dockerfile` 适用于 [Criterion][criterion]。
+由于[共享裸机 Runner][runner] 没有网络访问权限，它会在构建镜像时下载依赖并构建基准测试。
+若使用其他[基准测试工具][harnesses]，请更改 `FROM` 中的工具链、`RUN` 中的构建和 `ENTRYPOINT` 中的命令。
+
+<BareMetalDockerfile />
+
+Bencher Cloud 的 Runner 是 x86_64，因此在 ARM 机器（例如 Apple silicon Mac）上，请使用 `docker build --platform linux/amd64` 构建镜像。
+
+然后将[镜像推送][push]到 Bencher 注册表。
+要在 CI 中构建并推送镜像，请参阅[裸机上的 Pull Requests][ci]。
+
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[runner]: /zh/docs/concepts/bare-metal/#runner
+[harnesses]: /zh/docs/harnesses/
+[push]: /zh/docs/start/bare-metal/#推送您的基准测试镜像
+[ci]: /zh/docs/guides/github-actions/#裸机上的-pull-requests

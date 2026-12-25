@@ -53,8 +53,9 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 どちらの実行にも`--threshold-measure`と`--threshold-metric`が必要です。
 そのブランチに過去のベアメタルの結果がなければ、GitHub Checkは何も比較せずに成功します。
 
-どちらのワークフローも同じイメージをビルドします。この`Dockerfile`は[Criterion][criterion]用です。
-共有のベアメタルランナーはネットワークにアクセスできません。そのため、イメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
+どちらのワークフローも、リポジトリのルートにある`Dockerfile`から同じイメージをビルドします。
+次の[Criterion][criterion]用の`Dockerfile`をコミットしてください。これがないと、どちらのワークフローも`bencher run`の前に停止します。
+共有のベアメタルランナーはネットワークにアクセスできません。そのため、この`Dockerfile`はイメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
 
 <BareMetalDockerfile />
 
@@ -64,7 +65,9 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
    (例: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. `main`ブランチへの`push`イベントで実行します。
    (例: `on: push: branches: main`)
-3. 下記のプルリクエストのワークフローと同じように、プッシュされたコミットのイメージをビルドし、[Bencherレジストリ][registry]にプッシュします。
+3. プッシュされたコミットのイメージを`Dockerfile`からビルドし、[Bencherレジストリ][registry]にプッシュします。
+   プロジェクトのレジストリにイメージがすでにある場合は、このステップを省き、そのイメージを`--image`に指定します。
+   実行が測定するのは、イメージの中のコードです。
    (例: `docker build --tag "$IMAGE" .`)
 4. `--branch`オプションをベースブランチに、`--hash`オプションをプッシュされたコミットに設定します。
    プルリクエストは、自身のベースコミットの時点のこのブランチから始まります。
@@ -104,7 +107,9 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
    (例: `uses: actions/checkout@v6`)
 9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
    (例: `uses: bencherdev/bencher@main`)
-10. プルリクエストのベンチマークImageをビルドし、[Bencherレジストリ][registry]にプッシュします。
+10. [ベアメタルのベースブランチ][bare metal base branch]の`Dockerfile`からプルリクエストのベンチマークImageをビルドし、[Bencherレジストリ][registry]にプッシュします。
+    プロジェクトのレジストリにImageがすでにある場合は、このステップを省き、そのImageを`--image`に指定します。
+    実行が測定するのは、Imageの中のコードです。
     ユーザー名にプロジェクトのスラッグ、パスワードにプロジェクトのAPIキーを使用してログインします。
     タグはPRブランチの`git`ハッシュなので、各実行は自身のコードのImageを使用します。
     Imageに必要なものは[ベアメタルイメージ][images]を参照してください。
@@ -203,5 +208,6 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #ベースブランチ
+[bare metal base branch]: #ベアメタルのベースブランチ
 [pull requests]: #プルリクエスト
 [pull requests from forks]: #フォークからのプルリクエスト
