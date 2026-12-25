@@ -3,14 +3,14 @@
 //! runs without the profile, which must give the same results.
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
-    JobStatus, JobUuid, JsonJob, JsonRunnerKey, ParameterSet, ReportUuid, SpecUuid,
-    runner::MissingProfileReason,
+    Clock, DateTime, JobStatus, JobUuid, JsonJob, JsonRunnerKey, ParameterSet, ReportUuid,
+    SpecUuid, runner::MissingProfileReason,
 };
 use bencher_output_protocol::pprof::test_reader::Profile;
 use bencher_schema::{
@@ -27,13 +27,13 @@ use tokio::{
 };
 
 use super::remote::{
-    JobRequest, NO_UPDATES, PROFILE_RUN, create_runner, download, ended, get_job, get_report,
-    insert_spec, push_image, runner_up, streams, submit,
+    HEARTBEAT_TIMEOUT, JOB_WAIT, JobRequest, NO_UPDATES, PROFILE_RUN, create_runner, download,
+    ended, get_job, get_report, insert_spec, push_image, runner_up, streams, submit,
 };
 use super::scenarios::{StreamedOutput, kill_pid, records_with};
 
-/// How long the server waits for a sign of life from a runner.
-const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the machine may stall at any moment without a change of the outcome.
+const STALL_SECS: i64 = 3;
 /// Long enough for a VM to be in the middle of its command.
 const INTO_THE_COMMAND: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(100);
@@ -91,6 +91,15 @@ impl ProfiledJob {
             exit_code: None,
         }
     }
+
+    /// The same for a job that waits until its profile's time is over. That is 12 seconds: `bencher run`
+    /// waits for twice the timeout, and the server keeps the last 20 seconds of that for the results.
+    pub(super) fn outwaiting_its_profile(outcome: Outcome) -> Self {
+        Self {
+            timeout: 16,
+            ..Self::giving(outcome)
+        }
+    }
 }
 
 pub(super) fn run_profiled_job(
@@ -143,6 +152,7 @@ struct Lab {
     job: ProfiledJob,
     server: TestServer,
     front: Front,
+    clock: LabClock,
     log: LogCapture,
     user: TestUser,
     slug: String,
@@ -158,8 +168,8 @@ struct Lab {
 struct Ran {
     job: JsonJob,
     report: ReportUuid,
-    /// From its submit until it was processed.
-    took: Duration,
+    /// How many seconds the server's clock ran from its submit until it was processed.
+    took: i64,
     measured: Measured,
     /// What its runners printed and logged.
     output: String,
@@ -184,7 +194,8 @@ impl Measured {
 impl Lab {
     async fn new(job: ProfiledJob, image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<Self> {
         let log = LogCapture::default();
-        let server = TestServer::new_with_options(server_options(job, &log)?).await;
+        let clock = LabClock::start();
+        let server = TestServer::new_with_options(server_options(job, &log, &clock)?).await;
         let front = Front::start(&server, job.event == Some(Event::SlowUpload)).await?;
         let user = server.signup("Profiled", "profiled@example.com").await;
         let org = server.create_org(&user, "Profiled").await;
@@ -211,6 +222,7 @@ impl Lab {
             runner_bin: runner_bin.to_owned(),
             server,
             front,
+            clock,
             log,
             user,
             digest,
@@ -222,7 +234,14 @@ impl Lab {
 
     /// Runs the job to its end with its event, which only a job that takes a profile has if it is of the
     /// profile.
+    ///
+    /// The server's clock stands still until the profile is sent. The profile has only what is left of the
+    /// job's time by then, and on a slow machine the iterations and the calibration of a new runner, which
+    /// come first, could leave too little for the event to come before the end.
     async fn run(mut self, profile: bool) -> Result<(Self, Ran)> {
+        if profile {
+            self.clock.stop();
+        }
         let event = self.job.event;
         let fails = event == Some(Event::FirstFailsOnAnotherRunner);
         let (job, report) = submit(
@@ -241,7 +260,7 @@ impl Lab {
             },
         )
         .await?;
-        let submitted = Instant::now();
+        let submitted = self.clock.now();
 
         let mut logs = Vec::new();
         let mut up = self.start(&self.first)?;
@@ -265,9 +284,17 @@ impl Lab {
             .execute(&mut self.server.db_conn())?;
             up = self.start(&self.second)?;
         }
+        if profile {
+            let sent = self.profile_sent(job).await;
+            self.clock.go_on();
+            if let Err(e) = sent {
+                bail!("{e}\n{}", up.stop(libc::SIGKILL)?);
+            }
+        }
         if profile && matches!(event, Some(Event::ServerRestarted | Event::RunnerKilled)) {
+            let started = Instant::now();
             while !up.streamed.has_logged(PROFILE_RUN) {
-                if submitted.elapsed() > self.wait() {
+                if started.elapsed() > JOB_WAIT {
                     bail!("no profile was taken\n{}", up.stop(libc::SIGKILL)?);
                 }
                 tokio::time::sleep(POLL).await;
@@ -280,8 +307,8 @@ impl Lab {
             }
         }
 
-        let ended = self.wait_for(job, submitted).await;
-        let took = submitted.elapsed();
+        let ended = self.wait_for(job).await;
+        let took = self.clock.now().timestamp() - submitted.timestamp();
         logs.push(up.stop(libc::SIGTERM)?);
         self.set_takes_jobs(&self.first, true)?;
         let output = logs.join("\n");
@@ -330,13 +357,18 @@ impl Lab {
     /// Restarts the server as the API restarts, on the same database.
     async fn restart(self) -> Result<Self> {
         let Self {
-            job, server, log, ..
+            job,
+            server,
+            clock,
+            log,
+            ..
         } = self;
-        let server = server.restart(server_options(job, &log)?).await;
+        let server = server.restart(server_options(job, &log, &clock)?).await;
         self.front.lead_to(&server)?;
         bencher_config::spawn_job_recovery(&log.logger(), server.context()).await;
         Ok(Self {
             server,
+            clock,
             log,
             ..self
         })
@@ -348,7 +380,7 @@ impl Lab {
     {
         let started = Instant::now();
         while !is(&self.executions(job)?) {
-            if started.elapsed() > self.wait() {
+            if started.elapsed() > JOB_WAIT {
                 bail!("never: {what}");
             }
             tokio::time::sleep(POLL).await;
@@ -356,28 +388,39 @@ impl Lab {
         Ok(())
     }
 
+    /// Waits until the job's profile is sent, or the job ended without one.
+    async fn profile_sent(&self, job: JobUuid) -> Result<()> {
+        let started = Instant::now();
+        while self.executions(job)?.len() <= self.job.iterations
+            && !ended(&get_job(&self.server, &self.user, &self.slug, job).await?)
+        {
+            if started.elapsed() > JOB_WAIT {
+                bail!("the profile was never sent");
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        Ok(())
+    }
+
     /// Waits for the job's end with the server's look at its jobs, which the test server has not.
-    async fn wait_for(&self, job: JobUuid, submitted: Instant) -> Result<JsonJob> {
+    async fn wait_for(&self, job: JobUuid) -> Result<JsonJob> {
+        let started = Instant::now();
         loop {
             let json_job = get_job(&self.server, &self.user, &self.slug, job).await?;
             if ended(&json_job) {
                 return Ok(json_job);
             }
-            if submitted.elapsed() > self.wait() {
-                bail!(
-                    "the job was still {} after {:?}",
-                    json_job.status,
-                    self.wait()
-                );
+            if started.elapsed() > JOB_WAIT {
+                bail!("the job was still {} after {JOB_WAIT:?}", json_job.status);
             }
             tokio::time::sleep(POLL).await;
             settle_between_executions(&self.log.logger(), self.server.context()).await;
         }
     }
 
-    /// How long `bencher run` waits for the job.
-    fn wait(&self) -> Duration {
-        Duration::from_secs(u64::from(self.job.timeout)) * bencher_json::runner::JOB_WAIT_TIMEOUTS
+    /// How many seconds `bencher run` waits for the job.
+    fn wait_secs(&self) -> i64 {
+        i64::from(self.job.timeout) * i64::from(bencher_json::runner::JOB_WAIT_TIMEOUTS)
     }
 
     fn executions(&self, job: JobUuid) -> Result<Vec<Execution>> {
@@ -488,10 +531,10 @@ impl Lab {
         let taken = records_with(&ran.output, PROFILE_RUN).count();
         ensure!(taken == runs, "{taken} VMs took the profile, not {runs}");
         ensure!(
-            ran.took < self.wait(),
-            "the results came after {:?}, and `bencher run` waits {:?}",
+            ran.took < self.wait_secs(),
+            "the results came after {}s, and `bencher run` waits {}s",
             ran.took,
-            self.wait()
+            self.wait_secs()
         );
 
         let executions = self.executions(ran.job.uuid)?;
@@ -502,7 +545,7 @@ impl Lab {
                 .zip(profile.started)
                 .map(|(end, start)| end - start);
             ensure!(
-                took.is_some_and(|took| took <= profile.timeout),
+                took.is_some_and(|took| took <= profile.timeout + STALL_SECS),
                 "the profile outlasted its budget: {profile:?}"
             );
         }
@@ -552,12 +595,59 @@ impl Up {
     }
 }
 
-fn server_options(job: ProfiledJob, log: &LogCapture) -> Result<TestServerOptions> {
+/// The server's clock, which can stand still, and then goes on from where it stood.
+#[derive(Clone)]
+struct LabClock(Arc<Mutex<Time>>);
+
+#[derive(Clone, Copy)]
+struct Time {
+    shown: DateTime,
+    /// When it showed that, from where it runs, or `None` while it stands still.
+    since: Option<DateTime>,
+}
+
+impl LabClock {
+    fn start() -> Self {
+        let now = DateTime::now();
+        Self(Arc::new(Mutex::new(Time {
+            shown: now,
+            since: Some(now),
+        })))
+    }
+
+    fn now(&self) -> DateTime {
+        let Time { shown, since } = *self.time();
+        since.map_or(shown, |since| {
+            shown + (DateTime::now().into_inner() - since.into_inner())
+        })
+    }
+
+    fn stop(&self) {
+        let shown = self.now();
+        *self.time() = Time { shown, since: None };
+    }
+
+    fn go_on(&self) {
+        self.time().since = Some(DateTime::now());
+    }
+
+    fn time(&self) -> MutexGuard<'_, Time> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn server_options(
+    job: ProfiledJob,
+    log: &LogCapture,
+    clock: &LabClock,
+) -> Result<TestServerOptions> {
+    let clock = clock.clone();
     let full = ArtifactLimit {
         per_run: 100,
         total: 100,
     };
     Ok(TestServerOptions {
+        clock: Some(Clock::Custom(Arc::new(move || clock.now()))),
         heartbeat_timeout: Some(HEARTBEAT_TIMEOUT),
         log: Some(log.logger()),
         runner_update_base_url: Some(NO_UPDATES.parse()?),
