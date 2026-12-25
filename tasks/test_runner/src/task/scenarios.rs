@@ -26,6 +26,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 
 use crate::parser::TaskScenarios;
 
+use super::images::{build_image, fetch_base_images, remove_base_images};
 use super::profile;
 #[cfg(feature = "plus")]
 use super::profiled_job::{Outcome, ProfiledJob, run_profiled_job};
@@ -254,33 +255,24 @@ impl Scenarios {
         // Build bencher-init + runner CLI once up front
         let runner_bin = ensure_runner_bin()?;
 
-        let mut scenarios = remote_scenarios(self.require_counters);
-        #[cfg(feature = "plus")]
-        {
-            scenarios.extend(profiled_job_scenarios());
-            scenarios.extend(missing_profile_scenarios());
+        let mut scenarios = every_scenario(self.require_counters);
+        if let Some(name) = &self.scenario {
+            scenarios.retain(|scenario| scenario.name == name);
+            anyhow::ensure!(!scenarios.is_empty(), "Unknown scenario: {name}");
         }
-        scenarios.extend(all_scenarios());
-        scenarios.extend(jail_scenarios());
-        scenarios.extend(profile_scenarios());
-        scenarios.extend(profile_process_scenarios());
-        scenarios.extend(beside_profile_scenarios());
-        scenarios.extend(nosandbox_scenarios());
-        // Last, as the only scenario that tunes the machine, so nothing it leaves
-        // behind can reach the others.
-        scenarios.extend(tuning_scenarios());
 
-        let result = if let Some(name) = &self.scenario {
-            // Run a single scenario
-            scenarios
-                .iter()
-                .find(|s| s.name == name)
-                .with_context(|| format!("Unknown scenario: {name}"))
-                .and_then(|scenario| run_scenario(scenario, &runner_bin))
-        } else {
-            // Run all scenarios
-            run_all_scenarios(&scenarios, &runner_bin)
-        };
+        println!("Fetching the base images...");
+        let result = fetch_base_images(scenarios.iter().map(|scenario| scenario.dockerfile))
+            .and_then(|()| {
+                if self.scenario.is_some() {
+                    scenarios
+                        .iter()
+                        .try_for_each(|scenario| run_scenario(scenario, &runner_bin))
+                } else {
+                    run_all_scenarios(&scenarios, &runner_bin)
+                }
+            });
+        remove_base_images();
 
         // Whatever the outcome, since a red run is what leaves the tree behind.
         return_work_dir_to_invoker();
@@ -319,18 +311,31 @@ fn invoking_user() -> Option<(u32, u32)> {
     Some((uid, gid))
 }
 
-/// List all available scenarios.
-fn list_scenarios() {
-    let mut scenarios = all_scenarios();
+/// Every scenario, in the order they run.
+fn every_scenario(require_counters: bool) -> Vec<Scenario> {
+    let mut scenarios = remote_scenarios(require_counters);
+    #[cfg(feature = "plus")]
+    {
+        scenarios.extend(profiled_job_scenarios());
+        scenarios.extend(missing_profile_scenarios());
+    }
+    scenarios.extend(all_scenarios());
     scenarios.extend(jail_scenarios());
     scenarios.extend(profile_scenarios());
     scenarios.extend(profile_process_scenarios());
     scenarios.extend(beside_profile_scenarios());
     scenarios.extend(nosandbox_scenarios());
+    // Last, as the only scenario that tunes the machine, so nothing it leaves
+    // behind can reach the others.
     scenarios.extend(tuning_scenarios());
+    scenarios
+}
+
+/// List all available scenarios.
+fn list_scenarios() {
     println!("Available scenarios:");
     println!();
-    for scenario in &scenarios {
+    for scenario in &every_scenario(false) {
         println!("  {:<25} {}", scenario.name, scenario.description);
     }
 }
@@ -1270,7 +1275,7 @@ CMD ["sh", "-c", "printf '%s_%s\\n' EXIT CODE; exit 42"]"#,
         },
         Scenario {
             name: "timeout_handling",
-            description: "VM killed once its timeout and shutdown allowance run out",
+            description: "VM killed once its timeout and shutdown allowance run out, and its metrics say that it timed out",
             dockerfile: r#"FROM busybox
 CMD ["sleep", "3600"]"#,
             extra_args: &["--timeout", "5"],
@@ -1355,9 +1360,10 @@ CMD ["sh", "-c", "ping -c 1 -W 1 8.8.8.8 > /dev/null 2>&1 || printf '%s_%s\\n' N
         Scenario {
             name: "output_flood",
             description: "Large output is truncated (not OOM)",
-            // Generate ~20MB of output - should be truncated to the 10MB limit
+            // No more than it takes to pass the 10 MiB limit, since the guest's
+            // init collects output slowly.
             dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "dd if=/dev/zero bs=1M count=20 2>/dev/null | tr '\\0' 'A' && echo DONE"]"#,
+CMD ["sh", "-c", "dd if=/dev/zero bs=1M count=11 2>/dev/null | tr '\\0' 'A' && echo DONE"]"#,
             extra_args: &["--timeout", "120", "--max-output-size", "10485760"],
             validate: |output| assert_guest_payload_capped(output, 'A', 10 * 1024 * 1024),
             ..Scenario::default()
@@ -1458,37 +1464,13 @@ CMD ["sh", "-c", "touch /tmp/write_test && printf '%s_%s\\n' WRITE OK"]"#,
             ..Scenario::default()
         },
         Scenario {
-            name: "no_seccomp_sigsys",
-            description: "Seccomp filter allows required syscalls",
-            // Verifies the seccomp filter allowlist includes all necessary syscalls.
-            // A previous bug: kill() was not in the allowlist, causing SIGSYS (exit 159)
-            // when the timeout thread tried to send SIGALRM.
-            // This scenario exercises the timeout path which requires kill().
-            dockerfile: r#"FROM busybox
-CMD ["sleep", "3600"]"#,
-            extra_args: &["--timeout", "5"],
-            probe: Some(probe_booted),
-            validate: |output| {
-                // SIGSYS from seccomp violation produces exit code 159 (128 + 31)
-                if output.exit_code == 159 {
-                    bail!(
-                        "Got SIGSYS (exit 159) - seccomp filter likely blocking a required syscall.\nstderr: {}",
-                        output.stderr
-                    )
-                }
-                assert_timed_out(output)
-            },
-            ..Scenario::default()
-        },
-        Scenario {
             name: "iopl_dropped_before_exec",
             description: "iopl(3) privilege not inherited by benchmark process",
             // Multi-stage: compile a static C binary that tries direct port I/O.
             // If iopl is inherited from init, `inb` succeeds → prints IOPL_INHERITED.
             // If iopl was dropped, `inb` faults (SIGSEGV) → handler prints IOPL_DROPPED.
             // NOTE: printf `%%%%` → `%%` in file (needed for GCC inline asm register syntax).
-            dockerfile: r#"FROM alpine:latest AS build
-RUN apk add --no-cache gcc musl-dev
+            dockerfile: r#"FROM rust:alpine AS build
 RUN printf '#include <stdio.h>\n#include <signal.h>\n#include <setjmp.h>\nstatic jmp_buf buf;\nvoid handler(int s){(void)s;longjmp(buf,1);}\nint main(void){signal(SIGSEGV,handler);if(setjmp(buf)){puts("IOPL_DROPPED");return 0;}unsigned char v;__asm__ volatile("inb %%%%dx,%%%%al":"=a"(v):"d"((unsigned short)0x80));puts("IOPL_INHERITED");return 1;}\n' > /test.c && gcc -static -o /test_iopl /test.c
 FROM busybox
 COPY --from=build /test_iopl /test_iopl
@@ -1546,20 +1528,6 @@ CMD ["sh", "-c", "set -- $(cat /proc/version) && printf '%s_%s\\n' $1 $2 && prin
                 assert_job_succeeded(output, "Linux_version")?;
                 assert_job_succeeded(output, "PID1=/init")
             },
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // Telemetry/Metrics scenarios (Item 10)
-        // =======================================================================
-        Scenario {
-            name: "metrics_timeout_flag",
-            description: "Timeout flag set correctly in metrics",
-            // When a VM times out, the metrics should include timed_out: true.
-            dockerfile: r#"FROM busybox
-CMD ["sleep", "3600"]"#,
-            extra_args: &["--timeout", "5"],
-            probe: Some(probe_booted),
-            validate: assert_timed_out,
             ..Scenario::default()
         },
         // =======================================================================
@@ -1825,7 +1793,7 @@ CMD ["cmd_arg"]"#,
             // to run `bencher mock` which outputs valid benchmark JSON.
             // This tests that the OCI unpack preserves the dynamic linker,
             // shared libraries, and ld.so.cache from multi-layer images.
-            dockerfile: r#"FROM ghcr.io/bencherdev/bencher:latest
+            dockerfile: r#"FROM ghcr.io/bencherdev/bencher
 CMD ["mock"]"#,
             extra_args: &["--timeout", "120"],
             validate: |output| {
@@ -1849,8 +1817,7 @@ CMD ["mock"]"#,
             // This tests that the OCI unpack preserves the dynamic linker,
             // shared libraries, and ld.so.cache from multi-layer images.
             // Builds from source so the binary always matches the host architecture.
-            dockerfile: r#"FROM debian:bookworm-slim AS builder
-RUN apt-get update && apt-get install -y gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+            dockerfile: r#"FROM rust:slim-bookworm AS builder
 RUN echo '#include <stdio.h>\nint main(){printf("distroless_glibc_ok\\n");return 0;}' > /tmp/hello.c \
     && gcc -o /tmp/hello /tmp/hello.c
 
@@ -3197,42 +3164,8 @@ fn mkfs_available() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// Build a test OCI image from Dockerfile content.
-///
-/// Uses `docker buildx build --output type=oci` to produce a proper OCI Image
-/// Layout directory (with `oci-layout`, `index.json`, and `blobs/sha256/`).
-/// Plain `docker save` produces a Docker archive format which is incompatible
-/// with the runner's OCI parser.
 fn build_test_image(name: &str, dockerfile: &str) -> Result<Utf8PathBuf> {
-    let build_dir = temp_dir().join(format!("build-{name}"));
-    drop(fs::remove_dir_all(&build_dir));
-    fs::create_dir_all(&build_dir)?;
-
-    // Write Dockerfile
-    let dockerfile_path = build_dir.join("Dockerfile");
-    fs::write(&dockerfile_path, dockerfile)?;
-
-    // Build and output as OCI layout directly
-    let oci_dir = temp_dir().join(format!("oci-{name}"));
-    drop(fs::remove_dir_all(&oci_dir));
-
-    let output_arg = format!("type=oci,tar=false,dest={oci_dir}");
-    let output = Command::new("docker")
-        .args(["buildx", "build", "--output", &output_arg, "."])
-        .current_dir(&build_dir)
-        .output()?;
-
-    if !output.status.success() {
-        bail!(
-            "docker buildx build failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    // Clean up build dir
-    drop(fs::remove_dir_all(&build_dir));
-
-    Ok(oci_dir)
+    build_image(&temp_dir(), name, dockerfile)
 }
 
 /// Run the runner, send SIGTERM after `delay`, and capture output.

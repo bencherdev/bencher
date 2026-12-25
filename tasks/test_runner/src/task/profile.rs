@@ -171,16 +171,12 @@ CMD ["sh", "-c", ""#,
         )
     };
     ($flags:literal, $run:literal) => {
-        c!(
-            "alpine:latest AS build\nRUN apk add --no-cache gcc musl-dev",
-            $flags,
-            $run
-        )
+        c!("rust:alpine AS build", $flags, $run)
     };
 }
 
 /// Debian's compiler gives a static program no index of its unwind table.
-pub(super) const C: &str = c!("rust:slim AS build", "-g", "/bench");
+pub(super) const C: &str = c!("rust:slim-bookworm AS build", "-g", "/bench");
 pub(super) const STRIPPED: &str = c!("-s", "/bench");
 /// The program that runs is gone before init can look at its path.
 pub(super) const DELETED: &str = c!("-g", "cp /bench /tmp/gone && /tmp/gone 1000 delete");
@@ -270,8 +266,7 @@ CMD ["sh", "-c", "[ ! -e /dev/vdd ] || exit 3; echo '{\"bench\": {\"latency\": {
 /// becomes `other` before init first drains the rings, so the file of `other` is by then where that of
 /// `first` was. Both write a map file for their copies, at the same path. `quiet` writes none, but the
 /// image has 1 for whatever pid it gets.
-pub(super) const CHAIN: &str = r#"FROM alpine:latest AS build
-RUN apk add --no-cache gcc musl-dev
+pub(super) const CHAIN: &str = r#"FROM rust:alpine AS build
 COPY <<'EOF' /chain.c
 #define _GNU_SOURCE
 #include <stdio.h>
