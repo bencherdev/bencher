@@ -182,7 +182,7 @@
 	"Attaching to a job with `--job` needs its project.": "使用 `--job` 连接到 Job 需要其项目。",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "分离运行的回调无效：其 URL、某个请求头或其请求体无效。",
 	"The API server is too old to post a detached run's GitHub Check and pull request comment.": "API 服务器版本太旧，无法发布分离运行的 GitHub 检查和拉取请求评论。",
-	"The API server is too old to profile a bare metal job.": "API 服务器版本太旧，无法对裸机 Job 进行性能剖析。",
+	"The API server is too old for `bencher run --profile`.": "API 服务器版本太旧，不支持 `bencher run --profile`。",
 	"`--build-time` needs a benchmark command or an image to time.": "`--build-time` 需要一个基准测试命令或一个镜像来计时。",
 	"The CLI knows no default shell or shell flag for this platform.": "CLI 不知道此平台的默认 shell 或 shell 标志。",
 	"The run has no benchmark command, results file, or results on standard input.": "该运行没有基准测试命令、结果文件，或标准输入上的结果。",

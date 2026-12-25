@@ -102,6 +102,7 @@ Runner 的持久状态目录。
 
 禁用来自服务器的自动更新。
 默认情况下，当服务器提供新版本时，runner 会在 Job 之间自我更新。
+带有此标志的 Runner 不会将其版本告知服务器，因此不会采集[性能剖析][profile benchmarks]。
 也可以通过 `BENCHER_NO_AUTO_UPDATE` 环境变量设置。
 
 ### `--update-channel <UPDATE_CHANNEL>`
@@ -157,4 +158,5 @@ Runner 在启动时创建该存储并使其仅归自己所有，如果无法做�
 [self hosted runners]: /zh/docs/concepts/runners/
 [create a runner]: /zh/docs/concepts/runners/
 [runner protocol]: /zh/docs/reference/runner-protocol/
+[profile benchmarks]: /zh/docs/guides/profile-benchmarks/
 [sandbox]: /zh/docs/concepts/bare-metal/#sandbox

@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+统计 [Job][job] 执行了什么，例如指令数和周期数，并再运行一次以采集其性能剖析。
+这样，[报告][report]中就会有这些计数，其页面会将性能剖析绘制为火焰图。
+完整概述请参见[基准测试性能剖析][profile benchmarks]。
+此选项要求设置 [`--image` 选项][image]，并且项目必须[已认领][claim]。
+在公开项目中，所有人都能看到性能剖析，包括您的函数的名称。
+
+采集性能剖析的运行与其他运行一样计费，并且需要 [`--job-timeout`][job timeout] 之内的时间。
+每个测试平台上的每条基准测试命令，其计数会为您的计划增加 4 到 10 个[基准测试序列][pricing]。
+计数可能会使启动许多短进程的 Job 慢百分之几，因此请在一个分支的每次运行中都使用该标志，或者都不使用。
+
+命令和镜像的仓库会成为结果的一部分，因此请用 [`--env`][env] 传递机密，绝不要写在命令中。
+
+[job]: /zh/docs/concepts/bare-metal/#job
+[report]: /zh/docs/concepts/benchmarking/#report
+[profile benchmarks]: /zh/docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /zh/docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

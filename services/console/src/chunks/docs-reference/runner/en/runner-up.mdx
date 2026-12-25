@@ -103,6 +103,7 @@ A paused Runner stays connected and still updates itself.
 
 Disable automatic updates from the server.
 By default, the runner updates itself between Jobs when the server offers a new version.
+A Runner with this flag does not tell the server its version, so it takes no [profiles][profile benchmarks].
 Can also be set with the `BENCHER_NO_AUTO_UPDATE` environment variable.
 
 ### `--update-channel <UPDATE_CHANNEL>`
@@ -158,4 +159,5 @@ Print help.
 [self hosted runners]: /docs/concepts/runners/
 [create a runner]: /docs/concepts/runners/
 [runner protocol]: /docs/reference/runner-protocol/
+[profile benchmarks]: /docs/guides/profile-benchmarks/
 [sandbox]: /docs/concepts/bare-metal/#sandbox

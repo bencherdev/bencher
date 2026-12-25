@@ -182,7 +182,7 @@
 	"job_requires_project": "将 [`--project`](/zh/docs/reference/cli/run/#--project) 或 `BENCHER_PROJECT` 设置为该 Job 的项目。",
 	"callback_invalid": "将 [`--callback-url`](/zh/docs/reference/cli/run/#--callback-url) 设置为 `https` URL，将每个 `--callback-header` 写成 `NAME: VALUE`，并在 `--callback-body` 中只引用已知的值。",
 	"detach_needs_newer_server": "升级 Bencher 服务器，或去掉 `--github-actions`，并使用 [`--callback-url`](/zh/docs/reference/cli/run/#--callback-url) 发送回调。",
-	"profile_needs_newer_server": "升级 Bencher 服务器，或在不进行性能剖析的情况下运行该 Job。",
+	"profile_needs_newer_server": "升级 Bencher 服务器，或去掉 [`--profile`](/zh/docs/reference/cli/run/#--profile)。",
 	"build_time_needs_command": "为 `bencher run` 提供一个要计时的基准测试命令，或一个 [`--image`](/zh/docs/reference/cli/run/#--image)。请参阅[跟踪构建时间](/zh/docs/guides/track-build-time/)。",
 	"shell_unknown": "使用 [`--shell`](/zh/docs/reference/cli/run/#--shell) 设置 shell，使用 [`--flag`](/zh/docs/reference/cli/run/#--flag) 设置其标志，或使用 [`--exec`](/zh/docs/reference/cli/run/#--exec) 不通过 shell 运行命令。",
 	"no_command": "为 `bencher run` 提供一个基准测试命令、一个通过 [`--file`](/zh/docs/reference/cli/run/#--file) 指定的结果文件，或通过标准输入将结果传给它。",

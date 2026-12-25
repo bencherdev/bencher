@@ -1,0 +1,19 @@
+```sh
+# Needs the Image of this commit in your Project's registry.
+# Needs benchmarks that do the same work in each run, such as a Go test binary
+# with `-test.bench . -test.benchtime 1000x`.
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch main \
+--hash 32aea434d751648726097ed3ac760b57107edd8b \
+--threshold-measure instructions \
+--threshold-metric value \
+--threshold-parameters '{"bencher.ring": "user"}' \
+--threshold-test changepoint \
+--threshold-max-sample-size 64 \
+--threshold-upper-boundary 0.05 \
+--threshold-significance 0.001 \
+--adapter go_bench \
+--image project-abc4567-wxyz123456789:32aea434d751648726097ed3ac760b57107edd8b \
+--profile
+```

@@ -127,13 +127,53 @@ without it, the run declares version 1 (see `local-runs.md`).
 | `--spec-reset` | Reset testbed spec (use with `--testbed`, conflicts with `--image`) |
 | `--entrypoint <cmd>` | Override container entrypoint |
 | `--env KEY=VALUE` | Set environment variables (repeatable) |
-| `--job-timeout <secs>` | Maximum execution time |
+| `--profile` | Count the job's instructions and cycles, and run it once more to take a CPU profile (see [Profiles](#profiles)) |
+| `--job-timeout <secs>` | Maximum execution time, which must have room for 1 more run with `--profile` |
 | `--job-poll-interval <secs>` | How often to check for completion |
 | `--detach` | Submit without waiting for results (conflicts with `--job-poll-interval` and `--error-on-alert`) |
 | `--callback-url <url>` | `https` URL that Bencher sends one request to when the detached job finishes, only for a claimed project of an organization with a Bencher Plus plan, and otherwise the callback is skipped; use only a URL the user provides (requires `--image` and `--detach`, conflicts with `--github-actions`) |
 | `--callback-header '<NAME: VALUE>'` | Callback request header, quoted as one argument; use only headers the user provides (repeatable, requires `--callback-url`) |
 | `--callback-body '<json>'` | Callback JSON body, quoted as one argument: `{{ job.uuid }}`, `{{ job.status }}`, `{{ report.uuid }}`, `{{ project.uuid }}`, `{{ project.name }}`, and `{{ project.slug }}` are replaced anywhere inside a string, a string that is exactly `{{ report }}` becomes the whole report (once per body), and any other name in braces is refused; optional, and without it the body is the report (requires `--callback-url`) |
 | `--job <uuid>` | Wait for a submitted job, then post its results (requires `--project`; `--job-timeout` is the wait budget; refuses report options, including from `BENCHER_BRANCH`, `BENCHER_TESTBED`, `BENCHER_ADAPTER`, and `BENCHER_CMD`) |
+
+## Profiles
+
+To find out which function made a benchmark slower, add `--profile` to a bare metal run of a claimed project:
+```bash
+# Needs the same flag on earlier runs of the base branch, or there is nothing to compare with
+bencher run --project my-project --branch main --image my-project:latest --adapter rust_criterion --profile
+```
+Use it for every run of a branch or for none: the counts can slow a job that starts many short
+processes by a few percent, so the first run with it can look like a regression. The profile takes
+1 more run of the job, which is billed, and the counts are 4 to 10 more benchmark series for each
+command on each testbed. On a public project, everyone can see the profile, with function names, source
+files, and lines. The command and the image's repository become part of the results, so pass a secret
+with `--env`, never in the command.
+
+Read the results with `bencher report view my-project <report>`:
+
+- `profile.artifact.uuid` is the profile. Download it with
+  `bencher artifact download my-project <report> <artifact> --output profile.pprof`, and read it with
+  `go tool pprof -top profile.pprof`.
+- `profile.base` is the earlier profile to compare it with: `report` and `artifact.uuid` download it
+  the same way, and `go tool pprof -top -diff_base base.pprof profile.pprof` compares the two. Without
+  one, `profile.missing_base` says why.
+- The counts are the measures `instructions` and `cycles`, and `branches`, `branch-misses`, and
+  `cache-misses` where the CPU has room, all with the metric `value`. They are of the whole job, on
+  the benchmark named after the image's repository. The parameter `bencher.ring` is `user` for the
+  job's own code and `kernel` for the rest. A count compares only between runs that do the same work,
+  so not with a harness that runs each benchmark for a set time, such as Criterion.
+
+`bencher changepoint view` has the profiles before and after a changepoint's step in `profile`.
+A run with no profile keeps its results, exits as it would without the flag, and prints
+`No profile:` with the reason. If it prints `The command failed while it was profiled`, do not trust
+the comparison. With `--detach`, it prints neither: wait for the job with
+`bencher run --project my-project --job <uuid>`. Names need symbols, and whole stacks need frame pointers.
+For Rust, set `ENV CARGO_PROFILE_BENCH_DEBUG=line-tables-only`,
+`ENV CARGO_PROFILE_BENCH_STRIP=none`, and `ENV RUSTFLAGS="-C force-frame-pointers=yes"` before the
+build in the `Dockerfile`. For Go, build the test binary with `go test -c` in the image and run it with `-test.bench .`: the one that
+`go test -bench` builds has no symbols.
+See https://bencher.dev/docs/guides/profile-benchmarks/
 
 ## Build Time and File Size Tracking
 
@@ -160,7 +200,7 @@ repository itself, with no second workflow (see `ci.md`).
 
 ## Environment Variables
 
-Pass non-secret config into the container:
+Pass config into the container:
 ```bash
 bencher run \
   --project my-project \
@@ -170,7 +210,8 @@ bencher run \
   "pytest benchmarks/"
 ```
 
-`--env` values are stored with the job, so do not pass secrets.
+Pass a secret with `--env` too, never in the command. Its value is stored with the job, and is not in
+the results unless the benchmark prints it.
 
 ## Networking
 

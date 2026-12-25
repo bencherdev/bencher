@@ -34,6 +34,7 @@
 как и Вариант, Параметры которого нарушают свои,
 и Отчет учитывает каждый такой случай в своих замечаниях.
 Вариант, который соблюдает свои ограничения, кроме запрета на зарезервированный ключ, не пропускается: в этом случае API отклоняет весь запрос.
+[Job на выделенном оборудовании][job], в результатах которого есть зарезервированный ключ, завершается с ошибкой, и ни один из его результатов не сохраняется.
 Метрика, значение которой не является числом, приводит к сбою всей полезной нагрузки.
 
 [benchmark]: /ru/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@
 [measure]: /ru/docs/concepts/benchmarking/#measure
 [metric]: /ru/docs/concepts/benchmarking/#metric
 [parameters]: /ru/docs/concepts/benchmarking/#parameters
+[job]: /ru/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

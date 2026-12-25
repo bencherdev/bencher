@@ -182,7 +182,7 @@
 	"Attaching to a job with `--job` needs its project.": "`--job`でジョブにアタッチするには、そのプロジェクトが必要です。",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "デタッチした実行のコールバックが無効です: そのURL、ヘッダー、またはボディです。",
 	"The API server is too old to post a detached run's GitHub Check and pull request comment.": "APIサーバーが古すぎるため、デタッチした実行のGitHub Checkとプルリクエストのコメントを投稿できません。",
-	"The API server is too old to profile a bare metal job.": "APIサーバーが古すぎるため、ベアメタルジョブをプロファイルできません。",
+	"The API server is too old for `bencher run --profile`.": "APIサーバーが古すぎるため、`bencher run --profile`を使用できません。",
 	"`--build-time` needs a benchmark command or an image to time.": "`--build-time`には、時間を計測するベンチマークコマンドまたはイメージが必要です。",
 	"The CLI knows no default shell or shell flag for this platform.": "CLIはこのプラットフォームのデフォルトのシェルもシェルフラグも知りません。",
 	"The run has no benchmark command, results file, or results on standard input.": "実行にベンチマークコマンド、結果ファイル、標準入力からの結果のいずれもありません。",

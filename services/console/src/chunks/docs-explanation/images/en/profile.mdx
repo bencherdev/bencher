@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+Count what the [Job][job] executes, such as instructions and cycles, and run it once more to take its profile.
+The [Report][report] then has the counts, and its page draws the profile as a flame graph.
+See [Profile Benchmarks][profile benchmarks] for a full overview.
+This option requires [the `--image` option][image] to be set, and the Project must be [claimed][claim].
+On a public Project, everyone can see the profile, with the names of your functions.
+
+The run that takes the profile is billed as any other, and it needs time within [the `--job-timeout`][job timeout].
+The counts add 4 to 10 [Benchmark Series][pricing] to your plan for each benchmark command on each Testbed.
+The counts can slow a Job that starts many short processes by a few percent, so use the flag for every run of a Branch, or for none.
+
+The command and the Image's repository become part of the results, so pass a secret with [`--env`][env], never in the command.
+
+[job]: /docs/concepts/bare-metal/#job
+[report]: /docs/concepts/benchmarking/#report
+[profile benchmarks]: /docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

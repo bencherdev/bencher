@@ -34,6 +34,7 @@
 매개변수가 제한을 벗어난 변형도 마찬가지로 건너뜁니다.
 보고서는 각각을 warning에 집계합니다.
 예약된 키가 있다는 점을 빼면 제한을 지키는 변형은 건너뛰지 않으며, 이 경우 API가 요청 전체를 거부합니다.
+결과에 예약된 키가 있는 [베어 메탈 Job][job]은 실패하며, 그 결과는 하나도 저장되지 않습니다.
 값이 숫자가 아닌 메트릭이 있으면 전체 페이로드가 실패합니다.
 
 [benchmark]: /ko/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@
 [measure]: /ko/docs/concepts/benchmarking/#measure
 [metric]: /ko/docs/concepts/benchmarking/#metric
 [parameters]: /ko/docs/concepts/benchmarking/#parameters
+[job]: /ko/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

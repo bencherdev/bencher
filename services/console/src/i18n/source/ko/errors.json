@@ -182,7 +182,7 @@
 	"Attaching to a job with `--job` needs its project.": "`--job`으로 작업에 연결하려면 그 작업의 프로젝트가 필요합니다.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "분리된 실행의 콜백이 유효하지 않습니다: URL, 헤더 또는 본문입니다.",
 	"The API server is too old to post a detached run's GitHub Check and pull request comment.": "API 서버가 너무 오래되어 분리된 실행의 GitHub Check와 풀 리퀘스트 댓글을 게시할 수 없습니다.",
-	"The API server is too old to profile a bare metal job.": "API 서버가 너무 오래되어 베어 메탈 작업을 프로파일링할 수 없습니다.",
+	"The API server is too old for `bencher run --profile`.": "API 서버가 너무 오래되어 `bencher run --profile`을 사용할 수 없습니다.",
 	"`--build-time` needs a benchmark command or an image to time.": "`--build-time`에는 시간을 잴 벤치마크 명령이나 이미지가 필요합니다.",
 	"The CLI knows no default shell or shell flag for this platform.": "CLI가 이 플랫폼의 기본 셸이나 셸 플래그를 알지 못합니다.",
 	"The run has no benchmark command, results file, or results on standard input.": "실행에 벤치마크 명령, 결과 파일, 표준 입력의 결과가 없습니다.",

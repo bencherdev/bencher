@@ -34,6 +34,7 @@ Um Branch, um Ambiente de Teste ou um Adaptador que todos os Relatórios compart
 Em seguida, uma tabela reúne os Alertas de todos os Relatórios, com uma coluna para o Relatório.
 Depois, os resultados de cada Relatório seguem em um bloco recolhível (ex: `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 que fica aberto quando o Relatório tem Alertas.
+Um Relatório cujo Job foi executado com [a flag `--profile`](/pt/docs/concepts/images/#--profile) tem uma linha Profile, que leva ao seu flame graph.
 Cada linha dos resultados é uma [Variante][variant]: o Benchmark, seguido de seus Parâmetros como pares `key=value`.
 Cada Medida tem um grupo de colunas para cada Métrica que seus Limiares verificam,
 ou, caso contrário, para cada Métrica que um modelo de changepoint observa,

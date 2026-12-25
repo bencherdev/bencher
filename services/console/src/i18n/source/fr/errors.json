@@ -182,7 +182,7 @@
 	"Attaching to a job with `--job` needs its project.": "S'attacher à un job avec `--job` nécessite son projet.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "Le callback de l'exécution détachée n'est pas valide : son URL, un en-tête, ou son corps.",
 	"The API server is too old to post a detached run's GitHub Check and pull request comment.": "Le serveur d'API est trop ancien pour publier le GitHub Check et le commentaire de pull request d'une exécution détachée.",
-	"The API server is too old to profile a bare metal job.": "Le serveur d'API est trop ancien pour profiler un job bare metal.",
+	"The API server is too old for `bencher run --profile`.": "Le serveur d'API est trop ancien pour `bencher run --profile`.",
 	"`--build-time` needs a benchmark command or an image to time.": "`--build-time` nécessite une commande de benchmark ou une image à chronométrer.",
 	"The CLI knows no default shell or shell flag for this platform.": "Le CLI ne connaît ni shell par défaut ni drapeau de shell pour cette plateforme.",
 	"The run has no benchmark command, results file, or results on standard input.": "L'exécution n'a ni commande de benchmark, ni fichier de résultats, ni résultats sur l'entrée standard.",

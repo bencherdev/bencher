@@ -10,10 +10,17 @@ et la stocke au chemin `{project}/output/v0/jobs/{job}`.
 La sortie stockée contient un tableau `results` par itération et, en cas d'échec, une chaîne `error`.
 Chaque itération enregistre son `exit_code`, son `stdout`, son `stderr`,
 une carte de tous les fichiers de sortie collectés avec leur contenu,
-et `failed_artifacts`, chaque artefact déclaré qui n'a pas été stocké et pourquoi.
+`failed_artifacts`, chaque artefact déclaré qui n'a pas été stocké et pourquoi,
+et `counters`.
+Les `counters` ne sont là que pour un Job avec [le drapeau `--profile`][profile] dont le Runner peut compter.
+Chacun nomme son `event`, comme `instructions`, et son `ring`, qui est `user` ou `kernel`.
+Sa `value` est le décompte `raw` de tout le Sandbox moins la `baseline`, le décompte médian d'un Sandbox vide de la même forme sur le même Runner.
 Un artefact ne voyage jamais dans la sortie : le Runner le téléverse lui-même,
 et un téléversement échoué y est listé et ne fait jamais échouer ni l'exécution ni le Job.
 Un Job lu depuis l'API omet chaque artefact listé qui a finalement été stocké.
+Si un Job avec le drapeau `--profile` n'a pas de profil, la sortie dit pourquoi dans `missing_profile`, avec une `reason` et souvent une `error`.
+Si la commande du Job n'a échoué que pendant la prise de son profil, la sortie contient le code de sortie de la commande dans `profile_exit_code`.
+Aucun des deux ne change le statut du Job.
 Avec `allow_failure`, une itération dont l'exécution a échoué ne garde que son `exit_code` et son `stderr`,
 de sorte qu'elle garde sa place et qu'aucune Metric n'en atteint le Report.
 La sortie de chaque exécution est analysée avec l'[adaptateur de harnais de benchmark][adapters] dès qu'elle est stockée,
@@ -26,4 +33,5 @@ La même limite `request_body_max_bytes` qui borne les messages WebSocket
 plafonne la taille de la sortie qu'un Runner peut livrer.
 
 [adapters]: /fr/docs/concepts/adapters/
+[profile]: /fr/docs/concepts/images/#--profile
 [job query api]: /fr/docs/api/jobs/#proj-job-get

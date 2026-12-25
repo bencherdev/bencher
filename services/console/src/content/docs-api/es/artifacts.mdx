@@ -1,12 +1,13 @@
 ---
 title: "Artefactos"
 description: "La REST API de Bencher para los artefactos de un informe"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 Un artefacto es un archivo de salida de una ejecución, almacenado con su informe.
 [`bencher run --artifact`](/es/docs/reference/cli/run/) los almacena en una ejecución local,
 y un [runner de bare metal](/es/docs/concepts/bare-metal/#runner) los sube en un job.
+El [perfil](/es/docs/guides/profile-benchmarks/) que toma `bencher run --profile` también es uno, con la ruta `profile.pprof` y `profile` establecido en `true`.
 Un proyecto sin reclamar no almacena ninguno hasta que usted lo [reclame](/es/docs/guides/claim/).
 
 Los artefactos se suben mediante subidas.

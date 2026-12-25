@@ -5,7 +5,7 @@ Messages sent from the server to the Runner.
 | Event    | Description                                       | Payload                                                          |
 | -------- | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Acknowledges a received message                   | Optional `job` (the UUID of the `job` message)                   |
-| `job`    | Assigns one execution of a Job to the Runner      | The execution's UUID, the Job's Spec, its Job config as one iteration with what is left of the Job timeout, a short-lived OCI pull token, and for a Job that declares artifacts, an artifact upload token with the Report, the iteration, and the grace period |
+| `job`    | Assigns one execution of a Job to the Runner      | The execution's UUID, the Job's Spec, its Job config as one iteration with what is left of the Job timeout, a short-lived OCI pull token, and for a Job that declares artifacts, an artifact upload token with the Report, the iteration, and the grace period. The execution that takes the Job's profile has `take_profile` set to `true`, and an upload token for the profile |
 | `no_job` | The poll timeout expired with no Job available    | None                                                             |
 | `cancel` | The Job was canceled or timed out, or the execution went back to the queue; stop execution | None                                                             |
 | `update` | The Runner should self-update to a new version    | `version`, `url` (download URL), and `checksum` (SHA-256)        |

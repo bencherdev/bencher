@@ -75,6 +75,17 @@ By default, `61016` is used.
 It cannot be `0`.
 Can also be set with the `BENCHER_JAIL_GID` environment variable.
 
+### `--profile`
+
+Count what each iteration executes, such as instructions and cycles, and run the Image once more after them to [take its profile][profile benchmarks].
+Requires `--sandbox`.
+
+### `--profile-output <PROFILE_OUTPUT>`
+
+The file to write the profile to, in the gzipped pprof format.
+By default, `profile.pprof` is used.
+Requires `--profile`.
+
 ### `--iter <ITER>`
 
 The number of benchmark iterations to execute.
@@ -152,4 +163,5 @@ By default, `warning` is used.
 Print help.
 
 [images]: /docs/concepts/images/
+[profile benchmarks]: /docs/guides/profile-benchmarks/
 [runner up]: #runner-up

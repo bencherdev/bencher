@@ -182,7 +182,7 @@
 	"job_requires_project": "Set [`--project`](/docs/reference/cli/run/#--project) or `BENCHER_PROJECT` to the job's project.",
 	"callback_invalid": "Set [`--callback-url`](/docs/reference/cli/run/#--callback-url) to an `https` URL, write each `--callback-header` as `NAME: VALUE`, and name only known values in `--callback-body`.",
 	"detach_needs_newer_server": "Upgrade the Bencher server, or drop `--github-actions` and send a callback with [`--callback-url`](/docs/reference/cli/run/#--callback-url).",
-	"profile_needs_newer_server": "Upgrade the Bencher server, or run the job without a profile.",
+	"profile_needs_newer_server": "Upgrade the Bencher server, or drop [`--profile`](/docs/reference/cli/run/#--profile).",
 	"build_time_needs_command": "Give `bencher run` a benchmark command to time, or an [`--image`](/docs/reference/cli/run/#--image). See [track build time](/docs/guides/track-build-time/).",
 	"shell_unknown": "Set the shell with [`--shell`](/docs/reference/cli/run/#--shell) and its flag with [`--flag`](/docs/reference/cli/run/#--flag), or run the command without a shell with [`--exec`](/docs/reference/cli/run/#--exec).",
 	"no_command": "Give `bencher run` a benchmark command, a results file with [`--file`](/docs/reference/cli/run/#--file), or pipe the results to it on standard input.",

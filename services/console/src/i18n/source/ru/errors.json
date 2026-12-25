@@ -182,7 +182,7 @@
 	"Attaching to a job with `--job` needs its project.": "Подключению к Job с `--job` нужен его проект.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "Обратный вызов отсоединенного запуска недействителен: его URL, заголовок или тело.",
 	"The API server is too old to post a detached run's GitHub Check and pull request comment.": "API-сервер слишком старый, чтобы публиковать GitHub Check и комментарий к pull request отсоединенного запуска.",
-	"The API server is too old to profile a bare metal job.": "API-сервер слишком старый, чтобы профилировать Job на bare metal.",
+	"The API server is too old for `bencher run --profile`.": "API-сервер слишком старый для `bencher run --profile`.",
 	"`--build-time` needs a benchmark command or an image to time.": "`--build-time` нужна команда бенчмарка или образ, время которых нужно измерить.",
 	"The CLI knows no default shell or shell flag for this platform.": "CLI не знает командную оболочку или флаг оболочки по умолчанию для этой платформы.",
 	"The run has no benchmark command, results file, or results on standard input.": "У запуска нет команды бенчмарка, файла результатов или результатов в стандартном вводе.",

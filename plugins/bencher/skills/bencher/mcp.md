@@ -173,8 +173,9 @@ Notes:
   a metric its adapter writes (see [local-runs.md](./local-runs.md#adapters)).
 - `list_changepoints` lists active changepoints unless `status` names `dismissed`,
   `silenced`, or `withdrawn`, and filters by `branch`, `testbed`, `benchmark`, and
-  `measure`. `view_changepoint` adds the scans that confirmed it and its threshold's
-  changepoint model. `update_changepoint` takes `status` `dismissed` or `active` only:
+  `measure`. `view_changepoint` adds the scans that confirmed it, its threshold's
+  changepoint model, and the profiles before and after its step, if the runs have
+  any (see [bare-metal.md](./bare-metal.md#profiles)). `update_changepoint` takes `status` `dismissed` or `active` only:
   Bencher sets `silenced` (its head was replaced) and `withdrawn` (its step moved or
   vanished) itself, and those cannot be changed.
 - Tool errors carry the REST status code and message

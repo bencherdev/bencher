@@ -1,0 +1,25 @@
+```sh
+# Needs the Image of this commit in your Project's registry.
+# Without counts from an earlier `--profile` run on `main`,
+# it passes with nothing compared.
+# Needs benchmarks that do the same work in each run, such as a Go test binary
+# with `-test.bench . -test.benchtime 1000x`. One that runs for a set time
+# executes about as many instructions when it gets slower.
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch feature-branch \
+--hash 5d0f6a1c9b3e4872a6c1d8f07b25e93a4c6b1f0e \
+--start-point main \
+--start-point-hash 32aea434d751648726097ed3ac760b57107edd8b \
+--start-point-reset \
+--threshold-measure instructions \
+--threshold-metric value \
+--threshold-parameters '{"bencher.ring": "user"}' \
+--threshold-test percentage \
+--threshold-max-sample-size 1 \
+--threshold-upper-boundary 0.05 \
+--error-on-alert \
+--adapter go_bench \
+--image project-abc4567-wxyz123456789:5d0f6a1c9b3e4872a6c1d8f07b25e93a4c6b1f0e \
+--profile
+```

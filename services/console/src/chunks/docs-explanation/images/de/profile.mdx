@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+Zählt, was der [Job][job] ausführt, etwa Instruktionen und Zyklen, und führt ihn noch einmal aus, um sein Profil aufzunehmen.
+Der [Bericht][report] hat dann die Zählwerte, und seine Seite zeichnet das Profil als Flame Graph.
+Siehe [Benchmarks profilieren][profile benchmarks] für einen vollständigen Überblick.
+Diese Option erfordert, dass [die Option `--image`][image] gesetzt ist, und das Projekt muss [beansprucht][claim] sein.
+Bei einem öffentlichen Projekt kann jeder das Profil sehen, mit den Namen Ihrer Funktionen.
+
+Der Lauf, der das Profil aufnimmt, wird wie jeder andere abgerechnet, und er braucht Zeit innerhalb von [`--job-timeout`][job timeout].
+Die Zählwerte fügen Ihrem Plan für jeden Benchmark-Befehl auf jedem Testbed 4 bis 10 [Benchmark-Serien][pricing] hinzu.
+Das Zählen kann einen Job, der viele kurze Prozesse startet, um einige Prozent verlangsamen. Verwenden Sie das Flag daher für jeden Lauf eines Branches oder für keinen.
+
+Der Befehl und das Repository des Images werden Teil der Ergebnisse. Übergeben Sie ein Geheimnis daher mit [`--env`][env], nie im Befehl.
+
+[job]: /de/docs/concepts/bare-metal/#job
+[report]: /de/docs/concepts/benchmarking/#report
+[profile benchmarks]: /de/docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /de/docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

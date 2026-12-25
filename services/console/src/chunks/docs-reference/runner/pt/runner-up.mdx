@@ -103,6 +103,7 @@ Um Runner pausado continua conectado e continua se atualizando.
 
 Desabilita as atualizações automáticas do servidor.
 Por padrão, o runner se atualiza entre os Jobs quando o servidor oferece uma nova versão.
+Um Runner com esta flag não informa sua versão ao servidor, então ele não obtém [perfis][profile benchmarks].
 Também pode ser definida com a variável de ambiente `BENCHER_NO_AUTO_UPDATE`.
 
 ### `--update-channel <UPDATE_CHANNEL>`
@@ -158,4 +159,5 @@ Imprime a ajuda.
 [self hosted runners]: /pt/docs/concepts/runners/
 [create a runner]: /pt/docs/concepts/runners/
 [runner protocol]: /pt/docs/reference/runner-protocol/
+[profile benchmarks]: /pt/docs/guides/profile-benchmarks/
 [sandbox]: /pt/docs/concepts/bare-metal/#sandbox

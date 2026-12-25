@@ -103,6 +103,7 @@ Runner는 Job을 한 번에 하나씩 실행하므로,
 
 서버로부터의 자동 업데이트를 비활성화합니다.
 기본적으로, 서버가 새 버전을 제공하면 Runner는 Job 사이에 스스로 업데이트합니다.
+이 플래그가 있는 Runner는 서버에 자신의 버전을 알리지 않으므로, [프로파일][profile benchmarks]을 수집하지 않습니다.
 `BENCHER_NO_AUTO_UPDATE` 환경 변수로도 설정할 수 있습니다.
 
 ### `--update-channel <UPDATE_CHANNEL>`
@@ -158,4 +159,5 @@ Linux 커널의 `MAXSYMLINKS` 제한과 일치합니다.
 [self hosted runners]: /ko/docs/concepts/runners/
 [create a runner]: /ko/docs/concepts/runners/
 [runner protocol]: /ko/docs/reference/runner-protocol/
+[profile benchmarks]: /ko/docs/guides/profile-benchmarks/
 [sandbox]: /ko/docs/concepts/bare-metal/#sandbox

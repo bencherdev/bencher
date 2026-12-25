@@ -21,8 +21,17 @@ Job が同時に進行させる実行は最大 1 つで、次の `job` メッセ
 同じ優先度の Job の間では、最後の実行が最も前に送信された Job が次に送られるため、
 1 回の反復の Job が待つのは、より長い Job の反復 1 回分までです。
 
+[`--profile` フラグ][profile] を指定した Job には、最後の反復の後に実行がもう 1 つあります。
+その `job` メッセージでは、`take_profile` が `true` に設定されています。
+Runner は Image をもう 1 回実行し、実行中の Sandbox をサンプリングして、プロファイルを Job の Report にアップロードします。
+その結果はどの Report にも入らず、この実行は同じ優先度の他の Job より先に送信されます。
+この実行が送られるのは、`ready` で自身のバージョンを報告する、バージョン `v0.6.22` 以降の Runner だけで、Job がそのような Runner を待つのは最大 5 分です。
+この実行がどのように終わっても、Job の結果は保持されます。
+
 実行が進行中に Job がキャンセルされた場合、
 サーバーはその実行の次の `running` または `heartbeat` に対して `cancel` で応答します。
 Runner はベンチマークを停止して `canceled` で応答し、サーバーはそれを確認応答します。
 
 <FlowDiagram />
+
+[profile]: /ja/docs/concepts/images/#--profile

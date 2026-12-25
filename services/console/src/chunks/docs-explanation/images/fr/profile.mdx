@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+Compte ce que le [Job][job] exécute, comme les instructions et les cycles, et l'exécute une fois de plus pour prendre son profil.
+Le [Rapport][report] a alors les décomptes, et sa page dessine le profil sous forme de flame graph.
+Voir [Profiler les Benchmarks][profile benchmarks] pour un aperçu complet.
+Cette option nécessite que [l'option `--image`][image] soit définie, et le Projet doit être [revendiqué][claim].
+Sur un Projet public, tout le monde peut voir le profil, avec les noms de vos fonctions.
+
+L'exécution qui prend le profil est facturée comme toute autre, et il lui faut du temps dans la limite [du `--job-timeout`][job timeout].
+Les décomptes ajoutent de 4 à 10 [Benchmark Series][pricing] à votre offre pour chaque commande de benchmark sur chaque Testbed.
+Les décomptes peuvent ralentir de quelques pour cent un Job qui lance beaucoup de processus courts : utilisez donc le drapeau pour toutes les exécutions d'une Branche, ou pour aucune.
+
+La commande et le dépôt de l'Image entrent dans les résultats : passez donc un secret avec [`--env`][env], jamais dans la commande.
+
+[job]: /fr/docs/concepts/bare-metal/#job
+[report]: /fr/docs/concepts/benchmarking/#report
+[profile benchmarks]: /fr/docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /fr/docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

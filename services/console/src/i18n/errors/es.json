@@ -182,7 +182,7 @@
 	"job_requires_project": "Establezca [`--project`](/es/docs/reference/cli/run/#--project) o `BENCHER_PROJECT` en el proyecto del job.",
 	"callback_invalid": "Establezca [`--callback-url`](/es/docs/reference/cli/run/#--callback-url) en una URL `https`, escriba cada `--callback-header` como `NAME: VALUE`, y nombre solo valores conocidos en `--callback-body`.",
 	"detach_needs_newer_server": "Actualice el servidor de Bencher, o quite `--github-actions` y envíe un callback con [`--callback-url`](/es/docs/reference/cli/run/#--callback-url).",
-	"profile_needs_newer_server": "Actualice el servidor de Bencher, o ejecute el job sin perfil.",
+	"profile_needs_newer_server": "Actualice el servidor de Bencher, o quite [`--profile`](/es/docs/reference/cli/run/#--profile).",
 	"build_time_needs_command": "Dé a `bencher run` un comando de benchmark que cronometrar, o una [`--image`](/es/docs/reference/cli/run/#--image). Consulte [registrar el tiempo de compilación](/es/docs/guides/track-build-time/).",
 	"shell_unknown": "Establezca el shell con [`--shell`](/es/docs/reference/cli/run/#--shell) y su bandera con [`--flag`](/es/docs/reference/cli/run/#--flag), o ejecute el comando sin shell con [`--exec`](/es/docs/reference/cli/run/#--exec).",
 	"no_command": "Dé a `bencher run` un comando de benchmark, un archivo de resultados con [`--file`](/es/docs/reference/cli/run/#--file), o pásele los resultados por la entrada estándar.",

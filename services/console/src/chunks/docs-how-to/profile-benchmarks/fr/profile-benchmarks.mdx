@@ -1,0 +1,208 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+Un profil montre dans quelles fonctions un benchmark passe son temps CPU.
+Avec le drapeau `--profile`, <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code> prend un profil de votre exécution [Bare Metal][bare metal]
+et le dessine sous forme de flame graph, comparé au profil de votre Branche de base.
+Ainsi, quand un benchmark ralentit, vous voyez la fonction qui prend plus de temps.
+Le drapeau compte aussi les instructions et les cycles CPU de l'exécution.
+
+Il vous faut un [Projet revendiqué][claim] et un Runner qui utilise un [Sandbox][sandbox], comme le font les Runners à la demande de Bencher Cloud.
+
+> 🐰 Sur un Projet public, tout le monde peut voir le profil : les noms, les fichiers source et les lignes de vos fonctions.
+
+## Profiler une Exécution Bare Metal
+
+Ajoutez le drapeau `--profile` à une commande `bencher run` qui a [l'option `--image`][image option] :
+
+<RunCode />
+
+Pour construire et pousser une Image, voir [Images Bare Metal][images].
+Construisez-la avec des symboles et des frame pointers, sinon [des noms de fonctions et des appelants peuvent manquer dans le profil](#afficher-les-noms-de-fonctions-dans-un-profil).
+
+La commande et le dépôt de l'Image entrent dans les résultats : passez donc un secret avec [`--env`][env option], jamais dans la commande.
+Bencher stocke la valeur avec le Job, et elle n'est pas dans les résultats.
+Une variable que votre propre shell remplace, comme `"$TOKEN"`, arrive dans la commande sous la forme de sa valeur.
+
+Bencher compte ce que chaque itération du Job exécute, puis exécute le Job une fois de plus pour prendre le profil.
+Les résultats de cette dernière exécution ne sont pas dans votre Rapport.
+Cette exécution est facturée comme toute autre, et elle utilise ce qui reste [du `--job-timeout`][job timeout].
+Définissez donc un délai d'attente qui laisse la place à 1 exécution de plus, sinon le Job n'a pas de profil.
+Avec l'offre Free, un Job dispose d'au plus 5 minutes : vos benchmarks doivent donc prendre moins de la moitié de ce temps.
+Les décomptes sont dans votre Rapport, et ils ajoutent de 4 à 10 [Benchmark Series][pricing] à votre offre pour chaque commande de benchmark sur chaque Testbed.
+
+Quand le Job se termine, `bencher run` liste `profile.pprof` sous `Bencher Artifacts`.
+Ouvrez le lien `View report` qu'il affiche :
+la page du Rapport dessine le profil au-dessous des résultats, sous `Profile of the whole run`.
+
+Un Runner que vous gérez a besoin de la version `v0.6.22` ou ultérieure.
+La CLI `bencher` et Bencher Self-Hosted ont besoin de la version `v0.6.23` ou ultérieure.
+
+## Profiler la Branche de Base et Chaque Pull Request
+
+Pour comparer une pull request à sa Branche de base, utilisez le drapeau `--profile` sur les exécutions des deux.
+Sur la Branche de base, ici `main`, exécutez ceci à chaque merge :
+
+<BaseBranchCode />
+
+Exécutez ensuite ceci pour chaque pull request :
+
+<PullRequestCode />
+
+Les Seuils sont les Seuils habituels pour Bare Metal, et ils ont besoin de la [version 1 de BMF][bmf versions].
+Voir [comment choisir une Limite][choose a boundary].
+
+Le profil d'une pull request est comparé au profil le plus récent à son [Point de Départ][start point] ou avant.
+Un profil sur la Branche de base est comparé à celui qui le précède.
+Les deux doivent avoir le même dépôt d'Image, la même commande de benchmark, le même [Testbed][testbed] et la même [Spec][spec].
+S'il n'existe pas de tel profil, la page du Rapport dessine le nouveau seul et le signale.
+
+Si vous avez plusieurs Images, donnez à chacune son propre dépôt, comme `project-abc4567-wxyz123456789/parser`.
+Sinon, Bencher compare le profil de l'une à celui d'une autre.
+
+Utilisez le drapeau pour toutes les exécutions d'une Branche, ou pour aucune.
+Le Runner compte pendant que vos benchmarks s'exécutent.
+Cela ne fait pas de réelle différence pour un calcul, mais un Job qui lance beaucoup de processus courts peut être plus lent de quelques pour cent.
+La première exécution avec le drapeau peut donc ressembler à une régression.
+
+Pour exécuter les deux commandes en CI, ajoutez le drapeau `--profile` aux workflows de [Pull Requests sur Bare Metal][ci],
+et utilisez [le `Dockerfile` avec des symboles et des frame pointers](#afficher-les-noms-de-fonctions-dans-un-profil) à la place de celui qui s'y trouve.
+Le commentaire de pull request contient alors un lien vers le profil.
+Ces workflows utilisent `--detach`, leurs journaux ne disent donc pas [pourquoi un profil manque](#savoir-pourquoi-un-profil-manque).
+
+## Lire le Flame Graph
+
+La page du Rapport dessine le profil sous forme de flame graph, ou flamegraph.
+Chaque boîte est une fonction, sous la fonction qui l'a appelée.
+Sa largeur est le temps CPU de la fonction et de tout ce qu'elle appelle.
+Sélectionnez une boîte pour zoomer, et utilisez le champ de recherche pour trouver une fonction par son nom.
+
+Par rapport à un profil de base, une boîte avec un `+` prend plus de temps qu'avant, et une boîte avec un `-` en prend moins.
+Une boîte grise n'a pas de changement net, et une boîte avec un `±` contient des parties qui en prennent plus et des parties qui en prennent moins.
+`Time` compare le temps CPU, et `Share` compare la part de chaque fonction dans l'ensemble.
+
+- **Le profil couvre tout le Job.**
+  Le harnais de benchmark et la préparation de vos benchmarks s'y trouvent aussi.
+- **Il ne contient que du temps CPU.**
+  Le temps pendant lequel un programme attend un disque ou un verrou n'y est pas.
+- **Comparez avec `Share` si votre harnais exécute chaque benchmark pendant une durée fixe**, comme le fait Criterion.
+  Une fonction plus lente s'exécute alors moins de fois, et le temps CPU du Job reste à peu près le même.
+- **Ne vous fiez pas à la comparaison si la page indique que la commande a échoué pendant qu'elle était profilée.**
+  Ce profil ne couvre que le temps écoulé jusqu'à l'échec de la commande.
+
+La page d'un [changepoint][changepoints] dessine de la même façon les profils avant et après son saut.
+
+## Lire le Nombre d'Instructions
+
+Avec le drapeau `--profile`, votre Rapport a aussi les Mesures `instructions` et `cycles`, chacune avec la Métrique `value`.
+Un CPU n'a que quelques compteurs matériels, `branches`, `branch-misses` et `cache-misses` ne sont donc présentes que sur certains Runners.
+Un Rapport n'en a aucune si son Runner ne peut pas compter, ou n'a pas encore mesuré un Sandbox vide, comme lors du premier Job d'une nouvelle Spec.
+
+Ne comparez les décomptes qu'entre des exécutions qui font le même travail, donc pas avec un harnais qui exécute chaque benchmark pendant une durée fixe, comme le fait Criterion.
+Les décomptes portent sur tout le Job, pas sur chaque benchmark qu'il contient.
+Ils sont donc sur un [Benchmark][benchmark] à part, qui porte le nom du dépôt de votre Image, comme `project-abc4567-wxyz123456789`.
+Ces [Paramètres][parameters] distinguent ses Variantes :
+
+- `bencher.source` : toujours `runner`, car le Runner compte depuis l'extérieur du Sandbox
+- `bencher.ring` : `user` pour votre code, ou `kernel` pour le système d'exploitation dans le Sandbox
+- `bencher.command` : la commande de benchmark, ou vide si vous l'omettez
+
+Une nouvelle commande commence un nouvel historique, la commande ne doit donc pas contenir d'horodatage ni d'autre valeur qui change.
+Chaque Mesure est 1 [Benchmark Series][pricing] de plus dans votre offre pour chaque ring, une commande de benchmark en ajoute donc de 4 à 10 sur chaque Testbed.
+
+## Vérifier le Nombre d'Instructions d'une Pull Request
+
+Si vos benchmarks font le même travail à chaque exécution, le nombre d'instructions révèle un ralentissement que le bruit du temps peut cacher.
+Cette vérification ne fonctionne pas avec un harnais qui exécute chaque benchmark pendant une durée fixe, comme Criterion.
+Ces Seuils vérifient les instructions de votre propre code, sans celles du noyau.
+Sur la Branche de base, ici `main`, exécutez ceci à chaque merge :
+
+<InstructionsBaseCode />
+
+Exécutez ensuite ceci pour chaque pull request :
+
+<InstructionsCode />
+
+Les deux Seuils ont besoin de la [version 1 de BMF][bmf versions].
+Pour vérifier le temps dans la même exécution, voir [comment définir les deux][multiple thresholds],
+et donnez `--threshold-parameters _` au Seuil pour le temps. Sans cela, le filtre va au premier Seuil de la commande.
+Un Seuil sur `instructions` sans `--threshold-parameters` vérifie aussi les décomptes du noyau.
+
+## Afficher les Noms de Fonctions dans un Profil
+
+Un profil tire ses noms des symboles de votre programme, et ses piles d'appels des frame pointers.
+Sans symboles, une boîte n'a que le nom du fichier du programme entre crochets, comme `[bench]`.
+Sans frame pointers, une pile peut s'arrêter après 2 fonctions.
+Compilez donc votre programme avec les deux.
+Compilez-le quand vous construisez l'Image : une compilation dans le Job se retrouve aussi dans le profil et dans les décomptes.
+Pour [Criterion][criterion], utilisez ce `Dockerfile` :
+
+<DockerfileCode />
+
+Ces variables changent le programme que vous mesurez, changez donc d'abord la compilation sur votre Branche de base.
+Sinon, une pull request qui les a est comparée à une base qui ne les a pas.
+
+Pour les autres langages :
+
+- **C et C++** : compilez avec `-g -fno-omit-frame-pointer`, et n'appliquez pas `strip` au programme.
+- **Go** : compilez le binaire de test avec `go test -c` et exécutez-le avec `-test.bench .`. Celui que `go test -bench` compile n'a pas de symboles.
+- **Node.js** : exécutez `node --perf-basic-prof`.
+- **Python** : exécutez `python -X perf`, à partir de la version 3.12.
+
+## Télécharger un Profil
+
+Le profil est un fichier au format pprof, que `go tool pprof` et d'autres programmes ouvrent.
+Sélectionnez `Download` sous `Artifacts` sur la page du Rapport, ou utilisez [`bencher artifact download`][artifact download] :
+
+<DownloadCode />
+
+`<REPORT>` est la dernière partie du lien `View report`, et `<ARTIFACT>` est ce qu'affiche la première commande.
+
+Un profil compte dans la limite de votre offre pour les [artefacts][artifacts], et les plus anciens sont évincés en premier.
+Téléchargez donc celui que vous voulez garder.
+
+## Savoir Pourquoi un Profil Manque
+
+Une exécution sans profil garde ses résultats et son code de sortie.
+`bencher run` affiche une ligne qui commence par `No profile:`, suivi de la raison.
+Avec `--detach`, il se termine avant cela. Pour obtenir la ligne, exécutez `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
+où `<JOB>` est l'UUID qu'il a affiché après `Remote job submitted successfully:`.
+
+| Raison | Que faire |
+| :----- | :-------- |
+| `the job had no time left to take it` | Définissez un `--job-timeout` plus long, au plus 5 minutes avec l'offre Free, ou exécutez moins de benchmarks. Le temps pendant lequel le Job attend un Runner compte aussi, et un délai d'attente de 10 secondes ou moins ne suffit jamais. |
+| `the run that takes it failed: the time ran out before the command ended` | Définissez un `--job-timeout` qui laisse la place à 1 exécution de plus, au plus 5 minutes avec l'offre Free, ou exécutez moins de benchmarks. L'exécution qui a pris fin est facturée aussi. |
+| `the run that takes it failed: only a sandboxed run has a profile` | Utilisez une [Spec][spec] avec un [Sandbox][sandbox]. |
+| `no runner that takes profiles was free soon enough` | Relancez l'exécution. Un Runner que vous gérez a besoin de la version `v0.6.22` ou ultérieure, et ne doit pas avoir `--no-auto-update`. |
+| `its upload failed` | Relancez l'exécution. |
+| `every iteration failed` | Corrigez la commande de benchmark. |
+| `it does not fit in the plan's limit on artifacts` | Stockez des [artefacts][artifacts] moins nombreux ou plus petits avec l'exécution. |
+
+Pour un Projet non revendiqué, `bencher run` affiche `Skipping the profile:` et comment revendiquer le Projet.
+
+[bare metal]: /fr/docs/concepts/bare-metal/
+[claim]: /fr/docs/guides/claim/
+[sandbox]: /fr/docs/concepts/bare-metal/#sandbox
+[image option]: /fr/docs/concepts/images/#--image-image
+[images]: /fr/docs/concepts/images/
+[env option]: /fr/docs/concepts/images/#--env-keyvalue
+[job timeout]: /fr/docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
+[start point]: /fr/docs/concepts/branches/#--start-point-branch
+[testbed]: /fr/docs/concepts/testbeds/
+[spec]: /fr/docs/concepts/testbeds/#--spec-spec
+[ci]: /fr/docs/guides/github-actions/#pull-requests-sur-bare-metal
+[changepoints]: /fr/docs/concepts/changepoints/
+[benchmark]: /fr/docs/concepts/benchmarking/#benchmark
+[parameters]: /fr/docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /fr/docs/concepts/thresholds/#seuils-multiples
+[criterion]: /fr/docs/harnesses/rust/criterion/
+[artifact download]: /fr/docs/reference/cli/artifact/download/
+[artifacts]: /fr/docs/api/artifacts/

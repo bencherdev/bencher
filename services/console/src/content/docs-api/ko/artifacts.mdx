@@ -1,12 +1,13 @@
 ---
 title: "아티팩트"
 description: "보고서 아티팩트를 위한 Bencher REST API"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 아티팩트는 실행의 출력 파일이며, 그 보고서와 함께 저장됩니다.
 로컬 실행에서는 [`bencher run --artifact`](/ko/docs/reference/cli/run/)가 아티팩트를 저장하고,
 작업에서는 [베어 메탈 러너](/ko/docs/concepts/bare-metal/#runner)가 아티팩트를 업로드합니다.
+`bencher run --profile`이 수집하는 [프로파일](/ko/docs/guides/profile-benchmarks/)도 아티팩트이며, 경로는 `profile.pprof`이고 `profile`은 `true`로 설정됩니다.
 클레임되지 않은 프로젝트는 [클레임](/ko/docs/guides/claim/)하기 전까지 아티팩트를 저장하지 않습니다.
 
 아티팩트는 업로드를 통해 올라갑니다.

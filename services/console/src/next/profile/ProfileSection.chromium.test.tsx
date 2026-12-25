@@ -393,6 +393,28 @@ test.each<[string, boolean, boolean, boolean, string, string | undefined]>([
 	},
 );
 
+// Kills a failed command that goes unsaid once the base is not there to compare with.
+test.each<[string, Answer, string]>([
+	["evicted since", 410, "The base was evicted"],
+	["deleted since", "not_found", "The base is gone"],
+	["not answered", 500, "The base did not load"],
+])(
+	"says that the command failed when the base is %s",
+	async (_, answer, text) => {
+		open(
+			{ [OWN]: await endedWith(await goFile(), 3), [BASE]: answer },
+			{ base: base() },
+		);
+		await expect.element(graph()).toBeInTheDocument();
+		await expect.element(page.getByText(text)).toBeInTheDocument();
+		await expect
+			.element(
+				page.getByText("The command failed while it was profiled: exit code 3"),
+			)
+			.toBeInTheDocument();
+	},
+);
+
 // Kills the graph of the last file, and how its command ended, that stand for the
 // next one while it loads.
 test("another file takes down the graph and the failed command at once", async () => {

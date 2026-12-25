@@ -36,6 +36,7 @@ Si le Runner s'est reconnecté et a repris ses heartbeats, l'exécution continue
 sinon, l'exécution est marquée `unknown`, ou le Job `canceled` s'il avait dépassé le délai d'attente strict.
 Le serveur vérifie à nouveau une exécution `unknown` à son échéance :
 le temps avec lequel elle a été envoyée plus le délai de grâce, compté à partir de son démarrage.
+Si l'exécution qui prend le profil est perdue, le Job y renonce au bout de 5 minutes au plus, et continue sans profil.
 Au démarrage, le serveur marque également comme `unknown` les exécutions orphelines envoyées mais jamais démarrées,
 replanifie les délais d'attente des exécutions en cours,
 laisse un Job entre ses exécutions en `running` pour sa prochaine exécution,

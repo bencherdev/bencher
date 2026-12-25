@@ -1,7 +1,7 @@
 ---
 title: "报告"
 description: "项目报告的 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 [报告](/zh/docs/concepts/benchmarking/#report)是针对一个分支和测试平台的
@@ -11,3 +11,4 @@ modified: "2026-12-22T14:00:00Z"
 
 删除报告时，如果该版本上没有其他报告，就会从分支中移除其版本。
 报告还可以将输出文件存储为工件。
+如果报告的 Job 进行过[性能剖析](/zh/docs/guides/profile-benchmarks/)，该报告的 `profile` 字段会包含该性能剖析，以及用来与之比较的较早的性能剖析。

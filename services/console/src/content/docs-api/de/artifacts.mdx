@@ -1,12 +1,13 @@
 ---
 title: "Artefakte"
 description: "Die Bencher REST API für die Artefakte eines Berichts"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 Ein Artefakt ist eine Ausgabedatei eines Laufs, die mit seinem Bericht gespeichert wird.
 [`bencher run --artifact`](/de/docs/reference/cli/run/) speichert sie bei einem lokalen Lauf,
 und ein [Bare-Metal-Runner](/de/docs/concepts/bare-metal/#runner) lädt sie für einen Job hoch.
+Das [Profil](/de/docs/guides/profile-benchmarks/), das `bencher run --profile` aufnimmt, ist auch eines, mit dem Pfad `profile.pprof` und `profile` auf `true` gesetzt.
 Ein nicht beanspruchtes Projekt speichert keine, bis Sie es [beanspruchen](/de/docs/guides/claim/).
 
 Artefakte werden über Uploads hochgeladen.

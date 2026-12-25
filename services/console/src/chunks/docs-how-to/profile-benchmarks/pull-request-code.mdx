@@ -1,0 +1,22 @@
+```sh
+# Needs the Image of this commit in your Project's registry.
+# Without an earlier run on `main`, the check passes with nothing compared.
+# Without `--profile` on that run, the profile has nothing to compare with.
+# `typical` is a Metric of Criterion: name one that your harness has.
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch feature-branch \
+--hash 5d0f6a1c9b3e4872a6c1d8f07b25e93a4c6b1f0e \
+--start-point main \
+--start-point-hash 32aea434d751648726097ed3ac760b57107edd8b \
+--start-point-reset \
+--threshold-measure latency \
+--threshold-metric typical \
+--threshold-test percentage \
+--threshold-max-sample-size 1 \
+--threshold-upper-boundary 0.05 \
+--error-on-alert \
+--adapter rust_criterion \
+--image project-abc4567-wxyz123456789:5d0f6a1c9b3e4872a6c1d8f07b25e93a4c6b1f0e \
+--profile
+```

@@ -20,8 +20,17 @@ Job은 진행 중인 실행을 최대 하나만 가지며, 다음 `job` 메시�
 우선순위가 같은 Job 사이에서는 마지막 실행이 가장 오래전에 전송된 Job이 다음 차례가 되므로,
 반복이 한 번인 Job은 더 긴 Job의 반복을 최대 한 번만 기다립니다.
 
+[`--profile` 플래그][profile]가 있는 Job에는 마지막 반복 뒤에 실행이 하나 더 있습니다.
+그 `job` 메시지에는 `take_profile`이 `true`로 설정되어 있습니다.
+Runner는 Image를 한 번 더 실행하고, 실행되는 동안 Sandbox를 샘플링하여, 프로파일을 Job의 Report에 업로드합니다.
+그 결과는 어떤 Report에도 들어가지 않으며, 이 실행은 우선순위가 같은 다른 Job보다 먼저 전송됩니다.
+이 실행은 `ready`에서 자신의 버전을 보고하는 버전 `v0.6.22` 이상의 Runner로만 전송되며, Job은 그런 Runner를 최대 5분 동안 기다립니다.
+이 실행이 어떻게 끝나든 Job은 결과를 유지합니다.
+
 실행이 진행 중일 때 Job이 취소되면,
 서버는 그 실행의 다음 `running` 또는 `heartbeat`에 `cancel`로 응답합니다.
 Runner는 벤치마크를 중지하고 `canceled`로 응답하며, 서버는 이를 확인합니다.
 
 <FlowDiagram />
+
+[profile]: /ko/docs/concepts/images/#--profile

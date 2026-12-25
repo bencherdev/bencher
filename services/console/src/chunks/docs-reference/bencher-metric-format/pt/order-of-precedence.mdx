@@ -34,6 +34,7 @@ Um nome de Benchmark, Medida ou Métrica que viola seus limites é ignorado,
 assim como uma Variante cujos Parâmetros violam os deles,
 e o Relatório conta cada um em seus avisos.
 Uma Variante que respeita seus limites, exceto por uma chave reservada, não é ignorada: nesse caso, a API recusa toda a requisição.
+Um [Job Bare Metal][job] cujos resultados contêm uma chave reservada falha, e nenhum dos seus resultados é armazenado.
 Uma Métrica cujo valor não é um número faz falhar toda a carga útil.
 
 [benchmark]: /pt/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@ Uma Métrica cujo valor não é um número faz falhar toda a carga útil.
 [measure]: /pt/docs/concepts/benchmarking/#measure
 [metric]: /pt/docs/concepts/benchmarking/#metric
 [parameters]: /pt/docs/concepts/benchmarking/#parameters
+[job]: /pt/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

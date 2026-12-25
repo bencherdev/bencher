@@ -34,6 +34,7 @@ Ein Branch, ein Testbed oder ein Adapter, den alle Berichte gemeinsam haben, wan
 Danach enthält eine Tabelle die Alerts aller Berichte, mit einer Spalte für den Bericht.
 Dann folgen die Ergebnisse jedes Berichts in einem einklappbaren Block (z.B.: `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 der geöffnet ist, wenn der Bericht Alerts hat.
+Ein Bericht, dessen Job mit [dem Flag `--profile`](/de/docs/concepts/images/#--profile) ausgeführt wurde, hat eine Zeile Profile, die auf seinen Flame Graph verlinkt.
 Jede Zeile der Ergebnisse ist eine [Variante][variant]: der Benchmark, gefolgt von seinen Parametern als `key=value`-Paare.
 Jede Measure hat eine Gruppe von Spalten für jede Metrik, die ihre Schwellenwerte prüfen,
 oder andernfalls für jede Metrik, die ein Changepoint-Modell überwacht,

@@ -1,0 +1,208 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+프로파일은 벤치마크가 어떤 함수에서 CPU 시간을 쓰는지 보여 줍니다.
+`--profile` 플래그를 사용하면 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>이 [베어 메탈][bare metal] 실행의 프로파일을 수집하고,
+기본 Branch의 프로파일과 비교한 플레임 그래프로 그립니다.
+그래서 벤치마크가 느려지면 시간이 더 오래 걸리는 함수를 볼 수 있습니다.
+이 플래그는 실행의 명령어 수와 CPU 사이클 수도 셉니다.
+
+[클레임된 프로젝트][claim]와, Bencher Cloud의 On-Demand Runner처럼 [Sandbox][sandbox]를 사용하는 Runner가 필요합니다.
+
+> 🐰 공개 프로젝트에서는 함수의 이름, 소스 파일, 줄이 담긴 프로파일을 누구나 볼 수 있습니다.
+
+## 베어 메탈 실행 프로파일링하기
+
+[`--image` 옵션][image option]이 있는 `bencher run` 명령에 `--profile` 플래그를 추가합니다.
+
+<RunCode />
+
+이미지를 빌드하고 푸시하려면 [베어 메탈 이미지][images]를 참조하세요.
+이미지는 심볼과 프레임 포인터를 포함하여 빌드하세요. 그러지 않으면 [프로파일에 함수 이름과 호출자가 빠질 수 있습니다](#프로파일에-함수-이름-표시하기).
+
+명령과 이미지의 저장소는 결과의 일부가 되므로, 시크릿은 절대 명령에 넣지 말고 [`--env`][env option]로 전달하세요.
+Bencher는 그 값을 Job과 함께 저장하며, 값은 결과에 들어가지 않습니다.
+`"$TOKEN"`처럼 사용자의 셸이 채우는 변수는 그 값으로 바뀌어 명령에 들어갑니다.
+
+Bencher는 Job의 각 반복이 실행하는 것을 센 다음, 프로파일을 수집하기 위해 Job을 한 번 더 실행합니다.
+이 마지막 실행의 결과는 보고서에 들어가지 않습니다.
+이 실행은 다른 실행과 똑같이 청구되며, [`--job-timeout`][job timeout]에서 남은 시간을 사용합니다.
+그러므로 한 번 더 실행할 여유가 있는 타임아웃을 설정하세요. 여유가 없으면 Job에 프로파일이 없습니다.
+Free 요금제에서 Job은 최대 5분이므로, 벤치마크는 그 절반보다 짧게 걸려야 합니다.
+카운트는 보고서에 들어가며, 각 Testbed에서 벤치마크 명령마다 요금제의 [벤치마크 시리즈][pricing]가 4개에서 10개 늘어납니다.
+
+Job이 끝나면 `bencher run`이 `Bencher Artifacts` 아래에 `profile.pprof`를 나열합니다.
+출력된 `View report` 링크를 여세요.
+보고서 페이지는 결과 아래의 `Profile of the whole run`에 프로파일을 그립니다.
+
+직접 관리하는 Runner에는 버전 `v0.6.22` 이상이 필요합니다.
+`bencher` CLI와 Bencher Self-Hosted에는 `v0.6.23` 이상이 필요합니다.
+
+## 기본 Branch와 각 pull request 프로파일링하기
+
+pull request를 기본 Branch와 비교하려면 둘 모두의 실행에 `--profile` 플래그를 사용합니다.
+기본 Branch(여기서는 `main`)에서는 merge할 때마다 다음을 실행합니다.
+
+<BaseBranchCode />
+
+그런 다음 각 pull request에 대해 다음을 실행합니다.
+
+<PullRequestCode />
+
+임계값은 베어 메탈에 쓰는 일반적인 것이며, [BMF 버전 1][bmf versions]이 필요합니다.
+[경계를 선택하는 방법][choose a boundary]을 참조하세요.
+
+pull request의 프로파일은 그 [시작점][start point]이나 그 이전의 가장 최근 프로파일과 비교됩니다.
+기본 Branch의 프로파일은 그 바로 앞의 프로파일과 비교됩니다.
+두 프로파일은 이미지 저장소, 벤치마크 명령, [Testbed][testbed], [Spec][spec]이 같아야 합니다.
+그런 프로파일이 없으면 보고서 페이지는 새 프로파일만 그리고 그 사실을 알려 줍니다.
+
+이미지가 여러 개라면 `project-abc4567-wxyz123456789/parser`처럼 각 이미지에 자신만의 저장소를 주세요.
+그러지 않으면 Bencher가 한 이미지의 프로파일을 다른 이미지의 프로파일과 비교합니다.
+
+이 플래그는 Branch의 모든 실행에 사용하거나, 아니면 아예 사용하지 마세요.
+Runner는 벤치마크가 실행되는 동안 카운트합니다.
+계산 작업에는 실질적인 차이가 없지만, 짧은 프로세스를 많이 시작하는 Job은 몇 퍼센트 느려질 수 있습니다.
+그래서 이 플래그를 사용한 첫 실행은 회귀처럼 보일 수 있습니다.
+
+두 명령을 CI에서 실행하려면 [베어 메탈에서의 Pull Requests][ci]의 워크플로에 `--profile` 플래그를 추가하고,
+그곳의 `Dockerfile` 대신 [심볼과 프레임 포인터가 있는 `Dockerfile`](#프로파일에-함수-이름-표시하기)을 사용합니다.
+그러면 pull request 댓글이 프로파일로 연결됩니다.
+이 워크플로들은 `--detach`를 사용하므로, 로그에는 [프로파일이 없는 이유](#프로파일이-없는-이유-알아보기)가 나오지 않습니다.
+
+## 플레임 그래프 읽기
+
+보고서 페이지는 프로파일을 플레임 그래프(flame graph, flamegraph)로 그립니다.
+각 상자는 함수이며, 그 함수를 호출한 함수 아래에 있습니다.
+상자의 너비는 그 함수와 그 함수가 호출하는 모든 것의 CPU 시간입니다.
+상자를 선택하면 확대되고, 검색 필드를 사용하면 이름으로 함수를 찾을 수 있습니다.
+
+기준 프로파일과 비교할 때 `+`가 있는 상자는 이전보다 시간이 더 걸리고, `-`가 있는 상자는 덜 걸립니다.
+회색 상자에는 뚜렷한 변화가 없고, `±`가 있는 상자에는 시간이 더 걸리는 부분과 덜 걸리는 부분이 함께 들어 있습니다.
+`Time`은 CPU 시간을 비교하고, `Share`는 전체에서 각 함수가 차지하는 비율을 비교합니다.
+
+- **프로파일은 Job 전체를 다룹니다.**
+  벤치마크 하네스와 벤치마크의 준비 작업도 들어 있습니다.
+- **CPU 시간만 있습니다.**
+  프로그램이 디스크나 잠금을 기다리는 시간은 들어 있지 않습니다.
+- **하네스가 각 벤치마크를 정해진 시간 동안 실행한다면(예: Criterion) `Share`로 비교하세요.**
+  그런 경우 느려진 함수는 더 적은 횟수로 실행되고, Job의 CPU 시간은 거의 그대로입니다.
+- **프로파일링하는 동안 명령이 실패했다고 페이지에 나오면 비교를 믿지 마세요.**
+  그 프로파일은 명령이 실패할 때까지의 시간만 다룹니다.
+
+[changepoint][changepoints]의 페이지는 단계 변화 전과 후의 프로파일을 같은 방식으로 그립니다.
+
+## 명령어 수 읽기
+
+`--profile` 플래그를 사용하면 보고서에 `instructions`와 `cycles` 측정도 있으며, 각각 `value` 메트릭을 가집니다.
+CPU에는 하드웨어 카운터가 몇 개뿐이므로, `branches`, `branch-misses`, `cache-misses`는 일부 Runner에만 있습니다.
+Runner가 카운트할 수 없거나, 새 Spec의 첫 Job에서처럼 빈 Sandbox를 아직 측정하지 않았다면 보고서에는 이 중 아무것도 없습니다.
+
+카운트는 같은 작업을 하는 실행끼리만 비교하세요. 따라서 Criterion처럼 각 벤치마크를 정해진 시간 동안 실행하는 하네스에서는 비교하지 마세요.
+카운트는 Job 전체의 것이며, 그 안의 각 벤치마크의 것이 아닙니다.
+그래서 카운트는 자신만의 [벤치마크][benchmark]에 있으며, 그 이름은 `project-abc4567-wxyz123456789`와 같은 이미지 저장소의 이름입니다.
+다음 [매개변수][parameters]가 그 변형들을 구분합니다.
+
+- `bencher.source`: 항상 `runner`입니다. Runner가 Sandbox 밖에서 카운트하기 때문입니다
+- `bencher.ring`: 사용자의 코드는 `user`, Sandbox 안의 운영 체제는 `kernel`입니다
+- `bencher.command`: 벤치마크 명령이며, 명령을 생략하면 비어 있습니다
+
+새 명령은 새 이력을 시작하므로, 명령에 타임스탬프나 그 밖에 바뀌는 값이 들어 있으면 안 됩니다.
+각 측정은 링마다 요금제의 [벤치마크 시리즈][pricing]를 1개 더하므로, 벤치마크 명령 하나는 각 Testbed에서 4개에서 10개를 더합니다.
+
+## pull request의 명령어 수 검사하기
+
+벤치마크가 실행할 때마다 같은 작업을 한다면, 명령어 수는 시간의 노이즈가 숨길 수 있는 속도 저하를 찾아냅니다.
+이 검사는 Criterion처럼 각 벤치마크를 정해진 시간 동안 실행하는 하네스에서는 작동하지 않습니다.
+다음 임계값은 커널의 명령어를 제외하고 사용자 자신의 코드의 명령어를 검사합니다.
+기본 Branch(여기서는 `main`)에서는 merge할 때마다 다음을 실행합니다.
+
+<InstructionsBaseCode />
+
+그런 다음 각 pull request에 대해 다음을 실행합니다.
+
+<InstructionsCode />
+
+두 임계값 모두 [BMF 버전 1][bmf versions]이 필요합니다.
+같은 실행에서 시간도 검사하려면 [둘 다 설정하는 방법][multiple thresholds]을 참조하고,
+시간에 대한 임계값에 `--threshold-parameters _`를 지정하세요. 지정하지 않으면 필터가 명령의 첫 번째 임계값에 적용됩니다.
+`--threshold-parameters`가 없는 `instructions` 임계값은 커널의 카운트도 검사합니다.
+
+## 프로파일에 함수 이름 표시하기
+
+프로파일은 이름을 프로그램의 심볼에서, 호출 스택을 프레임 포인터에서 얻습니다.
+심볼이 없으면 상자에는 `[bench]`처럼 대괄호로 묶인 프로그램의 파일 이름만 있습니다.
+프레임 포인터가 없으면 스택이 함수 2개 뒤에 끊길 수 있습니다.
+그러므로 둘 다 포함하여 프로그램을 빌드하세요.
+프로그램은 이미지를 빌드할 때 빌드하세요. Job 안에서 빌드하면 그 빌드도 프로파일과 카운트에 들어갑니다.
+[Criterion][criterion]에는 다음 `Dockerfile`을 사용합니다.
+
+<DockerfileCode />
+
+이 변수들은 측정하는 프로그램을 바꾸므로, 기본 Branch의 빌드를 먼저 바꾸세요.
+그러지 않으면 변수가 있는 pull request가 변수가 없는 기준과 비교됩니다.
+
+다른 언어의 경우:
+
+- **C와 C++**: `-g -fno-omit-frame-pointer`로 컴파일하고, 프로그램을 `strip`하지 마세요.
+- **Go**: `go test -c`로 테스트 바이너리를 빌드하고 `-test.bench .`으로 실행합니다. `go test -bench`가 빌드하는 바이너리에는 심볼이 없습니다.
+- **Node.js**: `node --perf-basic-prof`를 실행합니다.
+- **Python**: 버전 3.12부터 `python -X perf`를 실행합니다.
+
+## 프로파일 다운로드하기
+
+프로파일은 pprof 형식의 파일이며, `go tool pprof`와 다른 프로그램으로 열 수 있습니다.
+보고서 페이지의 `Artifacts` 아래에서 `Download`를 선택하거나, [`bencher artifact download`][artifact download]를 사용합니다.
+
+<DownloadCode />
+
+`<REPORT>`는 `View report` 링크의 마지막 부분이고, `<ARTIFACT>`는 첫 번째 명령이 출력하는 것입니다.
+
+프로파일은 요금제의 [아티팩트][artifacts] 한도에 포함되며, 가장 오래된 것부터 제거됩니다.
+그러므로 보관하려는 프로파일은 다운로드하세요.
+
+## 프로파일이 없는 이유 알아보기
+
+프로파일이 없는 실행도 결과와 종료 코드를 유지합니다.
+`bencher run`은 `No profile:`로 시작하고 이유가 이어지는 줄을 출력합니다.
+`--detach`를 사용하면 그 전에 종료됩니다. 그 줄을 보려면 `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`을 실행하세요.
+`<JOB>`은 `Remote job submitted successfully:` 뒤에 출력된 UUID입니다.
+
+| 이유 | 해결 방법 |
+| :--- | :-------- |
+| `the job had no time left to take it` | 더 긴 `--job-timeout`을 설정하거나(Free 요금제에서는 최대 5분) 벤치마크를 더 적게 실행하세요. Job이 Runner를 기다리는 시간도 포함되며, 10초 이하의 타임아웃은 절대 충분하지 않습니다. |
+| `the run that takes it failed: the time ran out before the command ended` | 한 번 더 실행할 여유가 있는 `--job-timeout`을 설정하거나(Free 요금제에서는 최대 5분) 벤치마크를 더 적게 실행하세요. 시간이 다 되어 끝난 실행도 청구됩니다. |
+| `the run that takes it failed: only a sandboxed run has a profile` | [Sandbox][sandbox]가 있는 [Spec][spec]을 사용하세요. |
+| `no runner that takes profiles was free soon enough` | 다시 실행하세요. 직접 관리하는 Runner에는 버전 `v0.6.22` 이상이 필요하고, `--no-auto-update`가 없어야 합니다. |
+| `its upload failed` | 다시 실행하세요. |
+| `every iteration failed` | 벤치마크 명령을 고치세요. |
+| `it does not fit in the plan's limit on artifacts` | 실행과 함께 저장하는 [아티팩트][artifacts]의 수나 크기를 줄이세요. |
+
+클레임되지 않은 프로젝트에서는 `bencher run`이 `Skipping the profile:`과 프로젝트를 클레임하는 방법을 출력합니다.
+
+[bare metal]: /ko/docs/concepts/bare-metal/
+[claim]: /ko/docs/guides/claim/
+[sandbox]: /ko/docs/concepts/bare-metal/#sandbox
+[image option]: /ko/docs/concepts/images/#--image-image
+[images]: /ko/docs/concepts/images/
+[env option]: /ko/docs/concepts/images/#--env-keyvalue
+[job timeout]: /ko/docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[testbed]: /ko/docs/concepts/testbeds/
+[spec]: /ko/docs/concepts/testbeds/#--spec-spec
+[ci]: /ko/docs/guides/github-actions/#베어-메탈에서의-pull-requests
+[changepoints]: /ko/docs/concepts/changepoints/
+[benchmark]: /ko/docs/concepts/benchmarking/#benchmark
+[parameters]: /ko/docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /ko/docs/concepts/thresholds/#여러-임계값
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[artifact download]: /ko/docs/reference/cli/artifact/download/
+[artifacts]: /ko/docs/api/artifacts/

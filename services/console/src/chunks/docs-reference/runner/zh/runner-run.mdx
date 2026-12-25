@@ -75,6 +75,17 @@ Runner 的持久状态目录。
 不能为 `0`。
 也可以通过 `BENCHER_JAIL_GID` 环境变量设置。
 
+### `--profile`
+
+统计每次迭代执行了什么，例如指令数和周期数，并在所有迭代之后再运行一次 Image，以[采集其性能剖析][profile benchmarks]。
+需要 `--sandbox`。
+
+### `--profile-output <PROFILE_OUTPUT>`
+
+写入性能剖析的文件，采用 gzip 压缩的 pprof 格式。
+默认使用 `profile.pprof`。
+需要 `--profile`。
+
 ### `--iter <ITER>`
 
 要执行的基准测试迭代次数。
@@ -152,4 +163,5 @@ guest 内部要收集的输出文件路径。
 打印帮助。
 
 [images]: /zh/docs/concepts/images/
+[profile benchmarks]: /zh/docs/guides/profile-benchmarks/
 [runner up]: #runner-up

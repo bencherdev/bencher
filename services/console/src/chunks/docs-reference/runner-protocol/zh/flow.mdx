@@ -20,8 +20,17 @@ import FlowDiagram from "../flow-diagram.mdx";
 在优先级相同的 Job 之间，最后一次执行发出时间最早的 Job 排在下一个，
 因此一个只有一次迭代的 Job 最多等待较长 Job 的一次迭代。
 
+带有 [`--profile` 标志][profile]的 Job 在最后一次迭代之后还有一次执行。
+它的 `job` 消息将 `take_profile` 设置为 `true`。
+Runner 会再运行一次 Image，在 Sandbox 运行期间对其采样，并将性能剖析上传到该 Job 的 Report。
+它的结果不进入任何 Report，并且它会先于优先级相同的其他 Job 发出。
+它只会发给版本为 `v0.6.22` 或更高、并在 `ready` 中报告其版本的 Runner，Job 等待这样的 Runner 最多 5 分钟。
+无论它如何结束，Job 都会保留其结果。
+
 如果 Job 在它的执行进行中被取消，
 服务器会用 `cancel` 回复该次执行的下一个 `running` 或 `heartbeat`。
 Runner 停止基准测试并回复 `canceled`，服务器随后确认它。
 
 <FlowDiagram />
+
+[profile]: /zh/docs/concepts/images/#--profile
