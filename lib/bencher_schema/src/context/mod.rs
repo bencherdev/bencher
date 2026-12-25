@@ -3,7 +3,7 @@ use bencher_billing::Biller;
 #[cfg(feature = "plus")]
 use bencher_callback::CallbackKey;
 #[cfg(feature = "plus")]
-use bencher_github_client::{GitHubApp, GitHubClient};
+use bencher_github_client::{GitHubActions, GitHubApp, GitHubClient};
 #[cfg(feature = "plus")]
 use bencher_google_client::GoogleClient;
 #[cfg(feature = "plus")]
@@ -114,6 +114,9 @@ pub struct ApiContext {
     pub github_client: Option<GitHubClient>,
     #[cfg(feature = "plus")]
     pub github_app: Option<Arc<GitHubApp>>,
+    /// Checks the tokens of GitHub Actions jobs, on github.com or on the server's own GitHub.
+    #[cfg(feature = "plus")]
+    pub github_actions: Arc<GitHubActions>,
     #[cfg(feature = "plus")]
     pub google_client: Option<GoogleClient>,
     #[cfg(feature = "plus")]

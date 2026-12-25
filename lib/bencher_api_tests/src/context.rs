@@ -235,7 +235,8 @@ impl TestServer {
             clock: Some(clock),
             log: Some(log),
             github_client: Some(crate::helpers::github_client().with_base_url(base.clone())),
-            github_app: Some(Arc::new(crate::github::app(base))),
+            github_app: Some(Arc::new(crate::github::app(base.clone()))),
+            github_actions: Some(Arc::new(crate::github::actions(base))),
             ..TestServerOptions::default()
         })
         .await
@@ -254,7 +255,8 @@ impl TestServer {
             clock: Some(clock),
             log: Some(log),
             github_client: Some(crate::helpers::github_client_on(&host)),
-            github_app: Some(Arc::new(crate::github::app_on(host))),
+            github_app: Some(Arc::new(crate::github::app_on(host.clone()))),
+            github_actions: Some(Arc::new(crate::github::actions_on(host))),
             ..TestServerOptions::default()
         })
         .await
@@ -284,6 +286,7 @@ impl TestServer {
             oauth: None,
             github_client: None,
             github_app: None,
+            github_actions: None,
             google_client: None,
             relay_secret: None,
             turnstile: None,
@@ -340,6 +343,7 @@ impl TestServer {
             oauth,
             github_client,
             github_app,
+            github_actions,
             google_client,
             relay_secret,
             turnstile,
@@ -361,8 +365,7 @@ impl TestServer {
         let database = database_at(&db_path, busy_timeout.unwrap_or(BUSY_TIMEOUT));
         let token_key = issuer_token_key();
         let clock = clock.unwrap_or(bencher_json::Clock::System);
-        let callback_key = bencher_callback::CallbackKey::new(&DEFAULT_SECRET_KEY)
-            .expect("Failed to derive callback key");
+        let callback_key = callback_key();
         let tasks = BackgroundTasks::spawn(
             &log,
             &database,
@@ -391,6 +394,7 @@ impl TestServer {
             rate_limiting_prune: bencher_schema::context::RateLimitingPruneTask::default(),
             github_client,
             github_app,
+            github_actions: github_actions.unwrap_or_else(crate::github::unreachable_actions),
             google_client,
             indexer: None,
             stats: bencher_schema::context::StatsSettings::default(),
@@ -1064,6 +1068,8 @@ pub struct TestServerOptions {
     pub oauth: Option<bencher_schema::context::OAuthServer>,
     pub github_client: Option<bencher_github_client::GitHubClient>,
     pub github_app: Option<Arc<bencher_github_client::GitHubApp>>,
+    /// Unset, every request to GitHub is refused.
+    pub github_actions: Option<Arc<bencher_github_client::GitHubActions>>,
     pub google_client: Option<bencher_google_client::GoogleClient>,
     pub relay_secret: Option<bencher_json::Secret>,
     pub turnstile: Option<bencher_schema::context::Turnstile>,
@@ -1165,6 +1171,12 @@ fn default_console_url() -> url::Url {
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
 fn code_key() -> CodeKey {
     CodeKey::new(&DEFAULT_SECRET_KEY).expect("Failed to derive the sign-in code key")
+}
+
+#[cfg(feature = "plus")]
+#[expect(clippy::expect_used, reason = "test server setup with fallible init")]
+fn callback_key() -> bencher_callback::CallbackKey {
+    bencher_callback::CallbackKey::new(&DEFAULT_SECRET_KEY).expect("Failed to derive callback key")
 }
 
 /// Configures each pool connection as [`configure`] does with its busy timeout.

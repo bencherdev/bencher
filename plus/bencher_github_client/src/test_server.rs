@@ -14,7 +14,8 @@ use aws_lc_rs::{
     signature::KeyPair as _,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bencher_valid::Secret;
+use bencher_valid::{DateTime, Jwt, Secret};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, jwk::Jwk};
 use rustls::crypto::aws_lc_rs as rustls_aws_lc_rs;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -23,6 +24,8 @@ use tokio::{
     task::JoinHandle,
 };
 use url::Url;
+
+use crate::GitHubActionsIssuer;
 
 /// A loopback server that answers each request with the next scripted status and JSON body.
 pub struct Server {
@@ -203,6 +206,89 @@ pub fn app_key() -> (Secret, Vec<u8>) {
         pem.parse().unwrap(),
         key_pair.public_key().as_ref().to_vec(),
     )
+}
+
+/// A key of GitHub's token issuer for Actions, and the tokens that it signs.
+pub struct Issuer {
+    kid: &'static str,
+    key: EncodingKey,
+    public: Vec<u8>,
+}
+
+impl Issuer {
+    pub fn new(kid: &'static str) -> Self {
+        let (private, public) = app_key();
+        let key = EncodingKey::from_rsa_pem(private.as_ref().as_bytes()).unwrap();
+        Self { kid, key, public }
+    }
+
+    /// The public key as PKCS#1 DER.
+    pub fn public(&self) -> &[u8] {
+        &self.public
+    }
+
+    /// The public key as an entry of the key set.
+    pub fn jwk(&self) -> serde_json::Value {
+        let jwk = Jwk::from_encoding_key(&self.key, Algorithm::RS256).unwrap();
+        let mut jwk = serde_json::to_value(jwk).unwrap();
+        jwk["kid"] = self.kid.into();
+        jwk["use"] = "sig".into();
+        jwk
+    }
+
+    /// The header that GitHub gives a token.
+    pub fn header(&self) -> Header {
+        Header {
+            kid: Some(self.kid.to_owned()),
+            ..Header::new(Algorithm::RS256)
+        }
+    }
+
+    pub fn token(&self, claims: &serde_json::Value) -> Jwt {
+        self.token_with_header(&self.header(), claims)
+    }
+
+    pub fn token_with_header(&self, header: &Header, claims: &serde_json::Value) -> Jwt {
+        jsonwebtoken::encode(header, claims, &self.key)
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+}
+
+/// The answer that publishes `keys`.
+pub fn key_set(keys: &[serde_json::Value]) -> (u16, String) {
+    (200, serde_json::json!({ "keys": keys }).to_string())
+}
+
+/// The claims that GitHub gives a job of `octo-cat/hello-world` on a push, issued at `now` for 5
+/// minutes.
+pub fn job_claims(
+    issuer: &GitHubActionsIssuer,
+    audience: &str,
+    now: DateTime,
+) -> serde_json::Value {
+    let now = now.timestamp();
+    serde_json::json!({
+        "jti": "6f4dd9d1-0c5c-4f0e-9ec5-0c7ad8a2a0a1",
+        "sub": "repo:octo-cat@583231/hello-world@1296269:ref:refs/heads/main",
+        "aud": audience,
+        "ref": "refs/heads/main",
+        "sha": "7638417db6d59f3c431d3e1f261cc637155684cd",
+        "repository": "octo-cat/hello-world",
+        "repository_owner": "octo-cat",
+        "repository_owner_id": "583231",
+        "repository_visibility": "public",
+        "repository_id": "1296269",
+        "head_ref": "",
+        "base_ref": "",
+        "event_name": "push",
+        "ref_type": "branch",
+        "iss": issuer.as_ref(),
+        "nbf": now - 600,
+        "exp": now + 300,
+        "iat": now,
+    })
 }
 
 async fn read_request(stream: &mut TcpStream) -> Received {

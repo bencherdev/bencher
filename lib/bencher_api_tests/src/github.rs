@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use aws_lc_rs::hmac;
 pub use bencher_github_client::test_server::{
-    Answer, HOLD, Received, Server as GitHubServer, Unscripted,
+    Answer, HOLD, Issuer, Received, Server as GitHubServer, Unscripted, job_claims, key_set,
 };
 use bencher_github_client::{
-    GitHubApp, GitHubHost,
+    GitHubActions, GitHubApp, GitHubHost,
     test_server::{app_key, install_crypto_provider},
 };
 
@@ -105,6 +107,28 @@ pub fn app(base: url::Url) -> GitHubApp {
     .expect("Failed to set up the GitHub App")
     .with_base_url(base)
     .expect("Failed to point the GitHub App at the base")
+}
+
+/// GitHub Actions on github.com, sending every request to `base`.
+#[expect(clippy::expect_used, reason = "test helper")]
+pub fn actions(base: url::Url) -> GitHubActions {
+    install_crypto_provider();
+    GitHubActions::new(GitHubHost::default())
+        .and_then(|actions| actions.with_base_url(base))
+        .expect("Failed to set up GitHub Actions")
+}
+
+/// GitHub Actions of a server that reaches no GitHub: every request is refused.
+#[expect(clippy::expect_used, reason = "test helper parsing a fixed URL")]
+pub(crate) fn unreachable_actions() -> Arc<GitHubActions> {
+    Arc::new(actions("http://127.0.0.1:1".parse().expect("Invalid base")))
+}
+
+/// GitHub Actions on `host`, sending every request where the host's URLs point.
+#[expect(clippy::expect_used, reason = "test helper")]
+pub(crate) fn actions_on(host: GitHubHost) -> GitHubActions {
+    install_crypto_provider();
+    GitHubActions::new(host).expect("Failed to set up GitHub Actions")
 }
 
 /// The app on `host`, with a fresh key, sending every request where the host's URLs point.

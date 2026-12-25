@@ -68,6 +68,7 @@ macro_rules! github_id {
 
 github_id!(GitHubInstallationId);
 github_id!(GitHubRepositoryId);
+github_id!(GitHubOwnerId);
 github_id!(GitHubCheckRunId);
 github_id!(GitHubIssueNumber);
 
