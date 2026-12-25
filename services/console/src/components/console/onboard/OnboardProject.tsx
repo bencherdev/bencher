@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/astro";
+import axios from "axios";
 import { new_slug } from "bencher_valid";
 import {
 	createEffect,
@@ -29,6 +30,39 @@ import FieldKind from "../../field/kind";
 import CopyButton from "./CopyButton";
 import OnboardSteps from "./OnboardSteps";
 import { OnboardStep } from "./OnboardStepsInner";
+
+/**
+ * The first project at `path`, created from `data` when there is none. The
+ * reader's tabs take turns, so 1 creates it and the others find it.
+ */
+const firstProject = async (
+	path: string,
+	data: JsonNewProject,
+): Promise<JsonProject> => {
+	const find = async (): Promise<undefined | JsonProject> =>
+		(await httpGet(path)).data[0];
+	const findOrCreate = async () => {
+		const found = await find();
+		if (found) {
+			return found;
+		}
+		try {
+			return (await httpPost(path, data)).data;
+		} catch (error) {
+			const conflict =
+				axios.isAxiosError(error) && error.response?.status === 409;
+			const created = conflict ? await find() : undefined;
+			if (created) {
+				return created;
+			}
+			throw error;
+		}
+	};
+	// A page served over plain HTTP has no locks.
+	return navigator.locks
+		? await navigator.locks.request(path, findOrCreate)
+		: await findOrCreate();
+};
 
 const OnboardProject = () => {
 	const [bencher_valid] = createResource(init_valid);
@@ -173,15 +207,11 @@ const OnboardProject = () => {
 		const data: JsonNewProject = {
 			name: `${user?.name}'s project`,
 		};
-		return await httpPost(path, data)
-			.then((resp) => {
-				return resp?.data;
-			})
-			.catch((error) => {
-				console.error(error);
-				Sentry.captureException(error);
-				return;
-			});
+		return await firstProject(path, data).catch((error) => {
+			console.error(error);
+			Sentry.captureException(error);
+			return undefined;
+		});
 	};
 	const [project] = createResource<
 		undefined | JsonProject,
