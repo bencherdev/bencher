@@ -206,7 +206,7 @@ impl QuerySso {
 enum EnterpriseReadError {
     #[error("the read took longer than {ENTERPRISE_READ_TIMEOUT:?}")]
     Timeout(Elapsed),
-    #[error("{0}")]
+    #[error("{}", .0.internal_message)]
     Read(HttpError),
 }
 

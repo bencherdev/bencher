@@ -154,7 +154,7 @@ pub enum CliSub {
     /// Once you are signed in, each command that calls the API acts as you, without an API key.
     /// In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.
     ///
-    /// A sign-in cannot create API keys, invite members, or change an email, a plan, or a member's role. Do those in the Bencher Console.
+    /// A sign-in cannot create API keys, invite members, cancel or resume a plan, or change an email or a member's role. Do those in the Bencher Console.
     #[clap(subcommand)]
     Auth(CliAuth),
     /// Manage user

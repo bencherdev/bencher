@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Bencher Consoleのプロジェクト設定からGitHubリンクをもう一度開始し、期限切れになる前に完了してください。",
 	"github_repositories_unreadable": "Bencher Consoleのプロジェクト設定からGitHubリンクをもう一度開始してください。GitHubからの各コードは1回のみ機能します。",
 	"webhook_payload_invalid": "GitHub AppのWebhookのコンテンツタイプを`application/json`に設定してください。[GitHub App](/ja/docs/guides/github-app/#リンクされたリポジトリ)を参照してください。",
-	"no_metered_plan": "キャンセルまたは再開できるのは従量制プランのみです。ライセンス付きプランを終了するには、[`bencher plan delete`](/ja/docs/reference/cli/plan/delete/)を使用してください。",
+	"no_metered_plan": "更新できるのは従量制プランのみです。ライセンス付きプランを終了するには、[`bencher plan delete`](/ja/docs/reference/cli/plan/delete/)を使用してください。",
 	"plan_attach_refused": "この組織のみを指定する有効なサブスクリプションを、[`bencher plan create --subscription`](/ja/docs/reference/cli/plan/create/#--subscription)でアタッチしてください。",
 	"run_project_missing": "[`--project`](/ja/docs/reference/cli/run/#--project)または`BENCHER_PROJECT`にプロジェクトのスラッグまたはUUIDを設定してください。APIへのリクエストでは、`project`フィールドで指定します。まだ存在しないプロジェクトを作成するには、`context`も送信してください。",
 	"image_invalid": "[`--image`](/ja/docs/reference/cli/run/#--image)のイメージ参照を確認し、先にBencherレジストリにあるプロジェクトのリポジトリへタグをプッシュしてください。[イメージ](/ja/docs/concepts/images/)を参照してください。",

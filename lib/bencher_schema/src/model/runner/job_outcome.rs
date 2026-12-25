@@ -528,7 +528,7 @@ async fn process_completed(
         .process_results(log, context, &output.results, now)
         .await;
     if let Err(ProcessResultsError::Failed(e)) = &processed {
-        slog::error!(log, "Failed to process job results"; "job_id" => ?job.id, "error" => %e);
+        slog::error!(log, "Failed to process job results"; "job_id" => ?job.id, "error" => %e, "cause" => &e.internal_message);
     }
     finish_processing(log, context, job, output, processed, now)
         .await

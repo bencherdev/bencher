@@ -26,7 +26,7 @@
 	"The GitHub grant or link state is not valid.": "El estado de la concesión o del enlace de GitHub no es válido.",
 	"GitHub did not return the user's repositories.": "GitHub no devolvió los repositorios del usuario.",
 	"The GitHub webhook's payload is not valid JSON of the event it names.": "El payload del webhook de GitHub no es un JSON válido del evento que nombra.",
-	"The organization has no metered subscription, so its cancellation cannot change.": "La organización no tiene una suscripción medida, así que su cancelación no puede cambiar.",
+	"The organization has no metered subscription, so its plan cannot be updated.": "La organización no tiene una suscripción medida, así que su plan no se puede actualizar.",
 	"The subscription cannot be attached to the organization.": "La suscripción no se puede adjuntar a la organización.",
 	"The run names no project, and it has no context to name one from.": "La ejecución no nombra ningún proyecto, y no tiene contexto del que obtener uno.",
 	"The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.": "La referencia de la imagen, su etiqueta, su repositorio o su digest no es válido, o no se resuelve.",

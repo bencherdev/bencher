@@ -16,6 +16,7 @@ import {
 import { createOrganization, invite, listPlots } from "./api";
 import { createChangepoints } from "./changepoints";
 import { alertDrawn, explore, twoLines, twoLinesShown } from "./explore";
+import { answerPaidUsage } from "./paid";
 import { embedLink, publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 import ceilings from "./speed-ceilings.json" with { type: "json" };
 import {
@@ -940,6 +941,55 @@ test("a cold load of an organization's Billing holds the speed ceilings", async 
 	report("organization billing cold load", cost);
 	holds(cost, ceilings.organizationBillingColdLoad);
 });
+
+// Kills usage alerts that ask the API for more than Billing does, or that move the page when
+// their code arrives after everything else, and cards drawn before the organization, whose name then
+// moves them, at any width. The whole page is in view, as a move below it would not count.
+for (const [width, last] of [1280, 768, 390, 320].flatMap((width) =>
+	(["usage alerts", "organization"] as const).map(
+		(last) => [width, last] as const,
+	),
+)) {
+	test(`a paid Billing holds still at ${width} px with its ${last} last`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 1600 });
+		const organization = `${RELAY}/v0/organizations/${seed.organization.slug}`;
+		await page.route("**/assets/UsageAlerts.*.js", async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			await route.continue();
+		});
+		const cost = await accountColdLoad(
+			page,
+			`/console/organizations/${seed.organization.slug}/billing`,
+			[organization, `${organization}/allowed/manage`, `${organization}/usage`],
+			async () => {
+				await expect(page.locator(".hold-alerts")).toBeAttached();
+				await expect(
+					page.getByRole("form", { name: "Usage alerts" }),
+				).toBeVisible();
+			},
+			async (route) => {
+				const url = route.request().url();
+				if (last === "organization" && url === organization) {
+					await new Promise((resolve) => setTimeout(resolve, 200));
+				}
+				await (url.endsWith("/usage")
+					? answerPaidUsage(route)
+					: route.continue());
+			},
+		);
+		await expect(page.getByRole("region", { name: "Danger" })).toBeInViewport({
+			ratio: 1,
+		});
+		report(`paid organization billing cold load ${width}, ${last} last`, cost);
+		const ceiling = ceilings.organizationBillingColdLoad;
+		expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+		expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+		expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+		expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+	});
+}
 
 // Kills key lists that wait on the shell's request, a third request for the
 // other status, and a table that shifts as the keys arrive.

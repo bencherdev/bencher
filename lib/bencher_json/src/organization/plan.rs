@@ -8,7 +8,7 @@ use bencher_valid::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::{BigInt, OrganizationUuid, system::payment::JsonCustomer};
+use crate::{BigInt, JsonBareMetalAlert, OrganizationUuid, system::payment::JsonCustomer};
 
 pub const DEFAULT_PRICE_NAME: &str = "default";
 /// Stripe meter for monthly-active series (distinct testbed x benchmark x measure).
@@ -102,7 +102,10 @@ pub struct JsonUpdatePlan {
     /// cancel at the end of the current period. Only applies to metered
     /// subscriptions, not licensed (Self-Hosted) plans, and not to an Enterprise
     /// plan, which ends with its contract.
-    pub cancel_at_period_end: bool,
+    pub cancel_at_period_end: Option<bool>,
+    /// The new bare metal usage alert. Only applies to metered subscriptions, an
+    /// Enterprise plan's included, not licensed (Self-Hosted) plans.
+    pub bare_metal_alert: Option<JsonBareMetalAlert>,
 }
 
 #[typeshare::typeshare]
@@ -139,6 +142,26 @@ pub struct JsonPlan {
     /// (the org keeps access until `current_period_end`, then downgrades to Free).
     pub cancel_at_period_end: bool,
     pub license: Option<JsonLicense>,
+    /// The bare metal usage alert. Absent when the plan has no price above zero for a
+    /// runner minute.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bare_metal_alert: Option<JsonBareMetalAlert>,
+}
+
+impl JsonPlan {
+    /// The plan with its bare metal usage alert, which it has only when it charges for a
+    /// runner minute.
+    #[must_use]
+    pub fn with_bare_metal_alert(self, alert: JsonBareMetalAlert) -> Self {
+        let bare_metal_alert = self
+            .runner_minute
+            .is_some_and(|cents| cents > 0.0)
+            .then_some(alert);
+        Self {
+            bare_metal_alert,
+            ..self
+        }
+    }
 }
 
 /// How Stripe collects each payment for a plan.

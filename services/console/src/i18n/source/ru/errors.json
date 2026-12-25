@@ -26,7 +26,7 @@
 	"The GitHub grant or link state is not valid.": "Состояние предоставления доступа или связи с GitHub недействительно.",
 	"GitHub did not return the user's repositories.": "GitHub не вернул репозитории пользователя.",
 	"The GitHub webhook's payload is not valid JSON of the event it names.": "Полезная нагрузка вебхука GitHub не является корректным JSON события, которое она называет.",
-	"The organization has no metered subscription, so its cancellation cannot change.": "У организации нет подписки с оплатой по использованию, поэтому ее отмену нельзя изменить.",
+	"The organization has no metered subscription, so its plan cannot be updated.": "У организации нет подписки с оплатой по использованию, поэтому ее план нельзя обновить.",
 	"The subscription cannot be attached to the organization.": "Подписку нельзя привязать к организации.",
 	"The run names no project, and it has no context to name one from.": "Запуск не называет проект, и у него нет контекста, из которого его можно определить.",
 	"The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.": "Ссылка на образ, ее тег, ее репозиторий или ее дайджест недействительны, либо ссылка не разрешается.",

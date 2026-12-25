@@ -16,13 +16,12 @@ import {
 
 const UTC = "UTC";
 
-// As the API sends them: an absent amount or bound is null, and the open band
-// carries a placeholder price Stripe requires.
+// As the API sends them: an absent amount or bound is null.
 const PRO = JSON.parse(`[
 	{ "up_to": 250, "unit_amount": null, "flat_amount": 10000 },
 	{ "up_to": 375, "unit_amount": null, "flat_amount": 15000 },
 	{ "up_to": 500, "unit_amount": null, "flat_amount": 20000 },
-	{ "up_to": null, "unit_amount": null, "flat_amount": 50000 }
+	{ "up_to": null, "unit_amount": 40, "flat_amount": null }
 ]`) as JsonPriceTier[];
 
 // A deal of 1,000 series for $2,500 a month, then $0.40 a series.
@@ -81,13 +80,14 @@ describe("period", () => {
 
 describe("bands", () => {
 	// Kills a band that starts at the last one's bound rather than past it, a
-	// top band drawn with a bound, and the contact band given a price.
+	// top band drawn with a bound or without its price, and a way to talk about
+	// a deal on any band but Pro's top one.
 	test("each band runs from past the last one's bound, the top band open", () => {
 		expect(bands(PRO, "pro")).toEqual([
-			{ range: "0 to 250", price: "$100 a month" },
-			{ range: "251 to 375", price: "$150 a month" },
-			{ range: "376 to 500", price: "$200 a month" },
-			{ range: "501 or more", price: undefined },
+			{ range: "0 to 250", price: "$100 a month", contact: false },
+			{ range: "251 to 375", price: "$150 a month", contact: false },
+			{ range: "376 to 500", price: "$200 a month", contact: false },
+			{ range: "501 or more", price: "$0.40 a series", contact: true },
 		]);
 	});
 
@@ -120,8 +120,8 @@ describe("bands", () => {
 	// Kills an Enterprise plan's own overage band drawn as a conversation.
 	test("an Enterprise plan prices its open band", () => {
 		expect(bands(DEAL, "enterprise")).toEqual([
-			{ range: "0 to 1,000", price: "$2,500 a month" },
-			{ range: "1,001 or more", price: "$0.40 a series" },
+			{ range: "0 to 1,000", price: "$2,500 a month", contact: false },
+			{ range: "1,001 or more", price: "$0.40 a series", contact: false },
 		]);
 	});
 });
@@ -139,14 +139,12 @@ describe("bandIndex", () => {
 describe("estimate", () => {
 	const plan = (status: string) => ({
 		status,
-		level: "pro",
 		tiers: PRO,
 		tiers_mode: "volume",
 		runner_minute: DOLLAR_AN_HOUR,
 	});
 	const deal = {
 		status: "active",
-		level: "enterprise",
 		tiers: DEAL,
 		tiers_mode: "graduated",
 		runner_minute: TWO_DOLLARS_AN_HOUR,
@@ -163,10 +161,17 @@ describe("estimate", () => {
 		expect(estimate(plan("trialing"), 212, 318)).toBe(0);
 	});
 
-	// Kills an estimate drawn for usage past the self serve bands, or with no bands at all.
-	test("past Pro's bands, or without bands, there is no estimate", () => {
-		expect(estimate(plan("active"), 600, 0)).toBeUndefined();
-		expect(estimate({ status: "active", level: "pro" }, 10, 0)).toBeUndefined();
+	// Kills an estimate above Pro's last bound that is missing, keeps the last band's fee, or
+	// charges only the series past the bound.
+	test("above Pro's last bound every series costs the open band's price", () => {
+		expect(estimate(plan("active"), 500, 0)).toBe(200);
+		expect(estimate(plan("active"), 501, 0)).toBeCloseTo(200.4);
+		expect(estimate(plan("active"), 512, 0)).toBeCloseTo(204.8);
+	});
+
+	// Kills an estimate drawn with no bands at all.
+	test("without bands there is no estimate", () => {
+		expect(estimate({ status: "active" }, 10, 0)).toBeUndefined();
 	});
 
 	// Kills a graduated deal billed as a volume price, its overage left out, or its fee
@@ -184,7 +189,6 @@ describe("estimate", () => {
 			estimate(
 				{
 					status: "active",
-					level: "enterprise",
 					tiers_mode: "volume",
 					tiers: JSON.parse(`[
 						{ "up_to": 100, "unit_amount": null, "flat_amount": 1000 },

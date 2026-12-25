@@ -133,6 +133,7 @@
 	"When the server counted them.": "서버가 이를 집계한 시각입니다.",
 	"The end of the paid term.": "결제된 기간이 끝나는 시각입니다.",
 	"The organization plan.": "조직의 요금제입니다.",
+	"The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.": "베어 메탈 사용량 경고입니다. 요금제에 러너 1분당 0보다 큰 가격이 없으면 포함되지 않습니다.",
 	"Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).": "구독이 현재 기간이 끝날 때 취소되도록 설정되어 있는지 여부입니다 (조직은 `current_period_end`까지 액세스를 유지한 다음 Free로 다운그레이드됩니다).",
 	"The card that pays for the plan. `None` when the plan is billed by invoice, or by a payment method that is not a card.": "요금제를 결제하는 카드입니다. 요금제가 인보이스로 청구되거나 카드가 아닌 결제 수단으로 청구되면 `None`입니다.",
 	"How Stripe collects each payment for the plan.": "Stripe가 요금제의 각 결제를 수금하는 방법입니다.",

@@ -1,6 +1,7 @@
 //! The crate's integration tests, one module per area, in one test binary.
 
 mod allowed;
+mod bare_metal_alert;
 mod claim;
 mod invites;
 mod members;

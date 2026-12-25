@@ -947,6 +947,7 @@ fn json_plan(
         status: Biller::map_status(status),
         cancel_at_period_end: *cancel_at_period_end,
         license: None,
+        bare_metal_alert: None,
     })
 }
 

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, seed, signedIn, test, RELAY } from "./fixtures";
+import { answerPaidUsage } from "./paid";
 
 const billingPath = (organization: string) =>
 	`/console/organizations/${organization}/billing`;
@@ -29,6 +30,30 @@ test.describe("Billing", () => {
 		await expect(
 			page.getByRole("button", { name: "Replace key" }),
 		).toBeDisabled();
+	});
+});
+
+test.describe("a paid plan", () => {
+	// Kills usage alerts that stay a placeholder when their code does not load, or that take the
+	// rest of Billing with them.
+	test("says when its usage alerts do not load", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/Failed to load resource|UsageAlerts/);
+		await page.route(`${RELAY}/v0/organizations/*/usage`, (route) =>
+			answerPaidUsage(route),
+		);
+		await page.route("**/assets/UsageAlerts.*.js", (route) => route.abort());
+		await page.goto(billingPath(seed.organization.slug));
+
+		await expect(page.getByRole("alert")).toHaveText(
+			"Usage alerts did not load",
+		);
+		await expect(page.locator(".hold-alerts")).toHaveCount(0);
+		await expect(
+			page.getByRole("region", { name: "Payment method" }),
+		).toBeVisible();
 	});
 });
 

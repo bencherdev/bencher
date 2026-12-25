@@ -26,7 +26,7 @@
 	"The GitHub grant or link state is not valid.": "GitHubの許可またはリンクの状態が無効です。",
 	"GitHub did not return the user's repositories.": "GitHubがユーザーのリポジトリを返しませんでした。",
 	"The GitHub webhook's payload is not valid JSON of the event it names.": "GitHub Webhookのペイロードが、それが示すイベントの有効なJSONではありません。",
-	"The organization has no metered subscription, so its cancellation cannot change.": "組織に従量制サブスクリプションがないため、そのキャンセルを変更できません。",
+	"The organization has no metered subscription, so its plan cannot be updated.": "組織に従量制サブスクリプションがないため、そのプランを更新できません。",
 	"The subscription cannot be attached to the organization.": "サブスクリプションを組織にアタッチできません。",
 	"The run names no project, and it has no context to name one from.": "実行がプロジェクトを指定しておらず、プロジェクトを特定するためのコンテキストもありません。",
 	"The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.": "イメージ参照、そのタグ、そのリポジトリ、またはそのダイジェストが無効であるか、解決できません。",

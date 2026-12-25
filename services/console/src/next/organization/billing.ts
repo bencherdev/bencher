@@ -54,7 +54,8 @@ const DOLLARS = new Intl.NumberFormat("en-US", {
 
 export const usd = (dollars: number) => DOLLARS.format(dollars);
 
-const price = (cents: number) => usd(cents / 100).replace(/\.00$/, "");
+/** Cents as dollars, without the cents of a whole dollar. */
+export const price = (cents: number) => usd(cents / 100).replace(/\.00$/, "");
 
 const day = (time: string, timeZone: string | undefined, year: boolean) =>
 	new Intl.DateTimeFormat("en-US", {
@@ -90,14 +91,7 @@ export const period = (start: string, end: string, timeZone?: string) => {
 /** The top band has no bound. */
 const isOpen = (tier: JsonPriceTier) => tier.up_to == null;
 
-/** Pro's top band is a conversation; an Enterprise deal's top band has its own price. */
-const isContact = (tier: JsonPriceTier, level: string) =>
-	isOpen(tier) && level === "pro";
-
-const bandPrice = (tier: JsonPriceTier, level: string) => {
-	if (isContact(tier, level)) {
-		return undefined;
-	}
+const bandPrice = (tier: JsonPriceTier) => {
 	const parts: string[] = [];
 	if (tier.flat_amount) {
 		parts.push(`${price(tier.flat_amount)} a month`);
@@ -115,7 +109,9 @@ export const bands = (tiers: JsonPriceTier[], level: string) =>
 			range: isOpen(tier)
 				? `${formatCount(from)} or more`
 				: `${formatCount(from)} to ${formatCount(tier.up_to ?? 0)}`,
-			price: bandPrice(tier, level),
+			price: bandPrice(tier),
+			// Above Pro's last bound a deal can cost less.
+			contact: isOpen(tier) && level === "pro",
 		};
 	});
 
@@ -124,12 +120,9 @@ export const bandIndex = (tiers: JsonPriceTier[], series: number) =>
 	tiers.findIndex((tier) => isOpen(tier) || series <= (tier.up_to ?? 0));
 
 /** A volume price charges every series at the rate of the band the count falls in. */
-const volumeCents = (tiers: JsonPriceTier[], level: string, series: number) => {
+const volumeCents = (tiers: JsonPriceTier[], series: number) => {
 	const tier = tiers[bandIndex(tiers, series)];
-	if (!tier || isContact(tier, level)) {
-		return undefined;
-	}
-	return (tier.flat_amount ?? 0) + (tier.unit_amount ?? 0) * series;
+	return tier && (tier.flat_amount ?? 0) + (tier.unit_amount ?? 0) * series;
 };
 
 /** A graduated price charges each band the count reaches for the series inside it. */
@@ -143,11 +136,10 @@ const graduatedCents = (tiers: JsonPriceTier[], series: number) =>
 		return cents + (tier.flat_amount ?? 0) + (tier.unit_amount ?? 0) * inside;
 	}, 0);
 
-/** This period's bill in dollars, unless the usage is past Pro's self serve bands. */
+/** This period's bill in dollars, unless the plan has no price bands. */
 export const estimate = (
 	plan: {
 		status: string;
-		level?: string;
 		tiers?: JsonPriceTier[] | null;
 		tiers_mode?: string | null;
 		runner_minute?: number | null;
@@ -164,7 +156,7 @@ export const estimate = (
 	const cents =
 		plan.tiers_mode === "graduated"
 			? graduatedCents(plan.tiers, series)
-			: volumeCents(plan.tiers, plan.level ?? "", series);
+			: volumeCents(plan.tiers, series);
 	if (cents === undefined) {
 		return undefined;
 	}

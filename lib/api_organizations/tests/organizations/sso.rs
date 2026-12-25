@@ -279,8 +279,8 @@ async fn sso_joins_only_an_enterprise_organization_on_cloud() {
 }
 
 // Fails if an email sign-in fails, or joins the organization, when Bencher Cloud cannot read the
-// plan of the organization at the user's SSO domain, or if it does not log why the user did not
-// join.
+// plan of the organization at the user's SSO domain, or if it does not log that the user did not
+// join, with Stripe's own error.
 #[tokio::test]
 async fn sso_join_skips_when_the_plan_read_fails() {
     let stub = StripeStub::new(StubObjects::default()).await;
@@ -302,7 +302,9 @@ async fn sso_join_skips_when_the_plan_read_fails() {
         capture
             .lines()
             .iter()
-            .any(|line| line.contains(&organization) && line.contains("did not join")),
+            .any(|line| line.contains(&organization)
+                && line.contains("did not join")
+                && line.contains("No such subscription: 'sub_missing'")),
         "{:?}",
         capture.lines()
     );

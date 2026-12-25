@@ -133,6 +133,7 @@
 	"When the server counted them.": "服务器统计它们的时间。",
 	"The end of the paid term.": "付费期限的结束时间。",
 	"The organization plan.": "组织的计划。",
+	"The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.": "裸机用量警报。当计划没有高于零的 Runner 分钟价格时不存在。",
 	"Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).": "订阅是否设置为在当前周期结束时取消（组织在 `current_period_end` 之前保留访问权限，之后降级为 Free）。",
 	"The card that pays for the plan. `None` when the plan is billed by invoice, or by a payment method that is not a card.": "用于支付该计划的银行卡。当该计划通过发票计费，或使用非银行卡的付款方式时为 `None`。",
 	"How Stripe collects each payment for the plan.": "Stripe 如何收取该计划的每笔付款。",

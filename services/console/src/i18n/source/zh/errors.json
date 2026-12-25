@@ -26,7 +26,7 @@
 	"The GitHub grant or link state is not valid.": "GitHub 授权或关联的状态无效。",
 	"GitHub did not return the user's repositories.": "GitHub 没有返回该用户的仓库。",
 	"The GitHub webhook's payload is not valid JSON of the event it names.": "GitHub webhook 的负载不是其所指事件的有效 JSON。",
-	"The organization has no metered subscription, so its cancellation cannot change.": "该组织没有按用量计费的订阅，因此无法更改其取消状态。",
+	"The organization has no metered subscription, so its plan cannot be updated.": "该组织没有按用量计费的订阅，因此无法更新其计划。",
 	"The subscription cannot be attached to the organization.": "该订阅无法关联到该组织。",
 	"The run names no project, and it has no context to name one from.": "该运行没有指定项目，也没有可用于确定项目的上下文。",
 	"The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.": "镜像引用、其标签、其仓库或其摘要无效，或者无法解析。",

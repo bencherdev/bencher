@@ -2119,7 +2119,7 @@ async fn process_completed_job(log: &Logger, context: &ApiContext, job: &QueryJo
         .process_results(log, context, &output.results, now)
         .await;
     if let Err(ProcessResultsError::Failed(e)) = &processed {
-        slog::warn!(log, "Failed to reprocess job results, marking as Failed"; "job_id" => ?job.id, "error" => %e);
+        slog::warn!(log, "Failed to reprocess job results, marking as Failed"; "job_id" => ?job.id, "error" => %e, "cause" => &e.internal_message);
     }
     if let Err(e) = finish_processing(log, context, job, output, processed, now).await {
         slog::error!(log, "Failed to give a reprocessed job its outcome"; "job_id" => ?job.id, "error" => %e);

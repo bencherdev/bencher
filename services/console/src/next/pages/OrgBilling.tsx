@@ -14,8 +14,10 @@ import {
 	type JSX,
 	Match,
 	Show,
+	Suspense,
 	Switch,
 	createSignal,
+	lazy,
 	onMount,
 } from "solid-js";
 import type {
@@ -25,6 +27,7 @@ import type {
 	JsonLicensePeak,
 	JsonPlan,
 	JsonPlanPortal,
+	JsonUpdatePlan,
 } from "../../types/bencher";
 import { useAccount } from "../account/context";
 import { ApiError } from "../api";
@@ -126,7 +129,14 @@ const OrgBilling = () => {
 					<OrganizationNotFound />
 				</Match>
 				<Match when={manage().data === false}>{null}</Match>
-				<Match when={manage().data && usage().data}>
+				{/* The cards name the organization, so they wait until a read of it has answered or failed once. The start of a later read keeps them. */}
+				<Match
+					when={
+						manage().data &&
+						(organization().isFetched || organization().failureReason) &&
+						usage().data
+					}
+				>
 					{(shown) => (
 						<UsageView
 							usage={shown()}
@@ -164,6 +174,9 @@ const OrgBilling = () => {
 };
 
 export default OrgBilling;
+
+// The usage alerts load this chunk rather than split these into one of their own.
+export { estimate, price } from "../organization/billing";
 
 /** Stripe's return: its handler loads only with one, records the plan once, and says how that went. */
 const useCheckoutReturn = (organization: () => string) => {
@@ -288,8 +301,32 @@ const UsageView = (props: { usage: Usage; name: string; stored: string }) => {
 	);
 };
 
+// Loaded for a plan with an alert to set, in the space the page holds for it.
+const UsageAlerts = lazy(() =>
+	import("../organization/UsageAlerts").catch(() => ({
+		default: () => (
+			<Banner status="error" role="alert">
+				Usage alerts did not load
+			</Banner>
+		),
+	})),
+);
+
 const levelName = (level: string) =>
 	`${level.charAt(0).toUpperCase()}${level.slice(1)}`;
+
+const ContactUs = (props: { size?: "sm" }) => (
+	<a
+		class="ui-button"
+		data-variant="secondary"
+		data-size={props.size}
+		href={CONTACT}
+		target="_blank"
+		rel="noreferrer"
+	>
+		Contact us
+	</a>
+);
 
 const Stat = (props: { label: string; children: JSX.Element }) => (
 	<div class="field">
@@ -315,29 +352,8 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 	const client = useQueryClient();
 	const params = useParams();
 	const level = () => levelName(props.plan.level);
-	// Only Pro's price is a conversation where it stops.
-	const contact = () =>
-		props.plan.level === "pro" ? (
-			<a class="lnk" href={CONTACT} target="_blank" rel="noreferrer">
-				Get in touch
-			</a>
-		) : (
-			"-"
-		);
 	// An Enterprise plan ends with its contract, so its contact takes the place of cancel and resume.
 	const enterprise = () => props.plan.level === "enterprise";
-	const contactUs = (size?: "sm") => (
-		<a
-			class="ui-button"
-			data-variant="secondary"
-			data-size={size}
-			href={CONTACT}
-			target="_blank"
-			rel="noreferrer"
-		>
-			Contact us
-		</a>
-	);
 	const used = () => props.usage.active_series ?? 0;
 	const minutes = () => props.usage.runner_minutes ?? 0;
 	const tiers = () => props.plan.tiers ?? [];
@@ -349,20 +365,27 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 	const [failure, setFailure] = createSignal<string>();
 	let heading: HTMLHeadingElement | undefined;
 
+	/** Change the plan, and show it as the API answers. */
+	const change = async (update: JsonUpdatePlan) => {
+		const { data } = await api.send<JsonPlan>(
+			"PATCH",
+			`/v0/organizations/${props.usage.organization}/plan`,
+			update,
+		);
+		const plan = withoutPayer(data);
+		client.setQueryData<Usage>(
+			usageQuery(api, params.organization ?? "").queryKey,
+			(usage) => usage && { ...usage, plan },
+		);
+		return plan;
+	};
+
 	/** Schedule or clear the plan's end with this period. */
 	const schedule = async (cancel: boolean) => {
 		setBusy(true);
 		setFailure(undefined);
 		try {
-			const { data } = await api.send<JsonPlan>(
-				"PATCH",
-				`/v0/organizations/${props.usage.organization}/plan`,
-				{ cancel_at_period_end: cancel },
-			);
-			client.setQueryData<Usage>(
-				usageQuery(api, params.organization ?? "").queryKey,
-				(usage) => usage && { ...usage, plan: withoutPayer(data) },
-			);
+			await change({ cancel_at_period_end: cancel });
 			setConfirming(false);
 			// The control that held focus is gone.
 			heading?.focus();
@@ -410,7 +433,7 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 					>
 						<span class="toolbar">
 							<span class="muted sm">Ends {fullDay(end())}</span>
-							<Show when={!enterprise()} fallback={contactUs("sm")}>
+							<Show when={!enterprise()} fallback={<ContactUs size="sm" />}>
 								<Button
 									size="sm"
 									disabled={busy()}
@@ -457,7 +480,7 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 						</Stat>
 						<Stat label="Estimated bill">
 							<span class="figure">
-								{bill() === undefined ? contact() : usd(bill() ?? 0)}
+								{bill() === undefined ? "-" : usd(bill() ?? 0)}
 							</span>
 							<span class="muted sm">Charged {shortDay(end())}</span>
 						</Stat>
@@ -480,7 +503,23 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 										return (
 											<tr>
 												<td>{now() ? <b>{band.range}</b> : band.range}</td>
-												<td>{band.price ?? contact()}</td>
+												<td>
+													{band.contact ? (
+														<div class="toolbar">
+															{band.price}{" "}
+															<a
+																class="lnk"
+																href={CONTACT}
+																target="_blank"
+																rel="noreferrer"
+															>
+																Get in touch
+															</a>
+														</div>
+													) : (
+														(band.price ?? "-")
+													)}
+												</td>
 												<td class="act">
 													<Show when={now()}>
 														<span class="newtag">This period</span>
@@ -495,6 +534,11 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 					</Show>
 				</div>
 			</section>
+			<Show when={props.plan.bare_metal_alert}>
+				<Suspense fallback={<Skeleton size="card" class="hold-alerts" />}>
+					<UsageAlerts plan={props.plan} series={used()} save={change} />
+				</Suspense>
+			</Show>
 			<Payment
 				organization={props.usage.organization}
 				card={props.plan.card}
@@ -518,7 +562,7 @@ const Paid = (props: { usage: Usage; plan: Plan; name: string }) => {
 									</p>
 								</Show>
 							</div>
-							<Show when={!enterprise()} fallback={contactUs()}>
+							<Show when={!enterprise()} fallback={<ContactUs />}>
 								<Button
 									variant="danger"
 									aria-haspopup="dialog"
@@ -742,15 +786,7 @@ const Plans = (props: { organization: string }) => {
 					"Enterprise",
 					"Custom",
 					["Single sign-on", "Custom bare metal runners"],
-					<a
-						class="ui-button"
-						data-variant="secondary"
-						href={CONTACT}
-						target="_blank"
-						rel="noreferrer"
-					>
-						Contact us
-					</a>,
+					<ContactUs />,
 				)}
 			</div>
 			<Show when={failure()}>
@@ -959,16 +995,7 @@ const LicenseKey = (props: {
 				</Show>
 				<Show when={!licensed()}>
 					<span class="spacer" />
-					<a
-						class="ui-button"
-						data-variant="secondary"
-						data-size="sm"
-						href={CONTACT}
-						target="_blank"
-						rel="noreferrer"
-					>
-						Contact us
-					</a>
+					<ContactUs size="sm" />
 				</Show>
 			</div>
 			<div class="formrows">

@@ -26,7 +26,7 @@
 	"github_grant_invalid": "从 Bencher Console 中该项目的设置重新发起 GitHub 关联，并在其过期前完成。",
 	"github_repositories_unreadable": "从 Bencher Console 中该项目的设置重新发起 GitHub 关联。来自 GitHub 的每个代码只能使用一次。",
 	"webhook_payload_invalid": "将 GitHub App 的 webhook 内容类型设置为 `application/json`。请参阅 [GitHub App](/zh/docs/guides/github-app/#关联的仓库)。",
-	"no_metered_plan": "只能取消或恢复按用量计费的计划。要终止许可证计划，请使用 [`bencher plan delete`](/zh/docs/reference/cli/plan/delete/)。",
+	"no_metered_plan": "只能更新按用量计费的计划。要终止许可证计划，请使用 [`bencher plan delete`](/zh/docs/reference/cli/plan/delete/)。",
 	"plan_attach_refused": "使用 [`bencher plan create --subscription`](/zh/docs/reference/cli/plan/create/#--subscription) 关联一个有效订阅，该订阅只指明此组织，不指明其他组织。",
 	"run_project_missing": "将 [`--project`](/zh/docs/reference/cli/run/#--project) 或 `BENCHER_PROJECT` 设置为项目 slug 或 UUID。对 API 的请求在 `project` 字段中指定它。如需创建尚不存在的项目，还需发送 `context`。",
 	"image_invalid": "检查 [`--image`](/zh/docs/reference/cli/run/#--image) 中的镜像引用，并先将该标签推送到 Bencher 注册表中该项目的仓库。请参阅[镜像](/zh/docs/concepts/images/)。",

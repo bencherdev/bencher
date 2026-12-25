@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Начните связывание с GitHub заново из настроек проекта в Bencher Console и завершите его до истечения срока.",
 	"github_repositories_unreadable": "Начните связывание с GitHub заново из настроек проекта в Bencher Console. Каждый код от GitHub работает один раз.",
 	"webhook_payload_invalid": "Задайте тип содержимого вебхука GitHub App как `application/json`. См. [GitHub App](/ru/docs/guides/github-app/#связанные-репозитории).",
-	"no_metered_plan": "Отменяйте или возобновляйте только план с оплатой по использованию. Чтобы завершить лицензионный план, используйте [`bencher plan delete`](/ru/docs/reference/cli/plan/delete/).",
+	"no_metered_plan": "Обновляйте только план с оплатой по использованию. Чтобы завершить лицензионный план, используйте [`bencher plan delete`](/ru/docs/reference/cli/plan/delete/).",
 	"plan_attach_refused": "Привяжите активную подписку, которая называет эту организацию и никакую другую, с помощью [`bencher plan create --subscription`](/ru/docs/reference/cli/plan/create/#--subscription).",
 	"run_project_missing": "Задайте в [`--project`](/ru/docs/reference/cli/run/#--project) или `BENCHER_PROJECT` слаг или UUID проекта. Запрос к API называет его в поле `project`. Чтобы создать проект, которого еще нет, передайте также `context`.",
 	"image_invalid": "Проверьте ссылку на образ в [`--image`](/ru/docs/reference/cli/run/#--image) и сначала отправьте тег в репозиторий проекта в реестре Bencher. См. [образы](/ru/docs/concepts/images/).",

@@ -222,7 +222,7 @@
         "api"
       ],
       "status": 400,
-      "cause": "The organization has no metered subscription, so its cancellation cannot change."
+      "cause": "The organization has no metered subscription, so its plan cannot be updated."
     },
     {
       "code": "plan_attach_refused",

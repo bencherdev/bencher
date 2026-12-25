@@ -226,6 +226,7 @@ mod tests {
             .unwrap();
         let plan = (
             schema::plan::organization_id.eq(organization_id),
+            schema::plan::bare_metal_alert.eq(0),
             schema::plan::created.eq(DateTime::TEST),
             schema::plan::modified.eq(DateTime::TEST),
         );

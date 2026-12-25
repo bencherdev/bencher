@@ -9,8 +9,8 @@
 //! stored bytes, and the limits of each plan.
 
 use bencher_api_tests::{
-    TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
-    helpers::{insert_metered_plan, set_visibility},
+    LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
+    helpers::{insert_metered_plan, post_series, set_visibility},
     license::stripe_cloud,
     stripe_stub::{self as stub, StripeStub, StubObjects, deal_item, pro_item},
 };
@@ -778,6 +778,75 @@ async fn bencher_cloud_limits_follow_the_subscription() {
         }
         holds_limit(&server, &user, &project, limit).await;
     }
+}
+
+// Fails if a report or an upload whose plan cannot be read answers with the plan's subscription, by
+// the plan or by Stripe's own error, or with the amount it alerts on, or if Stripe's error is not
+// in the log and in 1 event for Sentry.
+#[test]
+fn an_unreadable_plan_is_in_no_answer() {
+    const CAUSE: &str = "No such subscription: 'sub_unreadable'";
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to build the runtime");
+    let log = LogCapture::default();
+    let (_stub, server, user, project, report) = runtime.block_on(async {
+        let stub = StripeStub::new(StubObjects::default()).await;
+        let server = TestServer::new_with_options(TestServerOptions {
+            cloud: Some(stripe_cloud(&stub)),
+            artifact_limits: Some(LIMITS),
+            log: Some(log.logger()),
+            ..TestServerOptions::default()
+        })
+        .await;
+        let (user, org, project) = org_with_project(&server, "unreadable-plan").await;
+        let report = new_report(&server, &user, &project).await;
+        insert_metered_plan(&server, &org, "sub_unreadable");
+        diesel::update(schema::plan::table)
+            .set((
+                schema::plan::bare_metal_alert.eq(1),
+                schema::plan::bare_metal_alert_amount.eq(4_823_917),
+            ))
+            .execute(&mut server.db_conn())
+            .expect("Failed to set the alert");
+        (stub, server, user, project, report)
+    });
+
+    let mut answers = Vec::new();
+    let events = sentry::test::with_captured_events(|| {
+        runtime.block_on(async {
+            answers.push((
+                "plan_not_found",
+                start(&server, Some(&user.token), &project, report, "a.bin", 1).await,
+            ));
+            answers.push((
+                "subscription_not_found",
+                post_series(&server, &user, &project, 1).await,
+            ));
+        });
+    });
+    for (code, (status, body)) in &answers {
+        assert_eq!(*status, StatusCode::NOT_FOUND, "{body}");
+        assert!(body.contains(&format!("\"{code}\"")), "{body}");
+        for private in ["sub_unreadable", "4823917"] {
+            assert!(!body.contains(private), "{body}");
+        }
+    }
+    let causes = events
+        .iter()
+        .flat_map(|event| event.exception.iter().filter_map(|e| e.value.as_deref()))
+        .filter(|value| {
+            value.starts_with("Failed to send billing request") && value.contains(CAUSE)
+        })
+        .count();
+    assert_eq!((events.len(), causes), (2, 2), "{events:?}");
+    let logged = log
+        .lines()
+        .iter()
+        .filter(|line| line.contains(CAUSE))
+        .count();
+    assert_eq!(logged, 2, "{:?}", log.lines());
 }
 
 // Fails if a Self-Hosted organization's limit does not follow its license: Free without one,
