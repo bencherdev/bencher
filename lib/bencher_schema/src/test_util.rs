@@ -844,6 +844,7 @@ pub fn create_plot(
             schema::plot::y_axis.eq(YAxis::Auto),
             schema::plot::points.eq(0),
             schema::plot::window.eq(2_592_000i64),
+            schema::plot::formulas.eq("[]"),
             schema::plot::created.eq(DateTime::TEST),
             schema::plot::modified.eq(DateTime::TEST),
         ))
@@ -892,16 +893,6 @@ pub fn get_plot_benchmarks(conn: &mut SqliteConnection, plot_id: PlotId) -> Vec<
         .select(schema::plot_benchmark::benchmark_id)
         .load(conn)
         .expect("Failed to get plot benchmarks")
-}
-
-/// Get plot measure IDs.
-pub fn get_plot_measures(conn: &mut SqliteConnection, plot_id: PlotId) -> Vec<MeasureId> {
-    schema::plot_measure::table
-        .filter(schema::plot_measure::plot_id.eq(plot_id))
-        .order(schema::plot_measure::rank.asc())
-        .select(schema::plot_measure::measure_id)
-        .load(conn)
-        .expect("Failed to get plot measures")
 }
 
 /// IDs a job row needs: its organization, report, and spec.

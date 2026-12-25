@@ -147,6 +147,9 @@ Notes:
   A formula draws a line for each metric name that every measure it reads reported,
   and none for a variant where a parameter it reads is missing or is not a number.
   No threshold checks its lines.
+  `create_plot` and `update_plot` take the same `formulas`, and a plot that has them
+  needs no `measures`. On `update_plot`, `formulas` replaces everything the plot draws,
+  and `measures` alone replaces only its measures.
   It returns the plot the console draws: `lines` that index into tables of
   branches, testbeds, benchmarks, variants, measures, formulas, and threshold models,
   with values aligned to shared `points`. `points.x` holds each point's report

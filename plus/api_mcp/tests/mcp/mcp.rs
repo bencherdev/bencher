@@ -883,6 +883,90 @@ async fn mcp_project_key_create_and_update_plot() {
     assert_eq!(reports.get("points"), None, "{reports}");
 }
 
+// The plot tools take `formulas`: the create needs no `measures`, the update takes them beside a
+// title or its `null`, and both say so
+#[tokio::test]
+async fn mcp_create_and_update_plot_take_formulas() {
+    let server = TestServer::new_at(at(PLOT_NOW)).await;
+    let (user, project) = plot_project(&server, "saves-formulas").await;
+    let seeded = seed_plot(&server, &user, &project).await;
+    let latency = json!({ "measure": seeded["measures"] });
+    let call = async |name: &str, mut arguments: Value| {
+        arguments["project"] = seeded["project"].clone();
+        let request = call_tool_request(name, &arguments);
+        tool_content(&mcp_result(&server, Some(&user.token), &request).await)
+    };
+    let rate = json!({ "expression": "1e9 / latency", "units": "ops" });
+    let bound_rate = json!({
+        "expression": "1e9 / latency",
+        "variables": { "latency": latency },
+        "units": "ops",
+    });
+    let plot = call(
+        "create_plot",
+        json!({
+            "lower_value": false,
+            "upper_value": false,
+            "lower_boundary": false,
+            "upper_boundary": false,
+            "x_axis": "date_time",
+            "window": 2_592_000,
+            "branches": [seeded["branches"]],
+            "testbeds": [seeded["testbeds"]],
+            "benchmarks": [seeded["benchmarks"]],
+            "formulas": [rate],
+        }),
+    )
+    .await;
+    assert_eq!(plot["formulas"], json!([bound_rate]), "{plot}");
+
+    for (title, factor) in [(json!("Work"), 2), (Value::Null, 3)] {
+        let updated = call(
+            "update_plot",
+            json!({
+                "plot": plot["uuid"],
+                "title": title,
+                "formulas": [{ "expression": format!("{factor} * threads / latency"), "units": "x" }],
+            }),
+        )
+        .await;
+        assert_eq!(updated["title"], title, "{updated}");
+        assert_eq!(
+            updated["formulas"],
+            json!([{
+                "expression": format!("{factor} * threads / latency"),
+                "variables": { "latency": latency, "threads": { "parameter": "threads" } },
+                "units": "x",
+            }]),
+            "{updated}"
+        );
+    }
+
+    let tools = mcp_result(
+        &server,
+        Some(&user.token),
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await;
+    for name in ["create_plot", "update_plot"] {
+        let tool = tools["tools"]
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == name))
+            .unwrap_or_else(|| panic!("Missing {name}: {tools}"));
+        assert!(
+            tool["inputSchema"].to_string().contains("\"formulas\""),
+            "{tool}"
+        );
+        assert!(
+            tool["description"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("`formulas`"),
+            "{tool}"
+        );
+    }
+}
+
 // The threshold tools take and show a changepoint model and its significance, and the update tool
 // removes it with null.
 #[tokio::test]

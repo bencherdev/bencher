@@ -1,6 +1,6 @@
 use bencher_json::{
-    BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, ParameterSet, PlotUuid,
-    ProjectResourceId, ResourceName, TestbedUuid, Window,
+    BenchmarkUuid, BranchUuid, Index, JsonNewFormula, MeasureUuid, MetricName, ParameterSet,
+    PlotUuid, ProjectResourceId, ResourceName, TestbedUuid, Window,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -127,10 +127,17 @@ pub struct CliPlotCreate {
     #[clap(long, value_name = "JSON")]
     pub parameters: Vec<ParameterSet>,
 
-    /// The measures to include in the plot.
-    /// At least one measure must be specified.
-    #[clap(long, required = true, value_name = "MEASURE")]
+    /// The measures to include in the plot, before its formulas.
+    /// At least one measure or formula must be specified.
+    #[clap(long, required_unless_present = "formula", value_name = "MEASURE")]
     pub measures: Vec<MeasureUuid>,
+
+    /// The formulas to include in the plot, as a JSON object (ex: `{"expression": "1e9 / latency", "units": "operations / second (ops/s)"}`).
+    /// A name in the expression reads the measure with that slug, or else the parameter with that key.
+    /// To read anything else, bind the name in `variables` (ex: `{"t": {"measure": "<UUID>", "metric": "p99"}}`).
+    /// Repeat the option to include more than one formula.
+    #[clap(long, value_name = "JSON")]
+    pub formula: Vec<JsonNewFormula>,
 
     /// The metrics to draw, by name.
     /// Repeat the option to draw more than one metric.
@@ -258,11 +265,16 @@ pub struct CliPlotUpdate {
     #[clap(long, value_name = "JSON")]
     pub parameters: Option<Vec<ParameterSet>>,
 
-    /// The measures to include in the plot.
-    /// Replaces the current measures for the plot.
-    /// At least one measure must be specified.
+    /// The measures to include in the plot, before its formulas.
+    /// Replaces the current measures for the plot, and keeps its other formulas unless `--formula` is set.
     #[clap(long, value_name = "MEASURE")]
     pub measures: Option<Vec<MeasureUuid>>,
+
+    /// The formulas to include in the plot, as a JSON object (ex: `{"expression": "1e9 / latency", "units": "operations / second (ops/s)"}`).
+    /// Replaces the current measures and formulas for the plot.
+    /// Repeat the option to include more than one formula.
+    #[clap(long, value_name = "JSON")]
+    pub formula: Option<Vec<JsonNewFormula>>,
 
     /// The metrics to draw, by name.
     /// Replaces the current metrics for the plot.

@@ -1,11 +1,11 @@
-use bencher_client::types::{JsonNewPlot, ParameterFilterInput};
+use bencher_client::types::{JsonNewFormula, JsonNewPlot, ParameterFilterInput};
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, ProjectResourceId, ResourceName,
     TestbedUuid, Window,
     project::plot::{PlotPoints, XAxis, YAxis},
 };
 
-use super::{PlotError, metric_filter};
+use super::{PlotError, client_formulas, metric_filter};
 use crate::{
     CliError,
     bencher::{
@@ -37,6 +37,7 @@ pub struct Create {
     pub benchmarks: Vec<BenchmarkUuid>,
     pub parameters: Option<ParameterFilterInput>,
     pub measures: Vec<MeasureUuid>,
+    pub formulas: Vec<JsonNewFormula>,
     pub metrics: Vec<MetricName>,
     pub backend: AuthBackend,
 }
@@ -62,6 +63,7 @@ impl TryFrom<CliPlotCreate> for Create {
             benchmarks,
             parameters,
             measures,
+            formula,
             metric,
             backend,
         } = create;
@@ -96,6 +98,7 @@ impl TryFrom<CliPlotCreate> for Create {
             benchmarks,
             parameters,
             measures,
+            formulas: client_formulas(formula)?,
             metrics: metric,
             backend: backend.try_into()?,
         })
@@ -120,6 +123,7 @@ impl From<Create> for JsonNewPlot {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             ..
         } = create;
@@ -150,6 +154,7 @@ impl From<Create> for JsonNewPlot {
             benchmarks: benchmarks.into_iter().map(Into::into).collect(),
             parameters,
             measures: measures.into_iter().map(Into::into).collect(),
+            formulas,
             metrics: (!metrics.is_empty()).then(|| metric_filter(metrics)),
             hidden: None,
             focus: None,
@@ -177,7 +182,7 @@ impl SubCmd for Create {
 #[cfg(test)]
 mod tests {
     use bencher_client::types::JsonNewPlot;
-    use clap::Parser as _;
+    use clap::{Parser as _, error::ErrorKind};
 
     use super::Create;
     use crate::parser::project::plot::CliPlotCreate;
@@ -227,6 +232,48 @@ mod tests {
     fn plot_create_sends_its_points() {
         assert_eq!(body(&[])["points"], "reports");
         assert_eq!(body(&["--points", "median"])["points"], "median");
+    }
+
+    /// Kills: a `--formula` the conversion drops, cuts to its first, or changes, and one with no
+    /// `variables` that sends some.
+    #[test]
+    fn plot_create_sends_every_formula() {
+        let formulas = [
+            r#"{"expression":"1e9 / latency","units":"operations / second (ops/s)"}"#,
+            r#"{"name":"Slow","expression":"t","variables":{"t":{"measure":"3a5d9d3b-af4e-4dbe-8c6a-4e5f60718293","metric":"p99"}}}"#,
+            r#"{"expression":"n / t","variables":{"n":{"parameter":"Input Size"}},"units":"x"}"#,
+        ];
+        let body = body(&formulas.map(|formula| ["--formula", formula]).concat());
+        let expected =
+            formulas.map(|formula| serde_json::from_str::<serde_json::Value>(formula).unwrap());
+        assert_eq!(body["formulas"], serde_json::json!(expected));
+        assert_eq!(
+            body["measures"],
+            serde_json::json!(["3a5d9d3b-af4e-4dbe-8c6a-4e5f60718293"])
+        );
+    }
+
+    /// Kills: a create that still needs `--measures` beside a `--formula`, one that needs neither,
+    /// and one that takes a formula the API would refuse to read.
+    #[test]
+    fn plot_create_needs_a_measure_or_a_formula() {
+        let without = PLOT
+            .iter()
+            .copied()
+            .filter(|arg| *arg != "--measures" && *arg != "3a5d9d3b-af4e-4dbe-8c6a-4e5f60718293")
+            .collect::<Vec<_>>();
+        let parse = |flags: &[&str]| {
+            CliPlotCreate::try_parse_from(without.iter().chain(flags)).map_err(|error| error.kind())
+        };
+        parse(&["--formula", r#"{"expression":"latency"}"#]).unwrap();
+        assert_eq!(parse(&[]).unwrap_err(), ErrorKind::MissingRequiredArgument);
+        for formula in ["latency", r#"{"expression":"log(latency)","units":"x"}"#] {
+            assert_eq!(
+                parse(&["--formula", formula]).unwrap_err(),
+                ErrorKind::ValueValidation,
+                "{formula}"
+            );
+        }
     }
 
     fn body(flags: &[&str]) -> serde_json::Value {

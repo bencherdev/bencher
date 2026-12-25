@@ -1,5 +1,5 @@
 use bencher_client::types::{
-    JsonPlotPatch, JsonPlotPatchNull, JsonUpdatePlot, ParameterFilterInput,
+    JsonNewFormula, JsonPlotPatch, JsonPlotPatchNull, JsonUpdatePlot, ParameterFilterInput,
 };
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, PlotUuid, ProjectResourceId,
@@ -7,7 +7,7 @@ use bencher_json::{
     project::plot::{PlotPoints, XAxis, YAxis},
 };
 
-use super::{PlotError, metric_filter};
+use super::{PlotError, client_formulas, metric_filter};
 use crate::{
     CliError,
     bencher::{
@@ -43,6 +43,7 @@ pub struct Update {
     pub benchmarks: Option<Vec<BenchmarkUuid>>,
     pub parameters: Option<ParameterFilterInput>,
     pub measures: Option<Vec<MeasureUuid>>,
+    pub formulas: Option<Vec<JsonNewFormula>>,
     pub metrics: Option<Vec<MetricName>>,
     pub backend: AuthBackend,
 }
@@ -69,6 +70,7 @@ impl TryFrom<CliPlotUpdate> for Update {
             benchmarks,
             parameters,
             measures,
+            formula,
             metric,
             backend,
         } = update;
@@ -105,6 +107,7 @@ impl TryFrom<CliPlotUpdate> for Update {
             benchmarks,
             parameters,
             measures,
+            formulas: formula.map(client_formulas).transpose()?,
             metrics,
             backend: backend.try_into()?,
         })
@@ -129,6 +132,7 @@ impl From<Update> for JsonUpdatePlot {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             ..
         } = update;
@@ -170,6 +174,7 @@ impl From<Update> for JsonUpdatePlot {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             hidden: None,
             focus: None,
@@ -226,6 +231,7 @@ fn clear_title(patch: JsonPlotPatch) -> JsonPlotPatchNull {
         benchmarks,
         parameters,
         measures,
+        formulas,
         metrics,
         hidden,
         focus,
@@ -247,6 +253,7 @@ fn clear_title(patch: JsonPlotPatch) -> JsonPlotPatchNull {
         benchmarks,
         parameters,
         measures,
+        formulas,
         metrics,
         hidden,
         focus,
@@ -379,6 +386,22 @@ mod tests {
             assert_eq!(body(title).get("points"), None, "{title:?}");
             let body = body(&[title, &["--points", "median"]].concat());
             assert_eq!(body["points"], "median", "{body}");
+        }
+    }
+
+    /// Kills: a `--formula` the update drops, on the patch with a new title or on the patch that
+    /// removes the title, and an update without it that sends a list, which clears the plot's.
+    #[test]
+    fn plot_update_sends_its_formulas_only_when_given() {
+        for title in [None, Some("new title"), Some("_")] {
+            let title = title.map(|title| ["--title", title]);
+            let title = title.as_ref().map_or(&[][..], |title| title.as_slice());
+            assert_eq!(body(title).get("formulas"), None, "{title:?}");
+            let formula = r#"{"expression":"1e9 / latency","units":"x"}"#;
+            let body = body(&[title, &["--formula", formula, "--formula", formula]].concat());
+            let formula: serde_json::Value = serde_json::from_str(formula).unwrap();
+            assert_eq!(body["formulas"], serde_json::json!([formula, formula]));
+            assert_eq!(body["measures"], serde_json::Value::Null, "{body}");
         }
     }
 

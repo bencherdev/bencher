@@ -12839,6 +12839,115 @@
         "type": "integer",
         "format": "int32"
       },
+      "Expression": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "FormulaBinding": {
+        "description": "What a variable of a formula reads.",
+        "anyOf": [
+          {
+            "description": "A metric of a measure, in the same report, iteration, branch, testbed, and variant.",
+            "type": "object",
+            "properties": {
+              "measure": {
+                "description": "The UUID of the measure.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MeasureUuid"
+                  }
+                ]
+              },
+              "metric": {
+                "nullable": true,
+                "description": "The name of the metric. If not set, the formula draws a line for each metric name, and every variable without one reads that same name.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MetricName"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "measure"
+            ]
+          },
+          {
+            "description": "The value of a parameter of the variant.",
+            "type": "object",
+            "properties": {
+              "parameter": {
+                "description": "The key of the parameter.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ParameterKey"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "parameter"
+            ]
+          }
+        ]
+      },
+      "FormulaBindingInput": {
+        "description": "What a variable of a formula reads.",
+        "anyOf": [
+          {
+            "description": "A metric of a measure, in the same report, iteration, branch, testbed, and variant.",
+            "type": "object",
+            "properties": {
+              "measure": {
+                "description": "The UUID of the measure.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MeasureUuid"
+                  }
+                ]
+              },
+              "metric": {
+                "nullable": true,
+                "description": "The name of the metric. If not set, the formula draws a line for each metric name, and every variable without one reads that same name.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MetricName"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "measure"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "The value of a parameter of the variant.",
+            "type": "object",
+            "properties": {
+              "parameter": {
+                "description": "The key of the parameter.",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ParameterKey"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "parameter"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "FormulaVariablesInput": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/FormulaBindingInput"
+        },
+        "maxProperties": 8
+      },
       "GitHash": {
         "type": "string"
       },
@@ -14080,6 +14189,45 @@
           "max",
           "mean",
           "median"
+        ]
+      },
+      "JsonFormula": {
+        "description": "A calculation on a plot, with every variable bound.",
+        "type": "object",
+        "properties": {
+          "expression": {
+            "description": "The expression of the formula over its variables.",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "description": "The name of the formula. Absent when it has none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "description": "The units of the values that the formula calculates. Absent when the formula is only a measure, which has units of its own.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "variables": {
+            "description": "What each variable of the expression reads.",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormulaBinding"
+            }
+          }
+        },
+        "required": [
+          "expression",
+          "variables"
         ]
       },
       "JsonGitHub": {
@@ -15736,6 +15884,50 @@
           }
         }
       },
+      "JsonNewFormula": {
+        "description": "A calculation on a plot, as input.\n\nAn unknown field is refused, so a formula from a newer client never draws as something else.",
+        "type": "object",
+        "properties": {
+          "expression": {
+            "description": "The expression of the formula over its variables, such as `1e9 * input_bytes / latency`. It holds numbers, variables, `+`, `-`, `*`, `/`, and parentheses. Maximum length is 256 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Expression"
+              }
+            ]
+          },
+          "name": {
+            "nullable": true,
+            "description": "The name of the formula. If not set, the formula is titled by its expression, or by its measure when it is only that measure. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "description": "The units of the values that the formula calculates. Required, except when the formula is only a measure, which has units of its own. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "variables": {
+            "description": "What each variable of the expression reads. A variable left out reads the measure with that slug, or else the parameter with that key, where any character that a variable cannot hold is written as `_`. An entry that the expression does not use is dropped. At most 8 entries may be specified.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FormulaVariablesInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false
+      },
       "JsonNewJobGitHub": {
         "description": "The GitHub Actions context of a detached run on the project's linked repository.\n\nBencher creates the run's GitHub check, completes it once the job finishes, and writes the pull request comment, with a token from the server's GitHub App.",
         "type": "object",
@@ -15965,6 +16157,14 @@
               }
             ]
           },
+          "formulas": {
+            "description": "The formulas to include in the plot, such as `1e9 / latency` in `operations / second (ops/s)`. A formula that is only a measure draws its lines, and any other draws lines calculated from the metrics of each report. Together with `measures`, at least one must be specified, and at most 8 different ones that read at most 8 measures.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonNewFormula"
+            },
+            "maxItems": 8
+          },
           "hidden": {
             "nullable": true,
             "description": "The keys of the lines to hide. If not set, or set to an empty list, the plot hides no line. At most 64 keys may be specified.",
@@ -16001,7 +16201,7 @@
             "type": "boolean"
           },
           "measures": {
-            "description": "The measures to include in the plot. At least one measure must be specified, and at most 8.",
+            "description": "Deprecated. The measures to include in the plot, before `formulas`. Each one is a formula that is only that measure.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MeasureUuid"
@@ -16090,7 +16290,6 @@
           "branches",
           "lower_boundary",
           "lower_value",
-          "measures",
           "testbeds",
           "upper_boundary",
           "upper_value",
@@ -17886,6 +18085,13 @@
               }
             ]
           },
+          "formulas": {
+            "description": "The formulas this plot draws, in order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonFormula"
+            }
+          },
           "hidden": {
             "nullable": true,
             "description": "The keys of the lines this plot hides. Absent when the plot hides no line.",
@@ -17911,6 +18117,7 @@
             "type": "boolean"
           },
           "measures": {
+            "description": "Deprecated. The measures among `formulas`: each one that the project still has and that is a formula with no metric and no name of its own.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MeasureUuid"
@@ -17985,6 +18192,7 @@
           "benchmarks",
           "branches",
           "created",
+          "formulas",
           "lower_boundary",
           "lower_value",
           "measures",
@@ -18029,6 +18237,15 @@
               }
             ]
           },
+          "formulas": {
+            "nullable": true,
+            "description": "The formulas to include in the plot, such as `1e9 / latency` in `operations / second (ops/s)`. Replaces every current formula for the plot, its measures included. Together with `measures`, at least one must be specified, and at most 8 different ones that read at most 8 measures.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonNewFormula"
+            },
+            "maxItems": 8
+          },
           "hidden": {
             "nullable": true,
             "description": "The keys of the lines to hide. Replaces the current hidden lines for the plot. Set to `null` or to an empty list to hide no line. At most 64 keys may be specified.",
@@ -18068,7 +18285,7 @@
           },
           "measures": {
             "nullable": true,
-            "description": "The measures to include in the plot. Replaces the current measures for the plot. At least one measure must be specified, and at most 8.",
+            "description": "Deprecated. The measures to include in the plot, before its other formulas. Without `formulas`, replaces the current `measures` for the plot and keeps every other formula.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MeasureUuid"
@@ -18185,6 +18402,14 @@
                 "$ref": "#/components/schemas/LineKey"
               }
             ]
+          },
+          "formulas": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonNewFormula"
+            },
+            "maxItems": 8
           },
           "hidden": {
             "nullable": true,
@@ -22590,6 +22815,10 @@
           "maxProperties": 16
         },
         "maxItems": 8
+      },
+      "ParameterKey": {
+        "description": "The key of one benchmark parameter.\n\nA key names an input the benchmark ran with, so it is a name like every other name: non-empty, trimmed, and no longer than [`Self::MAX_LEN`].\n\nOrdering is deliberately absent. Parameters are canonicalized under [RFC 8785][jcs], which orders keys by UTF-16 code unit, and that is not the order a derived `Ord` gives. The canonicalizer owns the comparison.\n\n[jcs]: https://www.rfc-editor.org/rfc/rfc8785",
+        "type": "string"
       },
       "ParameterSet": {
         "type": "object",

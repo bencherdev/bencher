@@ -367,7 +367,7 @@
         "api"
       ],
       "status": 400,
-      "cause": "The plot has too few or too many entries of a dimension."
+      "cause": "The plot has too few or too many entries of a dimension, or a formula that it cannot draw."
     },
     {
       "code": "plot_limit",
@@ -760,14 +760,6 @@
       ],
       "status": 404,
       "cause": "The Plot Benchmark does not exist, or it is private and the request has no credential that can view it."
-    },
-    {
-      "code": "plot_measure_not_found",
-      "raised_by": [
-        "api"
-      ],
-      "status": 404,
-      "cause": "The Plot Measure does not exist, or it is private and the request has no credential that can view it."
     },
     {
       "code": "branch_not_found",
@@ -1697,6 +1689,14 @@
       ],
       "status": null,
       "cause": "The parameters filter is not valid JSON of parameters."
+    },
+    {
+      "code": "plot_formula_invalid",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "A formula of the plot could not be written for the API."
     },
     {
       "code": "plot_metric_invalid",

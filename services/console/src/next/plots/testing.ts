@@ -51,6 +51,10 @@ export const testTile = ({
 			{ length: measures },
 			(_, index) => `measure-${index}`,
 		),
+		formulas: Array.from({ length: measures }, (_, index) => ({
+			expression: "m",
+			variables: { m: { measure: `measure-${index}` } },
+		})),
 		created: "2026-09-01T00:00:00Z",
 		modified: "2026-09-01T00:00:00Z",
 	};

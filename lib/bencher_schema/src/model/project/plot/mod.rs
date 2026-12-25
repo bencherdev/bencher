@@ -1,11 +1,13 @@
+use std::collections::HashSet;
+
 use bencher_json::{
-    BenchmarkUuid, BranchUuid, DateTime, Index, JsonNewPlot, JsonPlot, MeasureUuid,
+    BenchmarkUuid, BranchUuid, DateTime, Index, JsonNewFormula, JsonNewPlot, JsonPlot, MeasureUuid,
     ParameterFilter, PlotUuid, ResourceName, TestbedUuid, Window,
     project::{
         perf::MAX_DIMENSION_ENTRIES,
         plot::{
             JsonPlotPatch, JsonPlotPatchNull, JsonUpdatePlot, LineKey, LineKeys, MAX_PLOTS,
-            MetricFilter, PlotLayout, PlotPoints, XAxis, YAxis,
+            MetricFilter, PlotFormulas, PlotLayout, PlotPoints, XAxis, YAxis,
         },
     },
 };
@@ -17,21 +19,19 @@ use super::{
     ProjectId, QueryProject,
     benchmark::{BenchmarkId, QueryBenchmark},
     branch::{BranchId, QueryBranch},
-    measure::{MeasureId, QueryMeasure},
     testbed::{QueryTestbed, TestbedId},
 };
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::{
-        BencherResource, ErrorCode, api_error, assert_parentage, resource_conflict_err,
-        resource_conflict_error, resource_not_found_err,
+        BencherResource, ErrorCode, InsertRefusal, api_error, assert_parentage,
+        resource_conflict_err, resource_conflict_error, resource_not_found_err,
     },
     macros::sql::last_insert_rowid,
     schema::{
         plot as plot_table, plot_benchmark as plot_benchmark_table,
-        plot_branch as plot_branch_table, plot_measure as plot_measure_table,
-        plot_testbed as plot_testbed_table,
+        plot_branch as plot_branch_table, plot_testbed as plot_testbed_table,
     },
     write_conn, write_transaction,
 };
@@ -39,14 +39,13 @@ use crate::{
 mod benchmark;
 mod branch;
 mod formula;
-mod measure;
 mod testbed;
 
-pub use formula::bind_formulas;
+pub use formula::{bind_formulas, known_measures};
 
 use benchmark::{InsertPlotBenchmark, QueryPlotBenchmark};
 use branch::{InsertPlotBranch, QueryPlotBranch};
-use measure::{InsertPlotMeasure, QueryPlotMeasure};
+use formula::{plot_formulas, plot_measures, with_measures};
 use testbed::{InsertPlotTestbed, QueryPlotTestbed};
 
 crate::macros::typed_id::typed_id!(PlotId);
@@ -115,6 +114,7 @@ pub struct QueryPlot {
     pub layout: Option<PlotLayout>,
     pub window: Window,
     pub parameters: Option<ParameterFilter>,
+    pub formulas: PlotFormulas,
     pub metrics: Option<MetricFilter>,
     pub hidden: Option<LineKeys>,
     pub focus: Option<LineKey>,
@@ -189,6 +189,7 @@ impl QueryPlot {
                     layout: None,
                     window: None,
                     parameters: None,
+                    formulas: None,
                     metrics: None,
                     hidden: None,
                     focus: None,
@@ -253,6 +254,7 @@ impl QueryPlot {
                 layout: None,
                 window: None,
                 parameters: None,
+                formulas: None,
                 metrics: None,
                 hidden: None,
                 focus: None,
@@ -285,18 +287,20 @@ impl QueryPlot {
         let branches = QueryPlotBranch::into_json_for_plot(conn, &self)?;
         let testbeds = QueryPlotTestbed::into_json_for_plot(conn, &self)?;
         let benchmarks = QueryPlotBenchmark::into_json_for_plot(conn, &self)?;
-        let measures = QueryPlotMeasure::into_json_for_plot(conn, &self)?;
-        Ok(self.into_json_with(project, branches, testbeds, benchmarks, measures))
+        let measures = known_measures(conn, project.id, &self.formulas.0)
+            .map_err(resource_not_found_err!(Measure, &self))?;
+        Ok(self.into_json_with(project, branches, testbeds, benchmarks, &measures))
     }
 
-    /// The plot as saved, with its dimensions already read in their order.
+    /// The plot as saved, with its dimensions already read in their order. `measures` holds every
+    /// measure that its formulas read and the project has.
     pub fn into_json_with(
         self,
         project: &QueryProject,
         branches: Vec<BranchUuid>,
         testbeds: Vec<TestbedUuid>,
         benchmarks: Vec<BenchmarkUuid>,
-        measures: Vec<MeasureUuid>,
+        measures: &HashSet<MeasureUuid>,
     ) -> JsonPlot {
         assert_parentage(
             BencherResource::Project,
@@ -317,6 +321,7 @@ impl QueryPlot {
             layout,
             window,
             parameters,
+            formulas: PlotFormulas(formulas),
             metrics,
             hidden,
             focus,
@@ -341,7 +346,8 @@ impl QueryPlot {
             testbeds,
             benchmarks,
             parameters,
-            measures,
+            measures: formula::plain_measures(&formulas, measures).collect(),
+            formulas,
             metrics,
             hidden,
             focus,
@@ -373,32 +379,62 @@ impl QueryPlot {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             hidden,
             focus,
         } = update.into();
 
-        // Phase 1: resolve the provided component UUIDs to IDs.
+        // Phase 1: resolve the provided component UUIDs to IDs, bind the provided formulas, and
+        // bound the provided measures.
         let component_ids = UpdateComponentIds::resolve(
             context,
             query_project,
             branches,
             testbeds,
-            benchmarks,
-            measures,
+            benchmarks.clone(),
         )
         .await?;
+        let (formulas, measures) = if let Some(formulas) = formulas {
+            let formulas = auth_conn!(context, |conn| {
+                let benchmarks = if let Some(benchmarks) = benchmarks {
+                    benchmarks
+                } else {
+                    QueryPlotBenchmark::into_json_for_plot(conn, self)?
+                };
+                plot_formulas(
+                    conn,
+                    query_project,
+                    &benchmarks,
+                    &measures.unwrap_or_default(),
+                    formulas,
+                    &self.formulas.0,
+                )?
+            });
+            (Some(formulas), None)
+        } else {
+            (None, measures.as_deref().map(plot_measures).transpose()?)
+        };
 
         // Phase 2: apply everything atomically in a single write transaction:
         // recompute the rank when a new index is requested (which may
-        // redistribute all plot ranks), apply the scalar changeset, and replace
-        // each provided component list (delete then re-insert).
+        // redistribute all plot ranks), put measures that come without formulas
+        // in place of those the plot has by then, apply the scalar changeset, and
+        // replace each provided component list (delete then re-insert).
         let modified = context.clock.now();
         write_transaction!(context, |conn| {
             let rank = if let Some(index) = index {
                 Some(self.update_rank(conn, query_project, index, modified)?)
             } else {
                 None
+            };
+            let formulas = if let Some(measures) = measures {
+                Some(
+                    with_measures(conn, query_project, self.id, &measures)
+                        .map_err(InsertRefusal::Refused)?,
+                )
+            } else {
+                formulas
             };
             let update_plot = UpdatePlot {
                 rank,
@@ -413,6 +449,7 @@ impl QueryPlot {
                 layout,
                 window,
                 parameters: parameters.map(canonical_parameters),
+                formulas: formulas.map(PlotFormulas),
                 metrics: metrics.map(canonical_metrics),
                 hidden: hidden.map(canonical_hidden),
                 focus,
@@ -425,12 +462,10 @@ impl QueryPlot {
                 component_ids.branches.as_deref(),
                 component_ids.testbeds.as_deref(),
                 component_ids.benchmarks.as_deref(),
-                component_ids.measures.as_deref(),
-            )
+            )?;
+            Ok::<_, InsertRefusal>(())
         })
-        .map_err(resource_conflict_err!(Plot, self))?;
-
-        Ok(())
+        .map_err(|e| e.into_http_error(BencherResource::Plot, self))
     }
 
     /// Apply a scalar changeset and replace each provided component list within an
@@ -443,7 +478,6 @@ impl QueryPlot {
         branch_ids: Option<&[BranchId]>,
         testbed_ids: Option<&[TestbedId]>,
         benchmark_ids: Option<&[BenchmarkId]>,
-        measure_ids: Option<&[MeasureId]>,
     ) -> diesel::QueryResult<()> {
         diesel::update(plot_table::table.filter(plot_table::id.eq(plot_id)))
             .set(update_plot)
@@ -466,13 +500,6 @@ impl QueryPlot {
             )
             .execute(conn)?;
             InsertPlotBenchmark::from_resolved(conn, plot_id, benchmark_ids)?;
-        }
-        if let Some(measure_ids) = measure_ids {
-            diesel::delete(
-                plot_measure_table::table.filter(plot_measure_table::plot_id.eq(plot_id)),
-            )
-            .execute(conn)?;
-            InsertPlotMeasure::from_resolved(conn, plot_id, measure_ids)?;
         }
         Ok(())
     }
@@ -505,6 +532,7 @@ pub struct InsertPlot {
     pub layout: Option<PlotLayout>,
     pub window: Window,
     pub parameters: Option<ParameterFilter>,
+    pub formulas: PlotFormulas,
     pub metrics: Option<MetricFilter>,
     pub hidden: Option<LineKeys>,
     pub focus: Option<LineKey>,
@@ -538,12 +566,13 @@ impl InsertPlot {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             hidden,
             focus,
         } = plot;
 
-        // Phase 1: Resolve UUIDs to IDs via read connections
+        // Phase 1: Resolve UUIDs to IDs and bind the formulas via read connections
         let branch_ids = resolve_component_ids!(
             context,
             query_project,
@@ -563,19 +592,19 @@ impl InsertPlot {
         let benchmark_ids = resolve_component_ids!(
             context,
             query_project,
-            benchmarks,
+            benchmarks.clone(),
             QueryBenchmark,
             "benchmark",
             "benchmarks"
         );
-        let measure_ids = resolve_component_ids!(
-            context,
+        let formulas = plot_formulas(
+            auth_conn!(context),
             query_project,
-            measures,
-            QueryMeasure,
-            "measure",
-            "measures"
-        );
+            &benchmarks,
+            &measures,
+            formulas,
+            &[],
+        )?;
 
         // Phase 2: Single write_conn + transaction for all writes
         let conn = write_conn!(context);
@@ -597,6 +626,7 @@ impl InsertPlot {
             layout,
             window,
             parameters: parameters.map(Into::into).and_then(canonical_parameters),
+            formulas: PlotFormulas(formulas),
             metrics: metrics.and_then(canonical_metrics),
             hidden: hidden.and_then(canonical_hidden),
             focus,
@@ -613,7 +643,6 @@ impl InsertPlot {
                 InsertPlotBranch::from_resolved(conn, plot_id, &branch_ids)?;
                 InsertPlotTestbed::from_resolved(conn, plot_id, &testbed_ids)?;
                 InsertPlotBenchmark::from_resolved(conn, plot_id, &benchmark_ids)?;
-                InsertPlotMeasure::from_resolved(conn, plot_id, &measure_ids)?;
 
                 diesel::QueryResult::Ok(plot_id)
             })
@@ -660,6 +689,7 @@ pub struct UpdatePlot {
     pub layout: Option<Option<PlotLayout>>,
     pub window: Option<Window>,
     pub parameters: Option<Option<ParameterFilter>>,
+    pub formulas: Option<PlotFormulas>,
     pub metrics: Option<Option<MetricFilter>>,
     pub hidden: Option<Option<LineKeys>>,
     pub focus: Option<Option<LineKey>>,
@@ -701,6 +731,7 @@ struct UpdatePlotFields {
     benchmarks: Option<Vec<BenchmarkUuid>>,
     parameters: Option<ParameterFilter>,
     measures: Option<Vec<MeasureUuid>>,
+    formulas: Option<Vec<JsonNewFormula>>,
     metrics: Option<MetricFilter>,
     hidden: Option<LineKeys>,
     focus: Option<Option<LineKey>>,
@@ -727,6 +758,7 @@ impl From<JsonUpdatePlot> for UpdatePlotFields {
                     benchmarks,
                     parameters,
                     measures,
+                    formulas,
                     metrics,
                     hidden,
                     focus,
@@ -748,6 +780,7 @@ impl From<JsonUpdatePlot> for UpdatePlotFields {
                     benchmarks,
                     parameters: parameters.map(Into::into),
                     measures,
+                    formulas,
                     metrics,
                     hidden,
                     focus,
@@ -771,6 +804,7 @@ impl From<JsonUpdatePlot> for UpdatePlotFields {
                     benchmarks,
                     parameters,
                     measures,
+                    formulas,
                     metrics,
                     hidden,
                     focus,
@@ -792,6 +826,7 @@ impl From<JsonUpdatePlot> for UpdatePlotFields {
                     benchmarks,
                     parameters: parameters.map(Into::into),
                     measures,
+                    formulas,
                     metrics,
                     hidden,
                     focus,
@@ -807,7 +842,6 @@ struct UpdateComponentIds {
     branches: Option<Vec<BranchId>>,
     testbeds: Option<Vec<TestbedId>>,
     benchmarks: Option<Vec<BenchmarkId>>,
-    measures: Option<Vec<MeasureId>>,
 }
 
 impl UpdateComponentIds {
@@ -817,7 +851,6 @@ impl UpdateComponentIds {
         branches: Option<Vec<BranchUuid>>,
         testbeds: Option<Vec<TestbedUuid>>,
         benchmarks: Option<Vec<BenchmarkUuid>>,
-        measures: Option<Vec<MeasureUuid>>,
     ) -> Result<Self, HttpError> {
         let branches = match branches {
             Some(uuids) => Some(resolve_component_ids!(
@@ -852,22 +885,10 @@ impl UpdateComponentIds {
             )),
             None => None,
         };
-        let measures = match measures {
-            Some(uuids) => Some(resolve_component_ids!(
-                context,
-                query_project,
-                uuids,
-                QueryMeasure,
-                "measure",
-                "measures"
-            )),
-            None => None,
-        };
         Ok(Self {
             branches,
             testbeds,
             benchmarks,
-            measures,
         })
     }
 }
@@ -878,12 +899,12 @@ mod tests {
 
     use bencher_json::{
         DateTime,
-        project::plot::{PlotPoints, XAxis, YAxis},
+        project::plot::{PlotFormulas, PlotPoints, XAxis, YAxis},
     };
 
     use super::{
         InsertPlot, PlotId, QueryPlot, Rank, UpdatePlot, benchmark::InsertPlotBenchmark,
-        branch::InsertPlotBranch, measure::InsertPlotMeasure, testbed::InsertPlotTestbed,
+        branch::InsertPlotBranch, testbed::InsertPlotTestbed,
     };
     use crate::{
         context::DbConnection,
@@ -891,9 +912,9 @@ mod tests {
         model::project::{ProjectId, QueryProject},
         schema,
         test_util::{
-            create_base_entities, create_benchmark, create_branch_with_head, create_measure,
-            create_plot, create_testbed, get_plot_benchmarks, get_plot_branches, get_plot_measures,
-            get_plot_rank, get_plot_testbeds, setup_test_db,
+            create_base_entities, create_benchmark, create_branch_with_head, create_plot,
+            create_testbed, get_plot_benchmarks, get_plot_branches, get_plot_rank,
+            get_plot_testbeds, setup_test_db,
         },
     };
 
@@ -1146,13 +1167,6 @@ mod tests {
             "bench1",
             "bench1",
         );
-        let measure = create_measure(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000040",
-            "latency",
-            "latency",
-        );
 
         // Calculate rank before the transaction
         let rank = QueryPlot::new_rank(&mut conn, &project, None).expect("Failed to get rank");
@@ -1176,6 +1190,7 @@ mod tests {
                     layout: None,
                     window: bencher_json::Window::try_from(2_592_000u32).unwrap(),
                     parameters: None,
+                    formulas: PlotFormulas(Vec::new()),
                     metrics: None,
                     hidden: None,
                     focus: None,
@@ -1189,7 +1204,6 @@ mod tests {
 
                 // Batch insert components
                 InsertPlotBranch::from_resolved(conn, plot_id, &[branch.branch_id])?;
-                InsertPlotMeasure::from_resolved(conn, plot_id, &[measure])?;
 
                 // Insert testbed and benchmark components
                 let ranker = bencher_rank::RankGenerator::new(1);
@@ -1221,7 +1235,6 @@ mod tests {
         );
         assert_eq!(get_plot_testbeds(&mut conn, plot_id), vec![testbed]);
         assert_eq!(get_plot_benchmarks(&mut conn, plot_id), vec![benchmark]);
-        assert_eq!(get_plot_measures(&mut conn, plot_id), vec![measure]);
     }
 
     /// Test that batch insert of plot components produces correct results.
@@ -1247,21 +1260,6 @@ mod tests {
             "00000000-0000-0000-0000-000000000013",
         );
 
-        let m1 = create_measure(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000040",
-            "latency",
-            "latency",
-        );
-        let m2 = create_measure(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000041",
-            "throughput",
-            "throughput",
-        );
-
         // Create a plot
         let plot_id = create_plot(
             &mut conn,
@@ -1270,10 +1268,9 @@ mod tests {
             1_000_000,
         );
 
-        // Batch insert branches and measures
+        // Batch insert branches
         conn.immediate_transaction(|conn| {
             InsertPlotBranch::from_resolved(conn, plot_id, &[b1.branch_id, b2.branch_id])?;
-            InsertPlotMeasure::from_resolved(conn, plot_id, &[m1, m2])?;
             diesel::QueryResult::Ok(())
         })
         .expect("Transaction failed");
@@ -1282,14 +1279,9 @@ mod tests {
         assert_eq!(branches.len(), 2);
         assert!(branches.contains(&b1.branch_id));
         assert!(branches.contains(&b2.branch_id));
-
-        let measures = get_plot_measures(&mut conn, plot_id);
-        assert_eq!(measures.len(), 2);
-        assert!(measures.contains(&m1));
-        assert!(measures.contains(&m2));
     }
 
-    /// Build a plot seeded with a single branch, testbed, benchmark, and measure.
+    /// Build a plot seeded with a single branch, testbed, and benchmark.
     fn seed_plot_with_components(
         conn: &mut DbConnection,
         project_id: ProjectId,
@@ -1298,7 +1290,6 @@ mod tests {
         super::BranchId,
         super::TestbedId,
         super::BenchmarkId,
-        super::MeasureId,
     ) {
         let branch = create_branch_with_head(
             conn,
@@ -1323,13 +1314,6 @@ mod tests {
             "bench1",
             "bench1",
         );
-        let measure = create_measure(
-            conn,
-            project_id,
-            "00000000-0000-0000-0000-000000000040",
-            "latency",
-            "latency",
-        );
         let plot_id = create_plot(
             conn,
             project_id,
@@ -1339,8 +1323,7 @@ mod tests {
         InsertPlotBranch::from_resolved(conn, plot_id, &[branch]).expect("seed branch");
         InsertPlotTestbed::from_resolved(conn, plot_id, &[testbed]).expect("seed testbed");
         InsertPlotBenchmark::from_resolved(conn, plot_id, &[benchmark]).expect("seed benchmark");
-        InsertPlotMeasure::from_resolved(conn, plot_id, &[measure]).expect("seed measure");
-        (plot_id, branch, testbed, benchmark, measure)
+        (plot_id, branch, testbed, benchmark)
     }
 
     /// A changeset that touches only `modified` (all other fields left unchanged).
@@ -1358,6 +1341,7 @@ mod tests {
             layout: None,
             window: None,
             parameters: None,
+            formulas: None,
             metrics: None,
             hidden: None,
             focus: None,
@@ -1369,10 +1353,10 @@ mod tests {
     fn apply_update_replaces_only_provided_components() {
         let mut conn = setup_test_db();
         let base = create_base_entities(&mut conn);
-        let (plot_id, branch, testbed, benchmark, measure) =
+        let (plot_id, branch, testbed, benchmark) =
             seed_plot_with_components(&mut conn, base.project_id);
 
-        // A second branch and measure to switch to.
+        // A second branch to switch to.
         let branch2 = create_branch_with_head(
             &mut conn,
             base.project_id,
@@ -1382,15 +1366,8 @@ mod tests {
             "00000000-0000-0000-0000-000000000013",
         )
         .branch_id;
-        let measure2 = create_measure(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000041",
-            "throughput",
-            "throughput",
-        );
 
-        // Replace branches with [branch, branch2] and measures with [measure2];
+        // Replace branches with [branch, branch2];
         // leave testbeds and benchmarks untouched (None).
         QueryPlot::apply_update(
             &mut conn,
@@ -1399,24 +1376,20 @@ mod tests {
             Some(&[branch, branch2]),
             None,
             None,
-            Some(&[measure2]),
         )
         .expect("apply_update failed");
 
         assert_eq!(get_plot_branches(&mut conn, plot_id), vec![branch, branch2]);
-        assert_eq!(get_plot_measures(&mut conn, plot_id), vec![measure2]);
         // Unprovided components are left as-is.
         assert_eq!(get_plot_testbeds(&mut conn, plot_id), vec![testbed]);
         assert_eq!(get_plot_benchmarks(&mut conn, plot_id), vec![benchmark]);
-        // The originally seeded measure was replaced.
-        assert!(!get_plot_measures(&mut conn, plot_id).contains(&measure));
     }
 
     #[test]
     fn apply_update_scalar_flags_and_axes() {
         let mut conn = setup_test_db();
         let base = create_base_entities(&mut conn);
-        let (plot_id, branch, testbed, benchmark, measure) =
+        let (plot_id, branch, testbed, benchmark) =
             seed_plot_with_components(&mut conn, base.project_id);
 
         // Toggle some flags and both axes; leave the rest unchanged (None).
@@ -1433,12 +1406,13 @@ mod tests {
             layout: None,
             window: None,
             parameters: None,
+            formulas: None,
             metrics: None,
             hidden: None,
             focus: None,
             modified: DateTime::TEST,
         };
-        QueryPlot::apply_update(&mut conn, plot_id, &update_plot, None, None, None, None)
+        QueryPlot::apply_update(&mut conn, plot_id, &update_plot, None, None, None)
             .expect("apply_update failed");
 
         let plot: QueryPlot = schema::plot::table
@@ -1457,7 +1431,6 @@ mod tests {
         assert_eq!(get_plot_branches(&mut conn, plot_id), vec![branch]);
         assert_eq!(get_plot_testbeds(&mut conn, plot_id), vec![testbed]);
         assert_eq!(get_plot_benchmarks(&mut conn, plot_id), vec![benchmark]);
-        assert_eq!(get_plot_measures(&mut conn, plot_id), vec![measure]);
     }
 
     /// Test that a non-default `y_axis` round-trips through insert and query.
@@ -1484,6 +1457,7 @@ mod tests {
             layout: None,
             window: bencher_json::Window::try_from(2_592_000u32).unwrap(),
             parameters: None,
+            formulas: PlotFormulas(Vec::new()),
             metrics: None,
             hidden: None,
             focus: None,

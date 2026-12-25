@@ -1,3 +1,5 @@
+use bencher_json::JsonNewFormula;
+
 use crate::{CliError, bencher::sub::SubCmd, parser::project::plot::CliPlot};
 
 mod create;
@@ -19,6 +21,8 @@ pub enum Plot {
 pub enum PlotError {
     #[error("Failed to send the plot parameters: {0}")]
     BadParameters(serde_json::Error),
+    #[error("Failed to send the plot formula: {0}")]
+    BadFormula(serde_json::Error),
     #[error("`--metric _` cannot be given with a metric name: `_` alone draws every metric again")]
     MetricBesideUnderscore,
 }
@@ -31,6 +35,7 @@ impl PlotError {
         use crate::code::CliCode;
         match self {
             Self::BadParameters(..) => CliCode::Cli(CliErrorCode::ParametersInvalid),
+            Self::BadFormula(..) => CliCode::Cli(CliErrorCode::PlotFormulaInvalid),
             Self::MetricBesideUnderscore => CliCode::Cli(CliErrorCode::PlotMetricInvalid),
         }
     }
@@ -64,4 +69,15 @@ impl SubCmd for Plot {
 
 fn metric_filter(metrics: Vec<bencher_json::MetricName>) -> bencher_client::types::MetricFilter {
     bencher_client::types::MetricFilter(metrics.into_iter().map(Into::into).collect())
+}
+
+/// The client spells a formula as plain JSON, so each one travels through it.
+fn client_formulas(
+    formulas: Vec<JsonNewFormula>,
+) -> Result<Vec<bencher_client::types::JsonNewFormula>, PlotError> {
+    formulas
+        .into_iter()
+        .map(|formula| serde_json::to_value(formula).and_then(serde_json::from_value))
+        .collect::<Result<_, _>>()
+        .map_err(PlotError::BadFormula)
 }
