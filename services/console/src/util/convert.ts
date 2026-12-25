@@ -159,9 +159,8 @@ export const prettyPrintFloat = (float: number | undefined) => {
 // Every metered plan is billed on monthly-active series via a Stripe tiered price. The
 // Console renders the ladder from `usage.plan.tiers` (the billed source of truth) instead
 // of hardcoding it. A tier may carry a flat fee, a per-series fee, or both (additive).
-// Pro's unbounded top tier (no `up_to`) is the "Get in Touch" band; its Stripe price is
-// only a required placeholder. An Enterprise deal's unbounded top tier is its own overage
-// price.
+// Pro's unbounded top tier (no `up_to`) is the "Get in Touch" band, though Stripe charges its
+// price. An Enterprise deal's unbounded top tier is its own overage price.
 //
 // The API sends JSON `null` for an absent `Option` field, while the typeshare-generated
 // type models it as optional. The runtime value of these fields is therefore `null`, not
@@ -179,7 +178,7 @@ export const tierUnitUsd = (tier: JsonPriceTier | undefined): number | null =>
 	tierCentsToUsd(tier?.unit_amount);
 
 // Pro's unbounded top tier (no `up_to`) is presented as "Get in Touch" (enterprise/sales),
-// regardless of any placeholder price Stripe requires on it.
+// in place of the price Stripe charges there.
 export const isContactTier = (
 	tier: JsonPriceTier | undefined,
 	level: undefined | PlanLevel,
@@ -241,8 +240,8 @@ export const fmtTierPrice = (
 // The estimated monthly charge (USD) for `series` active series. A volume price charges
 // the flat fee plus the per-series fee times `series` of the band the count falls in. A
 // graduated price charges each band the count reaches its flat fee plus its per-series fee
-// for the series inside it. null without tiers, or in Pro's contact tier (no self-serve
-// price).
+// for the series inside it. null without tiers, or in Pro's contact tier, whose
+// price it leaves out.
 export const seriesEstimateUsd = (
 	plan: {
 		level?: PlanLevel;

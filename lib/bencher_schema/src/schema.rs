@@ -447,6 +447,8 @@ diesel::table! {
         metered_plan -> Nullable<Text>,
         licensed_plan -> Nullable<Text>,
         license -> Nullable<Text>,
+        bare_metal_alert -> Integer,
+        bare_metal_alert_amount -> Nullable<BigInt>,
         created -> BigInt,
         modified -> BigInt,
     }

@@ -13,7 +13,12 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use bencher_api_tests::{TestServer, TestServerOptions, TestUser, helpers::OAUTH_SIGNING_KEY};
+use bencher_api_tests::{
+    TestCloud, TestServer, TestServerOptions, TestUser, bearer,
+    helpers::{OAUTH_SIGNING_KEY, insert_metered_plan},
+    license::stripe_cloud,
+    stripe_stub::{StripeStub, StubObjects, cloud_plan, pro_item},
+};
 use bencher_json::{
     Clock, DateTime, JsonOAuthRedirect, OAuthAuthorizationUuid, system::config::JsonOAuthServer,
 };
@@ -528,6 +533,74 @@ async fn cli_admin_grant_follows_the_user() {
     assert_eq!(harness.rest_admin(&access).await, StatusCode::OK);
 }
 
+// Fails if the Bencher CLI's token cannot set the bare metal alert, or cancels or resumes the plan,
+// alone or beside the alert, or if the alert beside it then changes.
+#[tokio::test]
+async fn cli_token_sets_the_bare_metal_alert_and_cancels_nothing() {
+    let stub = StripeStub::new(StubObjects::default()).await;
+    let harness = Harness::with_stripe(&stub).await;
+    let user = harness.server.signup("Ada", "ada@example.com").await;
+    let org = harness.server.create_org(&user, "Ada Org").await;
+    insert_metered_plan(&harness.server, &org, "sub_plan");
+    stub.set_subscription(cloud_plan(
+        "sub_plan",
+        "active",
+        pro_item(),
+        &org.uuid.to_string(),
+    ));
+    let tokens = harness.tokens(&user, &cli_request()).await;
+    let access = string(&tokens, "access_token");
+    let org_slug: &str = org.slug.as_ref();
+    let url = harness
+        .server
+        .api_url(&format!("/v0/organizations/{org_slug}/plan"));
+    let client = &harness.server.client;
+
+    let alert = json!({"kind": "amount", "amount": 30_000});
+    let resp = client
+        .patch(&url)
+        .headers(bearer(&access))
+        .json(&json!({"bare_metal_alert": alert}))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let plan: Value = resp.json().await.expect("Invalid plan");
+    assert_eq!(plan["bare_metal_alert"], alert, "{plan}");
+
+    for body in [
+        json!({"cancel_at_period_end": true}),
+        json!({"cancel_at_period_end": false}),
+        json!({"cancel_at_period_end": true, "bare_metal_alert": {"kind": "never"}}),
+    ] {
+        let resp = client
+            .patch(&url)
+            .headers(bearer(&access))
+            .json(&body)
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{body}");
+        let error: Value = resp.json().await.expect("Invalid error");
+        assert_eq!(error["error_code"], "session_required", "{error}");
+    }
+    let resp = client
+        .get(&url)
+        .headers(bearer(&access))
+        .send()
+        .await
+        .expect("Request failed");
+    let plan: Value = resp.json().await.expect("Invalid plan");
+    assert_eq!(plan["bare_metal_alert"], alert, "{plan}");
+    assert_eq!(plan["cancel_at_period_end"], false, "{plan}");
+    assert!(
+        stub.requests()
+            .iter()
+            .all(|request| request.method == "GET"),
+        "a write to Stripe"
+    );
+}
+
 // Kills the CLI's access token doing what needs a browser session (new keys, an email change, a
 // plan change, and invites), reaching the MCP server, or an outside app's reaching REST.
 #[tokio::test]
@@ -796,8 +869,21 @@ impl Harness {
         Self::with_options(oauth.then(oauth_config), true).await
     }
 
-    #[expect(clippy::expect_used, reason = "test helper")]
+    /// Bencher Cloud, whose every Stripe request goes to `stub`.
+    async fn with_stripe(stub: &StripeStub) -> Self {
+        Self::with_cloud(Some(oauth_config()), true, Some(stripe_cloud(stub))).await
+    }
+
     async fn with_options(oauth: Option<Value>, cloud_routes: bool) -> Self {
+        Self::with_cloud(oauth, cloud_routes, None).await
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn with_cloud(
+        oauth: Option<Value>,
+        cloud_routes: bool,
+        cloud: Option<TestCloud>,
+    ) -> Self {
         let now = Arc::new(AtomicI64::new(NOW));
         let clock_now = Arc::clone(&now);
         let oauth = oauth.map(|config| {
@@ -812,6 +898,7 @@ impl Harness {
             }))),
             oauth,
             cloud_routes,
+            cloud,
             ..TestServerOptions::default()
         })
         .await;

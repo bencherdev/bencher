@@ -44,6 +44,7 @@ use crate::{actor_conn, model::user::actor::ApiActor};
 
 use super::user::{QueryUser, UserId};
 
+pub mod bare_metal_alert;
 pub mod invite;
 pub mod license;
 pub mod member;

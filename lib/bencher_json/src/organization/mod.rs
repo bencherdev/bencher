@@ -11,6 +11,7 @@ use serde::{
 
 use crate::{ProjectSlug, UserSlug, UserUuid};
 
+pub mod bare_metal_alert;
 pub mod claim;
 pub mod invite;
 pub mod member;

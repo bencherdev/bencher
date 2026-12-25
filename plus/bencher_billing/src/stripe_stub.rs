@@ -192,6 +192,15 @@ fn answer(objects: &mut StubObjects, request: &StubRequest) -> (u16, String) {
             let Some(subscription) = objects.subscriptions.get_mut(*id) else {
                 return missing("subscription", id);
             };
+            // Stripe schedules no end for a subscription that has ended.
+            if subscription["status"] == "canceled"
+                && request
+                    .form
+                    .iter()
+                    .any(|(key, _)| key == "cancel_at_period_end")
+            {
+                return missing("subscription", id);
+            }
             for (key, value) in &request.form {
                 if let Some(key) = key
                     .strip_prefix("metadata[")

@@ -73,6 +73,19 @@ impl From<bencher_json::UsageAlert> for types::UsageAlert {
     }
 }
 
+#[cfg(feature = "plus")]
+impl From<bencher_json::JsonBareMetalAlert> for types::JsonBareMetalAlert {
+    fn from(alert: bencher_json::JsonBareMetalAlert) -> Self {
+        match alert {
+            bencher_json::JsonBareMetalAlert::Tier => Self::Tier,
+            bencher_json::JsonBareMetalAlert::Amount(amount) => {
+                Self::Amount(types::BareMetalAmount(amount.into()))
+            },
+            bencher_json::JsonBareMetalAlert::Never => Self::Never,
+        }
+    }
+}
+
 impl From<bencher_json::MeasureBetter> for types::MeasureBetter {
     fn from(better: bencher_json::MeasureBetter) -> Self {
         match better {

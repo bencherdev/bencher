@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Start the GitHub link again from the project's settings in the Bencher Console, and finish it before it expires.",
 	"github_repositories_unreadable": "Start the GitHub link again from the project's settings in the Bencher Console. Each code from GitHub works once.",
 	"webhook_payload_invalid": "Set the content type of the GitHub App's webhook to `application/json`. See [GitHub App](/docs/guides/github-app/#linked-repositories).",
-	"no_metered_plan": "Cancel or resume only a metered plan. To end a licensed plan, use [`bencher plan delete`](/docs/reference/cli/plan/delete/).",
+	"no_metered_plan": "Update only a metered plan. To end a licensed plan, use [`bencher plan delete`](/docs/reference/cli/plan/delete/).",
 	"plan_attach_refused": "Attach an active subscription that names this organization and no other, with [`bencher plan create --subscription`](/docs/reference/cli/plan/create/#--subscription).",
 	"run_project_missing": "Set [`--project`](/docs/reference/cli/run/#--project) or `BENCHER_PROJECT` to the project slug or UUID. A request to the API names it in the `project` field. To create a project that does not exist yet, also send `context`.",
 	"image_invalid": "Check the image reference in [`--image`](/docs/reference/cli/run/#--image), and push the tag to the project's repository in the Bencher registry first. See [images](/docs/concepts/images/).",

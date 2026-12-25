@@ -78,8 +78,8 @@ bencher auth status              # who is signed in, and to which server
 bencher auth logout              # revoke the sign-in and forget it
 ```
 
-A sign-in cannot make API keys, invite, or change an email, a plan, or a member's
-role: those stay in the Bencher Console.
+A sign-in cannot make API keys, invite, cancel or resume a plan, or change an email
+or a member's role: those stay in the Bencher Console.
 
 **CI and scripts: an API key** via `--key` or `BENCHER_API_KEY`, which always wins
 over a sign-in. The prefix selects one of two kinds.

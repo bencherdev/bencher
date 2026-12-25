@@ -760,6 +760,7 @@ pub fn insert_metered_plan(server: &TestServer, organization: &TestOrg, subscrip
         .values((
             schema::plan::organization_id.eq(organization_id(&mut conn, organization)),
             schema::plan::metered_plan.eq(subscription),
+            schema::plan::bare_metal_alert.eq(0),
             schema::plan::created.eq(&now),
             schema::plan::modified.eq(&now),
         ))
@@ -783,6 +784,7 @@ pub fn insert_licensed_plan(
             schema::plan::organization_id.eq(organization_id(&mut conn, organization)),
             schema::plan::licensed_plan.eq(subscription),
             schema::plan::license.eq(license),
+            schema::plan::bare_metal_alert.eq(0),
             schema::plan::created.eq(&now),
             schema::plan::modified.eq(&now),
         ))

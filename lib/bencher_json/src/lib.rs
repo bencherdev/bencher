@@ -78,6 +78,7 @@ pub use organization::{
 };
 #[cfg(feature = "plus")]
 pub use organization::{
+    bare_metal_alert::{BareMetalAmount, JsonBareMetalAlert},
     plan::{JsonPlan, JsonPriceTier},
     sso::{JsonNewSso, JsonSso, JsonSsos, SsoUuid},
     usage::JsonUsage,

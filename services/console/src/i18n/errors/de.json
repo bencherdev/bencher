@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Starten Sie die GitHub-Verknüpfung erneut in den Einstellungen des Projekts in der Bencher Console, und schließen Sie sie ab, bevor sie abläuft.",
 	"github_repositories_unreadable": "Starten Sie die GitHub-Verknüpfung erneut in den Einstellungen des Projekts in der Bencher Console. Jeder Code von GitHub funktioniert nur einmal.",
 	"webhook_payload_invalid": "Setzen Sie den Content-Type des Webhooks der GitHub App auf `application/json`. Siehe [GitHub App](/de/docs/guides/github-app/#verknüpfte-repositorys).",
-	"no_metered_plan": "Nur ein nutzungsbasierter Plan lässt sich kündigen oder fortsetzen. Um einen lizenzierten Plan zu beenden, verwenden Sie [`bencher plan delete`](/de/docs/reference/cli/plan/delete/).",
+	"no_metered_plan": "Nur ein nutzungsbasierter Plan lässt sich aktualisieren. Um einen lizenzierten Plan zu beenden, verwenden Sie [`bencher plan delete`](/de/docs/reference/cli/plan/delete/).",
 	"plan_attach_refused": "Hängen Sie mit [`bencher plan create --subscription`](/de/docs/reference/cli/plan/create/#--subscription) ein aktives Abonnement an, das diese Organisation nennt und keine andere.",
 	"run_project_missing": "Setzen Sie [`--project`](/de/docs/reference/cli/run/#--project) oder `BENCHER_PROJECT` auf den Projekt-Slug oder die UUID. Eine Anfrage an die API nennt es im Feld `project`. Um ein Projekt zu erstellen, das noch nicht existiert, senden Sie außerdem `context`.",
 	"image_invalid": "Prüfen Sie die Image-Referenz in [`--image`](/de/docs/reference/cli/run/#--image), und pushen Sie den Tag zuerst in das Repository des Projekts in der Bencher Registry. Siehe [Images](/de/docs/concepts/images/).",

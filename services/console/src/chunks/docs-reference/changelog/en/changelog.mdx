@@ -14,6 +14,7 @@
 - Fix onboarding in 2 browser tabs at once, as when the link of a sign up email opens a second tab: one of the tabs could show no Project, and could not save a name for it. Both tabs now show the same first Project
 - A Bare Metal Job sent to a Runner that had just stopped now goes back to the queue at once, and one whose Runner lost its connection before it started the Job goes back when that Runner is ready again, where before the Job never ran and was canceled after its timeout; the result of a run whose start did not reach the server, such as one that began while the server restarted, is now stored and billed, where before the server could refuse it
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
+- An Organization's Billing page now shows the price of a Pro plan above its last tier, and counts it in the estimated bill, where before both said only Get in touch
 
 ## `v0.6.22` (2026-12-24)
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own

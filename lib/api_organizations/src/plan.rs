@@ -5,8 +5,8 @@ use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
 };
 use bencher_json::{
-    LicensedPlanId, MeteredPlanId, NonEmpty, OrganizationResourceId, OrganizationUuid, PlanLevel,
-    PlanStatus,
+    JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty, OrganizationResourceId,
+    OrganizationUuid, PlanLevel, PlanStatus,
     organization::plan::{
         JsonNewPlan, JsonPlan, JsonPlanPortal, JsonPlanSubscription, JsonUpdatePlan,
     },
@@ -17,7 +17,8 @@ use bencher_schema::{
     context::ApiContext,
     error::{
         BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
-        resource_conflict_error, resource_not_found_err, service_unavailable_error,
+        resource_conflict_error, resource_not_found_err, resource_not_found_error,
+        service_unavailable_error,
     },
     model::{
         organization::{
@@ -167,7 +168,9 @@ pub async fn org_plan_post(
 
 /// Update an organization's metered subscription plan.
 /// Schedules or clears a cancel-at-period-end for the organization's metered
-/// subscription. Available to organization managers and requires a user session:
+/// subscription, sets its bare metal usage alert, or both.
+/// Available to organization managers.
+/// A cancel or a resume requires a user session:
 /// a user API key or a deprecated user API token is refused.
 /// An Enterprise plan ends with its contract, so its cancel and resume are refused.
 #[endpoint {
@@ -182,26 +185,27 @@ pub async fn org_plan_patch(
     body: TypedBody<JsonUpdatePlan>,
 ) -> Result<ResponseOk<JsonPlan>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
-    if !auth_user.is_session() {
+    let json_plan = body.into_inner();
+    if json_plan.cancel_at_period_end.is_some() && !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OrganizationPlanUpdateBlocked);
         return Err(api_error(
             ErrorCode::SessionRequired,
-            "Only a user session can update a subscription plan.",
+            "Only a user session can cancel or resume a subscription plan.",
         ));
     }
     let json = patch_inner(
         rqctx.context(),
         path_params.into_inner(),
-        body.into_inner(),
+        json_plan,
         &auth_user,
     )
     .await?;
     Ok(Patch::auth_response_ok(json))
 }
 
-/// Update the organization's metered subscription: schedule or clear a
-/// cancel-at-period-end. Returns the refreshed plan.
+/// Update the organization's metered plan. Every check passes before anything changes, and the
+/// alert, which only Bencher holds, is written once Stripe has taken the cancel or the resume.
 async fn patch_inner(
     context: &ApiContext,
     path_params: OrgPlanParams,
@@ -223,42 +227,62 @@ async fn patch_inner(
         .first::<QueryPlan>(auth_conn!(context))
         .map_err(resource_not_found_err!(Plan, query_organization))?;
 
-    // The cancel-at-period-end schedule only applies to a metered subscription;
-    // licensed plans are canceled immediately and have no period-end schedule to
-    // change.
+    // A licensed plan is canceled immediately, so it has no period-end schedule to change, and
+    // it has no bare metal to alert on.
     let Some(metered_plan_id) = query_plan.metered_plan.as_ref() else {
         return Err(api_error(
             ErrorCode::NoMeteredPlan,
-            "Only a metered plan's cancellation can be updated; this organization has no metered subscription",
+            "Only a metered plan can be updated; this organization has no metered subscription",
         ));
     };
-    // Read before the write, so an Enterprise plan is refused before anything changes in Stripe.
-    let level = query_plan
-        .to_metered_plan(biller)
-        .await?
-        .map(|json_plan| json_plan.level)
-        .ok_or_else(|| {
-            issue_error(
-                "Failed to find subscription for plan update",
-                &format!(
-                    "Failed to find metered plan for organization ({query_organization:?}) even though plan exists ({query_plan:?})."
-                ),
-                "Failed to find subscription for plan update",
-            )
-        })?;
-    refuse_self_serve_cancel(level)?;
-    biller
-        .set_metered_cancel_at_period_end(metered_plan_id, json_plan.cancel_at_period_end)
-        .await
-        .map_err(resource_conflict_err!(Plan, query_plan))?;
+    let current = metered_plan(biller, &query_organization, &query_plan).await?;
+    let JsonUpdatePlan {
+        cancel_at_period_end,
+        bare_metal_alert,
+    } = json_plan;
+    if let Some(cancel_at_period_end) = cancel_at_period_end {
+        refuse_self_serve_cancel(current.level)?;
+        biller
+            .set_metered_cancel_at_period_end(metered_plan_id, cancel_at_period_end)
+            .await
+            .map_err(resource_conflict_err!(Plan, query_plan))?;
+    }
+    if let Some(alert) = bare_metal_alert {
+        let updated =
+            query_plan.update_bare_metal_alert(write_conn!(context), alert, context.clock.now())?;
+        if !updated {
+            return Err(resource_not_found_error(
+                BencherResource::Plan,
+                &query_organization,
+                diesel::result::Error::NotFound,
+            ));
+        }
+    }
 
+    let updated = if cancel_at_period_end.is_some() {
+        metered_plan(biller, &query_organization, &query_plan).await?
+    } else {
+        current
+    };
+    Ok(if let Some(alert) = bare_metal_alert {
+        updated.with_bare_metal_alert(alert)
+    } else {
+        updated
+    })
+}
+
+async fn metered_plan(
+    biller: &Biller,
+    query_organization: &QueryOrganization,
+    query_plan: &QueryPlan,
+) -> Result<JsonPlan, HttpError> {
     query_plan.to_metered_plan(biller).await?.ok_or_else(|| {
         issue_error(
-            "Failed to find subscription for updated plan",
+            "Failed to find subscription for plan update",
             &format!(
-                "Failed to find metered plan for organization ({query_organization:?}) after update even though plan exists ({query_plan:?})."
+                "Failed to find metered plan for organization ({query_organization:?}) even though plan exists ({query_plan:?})."
             ),
-            "Failed to find subscription for updated plan",
+            "Failed to find subscription for plan update",
         )
     })
 }
@@ -308,7 +332,7 @@ async fn post_inner(
     match attachment {
         Attachment::Metered(metered_plan_id, json_plan) => {
             InsertPlan::metered_plan(write_conn!(context), metered_plan_id, &query_organization)?;
-            Ok(json_plan)
+            Ok(json_plan.with_bare_metal_alert(JsonBareMetalAlert::default()))
         },
         Attachment::Licensed(licensed_plan_id, license, json_plan) => {
             InsertPlan::licensed_plan(

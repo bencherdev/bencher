@@ -296,8 +296,8 @@ const DEAL_TIERS: JsonPriceTier[] = [
 ];
 
 // A representative Pro ladder: 0-250 $100, 251-375 $150, 376-500 $200, 501+ Get in Touch.
-// Every bounded tier leaves `unit_amount` null and the unbounded top tier carries a Stripe
-// placeholder ($0.40/series), exactly as the live API sends them.
+// Every bounded tier leaves `unit_amount` null and the unbounded top tier carries a
+// per-series price ($0.40), exactly as the live API sends them.
 const SERIES_TIERS: JsonPriceTier[] = [
 	tier(250, 10_000, null),
 	tier(375, 15_000, null),
@@ -412,7 +412,7 @@ describe("fmtTierPrice", () => {
 		);
 	});
 
-	test("Pro's unbounded tier is contact sales even with a placeholder price", () => {
+	test("Pro's unbounded tier is contact sales though it has a price", () => {
 		expect(fmtTierPrice(SERIES_TIERS[3], pro)).toBe("Get in Touch");
 		expect(fmtTierPrice({}, pro)).toBe("Get in Touch");
 		expect(fmtTierPrice(undefined, pro)).toBe("Get in Touch");

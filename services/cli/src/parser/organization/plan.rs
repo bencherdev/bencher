@@ -1,6 +1,8 @@
 #![cfg(feature = "plus")]
 
-use bencher_json::{NonEmpty, OrganizationResourceId, OrganizationUuid};
+use std::num::{NonZeroU32, ParseIntError};
+
+use bencher_json::{JsonBareMetalAlert, NonEmpty, OrganizationResourceId, OrganizationUuid};
 use clap::{ArgGroup, Parser, Subcommand};
 
 use crate::parser::CliBackend;
@@ -17,7 +19,7 @@ pub enum CliOrganizationPlan {
     View(CliPlanView),
     /// Update a subscription plan
     ///
-    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
+    /// The API takes `--cancel` and `--resume` only from a browser session and refuses an API key: cancel or resume in the Bencher Console.
     #[clap(alias = "edit")]
     Update(CliPlanUpdate),
     /// Delete a subscription plan
@@ -63,25 +65,64 @@ pub struct CliPlanView {
 
 #[derive(Parser, Debug)]
 #[clap(group(
-    ArgGroup::new("cancellation")
-        .multiple(false)
+    ArgGroup::new("update")
+        .multiple(true)
         .required(true)
-        .args(&["cancel", "resume"]),
+        .args(&["cancel", "resume", "bare_metal_alert"]),
 ))]
 pub struct CliPlanUpdate {
     /// Organization slug or UUID
     pub organization: OrganizationResourceId,
 
     /// Schedule the metered subscription to cancel at the end of the current billing period
-    #[clap(long)]
+    #[clap(long, conflicts_with = "resume")]
     pub cancel: bool,
 
     /// Resume a metered subscription scheduled to cancel at the end of the current billing period
     #[clap(long)]
     pub resume: bool,
 
+    /// Bare metal usage alert: `tier` for the price of the current tier of Benchmark Series, `never`, or an amount in dollars, such as `300` or `300.50`
+    #[clap(long, value_parser = parse_bare_metal_alert)]
+    pub bare_metal_alert: Option<JsonBareMetalAlert>,
+
     #[clap(flatten)]
     pub backend: CliBackend,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum BareMetalAlertError {
+    #[error("expected `tier`, `never`, or an amount in dollars, such as `300` or `300.50`")]
+    Form,
+    #[error("the amount is too large: {0}")]
+    TooLarge(ParseIntError),
+    #[error("the amount must be above zero")]
+    Zero,
+}
+
+fn parse_bare_metal_alert(alert: &str) -> Result<JsonBareMetalAlert, BareMetalAlertError> {
+    match alert {
+        "tier" => Ok(JsonBareMetalAlert::Tier),
+        "never" => Ok(JsonBareMetalAlert::Never),
+        dollars => parse_cents(dollars).map(|cents| JsonBareMetalAlert::Amount(cents.into())),
+    }
+}
+
+/// Dollars with at most 2 decimals, read as digits so that no cent is lost to a float.
+fn parse_cents(dollars: &str) -> Result<NonZeroU32, BareMetalAlertError> {
+    let is_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let (whole, cents) = match dollars.split_once('.') {
+        Some((whole, cents)) if is_digits(cents) && cents.len() <= 2 => (whole, cents),
+        Some(_) => return Err(BareMetalAlertError::Form),
+        None => (dollars, ""),
+    };
+    if !is_digits(whole) {
+        return Err(BareMetalAlertError::Form);
+    }
+    let cents: u32 = format!("{whole}{cents:0<2}")
+        .parse()
+        .map_err(BareMetalAlertError::TooLarge)?;
+    NonZeroU32::new(cents).ok_or(BareMetalAlertError::Zero)
 }
 
 #[derive(Parser, Debug)]
@@ -110,6 +151,78 @@ mod tests {
                 .chain(args)
                 .copied(),
         )
+    }
+
+    fn plan_update(args: &[&str]) -> Result<CliBencher, clap::Error> {
+        CliBencher::try_parse_from(
+            ["bencher", "plan", "update", "my-org"]
+                .iter()
+                .chain(args)
+                .copied(),
+        )
+    }
+
+    // Fails if an update that gives nothing to change, or both an end and a resume, parses, or if
+    // the alert does not parse alone or beside either.
+    #[test]
+    fn plan_update_takes_the_alert_beside_cancel_or_resume() {
+        for args in [
+            ["--cancel"].as_slice(),
+            &["--resume"],
+            &["--bare-metal-alert", "never"],
+            &["--cancel", "--bare-metal-alert", "never"],
+            &["--resume", "--bare-metal-alert", "never"],
+        ] {
+            plan_update(args).unwrap();
+        }
+        assert_eq!(
+            plan_update(&[]).unwrap_err().kind(),
+            ErrorKind::MissingRequiredArgument
+        );
+        for args in [
+            ["--cancel", "--resume"].as_slice(),
+            &["--cancel", "--resume", "--bare-metal-alert", "never"],
+        ] {
+            assert_eq!(
+                plan_update(args).unwrap_err().kind(),
+                ErrorKind::ArgumentConflict,
+                "{args:?}"
+            );
+        }
+    }
+
+    // Fails if an amount of zero or less, one with a part of a cent, one past the largest amount,
+    // or a word that is not a choice parses.
+    #[test]
+    fn plan_update_refuses_an_alert_that_is_not_one() {
+        for alert in [
+            "0",
+            "$0",
+            "0.00",
+            "-300",
+            "300.505",
+            "300.500",
+            "300.",
+            ".50",
+            "3e2",
+            "+300",
+            "1,000",
+            "300.-1",
+            "300.+1",
+            "42949672.96",
+            "99999999999999999999",
+            "",
+            "Tier",
+            "immediate",
+        ] {
+            assert_eq!(
+                plan_update(&[&format!("--bare-metal-alert={alert}")])
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::ValueValidation,
+                "{alert}"
+            );
+        }
     }
 
     const SELF_HOSTED: &str = "00000000-0000-4000-8000-000000000001";

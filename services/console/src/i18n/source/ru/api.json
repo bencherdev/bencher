@@ -133,6 +133,7 @@
 	"When the server counted them.": "Когда сервер их посчитал.",
 	"The end of the paid term.": "Конец оплаченного срока.",
 	"The organization plan.": "План организации.",
+	"The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.": "Оповещение об использовании bare metal. Отсутствует, когда в плане нет цены выше нуля за минуту Runner.",
 	"Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).": "Будет ли подписка отменена в конце текущего периода (организация сохраняет доступ до `current_period_end`, затем переходит на Free).",
 	"The card that pays for the plan. `None` when the plan is billed by invoice, or by a payment method that is not a card.": "Карта, которой оплачивается план. `None`, когда план оплачивается по счету или способом оплаты, который не является картой.",
 	"How Stripe collects each payment for the plan.": "Как Stripe взимает каждый платеж за план.",
