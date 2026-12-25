@@ -1,0 +1,22 @@
+import SmallDockerfile from "../small-dockerfile.mdx";
+
+## Reducir la Imagen
+
+La mayor parte de la Imagen anterior es la toolchain de Rust, que solo necesita la compilación.
+Usa este `Dockerfile` en su lugar cuando el push sea lento, cuando el Runner tarde mucho en descargar la Imagen o cuando alcances un límite de transferencia.
+Su última etapa solo tiene tu repositorio y los binarios de los benchmarks.
+
+<SmallDockerfile />
+
+Las partes:
+
+- El primer `RUN` compila los benchmarks. El segundo encuentra la ruta de cada binario y reúne los binarios en `/benches`.
+- El entrypoint ejecuta los binarios uno tras otro, en el mismo Job, y se detiene en el primero que falla.
+- El entrypoint pasa `--bench` a cada binario. Sin esa opción, Criterion solo prueba que cada benchmark se ejecuta y no mide nada.
+- El segundo `COPY . .` pone tu repositorio en la ruta donde se compilaron los benchmarks, para un benchmark que lee un archivo. Si ninguno lo hace, quítalo.
+
+Quédate con el primer `Dockerfile` si un benchmark:
+
+- ejecuta `cargo` o necesita otra parte de la toolchain
+- está en un workspace y abre un archivo con una ruta desde su propio paquete, porque aquí cada binario se ejecuta en `/app`. Una ruta que empieza por `env!("CARGO_MANIFEST_DIR")` funciona en ambos.
+- necesita una biblioteca del sistema que `debian:bookworm-slim` no tiene. También puedes instalarla en la última etapa.

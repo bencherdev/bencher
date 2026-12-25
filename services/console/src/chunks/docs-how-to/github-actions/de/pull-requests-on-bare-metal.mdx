@@ -49,6 +49,8 @@ Mit einer Bencher Plus Enterprise-Lizenz kann ein Bencher Self-Hosted-Server [Gi
 Ein abgelöster Lauf braucht trotzdem die Option `--github-actions`. Ohne sie veröffentlicht Bencher keine GitHub-Prüfung und keinen Kommentar.
 Die Option sagt Bencher, für welchen Commit und welchen Pull Request es die Ergebnisse veröffentlichen soll.
 
+Wenn der Push oder der Pull Ihres Images langsam ist oder Sie ein Übertragungslimit erreichen, [verkleinern Sie das Image][make the image smaller].
+
 ### Basis-Branch auf Bare Metal
 
 Der Prozentsatz-Schwellenwert des Pull Requests vergleicht ihn mit den Ergebnissen seines Basis-Branches auf demselben [Testbed][testbed].
@@ -224,6 +226,7 @@ erhält er für diese einen zweiten Kommentar, vom GitHub Actions Bot.
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #basis-branch
+[make the image smaller]: /de/docs/concepts/images/#das-image-verkleinern
 [bare metal base branch]: #basis-branch-auf-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-aus-forks

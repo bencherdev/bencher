@@ -45,6 +45,8 @@ Bencher Plus Enterprise 라이선스가 있으면 Bencher Self-Hosted 서버는 
 분리된 실행에도 `--github-actions`가 필요합니다. 이 옵션이 없으면 Bencher는 GitHub Check도 댓글도 게시하지 않습니다.
 이 옵션은 결과를 게시할 커밋과 pull request를 Bencher에 알려줍니다.
 
+이미지의 푸시나 풀이 느리거나 전송 한도에 도달하면 [이미지 크기를 줄이세요][make the image smaller].
+
 ### 베어 메탈의 기본 브랜치
 
 Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 나온 기본 브랜치의 결과와 비교합니다.
@@ -212,6 +214,7 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #기본-브랜치
+[make the image smaller]: /ko/docs/concepts/images/#이미지-크기-줄이기
 [bare metal base branch]: #베어-메탈의-기본-브랜치
 [pull requests]: #pull-requests
 [pull requests from forks]: #포크로부터의-풀-리퀘스트

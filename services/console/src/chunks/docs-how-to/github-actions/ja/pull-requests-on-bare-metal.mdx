@@ -44,6 +44,8 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
 このオプションは、投稿先のコミットとプルリクエストをBencherに伝えます。
 
+イメージのプッシュやプルが遅い場合、または転送量の上限に達した場合は、[イメージを小さくします][make the image smaller]。
+
 ### ベアメタルのベースブランチ
 
 プルリクエストのパーセンテージのしきい値は、同じ[テストベッド][testbed]でのベースブランチの結果と比較します。
@@ -211,6 +213,7 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #ベースブランチ
+[make the image smaller]: /ja/docs/concepts/images/#イメージを小さくする
 [bare metal base branch]: #ベアメタルのベースブランチ
 [pull requests]: #プルリクエスト
 [pull requests from forks]: #フォークからのプルリクエスト
