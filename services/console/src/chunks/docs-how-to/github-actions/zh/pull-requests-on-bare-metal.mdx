@@ -83,6 +83,9 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 
 ### 裸机上的拉取请求
 
+此工作流将每个拉取请求与其在裸机上的基础分支进行比较，因此还需要[裸机上的基础分支][bare metal base branch]中的工作流和 `Dockerfile`。
+如果没有那个工作流的结果，GitHub Check 会在没有比较任何东西的情况下通过。
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. 创建一个 GitHub Actions `workflow` 文件。

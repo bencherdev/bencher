@@ -84,6 +84,9 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
 
 ### 베어 메탈의 Pull Request
 
+이 워크플로는 각 pull request를 베어 메탈에서 실행한 기본 브랜치와 비교하므로, [베어 메탈의 기본 브랜치][bare metal base branch]의 워크플로와 `Dockerfile`도 필요합니다.
+그 워크플로의 결과가 없으면 GitHub Check는 아무것도 비교하지 않고 통과합니다.
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. GitHub Actions `workflow` 파일을 생성합니다.

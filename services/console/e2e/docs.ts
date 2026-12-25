@@ -11,6 +11,9 @@ export const SERVED: { sitemap: string[]; legacy: string[] } = JSON.parse(
 	readFileSync(new URL("./served-paths.json", import.meta.url), "utf8"),
 );
 
+/** The most characters of a section that the MCP server's `search_docs` returns. */
+export const MAX_SECTION = 4_000;
+
 /** The docs and the learn posts. */
 export const isDocs = (path: string) =>
 	/^(?:\/(?:de|es|fr|ja|ko|pt|ru|zh))?\/(?:docs|learn)\//.test(path);

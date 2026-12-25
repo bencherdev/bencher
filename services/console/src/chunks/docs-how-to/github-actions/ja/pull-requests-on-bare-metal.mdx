@@ -83,6 +83,9 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 
 ### ベアメタルのプルリクエスト
 
+このワークフローは、各プルリクエストをベアメタル上のベースブランチと比較します。そのため、[ベアメタルのベースブランチ][bare metal base branch]のワークフローと`Dockerfile`も必要です。
+そのワークフローの結果がなければ、GitHub Checkは何も比較せずに成功します。
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. GitHub Actionsの`workflow`ファイルを作成します。
