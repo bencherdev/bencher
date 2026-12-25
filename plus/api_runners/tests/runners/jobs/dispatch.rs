@@ -9,6 +9,8 @@ mod handout;
 mod minutes;
 #[path = "profile.rs"]
 mod profile;
+#[path = "usage_alerts.rs"]
+mod usage_alerts;
 
 use std::sync::{
     Arc,

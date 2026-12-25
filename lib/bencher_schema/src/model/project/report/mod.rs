@@ -1,4 +1,6 @@
 #[cfg(feature = "plus")]
+use bencher_billing::MeteredPlanBilling;
+#[cfg(feature = "plus")]
 use bencher_json::{
     organization::plan::JsonReportLicense,
     runner::job::{JobUuid, JsonNewRunJob},
@@ -35,10 +37,12 @@ use warning::{ReportWarnings, get_report_warnings};
 
 #[cfg(feature = "plus")]
 use crate::macros::sql::last_insert_rowid;
+#[cfg(all(feature = "plus", feature = "sentry"))]
+use crate::model::organization::usage_alert::UsageAlertError;
 use crate::model::spec::SpecId;
 #[cfg(feature = "plus")]
 use crate::model::{
-    organization::plan::PlanKind,
+    organization::{plan::PlanKind, usage_alert::check_usage},
     project::{
         commit,
         profile::ProfiledReport,
@@ -822,9 +826,6 @@ impl QueryReport {
     {
         #[cfg(feature = "plus")]
         let mut usage = 0;
-        // The active-series billing context (customer + period); `None` for any plan without one.
-        #[cfg(feature = "plus")]
-        let series_billing = plan_kind.metered_series_billing();
 
         let mut report_results = ReportResults::new(
             self,
@@ -916,17 +917,11 @@ impl QueryReport {
         // off the hot path). Skipped if processing failed (the cache rolled back).
         #[cfg(feature = "plus")]
         if processed.is_ok()
-            && let Some((customer_id, period_start, period_end)) = series_billing
+            && let PlanKind::Metered(billing) = plan_kind
+            && let Some(active_series) =
+                post_series_usage(log, context, query_project, billing).await
         {
-            post_series_usage(
-                log,
-                context,
-                query_project,
-                customer_id,
-                period_start,
-                period_end,
-            )
-            .await;
+            check_series_usage(log, context, query_project, billing, active_series).await;
         }
 
         processed
@@ -936,7 +931,7 @@ impl QueryReport {
 /// Post a metered organization's period-to-date active-series count to the
 /// `active_series` meter after a report. Counts on the request connection (a single
 /// indexed range scan); only the Stripe meter post is detached, so it never blocks
-/// returning the report.
+/// returning the report. Returns the count, `None` when it failed.
 /// Best-effort: a count or post failure is logged (and reported via
 /// `ActiveSeriesBilledFailed`) but never surfaced. The next report re-posts the
 /// cumulative count, so a dropped post self-heals within the period. The one gap is a
@@ -948,13 +943,9 @@ async fn post_series_usage(
     log: &Logger,
     context: &ApiContext,
     query_project: &QueryProject,
-    customer_id: bencher_billing::CustomerId,
-    period_start: DateTime,
-    period_end: DateTime,
-) {
-    let Some(biller) = context.biller.clone() else {
-        return;
-    };
+    billing: &MeteredPlanBilling,
+) -> Option<u32> {
+    let biller = context.biller.clone()?;
     let organization_id = query_project.organization_id;
     // Acquire a read connection and count on the request path (a single indexed range
     // scan). Best-effort: a connection or count failure logs and returns without
@@ -966,17 +957,22 @@ async fn post_series_usage(
                 log,
                 "Failed to acquire a connection to count active series for organization ({organization_id}): {e}"
             );
-            return;
+            return None;
         },
     };
-    let count = match count_active(&mut conn, organization_id, period_start, period_end) {
+    let count = match count_active(
+        &mut conn,
+        organization_id,
+        billing.current_period_start,
+        billing.current_period_end,
+    ) {
         Ok(count) => count,
         Err(e) => {
             slog::warn!(
                 log,
                 "Failed to count active series for organization ({organization_id}): {e}"
             );
-            return;
+            return None;
         },
     };
     drop(conn);
@@ -984,6 +980,7 @@ async fn post_series_usage(
     // Stamp the meter post with the count time so the `active_series` meter's `last`
     // aggregation orders deterministically across concurrent reports.
     let counted_at = context.clock.now();
+    let customer_id = billing.customer_id.clone();
     let log = log.clone();
     tokio::spawn(async move {
         if let Err(e) = biller
@@ -1003,6 +1000,31 @@ async fn post_series_usage(
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ActiveSeriesBilled);
         }
     });
+    Some(count)
+}
+
+/// Check the organization's usage after a report, which left it with `active_series`.
+/// Best-effort: the report is already committed, and the next one checks the whole period again.
+#[cfg(feature = "plus")]
+async fn check_series_usage(
+    log: &Logger,
+    context: &ApiContext,
+    query_project: &QueryProject,
+    billing: &MeteredPlanBilling,
+    active_series: u32,
+) {
+    let organization_id = query_project.organization_id;
+    if let Err(e) = check_usage(context, organization_id, billing, Some(active_series)).await {
+        slog::error!(
+            log,
+            "Failed to check the usage of organization ({organization_id}): {e}"
+        );
+        // A failed read of the usage has already sent its own error.
+        #[cfg(feature = "sentry")]
+        if !matches!(e, UsageAlertError::Usage(_)) {
+            sentry::capture_error(&e);
+        }
+    }
 }
 
 /// Whether to materialize the full results and alerts when converting a report to JSON.

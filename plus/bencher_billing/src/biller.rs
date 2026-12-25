@@ -47,7 +47,8 @@ use stripe_shared::{
 use stripe_types::{Currency, Expandable};
 
 use crate::{
-    AttachError, AttachRefusal, BillingError, LicenseTermError, PlanItemError, RenewalError,
+    AttachError, AttachRefusal, BillingError, LicenseTermError, PlanItemError, PriceFacts,
+    PriceFactsError, RenewalError,
     products::{Products, to_json_tier},
 };
 
@@ -88,14 +89,16 @@ pub struct Biller {
 /// A metered subscription's current billing snapshot, fetched in one call.
 ///
 /// It holds the subscription's [`PlanStatus`] (the active/lapsed gate), the Stripe
-/// [`CustomerId`] to post usage for, and the current period bounds (the active-series
-/// count window).
+/// [`CustomerId`] to post usage for, the current period bounds (the active-series
+/// count window), and what the subscription charges for its usage.
 #[derive(Debug, Clone)]
 pub struct MeteredPlanBilling {
     pub status: PlanStatus,
     pub customer_id: CustomerId,
     pub current_period_start: DateTime,
     pub current_period_end: DateTime,
+    /// Only usage alerts need the prices, so one that cannot be read never fails the rest.
+    pub price_facts: Result<PriceFacts, PriceFactsError>,
 }
 
 #[derive(Debug, Clone)]
@@ -682,17 +685,20 @@ impl Biller {
         req.send(&self.client).await.map_err(Into::into)
     }
 
-    /// One-fetch billing snapshot: status, the Stripe customer to post usage for, and the
-    /// current period bounds. Expands the subscription's items because the period bounds
-    /// live on them (all items share one period). Used on the report path to gate access
-    /// and to supply the active-series count window.
+    /// One-fetch billing snapshot: status, the Stripe customer to post usage for, the
+    /// current period bounds, and the prices. Expands the subscription's items because the
+    /// period bounds live on them (all items share one period), and the tiers of their prices.
+    /// Used on the report path to gate access and to supply the active-series count window.
     pub async fn get_metered_plan_billing(
         &self,
         metered_plan_id: &MeteredPlanId,
     ) -> Result<MeteredPlanBilling, BillingError> {
         let subscription_id: SubscriptionId = metered_plan_id.as_ref().into();
         let subscription = self
-            .get_subscription_expand(&subscription_id, vec!["items".into()])
+            .get_subscription_expand(
+                &subscription_id,
+                vec!["items".into(), "items.data.price.tiers".into()],
+            )
             .await?;
         // All subscription items share the same billing period.
         let item = subscription
@@ -711,6 +717,7 @@ impl Biller {
             customer_id: subscription.customer.id().clone(),
             current_period_start,
             current_period_end,
+            price_facts: PriceFacts::new(&self.products, &subscription),
         })
     }
 
@@ -875,7 +882,7 @@ impl Biller {
 /// A subscription's plan item: its one item on the Pro or Enterprise product, with the
 /// plan level that product names. No other item, the bare metal item among them, is the
 /// plan item.
-fn plan_item<'a>(
+pub(crate) fn plan_item<'a>(
     products: &Products,
     items: &'a [SubscriptionItem],
 ) -> Result<(PlanLevel, &'a SubscriptionItem), PlanItemError> {
@@ -1298,7 +1305,8 @@ mod tests {
 
     use crate::{
         AttachError, AttachRefusal, Attachment, Biller, BillingError, HeldLicense, LicenseTerm,
-        LicenseTermError, PlanId, PlanItemError, RenewalError,
+        LicenseTermError, PlanId, PlanItemError, PriceFacts, PriceFactsError, RenewalError,
+        SeriesPrice, SeriesTier,
         stripe_stub::{
             self as stub, BARE_METAL_PRODUCT, DAY, ENTERPRISE_PRODUCT, NOW, PRO_PRODUCT,
             StripeStub, StubObjects, bare_metal_item, deal_item, pro_item,
@@ -2874,6 +2882,177 @@ mod tests {
             .unwrap();
         assert_eq!(unseries.plan.status, PlanStatus::Canceled);
         assert_eq!(unseries.term, Err(LicenseTermError::NoSeries));
+    }
+
+    // Fails if the prices come from any item but the plan's and bare metal's own, wherever they are
+    // listed, lose a fraction of a cent, or take a request of their own.
+    #[tokio::test]
+    async fn metered_plan_billing_reads_the_prices() {
+        let deal = stub::item(&stub::tiered_price(
+            "price_deal",
+            ENTERPRISE_PRODUCT,
+            "graduated",
+            &json!([
+                { "up_to": 1_000, "flat_amount": 250_000, "flat_amount_decimal": "250000" },
+                { "up_to": null, "unit_amount": null, "unit_amount_decimal": "12.5" },
+            ]),
+        ));
+        let named = json!({ "organization": OrganizationUuid::new().to_string() });
+        for items in [
+            vec![deal.clone(), bare_metal_item()],
+            vec![bare_metal_item(), deal],
+        ] {
+            let mut subscription = stub::subscription(
+                "sub_deal",
+                "trialing",
+                "send_invoice",
+                items,
+                named.clone(),
+                stripe_customer(),
+                None,
+            );
+            subscription["cancel_at_period_end"] = json!(true);
+            let stub = StripeStub::new(objects(vec![subscription], vec![])).await;
+
+            let billing = stub_biller(&stub)
+                .get_metered_plan_billing(&"sub_deal".parse().unwrap())
+                .await
+                .unwrap();
+            assert_eq!(billing.status, PlanStatus::Trialing);
+            assert_eq!(billing.customer_id.as_str(), "cus_stub");
+            assert_eq!(billing.current_period_start.timestamp(), NOW - DAY);
+            assert_eq!(billing.current_period_end.timestamp(), NOW + DAY);
+            let PriceFacts {
+                level,
+                series,
+                runner_minute,
+                cancel_at_period_end,
+            } = billing.price_facts.unwrap();
+            assert_eq!(level, PlanLevel::Enterprise);
+            assert_eq!(
+                series,
+                Some(SeriesPrice {
+                    mode: TiersMode::Graduated,
+                    tiers: vec![
+                        SeriesTier {
+                            up_to: Some(1_000),
+                            unit_amount: None,
+                            flat_amount: Some("250000".parse().unwrap()),
+                        },
+                        SeriesTier {
+                            up_to: None,
+                            unit_amount: Some("12.5".parse().unwrap()),
+                            flat_amount: None,
+                        },
+                    ],
+                })
+            );
+            assert_eq!(runner_minute.unwrap().price(60), 200);
+            assert!(cancel_at_period_end);
+            assert_eq!(stub.requests().len(), 1);
+        }
+    }
+
+    // Fails if a plan with no tiers, or no runner minute price above zero, reads as one whose prices
+    // cannot be read, or with a price it does not have.
+    #[tokio::test]
+    async fn metered_plan_billing_reads_a_price_that_is_absent() {
+        let flat = || stub::item(&stub::price("price_flat", ENTERPRISE_PRODUCT, "250000"));
+        let bare_metal =
+            |amount| stub::item(&stub::price("price_bare_metal", BARE_METAL_PRODUCT, amount));
+        let tiered = stub::item(&stub::tiered_price(
+            "price_bare_metal",
+            BARE_METAL_PRODUCT,
+            "volume",
+            &json!([{ "up_to": null, "unit_amount": 1 }]),
+        ));
+        for items in [
+            vec![flat()],
+            vec![flat(), bare_metal("0")],
+            vec![flat(), bare_metal("0.000")],
+            vec![flat(), tiered],
+        ] {
+            let price_facts = price_facts(items).await.unwrap();
+            assert_eq!(price_facts.series, None);
+            assert_eq!(price_facts.runner_minute, None);
+        }
+    }
+
+    // Fails if a price that cannot be read fails the read of the customer, the status, or the period,
+    // or is taken for another price.
+    #[tokio::test]
+    async fn metered_plan_billing_outlives_a_price_it_cannot_read() {
+        let deal = |mode, tier: Value| {
+            let tiers = json!([tier, { "up_to": null, "unit_amount": 40 }]);
+            stub::item(&stub::tiered_price(
+                "price_deal",
+                ENTERPRISE_PRODUCT,
+                mode,
+                &tiers,
+            ))
+        };
+        let good = || deal("volume", json!({ "up_to": 250, "flat_amount": 10_000 }));
+        let price_deal = || "price_deal".to_owned();
+
+        assert_eq!(
+            price_facts(vec![bare_metal_item()]).await,
+            Err(PlanItemError::Missing.into())
+        );
+        assert_eq!(
+            price_facts(vec![pro_item(), bare_metal_item(), good()]).await,
+            Err(PlanItemError::Multiple.into())
+        );
+        assert_eq!(
+            price_facts(vec![deal(
+                "cubic",
+                json!({ "up_to": 250, "flat_amount": 1 })
+            )])
+            .await,
+            Err(PriceFactsError::TiersMode(price_deal()))
+        );
+        let bound = deal("volume", json!({ "up_to": -1, "flat_amount": 1 }));
+        assert!(matches!(
+            price_facts(vec![bound]).await,
+            Err(PriceFactsError::Bound(id, _)) if id == price_deal()
+        ));
+        for tier in [
+            json!({ "up_to": 250, "flat_amount": -1 }),
+            json!({ "up_to": 250, "unit_amount": -1 }),
+            json!({ "up_to": 250, "unit_amount": 1, "unit_amount_decimal": "one" }),
+        ] {
+            assert!(matches!(
+                price_facts(vec![deal("volume", tier)]).await,
+                Err(PriceFactsError::Amount(id, _)) if id == price_deal()
+            ));
+        }
+        let bare_metal = stub::item(&stub::price("price_bare_metal", BARE_METAL_PRODUCT, "one"));
+        assert!(matches!(
+            price_facts(vec![good(), bare_metal]).await,
+            Err(PriceFactsError::Amount(id, _)) if id == "price_bare_metal"
+        ));
+    }
+
+    /// The prices of a subscription with `items`, whose customer, status, and period must all read.
+    async fn price_facts(items: Vec<Value>) -> Result<PriceFacts, PriceFactsError> {
+        let subscription = stub::subscription(
+            "sub_priced",
+            "active",
+            "send_invoice",
+            items,
+            json!({}),
+            stripe_customer(),
+            None,
+        );
+        let stub = StripeStub::new(objects(vec![subscription], vec![])).await;
+        let billing = stub_biller(&stub)
+            .get_metered_plan_billing(&"sub_priced".parse().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(billing.status, PlanStatus::Active);
+        assert_eq!(billing.customer_id.as_str(), "cus_stub");
+        assert_eq!(billing.current_period_start.timestamp(), NOW - DAY);
+        assert_eq!(billing.current_period_end.timestamp(), NOW + DAY);
+        billing.price_facts
     }
 
     // Fails if a subscription's plan level or status reads wrong, or one that Stripe no longer has

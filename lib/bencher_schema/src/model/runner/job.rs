@@ -916,14 +916,15 @@ fn insert_job_duration(
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::DateTime;
+    use bencher_billing::{MeteredPlanBilling, PlanItemError};
+    use bencher_json::{DateTime, PlanStatus};
     use pretty_assertions::assert_eq;
 
     use super::*;
     use crate::{
         error::{BencherResource, resource_not_found_error},
         macros::sql::last_insert_rowid,
-        model::organization::{license::OrganizationLicense, plan::MeteredPlan},
+        model::organization::license::OrganizationLicense,
         test_util::{
             create_base_entities, create_branch_with_head, create_head_version, create_testbed,
             create_version, setup_test_db,
@@ -931,10 +932,12 @@ mod tests {
     };
 
     fn metered_plan() -> PlanKind {
-        PlanKind::Metered(MeteredPlan {
+        PlanKind::Metered(MeteredPlanBilling {
+            status: PlanStatus::Active,
             customer_id: "cus_test".into(),
             current_period_start: DateTime::TEST,
             current_period_end: DateTime::TEST,
+            price_facts: Err(PlanItemError::Missing.into()),
         })
     }
 

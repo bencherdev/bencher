@@ -52,6 +52,7 @@ pub mod organization_role;
 pub mod plan;
 pub mod runner_minute;
 pub mod sso;
+pub mod usage_alert;
 
 crate::macros::typed_id::typed_id!(OrganizationId);
 

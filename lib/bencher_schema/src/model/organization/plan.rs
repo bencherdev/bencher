@@ -1,6 +1,6 @@
 #![cfg(feature = "plus")]
 
-use bencher_billing::{Biller, CustomerId, HeldLicense, LicenseTerm, LicensedPlan};
+use bencher_billing::{Biller, HeldLicense, LicenseTerm, LicensedPlan, MeteredPlanBilling};
 use bencher_json::{
     BareMetalAmount, DateTime, JsonBareMetalAlert, JsonPlan, Jwt, LicensedPlanId, MeteredPlanId,
     PlanLevel, PlanStatus, Priority, organization::plan::JsonReportLicense, project::Visibility,
@@ -245,7 +245,7 @@ impl QueryPlan {
         biller: Option<&Biller>,
         api_actor: &ApiActor,
         query_organization: &QueryOrganization,
-    ) -> Result<Option<MeteredPlan>, HttpError> {
+    ) -> Result<Option<MeteredPlanBilling>, HttpError> {
         let Some(biller) = biller else {
             return Ok(None);
         };
@@ -268,15 +268,7 @@ impl QueryPlan {
         // A canceled/lapsed (inactive) subscription gracefully downgrades to
         // Free: return `None` so the caller falls through to the public/no-plan
         // logic instead of hard-erroring.
-        if billing.status.is_active() {
-            Ok(Some(MeteredPlan {
-                customer_id: billing.customer_id,
-                current_period_start: billing.current_period_start,
-                current_period_end: billing.current_period_end,
-            }))
-        } else {
-            Ok(None)
-        }
+        Ok(billing.status.is_active().then_some(billing))
     }
 }
 
@@ -348,19 +340,9 @@ impl InsertPlan {
     }
 }
 
-/// An active metered (Stripe) subscription's billing context, carried by
-/// [`PlanKind::Metered`].
-///
-/// It holds who to bill (`customer_id`) and the current billing period (the active-series
-/// count window for the post-report series push).
-pub struct MeteredPlan {
-    pub customer_id: CustomerId,
-    pub current_period_start: DateTime,
-    pub current_period_end: DateTime,
-}
-
 pub enum PlanKind {
-    Metered(MeteredPlan),
+    /// An active metered (Stripe) subscription.
+    Metered(MeteredPlanBilling),
     /// A valid Self-Hosted license, which is Enterprise.
     Licensed(OrganizationLicense),
     None,
@@ -393,23 +375,6 @@ impl PlanKind {
             Priority::Plus
         } else {
             Priority::Free
-        }
-    }
-
-    /// For a metered plan, the Stripe customer and current billing period needed to post
-    /// the post-report active-series usage. `None` for any other plan.
-    pub fn metered_series_billing(&self) -> Option<(CustomerId, DateTime, DateTime)> {
-        match self {
-            Self::Metered(MeteredPlan {
-                customer_id,
-                current_period_start,
-                current_period_end,
-            }) => Some((
-                customer_id.clone(),
-                *current_period_start,
-                *current_period_end,
-            )),
-            Self::Licensed(_) | Self::None => None,
         }
     }
 
@@ -619,7 +584,7 @@ impl From<&PlanKind> for bencher_otel::PlanKind {
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::{DateTime, PlanLevel, PlanStatus};
+    use bencher_json::{PlanLevel, PlanStatus};
     use diesel::{
         RunQueryDsl as _,
         connection::SimpleConnection as _,
@@ -627,7 +592,7 @@ mod tests {
     };
     use diesel_migrations::MigrationHarness as _;
 
-    use super::{MeteredPlan, PlanKind, is_enterprise_plan};
+    use super::{PlanKind, is_enterprise_plan};
     use crate::{
         model::organization::license::OrganizationLicense, run_migrations, test_util::setup_test_db,
     };
@@ -839,26 +804,6 @@ mod tests {
             );
             assert!(!is_enterprise_plan(PlanLevel::Pro, status), "{status:?}");
         }
-    }
-
-    // Fails if a metered plan does not post its active series for its own customer and
-    // period, or any other plan does.
-    #[test]
-    fn metered_series_billing_every_metered_plan() {
-        let period_end = DateTime::try_from(DateTime::TEST.timestamp() + 1).unwrap();
-        let metered = PlanKind::Metered(MeteredPlan {
-            customer_id: "cus_test".into(),
-            current_period_start: DateTime::TEST,
-            current_period_end: period_end,
-        });
-        assert_eq!(
-            metered.metered_series_billing(),
-            Some(("cus_test".into(), DateTime::TEST, period_end)),
-        );
-
-        let licensed = PlanKind::Licensed(OrganizationLicense::test());
-        assert!(licensed.metered_series_billing().is_none());
-        assert!(PlanKind::None.metered_series_billing().is_none());
     }
 
     // Fails if a valid license is not a paid plan, or no plan is.

@@ -48,6 +48,7 @@ diesel.workspace = true
 diesel_migrations.workspace = true
 hegeltest.workspace = true
 reqwest = { workspace = true, features = ["json"] }
+sentry = { workspace = true, features = ["test"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 uuid.workspace = true
