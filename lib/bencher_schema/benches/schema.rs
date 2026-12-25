@@ -157,6 +157,7 @@ fn setup_threshold_data(conn: &mut SqliteConnection, num_thresholds: usize) -> i
                 measure::name.eq(format!("measure-{i}")),
                 measure::slug.eq(format!("measure-{i}")),
                 measure::units.eq("ns"),
+                measure::scale.eq("[]"),
                 measure::created.eq(0i64),
                 measure::modified.eq(0i64),
             ))

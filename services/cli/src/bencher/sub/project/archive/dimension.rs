@@ -280,9 +280,12 @@ impl Dimension {
                 slug: None,
                 units: None,
                 better: None,
+                scale: None,
                 archived: Some(action.into()),
             }),
             subtype_1: None,
+            subtype_2: None,
+            subtype_3: None,
         };
         backend
             .send(|client| async move {

@@ -1,5 +1,5 @@
 use bencher_json::{
-    MeasureBetter, MeasureResourceId, MeasureSlug, ProjectResourceId, ResourceName,
+    MeasureBetter, MeasureResourceId, MeasureSlug, ProjectResourceId, ResourceName, Scale,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -76,6 +76,12 @@ pub struct CliMeasureCreate {
     #[clap(long)]
     pub better: Option<MeasureBetter>,
 
+    /// The units values print in besides the measure's own, as a JSON list:
+    /// `[{"factor": 1000, "units": "kilobytes (KB)"}]`, where 1000 of its units make 1 KB.
+    /// The default is by the units, and `[]` is none.
+    #[clap(long, value_name = "JSON")]
+    pub scale: Option<Scale>,
+
     #[clap(flatten)]
     pub backend: CliBackend,
 }
@@ -116,6 +122,12 @@ pub struct CliMeasureUpdate {
     /// To make the direction unknown, use an underscore (`_`).
     #[clap(long)]
     pub better: Option<ElidedOption<MeasureBetter>>,
+
+    /// The units values print in besides the measure's own, as a JSON list:
+    /// `[{"factor": 1000, "units": "kilobytes (KB)"}]`, where 1000 of its units make 1 KB.
+    /// `[]` is none. For the default of its units, use an underscore (`_`).
+    #[clap(long, value_name = "JSON")]
+    pub scale: Option<ElidedOption<Scale>>,
 
     #[clap(flatten)]
     pub archived: CliArchived,

@@ -15127,6 +15127,15 @@
           "project": {
             "$ref": "#/components/schemas/ProjectUuid"
           },
+          "scale": {
+            "nullable": true,
+            "description": "The units the measure's values print in besides its own, or `[]` when there are none. An older server sends no scale, which reads as the default for the units.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scale"
+              }
+            ]
+          },
           "slug": {
             "$ref": "#/components/schemas/MeasureSlug"
           },
@@ -15173,6 +15182,15 @@
               }
             ]
           },
+          "scale": {
+            "nullable": true,
+            "description": "The units the measure's values print in besides its own, and `[]` for none. Set to `null` for the default of its units, which new units take when this is not set.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scale"
+              }
+            ]
+          },
           "slug": {
             "nullable": true,
             "description": "The preferred new slug for the measure. Maximum length is 64 characters.",
@@ -15192,6 +15210,55 @@
             ]
           }
         }
+      },
+      "JsonMeasurePatchBothNull": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "better": {
+            "type": "string",
+            "enum": [
+              null
+            ]
+          },
+          "name": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "scale": {
+            "type": "string",
+            "enum": [
+              null
+            ]
+          },
+          "slug": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureSlug"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "better",
+          "scale"
+        ]
       },
       "JsonMeasurePatchNull": {
         "type": "object",
@@ -15214,6 +15281,14 @@
               }
             ]
           },
+          "scale": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scale"
+              }
+            ]
+          },
           "slug": {
             "nullable": true,
             "allOf": [
@@ -15233,6 +15308,56 @@
         },
         "required": [
           "better"
+        ]
+      },
+      "JsonMeasurePatchScaleNull": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "better": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureBetter"
+              }
+            ]
+          },
+          "name": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "scale": {
+            "type": "string",
+            "enum": [
+              null
+            ]
+          },
+          "slug": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureSlug"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scale"
         ]
       },
       "JsonMeasures": {
@@ -15707,6 +15832,15 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "scale": {
+            "nullable": true,
+            "description": "The units the measure's values print in besides its own. If not provided, the measure takes the default for its units, and `[]` is none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scale"
               }
             ]
           },
@@ -21079,6 +21213,12 @@
           },
           {
             "$ref": "#/components/schemas/JsonMeasurePatchNull"
+          },
+          {
+            "$ref": "#/components/schemas/JsonMeasurePatchScaleNull"
+          },
+          {
+            "$ref": "#/components/schemas/JsonMeasurePatchBothNull"
           }
         ]
       },
@@ -22859,6 +22999,37 @@
         "type": "string",
         "enum": [
           "firecracker"
+        ]
+      },
+      "Scale": {
+        "description": "The units a measure's values print in besides its own, as steps in the order of their factors. With no steps, a value prints in the measure's own units alone.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ScaleStep"
+        },
+        "maxItems": 8
+      },
+      "ScaleStep": {
+        "description": "A step of a scale, which a value prints in from 1 of its units.",
+        "type": "object",
+        "properties": {
+          "factor": {
+            "description": "How many of the measure's own units make 1 of the step's. Must be above 0, not 1, and listed once.",
+            "type": "number",
+            "format": "double"
+          },
+          "units": {
+            "description": "The units of the step, whose symbol is what is in the parentheses, else the whole text. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "factor",
+          "units"
         ]
       },
       "Secret": {

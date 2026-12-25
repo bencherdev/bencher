@@ -1,0 +1,258 @@
+nanoseconds (ns)	0	-	-	0.00 ns above the upper limit | 0.00 ns to 0.00 ns
+nanoseconds (ns)	0	-	1	0.00 ns above the upper limit of 1.00 ns | 0.00 ns to 1.00 ns
+nanoseconds (ns)	0.004	-	-	0.00400 ns above the upper limit | 0.00400 ns to 0.00400 ns, +0.0%
+nanoseconds (ns)	0.004	0.003	0.005	0.00400 ns above the upper limit of 0.00500 ns | 0.00400 ns to 0.00500 ns, +25.0%
+nanoseconds (ns)	0.004	-	6	0.00400 ns above the upper limit of 6.00 ns | 0.00400 ns to 6.00 ns, +149,900.0%
+nanoseconds (ns)	0.004	0	-	0.00400 ns above the upper limit | 0.00400 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	0.004	-0.1	0.008	0.00400 ns above the upper limit of 0.00800 ns | 0.00400 ns to 0.00800 ns, +100.0%
+nanoseconds (ns)	-0.004	-0.005	-0.003	-0.00400 ns above the upper limit of -0.00300 ns | -0.00400 ns to -0.00300 ns, +25.0%
+nanoseconds (ns)	0.5	-	-	0.500 ns above the upper limit | 0.500 ns to 0.500 ns, +0.0%
+nanoseconds (ns)	0.5	0.375	0.625	0.500 ns above the upper limit of 0.625 ns | 0.500 ns to 0.625 ns, +25.0%
+nanoseconds (ns)	0.5	-	750	0.500 ns above the upper limit of 750.00 ns | 0.500 ns to 750.00 ns, +149,900.0%
+nanoseconds (ns)	0.5	0	-	0.500 ns above the upper limit | 0.500 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	0.5	-0.1	1	0.500 ns above the upper limit of 1.00 ns | 0.500 ns to 1.00 ns, +100.0%
+nanoseconds (ns)	-0.5	-0.625	-0.375	-0.500 ns above the upper limit of -0.375 ns | -0.500 ns to -0.375 ns, +25.0%
+nanoseconds (ns)	1	-	-	1.00 ns above the upper limit | 1.00 ns to 1.00 ns, +0.0%
+nanoseconds (ns)	1	0.75	1.25	1.00 ns above the upper limit of 1.25 ns | 1.00 ns to 1.25 ns, +25.0%
+nanoseconds (ns)	1	-	1500	1.00 ns above the upper limit of 1,500.00 ns | 1.00 ns to 1,500.00 ns, +149,900.0%
+nanoseconds (ns)	1	0	-	1.00 ns above the upper limit | 1.00 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1	-0.1	2	1.00 ns above the upper limit of 2.00 ns | 1.00 ns to 2.00 ns, +100.0%
+nanoseconds (ns)	-1	-1.25	-0.75	-1.00 ns above the upper limit of -0.750 ns | -1.00 ns to -0.750 ns, +25.0%
+nanoseconds (ns)	999.994	-	-	999.99 ns above the upper limit | 999.99 ns to 999.99 ns, +0.0%
+nanoseconds (ns)	999.994	749.9955	1249.9925	999.99 ns above the upper limit of 1,249.99 ns | 999.99 ns to 1,249.99 ns, +25.0%
+nanoseconds (ns)	999.994	-	1499991	999.99 ns above the upper limit of 1.50e6 ns | 999.99 ns to 1.50e6 ns, +149,900.0%
+nanoseconds (ns)	999.994	0	-	999.99 ns above the upper limit | 999.99 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	999.994	-0.1	1999.988	999.99 ns above the upper limit of 1,999.99 ns | 999.99 ns to 1,999.99 ns, +100.0%
+nanoseconds (ns)	-999.994	-1249.9925	-749.9955	-999.99 ns above the upper limit of -750.00 ns | -999.99 ns to -750.00 ns, +25.0%
+nanoseconds (ns)	999.999	-	-	1,000.00 ns above the upper limit | 1,000.00 ns to 1,000.00 ns, +0.0%
+nanoseconds (ns)	999.999	749.9992500000001	1249.99875	1,000.00 ns above the upper limit of 1,250.00 ns | 1,000.00 ns to 1,250.00 ns, +25.0%
+nanoseconds (ns)	999.999	-	1499998.5	1,000.00 ns above the upper limit of 1.50e6 ns | 1,000.00 ns to 1.50e6 ns, +149,900.0%
+nanoseconds (ns)	999.999	0	-	1,000.00 ns above the upper limit | 1,000.00 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	999.999	-0.1	1999.998	1,000.00 ns above the upper limit of 2,000.00 ns | 1,000.00 ns to 2,000.00 ns, +100.0%
+nanoseconds (ns)	-999.999	-1249.99875	-749.9992500000001	-1,000.00 ns above the upper limit of -750.00 ns | -1,000.00 ns to -750.00 ns, +25.0%
+nanoseconds (ns)	1000	-	-	1.00 µs above the upper limit | 1.00 µs to 1.00 µs, +0.0%
+nanoseconds (ns)	1000	750	1250	1,000.00 ns above the upper limit of 1,250.00 ns | 1.00 µs to 1.25 µs, +25.0%
+nanoseconds (ns)	1000	-	1500000	1.00 µs above the upper limit of 1,500.00 µs | 1.00 µs to 1,500.00 µs, +149,900.0%
+nanoseconds (ns)	1000	0	-	1,000.00 ns above the upper limit | 1,000.00 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1000	-0.1	2000	1,000.00 ns above the upper limit of 2,000.00 ns | 1.00 µs to 2.00 µs, +100.0%
+nanoseconds (ns)	-1000	-1250	-750	-1,000.00 ns above the upper limit of -750.00 ns | -1,000.00 ns to -750.00 ns, +25.0%
+nanoseconds (ns)	1234.5	-	-	1.23 µs above the upper limit | 1.23 µs to 1.23 µs, +0.0%
+nanoseconds (ns)	1234.5	925.875	1543.125	1,234.50 ns above the upper limit of 1,543.12 ns | 1.23 µs to 1.54 µs, +25.0%
+nanoseconds (ns)	1234.5	-	1851750	1.23 µs above the upper limit of 1,851.75 µs | 1.23 µs to 1,851.75 µs, +149,900.0%
+nanoseconds (ns)	1234.5	0	-	1,234.50 ns above the upper limit | 1,234.50 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1234.5	-0.1	2469	1,234.50 ns above the upper limit of 2,469.00 ns | 1.23 µs to 2.47 µs, +100.0%
+nanoseconds (ns)	-1234.5	-1543.125	-925.875	-1,234.50 ns above the upper limit of -925.88 ns | -1,234.50 ns to -925.88 ns, +25.0%
+nanoseconds (ns)	999999.999	-	-	1,000.00 µs above the upper limit | 1,000.00 µs to 1,000.00 µs, +0.0%
+nanoseconds (ns)	999999.999	749999.99925	1249999.99875	1,000.00 µs above the upper limit of 1,250.00 µs | 1,000.00 µs to 1,250.00 µs, +25.0%
+nanoseconds (ns)	999999.999	-	1499999998.5	1,000.00 µs above the upper limit of 1.50e6 µs | 1,000.00 µs to 1.50e6 µs, +149,900.0%
+nanoseconds (ns)	999999.999	0	-	1,000,000.00 ns above the upper limit | 1,000,000.00 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	999999.999	-0.1	1999999.998	1,000,000.00 ns above the upper limit of 2.00e6 ns | 1,000.00 µs to 2,000.00 µs, +100.0%
+nanoseconds (ns)	-999999.999	-1249999.99875	-749999.99925	-1,000,000.00 ns above the upper limit of -750,000.00 ns | -1,000,000.00 ns to -750,000.00 ns, +25.0%
+nanoseconds (ns)	1000000	-	-	1.00 ms above the upper limit | 1.00 ms to 1.00 ms, +0.0%
+nanoseconds (ns)	1000000	750000	1250000	1,000.00 µs above the upper limit of 1,250.00 µs | 1.00 ms to 1.25 ms, +25.0%
+nanoseconds (ns)	1000000	-	1500000000	1.00 ms above the upper limit of 1,500.00 ms | 1.00 ms to 1,500.00 ms, +149,900.0%
+nanoseconds (ns)	1000000	0	-	1.00e6 ns above the upper limit | 1.00e6 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1000000	-0.1	2000000	1.00e6 ns above the upper limit of 2.00e6 ns | 1.00 ms to 2.00 ms, +100.0%
+nanoseconds (ns)	-1000000	-1250000	-750000	-1.00e6 ns above the upper limit of -750,000.00 ns | -1.00e6 ns to -750,000.00 ns, +25.0%
+nanoseconds (ns)	999999999	-	-	1,000.00 ms above the upper limit | 1,000.00 ms to 1,000.00 ms, +0.0%
+nanoseconds (ns)	999999999	749999999.25	1249999998.75	1,000.00 ms above the upper limit of 1,250.00 ms | 1,000.00 ms to 1,250.00 ms, +25.0%
+nanoseconds (ns)	999999999	-	1499999998500	1,000.00 ms above the upper limit of 1.50e6 ms | 1,000.00 ms to 1.50e6 ms, +149,900.0%
+nanoseconds (ns)	999999999	0	-	1.00e9 ns above the upper limit | 1.00e9 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	999999999	-0.1	1999999998	1.00e9 ns above the upper limit of 2.00e9 ns | 1,000.00 ms to 2,000.00 ms, +100.0%
+nanoseconds (ns)	-999999999	-1249999998.75	-749999999.25	-1.00e9 ns above the upper limit of -7.50e8 ns | -1.00e9 ns to -7.50e8 ns, +25.0%
+nanoseconds (ns)	1000000000	-	-	1.00 s above the upper limit | 1.00 s to 1.00 s, +0.0%
+nanoseconds (ns)	1000000000	750000000	1250000000	1,000.00 ms above the upper limit of 1,250.00 ms | 1.00 s to 1.25 s, +25.0%
+nanoseconds (ns)	1000000000	-	1500000000000	1.00 s above the upper limit of 1,500.00 s | 1.00 s to 1,500.00 s, +149,900.0%
+nanoseconds (ns)	1000000000	0	-	1.00e9 ns above the upper limit | 1.00e9 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1000000000	-0.1	2000000000	1.00e9 ns above the upper limit of 2.00e9 ns | 1.00 s to 2.00 s, +100.0%
+nanoseconds (ns)	-1000000000	-1250000000	-750000000	-1.00e9 ns above the upper limit of -7.50e8 ns | -1.00e9 ns to -7.50e8 ns, +25.0%
+nanoseconds (ns)	59990000000	-	-	59.99 s above the upper limit | 59.99 s to 59.99 s, +0.0%
+nanoseconds (ns)	59990000000	44992500000	74987500000	59.99 s above the upper limit of 74.99 s | 59.99 s to 74.99 s, +25.0%
+nanoseconds (ns)	59990000000	-	89985000000000	59.99 s above the upper limit of 89,985.00 s | 59.99 s to 89,985.00 s, +149,900.0%
+nanoseconds (ns)	59990000000	0	-	6.00e10 ns above the upper limit | 6.00e10 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	59990000000	-0.1	119980000000	6.00e10 ns above the upper limit of 1.20e11 ns | 59.99 s to 119.98 s, +100.0%
+nanoseconds (ns)	-59990000000	-74987500000	-44992500000	-6.00e10 ns above the upper limit of -4.50e10 ns | -6.00e10 ns to -4.50e10 ns, +25.0%
+nanoseconds (ns)	60000000000	-	-	1.00 m above the upper limit | 1.00 m to 1.00 m, +0.0%
+nanoseconds (ns)	60000000000	45000000000	75000000000	60.00 s above the upper limit of 75.00 s | 1.00 m to 1.25 m, +25.0%
+nanoseconds (ns)	60000000000	-	90000000000000	1.00 m above the upper limit of 1,500.00 m | 1.00 m to 1,500.00 m, +149,900.0%
+nanoseconds (ns)	60000000000	0	-	6.00e10 ns above the upper limit | 6.00e10 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	60000000000	-0.1	120000000000	6.00e10 ns above the upper limit of 1.20e11 ns | 1.00 m to 2.00 m, +100.0%
+nanoseconds (ns)	-60000000000	-75000000000	-45000000000	-6.00e10 ns above the upper limit of -4.50e10 ns | -6.00e10 ns to -4.50e10 ns, +25.0%
+nanoseconds (ns)	3599900000000	-	-	60.00 m above the upper limit | 60.00 m to 60.00 m, +0.0%
+nanoseconds (ns)	3599900000000	2699925000000	4499875000000	60.00 m above the upper limit of 75.00 m | 60.00 m to 75.00 m, +25.0%
+nanoseconds (ns)	3599900000000	-	5399850000000000	60.00 m above the upper limit of 89,997.50 m | 60.00 m to 89,997.50 m, +149,900.0%
+nanoseconds (ns)	3599900000000	0	-	3.60e12 ns above the upper limit | 3.60e12 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	3599900000000	-0.1	7199800000000	3.60e12 ns above the upper limit of 7.20e12 ns | 60.00 m to 120.00 m, +100.0%
+nanoseconds (ns)	-3599900000000	-4499875000000	-2699925000000	-3.60e12 ns above the upper limit of -2.70e12 ns | -3.60e12 ns to -2.70e12 ns, +25.0%
+nanoseconds (ns)	3600000000000	-	-	1.00 h above the upper limit | 1.00 h to 1.00 h, +0.0%
+nanoseconds (ns)	3600000000000	2700000000000	4500000000000	60.00 m above the upper limit of 75.00 m | 1.00 h to 1.25 h, +25.0%
+nanoseconds (ns)	3600000000000	-	5400000000000000	1.00 h above the upper limit of 1,500.00 h | 1.00 h to 1,500.00 h, +149,900.0%
+nanoseconds (ns)	3600000000000	0	-	3.60e12 ns above the upper limit | 3.60e12 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	3600000000000	-0.1	7200000000000	3.60e12 ns above the upper limit of 7.20e12 ns | 1.00 h to 2.00 h, +100.0%
+nanoseconds (ns)	-3600000000000	-4500000000000	-2700000000000	-3.60e12 ns above the upper limit of -2.70e12 ns | -3.60e12 ns to -2.70e12 ns, +25.0%
+nanoseconds (ns)	100000000000000	-	-	27.78 h above the upper limit | 27.78 h to 27.78 h, +0.0%
+nanoseconds (ns)	100000000000000	75000000000000	125000000000000	27.78 h above the upper limit of 34.72 h | 27.78 h to 34.72 h, +25.0%
+nanoseconds (ns)	100000000000000	-	1.5e+17	27.78 h above the upper limit of 41,666.67 h | 27.78 h to 41,666.67 h, +149,900.0%
+nanoseconds (ns)	100000000000000	0	-	1.00e14 ns above the upper limit | 1.00e14 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	100000000000000	-0.1	200000000000000	1.00e14 ns above the upper limit of 2.00e14 ns | 27.78 h to 55.56 h, +100.0%
+nanoseconds (ns)	-100000000000000	-125000000000000	-75000000000000	-1.00e14 ns above the upper limit of -7.50e13 ns | -1.00e14 ns to -7.50e13 ns, +25.0%
+nanoseconds (ns)	1e+18	-	-	277,777.78 h above the upper limit | 277,777.78 h to 277,777.78 h, +0.0%
+nanoseconds (ns)	1e+18	7.5e+17	1.25e+18	277,777.78 h above the upper limit of 347,222.22 h | 277,777.78 h to 347,222.22 h, +25.0%
+nanoseconds (ns)	1e+18	-	1.5e+21	277,777.78 h above the upper limit of 4.17e8 h | 277,777.78 h to 4.17e8 h, +149,900.0%
+nanoseconds (ns)	1e+18	0	-	1.00e18 ns above the upper limit | 1.00e18 ns to 0.00 ns, -100.0%
+nanoseconds (ns)	1e+18	-0.1	2e+18	1.00e18 ns above the upper limit of 2.00e18 ns | 277,777.78 h to 555,555.56 h, +100.0%
+nanoseconds (ns)	-1e+18	-1.25e+18	-7.5e+17	-1.00e18 ns above the upper limit of -7.50e17 ns | -1.00e18 ns to -7.50e17 ns, +25.0%
+seconds (s)	0	-	-	0.00 s above the upper limit | 0.00 s to 0.00 s
+seconds (s)	0	-	1	0.00 s above the upper limit of 1.00 s | 0.00 s to 1.00 s
+seconds (s)	1	-	-	1.00 s above the upper limit | 1.00 s to 1.00 s, +0.0%
+seconds (s)	1	0.75	1.25	1.00 s above the upper limit of 1.25 s | 1.00 s to 1.25 s, +25.0%
+seconds (s)	1	-	1500	1.00 s above the upper limit of 1,500.00 s | 1.00 s to 1,500.00 s, +149,900.0%
+seconds (s)	1	0	-	1.00 s above the upper limit | 1.00 s to 0.00 s, -100.0%
+seconds (s)	1	-0.1	2	1.00 s above the upper limit of 2.00 s | 1.00 s to 2.00 s, +100.0%
+seconds (s)	-1	-1.25	-0.75	-1.00 s above the upper limit of -0.750 s | -1.00 s to -0.750 s, +25.0%
+seconds (s)	1.5	-	-	1.50 s above the upper limit | 1.50 s to 1.50 s, +0.0%
+seconds (s)	1.5	1.125	1.875	1.50 s above the upper limit of 1.88 s | 1.50 s to 1.88 s, +25.0%
+seconds (s)	1.5	-	2250	1.50 s above the upper limit of 2,250.00 s | 1.50 s to 2,250.00 s, +149,900.0%
+seconds (s)	1.5	0	-	1.50 s above the upper limit | 1.50 s to 0.00 s, -100.0%
+seconds (s)	1.5	-0.1	3	1.50 s above the upper limit of 3.00 s | 1.50 s to 3.00 s, +100.0%
+seconds (s)	-1.5	-1.875	-1.125	-1.50 s above the upper limit of -1.12 s | -1.50 s to -1.12 s, +25.0%
+seconds (s)	59.994	-	-	59.99 s above the upper limit | 59.99 s to 59.99 s, +0.0%
+seconds (s)	59.994	44.9955	74.9925	59.99 s above the upper limit of 74.99 s | 59.99 s to 74.99 s, +25.0%
+seconds (s)	59.994	-	89991	59.99 s above the upper limit of 89,991.00 s | 59.99 s to 89,991.00 s, +149,900.0%
+seconds (s)	59.994	0	-	59.99 s above the upper limit | 59.99 s to 0.00 s, -100.0%
+seconds (s)	59.994	-0.1	119.988	59.99 s above the upper limit of 119.99 s | 59.99 s to 119.99 s, +100.0%
+seconds (s)	-59.994	-74.9925	-44.9955	-59.99 s above the upper limit of -45.00 s | -59.99 s to -45.00 s, +25.0%
+seconds (s)	59.999	-	-	60.00 s above the upper limit | 60.00 s to 60.00 s, +0.0%
+seconds (s)	59.999	44.99925	74.99875	60.00 s above the upper limit of 75.00 s | 60.00 s to 75.00 s, +25.0%
+seconds (s)	59.999	-	89998.5	60.00 s above the upper limit of 89,998.50 s | 60.00 s to 89,998.50 s, +149,900.0%
+seconds (s)	59.999	0	-	60.00 s above the upper limit | 60.00 s to 0.00 s, -100.0%
+seconds (s)	59.999	-0.1	119.998	60.00 s above the upper limit of 120.00 s | 60.00 s to 120.00 s, +100.0%
+seconds (s)	-59.999	-74.99875	-44.99925	-60.00 s above the upper limit of -45.00 s | -60.00 s to -45.00 s, +25.0%
+seconds (s)	60	-	-	1.00 m above the upper limit | 1.00 m to 1.00 m, +0.0%
+seconds (s)	60	45	75	60.00 s above the upper limit of 75.00 s | 1.00 m to 1.25 m, +25.0%
+seconds (s)	60	-	90000	1.00 m above the upper limit of 1,500.00 m | 1.00 m to 1,500.00 m, +149,900.0%
+seconds (s)	60	0	-	60.00 s above the upper limit | 60.00 s to 0.00 s, -100.0%
+seconds (s)	60	-0.1	120	60.00 s above the upper limit of 120.00 s | 1.00 m to 2.00 m, +100.0%
+seconds (s)	-60	-75	-45	-60.00 s above the upper limit of -45.00 s | -60.00 s to -45.00 s, +25.0%
+seconds (s)	61.2	-	-	1.02 m above the upper limit | 1.02 m to 1.02 m, +0.0%
+seconds (s)	61.2	45.900000000000006	76.5	61.20 s above the upper limit of 76.50 s | 1.02 m to 1.27 m, +25.0%
+seconds (s)	61.2	-	91800	1.02 m above the upper limit of 1,530.00 m | 1.02 m to 1,530.00 m, +149,900.0%
+seconds (s)	61.2	0	-	61.20 s above the upper limit | 61.20 s to 0.00 s, -100.0%
+seconds (s)	61.2	-0.1	122.4	61.20 s above the upper limit of 122.40 s | 1.02 m to 2.04 m, +100.0%
+seconds (s)	-61.2	-76.5	-45.900000000000006	-61.20 s above the upper limit of -45.90 s | -61.20 s to -45.90 s, +25.0%
+seconds (s)	3599.99	-	-	60.00 m above the upper limit | 60.00 m to 60.00 m, +0.0%
+seconds (s)	3599.99	2699.9925	4499.987499999999	60.00 m above the upper limit of 75.00 m | 60.00 m to 75.00 m, +25.0%
+seconds (s)	3599.99	-	5399985	60.00 m above the upper limit of 89,999.75 m | 60.00 m to 89,999.75 m, +149,900.0%
+seconds (s)	3599.99	0	-	3,599.99 s above the upper limit | 3,599.99 s to 0.00 s, -100.0%
+seconds (s)	3599.99	-0.1	7199.98	3,599.99 s above the upper limit of 7,199.98 s | 60.00 m to 120.00 m, +100.0%
+seconds (s)	-3599.99	-4499.987499999999	-2699.9925	-3,599.99 s above the upper limit of -2,699.99 s | -3,599.99 s to -2,699.99 s, +25.0%
+seconds (s)	3600	-	-	1.00 h above the upper limit | 1.00 h to 1.00 h, +0.0%
+seconds (s)	3600	2700	4500	60.00 m above the upper limit of 75.00 m | 1.00 h to 1.25 h, +25.0%
+seconds (s)	3600	-	5400000	1.00 h above the upper limit of 1,500.00 h | 1.00 h to 1,500.00 h, +149,900.0%
+seconds (s)	3600	0	-	3,600.00 s above the upper limit | 3,600.00 s to 0.00 s, -100.0%
+seconds (s)	3600	-0.1	7200	3,600.00 s above the upper limit of 7,200.00 s | 1.00 h to 2.00 h, +100.0%
+seconds (s)	-3600	-4500	-2700	-3,600.00 s above the upper limit of -2,700.00 s | -3,600.00 s to -2,700.00 s, +25.0%
+seconds (s)	100000	-	-	27.78 h above the upper limit | 27.78 h to 27.78 h, +0.0%
+seconds (s)	100000	75000	125000	27.78 h above the upper limit of 34.72 h | 27.78 h to 34.72 h, +25.0%
+seconds (s)	100000	-	150000000	27.78 h above the upper limit of 41,666.67 h | 27.78 h to 41,666.67 h, +149,900.0%
+seconds (s)	100000	0	-	100,000.00 s above the upper limit | 100,000.00 s to 0.00 s, -100.0%
+seconds (s)	100000	-0.1	200000	100,000.00 s above the upper limit of 200,000.00 s | 27.78 h to 55.56 h, +100.0%
+seconds (s)	-100000	-125000	-75000	-100,000.00 s above the upper limit of -75,000.00 s | -100,000.00 s to -75,000.00 s, +25.0%
+seconds (s)	100000000	-	-	27,777.78 h above the upper limit | 27,777.78 h to 27,777.78 h, +0.0%
+seconds (s)	100000000	75000000	125000000	27,777.78 h above the upper limit of 34,722.22 h | 27,777.78 h to 34,722.22 h, +25.0%
+seconds (s)	100000000	-	150000000000	27,777.78 h above the upper limit of 4.17e7 h | 27,777.78 h to 4.17e7 h, +149,900.0%
+seconds (s)	100000000	0	-	1.00e8 s above the upper limit | 1.00e8 s to 0.00 s, -100.0%
+seconds (s)	100000000	-0.1	200000000	1.00e8 s above the upper limit of 2.00e8 s | 27,777.78 h to 55,555.56 h, +100.0%
+seconds (s)	-100000000	-125000000	-75000000	-1.00e8 s above the upper limit of -7.50e7 s | -1.00e8 s to -7.50e7 s, +25.0%
+seconds (s)	1000000000000000	-	-	2.78e11 h above the upper limit | 2.78e11 h to 2.78e11 h, +0.0%
+seconds (s)	1000000000000000	750000000000000	1250000000000000	2.78e11 h above the upper limit of 3.47e11 h | 2.78e11 h to 3.47e11 h, +25.0%
+seconds (s)	1000000000000000	-	1.5e+18	2.78e11 h above the upper limit of 4.17e14 h | 2.78e11 h to 4.17e14 h, +149,900.0%
+seconds (s)	1000000000000000	0	-	1.00e15 s above the upper limit | 1.00e15 s to 0.00 s, -100.0%
+seconds (s)	1000000000000000	-0.1	2000000000000000	1.00e15 s above the upper limit of 2.00e15 s | 2.78e11 h to 5.56e11 h, +100.0%
+seconds (s)	-1000000000000000	-1250000000000000	-750000000000000	-1.00e15 s above the upper limit of -7.50e14 s | -1.00e15 s to -7.50e14 s, +25.0%
+seconds (s)	1e-10	-	1	1.00e-10 s above the upper limit of 1.00 s | 1.00e-10 s to 1.00 s, +1.00e12%
+seconds (s)	1e-10	-	100	1.00e-10 s above the upper limit of 100.00 s | 1.00e-10 s to 100.00 s, +1.00e14%
+seconds (s)	-1e-10	-60	-	-1.00e-10 s above the upper limit | -1.00e-10 s to -60.00 s, -6.00e13%
+seconds (s)	1e-10	1e-10	3600	1.00e-10 s above the upper limit of 3,600.00 s | 1.00e-10 s to 3,600.00 s, +3.60e15%
+seconds (s)	0.003	-	1	0.00300 s above the upper limit of 1.00 s | 0.00300 s to 1.00 s, +33,233.3%
+seconds (s)	0.003	-	100	0.00300 s above the upper limit of 100.00 s | 0.00300 s to 100.00 s, +3.33e6%
+seconds (s)	-0.003	-60	-	-0.00300 s above the upper limit | -0.00300 s to -60.00 s, -2.00e6%
+seconds (s)	0.003	0.003	3600	0.00300 s above the upper limit of 3,600.00 s | 0.00300 s to 3,600.00 s, +1.20e8%
+seconds (s)	0.5	-	1	0.500 s above the upper limit of 1.00 s | 0.500 s to 1.00 s, +100.0%
+seconds (s)	0.5	-	100	0.500 s above the upper limit of 100.00 s | 0.500 s to 100.00 s, +19,900.0%
+seconds (s)	-0.5	-60	-	-0.500 s above the upper limit | -0.500 s to -60.00 s, -11,900.0%
+seconds (s)	0.5	0.5	3600	0.500 s above the upper limit of 3,600.00 s | 0.500 s to 3,600.00 s, +719,900.0%
+bytes (B)	0	-	-	0.00 B above the upper limit | 0.00 B to 0.00 B
+bytes (B)	0	-	1	0.00 B above the upper limit of 1.00 B | 0.00 B to 1.00 B
+bytes (B)	0.5	-	-	0.500 B above the upper limit | 0.500 B to 0.500 B, +0.0%
+bytes (B)	0.5	0.375	0.625	0.500 B above the upper limit of 0.625 B | 0.500 B to 0.625 B, +25.0%
+bytes (B)	0.5	-	750	0.500 B above the upper limit of 750.00 B | 0.500 B to 750.00 B, +149,900.0%
+bytes (B)	0.5	0	-	0.500 B above the upper limit | 0.500 B to 0.00 B, -100.0%
+bytes (B)	0.5	-0.1	1	0.500 B above the upper limit of 1.00 B | 0.500 B to 1.00 B, +100.0%
+bytes (B)	-0.5	-0.625	-0.375	-0.500 B above the upper limit of -0.375 B | -0.500 B to -0.375 B, +25.0%
+bytes (B)	1	-	-	1.00 B above the upper limit | 1.00 B to 1.00 B, +0.0%
+bytes (B)	1	0.75	1.25	1.00 B above the upper limit of 1.25 B | 1.00 B to 1.25 B, +25.0%
+bytes (B)	1	-	1500	1.00 B above the upper limit of 1,500.00 B | 1.00 B to 1,500.00 B, +149,900.0%
+bytes (B)	1	0	-	1.00 B above the upper limit | 1.00 B to 0.00 B, -100.0%
+bytes (B)	1	-0.1	2	1.00 B above the upper limit of 2.00 B | 1.00 B to 2.00 B, +100.0%
+bytes (B)	-1	-1.25	-0.75	-1.00 B above the upper limit of -0.750 B | -1.00 B to -0.750 B, +25.0%
+bytes (B)	512	-	-	512.00 B above the upper limit | 512.00 B to 512.00 B, +0.0%
+bytes (B)	512	384	640	512.00 B above the upper limit of 640.00 B | 512.00 B to 640.00 B, +25.0%
+bytes (B)	512	-	768000	512.00 B above the upper limit of 768,000.00 B | 512.00 B to 768,000.00 B, +149,900.0%
+bytes (B)	512	0	-	512.00 B above the upper limit | 512.00 B to 0.00 B, -100.0%
+bytes (B)	512	-0.1	1024	512.00 B above the upper limit of 1,024.00 B | 512.00 B to 1,024.00 B, +100.0%
+bytes (B)	-512	-640	-384	-512.00 B above the upper limit of -384.00 B | -512.00 B to -384.00 B, +25.0%
+bytes (B)	999.999	-	-	1,000.00 B above the upper limit | 1,000.00 B to 1,000.00 B, +0.0%
+bytes (B)	999.999	749.9992500000001	1249.99875	1,000.00 B above the upper limit of 1,250.00 B | 1,000.00 B to 1,250.00 B, +25.0%
+bytes (B)	999.999	-	1499998.5	1,000.00 B above the upper limit of 1.50e6 B | 1,000.00 B to 1.50e6 B, +149,900.0%
+bytes (B)	999.999	0	-	1,000.00 B above the upper limit | 1,000.00 B to 0.00 B, -100.0%
+bytes (B)	999.999	-0.1	1999.998	1,000.00 B above the upper limit of 2,000.00 B | 1,000.00 B to 2,000.00 B, +100.0%
+bytes (B)	-999.999	-1249.99875	-749.9992500000001	-1,000.00 B above the upper limit of -750.00 B | -1,000.00 B to -750.00 B, +25.0%
+bytes (B)	1000	-	-	1.00 KB above the upper limit | 1.00 KB to 1.00 KB, +0.0%
+bytes (B)	1000	750	1250	1,000.00 B above the upper limit of 1,250.00 B | 1.00 KB to 1.25 KB, +25.0%
+bytes (B)	1000	-	1500000	1.00 KB above the upper limit of 1,500.00 KB | 1.00 KB to 1,500.00 KB, +149,900.0%
+bytes (B)	1000	0	-	1,000.00 B above the upper limit | 1,000.00 B to 0.00 B, -100.0%
+bytes (B)	1000	-0.1	2000	1,000.00 B above the upper limit of 2,000.00 B | 1.00 KB to 2.00 KB, +100.0%
+bytes (B)	-1000	-1250	-750	-1,000.00 B above the upper limit of -750.00 B | -1,000.00 B to -750.00 B, +25.0%
+bytes (B)	1024	-	-	1.02 KB above the upper limit | 1.02 KB to 1.02 KB, +0.0%
+bytes (B)	1024	768	1280	1,024.00 B above the upper limit of 1,280.00 B | 1.02 KB to 1.28 KB, +25.0%
+bytes (B)	1024	-	1536000	1.02 KB above the upper limit of 1,536.00 KB | 1.02 KB to 1,536.00 KB, +149,900.0%
+bytes (B)	1024	0	-	1,024.00 B above the upper limit | 1,024.00 B to 0.00 B, -100.0%
+bytes (B)	1024	-0.1	2048	1,024.00 B above the upper limit of 2,048.00 B | 1.02 KB to 2.05 KB, +100.0%
+bytes (B)	-1024	-1280	-768	-1,024.00 B above the upper limit of -768.00 B | -1,024.00 B to -768.00 B, +25.0%
+bytes (B)	999999	-	-	1,000.00 KB above the upper limit | 1,000.00 KB to 1,000.00 KB, +0.0%
+bytes (B)	999999	749999.25	1249998.75	1,000.00 KB above the upper limit of 1,250.00 KB | 1,000.00 KB to 1,250.00 KB, +25.0%
+bytes (B)	999999	-	1499998500	1,000.00 KB above the upper limit of 1.50e6 KB | 1,000.00 KB to 1.50e6 KB, +149,900.0%
+bytes (B)	999999	0	-	999,999.00 B above the upper limit | 999,999.00 B to 0.00 B, -100.0%
+bytes (B)	999999	-0.1	1999998	999,999.00 B above the upper limit of 2.00e6 B | 1,000.00 KB to 2,000.00 KB, +100.0%
+bytes (B)	-999999	-1249998.75	-749999.25	-999,999.00 B above the upper limit of -749,999.25 B | -999,999.00 B to -749,999.25 B, +25.0%
+bytes (B)	1000000	-	-	1.00 MB above the upper limit | 1.00 MB to 1.00 MB, +0.0%
+bytes (B)	1000000	750000	1250000	1,000.00 KB above the upper limit of 1,250.00 KB | 1.00 MB to 1.25 MB, +25.0%
+bytes (B)	1000000	-	1500000000	1.00 MB above the upper limit of 1,500.00 MB | 1.00 MB to 1,500.00 MB, +149,900.0%
+bytes (B)	1000000	0	-	1.00e6 B above the upper limit | 1.00e6 B to 0.00 B, -100.0%
+bytes (B)	1000000	-0.1	2000000	1.00e6 B above the upper limit of 2.00e6 B | 1.00 MB to 2.00 MB, +100.0%
+bytes (B)	-1000000	-1250000	-750000	-1.00e6 B above the upper limit of -750,000.00 B | -1.00e6 B to -750,000.00 B, +25.0%
+bytes (B)	2500000000	-	-	2.50 GB above the upper limit | 2.50 GB to 2.50 GB, +0.0%
+bytes (B)	2500000000	1875000000	3125000000	2.50 GB above the upper limit of 3.12 GB | 2.50 GB to 3.12 GB, +25.0%
+bytes (B)	2500000000	-	3750000000000	2.50 GB above the upper limit of 3,750.00 GB | 2.50 GB to 3,750.00 GB, +149,900.0%
+bytes (B)	2500000000	0	-	2.50e9 B above the upper limit | 2.50e9 B to 0.00 B, -100.0%
+bytes (B)	2500000000	-0.1	5000000000	2.50e9 B above the upper limit of 5.00e9 B | 2.50 GB to 5.00 GB, +100.0%
+bytes (B)	-2500000000	-3125000000	-1875000000	-2.50e9 B above the upper limit of -1.88e9 B | -2.50e9 B to -1.88e9 B, +25.0%
+bytes (B)	1000000000000	-	-	1.00 TB above the upper limit | 1.00 TB to 1.00 TB, +0.0%
+bytes (B)	1000000000000	750000000000	1250000000000	1,000.00 GB above the upper limit of 1,250.00 GB | 1.00 TB to 1.25 TB, +25.0%
+bytes (B)	1000000000000	-	1500000000000000	1.00 TB above the upper limit of 1,500.00 TB | 1.00 TB to 1,500.00 TB, +149,900.0%
+bytes (B)	1000000000000	0	-	1.00e12 B above the upper limit | 1.00e12 B to 0.00 B, -100.0%
+bytes (B)	1000000000000	-0.1	2000000000000	1.00e12 B above the upper limit of 2.00e12 B | 1.00 TB to 2.00 TB, +100.0%
+bytes (B)	-1000000000000	-1250000000000	-750000000000	-1.00e12 B above the upper limit of -7.50e11 B | -1.00e12 B to -7.50e11 B, +25.0%
+bytes (B)	1000000000000000	-	-	1.00 PB above the upper limit | 1.00 PB to 1.00 PB, +0.0%
+bytes (B)	1000000000000000	750000000000000	1250000000000000	1,000.00 TB above the upper limit of 1,250.00 TB | 1.00 PB to 1.25 PB, +25.0%
+bytes (B)	1000000000000000	-	1.5e+18	1.00 PB above the upper limit of 1,500.00 PB | 1.00 PB to 1,500.00 PB, +149,900.0%
+bytes (B)	1000000000000000	0	-	1.00e15 B above the upper limit | 1.00e15 B to 0.00 B, -100.0%
+bytes (B)	1000000000000000	-0.1	2000000000000000	1.00e15 B above the upper limit of 2.00e15 B | 1.00 PB to 2.00 PB, +100.0%
+bytes (B)	-1000000000000000	-1250000000000000	-750000000000000	-1.00e15 B above the upper limit of -7.50e14 B | -1.00e15 B to -7.50e14 B, +25.0%
+bytes (B)	5e+18	-	-	5,000.00 PB above the upper limit | 5,000.00 PB to 5,000.00 PB, +0.0%
+bytes (B)	5e+18	3.75e+18	6.25e+18	5,000.00 PB above the upper limit of 6,250.00 PB | 5,000.00 PB to 6,250.00 PB, +25.0%
+bytes (B)	5e+18	-	7.5e+21	5,000.00 PB above the upper limit of 7.50e6 PB | 5,000.00 PB to 7.50e6 PB, +149,900.0%
+bytes (B)	5e+18	0	-	5.00e18 B above the upper limit | 5.00e18 B to 0.00 B, -100.0%
+bytes (B)	5e+18	-0.1	1e+19	5.00e18 B above the upper limit of 1.00e19 B | 5,000.00 PB to 10,000.00 PB, +100.0%
+bytes (B)	-5e+18	-6.25e+18	-3.75e+18	-5.00e18 B above the upper limit of -3.75e18 B | -5.00e18 B to -3.75e18 B, +25.0%

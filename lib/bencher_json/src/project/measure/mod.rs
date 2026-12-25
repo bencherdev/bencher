@@ -2,13 +2,10 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use bencher_valid::{DateTime, NameId, ResourceId, ResourceName};
+use bencher_valid::{DateTime, NameId, ResourceId, ResourceName, Scale};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{self, Visitor},
-};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::ProjectUuid;
 
@@ -137,6 +134,10 @@ pub struct JsonNewMeasure {
     /// If not provided, the direction is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub better: Option<MeasureBetter>,
+    /// The units the measure's values print in besides its own.
+    /// If not provided, the measure takes the default for its units, and `[]` is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
 }
 
 impl JsonNewMeasure {
@@ -163,19 +164,25 @@ pub struct JsonMeasure {
     /// Which direction of the measure's values is better, or `null` when it is unknown.
     #[serde(default)]
     pub better: Option<MeasureBetter>,
+    /// The units the measure's values print in besides its own, or `[]` when there are none.
+    /// An older server sends no scale, which reads as the default for the units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
     pub created: DateTime,
     pub modified: DateTime,
     pub archived: Option<DateTime>,
 }
 
 // A top-level, untagged enum, for the reasons given at `JsonUpdateProject`:
-// it tells a missing `better` key from a `better` key with the value of `null`.
+// it tells a missing `better` or `scale` key from one with the value of `null`.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(untagged)]
 pub enum JsonUpdateMeasure {
     Patch(JsonMeasurePatch),
     Null(JsonMeasurePatchNull),
+    ScaleNull(JsonMeasurePatchScaleNull),
+    BothNull(JsonMeasurePatchBothNull),
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -193,6 +200,9 @@ pub struct JsonMeasurePatch {
     /// Which direction of the measure's values is better.
     /// Set to `null` to make the direction unknown.
     pub better: Option<MeasureBetter>,
+    /// The units the measure's values print in besides its own, and `[]` for none.
+    /// Set to `null` for the default of its units, which new units take when this is not set.
+    pub scale: Option<Scale>,
     /// Set whether the measure is archived.
     pub archived: Option<bool>,
 }
@@ -204,6 +214,29 @@ pub struct JsonMeasurePatchNull {
     pub slug: Option<MeasureSlug>,
     pub units: Option<ResourceName>,
     pub better: (),
+    pub scale: Option<Scale>,
+    pub archived: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonMeasurePatchScaleNull {
+    pub name: Option<ResourceName>,
+    pub slug: Option<MeasureSlug>,
+    pub units: Option<ResourceName>,
+    pub better: Option<MeasureBetter>,
+    pub scale: (),
+    pub archived: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonMeasurePatchBothNull {
+    pub name: Option<ResourceName>,
+    pub slug: Option<MeasureSlug>,
+    pub units: Option<ResourceName>,
+    pub better: (),
+    pub scale: (),
     pub archived: Option<bool>,
 }
 
@@ -212,115 +245,94 @@ impl<'de> Deserialize<'de> for JsonUpdateMeasure {
     where
         D: Deserializer<'de>,
     {
-        const NAME_FIELD: &str = "name";
-        const SLUG_FIELD: &str = "slug";
-        const UNITS_FIELD: &str = "units";
-        const BETTER_FIELD: &str = "better";
-        const ARCHIVED_FIELD: &str = "archived";
-        const FIELDS: &[&str] = &[
-            NAME_FIELD,
-            SLUG_FIELD,
-            UNITS_FIELD,
-            BETTER_FIELD,
-            ARCHIVED_FIELD,
-        ];
-
+        // A `null` for any field but `better` and `scale` means no change, as it did before a
+        // measure had either.
         #[derive(Deserialize)]
-        #[serde(field_identifier, rename_all = "snake_case")]
-        enum Field {
-            Name,
-            Slug,
-            Units,
-            Better,
-            Archived,
-            #[serde(other)]
-            Other,
+        #[serde(rename = "JsonUpdateMeasure")]
+        struct Fields {
+            name: Option<ResourceName>,
+            slug: Option<MeasureSlug>,
+            units: Option<ResourceName>,
+            #[serde(default)]
+            better: Nullable<MeasureBetter>,
+            #[serde(default)]
+            scale: Nullable<Scale>,
+            archived: Option<bool>,
         }
 
-        struct UpdateMeasureVisitor;
+        let Fields {
+            name,
+            slug,
+            units,
+            better,
+            scale,
+            archived,
+        } = Fields::deserialize(deserializer)?;
+        Ok(match (better, scale) {
+            (Nullable::Null, Nullable::Null) => Self::BothNull(JsonMeasurePatchBothNull {
+                name,
+                slug,
+                units,
+                better: (),
+                scale: (),
+                archived,
+            }),
+            (Nullable::Null, scale) => Self::Null(JsonMeasurePatchNull {
+                name,
+                slug,
+                units,
+                better: (),
+                scale: scale.value(),
+                archived,
+            }),
+            (better, Nullable::Null) => Self::ScaleNull(JsonMeasurePatchScaleNull {
+                name,
+                slug,
+                units,
+                better: better.value(),
+                scale: (),
+                archived,
+            }),
+            (better, scale) => Self::Patch(JsonMeasurePatch {
+                name,
+                slug,
+                units,
+                better: better.value(),
+                scale: scale.value(),
+                archived,
+            }),
+        })
+    }
+}
 
-        impl<'de> Visitor<'de> for UpdateMeasureVisitor {
-            type Value = JsonUpdateMeasure;
+/// A field of an update that tells a missing key from a `null`.
+#[derive(Default)]
+enum Nullable<T> {
+    #[default]
+    Missing,
+    Null,
+    Value(T),
+}
 
-            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-                formatter.write_str("JsonUpdateMeasure")
-            }
+impl<'de, T> Deserialize<'de> for Nullable<T>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Option::deserialize(deserializer).map(|value| value.map_or(Self::Null, Self::Value))
+    }
+}
 
-            fn visit_map<V>(self, mut map: V) -> Result<Self::Value, V::Error>
-            where
-                V: de::MapAccess<'de>,
-            {
-                // A `null` for any field but `better` means no change, as it did before a
-                // measure had a direction.
-                let mut name: Option<Option<ResourceName>> = None;
-                let mut slug: Option<Option<MeasureSlug>> = None;
-                let mut units: Option<Option<ResourceName>> = None;
-                let mut better: Option<Option<MeasureBetter>> = None;
-                let mut archived: Option<Option<bool>> = None;
-
-                while let Some(key) = map.next_key()? {
-                    match key {
-                        Field::Name => {
-                            if name.is_some() {
-                                return Err(de::Error::duplicate_field(NAME_FIELD));
-                            }
-                            name = Some(map.next_value()?);
-                        },
-                        Field::Slug => {
-                            if slug.is_some() {
-                                return Err(de::Error::duplicate_field(SLUG_FIELD));
-                            }
-                            slug = Some(map.next_value()?);
-                        },
-                        Field::Units => {
-                            if units.is_some() {
-                                return Err(de::Error::duplicate_field(UNITS_FIELD));
-                            }
-                            units = Some(map.next_value()?);
-                        },
-                        Field::Better => {
-                            if better.is_some() {
-                                return Err(de::Error::duplicate_field(BETTER_FIELD));
-                            }
-                            better = Some(map.next_value()?);
-                        },
-                        Field::Archived => {
-                            if archived.is_some() {
-                                return Err(de::Error::duplicate_field(ARCHIVED_FIELD));
-                            }
-                            archived = Some(map.next_value()?);
-                        },
-                        Field::Other => {
-                            map.next_value::<de::IgnoredAny>()?;
-                        },
-                    }
-                }
-                let name = name.flatten();
-                let slug = slug.flatten();
-                let units = units.flatten();
-                let archived = archived.flatten();
-
-                Ok(if let Some(None) = better {
-                    Self::Value::Null(JsonMeasurePatchNull {
-                        name,
-                        slug,
-                        units,
-                        better: (),
-                        archived,
-                    })
-                } else {
-                    Self::Value::Patch(JsonMeasurePatch {
-                        name,
-                        slug,
-                        units,
-                        better: better.flatten(),
-                        archived,
-                    })
-                })
-            }
+impl<T> Nullable<T> {
+    fn value(self) -> Option<T> {
+        if let Self::Value(value) = self {
+            Some(value)
+        } else {
+            None
         }
-
-        deserializer.deserialize_struct("JsonUpdateMeasure", FIELDS, UpdateMeasureVisitor)
     }
 }
 
@@ -329,6 +341,8 @@ impl JsonUpdateMeasure {
         let (name, slug) = match self {
             Self::Patch(patch) => (&patch.name, &patch.slug),
             Self::Null(patch_null) => (&patch_null.name, &patch_null.slug),
+            Self::ScaleNull(patch_null) => (&patch_null.name, &patch_null.slug),
+            Self::BothNull(patch_null) => (&patch_null.name, &patch_null.slug),
         };
         name.is_some() || slug.is_some()
     }
@@ -337,6 +351,7 @@ impl JsonUpdateMeasure {
 #[cfg(test)]
 mod tests {
     use bencher_valid::ResourceName;
+    use serde_json::{Value, json};
 
     use super::{JsonUpdateMeasure, MeasureBetter, MeasureSlug};
 
@@ -347,7 +362,8 @@ mod tests {
     fn better(json: &str) -> Option<Option<MeasureBetter>> {
         match serde_json::from_str(json).unwrap() {
             JsonUpdateMeasure::Patch(patch) => patch.better.map(Some),
-            JsonUpdateMeasure::Null(_) => Some(None),
+            JsonUpdateMeasure::ScaleNull(patch) => patch.better.map(Some),
+            JsonUpdateMeasure::Null(_) | JsonUpdateMeasure::BothNull(_) => Some(None),
         }
     }
 
@@ -370,6 +386,59 @@ mod tests {
             .unwrap_err();
     }
 
+    // Kills a pair of nullable fields that reads one's `null`, value, or absence as another's.
+    #[test]
+    fn an_update_takes_every_pair_of_direction_and_scale() {
+        let steps = json!([{ "factor": 1000.0, "units": "KB" }]);
+        for better in [None, Some(Value::Null), Some(json!("lower"))] {
+            for scale in [
+                None,
+                Some(Value::Null),
+                Some(json!([])),
+                Some(steps.clone()),
+            ] {
+                let mut sent = json!({ "name": "Size", "archived": true });
+                if let Some(better) = &better {
+                    sent["better"] = better.clone();
+                }
+                if let Some(scale) = &scale {
+                    sent["scale"] = scale.clone();
+                }
+                let update = serde_json::from_value::<JsonUpdateMeasure>(sent.clone()).unwrap();
+                let nulls = (
+                    matches!(
+                        update,
+                        JsonUpdateMeasure::Null(_) | JsonUpdateMeasure::BothNull(_)
+                    ),
+                    matches!(
+                        update,
+                        JsonUpdateMeasure::ScaleNull(_) | JsonUpdateMeasure::BothNull(_)
+                    ),
+                );
+                assert_eq!(
+                    nulls,
+                    (better == Some(Value::Null), scale == Some(Value::Null)),
+                    "{sent}"
+                );
+                let read = serde_json::to_value(&update).unwrap();
+                for key in ["name", "slug", "units", "better", "scale", "archived"] {
+                    assert_eq!(
+                        read[key],
+                        sent.get(key).cloned().unwrap_or_default(),
+                        "{key} of {sent}"
+                    );
+                }
+            }
+        }
+        for json in [
+            r#"{"scale": [], "scale": null}"#,
+            r#"{"scale": "KB"}"#,
+            r#"{"scale": [{"factor": 1, "units": "KB"}]}"#,
+        ] {
+            serde_json::from_str::<JsonUpdateMeasure>(json).unwrap_err();
+        }
+    }
+
     /// The update as it was before a measure had a direction.
     #[derive(Debug, PartialEq, serde::Deserialize)]
     struct OldUpdate {
@@ -390,6 +459,8 @@ mod tests {
             r#"{"units": "ms", "archived": true, "extra": {"a": [1, null]}}"#,
             r#"{"slug": "speed", "archived": false, "better": "lower"}"#,
             r#"{"name": null, "better": null}"#,
+            r#"{"name": "Speed", "scale": null}"#,
+            r#"{"units": "ms", "archived": true, "better": null, "scale": null}"#,
         ] {
             let old = serde_json::from_str::<OldUpdate>(json).unwrap();
             let new = match serde_json::from_str::<JsonUpdateMeasure>(json).unwrap() {
@@ -400,6 +471,18 @@ mod tests {
                     archived: patch.archived,
                 },
                 JsonUpdateMeasure::Null(patch) => OldUpdate {
+                    name: patch.name,
+                    slug: patch.slug,
+                    units: patch.units,
+                    archived: patch.archived,
+                },
+                JsonUpdateMeasure::ScaleNull(patch) => OldUpdate {
+                    name: patch.name,
+                    slug: patch.slug,
+                    units: patch.units,
+                    archived: patch.archived,
+                },
+                JsonUpdateMeasure::BothNull(patch) => OldUpdate {
                     name: patch.name,
                     slug: patch.slug,
                     units: patch.units,

@@ -3393,6 +3393,7 @@ impl Lab {
                 schema::measure::name.eq("latency"),
                 schema::measure::slug.eq("latency"),
                 schema::measure::units.eq("ns"),
+                schema::measure::scale.eq("[]"),
                 schema::measure::created.eq(DateTime::TEST),
                 schema::measure::modified.eq(DateTime::TEST),
             ))

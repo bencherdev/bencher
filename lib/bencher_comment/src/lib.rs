@@ -3,9 +3,9 @@
 use std::{collections::BTreeSet, fmt, ops::BitOr, time::Duration};
 
 use bencher_json::{
-    AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, JsonAlert, JsonBenchmark, JsonMeasure,
-    JsonPerfQuery, JsonReport, MeasureBetter, MeasureSlug, MetricName, ModelTest, ParameterSet,
-    ProjectSlug, ReportUuid, ResourceName, TestbedSlug, ThresholdUuid, Units,
+    AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, Extent, JsonAlert, JsonBenchmark,
+    JsonMeasure, JsonPerfQuery, JsonReport, MeasureBetter, MeasureSlug, MetricName, ModelTest,
+    ParameterSet, ProjectSlug, ReportUuid, ResourceName, Scale, TestbedSlug, ThresholdUuid, Units,
     project::{
         GitHubLinkStatus,
         alert::AlertStatus,
@@ -411,7 +411,10 @@ impl ReportComment {
 
         if !truncated {
             html.push_str("<ul>");
-            for Measure { name, slug, units } in &self.missing_threshold {
+            for Measure {
+                name, slug, units, ..
+            } in &self.missing_threshold
+            {
                 let url = self.resource_url(Resource::Measure(slug.clone()));
                 html.push_str(&format!("<li><a href=\"{url}\">{name} ({units})</a></li>"));
             }
@@ -440,10 +443,14 @@ impl ReportComment {
         } else {
             self.watched
                 .iter()
-                .map(|Measure { name, slug, units }| {
-                    let url = self.resource_url(Resource::Measure(slug.clone()));
-                    format!("<a href=\"{url}\">{name} ({units})</a>")
-                })
+                .map(
+                    |Measure {
+                         name, slug, units, ..
+                     }| {
+                        let url = self.resource_url(Resource::Measure(slug.clone()));
+                        format!("<a href=\"{url}\">{name} ({units})</a>")
+                    },
+                )
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -492,21 +499,11 @@ impl ReportComment {
     }
 
     fn html_alert_cells(&self, html: &mut String, alert: &JsonAlert, columns: AlertColumns) {
-        let (factor, units, units_symbol) = {
-            let mut min = alert.value;
-            if let Some(lower_limit) = alert.boundary.lower_limit {
-                min = min.min(lower_limit);
-            }
-            if let Some(upper_limit) = alert.boundary.upper_limit {
-                min = min.min(upper_limit);
-            }
-            let units = Units::new(min.into(), alert.threshold.measure.units.clone());
-            (
-                units.scale_factor(),
-                units.scale_units(),
-                units.scale_units_symbol(),
-            )
-        };
+        let units = Measure::from(alert.threshold.measure.clone()).units(extent(
+            alert.value,
+            [alert.boundary.lower_limit, alert.boundary.upper_limit],
+        ));
+        let (factor, units_symbol) = (units.scale_factor(), units.scale_units_symbol());
 
         if columns.iteration {
             html.push_str(&format!("<td>{}</td>", alert.iteration));
@@ -521,6 +518,7 @@ impl ReportComment {
             "<td><a href=\"{url}\">{measure}<br />{units}</a></td>",
             url = self.resource_url(Resource::Measure(alert.threshold.measure.slug.clone())),
             measure = metrics_label(&alert.threshold.measure.name, &[alert_metric(alert)]),
+            units = units.scale_units(),
         ));
         self.html_alerts_table_view_cell(html, alert);
         value_cell(
@@ -528,7 +526,7 @@ impl ReportComment {
             alert.value,
             alert.boundary.baseline,
             factor,
-            &units_symbol,
+            units_symbol,
             true,
         );
         if columns.lower {
@@ -537,7 +535,7 @@ impl ReportComment {
                 alert.value,
                 alert.boundary.lower_limit,
                 factor,
-                &units_symbol,
+                units_symbol,
                 alert.limit == BoundaryLimit::Lower,
             );
         }
@@ -547,7 +545,7 @@ impl ReportComment {
                 alert.value,
                 alert.boundary.upper_limit,
                 factor,
-                &units_symbol,
+                units_symbol,
                 alert.limit == BoundaryLimit::Upper,
             );
         }
@@ -622,7 +620,8 @@ impl ReportComment {
             limits,
         } in groups
         {
-            let units = Units::new(limits.min.into(), measure.units.clone()).scale_units();
+            let units = measure.units(limits.extent);
+            let units = units.scale_units();
 
             html.push_str(&format!(
                 "<th><a href=\"{url}\">{label}</a></th>",
@@ -634,7 +633,7 @@ impl ReportComment {
             if limits.has_limit() || limits.baseline {
                 html.push_str("Result<br />");
             }
-            html.push_str(units.as_ref());
+            html.push_str(units);
             html.push_str("</th>");
             if limits.baseline {
                 html.push_str("<th>Change</th><th>Δ</th>");
@@ -733,10 +732,8 @@ impl ReportComment {
         named: bool,
     ) {
         let check = report_metric.boundaries.get(sub_row);
-        let (factor, units_symbol) = {
-            let units = Units::new(group.limits.min.into(), group.measure.units.clone());
-            (units.scale_factor(), units.scale_units_symbol())
-        };
+        let units = group.measure.units(group.limits.extent);
+        let (factor, units_symbol) = (units.scale_factor(), units.scale_units_symbol());
         let alert = check.and_then(|check| self.find_alert(result, check.threshold.uuid));
         let boundary = check.map(|check| check.boundary);
 
@@ -751,7 +748,7 @@ impl ReportComment {
             alert,
             named,
         );
-        result_cell(html, value, factor, &units_symbol, alert.is_some());
+        result_cell(html, value, factor, units_symbol, alert.is_some());
         if group.limits.baseline {
             self.html_change_cell(
                 html,
@@ -760,14 +757,7 @@ impl ReportComment {
                 alert.is_some(),
                 report_measure.measure.better,
             );
-            delta_cell(
-                html,
-                value,
-                baseline,
-                factor,
-                &units_symbol,
-                alert.is_some(),
-            );
+            delta_cell(html, value, baseline, factor, units_symbol, alert.is_some());
         }
         if group.limits.lower {
             let lower_limit = boundary.and_then(|b| b.lower_limit);
@@ -775,7 +765,7 @@ impl ReportComment {
                 html,
                 lower_limit.map(|limit| (limit, percent_of(limit, value))),
                 factor,
-                &units_symbol,
+                units_symbol,
                 alert.is_some_and(|a| a.limit == BoundaryLimit::Lower),
             );
         }
@@ -785,7 +775,7 @@ impl ReportComment {
                 html,
                 upper_limit.map(|limit| (limit, percent_of(value, limit))),
                 factor,
-                &units_symbol,
+                units_symbol,
                 alert.is_some_and(|a| a.limit == BoundaryLimit::Upper),
             );
         }
@@ -1234,18 +1224,34 @@ pub struct Measure {
     name: ResourceName,
     slug: MeasureSlug,
     units: ResourceName,
+    scale: Scale,
 }
 
 impl From<JsonMeasure> for Measure {
     fn from(json_measure: JsonMeasure) -> Self {
         let JsonMeasure {
-            name, slug, units, ..
+            name,
+            slug,
+            units,
+            scale,
+            ..
         } = json_measure;
-        Self { name, slug, units }
+        let scale = scale.unwrap_or_else(|| Scale::for_units(&units));
+        Self {
+            name,
+            slug,
+            units,
+            scale,
+        }
     }
 }
 
 impl Measure {
+    /// The units that every value of `extent` prints in.
+    fn units(&self, extent: Extent) -> Units {
+        Units::new(extent, &self.units, &self.scale)
+    }
+
     /// The measures that neither slot of a threshold covers in one or more results.
     fn missing_threshold(results: &[JsonReportIteration]) -> BTreeSet<Self> {
         Self::of_results(results, |report_measure| {
@@ -1718,9 +1724,17 @@ fn limit_cell(
     html.push_str("</td>");
 }
 
+/// The extent of a value and the limits that print beside it.
+fn extent<T>(value: OrderedFloat<f64>, limits: T) -> Extent
+where
+    T: IntoIterator<Item = Option<OrderedFloat<f64>>>,
+{
+    Extent::new(value.into(), limits.into_iter().flatten().map(Into::into))
+}
+
 #[derive(Clone, Copy)]
 pub struct BoundaryLimits {
-    min: OrderedFloat<f64>,
+    extent: Extent,
     baseline: bool,
     lower: bool,
     upper: bool,
@@ -1731,7 +1745,7 @@ impl BitOr for BoundaryLimits {
 
     fn bitor(self, rhs: Self) -> Self {
         Self {
-            min: self.min.min(rhs.min),
+            extent: self.extent | rhs.extent,
             baseline: self.baseline || rhs.baseline,
             lower: self.lower || rhs.lower,
             upper: self.upper || rhs.upper,
@@ -1740,7 +1754,7 @@ impl BitOr for BoundaryLimits {
 }
 
 impl BoundaryLimits {
-    /// The smallest of the metric's value and every limit its thresholds set,
+    /// The extent of the metric's value and every limit its thresholds set,
     /// and whether any of them set a baseline, a lower limit, or an upper limit.
     fn of(report_metric: &JsonReportMetric) -> Self {
         let limits = report_metric
@@ -1748,7 +1762,7 @@ impl BoundaryLimits {
             .iter()
             .flat_map(|check| [check.boundary.lower_limit, check.boundary.upper_limit]);
         Self {
-            min: limits.flatten().fold(report_metric.value, Ord::min),
+            extent: extent(report_metric.value, limits),
             baseline: report_metric
                 .boundaries
                 .iter()

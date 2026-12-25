@@ -48,7 +48,7 @@ use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::thresholds::readable_project;
+use super::{MEASURE_COLUMNS, thresholds::readable_project};
 use crate::console::{
     before, last_whole_second,
     perf::{LineDimensions, Window, draw_spec_line},
@@ -675,14 +675,7 @@ fn line_dimensions(
         .map_err(resource_not_found_err!(Variant, changepoint.uuid))?;
     let measure = schema::measure::table
         .filter(schema::measure::id.eq(changepoint.measure_id))
-        .select((
-            schema::measure::id,
-            schema::measure::uuid,
-            schema::measure::name,
-            schema::measure::slug,
-            schema::measure::units,
-            schema::measure::better,
-        ))
+        .select(MEASURE_COLUMNS)
         .first(conn)
         .map_err(resource_not_found_err!(Measure, changepoint.uuid))?;
     let spec = changepoint

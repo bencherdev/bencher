@@ -15,10 +15,7 @@ use bencher_schema::{
         with_token_hint,
     },
     model::{
-        project::{
-            QueryProject,
-            measure::{QueryMeasure, UpdateMeasure},
-        },
+        project::{QueryProject, measure::QueryMeasure},
         user::{
             actor::{ApiActor, PubProjectBearerToken},
             auth::{AuthUser, BearerToken},
@@ -381,14 +378,7 @@ pub async fn patch_inner(
         query_project.id,
         &path_params.measure,
     )?;
-    let update_measure = UpdateMeasure::from(json_measure.clone());
-    diesel::update(schema::measure::table.filter(schema::measure::id.eq(query_measure.id)))
-        .set(&update_measure)
-        .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(
-            Measure,
-            (&query_measure, &json_measure)
-        ))?;
+    query_measure.update(context, &json_measure).await?;
 
     QueryMeasure::get(auth_conn!(context), query_measure.id)
         .map(|measure| measure.into_json_for_project(&query_project))

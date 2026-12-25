@@ -252,6 +252,7 @@ pub fn create_measure(
             schema::measure::name.eq(measure_name),
             schema::measure::slug.eq(measure_slug),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(DateTime::TEST),
             schema::measure::modified.eq(DateTime::TEST),
         ))

@@ -30,6 +30,7 @@ mod parameter;
 mod plus;
 mod resource_id;
 mod resource_name;
+mod scale;
 mod search;
 mod secret;
 mod slug;
@@ -89,10 +90,14 @@ pub use plus::{
 };
 pub use resource_id::{IntoResourceId, ResourceId};
 pub use resource_name::ResourceName;
+pub use scale::{Extent, Scale, ScaleError, ScaleStep};
 pub use search::Search;
 pub use secret::Secret;
 pub use time_zone::TimeZone;
-pub use units::{BYTES, DECIBELS, NANOSECONDS, PERCENTAGE, SECONDS, Units};
+pub use units::{
+    BITS_PER_SECOND, BYTES, BYTES_PER_SECOND, CHARACTERS_PER_SECOND, CYCLES_PER_SECOND, DECIBELS,
+    NANOSECONDS, OPERATIONS_PER_SECOND, PERCENTAGE, SECONDS, Units,
+};
 pub use user_name::UserName;
 
 const MAX_LEN: usize = 64;

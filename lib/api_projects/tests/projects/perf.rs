@@ -256,6 +256,7 @@ fn create_perf_data_with_options(
             schema::measure::name.eq(&format!("test-measure-{measure_uuid}")),
             schema::measure::slug.eq(&format!("test-measure-{measure_uuid}")),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))
@@ -1098,6 +1099,7 @@ async fn perf_multi_measure_query() {
             schema::measure::name.eq("test-measure-2"),
             schema::measure::slug.eq(&format!("test-measure-2-{measure2_uuid}")),
             schema::measure::units.eq("bytes"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))
@@ -4011,6 +4013,7 @@ fn insert_measure(server: &TestServer, project_id: i32, index: usize) -> (Measur
             schema::measure::name.eq(&format!("grid-measure-{index}-{measure_uuid}")),
             schema::measure::slug.eq(&format!("grid-measure-{index}-{measure_uuid}")),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))

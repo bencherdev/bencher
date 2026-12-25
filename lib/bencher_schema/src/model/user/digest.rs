@@ -5,7 +5,7 @@ use std::{cmp::Ordering, collections::HashMap};
 
 use bencher_json::{
     AlertDigest, AlertUuid, BenchmarkName, BranchName, DateTime, GitHash, MetricName, ParameterSet,
-    ProjectSlug, ProjectUuid, ResourceName, UserUuid, VersionUuid,
+    ProjectSlug, ProjectUuid, ResourceName, Scale, UserUuid, VersionUuid,
     project::{alert::AlertStatus, boundary::BoundaryLimit, head::VersionNumber},
 };
 use bencher_token::{TokenError, TokenKey};
@@ -251,8 +251,10 @@ pub struct DigestAlert {
     pub parameters: ParameterSet,
     pub measure: ResourceName,
     pub metric: MetricName,
-    /// The measure's units, which scale how its value and limit print.
+    /// The measure's units, which its value and limit print in.
     pub units: ResourceName,
+    /// The units they print in besides those.
+    pub scale: Scale,
     pub branch: BranchName,
     pub testbed: ResourceName,
     pub value: f64,
@@ -304,6 +306,7 @@ impl RankedAlert {
                 schema::measure::name,
                 schema::metric::name,
                 schema::measure::units,
+                schema::measure::scale,
                 schema::branch::name,
                 schema::testbed::name,
                 schema::metric::value,
@@ -335,6 +338,7 @@ impl RankedAlert {
             measure,
             metric,
             units,
+            scale,
             branch,
             testbed,
             value,
@@ -350,6 +354,7 @@ impl RankedAlert {
             measure,
             metric,
             units,
+            scale,
             branch,
             testbed,
             value,
@@ -394,6 +399,7 @@ type NewAlertRow = (
     ResourceName,
     MetricName,
     ResourceName,
+    Scale,
     BranchName,
     ResourceName,
     f64,
@@ -513,8 +519,10 @@ pub struct DigestChange {
     pub parameters: ParameterSet,
     pub measure: ResourceName,
     pub metric: MetricName,
-    /// The measure's units, which scale how its means print.
+    /// The measure's units, which its means print in.
     pub units: ResourceName,
+    /// The units they print in besides those.
+    pub scale: Scale,
     pub branch: BranchName,
     pub testbed: ResourceName,
     pub mean_before: f64,
@@ -601,6 +609,7 @@ impl NewChangepoint {
                 schema::measure::name,
                 schema::changepoint::metric,
                 schema::measure::units,
+                schema::measure::scale,
                 schema::branch::name,
                 schema::testbed::name,
                 schema::changepoint::mean_before,
@@ -639,6 +648,7 @@ impl NewChangepoint {
             measure,
             metric,
             units,
+            scale,
             branch,
             testbed,
             mean_before,
@@ -651,6 +661,7 @@ impl NewChangepoint {
             measure,
             metric,
             units,
+            scale,
             branch,
             testbed,
             mean_before,
@@ -691,6 +702,7 @@ type NewChangepointRow = (
     ResourceName,
     MetricName,
     ResourceName,
+    Scale,
     BranchName,
     ResourceName,
     f64,
@@ -914,6 +926,7 @@ mod tests {
         assert_eq!(listed.benchmark.to_string(), "main-benchmark");
         assert_eq!(listed.measure.to_string(), "main-measure");
         assert_eq!(listed.units.to_string(), "ns");
+        assert_eq!(listed.scale.to_string(), SCALE);
         assert_eq!(listed.branch.to_string(), "main-branch");
         assert_eq!(listed.testbed.to_string(), "main-testbed");
         assert_eq!(
@@ -2019,6 +2032,7 @@ mod tests {
                         change.benchmark.to_string(),
                         change.measure.to_string(),
                         change.units.to_string(),
+                        change.scale.to_string(),
                         change.branch.to_string(),
                         change.testbed.to_string(),
                         change.mean_before.to_bits(),
@@ -2036,6 +2050,7 @@ mod tests {
                     benchmark.to_owned(),
                     format!("{dims}-measure"),
                     "ns".to_owned(),
+                    SCALE.to_owned(),
                     format!("{dims}-branch"),
                     format!("{dims}-testbed"),
                     before.to_bits(),
@@ -2362,6 +2377,9 @@ mod tests {
         (id, uuid)
     }
 
+    /// The scale of each measure of [`dims`], which is not the default for its units.
+    const SCALE: &str = r#"[{"factor":60.0,"units":"ticks"}]"#;
+
     /// A branch, testbed, measure, and benchmark, each named `{name}-{dimension}`, under one
     /// threshold.
     struct Dims {
@@ -2391,6 +2409,10 @@ mod tests {
         let version = create_version(conn, project, &uuid(), 0, None);
         let testbed = create_testbed(conn, project, &uuid(), &format!("{name}-testbed"), &uuid());
         let measure = create_measure(conn, project, &uuid(), &format!("{name}-measure"), &uuid());
+        diesel::update(schema::measure::table.find(measure))
+            .set(schema::measure::scale.eq(SCALE))
+            .execute(conn)
+            .unwrap();
         let benchmark = crate::test_util::create_benchmark(
             conn,
             project,

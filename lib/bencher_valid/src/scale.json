@@ -1,0 +1,229 @@
+{
+	"defaults": [
+		{
+			"units": "nanoseconds (ns)",
+			"scale": [
+				{ "factor": 1000, "units": "microseconds (µs)" },
+				{ "factor": 1000000, "units": "milliseconds (ms)" },
+				{ "factor": 1000000000, "units": "seconds (s)" },
+				{ "factor": 60000000000, "units": "minutes (m)" },
+				{ "factor": 3600000000000, "units": "hours (h)" }
+			]
+		},
+		{
+			"units": "seconds (s)",
+			"scale": [
+				{ "factor": 1e-09, "units": "nanoseconds (ns)" },
+				{ "factor": 1e-06, "units": "microseconds (µs)" },
+				{ "factor": 0.001, "units": "milliseconds (ms)" },
+				{ "factor": 60, "units": "minutes (m)" },
+				{ "factor": 3600, "units": "hours (h)" }
+			]
+		},
+		{
+			"units": "bytes (B)",
+			"scale": [
+				{ "factor": 1000, "units": "kilobytes (KB)" },
+				{ "factor": 1000000, "units": "megabytes (MB)" },
+				{ "factor": 1000000000, "units": "gigabytes (GB)" },
+				{ "factor": 1000000000000, "units": "terabytes (TB)" },
+				{ "factor": 1000000000000000, "units": "petabytes (PB)" }
+			]
+		},
+		{
+			"units": "bytes / second (B/s)",
+			"scale": [
+				{ "factor": 1000, "units": "kilobytes / second (KB/s)" },
+				{ "factor": 1000000, "units": "megabytes / second (MB/s)" },
+				{ "factor": 1000000000, "units": "gigabytes / second (GB/s)" },
+				{ "factor": 1000000000000, "units": "terabytes / second (TB/s)" },
+				{ "factor": 1000000000000000, "units": "petabytes / second (PB/s)" }
+			]
+		},
+		{
+			"units": "bits / second (b/s)",
+			"scale": [
+				{ "factor": 1000, "units": "kilobits / second (Kb/s)" },
+				{ "factor": 1000000, "units": "megabits / second (Mb/s)" },
+				{ "factor": 1000000000, "units": "gigabits / second (Gb/s)" },
+				{ "factor": 1000000000000, "units": "terabits / second (Tb/s)" }
+			]
+		},
+		{
+			"units": "operations / second (ops/s)",
+			"scale": [
+				{ "factor": 1000, "units": "thousand operations / second (Kops/s)" },
+				{ "factor": 1000000, "units": "million operations / second (Mops/s)" },
+				{ "factor": 1000000000, "units": "billion operations / second (Gops/s)" }
+			]
+		},
+		{
+			"units": "characters / second (char/s)",
+			"scale": [
+				{ "factor": 1000, "units": "thousand characters / second (Kchar/s)" },
+				{ "factor": 1000000, "units": "million characters / second (Mchar/s)" },
+				{ "factor": 1000000000, "units": "billion characters / second (Gchar/s)" }
+			]
+		},
+		{
+			"units": "cycles / second (Hz)",
+			"scale": [
+				{ "factor": 1000, "units": "kilohertz (kHz)" },
+				{ "factor": 1000000, "units": "megahertz (MHz)" },
+				{ "factor": 1000000000, "units": "gigahertz (GHz)" }
+			]
+		},
+		{
+			"units": "ops/sec",
+			"scale": []
+		},
+		{
+			"units": "bits/second",
+			"scale": []
+		},
+		{
+			"units": "Seconds (s)",
+			"scale": []
+		},
+		{
+			"units": "Measure (units)",
+			"scale": []
+		}
+	],
+	"steps": [
+		{
+			"name": "nanoseconds",
+			"units": "nanoseconds (ns)",
+			"scale": [
+				{ "factor": 1000, "units": "microseconds (µs)" },
+				{ "factor": 1000000, "units": "milliseconds (ms)" },
+				{ "factor": 1000000000, "units": "seconds (s)" },
+				{ "factor": 60000000000, "units": "minutes (m)" },
+				{ "factor": 3600000000000, "units": "hours (h)" }
+			],
+			"sizes": [
+				{ "size": 0, "factor": 1 },
+				{ "size": 0.004, "factor": 1 },
+				{ "size": 1, "factor": 1 },
+				{ "size": 999.999, "factor": 1 },
+				{ "size": 1000, "factor": 1000 },
+				{ "size": 999999.999, "factor": 1000 },
+				{ "size": 1000000, "factor": 1000000 },
+				{ "size": 999999999, "factor": 1000000 },
+				{ "size": 1000000000, "factor": 1000000000 },
+				{ "size": 59999999999, "factor": 1000000000 },
+				{ "size": 60000000000, "factor": 60000000000 },
+				{ "size": 3599999999999, "factor": 60000000000 },
+				{ "size": 3600000000000, "factor": 3600000000000 },
+				{ "size": 1e+300, "factor": 3600000000000 }
+			]
+		},
+		{
+			"name": "seconds, whose steps under 1 meet doubles that are not exact",
+			"units": "seconds (s)",
+			"scale": [
+				{ "factor": 1e-09, "units": "nanoseconds (ns)" },
+				{ "factor": 1e-06, "units": "microseconds (µs)" },
+				{ "factor": 0.001, "units": "milliseconds (ms)" },
+				{ "factor": 60, "units": "minutes (m)" },
+				{ "factor": 3600, "units": "hours (h)" }
+			],
+			"sizes": [
+				{ "size": 0, "factor": 1 },
+				{ "size": 1e-10, "factor": 1e-09 },
+				{ "size": 1e-09, "factor": 1e-09 },
+				{ "size": 9.99999e-07, "factor": 1e-09 },
+				{ "size": 1e-06, "factor": 1e-06 },
+				{ "size": 0.0009999999999999998, "factor": 1e-06 },
+				{ "size": 0.001, "factor": 0.001 },
+				{ "size": 0.003, "factor": 0.001 },
+				{ "size": 0.9999999999999999, "factor": 0.001 },
+				{ "size": 1, "factor": 1 },
+				{ "size": 59.99999999999999, "factor": 1 },
+				{ "size": 60, "factor": 60 },
+				{ "size": 3599.9999999999995, "factor": 60 },
+				{ "size": 3600, "factor": 3600 },
+				{ "size": 1000000000000000, "factor": 3600 }
+			]
+		},
+		{
+			"name": "bits as bytes",
+			"units": "bits / second (b/s)",
+			"scale": [
+				{ "factor": 8, "units": "bytes / second (B/s)" },
+				{ "factor": 8000, "units": "kilobytes / second (KB/s)" },
+				{ "factor": 8000000, "units": "megabytes / second (MB/s)" }
+			],
+			"sizes": [
+				{ "size": 0.5, "factor": 1 },
+				{ "size": 7.999, "factor": 1 },
+				{ "size": 8, "factor": 8 },
+				{ "size": 7999.99, "factor": 8 },
+				{ "size": 8000, "factor": 8000 },
+				{ "size": 8000000, "factor": 8000000 },
+				{ "size": 1000000000000, "factor": 8000000 }
+			]
+		},
+		{
+			"name": "steps of 1,024",
+			"units": "bytes (B)",
+			"scale": [
+				{ "factor": 1024, "units": "kibibytes (KiB)" },
+				{ "factor": 1048576, "units": "mebibytes (MiB)" }
+			],
+			"sizes": [
+				{ "size": 1000, "factor": 1 },
+				{ "size": 1023.99, "factor": 1 },
+				{ "size": 1024, "factor": 1024 },
+				{ "size": 1048575, "factor": 1024 },
+				{ "size": 1048576, "factor": 1048576 }
+			]
+		},
+		{
+			"name": "a wide gap",
+			"units": "bytes (B)",
+			"scale": [
+				{ "factor": 1000000000000000, "units": "petabytes (PB)" }
+			],
+			"sizes": [
+				{ "size": 100000000000000, "factor": 1 },
+				{ "size": 1000000000000000, "factor": 1000000000000000 }
+			]
+		},
+		{
+			"name": "only steps under 1",
+			"units": "seconds (s)",
+			"scale": [
+				{ "factor": 0.001, "units": "milliseconds (ms)" }
+			],
+			"sizes": [
+				{ "size": 1e-09, "factor": 0.001 },
+				{ "size": 0.5, "factor": 0.001 },
+				{ "size": 1, "factor": 1 },
+				{ "size": 1000000000, "factor": 1 }
+			]
+		},
+		{
+			"name": "no steps under 1",
+			"units": "grams (g)",
+			"scale": [
+				{ "factor": 1000, "units": "kilograms (kg)" }
+			],
+			"sizes": [
+				{ "size": 1e-09, "factor": 1 },
+				{ "size": 0, "factor": 1 },
+				{ "size": 1000, "factor": 1000 }
+			]
+		},
+		{
+			"name": "no steps",
+			"units": "ops/sec",
+			"scale": [],
+			"sizes": [
+				{ "size": 1e-09, "factor": 1 },
+				{ "size": 0, "factor": 1 },
+				{ "size": 1000000000, "factor": 1 }
+			]
+		}
+	]
+}

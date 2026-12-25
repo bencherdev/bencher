@@ -512,6 +512,26 @@ export enum MeasureBetter {
 	Higher = "higher",
 }
 
+/** A step of a scale, which a value prints in from 1 of its units. */
+export interface ScaleStep {
+	/**
+	 * How many of the measure's own units make 1 of the step's.
+	 * Must be above 0, not 1, and listed once.
+	 */
+	factor: number;
+	/**
+	 * The units of the step, whose symbol is what is in the parentheses, else the whole text.
+	 * Maximum length is 64 characters.
+	 */
+	units: ResourceName;
+}
+
+/**
+ * The units a measure's values print in besides its own, as steps in the order of their factors.
+ * With no steps, a value prints in the measure's own units alone.
+ */
+export type Scale = ScaleStep[];
+
 export interface JsonMeasure {
 	uuid: Uuid;
 	project: Uuid;
@@ -520,6 +540,11 @@ export interface JsonMeasure {
 	units: ResourceName;
 	/** Which direction of the measure's values is better, or `null` when it is unknown. */
 	better?: MeasureBetter;
+	/**
+	 * The units the measure's values print in besides its own, or `[]` when there are none.
+	 * An older server sends no scale, which reads as the default for the units.
+	 */
+	scale?: Scale;
 	created: string;
 	modified: string;
 	archived?: string;
@@ -1433,6 +1458,11 @@ export interface JsonConsoleMeasure {
 	units: ResourceName;
 	/** Which direction of the measure's values is better, absent when it is unknown. */
 	better?: MeasureBetter;
+	/**
+	 * The units the measure's values print in besides its own, or `[]` when there are none.
+	 * An older server sends no scale, which reads as the default for the units.
+	 */
+	scale?: Scale;
 }
 
 /** A threshold model, which the line or series it checked refers to by index. */

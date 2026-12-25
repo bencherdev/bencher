@@ -73,6 +73,22 @@ impl From<bencher_json::MeasureBetter> for types::MeasureBetter {
     }
 }
 
+impl From<bencher_json::Scale> for types::Scale {
+    fn from(scale: bencher_json::Scale) -> Self {
+        Self(
+            Vec::from(scale)
+                .into_iter()
+                .map(
+                    |bencher_json::ScaleStep { factor, units }| types::ScaleStep {
+                        factor: factor.into(),
+                        units: units.into(),
+                    },
+                )
+                .collect(),
+        )
+    }
+}
+
 from_client!(
     OrganizationUuid,
     ProjectUuid,

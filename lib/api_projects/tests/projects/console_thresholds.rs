@@ -817,6 +817,7 @@ fn insert_dimension(
                 schema::measure::name.eq(name),
                 schema::measure::slug.eq(name),
                 schema::measure::units.eq(units),
+                schema::measure::scale.eq("[]"),
                 schema::measure::created.eq(seconds(0)),
                 schema::measure::modified.eq(seconds(0)),
                 schema::measure::archived.eq(archived.map(seconds)),

@@ -67,6 +67,7 @@ fn create_test_metric(server: &TestServer, project_id: i32, report_id: i32) -> M
             schema::measure::name.eq("test-measure"),
             schema::measure::slug.eq(&format!("test-measure-{measure_uuid}")),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))

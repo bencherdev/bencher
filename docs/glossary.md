@@ -65,6 +65,10 @@ Glossary of terms for Bencher concepts.
   The unit of measurement for a Metric.
   For example, `Latency` and `Throughput` with units of
   `nanoseconds (ns)` and `operations / second (ops/s)` respectively.
+- **Scale**:
+  The units a Measure's values print in besides its own, as a list of steps.
+  Each step is a factor and the units at that factor.
+  A Scale changes how a value prints, never the value.
 - **Metric**:
   A single, point-in-time performance regression test result:
   one named Value collected for a Measure.
