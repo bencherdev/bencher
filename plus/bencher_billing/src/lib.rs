@@ -8,6 +8,7 @@ pub use stripe_shared::CustomerId;
 
 mod biller;
 mod error;
+mod price_facts;
 mod products;
 #[cfg(any(test, feature = "test-stub"))]
 pub mod stripe_stub;
@@ -17,4 +18,7 @@ pub use biller::{
 };
 pub use error::{
     AttachError, AttachRefusal, BillingError, LicenseTermError, PlanItemError, RenewalError,
+};
+pub use price_facts::{
+    Cents, CentsError, PriceFacts, PriceFactsError, RunnerMinutePrice, SeriesPrice, SeriesTier,
 };

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use bencher_billing::CustomerId;
+use bencher_billing::{Biller, CustomerId, MeteredPlanBilling};
 #[cfg(feature = "otel")]
 use bencher_json::runner::PauseReason;
 use bencher_json::{
@@ -23,7 +23,11 @@ use bencher_schema::{
     context::{ApiContext, CancellationToken, DbConnection, RunnerChannel},
     error::{resource_conflict_err, resource_not_found_err},
     model::{
-        organization::{OrganizationId, runner_minute::InsertRunnerMinutes},
+        organization::{
+            OrganizationId,
+            runner_minute::InsertRunnerMinutes,
+            usage_alert::{UsageAlertError, check_usage},
+        },
         project::{artifact, report::results::ParseRecord},
         runner::{
             Canceled, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId,
@@ -50,6 +54,7 @@ use dropshot::{
 use futures::{FutureExt as _, SinkExt as _, StreamExt as _};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use tokio::time::error::Elapsed;
 use tokio_tungstenite::tungstenite::{
     Message,
     protocol::{CloseFrame, Role, WebSocketConfig, frame::coding::CloseCode},
@@ -76,6 +81,12 @@ enum ChannelError {
 
     #[error("{0}")]
     Billing(#[from] bencher_billing::BillingError),
+
+    #[error("The read of the subscription took longer than {SUBSCRIPTION_READ_TIMEOUT:?}")]
+    SubscriptionReadTimeout(Elapsed),
+
+    #[error("{0}")]
+    UsageAlert(#[from] UsageAlertError),
 
     #[error("{0}")]
     Storage(#[from] OciStorageError),
@@ -508,8 +519,8 @@ impl BillingDelta {
     }
 }
 
-/// Report runner usage claimed at `when` to Stripe best-effort. Errors are logged but not
-/// propagated.
+/// Report runner usage claimed at `when` to Stripe best-effort, then check the organization's
+/// usage. Errors are logged but not propagated.
 async fn bill_stripe_best_effort(
     log: &slog::Logger,
     context: &ApiContext,
@@ -548,6 +559,10 @@ async fn bill_stripe_best_effort(
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerMinutesBilled);
     }
+
+    billing_state
+        .check_usage(log, context, job_id, organization_id, when)
+        .await;
 }
 
 /// Cached result of the customer ID lookup for an organization.
@@ -570,6 +585,48 @@ enum CachedCustomer {
 struct BillingState {
     customer: CachedCustomer,
     failed: bool,
+    /// What the usage checks compare with, from the read that resolved the customer.
+    checked_plan: Option<CheckedPlan>,
+    /// Whether a usage check failed, apart from `failed`, so neither hides the other's first.
+    check_failed: bool,
+}
+
+/// How long a check may hold up a heartbeat for its read of the subscription. It is shorter than the
+/// time a runner waits for its acknowledgement.
+const SUBSCRIPTION_READ_TIMEOUT: Duration = Duration::from_secs(3);
+/// The seconds from a read of the subscription that failed to the next try, so a Stripe that hangs
+/// does not hold up every heartbeat that bills a minute.
+const SUBSCRIPTION_READ_RETRY: i64 = 60;
+
+/// A metered plan as Stripe had it when its current billing period was last read.
+struct CheckedPlan {
+    metered_plan_id: MeteredPlanId,
+    billing: MeteredPlanBilling,
+    /// When the last read of the next period failed.
+    read_failed: Option<bencher_json::DateTime>,
+}
+
+impl CheckedPlan {
+    /// Whether the plan's period is over for a minute claimed at `when`.
+    fn has_ended(&self, when: bencher_json::DateTime) -> bool {
+        when.timestamp() >= self.billing.current_period_end.timestamp()
+    }
+
+    /// Whether the last read of the next period failed too recently to try again at `now`.
+    fn awaits_retry(&self, now: bencher_json::DateTime) -> bool {
+        self.read_failed
+            .is_some_and(|failed| now.timestamp() < failed.timestamp() + SUBSCRIPTION_READ_RETRY)
+    }
+
+    async fn read(&self, biller: &Biller) -> Result<MeteredPlanBilling, ChannelError> {
+        tokio::time::timeout(
+            SUBSCRIPTION_READ_TIMEOUT,
+            biller.get_metered_plan_billing(&self.metered_plan_id),
+        )
+        .await
+        .map_err(ChannelError::SubscriptionReadTimeout)?
+        .map_err(Into::into)
+    }
 }
 
 impl BillingState {
@@ -577,6 +634,8 @@ impl BillingState {
         Self {
             customer: CachedCustomer::Unknown,
             failed: false,
+            checked_plan: None,
+            check_failed: false,
         }
     }
 
@@ -600,8 +659,16 @@ impl BillingState {
                     };
                     let billing = biller.get_metered_plan_billing(&metered_plan_id).await?;
                     if billing.status.is_active() {
-                        self.customer = CachedCustomer::Some(billing.customer_id.clone());
-                        Ok(Some(billing.customer_id))
+                        let customer_id = billing.customer_id.clone();
+                        self.customer = CachedCustomer::Some(customer_id.clone());
+                        // A server that sends no email records no alert, so it checks nothing.
+                        self.checked_plan =
+                            context.messenger.sends_email().then_some(CheckedPlan {
+                                metered_plan_id,
+                                billing,
+                                read_failed: None,
+                            });
+                        Ok(Some(customer_id))
                     } else {
                         self.customer = CachedCustomer::None;
                         Ok(None)
@@ -614,6 +681,62 @@ impl BillingState {
             CachedCustomer::None => Ok(None),
             CachedCustomer::Some(id) => Ok(Some(id.clone())),
         }
+    }
+
+    /// Check the organization's usage once a minute claimed at `when` is in its ledger, and leave
+    /// the customer and the job as they are when that fails: the next minute checks again.
+    async fn check_usage(
+        &mut self,
+        log: &slog::Logger,
+        context: &ApiContext,
+        job_id: JobId,
+        organization_id: OrganizationId,
+        when: bencher_json::DateTime,
+    ) {
+        let Err(e) = self.check_usage_inner(context, organization_id, when).await else {
+            return;
+        };
+        if std::mem::replace(&mut self.check_failed, true) {
+            slog::warn!(log, "Failed again to check usage"; "job_id" => ?job_id, "error" => %e);
+        } else {
+            slog::error!(log, "Failed to check usage"; "job_id" => ?job_id, "error" => %e);
+            // A failed read of the usage has already sent its own error.
+            #[cfg(feature = "sentry")]
+            if !matches!(e, ChannelError::UsageAlert(UsageAlertError::Usage(_))) {
+                sentry::capture_error(&e);
+            }
+        }
+    }
+
+    /// A minute past the plan's period reads the subscription again, for this check alone. A plan
+    /// that is not active by then gets no more checks.
+    async fn check_usage_inner(
+        &mut self,
+        context: &ApiContext,
+        organization_id: OrganizationId,
+        when: bencher_json::DateTime,
+    ) -> Result<(), ChannelError> {
+        let (Some(plan), Some(biller)) = (&mut self.checked_plan, &context.biller) else {
+            return Ok(());
+        };
+        if plan.has_ended(when) {
+            if plan.awaits_retry(context.clock.now()) {
+                return Ok(());
+            }
+            plan.billing = match plan.read(biller).await {
+                Ok(billing) => billing,
+                Err(e) => {
+                    plan.read_failed = Some(context.clock.now());
+                    return Err(e);
+                },
+            };
+            if !plan.billing.status.is_active() {
+                self.checked_plan = None;
+                return Ok(());
+            }
+        }
+        check_usage(context, organization_id, &plan.billing, None).await?;
+        Ok(())
     }
 
     /// Report a billing failure to Sentry (first failure only).

@@ -26,6 +26,12 @@ impl From<Option<JsonSmtp>> for Messenger {
 }
 
 impl Messenger {
+    /// Whether the server sends its messages by email, and not only to its log.
+    #[cfg(feature = "plus")]
+    pub fn sends_email(&self) -> bool {
+        matches!(self, Self::Email(_))
+    }
+
     pub fn send(&self, log: &Logger, message: Message) {
         slog::debug!(log, "Sending message: {message:?}");
         match self {

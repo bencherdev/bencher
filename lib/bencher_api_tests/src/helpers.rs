@@ -9,11 +9,13 @@ use bencher_json::{
     MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid,
     OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet,
     ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid,
-    VersionUuid, organization::member, system::config::JsonOAuthServer,
+    VersionUuid,
+    organization::member,
+    system::config::{JsonOAuthServer, JsonSmtp},
 };
 use bencher_rbac::{organization::Role as OrganizationRole, project::Role};
 use bencher_schema::{
-    context::{DbConnection, OAuthServer},
+    context::{DbConnection, Messenger, OAuthServer},
     model::user::{
         UserId,
         key::UserKeyId,
@@ -790,6 +792,84 @@ pub fn insert_licensed_plan(
         ))
         .execute(&mut conn)
         .expect("Failed to insert the plan");
+}
+
+/// A messenger whose SMTP server refuses every connection.
+#[expect(clippy::expect_used, reason = "test helper building a messenger")]
+pub fn unreachable_smtp() -> Messenger {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("Failed to bind");
+    let port = closed.local_addr().expect("No address").port();
+    drop(closed);
+    let smtp: JsonSmtp = serde_json::from_value(serde_json::json!({
+        "hostname": "127.0.0.1",
+        "port": port,
+        "username": "bencher",
+        "secret": "an-smtp-secret",
+        "from_name": "Bencher",
+        "from_email": "bencher@example.com",
+    }))
+    .expect("Invalid SMTP config");
+    Messenger::from(Some(smtp))
+}
+
+/// A usage alert as the server recorded it.
+#[derive(Debug)]
+pub struct TestUsageAlert {
+    pub organization: OrganizationUuid,
+    pub period_start: DateTime,
+    pub period_end: DateTime,
+    pub mark: i64,
+    pub facts: serde_json::Value,
+    pub created: DateTime,
+    /// The address of each user it is still to be sent to.
+    pub emails: Vec<String>,
+}
+
+/// Every usage alert, in the order they were recorded.
+#[expect(clippy::expect_used, reason = "test helper querying usage alerts")]
+pub fn usage_alerts(server: &TestServer) -> Vec<TestUsageAlert> {
+    let mut conn = server.db_conn();
+    schema::usage_alert::table
+        .inner_join(schema::organization::table)
+        .order(schema::usage_alert::id)
+        .select((
+            schema::usage_alert::id,
+            schema::organization::uuid,
+            schema::usage_alert::period_start,
+            schema::usage_alert::period_end,
+            schema::usage_alert::mark,
+            schema::usage_alert::facts,
+            schema::usage_alert::created,
+        ))
+        .load::<(
+            i32,
+            OrganizationUuid,
+            DateTime,
+            DateTime,
+            i64,
+            String,
+            DateTime,
+        )>(&mut conn)
+        .expect("Failed to query the usage alerts")
+        .into_iter()
+        .map(
+            |(id, organization, period_start, period_end, mark, facts, created)| TestUsageAlert {
+                organization,
+                period_start,
+                period_end,
+                mark,
+                facts: serde_json::from_str(&facts).expect("Invalid usage alert facts"),
+                created,
+                emails: schema::usage_alert_email::table
+                    .inner_join(schema::user::table)
+                    .filter(schema::usage_alert_email::usage_alert_id.eq(id))
+                    .order(schema::user::id)
+                    .select(schema::user::email)
+                    .load(&mut conn)
+                    .expect("Failed to query the usage alert's emails"),
+            },
+        )
+        .collect()
 }
 
 /// An SSO domain for the organization, written straight into the database, as one the API

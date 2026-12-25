@@ -36,4 +36,5 @@ mod report_thresholds;
 mod reports;
 mod testbeds;
 mod thresholds;
+mod usage_alerts;
 mod variants;

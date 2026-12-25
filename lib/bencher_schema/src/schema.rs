@@ -776,6 +776,27 @@ diesel::table! {
 }
 
 diesel::table! {
+    usage_alert (id) {
+        id -> Integer,
+        organization_id -> Integer,
+        kind -> Integer,
+        period_start -> BigInt,
+        period_end -> BigInt,
+        mark -> BigInt,
+        facts -> Text,
+        created -> BigInt,
+    }
+}
+
+diesel::table! {
+    usage_alert_email (id) {
+        id -> Integer,
+        usage_alert_id -> Integer,
+        user_id -> Integer,
+    }
+}
+
+diesel::table! {
     user (id) {
         id -> Integer,
         uuid -> Text,
@@ -942,6 +963,9 @@ diesel::joinable!(threshold -> measure (measure_id));
 diesel::joinable!(threshold -> project (project_id));
 diesel::joinable!(threshold -> testbed (testbed_id));
 diesel::joinable!(token -> user (user_id));
+diesel::joinable!(usage_alert -> organization (organization_id));
+diesel::joinable!(usage_alert_email -> usage_alert (usage_alert_id));
+diesel::joinable!(usage_alert_email -> user (user_id));
 diesel::joinable!(user_key -> user (user_id));
 diesel::joinable!(variant -> benchmark (benchmark_id));
 diesel::joinable!(version -> project (project_id));
@@ -1003,6 +1027,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     testbed,
     threshold,
     token,
+    usage_alert,
+    usage_alert_email,
     user,
     user_key,
     variant,

@@ -5,8 +5,8 @@
 //! request did not expand collapsed to their ids, as Stripe does. It records every
 //! request, a subscription update merges its `metadata` and `cancel_at_period_end` into the
 //! stored object, a subscription cancel marks it canceled, and a meter event is answered as
-//! Stripe makes it. A test can hold every answer back for a while, or until it releases them, as
-//! a Stripe that stalls does.
+//! Stripe makes it. A test can hold every answer back for a while, or every answer or those to
+//! reads alone until it releases them, as a Stripe that stalls does.
 #![expect(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -66,11 +66,19 @@ struct StubState {
     delay: Option<Duration>,
 }
 
+/// The answers that the stub holds back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    None,
+    Reads,
+    All,
+}
+
 pub struct StripeStub {
     url: String,
     state: Arc<Mutex<StubState>>,
-    /// Whether every answer waits to be released.
-    held: watch::Sender<bool>,
+    /// The answers that wait to be released.
+    held: watch::Sender<Held>,
     _server: JoinSet<()>,
 }
 
@@ -83,36 +91,47 @@ impl StripeStub {
             requests: Vec::new(),
             delay: None,
         }));
-        let (held, mut holds) = watch::channel(false);
+        let (held, holds) = watch::channel(Held::None);
         let mut server = JoinSet::new();
         let shared = Arc::clone(&state);
         server.spawn(async move {
+            // Each answer waits on its own, so one held back holds up no other.
+            let mut answers = JoinSet::new();
             while let Ok((mut stream, _)) = listener.accept().await {
                 let Some(request) = read_request(&mut stream).await else {
                     continue;
                 };
+                let is_read = request.method == "GET";
                 let (status, body, delay) = {
                     let mut state = shared.lock().unwrap();
                     let (status, body) = answer(&mut state.objects, &request);
                     state.requests.push(request);
                     (status, body, state.delay)
                 };
-                if let Some(delay) = delay {
-                    tokio::time::sleep(delay).await;
-                }
-                if holds.wait_for(|held| !held).await.is_err() {
-                    break;
-                }
-                let response = format!(
-                    "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
-                    reason = if status == 200 { "OK" } else { "Not Found" },
-                    length = body.len(),
-                );
-                stream
-                    .write_all(response.as_bytes())
-                    .await
-                    .unwrap_or_default();
-                stream.shutdown().await.unwrap_or_default();
+                let mut holds = holds.clone();
+                answers.spawn(async move {
+                    if let Some(delay) = delay {
+                        tokio::time::sleep(delay).await;
+                    }
+                    let is_free = |held: &Held| match held {
+                        Held::None => true,
+                        Held::Reads => !is_read,
+                        Held::All => false,
+                    };
+                    if holds.wait_for(is_free).await.is_err() {
+                        return;
+                    }
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
+                        reason = if status == 200 { "OK" } else { "Not Found" },
+                        length = body.len(),
+                    );
+                    stream
+                        .write_all(response.as_bytes())
+                        .await
+                        .unwrap_or_default();
+                    stream.shutdown().await.unwrap_or_default();
+                });
             }
         });
         Self {
@@ -143,12 +162,17 @@ impl StripeStub {
 
     /// Hold every answer back until [`release`](Self::release).
     pub fn hold(&self) {
-        self.held.send_replace(true);
+        self.held.send_replace(Held::All);
+    }
+
+    /// Hold the answer to every read back until [`release`](Self::release), and answer the rest.
+    pub fn hold_reads(&self) {
+        self.held.send_replace(Held::Reads);
     }
 
     /// Send the answers held back, and those to come at once.
     pub fn release(&self) {
-        self.held.send_replace(false);
+        self.held.send_replace(Held::None);
     }
 
     /// Hold `subscription` in place of the one with its id, as Stripe does after a renewal or
@@ -492,6 +516,21 @@ pub fn pro_item() -> Value {
         &json!([
             { "up_to": 250, "flat_amount": 10_000 },
             { "up_to": null, "flat_amount": 0 },
+        ]),
+    ))
+}
+
+/// Pro's own tiers: a flat price up to 250, 375, and 500 series, and one for each series above.
+pub fn pro_tiers_item() -> Value {
+    item(&tiered_price(
+        "price_pro",
+        PRO_PRODUCT,
+        "volume",
+        &json!([
+            { "up_to": 250, "flat_amount": 10_000 },
+            { "up_to": 375, "flat_amount": 15_000 },
+            { "up_to": 500, "flat_amount": 20_000 },
+            { "up_to": null, "unit_amount": 40 },
         ]),
     ))
 }

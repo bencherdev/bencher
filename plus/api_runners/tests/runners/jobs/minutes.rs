@@ -8,6 +8,7 @@ use bencher_api_tests::{
     stripe_stub::{self as stub, NOW, StripeStub, StubObjects, pro_item},
 };
 use bencher_json::{ReportUuid, organization::plan::RUNNER_MINUTES_METER_NAME};
+use bencher_schema::context::Messenger;
 
 use super::*;
 
@@ -574,17 +575,7 @@ async fn cloud_lab_with_log(
     subscription: Option<&str>,
     log: Option<&LogCapture>,
 ) -> (Lab, StripeStub) {
-    let stub = StripeStub::new(StubObjects::default()).await;
-    // Inside the current period of the stub's subscriptions.
-    let time = Arc::new(AtomicI64::new(NOW));
-    let server = TestServer::new_with_options(TestServerOptions {
-        cloud_routes: true,
-        cloud: Some(stripe_cloud(&stub)),
-        log: log.map(LogCapture::logger),
-        ..server_options(&time, None, None, None, false)
-    })
-    .await;
-    let lab = Lab::on(server, time, label).await;
+    let (lab, stub) = planless_cloud_lab(label, log, None).await;
     if let Some(status) = subscription {
         insert_metered_plan(&lab.server, &lab.org, "sub_plan");
         stub.set_subscription(stub::cloud_plan(
@@ -597,9 +588,30 @@ async fn cloud_lab_with_log(
     (lab, stub)
 }
 
+/// A lab on Bencher Cloud, whose server logs to `log` and sends its messages by `messenger`, and
+/// whose organization has no plan.
+pub(super) async fn planless_cloud_lab(
+    label: &str,
+    log: Option<&LogCapture>,
+    messenger: Option<Messenger>,
+) -> (Lab, StripeStub) {
+    let stub = StripeStub::new(StubObjects::default()).await;
+    // Inside the current period of the stub's subscriptions.
+    let time = Arc::new(AtomicI64::new(NOW));
+    let server = TestServer::new_with_options(TestServerOptions {
+        cloud_routes: true,
+        cloud: Some(stripe_cloud(&stub)),
+        log: log.map(LogCapture::logger),
+        messenger,
+        ..server_options(&time, None, None, None, false)
+    })
+    .await;
+    (Lab::on(server, time, label).await, stub)
+}
+
 /// The runner minutes posted to Stripe, each with the time it was given, in order.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn posted(stub: &StripeStub) -> Vec<(i32, DateTime)> {
+pub(super) fn posted(stub: &StripeStub) -> Vec<(i32, DateTime)> {
     stub.requests()
         .into_iter()
         .filter(|request| request.path == "/v1/billing/meter_events")
@@ -626,7 +638,7 @@ fn posted(stub: &StripeStub) -> Vec<(i32, DateTime)> {
 }
 
 /// How many lines of `log` start with `message`.
-fn logged(log: &LogCapture, message: &str) -> usize {
+pub(super) fn logged(log: &LogCapture, message: &str) -> usize {
     log.lines()
         .iter()
         .filter(|line| line.starts_with(message))
@@ -635,7 +647,7 @@ fn logged(log: &LogCapture, message: &str) -> usize {
 
 /// Wait, up to 10 seconds, until `done`.
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn until(what: &str, done: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, done: impl Fn() -> bool) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while !done() {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -654,7 +666,7 @@ fn total(minutes: &[(i32, DateTime)]) -> i32 {
     reason = "these tests add their own helpers"
 )]
 impl Lab {
-    fn now(&self) -> DateTime {
+    pub(super) fn now(&self) -> DateTime {
         self.server.now()
     }
 

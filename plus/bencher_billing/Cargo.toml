@@ -13,6 +13,7 @@ default = []
 plus = [
     "dep:bencher_json",
     "dep:bencher_license",
+    "dep:serde",
     "dep:thiserror",
     "dep:uuid",
     "dep:async-stripe",
@@ -38,6 +39,7 @@ async-stripe-shared = { workspace = true, optional = true }
 async-stripe-types = { workspace = true, optional = true }
 bencher_json = { workspace = true, optional = true, features = ["server", "plus"] }
 bencher_license = { workspace = true, optional = true, features = ["plus"] }
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["io-util", "net", "rt", "sync"] }
