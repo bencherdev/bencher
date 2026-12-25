@@ -108,7 +108,7 @@ So würden wir die Leistung eines neuen Feature-Branchs in CI verfolgen, passend
    2. Setzen Sie die `--start-point-hash` Option auf den Git-Hash des Startpunkts des Feature-Branches.
    Siehe [die `--start-point-hash` Dokumentation][start point hash] für eine vollständige Übersicht. (z.B.: `--start-point-hash 32ae...dd8b`)
    3. Setzen Sie das `--start-point-reset` Flag, um den Branch immer auf den Startpunkt zurückzusetzen.
-   Dies verhindert das Abdriften von Benchmark-Daten.
+   Ohne dieses Flag wird ein zweiter Lauf mit dem ersten Lauf desselben Feature-Branches verglichen.
    Siehe [die `--start-point-reset` Dokumentation][start point reset] für eine vollständige Übersicht. (z.B.: `--start-point-reset`)
 5. Setzen Sie die `--testbed` Option auf den Namen des Testbeds.
    Siehe [die `--testbed` Dokumentation][testbed option] für mehr Details. (z.B.: `--testbed ci-runner`)
@@ -118,11 +118,11 @@ So würden wir die Leistung eines neuen Feature-Branchs in CI verfolgen, passend
    2. Setzen Sie die `--threshold-metric` Option auf die `value` Metrik, die von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
    Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
    Siehe [die `--threshold-metric` Dokumentation][threshold metric option] für mehr Details. (z.B.: `--threshold-metric value`)
-   3. Setzen Sie die `--threshold-test` Option auf einen Prozentsatz des Mittelwerts (`percentage`).
+   3. Setzen Sie die `--threshold-test` Option auf einen Prozentsatztest (`percentage`).
    Siehe [die `--threshold-test` Dokumentation][threshold test option] für eine vollständige Übersicht. (z.B.: `--threshold-test percentage`)
-   4. Setzen Sie die `--threshold-max-sample-size` Option auf die maximale Stichprobengröße von `30`.
-   Siehe [die `--threshold-max-sample-size` Dokumentation][threshold max sample size] für mehr Details. (z.B.: `--threshold-max-sample-size 30`)
-   5. Setzen Sie die `--threshold-upper-boundary` Option auf die obere Grenze von `0.20`, sodass ein Alert ausgelöst wird, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist.
+   4. Setzen Sie die `--threshold-max-sample-size`-Option auf `1`. So wird der Lauf nur mit dem neuesten Ergebnis des Basis-Branches bis `--start-point-hash` verglichen, und eine ältere Änderung auf `main` bleibt nicht im Vergleich.
+   Siehe [die `--threshold-max-sample-size` Dokumentation][threshold max sample size] für mehr Details. (z.B.: `--threshold-max-sample-size 1`)
+   5. Setzen Sie die `--threshold-upper-boundary` Option auf die obere Grenze von `0.20`, sodass ein Alert ausgelöst wird, sobald ein Wert mehr als 20% schlechter als dieses Ergebnis ist.
    Die Zahl richtet sich nach der Maschine: Ein gehosteter CI-Runner wird gemeinsam genutzt, daher schwanken die Ergebnisse stärker.
    Verwenden Sie auf [Bare Metal][bare metal] `0.05`.
    Siehe [wie Sie eine Grenze wählen][choose a boundary].

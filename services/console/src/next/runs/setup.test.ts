@@ -40,11 +40,12 @@ describe("runCommand", () => {
 	});
 
 	// Kills a threshold the CLI refuses (the test's kebab spelling) or the API
-	// refuses (a boundary as a percentage), and one with no sample cap.
+	// refuses (a boundary as a percentage), and a mean in which an older
+	// change stays.
 	test("the threshold's values are ones the CLI and the API accept", () => {
 		const run = flags(runCommand("rosti", CLOUD));
 		expect(run.get("threshold-test")).toBe("percentage");
-		expect(run.get("threshold-max-sample-size")).toBe("30");
+		expect(run.get("threshold-max-sample-size")).toBe("1");
 		expect(run.get("threshold-upper-boundary")).toBe("0.20");
 	});
 

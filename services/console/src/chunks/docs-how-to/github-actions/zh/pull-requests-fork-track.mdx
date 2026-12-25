@@ -58,7 +58,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     有关完整概述，请参见[`--start-point-hash` 文档][start point hash]。
     （例如：`--start-point-hash "$PR_BASE_SHA"`）
     3. 将 `--start-point-reset` 标志设置为始终将 fork PR 分支重置到起始点。
-    这将防止基准测试数据漂移。
+    没有它，第二次推送会与同一个拉取请求的第一次推送比较。
     有关完整概述，请参见[`--start-point-reset` 文档][start point reset]。
     （例如：`--start-point-reset`）
 18. 将 `--testbed` 选项设置为测试床名称。

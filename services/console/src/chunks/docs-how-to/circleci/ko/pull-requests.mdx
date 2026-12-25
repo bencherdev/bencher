@@ -53,7 +53,7 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
     기본 브랜치가 개선된 후에는, 그보다 뒤처진 풀 리퀘스트가 더 나빠 보여 경고를 생성할 수 있습니다.
     rebase한 다음 벤치마크를 다시 실행하세요.
     3. 항상 풀 리퀘스트 브랜치를 시작 포인트로 재설정하도록 `--start-point-reset` 플래그 설정.
-    이는 벤치마크 데이터 드리프트를 방지합니다.
+    이 플래그가 없으면 두 번째 푸시는 같은 pull request의 첫 번째 푸시와 비교됩니다.
     전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
     (예: `--start-point-reset`)
 12. `--testbed` 옵션을 테스트베드 이름에 설정합니다.
@@ -69,13 +69,13 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
     이 옵션이 없는 경우에도 임계값은 경고 메시지와 함께 건너뛰어지므로 아무것도 검사하지 않습니다.
     자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
     (예: `--threshold-metric typical`)
-    3. `--threshold-test` 옵션을 평균에 대한 퍼센트(`percentage`)로 설정하세요.
+    3. `--threshold-test` 옵션을 퍼센트 테스트(`percentage`)로 설정하세요.
     전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
     (예: `--threshold-test percentage`)
-    4. `--threshold-max-sample-size` 옵션을 최대 샘플 크기 `30`으로 설정하세요.
+    4. `--threshold-max-sample-size` 옵션을 `1`로 설정합니다. 그러면 실행이 기본 브랜치의 최신 결과 하나와만 비교되어, `main`의 오래된 변경이 비교에 남지 않습니다.
     자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하세요.
-    (예: `--threshold-max-sample-size 30`)
-    5. `--threshold-upper-boundary` 옵션을 `0.20`의 상한으로 설정하세요. 그러면 평균보다 20% 나빠질 때 경고가 생성됩니다.
+    (예: `--threshold-max-sample-size 1`)
+    5. `--threshold-upper-boundary` 옵션을 `0.20`의 상한으로 설정하세요. 그러면 그 결과보다 20% 나빠질 때 경고가 생성됩니다.
     이 숫자는 머신에 맞춥니다. CircleCI 머신은 공유되므로 결과가 더 크게 달라집니다.
     [베어 메탈][bare metal]에서는 `0.05`를 사용하세요.
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.

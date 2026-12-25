@@ -126,7 +126,7 @@ Agora, estamos prontos para detectar regressões de desempenho no CI.
    Veja a documentação [`--start-point-hash`][start point hash] para uma visão geral completa.
    (ex: `--start-point-hash 32ae...dd8b`)
    3. Configure o sinalizador `--start-point-reset` para sempre redefinir o Branch para o ponto de início.
-   Isso evitará desvio de dados de benchmark.
+   Sem ele, uma segunda execução é comparada com a primeira execução do mesmo branch.
    Veja a documentação [`--start-point-reset`][start point reset] para uma visão geral completa.
    (ex: `--start-point-reset`)
 5. Defina a opção `--testbed` para o nome do Testbed.
@@ -140,13 +140,13 @@ Agora, estamos prontos para detectar regressões de desempenho no CI.
    Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
    Veja a documentação [`--threshold-metric`][threshold metric option] para mais detalhes.
    (ex: `--threshold-metric value`)
-   3. Defina a opção `--threshold-test` para uma porcentagem da média (`percentage`).
+   3. Defina a opção `--threshold-test` para um Teste de Porcentagem (`percentage`).
    Veja a documentação [`--threshold-test`][threshold test option] para uma visão geral completa.
    (ex: `--threshold-test percentage`)
-   4. Defina a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `30`.
+   4. Defina a opção `--threshold-max-sample-size` como `1`: assim a execução é comparada só com o resultado mais recente do Branch base até `--start-point-hash`, e uma mudança mais antiga em `main` não fica na comparação.
    Veja a documentação [`--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
-   (ex: `--threshold-max-sample-size 30`)
-   5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que a média.
+   (ex: `--threshold-max-sample-size 1`)
+   5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que esse resultado.
    Esse número depende da máquina: um runner de CI hospedado é compartilhado, então os resultados dele variam mais.
    Em [Bare Metal][bare metal], use `0.05`.
    Veja [como escolher um Limite][choose a boundary].

@@ -46,7 +46,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 - 如果 Threshold 存在并被重置，则当前模型将从 Threshold 中移除。
 
 例如，要用 Latency 度量的 `value` 指标上的一个阈值，对照 `main` 检查一个功能分支，
-使用[百分比测试][percentage test]，最大样本大小为 `30`，上界为 `0.20`，你可以写成这样：
+使用[百分比测试][percentage test]，最大样本大小为 `1`（只使用 `main` 的最新结果），上界为 `0.20`，你可以写成这样：
 
 <ThresholdCode />
 

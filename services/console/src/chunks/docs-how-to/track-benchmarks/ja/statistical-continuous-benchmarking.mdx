@@ -123,7 +123,7 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    詳細については[`--start-point-hash`ドキュメント][start point hash]を参照してください。
    (例: `--start-point-hash 32ae...dd8b`)
    3. `--start-point-reset`フラグを設定してブランチを常に開始点にリセットします。
-   これにより、ベンチマークデータのドリフトを防ぎます。
+   このフラグがないと、2回目の実行は同じブランチの最初の実行と比較されます。
    詳細については[`--start-point-reset`ドキュメント][start point reset]を参照してください。
    (例: `--start-point-reset`)
 5. `--testbed`オプションをテストベッド名に設定します。
@@ -137,13 +137,13 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
    詳細については[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
    (例: `--threshold-metric value`)
-   3. `--threshold-test`オプションを平均に対するパーセンテージ（`percentage`）に設定します。
+   3. `--threshold-test`オプションをパーセンテージテスト（`percentage`）に設定します。
    詳細については[`--threshold-test`ドキュメント][threshold test option]を参照してください。
    (例: `--threshold-test percentage`)
-   4. `--threshold-max-sample-size`オプションを`30`の最大サンプルサイズに設定します。
+   4. `--threshold-max-sample-size`オプションを`1`に設定します。実行は`--start-point-hash`までのベースブランチの最新の結果だけと比較されるため、`main`での古い変更が比較に残りません。
    詳細については[`--threshold-max-sample-size`ドキュメント][threshold max sample size]を参照してください。
-   (例: `--threshold-max-sample-size 30`)
-   5. `--threshold-upper-boundary`オプションを`0.20`の上限に設定します。平均より20%悪化するとアラートが生成されます。
+   (例: `--threshold-max-sample-size 1`)
+   5. `--threshold-upper-boundary`オプションを`0.20`の上限に設定します。その結果より20%悪化するとアラートが生成されます。
    この数値はマシンに合わせます。ホスト型CIランナーは共有されているため、結果の変動が大きくなります。
    [ベアメタル][bare metal]では`0.05`を使用してください。
    [境界の選び方][choose a boundary]を参照してください。

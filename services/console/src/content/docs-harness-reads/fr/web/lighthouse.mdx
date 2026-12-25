@@ -9,6 +9,7 @@ Un hôte local perd son port, car Lighthouse CI en choisit un nouveau à chaque 
 - Une page qui ne s'est pas chargée est refusée, avec la raison donnée par Lighthouse.
 
 La documentation de Lighthouse dit que ses résultats varient d'une exécution à l'autre, et qu'il faut l'exécuter plusieurs fois.
-Utilisez `--iter` pour cela : chaque itération est gardée.
+Utilisez `--iter` pour cela dans l'exécution de la Branche de base : chaque itération est gardée.
+Ne l'ajoutez pas à l'exécution d'une pull request, dont le Seuil a une taille d'échantillon maximale de `1` : seule la première itération serait comparée à la Branche de base.
 
 Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

@@ -1,6 +1,6 @@
 ## Elegir un Límite
 
-En un pull request, empieza con [una Prueba de Porcentaje][percentage test]: se genera una Alerta cuando una Métrica es peor que la media de su historial en más de un porcentaje determinado.
+En un pull request, empieza con [una Prueba de Porcentaje][percentage test] y un tamaño de muestra máximo de `1`: se genera una Alerta cuando una Métrica es peor que el resultado más reciente de la Rama base, y solo ese, en más de un porcentaje determinado. Así, un cambio anterior en `main` no permanece en la comparación.
 El porcentaje adecuado depende de la máquina:
 
 | Dónde se ejecutan los benchmarks | Límite |

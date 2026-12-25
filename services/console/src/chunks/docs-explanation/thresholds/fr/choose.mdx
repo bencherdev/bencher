@@ -1,6 +1,6 @@
 ## Choisir une Limite
 
-Sur une pull request, commencez par [un test de pourcentage][percentage test] : une Alerte est générée lorsqu'une Métrique est moins bonne que la moyenne de son historique d'un certain pourcentage.
+Sur une pull request, commencez par [un test de pourcentage][percentage test] et une taille d'échantillon maximale de `1` : une Alerte est générée lorsqu'une Métrique est moins bonne, d'un certain pourcentage, que le seul résultat le plus récent de la Branche de base. Ainsi, un changement plus ancien sur `main` ne reste pas dans la comparaison.
 Ce pourcentage dépend de la machine :
 
 | Où les benchmarks s'exécutent | Limite |

@@ -51,7 +51,7 @@ pode fazer isso com a flag `--thresholds-reset`.
 Por exemplo, para verificar um branch de recurso contra `main`
 com um Limiar para a Métrica `value` da Medida Latência
 usando [um Teste de Porcentagem][percentage test]
-com um tamanho máximo de amostra de `30`
+com um tamanho máximo de amostra de `1`, para que só o resultado mais recente de `main` conte,
 e um Limite Superior de `0.20`, você poderia escrever algo assim:
 
 <ThresholdCode />

@@ -126,7 +126,7 @@ Así es como rastrearíamos el rendimiento de una nueva rama de características
    Consulta [la documentación de `--start-point-hash`][start point hash] para una descripción completa.
    (ej: `--start-point-hash 32ae...dd8b`)
    3. Establece la bandera `--start-point-reset` para siempre restablecer la rama al punto de inicio.
-   Esto evitará el desvío de datos de benchmark.
+   Sin ella, una segunda ejecución se compara con la primera ejecución de la misma rama.
    Consulta [la documentación de `--start-point-reset`][start point reset] para una descripción completa.
    (ej: `--start-point-reset`)
 5. Establece la opción `--testbed` en el nombre del Testbed.
@@ -140,13 +140,13 @@ Así es como rastrearíamos el rendimiento de una nueva rama de características
    Con tu propio arnés de benchmark, usa la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero.
    Consulta [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
    (ej: `--threshold-metric value`)
-   3. Establece la opción `--threshold-test` en un porcentaje de la media (`percentage`).
+   3. Establece la opción `--threshold-test` en una Prueba de Porcentaje (`percentage`).
    Consulta [la documentación de `--threshold-test`][threshold test option] para una descripción completa.
    (ej: `--threshold-test percentage`)
-   4. Establece la opción `--threshold-max-sample-size` en el tamaño máximo de muestra de `30`.
+   4. Establece la opción `--threshold-max-sample-size` en `1`: así la ejecución se compara solo con el resultado más reciente de la Rama base hasta `--start-point-hash`, y un cambio anterior en `main` no permanece en la comparación.
    Consulta [la documentación de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
-   (ej: `--threshold-max-sample-size 30`)
-   5. Establece la opción `--threshold-upper-boundary` en el Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que la media.
+   (ej: `--threshold-max-sample-size 1`)
+   5. Establece la opción `--threshold-upper-boundary` en el Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que ese resultado.
    El número depende de la máquina: un runner de CI alojado es compartido, así que sus resultados varían más.
    En [Bare Metal][bare metal], usa `0.05`.
    Consulta [cómo elegir un Límite][choose a boundary].

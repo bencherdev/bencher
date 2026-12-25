@@ -3,7 +3,7 @@ description: "Suivez les benchmarks de stockage fio en CI avec Bencher, et déte
 command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
 setup: |
   - run: sudo apt-get update && sudo apt-get install -y fio
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-25T05:35:00Z"
 ---
 
 [fio](https://fio.readthedocs.io/) est le testeur d'E/S flexible, un outil de benchmark de stockage qui exécute des charges d'E/S que vous décrivez sous forme de jobs.

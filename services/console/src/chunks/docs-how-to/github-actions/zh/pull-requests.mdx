@@ -72,7 +72,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     2. 使用 [GitHub Actions `pull_request` 事件][github action pull_request] 将 `--start-point-hash` 选项设置为 PR 分支起点的 `git` hash。
     查看 [`--start-point-hash` 文档][start point hash] 以获取完整概览。
     （例如：`--start-point-hash '${{ github.event.pull_request.base.sha }}'`）
-    3. 设置 `--start-point-reset` 标志以始终重置 PR 分支到起点。这将防止基准测试数据漂移。
+    3. 设置 `--start-point-reset` 标志以始终重置 PR 分支到起点。没有它，第二次推送会与同一个拉取请求的第一次推送比较。
     查看 [`--start-point-reset` 文档][start point reset] 以获取完整概览。
     （例如：`--start-point-reset`）
 16. 将 `--testbed` 选项设置为 Testbed 名称。此名称应与 `runs-on` 中选择的机器匹配。
@@ -87,13 +87,13 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
     请参阅 [ `--threshold-metric` 文档][threshold metric option] 了解更多详情。
     (例如：`--threshold-metric typical`)
-    3. 将 `--threshold-test` 选项设置为均值的百分比（`percentage`）。
+    3. 将 `--threshold-test` 选项设置为百分比测试（`percentage`）。
     请参阅 [ `--threshold-test` 文档][threshold test option] 了解完整概述。
     (例如：`--threshold-test percentage`)
-    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `30`。
+    4. 将 `--threshold-max-sample-size` 选项设置为 `1`，这样运行只与基础分支截至 `--start-point-hash` 的最新一个结果比较，`main` 上较早的变更不会留在比较中。
     请参阅 [ `--threshold-max-sample-size` 文档][threshold max sample size] 了解更多详情。
-    (例如：`--threshold-max-sample-size 30`)
-    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比均值差 20% 时就会生成警报。
+    (例如：`--threshold-max-sample-size 1`)
+    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比该结果差 20% 时就会生成警报。
     这个数值取决于机器：GitHub 的 `ubuntu-latest` 运行器是共享的，因此其结果波动更大。
     在[裸机][bare metal]上，请使用 `0.05`。
     请参阅[如何选择边界][choose a boundary]。

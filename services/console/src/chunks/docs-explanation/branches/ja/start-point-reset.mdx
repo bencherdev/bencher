@@ -6,6 +6,7 @@
 [`--start-point`][start point option] オプションが設定されている場合、
 `branch` は指定されたスタートポイントにリセットされます。
 これは[統計的継続的ベンチマーキング][statistical continuous benchmarking]データのドリフトを防ぐのに役立ちます。
+このフラグがないと、プルリクエストへの2回目のプッシュは、同じプルリクエストの最初のプッシュと比較されます。
 スタートポイントを指定しない `--start-point-reset` の主な使用ケースは[相対的継続的ベンチマーキング][relative continuous benchmarking]です。
 
 - `branch` が存在せず、スタートポイントが指定されていない場合、`branch` は履歴データなしで作成されます。

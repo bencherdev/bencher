@@ -2,7 +2,7 @@
 
 <br />
 
-지정된 `branch`를 재설정합니다. [`--start-point`][start point option] 옵션이 설정되면, `branch`는 지정된 시작 지점(Start Point)으로 재설정됩니다. 이는 [통계적 연속 벤치마킹][statistical continuous benchmarking] 데이터의 표류를 방지하는 데 유용합니다. 시작 지점을 지정하지 않고 `--start-point-reset`을 사용하는 주된 사용 사례는 [상대적 연속 벤치마킹][relative continuous benchmarking]입니다.
+지정된 `branch`를 재설정합니다. [`--start-point`][start point option] 옵션이 설정되면, `branch`는 지정된 시작 지점(Start Point)으로 재설정됩니다. 이는 [통계적 연속 벤치마킹][statistical continuous benchmarking] 데이터의 표류를 방지하는 데 유용합니다. 이 플래그가 없으면 pull request의 두 번째 푸시는 같은 pull request의 첫 번째 푸시와 비교됩니다. 시작 지점을 지정하지 않고 `--start-point-reset`을 사용하는 주된 사용 사례는 [상대적 연속 벤치마킹][relative continuous benchmarking]입니다.
 
 - `branch`가 존재하지 않고 시작 지점이 지정되지 않은 경우, `branch`는 어떠한 기록 데이터 없이 생성됩니다.
 - `branch`가 존재하고 시작 지점이 지정되지 않은 경우, 새로운 `branch` [Head][head]는 기록 데이터 없이 생성됩니다.

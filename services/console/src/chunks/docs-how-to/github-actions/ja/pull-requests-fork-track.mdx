@@ -60,7 +60,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     2. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチの開始地点 `git` ハッシュに `--start-point-hash` オプションを設定します。
     完全な概要については、[`--start-point-hash` ドキュメント][start point hash]を参照してください。
     (例: `--start-point-hash "$PR_BASE_SHA"`)
-    3. ベンチマークのデータドリフトを防ぐために、フォーク PR ブランチを開始地点に常にリセットする `--start-point-reset` フラグを設定します。
+    3. フォーク PR ブランチを開始地点に常にリセットする `--start-point-reset` フラグを設定します。
+    このフラグがないと、2回目のプッシュは同じプルリクエストの最初のプッシュと比較されます。
     完全な概要については、[`--start-point-reset` ドキュメント][start point reset]を参照してください。
     (例: `--start-point-reset`)
 18. `--testbed` オプションをテストベッド名に設定します。

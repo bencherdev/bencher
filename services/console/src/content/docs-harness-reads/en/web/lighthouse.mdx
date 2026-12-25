@@ -9,6 +9,7 @@ A local host drops its port, because Lighthouse CI picks a new one for each run.
 - A page that did not load is refused, with Lighthouse's own reason.
 
 Lighthouse's docs say that its results vary from run to run, and to run it several times.
-Use `--iter` for that: each iteration is kept.
+Use `--iter` for that on the base Branch's run: each iteration is kept.
+Leave it out of a pull request's run, whose Threshold has a maximum sample size of `1`: only the first iteration would be compared with the base Branch.
 
 This adapter reads results at BMF version 1 only.

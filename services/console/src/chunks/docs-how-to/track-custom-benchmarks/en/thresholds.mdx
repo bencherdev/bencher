@@ -11,7 +11,7 @@ with a Threshold for the `value` Metric of the `latency` Measure:
 
 <ThresholdCmdExample />
 
-An Alert starts at 20% worse than the mean, which suits a shared CI runner and your own computer, and it fails the command.
+An Alert starts at 20% worse than the newest result of `main`, which suits a shared CI runner and your own computer, and it fails the command.
 On Bare Metal, use `0.05`: see [how to choose a Boundary][choose a boundary].
 
 To check several Measures, give each one its own Threshold in the same command: see [an example with two Measures][multiple thresholds].

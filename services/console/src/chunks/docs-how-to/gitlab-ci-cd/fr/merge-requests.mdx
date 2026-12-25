@@ -54,7 +54,7 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
     Consultez [la documentation `--start-point-hash`][start point hash] pour un aperçu complet.
     (ex : `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche MR au point de départ.
-    Cela empêchera la dérive des données des benchmarks.
+    Sans lui, un deuxième push est comparé au premier push de la même merge request.
     Consultez [la documentation `--start-point-reset`][start point reset] pour un aperçu complet.
     (ex : `--start-point-reset`)
     4. Définissez l'option `--start-point-idempotency-key` sur l'ID du pipeline
@@ -75,13 +75,13 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
     Sans cette option, le Seuil est ignoré avec un avertissement : il ne vérifie donc rien non plus.
     Consultez [les documents `--threshold-metric`][threshold metric option] pour plus de détails.
     (ex: `--threshold-metric typical`)
-    3. Définissez l'option `--threshold-test` sur un pourcentage de la moyenne (`percentage`).
+    3. Définissez l'option `--threshold-test` sur un test de pourcentage (`percentage`).
     Consultez [les documents `--threshold-test`][threshold test option] pour un aperçu complet.
     (ex: `--threshold-test percentage`)
-    4. Définissez l'option `--threshold-max-sample-size` sur la taille maximale de l'échantillon de `30`.
+    4. Définissez l'option `--threshold-max-sample-size` sur `1` : l'exécution est ainsi comparée au seul résultat le plus récent de la Branche de base jusqu'à `--start-point-hash`, et un changement plus ancien sur `main` ne reste pas dans la comparaison.
     Consultez [les documents `--threshold-max-sample-size`][threshold max sample size] pour plus de détails.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que la moyenne.
+    (ex: `--threshold-max-sample-size 1`)
+    5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que ce résultat.
     Ce nombre dépend de la machine : un runner hébergé par GitLab est partagé, donc ses résultats varient davantage.
     Sur [Bare Metal][bare metal], utilisez `0.05`.
     Consultez [comment choisir une Limite][choose a boundary].

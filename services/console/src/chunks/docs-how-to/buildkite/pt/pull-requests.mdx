@@ -56,7 +56,7 @@ Sem um resultado anterior ali, o job passa sem ter comparado nada.
     Depois de uma melhoria no Branch base, um pull request que está atrás dele pode parecer pior e gerar um Alerta.
     Faça rebase dele e execute os benchmarks de novo.
     3. Defina o flag `--start-point-reset` para sempre redefinir o Ramificação do Pull Request para o ponto de início.
-    Isso evitará a deriva de dados de benchmark.
+    Sem ele, um segundo push é comparado com o primeiro push do mesmo pull request.
     Veja [a documentação de `--start-point-reset`][start point reset] para uma visão completa.
     (ex: `--start-point-reset`)
 11. Defina a opção `--testbed` para o nome do Testbed.
@@ -72,13 +72,13 @@ Sem um resultado anterior ali, o job passa sem ter comparado nada.
     Sem essa opção, o Limiar é ignorado com um aviso, então ele também não verifica nada.
     Veja [os documentos de `--threshold-metric`][threshold metric option] para mais detalhes.
     (ex: `--threshold-metric typical`)
-    3. Configure a opção `--threshold-test` para uma porcentagem da média (`percentage`).
+    3. Configure a opção `--threshold-test` para um Teste de Porcentagem (`percentage`).
     Veja [os documentos de `--threshold-test`][threshold test option] para uma visão geral completa.
     (ex: `--threshold-test percentage`)
-    4. Configure a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `30`.
+    4. Configure a opção `--threshold-max-sample-size` como `1`: assim a execução é comparada só com o resultado mais recente do Branch base, e uma mudança mais antiga em `main` não fica na comparação.
     Veja [os documentos de `--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Configure a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que a média.
+    (ex: `--threshold-max-sample-size 1`)
+    5. Configure a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que esse resultado.
     Esse número depende da máquina: um agente hospedado pela Buildkite é compartilhado, então os resultados dele variam mais.
     Em [Bare Metal][bare metal], use `0.05`.
     Veja [como escolher um Limite][choose a boundary].

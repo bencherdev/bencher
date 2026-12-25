@@ -9,6 +9,7 @@ Un host local pierde su puerto, porque Lighthouse CI elige uno nuevo para cada e
 - Una página que no se cargó se rechaza, con el motivo que da el propio Lighthouse.
 
 La documentación de Lighthouse dice que sus resultados varían de una ejecución a otra, y que hay que ejecutarlo varias veces.
-Use `--iter` para ello: se conserva cada iteración.
+Use `--iter` para ello en la ejecución de la Rama base: se conserva cada iteración.
+No la ponga en la ejecución de un pull request, cuyo Umbral tiene un tamaño de muestra máximo de `1`: solo la primera iteración se compararía con la Rama base.
 
 Este adaptador solo lee resultados en la versión 1 de BMF.

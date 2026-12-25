@@ -125,7 +125,7 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    查看[有关`--start-point-hash`的文档][start point hash]以获取完整概述。
    （例如：`--start-point-hash 32ae...dd8b`）
    3. 设置`--start-point-reset`标志以始终将分支重置为起始点。
-   这将防止基准测试数据漂移。
+   没有它，第二次运行会与同一个分支的第一次运行比较。
    查看[有关`--start-point-reset`的文档][start point reset]以获取完整概述。
    （例如：`--start-point-reset`）
 5. 将`--testbed`选项设置为测试台名称。
@@ -139,13 +139,13 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
    查看[关于`--threshold-metric`的文档][threshold metric option]以获取更多详情。
    （例如：`--threshold-metric value`）
-   3. 将`--threshold-test`选项设置为均值的百分比（`percentage`）。
+   3. 将`--threshold-test`选项设置为百分比测试（`percentage`）。
    查看[关于`--threshold-test`的文档][threshold test option]以获取完整概述。
    （例如：`--threshold-test percentage`）
-   4. 设置`--threshold-max-sample-size`选项为最大样本大小`30`。
+   4. 将 `--threshold-max-sample-size` 选项设置为 `1`，这样运行只与基础分支截至 `--start-point-hash` 的最新一个结果比较，`main` 上较早的变更不会留在比较中。
    查看[关于`--threshold-max-sample-size`的文档][threshold max sample size]以获取更多详情。
-   （例如：`--threshold-max-sample-size 30`）
-   5. 设置`--threshold-upper-boundary`选项为上限`0.20`，这样当结果比均值差 20% 时就会生成警报。
+   （例如：`--threshold-max-sample-size 1`）
+   5. 设置`--threshold-upper-boundary`选项为上限`0.20`，这样当结果比该结果差 20% 时就会生成警报。
    这个数值取决于机器：托管的 CI 运行器是共享的，因此其结果波动更大。
    在[裸机][bare metal]上，请使用 `0.05`。
    查看[如何选择边界][choose a boundary]。

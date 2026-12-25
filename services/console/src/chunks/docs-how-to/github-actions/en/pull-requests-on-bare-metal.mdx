@@ -144,8 +144,8 @@ Without the results of that workflow, the GitHub Check passes with nothing compa
 16. Set the Start Point for the PR Branch, as in [Pull Requests][pull requests] above.
     See [the `--start-point` docs][start point] for a full overview.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
-17. Set the Threshold for the PR Branch, as in [Pull Requests][pull requests] above: a percentage of the mean, but with an Upper Boundary of `0.05`.
-    Bare Metal results move little from run to run, so an Alert can start at 5% worse than the mean.
+17. Set the Threshold for the PR Branch, as in [Pull Requests][pull requests] above, but with an Upper Boundary of `0.05`.
+    Bare Metal results move little from run to run, so an Alert can start at 5% worse than the base Branch's result.
     See [how to choose a Boundary][choose a boundary].
     (ex: `--threshold-upper-boundary 0.05`)
 18. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].

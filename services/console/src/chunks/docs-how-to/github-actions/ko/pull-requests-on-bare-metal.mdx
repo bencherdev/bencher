@@ -136,8 +136,8 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
 16. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 시작점을 설정합니다.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
     (예: `--start-point "$GITHUB_BASE_REF"`)
-17. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 임계값을 평균에 대한 퍼센트로 설정하되, 상한 경계는 `0.05`로 합니다.
-    베어 메탈 결과는 실행마다 거의 변하지 않으므로, 평균보다 5% 나빠지는 지점부터 경고를 생성할 수 있습니다.
+17. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 임계값을 설정하되, 상한 경계는 `0.05`로 합니다.
+    베어 메탈 결과는 실행마다 거의 변하지 않으므로, 기본 브랜치의 결과보다 5% 나빠지는 지점부터 경고를 생성할 수 있습니다.
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
     (예: `--threshold-upper-boundary 0.05`)
 18. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.

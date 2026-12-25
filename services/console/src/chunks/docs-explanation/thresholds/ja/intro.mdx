@@ -24,7 +24,7 @@ BMFバージョン1のプロジェクトでは、t検定、zスコア、また�
 - Thresholdが存在し、指定されたModelが異なる場合、新しいModelがThresholdのために作成されます。
 - 既存のThresholdがあり、リセットされる場合、現在のModelはThresholdから削除されます。
 
-例えば、[パーセンテージテスト][percentage test]を使用して、`30`の最大サンプルサイズと`0.20`のUpper Boundaryで、Latencyメジャーの`value` MetricのThresholdによりフィーチャーブランチを`main`と比較してチェックする場合、以下のように記述できます:
+例えば、[パーセンテージテスト][percentage test]を使用して、`main`の最新の結果だけを使う`1`の最大サンプルサイズと`0.20`のUpper Boundaryで、Latencyメジャーの`value` MetricのThresholdによりフィーチャーブランチを`main`と比較してチェックする場合、以下のように記述できます:
 
 <ThresholdCode />
 

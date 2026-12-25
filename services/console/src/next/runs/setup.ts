@@ -30,7 +30,7 @@ export const runCommand = (project: string, host: string | undefined): string =>
 		"--threshold-measure latency",
 		"--threshold-metric value",
 		"--threshold-test percentage",
-		"--threshold-max-sample-size 30",
+		"--threshold-max-sample-size 1",
 		// The reader's own computer, whose results move as a shared runner's do.
 		"--threshold-upper-boundary 0.20",
 	].join(" \\\n  ");

@@ -141,8 +141,8 @@ Ohne die Ergebnisse jenes Workflows besteht der GitHub Check, ohne dass etwas ve
 16. Setzen Sie den Startpunkt für den PR-Branch, wie oben unter [Pull Requests][pull requests].
     Siehe [die `--start-point` Dokumentation][start point] für einen vollständigen Überblick.
     (z.B.: `--start-point "$GITHUB_BASE_REF"`)
-17. Setzen Sie den Schwellenwert für den PR-Branch, wie oben unter [Pull Requests][pull requests]: einen Prozentsatz des Mittelwerts, aber mit einer Obergrenze von `0.05`.
-    Bare-Metal-Ergebnisse schwanken von Lauf zu Lauf wenig, daher kann ein Alarm ab 5% schlechter als der Mittelwert beginnen.
+17. Setzen Sie den Schwellenwert für den PR-Branch, wie oben unter [Pull Requests][pull requests], aber mit einer Obergrenze von `0.05`.
+    Bare-Metal-Ergebnisse schwanken von Lauf zu Lauf wenig, daher kann ein Alarm ab 5% schlechter als das Ergebnis des Basis-Branches beginnen.
     Siehe [wie Sie eine Grenze wählen][choose a boundary].
     (z.B.: `--threshold-upper-boundary 0.05`)
 18. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].

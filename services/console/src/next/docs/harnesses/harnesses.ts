@@ -129,15 +129,17 @@ const boundaryFlag = (harness: Harness) =>
 
 /**
  * The `bencher run` flags that threshold the harness's first measure and
- * metric against the mean of its last 30 values, by as much as a shared runner
- * or the reader's own computer needs. A percentage needs one earlier value, and, unlike a test on the values' spread,
- * it still has a limit after a history of equal ones, as a file's size has.
+ * metric against the newest value alone, by as much as a shared runner or the
+ * reader's own computer needs, so that an older change does not stay in the
+ * comparison. With a start point, that value is the base branch's only if the
+ * run also resets to it. Unlike a test on the values' spread, a percentage still
+ * has a limit after a history of equal ones, as a file's size has.
  */
 export const thresholdArgs = (harness: Harness) => [
 	["--threshold-measure", harness.threshold.measure],
 	["--threshold-metric", harness.threshold.metric],
 	["--threshold-test", "percentage"],
-	["--threshold-max-sample-size", "30"],
+	["--threshold-max-sample-size", "1"],
 	[boundaryFlag(harness), harnessBoundary(harness)],
 ];
 

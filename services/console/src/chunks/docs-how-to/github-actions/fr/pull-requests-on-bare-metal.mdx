@@ -144,8 +144,8 @@ Sans les résultats de cet autre workflow, le GitHub Check réussit sans que rie
 16. Définissez le point de départ de la branche PR, comme dans [Pull Requests][pull requests] ci-dessus.
     Voir [la documentation `--start-point`][start point] pour un aperçu complet.
     (ex : `--start-point "$GITHUB_BASE_REF"`)
-17. Définissez le Seuil pour la branche PR, comme dans [Pull Requests][pull requests] ci-dessus : un pourcentage de la moyenne, mais avec une Limite Supérieure de `0.05`.
-    Les résultats sur Bare Metal varient peu d'une exécution à l'autre, donc une Alerte peut commencer à 5% de moins bien que la moyenne.
+17. Définissez le Seuil pour la branche PR, comme dans [Pull Requests][pull requests] ci-dessus, mais avec une Limite Supérieure de `0.05`.
+    Les résultats sur Bare Metal varient peu d'une exécution à l'autre, donc une Alerte peut commencer à 5% de moins bien que le résultat de la Branche de base.
     Voir [comment choisir une Limite][choose a boundary].
     (ex : `--threshold-upper-boundary 0.05`)
 18. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].

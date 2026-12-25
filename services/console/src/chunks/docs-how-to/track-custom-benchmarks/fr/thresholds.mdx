@@ -11,7 +11,7 @@ avec un Seuil pour la Métrique `value` de la Mesure `latency` :
 
 <ThresholdCmdExample />
 
-Une Alerte est générée à partir d'un résultat 20 % moins bon que la moyenne, ce qui convient à un runner de CI partagé et à votre propre ordinateur, et elle fait échouer la commande.
+Une Alerte est générée à partir d'un résultat 20 % moins bon que le résultat le plus récent de `main`, ce qui convient à un runner de CI partagé et à votre propre ordinateur, et elle fait échouer la commande.
 Sur Bare Metal, utilisez `0.05` : voir [comment choisir une Limite][choose a boundary].
 
 Pour vérifier plusieurs Mesures, donnez à chacune son propre Seuil dans la même commande : voir [un exemple avec deux Mesures][multiple thresholds].

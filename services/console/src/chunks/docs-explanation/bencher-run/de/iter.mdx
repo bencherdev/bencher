@@ -3,3 +3,6 @@
 <br />
 
 Optional: Anzahl der Laufiterationen. Der Standardwert ist `1`.
+Jede Iteration wird einzeln geprüft, zuerst gegen die früheren Iterationen desselben Laufs.
+Verwenden Sie die Option daher nicht mit `--threshold-max-sample-size 1`: Nur die erste Iteration würde mit dem Basis-Branch verglichen.
+Bei BMF-Version 0 fasst `--fold` die Iterationen zuerst zu 1 Ergebnis zusammen, dort können Sie also beide verwenden.

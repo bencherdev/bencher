@@ -9,6 +9,7 @@ Bei einem lokalen Host entfällt der Port, weil Lighthouse CI für jeden Lauf ei
 - Eine Seite, die nicht geladen wurde, wird abgelehnt, mit der eigenen Begründung von Lighthouse.
 
 Laut der Dokumentation von Lighthouse schwanken die Ergebnisse von Lauf zu Lauf, und Sie sollten Lighthouse mehrmals ausführen.
-Verwenden Sie dafür `--iter`: Jede Iteration wird behalten.
+Verwenden Sie dafür `--iter` im Lauf des Basis-Branches: Jede Iteration wird behalten.
+Lassen Sie die Option im Lauf eines Pull Requests weg, dessen Schwellenwert eine maximale Stichprobengröße von `1` hat: Nur die erste Iteration würde mit dem Basis-Branch verglichen.
 
 Dieser Adapter liest Ergebnisse nur in BMF Version 1.

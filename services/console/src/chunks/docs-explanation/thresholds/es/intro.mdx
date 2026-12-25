@@ -29,7 +29,7 @@ Luego puedes usar la opción `--threshold-test` para especificar el Test a usar 
 - Si el Umbral existe y el Modelo especificado es diferente, entonces se crea un nuevo Modelo para el Umbral.
 - Si un Umbral existe y se restablece, entonces el Modelo actual se elimina del Umbral.
 
-Por ejemplo, para comprobar una rama de características contra `main` con un Umbral para la Métrica `value` de la Medida Latency, utilizando [una Prueba de Porcentaje][percentage test] con un tamaño de muestra máximo de `30` y un Límite Superior de `0.20`, podrías escribir algo así:
+Por ejemplo, para comprobar una rama de características contra `main` con un Umbral para la Métrica `value` de la Medida Latency, utilizando [una Prueba de Porcentaje][percentage test] con un tamaño de muestra máximo de `1`, para que solo cuente el resultado más reciente de `main`, y un Límite Superior de `0.20`, podrías escribir algo así:
 
 <ThresholdCode />
 

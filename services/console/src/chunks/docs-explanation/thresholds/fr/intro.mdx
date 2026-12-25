@@ -51,7 +51,7 @@ vous pouvez le faire avec le drapeau `--thresholds-reset`.
 Par exemple, pour vérifier une branche de fonctionnalité par rapport à `main`
 avec un Seuil pour la Métrique `value` de la Mesure Latence
 en utilisant [un test de pourcentage][percentage test]
-avec une taille d'échantillon maximale de `30`
+avec une taille d'échantillon maximale de `1`, pour que seul le résultat le plus récent de `main` compte,
 et une Limite Supérieure de `0.20`, vous pourriez écrire quelque chose comme ceci :
 
 <ThresholdCode />

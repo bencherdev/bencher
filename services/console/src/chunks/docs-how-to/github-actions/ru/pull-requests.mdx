@@ -85,7 +85,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     См. [документацию `--start-point-hash`][start point hash] для полного обзора.
     (пример: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
     3. Установите флаг `--start-point-reset`, чтобы всегда сбрасывать ветку PR в стартовую точку.
-    Это предотвратит дрейф данных тестов производительности.
+    Без него второй push сравнивается с первым push того же pull request.
     См. [документацию `--start-point-reset`][start point reset] для полного обзора.
     (пример: `--start-point-reset`)
 16. Установите опцию `--testbed` на имя Testbed.
@@ -101,13 +101,13 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     Без этой опции порог пропускается с замечанием, поэтому он тоже ничего не проверяет.
     См. [документацию о `--threshold-metric`][threshold metric option] для получения более подробной информации.
     (например, `--threshold-metric typical`)
-    3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
+    3. Установите для опции `--threshold-test` тест на процентное соотношение (`percentage`).
     См. [документацию о `--threshold-test`][threshold test option] для получения полной информации.
     (например, `--threshold-test percentage`)
-    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+    4. Установите опцию `--threshold-max-sample-size` на `1`: тогда запуск сравнивается только с самым новым результатом базовой ветки до `--start-point-hash` включительно, и более старое изменение в `main` не остаётся в сравнении.
     См. [документацию о `--threshold-max-sample-size`][threshold max sample size] для получения более подробной информации.
-    (например, `--threshold-max-sample-size 30`)
-    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+    (например, `--threshold-max-sample-size 1`)
+    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже этого результата.
     Это число зависит от машины: раннер GitHub `ubuntu-latest` общий, поэтому результаты на нем колеблются сильнее.
     На [Bare Metal][bare metal] используйте `0.05`.
     См., [как выбрать границу][choose a boundary].

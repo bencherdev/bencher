@@ -11,7 +11,7 @@ con un Umbral para la Métrica `value` de la Medida `latency`:
 
 <ThresholdCmdExample />
 
-Se genera una Alerta en cuanto un valor es más de un 20% peor que la media, lo que es adecuado para un runner de CI compartido y para tu propia máquina, y la Alerta hace fallar el comando.
+Se genera una Alerta en cuanto un valor es más de un 20% peor que el resultado más reciente de `main`, lo que es adecuado para un runner de CI compartido y para tu propia máquina, y la Alerta hace fallar el comando.
 En Bare Metal, usa `0.05`: consulta [cómo elegir un Límite][choose a boundary].
 
 Para comprobar varias Medidas, da a cada una su propio Umbral en el mismo comando: consulta [un ejemplo con dos Medidas][multiple thresholds].

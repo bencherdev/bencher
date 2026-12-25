@@ -11,7 +11,7 @@ com um Limiar para a Métrica `value` da Medida `latency`:
 
 <ThresholdCmdExample />
 
-Um Alerta é gerado a partir de um resultado 20% pior que a média, o que serve para um runner de CI compartilhado e para o seu próprio computador, e ele faz o comando falhar.
+Um Alerta é gerado a partir de um resultado 20% pior que o resultado mais recente de `main`, o que serve para um runner de CI compartilhado e para o seu próprio computador, e ele faz o comando falhar.
 Em Bare Metal, use `0.05`: veja [como escolher um Limite][choose a boundary].
 
 Para verificar várias Medidas, dê a cada uma seu próprio Limiar no mesmo comando: veja [um exemplo com duas Medidas][multiple thresholds].

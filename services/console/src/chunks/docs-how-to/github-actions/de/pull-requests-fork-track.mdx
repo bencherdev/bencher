@@ -71,7 +71,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Siehe [die `--start-point-hash` Dokumentation][start point hash] für einen vollständigen Überblick.
     (z.B.: `--start-point-hash "$PR_BASE_SHA"`)
     3. Setzen Sie die `--start-point-reset` Flagge, um den Fork-PR-Branch immer zum Startpunkt zurückzusetzen.
-    Dies verhindert ein Drift der Benchmark-Daten.
+    Ohne dieses Flag wird ein zweiter Push mit dem ersten Push desselben Pull Requests verglichen.
     Siehe [die `--start-point-reset` Dokumentation][start point reset] für einen vollständigen Überblick.
     (z.B.: `--start-point-reset`)
 18. Setzen Sie die `--testbed` Option auf den Namen des Testbed.

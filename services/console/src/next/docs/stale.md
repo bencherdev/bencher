@@ -1,7 +1,8 @@
 - New projects start on BMF version 1.
 - `BENCHER_API_KEY` replaces `BENCHER_API_TOKEN`.
 - At BMF version 1, `bencher run` skips a threshold with no `--threshold-metric`, so nothing alerts. For Criterion's `cargo bench` output, the metric is `typical`. Version 0 refuses the flag.
-- On the base branch's run, set a changepoint model: `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`. It needs all of these, `--threshold-measure` (such as `latency`), and `--threshold-metric` (a metric of that measure, such as `median`), and none of them has a default. Where a smaller value is worse, use `--threshold-lower-boundary` in place of the upper one. Each pull request run sets its own percentage threshold, with the same measure and metric. Do not clone thresholds with `--start-point-clone-thresholds`.
+- On the base branch's run, set a changepoint model: `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`. It needs all of these, `--threshold-measure` (such as `latency`), and `--threshold-metric` (a metric of that measure, such as `median`), and none of them has a default. Where a smaller value is worse, use `--threshold-lower-boundary` in place of the upper one.
+- Each pull request run needs `--start-point <base branch>`, `--start-point-reset`, and its own percentage threshold with the same measure and metric and `--threshold-max-sample-size 1`. Do not clone thresholds with `--start-point-clone-thresholds`.
 - A detached Bare Metal run (`--detach`) also needs `--github-actions` to post to the pull request.
 - On a person's machine, `bencher auth login` signs the CLI in. CI uses an API key.
 - `bencher --version` prints the installed CLI, and the install script installs the current one. Do not pin a version from memory.

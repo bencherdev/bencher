@@ -2,7 +2,7 @@
 
 <br />
 
-Setze den angegebenen `branch` zurück. Wenn die Option [`--start-point`][start point option] gesetzt ist, wird der `branch` auf den angegebenen Startpunkt zurückgesetzt. Dies ist nützlich, um Abweichungen in [Statistical Continuous Benchmarking][statistical continuous benchmarking] Daten zu verhindern. Der primäre Anwendungsfall für `--start-point-reset` ohne Angabe eines Startpunkts ist [Relative Continuous Benchmarking][relative continuous benchmarking].
+Setze den angegebenen `branch` zurück. Wenn die Option [`--start-point`][start point option] gesetzt ist, wird der `branch` auf den angegebenen Startpunkt zurückgesetzt. Dies ist nützlich, um Abweichungen in [Statistical Continuous Benchmarking][statistical continuous benchmarking] Daten zu verhindern. Ohne dieses Flag wird ein zweiter Push eines Pull Requests mit dessen erstem Push verglichen. Der primäre Anwendungsfall für `--start-point-reset` ohne Angabe eines Startpunkts ist [Relative Continuous Benchmarking][relative continuous benchmarking].
 
 - Wenn `branch` nicht existiert und kein Startpunkt angegeben ist, wird der `branch` ohne historische Daten erstellt.
 - Wenn `branch` existiert und kein Startpunkt angegeben ist, wird ein neuer `branch` [Head][head] ohne historische Daten erstellt.

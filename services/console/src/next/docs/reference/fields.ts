@@ -258,6 +258,7 @@ const USEFUL = new Set([
 	"models",
 	"metric",
 	"test",
+	"max_sample_size",
 	"upper_boundary",
 ]);
 /** What a request that requires nothing changes in its example: the first of these it takes. */

@@ -144,8 +144,8 @@ Sem os resultados daquele workflow, o GitHub Check passa sem ter comparado nada.
 16. Defina o Ponto de Início para a Branch do PR, como em [Pull Requests][pull requests] acima.
     Veja [a documentação `--start-point`][start point] para uma visão geral completa.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
-17. Defina o Limiar para a Branch do PR, como em [Pull Requests][pull requests] acima: uma porcentagem da média, mas com um Limite Superior de `0.05`.
-    Os resultados em Bare Metal variam pouco de uma execução para outra, então um Alerta pode começar em 5% pior que a média.
+17. Defina o Limiar para a Branch do PR, como em [Pull Requests][pull requests] acima, mas com um Limite Superior de `0.05`.
+    Os resultados em Bare Metal variam pouco de uma execução para outra, então um Alerta pode começar em 5% pior que o resultado do Branch base.
     Veja [como escolher um Limite][choose a boundary].
     (ex: `--threshold-upper-boundary 0.05`)
 18. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
