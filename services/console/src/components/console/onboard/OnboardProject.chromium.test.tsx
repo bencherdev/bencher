@@ -129,12 +129,9 @@ test.each([
 		const api = emptyOrganization(2);
 		const tabs = [openTab(), openTab()];
 
-		await vi.waitFor(() =>
-			expect(tabs.map(shownSlug)).toEqual([
-				"readers-project",
-				"readers-project",
-			]),
-		);
+		await expect
+			.poll(() => tabs.map(shownSlug))
+			.toEqual(["readers-project", "readers-project"]);
 		expect(api.created).toHaveLength(1);
 		expect(api.statuses).toEqual(statuses);
 		expect(consoleError).not.toHaveBeenCalled();

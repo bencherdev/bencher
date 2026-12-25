@@ -346,13 +346,10 @@ test("a change to an alert in a later batch keeps the summary's counts once the 
 	mount(answered, cache);
 	await expect.element(alertRows().first()).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(2 * perPage + 1);
 	await expect.element(summary()).toHaveTextContent(/^1 active · 2 dismissed/);
 	const last = alertsTable()
@@ -807,13 +804,10 @@ test("under Active, alerts dismissed before the next batch leave no alert skippe
 	await expect.poll(landed).toBe(2);
 
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(total + 1);
 	await wait(200);
 	expect(lists().map((url) => url.searchParams.get("offset"))).toEqual([
@@ -859,13 +853,10 @@ test("the next batch of a threshold's alerts waits for a change in flight", asyn
 /** The alerts numbered `ids` once each, top to bottom, those the page dismissed in their place. */
 const drawnOnce = async (ids: number[]) => {
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(ids.length + 1);
 	await wait(200);
 	expect(await namesTopToBottom()).toEqual(
@@ -993,13 +984,10 @@ test("under Active, a later batch retried while a dismissal is out is asked for 
 	await expect.element(dismissBench(0)).toBeVisible();
 	const failed = alertsTable().getByRole("alert");
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return failed.query() !== null;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return failed.query() !== null;
+		})
 		.toBe(true);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	await dismissBench(0).click();
@@ -1037,13 +1025,10 @@ test("under Active, a later batch retried after a dismissal landed is asked for 
 	await expect.element(dismissBench(0)).toBeVisible();
 	const failed = alertsTable().getByRole("alert");
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return failed.query() !== null;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return failed.query() !== null;
+		})
 		.toBe(true);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	await dismissBench(0).click();
@@ -1150,13 +1135,10 @@ test("a new view after three batches asks only for its first batch", async () =>
 	const { api: answered, cache, lists } = dismissible(2 * perPage + 4);
 	const history = mount(answered, cache);
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	await wait(100);
@@ -1185,13 +1167,10 @@ test("under Active, returning to the window after dismissals reads only the firs
 	mount(answered, cache, `${PATH}?status=active`);
 	await expect.element(dismissBench(0)).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	for (const id of [0, 1, 2]) {
@@ -1239,13 +1218,10 @@ test("under Active, a reread after a change the API made to no alert asks each l
 	}
 	await expect.poll(landed).toBe(3);
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return lists().length;
+		})
 		.toBe(3);
 	expect(offsetsOf(lists())).toEqual([
 		"0",
@@ -1285,13 +1261,10 @@ test("under Active, alerts raised ahead while the reader was away push no alert 
 	mount(answered, cache, `${PATH}?status=active`);
 	await expect.element(dismissBench(0)).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -1324,13 +1297,10 @@ test("under Active, an alert raised ahead of a row dismissed here reads only the
 	mount(answered, cache, `${PATH}?status=active`);
 	await expect.element(dismissBench(0)).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	await dismissBench(2).click();
@@ -1913,13 +1883,10 @@ test("scrolling to the end loads each next batch of alerts once", async () => {
 	await expect.element(alertRows().first()).toBeVisible();
 
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(total + 1);
 	await wait(200);
 	expect([0, 1, 2, 3].map((batch) => asked(requests, batch * perPage))).toEqual(
@@ -1954,13 +1921,10 @@ test("a later batch of alerts the API refused offers Retry, which loads it", asy
 
 	const failed = alertsTable().getByRole("alert");
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return failed.query() !== null;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return failed.query() !== null;
+		})
 		.toBe(true);
 	await wait(300);
 	expect(asked(requests, perPage)).toBe(1);
@@ -1968,13 +1932,10 @@ test("a later batch of alerts the API refused offers Retry, which loads it", asy
 	refuse = false;
 	await failed.getByRole("button", { name: "Retry" }).click();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(2 * perPage + 1);
 	expect(asked(requests, perPage)).toBe(2);
 });

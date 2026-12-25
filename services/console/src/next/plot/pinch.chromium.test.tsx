@@ -116,16 +116,13 @@ const scrolled = () => {
 	let last = Number.NaN;
 	let still = 0;
 	return expect
-		.poll(
-			async () => {
-				await settle();
-				const now = document.scrollingElement?.scrollTop ?? 0;
-				still = now === last ? still + 1 : 0;
-				last = now;
-				return still >= 5;
-			},
-			{ timeout: 5000 },
-		)
+		.poll(async () => {
+			await settle();
+			const now = document.scrollingElement?.scrollTop ?? 0;
+			still = now === last ? still + 1 : 0;
+			last = now;
+			return still >= 5;
+		})
 		.toBe(true);
 };
 
@@ -625,16 +622,13 @@ describe("Plot pinch", () => {
 		await scrolled();
 		// The browser keeps a touch to itself for a moment after a scroll, so tap until a readout pins.
 		await expect
-			.poll(
-				async () => {
-					if (!close().query()) {
-						await tap(over, 0.5);
-						await new Promise((resolve) => setTimeout(resolve, 400));
-					}
-					return close().query() !== null;
-				},
-				{ timeout: 8000 },
-			)
+			.poll(async () => {
+				if (!close().query()) {
+					await tap(over, 0.5);
+					await new Promise((resolve) => setTimeout(resolve, 400));
+				}
+				return close().query() !== null;
+			})
 			.toBe(true);
 		await close().click();
 		await expectInView(over, ...FULL);

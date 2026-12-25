@@ -512,7 +512,7 @@ describe("relay", () => {
 			reader("/api/v0/slow", { signal: leave.signal }),
 			to(url),
 		);
-		await vi.waitFor(() => expect(received).toHaveLength(1));
+		await expect.poll(() => received).toHaveLength(1);
 
 		leave.abort();
 		await received[0]?.closed;

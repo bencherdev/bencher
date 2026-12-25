@@ -404,8 +404,8 @@ describe("the add menu", () => {
 		await expect.element(items.first()).toHaveTextContent("New formula");
 		expect(taken()).toBe("New formula");
 		await userEvent.keyboard("inst");
-		await expect.poll(taken).toBe("Instructionsinstructions");
-		expect(items.elements()).toHaveLength(2);
+		await expect.poll(() => items.elements().length).toBe(2);
+		expect(taken()).toBe("Instructionsinstructions");
 		expect(
 			page
 				.getByRole("searchbox")

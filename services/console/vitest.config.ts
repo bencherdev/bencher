@@ -1,5 +1,7 @@
 /// <reference types="vitest/config" />
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { playwright } from "@vitest/browser-playwright";
 import { getViteConfig } from "astro/config";
 import solid from "vite-plugin-solid";
@@ -7,10 +9,40 @@ import { configDefaults } from "vitest/config";
 import type { CDPSession } from "playwright";
 import type { BrowserCommand, BrowserCommandContext } from "vitest/node";
 
+const CONSOLE = fileURLToPath(new URL(".", import.meta.url));
+
 /** The package `npm run wasm` builds. */
 const BENCHER_VALID = fileURLToPath(
 	new URL("../../lib/bencher_valid/pkg", import.meta.url),
 );
+
+/** How long `expect.poll` waits, enough for a busy machine: a wait ends once it is met. */
+const WAIT = { poll: { timeout: 15_000 } };
+
+/**
+ * Compiles Sass in a process of its own. Vite compiles it in this one, which
+ * every command of a browser's test goes through, so Bulma's would hold each
+ * page still for seconds.
+ */
+const sassApart = {
+	name: "sass-apart",
+	enforce: "pre" as const,
+	load: async (id: string) =>
+		id.endsWith(".scss")
+			? (
+					await promisify(execFile)(
+						process.execPath,
+						[
+							"node_modules/sass/sass.js",
+							"--load-path=node_modules",
+							"--quiet",
+							id,
+						],
+						{ cwd: CONSOLE, maxBuffer: 2 ** 26 },
+					)
+				).stdout
+			: undefined,
+};
 
 const CHROMIUM_TESTS = "src/**/*.chromium.test.{ts,tsx}";
 
@@ -134,12 +166,15 @@ export default getViteConfig({
 				extends: true,
 				test: {
 					name: "unit",
+					expect: WAIT,
+					// Some read every source of the site, which a busy disk makes slow.
+					testTimeout: 60_000,
 					exclude: [...configDefaults.exclude, CHROMIUM_TESTS],
 				},
 			},
 			{
 				// Solid alone, since the site's WASM plugin fails when two projects start it at once.
-				plugins: [solid()],
+				plugins: [sassApart, solid()],
 				resolve: {
 					dedupe: ["solid-js", "solid-js/web", "solid-js/store"],
 					// As that plugin finds it.
@@ -158,6 +193,8 @@ export default getViteConfig({
 				},
 				test: {
 					name: "browser",
+					expect: WAIT,
+					testTimeout: 30_000,
 					include: [CHROMIUM_TESTS],
 					provide: {
 						speedFactor: Number(process.env.BENCHER_SPEED_FACTOR ?? 1),

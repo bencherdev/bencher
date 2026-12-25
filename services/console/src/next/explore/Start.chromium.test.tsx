@@ -457,7 +457,7 @@ test("a report opens in place to search its benchmarks, and a pick draws one", a
 	});
 	await expect.element(menu.getByRole("menuitem")).toHaveLength(3);
 
-	await userEvent.keyboard("sha");
+	await search.fill("sha");
 	await expect.element(menu.getByRole("menuitem")).toHaveLength(2);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
 	expect(picked).toEqual([

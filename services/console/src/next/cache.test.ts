@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { ApiError } from "./api";
 import {
 	type CacheStore,
@@ -69,7 +69,7 @@ const saved = async (reader = "reader-a", buster = "v1", savedAt = NOW) => {
 		now: () => savedAt,
 	});
 	client.setQueryData(KEY, { name: "Hashbrown" });
-	await vi.waitFor(() => expect(entries.has(reader)).toBe(true));
+	await expect.poll(() => entries.has(reader)).toBe(true);
 	stop();
 	return { store, entries };
 };
@@ -101,7 +101,7 @@ describe("the persisted cache", () => {
 		const { stop } = persistCache(client, store, "reader-a", "v1", {
 			delay: 0,
 		});
-		await vi.waitFor(() => expect(entries.has("reader-a")).toBe(true));
+		await expect.poll(() => entries.has("reader-a")).toBe(true);
 		stop();
 		expect(await restored(store, "reader-a")).toEqual({ name: "Hashbrown" });
 	});
@@ -139,9 +139,7 @@ describe("the persisted cache", () => {
 		});
 
 		client.removeQueries({ queryKey: KEY });
-		await vi.waitFor(async () =>
-			expect(await restored(store, "reader-a")).toBeUndefined(),
-		);
+		await expect.poll(() => restored(store, "reader-a")).toBeUndefined();
 		stop();
 	});
 
@@ -162,9 +160,9 @@ describe("the persisted cache", () => {
 				staleTime: 0,
 			});
 		// What answered before saving began.
-		await vi.waitFor(() => expect(writes()).toBe(1));
+		await expect.poll(() => writes()).toBe(1);
 		await poll();
-		await vi.waitFor(() => expect(writes()).toBe(2));
+		await expect.poll(() => writes()).toBe(2);
 
 		await poll();
 		await poll();
@@ -173,7 +171,7 @@ describe("the persisted cache", () => {
 
 		reports = [{ uuid: "first" }];
 		await poll();
-		await vi.waitFor(() => expect(writes()).toBe(3));
+		await expect.poll(() => writes()).toBe(3);
 		stop();
 	});
 
@@ -188,7 +186,7 @@ describe("the persisted cache", () => {
 			delay: 0,
 			now: () => NOW,
 		});
-		await vi.waitFor(() => expect(writes()).toBe(1));
+		await expect.poll(() => writes()).toBe(1);
 		const run = (status: string, lines: number) =>
 			client.fetchQuery({
 				queryKey: KEY,
@@ -213,9 +211,7 @@ describe("the persisted cache", () => {
 		expect(stored()).toBeUndefined();
 
 		await run("done", 12);
-		await vi.waitFor(() =>
-			expect(stored()).toEqual({ status: "done", lines: 12 }),
-		);
+		await expect.poll(stored).toEqual({ status: "done", lines: 12 });
 		stop();
 	});
 
@@ -262,7 +258,7 @@ describe("the persisted cache", () => {
 		});
 
 		await client.invalidateQueries({ queryKey: KEY, refetchType: "none" });
-		await vi.waitFor(() => expect(entries.has("reader-a")).toBe(true));
+		await expect.poll(() => entries.has("reader-a")).toBe(true);
 		stop();
 		const reloaded = createQueryClient();
 		await restoreCache(reloaded, store, "reader-a", "v1", NOW);

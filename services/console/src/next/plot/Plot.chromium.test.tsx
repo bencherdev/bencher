@@ -801,12 +801,11 @@ describe("Plot", () => {
 			position: { x: box.width / 4, y: box.height / 2 },
 		});
 		await expect.element(status).toHaveTextContent("20.00 µs");
+		const offered = page.getByRole("link", { name: /aaaaaa1/ });
+		await expect.element(offered).toBeVisible();
 		const pinned = readoutBox();
 		expect(hit(pinned.right - 4, pinned.top + pinned.height / 2)).toBe(true);
-		const link = page
-			.getByRole("link", { name: /aaaaaa1/ })
-			.element()
-			.getBoundingClientRect();
+		const link = offered.element().getBoundingClientRect();
 		expect(
 			document
 				.elementFromPoint(
@@ -2636,7 +2635,9 @@ describe("Plot readout room", () => {
 			.toHaveTextContent("30.00 µs");
 		const { box } = await plotArea();
 		// The marker's radius on a phone.
-		expect(readoutBox().right).toBeLessThanOrEqual(box.right - 6.5);
+		await expect
+			.poll(() => readoutBox().right)
+			.toBeLessThanOrEqual(box.right - 6.5);
 	});
 
 	test("keeps a hovered readout inside a 400 px tile", async () => {

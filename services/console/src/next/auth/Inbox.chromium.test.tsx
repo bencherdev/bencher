@@ -248,7 +248,7 @@ test("codes stay paused through a Resend until the pause ends", async () => {
 	await expect.element(page.getByRole("alert")).toHaveTextContent(pausedText);
 
 	setClock(1_600_000);
-	await expect.element(digit(1)).toBeEnabled({ timeout: 2_000 });
+	await expect.element(digit(1)).toBeEnabled();
 	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -264,7 +264,7 @@ test("Resend waits its seconds, counting down, and takes a refusal's wait", asyn
 	await expect.element(waiting).toBeDisabled();
 	setClock(1_030_000);
 	const open = page.getByRole("button", { name: "Resend", exact: true });
-	await expect.element(open).toBeEnabled({ timeout: 2_000 });
+	await expect.element(open).toBeEnabled();
 	await open.click();
 	await expect
 		.element(page.getByRole("button", { name: "Resend in 42s" }))

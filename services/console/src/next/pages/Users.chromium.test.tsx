@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonUser } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
@@ -33,6 +33,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	vi.useRealTimers();
 });
 
 /** The users API, filtering by the search it is asked for, and every path it read. */
@@ -102,6 +103,9 @@ test("lists every user, each leading to their Profile", async () => {
 		.toHaveAttribute("aria-current", "page");
 });
 
+/** Longer than the search waits for the reader to stop typing. */
+const PAUSE = 400;
+
 // Kills a search sent on every keystroke, one never sent, and one that does
 // not reach the API as its search.
 test("searches once the reader stops typing", async () => {
@@ -109,10 +113,12 @@ test("searches once the reader stops typing", async () => {
 	dispose = mountAccount(Users, "users", { api, reader: ADMIN }).dispose;
 	await expect.element(table().getByText("Courage Bagge")).toBeVisible();
 
-	await userEvent.type(
-		page.getByRole("searchbox", { name: "Search users" }),
-		"eus",
-	);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const search = page.getByRole("searchbox", { name: "Search users" });
+	await userEvent.type(search, "eu");
+	await vi.advanceTimersByTimeAsync(PAUSE / 4);
+	await userEvent.type(search, "s");
+	await vi.advanceTimersByTimeAsync(PAUSE);
 	await expect.poll(() => names()).toEqual(["Eustace Bagge"]);
 	expect(reads).toEqual([
 		`/v0/users?per_page=${screenBatch()}&page=1`,

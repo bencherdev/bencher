@@ -69,6 +69,13 @@ Run one project with `npx vitest run --project unit` or `--project browser`.
 Browser mode opens a 414 by 896 viewport, which is inside the console's narrow
 media query, so a test of a desktop layout sets `page.viewport` first.
 The `*.browser.test.ts` files are happy-dom tests in the `unit` project, not browser tests.
+`vitest.config.ts` sets how long a test and an `expect.poll` may take, long enough for a busy machine,
+so give a wait no `timeout` of its own, and use `expect.poll`, not `vi.waitFor`, which stops after 1 second.
+A test that counts what a pause in the typing sends drives the clock with `vi.useFakeTimers`:
+on a busy machine 2 keys can be further apart than the pause.
+Move it with `await vi.advanceTimersByTimeAsync`: `vi.advanceTimersByTime` runs every timer due in 1 step,
+so of several searches the page may send only the last, and the count is right by accident.
+A table folds, and a name is cut, a frame after it is drawn, so poll for what either decides.
 Every frame budget in a browser test goes through `budget` in `src/next/budget.ts`,
 which scales it by `BENCHER_SPEED_FACTOR` (1 when unset; the CI job sets it for its slower runners).
 

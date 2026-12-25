@@ -609,7 +609,6 @@ const drawEvery = async () => {
 	await expect
 		.poll(() => tiles().filter((tile) => !tile.querySelector("canvas")), {
 			interval: 10,
-			timeout: 5_000,
 		})
 		.toEqual([]);
 	await page.viewport(1280, 720);

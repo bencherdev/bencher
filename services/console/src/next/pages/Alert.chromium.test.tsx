@@ -512,6 +512,10 @@ test("a changepoint's glyph on the alert's line pins a readout that opens its pa
 	const glyph = () =>
 		colorCenter(canvasOf(over), box, tokenRgb("--color-text-purple"));
 	await expect.poll(glyph).toBeDefined();
+	// The page pins the alert's own point as it opens, over an earlier press.
+	await expect
+		.element(page.getByRole("figure").getByRole("status"))
+		.toHaveTextContent("20.62 µs");
 	await area.click({
 		position: {
 			x: (glyph()?.x ?? 0) - box.left,

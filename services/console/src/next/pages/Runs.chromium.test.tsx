@@ -27,7 +27,7 @@ import { screenBatch as reportScreenBatch } from "../report/query";
 import { type RunsBatch, batchKey } from "../runs/query";
 import { POLL, runReportsQuery } from "../runs/status";
 import { bootstrapOf } from "../settings/testing";
-import { nameFloor } from "../ui/testing";
+import { nameFloor, toTop } from "../ui/testing";
 import {
 	cutCells,
 	cutHeaders,
@@ -139,15 +139,14 @@ test("a list never fetched draws the page, its skeleton only after a wait", asyn
 	const { api } = fakeApi(() => new Promise<never>(() => {}));
 	mount(api, client());
 
+	const skeleton = () =>
+		document.querySelector(".reports-skeleton .ui-skeleton") as HTMLElement;
+	expect(getComputedStyle(skeleton()).visibility).toBe("hidden");
 	await expect
 		.element(page.getByRole("heading", { level: 1, name: "Runs" }))
 		.toBeVisible();
-	const skeleton = () =>
-		document.querySelector(".reports-skeleton .ui-skeleton") as HTMLElement;
-	await expect.poll(skeleton).toBeTruthy();
-	expect(getComputedStyle(skeleton()).visibility).toBe("hidden");
 	await expect
-		.poll(() => getComputedStyle(skeleton()).visibility, { timeout: 2_000 })
+		.poll(() => getComputedStyle(skeleton()).visibility)
 		.toBe("visible");
 	expect(suspended()).toBe(false);
 });
@@ -341,7 +340,7 @@ test("a new search starts again from one batch", async () => {
 		})
 		.toBe(1);
 
-	window.scrollTo({ top: 0, behavior: "instant" });
+	await toTop();
 	const before = requests.length;
 	await page.getByRole("radio", { name: "All" }).click();
 	await expect.poll(() => requests.length).toBe(before + 1);
@@ -625,7 +624,7 @@ test("a project that never ran draws the setup card at the root, which gives way
 	expect(table().query()).toBeNull();
 
 	ran = true;
-	await expect.element(table(), { timeout: 8_000 }).toBeVisible();
+	await expect.element(table()).toBeVisible();
 	expect(card().query()).toBeNull();
 	expect(drawn()).toEqual([2]);
 	expect(

@@ -291,6 +291,9 @@ test("a long list draws only the rows on screen", async () => {
 	).toEqual([]);
 });
 
+/** Longer than the filter waits for the reader to stop typing. */
+const PAUSE = 400;
+
 // Kills a filter sent on every keystroke, or never, and a filter that finds
 // nothing without saying so or offering the way back.
 test("the filter asks once the typing stops, and an empty answer offers to clear it", async () => {
@@ -301,10 +304,12 @@ test("the filter asks once the typing stops, and an empty answer offers to clear
 	await expect.element(rowOf("main")).toBeVisible();
 	const before = fake.reads.length;
 
-	await userEvent.type(
-		page.getByRole("searchbox", { name: "Filter branches" }),
-		"simd",
-	);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const filter = page.getByRole("searchbox", { name: "Filter branches" });
+	await userEvent.type(filter, "si");
+	await vi.advanceTimersByTimeAsync(PAUSE / 4);
+	await userEvent.type(filter, "md");
+	await vi.advanceTimersByTimeAsync(PAUSE);
 	await expect
 		.element(page.getByText("No branches", { exact: true }))
 		.toBeVisible();
@@ -539,13 +544,11 @@ test("the next batch waits for a change on its way, then starts after the rows s
 	await page.getByRole("button", { name: "Undo, branch-001" }).click();
 	await expect.poll(() => fake.sent.length).toBe(2);
 
-	scrollToRow(25);
+	await scrollUntilDrawn(25, "branch-025");
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(offsets(fake.reads)).toEqual(["0"]);
 	release();
-	await expect
-		.element(branches().getByRole("link", { name: "branch-026" }))
-		.toBeInTheDocument();
+	await scrollUntilDrawn(26, "branch-026");
 	expect(offsets(fake.reads)).toEqual(["0", "26"]);
 	expect(drawn("branch-025")).toBe(1);
 });

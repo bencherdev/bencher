@@ -1154,15 +1154,12 @@ test("a dismissal the API takes while the next batch is out skips and repeats no
 	await expect.poll(() => lists().length).toBe(3);
 
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return [...document.querySelectorAll(STATUS_BUTTON)]
-					.at(-1)
-					?.getAttribute("aria-label");
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return [...document.querySelectorAll(STATUS_BUTTON)]
+				.at(-1)
+				?.getAttribute("aria-label");
+		})
 		.toBe(`Dismiss the alert on bench-${total}`);
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(await alertNamesTopToBottom()).toEqual(
@@ -1185,16 +1182,13 @@ const offsetsOf = (urls: URL[]) =>
 /** The names of the alerts numbered `alerts`, top to bottom, once the last one is drawn. */
 const drawnOnce = async (alerts: number[]) => {
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return [...document.querySelectorAll(STATUS_BUTTON)]
-					.at(-1)
-					?.getAttribute("aria-label")
-					?.replace(/^(Dismiss|Reactivate) the alert on /, "");
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return [...document.querySelectorAll(STATUS_BUTTON)]
+				.at(-1)
+				?.getAttribute("aria-label")
+				?.replace(/^(Dismiss|Reactivate) the alert on /, "");
+		})
 		.toBe(`bench-${alerts.at(-1)}`);
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(await alertNamesTopToBottom()).toEqual(
@@ -1216,13 +1210,10 @@ test("returning to the window or the network after dismissals reads only the fir
 	await expect.element(heading()).toHaveTextContent(`${total} active`);
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	for (const alert of [1, 2, 3]) {
@@ -1288,13 +1279,10 @@ test("a reread after a short change asks each later batch again from the offset 
 	}
 	await expect.poll(answered).toBe(3);
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return lists().length;
+		})
 		.toBe(3);
 	expect(offsetsOf(lists())).toEqual([
 		"0",
@@ -1340,13 +1328,10 @@ test("a reread whose first batch fails keeps the later batches as they were", as
 	await expect.element(heading()).toHaveTextContent(`${total} active`);
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	const table = page.getByRole("table", {
@@ -1376,13 +1361,10 @@ const away = (client: QueryClient) =>
 /** Load the first three batches of a list longer than them, then scroll back to the top. */
 const threeBatches = async (lists: () => URL[]) => {
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return lists().length;
+		})
 		.toBe(3);
 	window.scrollTo({ top: 0, behavior: "instant" });
 };
@@ -1476,13 +1458,10 @@ test("a next batch read before alerts were raised ahead is asked again once the 
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
 	holding = true;
 	await expect
-		.poll(
-			() => {
-				toEnd();
-				return lists().length;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toEnd();
+			return lists().length;
+		})
 		.toBe(2);
 	holding = false;
 	window.scrollTo({ top: 0, behavior: "instant" });
@@ -1799,12 +1778,13 @@ test("a report header keeps its testbed's end beside a long branch", async () =>
 			),
 		}));
 		mount(api);
-		await expect.poll(() => document.querySelector(".al-gname")).not.toBeNull();
-		const [branch, testbed] = document.querySelectorAll<HTMLElement>(
-			".al-gname .ui-trunc",
-		);
-		expect(branch?.dataset.tail).toBe("very-long-leaf");
-		expect(testbed?.dataset.tail).toBe(leaf);
+		const names = () => [
+			...document.querySelectorAll<HTMLElement>(".al-gname .ui-trunc"),
+		];
+		await expect
+			.poll(() => names().map((name) => name.dataset.tail))
+			.toEqual(["very-long-leaf", leaf]);
+		const [branch, testbed] = names();
 		expect(testbed?.getBoundingClientRect().width).toBeGreaterThanOrEqual(
 			(branch?.getBoundingClientRect().width ?? 0) - 0.5,
 		);

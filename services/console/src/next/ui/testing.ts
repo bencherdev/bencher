@@ -268,3 +268,11 @@ const pressesIn = (
 		}
 	}
 };
+
+/** Scrolls a long list to its top, and waits until the page has drawn its first row again. */
+export const toTop = async () => {
+	window.scrollTo({ top: 0, behavior: "instant" });
+	await expect
+		.poll(() => document.querySelector('tr[aria-rowindex="2"]'))
+		.not.toBeNull();
+};

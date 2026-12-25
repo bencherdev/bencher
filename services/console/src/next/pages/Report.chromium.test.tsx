@@ -381,13 +381,10 @@ test("a new view after three batches asks only for its first batch, and so does 
 	mount(api, client);
 	await expect.element(table()).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				bottom();
-				return requests.filter(isReport).map(pageOf);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			bottom();
+			return requests.filter(isReport).map(pageOf);
+		})
 		.toEqual(["1", "2", "3", "4"]);
 	window.scrollTo({ top: 0, behavior: "instant" });
 	const before = requests.length;
@@ -1789,9 +1786,11 @@ test("on a phone a press on the commit link's words or on each control in the fa
 		const warnings = page.getByRole("link", { name: "4 warnings" }).element();
 		expectPressesLandOn(wordsBox(warnings), warnings, "4 warnings");
 		const copy = sub?.querySelector(".rn-copy .ui-button");
-		const reveal = sub?.querySelector("button.ui-trunc");
 		if ("run" in fields) {
 			expect(copy).toBeNull();
+			const cut = () => sub?.querySelector("button.ui-trunc");
+			await expect.poll(cut).toBeTruthy();
+			const reveal = cut();
 			expectPressesLandOn(
 				reveal ? wordsBox(reveal) : new DOMRect(),
 				reveal,
@@ -2215,13 +2214,10 @@ test("the lines load their later batches only once the reader leaves the warning
 	await frame();
 	await frame();
 	await expect
-		.poll(
-			() => {
-				bottom();
-				return requests.filter(isReport).map(pageOf);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			bottom();
+			return requests.filter(isReport).map(pageOf);
+		})
 		.toContain("2");
 	window.scrollTo({ top: 0, behavior: "instant" });
 });
@@ -2321,13 +2317,10 @@ test("arriving at the warnings of a report that has none still loads its later b
 	mount(api, impatient(), `${PATH}#warnings`);
 	await expect.element(table()).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				bottom();
-				return requests.filter(isReport).map(pageOf);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			bottom();
+			return requests.filter(isReport).map(pageOf);
+		})
 		.toContain("2");
 	window.scrollTo({ top: 0, behavior: "instant" });
 });
@@ -2357,13 +2350,10 @@ test("moving to another report lets go of the warnings hold", async () => {
 		requests.filter((url) => isReport(url) && url.pathname.includes(OTHER));
 	await expect.poll(() => other().length).toBeGreaterThan(0);
 	await expect
-		.poll(
-			() => {
-				bottom();
-				return other().map(pageOf);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			bottom();
+			return other().map(pageOf);
+		})
 		.toContain("2");
 	window.scrollTo({ top: 0, behavior: "instant" });
 });
