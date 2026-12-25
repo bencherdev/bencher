@@ -388,9 +388,9 @@ test.describe("phone", () => {
 		}
 	});
 
-	// Kills a tab row or an API page wider than the phone.
+	// Kills a tab row, an API page, or the longest row of page actions wider than the phone.
 	test("every docs layout fits the phone", async ({ page }) => {
-		for (const path of [CONCEPT, API, HOME]) {
+		for (const path of [CONCEPT, API, HOME, "/pt/docs/guides/"]) {
 			await page.goto(path);
 			expect(await overflow(page), path).toBeLessThanOrEqual(0);
 		}
