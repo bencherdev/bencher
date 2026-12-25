@@ -675,6 +675,51 @@ test("the no-threshold sheet takes its boundary from the report's machine", asyn
 		.toHaveTextContent("--threshold-upper-boundary 0.05");
 });
 
+// Kills a pull request's branch offered a changepoint model, whose own runs are
+// too few for one, or a command that leaves its start point out, and a server
+// that does not say it runs them offered one it would only store.
+test.each([
+	["a base branch", true, undefined, "changepoint"],
+	["a branch with a start point", true, "main", "percentage"],
+	[
+		"a server that runs no changepoint models",
+		undefined,
+		undefined,
+		"percentage",
+	],
+] as const)(
+	"the no-threshold sheet of %s, changepoint models %s and start point %s, offers a %s test",
+	async (_, changepoint_models, start_point, test) => {
+		const fixture = threeLines();
+		const report = {
+			...fixture,
+			changepoint_models,
+			branch: { ...fixture.branch, start_point },
+		} as JsonConsoleReport;
+		const { api } = fakeApi((url) =>
+			isReport(url) ? { data: report } : { data: bootstrapOf() },
+		);
+		mount(api, impatient());
+		await page
+			.getByRole("button", {
+				name: `No threshold checks ${THROUGHPUT}. Show the run snippet that declares one.`,
+			})
+			.click();
+		const sheet = page.getByRole("dialog", {
+			name: "No threshold checks this line",
+		});
+		for (const name of ["Exactly this line", "Every line of the measure"]) {
+			const command = sheet.getByRole("region", { name });
+			await expect
+				.element(command)
+				.toHaveTextContent(`--threshold-test ${test}`);
+			expect(command.element().textContent.includes("--start-point main")).toBe(
+				start_point !== undefined,
+			);
+		}
+	},
+);
+
 // Kills a sheet given none of the report's lines, which guards the default side instead of the project's.
 test("the no-threshold sheet guards the side the report's other lines guard", async () => {
 	const report = reportFixture(

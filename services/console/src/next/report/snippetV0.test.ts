@@ -47,7 +47,7 @@ describe("thresholdSnippetV0", () => {
 			"--threshold-test",
 			"percentage",
 			"--threshold-max-sample-size",
-			"30",
+			"1",
 			"--threshold-upper-boundary",
 			"0.20",
 			"--file",
@@ -63,6 +63,27 @@ describe("thresholdSnippetV0", () => {
 		const args = argv(thresholdSnippetV0(PLACE, throughput, [throughput]).text);
 		expect(args).toContain("--threshold-lower-boundary");
 		expect(args).not.toContain("--threshold-upper-boundary");
+	});
+
+	// Kills a pull request's second push compared with its own first, a name the
+	// shell would split, and a flag a branch with no start point does not have.
+	test("a branch with a start point starts from it again on each run", () => {
+		for (const startPoint of ["main", "it's my $BASE"]) {
+			const args = argv(
+				thresholdSnippetV0({ ...PLACE, startPoint }, line(), [line()]).text,
+			);
+			expect(args.slice(3, 9)).toEqual([
+				"--branch",
+				"main",
+				"--start-point",
+				startPoint,
+				"--start-point-reset",
+				"--testbed",
+			]);
+		}
+		expect(thresholdSnippetV0(PLACE, line(), [line()]).text).not.toContain(
+			"--start-point",
+		);
 	});
 
 	// Kills a self-hosted run sent to Bencher Cloud.

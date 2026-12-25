@@ -57,6 +57,8 @@ export interface ReportLine {
 	guard: Guard | undefined;
 	/** The threshold whose changepoint model watches the line, when none checked it. */
 	watchedBy: string | undefined;
+	/** The side or sides that changepoint model guards, which the row does not draw as a limit. */
+	watchedGuard: Guard | undefined;
 	history: AlignedSeries;
 	points: Points;
 	/** The iteration the row shows, counting from 0. */
@@ -94,6 +96,7 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 		}
 		const model =
 			line.model === undefined ? undefined : batch.models[line.model];
+		const watcher = batch.models[line.changepoint_model ?? -1];
 		return [
 			{
 				key: lineKey({
@@ -117,7 +120,8 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 				upper_limit: line.upper_limit,
 				alert: line.alert,
 				guard: guardOf(model),
-				watchedBy: batch.models[line.changepoint_model ?? -1]?.threshold,
+				watchedBy: watcher?.threshold,
+				watchedGuard: guardOf(watcher),
 				history: alignSeries(line.history, points.x.length),
 				points,
 				...(line.iteration !== undefined && { iteration: line.iteration }),

@@ -5,6 +5,7 @@ import {
 	type SnippetPlace,
 	cliAdapter,
 	guardFor,
+	startPointFlags,
 } from "./snippet";
 
 /** On a version 0 project a threshold checks `value`, so only a `value` line can declare one. */
@@ -27,11 +28,12 @@ export const thresholdSnippetV0 = <L extends SnippetLine>(
 			row(`  --project ${quote(place.project)}`),
 			...(place.host ? [row(`  --host ${quote(place.host)}`)] : []),
 			row(`  --branch ${quote(place.branch)}`),
+			...startPointFlags(place).map((flag) => row(flag)),
 			row(`  --testbed ${quote(place.testbed)}`),
 			row(`  --adapter ${cliAdapter(place.adapter)}`),
 			row(`  --threshold-measure ${quote(line.measure)}`, true),
 			row("  --threshold-test percentage", true),
-			row("  --threshold-max-sample-size 30", true),
+			row("  --threshold-max-sample-size 1", true),
 			...(guard === "upper"
 				? []
 				: [row(`  --threshold-lower-boundary ${boundary}`, true)]),

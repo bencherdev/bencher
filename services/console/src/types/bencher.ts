@@ -1968,6 +1968,17 @@ export interface JsonConsoleProject {
 	plots: number;
 }
 
+/** The branch of the console's report page. */
+export interface JsonConsoleReportBranch {
+	uuid: Uuid;
+	name: BranchName;
+	slug: Slug;
+	/** The report's own head, which the branch may have replaced since. */
+	head: Uuid;
+	/** The name of the branch that this branch's current head started from. */
+	start_point?: BranchName;
+}
+
 /**
  * How a report's results parsed: for a job, the job's own results, without the counts its runner
  * read of the guest.
@@ -2095,7 +2106,7 @@ export interface JsonReportProfile {
  */
 export interface JsonConsoleReport {
 	uuid: Uuid;
-	branch: JsonConsoleBranch;
+	branch: JsonConsoleReportBranch;
 	testbed: JsonConsoleTestbed;
 	version: JsonVersion;
 	/** The title of the version's commit, once GitHub has given it. */
@@ -2135,6 +2146,8 @@ export interface JsonConsoleReport {
 	 * first page only, and absent when it took none.
 	 */
 	profile?: JsonReportProfile;
+	/** Whether the server runs changepoint models. A server without Bencher Plus only stores them. */
+	changepoint_models?: boolean;
 	/** The history window, which ends at this report. */
 	window: JsonConsoleWindow;
 	/** The number of lines in the report that match the search and filters. */

@@ -724,8 +724,13 @@ const Report = () => {
 							lines={lines()}
 							report={report().uuid}
 							branch={report().branch.name}
+							startPoint={report().branch.start_point}
 							testbed={report().testbed.name}
 							bareMetal={report().spec !== undefined}
+							changepoint={
+								report().changepoint_models === true &&
+								report().branch.start_point === undefined
+							}
 							adapter={report().adapter}
 							version={version()}
 							host={host}

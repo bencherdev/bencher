@@ -126,7 +126,7 @@ pub enum ConsoleLineSort {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonConsoleReport {
     pub uuid: ReportUuid,
-    pub branch: JsonConsoleBranch,
+    pub branch: JsonConsoleReportBranch,
     pub testbed: JsonConsoleTestbed,
     pub version: JsonVersion,
     /// The title of the version's commit, once GitHub has given it.
@@ -171,6 +171,10 @@ pub struct JsonConsoleReport {
     #[cfg(feature = "plus")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<JsonReportProfile>,
+    /// Whether the server runs changepoint models. A server without Bencher Plus only stores them.
+    #[cfg(feature = "plus")]
+    #[serde(default)]
+    pub changepoint_models: bool,
     /// The history window, which ends at this report.
     pub window: JsonConsoleWindow,
     /// The number of lines in the report that match the search and filters.
@@ -470,6 +474,21 @@ pub struct JsonConsoleBranch {
     pub slug: BranchSlug,
     /// The head the lines come from: a report's own, or the one a plot read.
     pub head: HeadUuid,
+}
+
+/// The branch of the console's report page.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleReportBranch {
+    pub uuid: BranchUuid,
+    pub name: BranchName,
+    pub slug: BranchSlug,
+    /// The report's own head, which the branch may have replaced since.
+    pub head: HeadUuid,
+    /// The name of the branch that this branch's current head started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_point: Option<BranchName>,
 }
 
 #[typeshare::typeshare]

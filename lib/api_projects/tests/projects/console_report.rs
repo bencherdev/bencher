@@ -493,6 +493,8 @@ async fn console_report_identity_and_run() {
     assert_eq!(i64::from(report.start_time), millis("2024-02-25T00:00:00Z"));
     assert_eq!(i64::from(report.end_time), millis("2024-02-25T00:01:00Z"));
     assert!(matches!(report.adapter, Adapter::Json));
+    #[cfg(feature = "plus")]
+    assert!(report.changepoint_models);
 
     assert_eq!(report.counts.benchmarks, 3);
     assert_eq!(report.counts.variants, 4);
@@ -884,6 +886,10 @@ async fn console_report_pull_request_draws_its_start_points_limits() {
 
     let report = console_report(&server, &fixture, &pull_request, "").await;
 
+    assert_eq!(
+        report.branch.start_point.as_ref().map(AsRef::as_ref),
+        Some("main")
+    );
     assert_eq!(
         report.points.x.len(),
         5,
@@ -2319,6 +2325,67 @@ async fn console_report_branch_names_the_reports_head() {
     let report = console_report(&server, &seeded.fixture, &seeded.subject, "?per_page=1").await;
 
     assert_eq!(report.branch.head, seeded.subject.branch.head.uuid);
+}
+
+// Kills a start point read from the report's own head: a branch that started over from another
+// is a branch with a start point, whichever of its reports is open.
+#[tokio::test]
+async fn console_report_start_point_is_the_branchs_current_one() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "startpoint").await;
+    let on = |branch, time, hash, start_point| Post {
+        branch,
+        start_point,
+        ..Post::main(time, hash, STEADY)
+    };
+    let main = post(
+        &server,
+        &fixture,
+        on(
+            "main",
+            "2024-02-01T00:00:00Z",
+            "5100000000000000000000000000000000000001",
+            None,
+        ),
+    )
+    .await;
+    let before = post(
+        &server,
+        &fixture,
+        on(
+            "feature",
+            "2024-02-02T00:00:00Z",
+            "5100000000000000000000000000000000000002",
+            None,
+        ),
+    )
+    .await;
+    let start_point = async |report: &JsonReport| {
+        console_report(&server, &fixture, report, "?per_page=1")
+            .await
+            .branch
+            .start_point
+            .map(|name| name.to_string())
+    };
+    assert_eq!(start_point(&main).await, None);
+    assert_eq!(start_point(&before).await, None);
+
+    let after = post(
+        &server,
+        &fixture,
+        on(
+            "feature",
+            "2024-02-03T00:00:00Z",
+            "5100000000000000000000000000000000000003",
+            Some(serde_json::json!({ "branch": "main", "reset": true })),
+        ),
+    )
+    .await;
+    assert_ne!(after.branch.head.uuid, before.branch.head.uuid);
+
+    assert_eq!(start_point(&before).await.as_deref(), Some("main"));
+    assert_eq!(start_point(&after).await.as_deref(), Some("main"));
+    assert_eq!(start_point(&main).await, None);
 }
 
 /// Post `alpha` once a day from the first of December under a two sided latency

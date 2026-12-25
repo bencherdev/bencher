@@ -412,7 +412,8 @@ test("a reader who moves from Runs to a report and only waits gets each row's Op
 
 // Kills a sheet without the exact threshold's parameters and metric, counts
 // read from the lines loaded or swapped between the thresholds, a self-hosted
-// server left out, and a simpler threshold that keeps the filter.
+// server left out, a simpler threshold that keeps the filter, and a percentage
+// offered on a base branch by a server that runs changepoint models.
 test("the no-threshold sheet offers the exact and the simpler threshold with their counts", async ({
 	page,
 	request,
@@ -436,6 +437,7 @@ test("the no-threshold sheet offers the exact and the simpler threshold with the
 		`--threshold-parameters '{"input_bytes": 65536, "simd": "avx2", "threads": 1}'`,
 	);
 	await expect(exact).toContainText("2 lines in this report");
+	await expect(exact).toContainText("--threshold-test changepoint");
 
 	const simple = sheet.getByRole("region", {
 		name: "Every line of the measure",
@@ -444,6 +446,8 @@ test("the no-threshold sheet offers the exact and the simpler threshold with the
 	await expect(simple).toContainText("--threshold-metric value");
 	await expect(simple).not.toContainText("--threshold-parameters");
 	await expect(simple).toContainText("18 lines in this report");
+	await expect(simple).toContainText("--threshold-test changepoint");
+	await expect(simple).toContainText("--threshold-significance 0.001");
 });
 
 // Kills a line that only a changepoint model watches drawn as one with no threshold, a line beside it

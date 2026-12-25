@@ -6,7 +6,7 @@
 
 use bencher_api_tests::{TestServer, bearer};
 use bencher_json::{
-    project::console_project::JsonConsoleProject, user::console_user::JsonConsoleUser,
+    JsonReport, project::console_project::JsonConsoleProject, user::console_user::JsonConsoleUser,
 };
 use reqwest::{Method, StatusCode};
 
@@ -70,4 +70,54 @@ async fn a_server_without_plus_serves_no_changepoints() {
         .map(|project| project.active_changepoints)
         .collect::<Vec<_>>();
     assert_eq!(counts, [0]);
+}
+
+// Kills a report that says a server without `plus` runs changepoint models, on which the console
+// would offer a threshold that never checks anything.
+#[tokio::test]
+async fn a_server_without_plus_does_not_say_it_runs_changepoint_models() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "nopluschangepointmodels@example.com")
+        .await;
+    let org = server.create_org(&user, "No Plus Models Org").await;
+    let project = server
+        .create_project(&user, &org, "No Plus Models Project")
+        .await;
+    let slug: &str = project.slug.as_ref();
+    let resp = server
+        .client
+        .post(server.api_url(&format!("/v0/projects/{slug}/reports")))
+        .headers(bearer(&user.token))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(
+            r#"{
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": "2024-02-01T00:00:00Z",
+                "end_time": "2024-02-01T00:01:00Z",
+                "results": ["{\"alpha\": [{\"measures\": {\"latency\": {\"value\": 1.0}}}]}"],
+                "settings": { "adapter": "json" }
+            }"#,
+        )
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let report: JsonReport = resp.json().await.expect("Failed to parse the report");
+
+    let resp = server
+        .client
+        .get(server.api_url(&format!(
+            "/v0/console/projects/{slug}/reports/{}",
+            report.uuid
+        )))
+        .headers(bearer(&user.token))
+        .send()
+        .await
+        .expect("Request failed");
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let text = resp.text().await.expect("Failed to read the report");
+    assert!(!text.contains("changepoint_models"), "{text}");
 }

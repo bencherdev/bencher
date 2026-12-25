@@ -22,8 +22,8 @@ use bencher_json::{
         alert::AlertStatus,
         console::{
             ConsoleLineGroup, ConsoleLineSort, DEFAULT_CONSOLE_HISTORY_POINTS,
-            DEFAULT_CONSOLE_LINES_PER_PAGE, JsonConsoleBranch, JsonConsoleLineGroup,
-            JsonConsoleModel, JsonConsolePointReport, JsonConsolePoints, JsonConsoleReport,
+            DEFAULT_CONSOLE_LINES_PER_PAGE, JsonConsoleLineGroup, JsonConsoleModel,
+            JsonConsolePointReport, JsonConsolePoints, JsonConsoleReport, JsonConsoleReportBranch,
             JsonConsoleReportCounts, JsonConsoleReportLine, JsonConsoleReportQueryParams,
             JsonConsoleReportRun, JsonConsoleRunReportLink, JsonConsoleSeries, JsonConsoleTestbed,
             JsonConsoleWindow, MAX_CONSOLE_HISTORY_POINTS, MAX_CONSOLE_HISTORY_REPORTS,
@@ -49,6 +49,7 @@ use bencher_schema::{
         project::{
             QueryProject,
             benchmark::BenchmarkId,
+            branch::BranchId,
             commit,
             measure::MeasureId,
             metric::MetricId,
@@ -76,7 +77,7 @@ use super::runs::{JobRow, console_job};
 use super::{
     AlertRow, BenchmarkRow, Check, Counterparts, Limits, MeasureRow, ModelRow, PointReport, Points,
     PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json, before,
-    runs::report_rows, thin, unique,
+    runs::report_rows, start_points, thin, unique,
 };
 #[cfg(feature = "plus")]
 use super::{LineSteps, perf::plot_models};
@@ -232,6 +233,8 @@ async fn get_inner(
         artifacts,
         #[cfg(feature = "plus")]
         profile,
+        #[cfg(feature = "plus")]
+        changepoint_models: true,
         window,
         total,
         groups,
@@ -492,7 +495,7 @@ struct Identity {
     version_uuid: VersionUuid,
     version: JsonVersion,
     title: Option<CommitTitle>,
-    branch: JsonConsoleBranch,
+    branch: JsonConsoleReportBranch,
     testbed: JsonConsoleTestbed,
 }
 
@@ -504,7 +507,7 @@ type IdentityRow = (
         Option<GitHash>,
         Option<CommitTitle>,
     ),
-    (BranchUuid, BranchName, BranchSlug, HeadUuid),
+    (BranchId, BranchUuid, BranchName, BranchSlug, HeadUuid),
     (TestbedUuid, ResourceName, TestbedSlug),
 );
 
@@ -516,7 +519,7 @@ fn identity(
     let (
         report,
         (version_uuid, number, hash, title),
-        (branch_uuid, branch_name, branch_slug, head_uuid),
+        (branch_id, branch_uuid, branch_name, branch_slug, head_uuid),
         testbed,
     ) = schema::report::table
         .inner_join(schema::version::table.on(schema::version::id.eq(schema::report::version_id)))
@@ -535,6 +538,7 @@ fn identity(
                 schema::commit::title.nullable(),
             ),
             (
+                schema::branch::id,
                 schema::branch::uuid,
                 schema::branch::name,
                 schema::branch::slug,
@@ -548,17 +552,19 @@ fn identity(
         ))
         .first::<IdentityRow>(conn)
         .map_err(resource_not_found_err!(Report, (project, report_uuid)))?;
+    let start_point = start_points(conn, &[branch_id])?.remove(&branch_id);
     let (testbed_uuid, testbed_name, testbed_slug) = testbed;
     Ok(Identity {
         report,
         version_uuid,
         version: JsonVersion { number, hash },
         title,
-        branch: JsonConsoleBranch {
+        branch: JsonConsoleReportBranch {
             uuid: branch_uuid,
             name: branch_name,
             slug: branch_slug,
             head: head_uuid,
+            start_point,
         },
         testbed: JsonConsoleTestbed {
             uuid: testbed_uuid,

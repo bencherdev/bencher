@@ -9,8 +9,9 @@ use std::{
 #[cfg(feature = "plus")]
 use bencher_json::project::console::JsonConsoleLineChangepoint;
 use bencher_json::{
-    AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, MeasureBetter, MeasureSlug, MeasureUuid,
-    MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid, Window,
+    AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, BranchName, MeasureBetter, MeasureSlug,
+    MeasureUuid, MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid,
+    Window,
 };
 use bencher_json::{
     BenchmarkUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, ModelTest, ModelUuid,
@@ -29,6 +30,7 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::DbConnection,
+    error::resource_not_found_err,
     model::{
         project::{
             ProjectId,
@@ -45,7 +47,11 @@ use bencher_schema::{
     },
     schema,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
+    RunQueryDsl as _,
+};
+use dropshot::HttpError;
 
 pub mod alerts;
 pub mod changepoints;
@@ -55,6 +61,42 @@ pub mod plots;
 pub mod report;
 pub mod runs;
 pub mod thresholds;
+
+diesel::alias!(
+    schema::head as start_head: StartHead,
+    schema::branch as start_branch: StartBranch,
+);
+
+/// The name of the branch that each branch's current head started from, for those that have one.
+fn start_points(
+    conn: &mut DbConnection,
+    branch_ids: &[BranchId],
+) -> Result<HashMap<BranchId, BranchName>, HttpError> {
+    if branch_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    schema::branch::table
+        .inner_join(schema::head::table.on(schema::branch::head_id.eq(schema::head::id.nullable())))
+        .inner_join(
+            schema::head_version::table
+                .on(schema::head::start_point_id.eq(schema::head_version::id.nullable())),
+        )
+        .inner_join(
+            start_head.on(start_head
+                .field(schema::head::id)
+                .eq(schema::head_version::head_id)),
+        )
+        .inner_join(
+            start_branch.on(start_branch
+                .field(schema::branch::id)
+                .eq(start_head.field(schema::head::branch_id))),
+        )
+        .filter(schema::branch::id.eq_any(branch_ids))
+        .select((schema::branch::id, start_branch.field(schema::branch::name)))
+        .load::<(BranchId, BranchName)>(conn)
+        .map(|start_points| start_points.into_iter().collect())
+        .map_err(resource_not_found_err!(Branch, branch_ids))
+}
 
 /// The longest that three calendar months run, and so the longest window an
 /// unauthenticated plot reads.
