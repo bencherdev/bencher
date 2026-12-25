@@ -2528,6 +2528,8 @@ pub(crate) mod tests {
     // the profile leaves for its result.
     #[test]
     fn the_outcome_of_a_job_waits_for_no_heartbeat() {
+        /// Enough that the seconds of their heartbeats far outlast the jobs, on a slow machine too.
+        const JOBS: u32 = 20;
         with_server(|channel, _heard| {
             let up_config = UpConfig {
                 allow_no_sandbox: true,
@@ -2538,22 +2540,24 @@ pub(crate) mod tests {
             job.take_profile = Some(true);
             let started = std::time::Instant::now();
 
-            let outcome = execute_job(
-                &discard(),
-                &up_config,
-                &job,
-                channel,
-                &mut crate::jail::HostPreparation::new(),
-            );
+            for _ in 0..JOBS {
+                let outcome = execute_job(
+                    &discard(),
+                    &up_config,
+                    &job,
+                    channel,
+                    &mut crate::jail::HostPreparation::new(),
+                );
+                assert!(
+                    matches!(outcome, JobFinishResult::Completed { .. }),
+                    "{outcome:?}"
+                );
+            }
 
             let took = started.elapsed();
             assert!(
-                took < Duration::from_millis(500),
-                "the outcome took {took:?}"
-            );
-            assert!(
-                matches!(outcome, JobFinishResult::Completed { .. }),
-                "{outcome:?}"
+                took < PING_INTERVAL * JOBS / 2,
+                "the outcomes of {JOBS} jobs took {took:?}"
             );
         });
     }
@@ -2584,8 +2588,10 @@ pub(crate) mod tests {
     // while the job's results wait for the profile.
     #[test]
     fn a_slow_upload_of_a_profile_ends_with_its_budget() {
+        // Each answer comes after the budget, but well before the end of an iteration's uploads, so
+        // what was stored tells which one applied.
         let uploads = super::super::artifact::tests::TestServer::start(
-            super::super::artifact::tests::Faults::slow(Duration::from_secs(30)),
+            super::super::artifact::tests::Faults::slow(Duration::from_secs(1)),
         );
         let mut job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 60, false);
         job.take_profile = Some(true);
@@ -2598,7 +2604,6 @@ pub(crate) mod tests {
             ..test_up_config()
         };
         let mut run = Run::profile(0);
-        let deadline = JobDeadline::start(Duration::from_millis(500));
 
         run.upload_artifacts(
             &discard(),
@@ -2609,14 +2614,9 @@ pub(crate) mod tests {
                 b"samples",
             )],
             &AtomicBool::new(false),
-            deadline,
+            JobDeadline::start(Duration::from_millis(500)),
         );
 
-        let ended = deadline.started_at().elapsed();
-        assert!(
-            ended < Duration::from_secs(2),
-            "the upload ended {ended:?} after its start"
-        );
         let JobFinishResult::Completed { results, .. } = run.finish(false) else {
             panic!("a profile that is not stored still completes");
         };

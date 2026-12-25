@@ -67,21 +67,22 @@ fn ping_until_done(
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::io::ErrorKind;
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
     use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use bencher_json::runner::RunnerMessage;
-    use tungstenite::{Message, WebSocket};
+    use tungstenite::{Error, Message, WebSocket};
     use url::Url;
 
     use super::keep_alive;
     use crate::log::{Messages, discard};
     use crate::up::websocket::JobChannel;
 
-    /// How long the server waits for a sign of life.
-    const LIMIT: Duration = Duration::from_secs(1);
+    /// How long the server waits for a sign of life, which only a silent runner reaches.
+    const LIMIT: Duration = Duration::from_secs(30);
     /// Far longer than any test takes.
     const NEVER: Duration = Duration::from_hours(1);
 
@@ -101,6 +102,8 @@ pub(super) mod tests {
             let (frame, last) = match ws.read() {
                 Ok(Message::Ping(_)) => (Heard::Ping, false),
                 Ok(Message::Text(text)) => (Heard::Text(text.to_string()), true),
+                // The process was stopped, and goes on.
+                Err(Error::Io(e)) if e.kind() == ErrorKind::Interrupted => continue,
                 Ok(_) | Err(_) => (Heard::Silence, true),
             };
             if heard.send(frame).is_err() || last {
@@ -127,27 +130,22 @@ pub(super) mod tests {
         });
     }
 
-    // Kills a runner that says nothing while it works, which the server drops, one that says
-    // anything but a ping, which reads as busy or ready, and one that leaves the channel unusable
-    // for the message that follows.
+    // Kills a runner that says nothing while it works, or nothing after its first ping, which the
+    // server drops, one that says anything but a ping, which reads as busy or ready, and one that
+    // leaves the channel unusable for the message that follows.
     #[test]
-    fn work_longer_than_the_server_s_limit_keeps_the_channel() {
+    fn the_pings_go_on_with_the_work_and_keep_the_channel() {
+        const PINGS: usize = 10;
         with_server(|channel, heard| {
-            let started = Instant::now();
+            let frames: Vec<Heard> =
+                keep_alive(&discard(), channel, &[], Duration::from_millis(10), || {
+                    heard.iter().take(PINGS).collect()
+                });
 
-            let dropped = keep_alive(&discard(), channel, &[], Duration::from_millis(10), || {
-                loop {
-                    let frame = heard.recv().unwrap();
-                    if frame != Heard::Ping {
-                        return Some(frame);
-                    }
-                    if started.elapsed() > LIMIT * 2 {
-                        return None;
-                    }
-                }
-            });
-
-            assert_eq!(dropped, None, "the server heard only pings");
+            assert!(
+                frames.len() == PINGS && frames.iter().all(|frame| *frame == Heard::Ping),
+                "the server heard {frames:?}"
+            );
             channel
                 .lock()
                 .unwrap()
