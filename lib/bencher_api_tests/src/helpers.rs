@@ -330,30 +330,24 @@ pub async fn post_series(
     (status, resp.text().await.expect("Failed to read response"))
 }
 
-/// A report of the project that ends at `end_time`, with a bare metal job that ran for
-/// `job_duration` seconds, seeded straight into the database. Once for each project, as
-/// [`create_test_report`] is.
+/// `minutes` of bare metal that `organization` was billed for at `created`, seeded straight into the
+/// database.
 #[expect(clippy::expect_used, reason = "test helper seeding runner minutes")]
 pub fn seed_runner_minutes(
     server: &TestServer,
-    project: &TestProject,
-    end_time: DateTime,
-    job_duration: i32,
+    organization: &TestOrg,
+    created: DateTime,
+    minutes: i32,
 ) {
-    let project_id = get_project_id(server, project.slug.as_ref());
-    let report_id = create_test_report(server, project_id);
     let mut conn = server.db_conn();
-    diesel::update(schema::report::table.filter(schema::report::id.eq(report_id)))
-        .set(schema::report::end_time.eq(end_time))
-        .execute(&mut conn)
-        .expect("Failed to set the report end time");
-    diesel::insert_into(schema::job_duration_by_report::table)
+    diesel::insert_into(schema::runner_minute::table)
         .values((
-            schema::job_duration_by_report::report_id.eq(report_id),
-            schema::job_duration_by_report::job_duration.eq(job_duration),
+            schema::runner_minute::organization_id.eq(organization_id(&mut conn, organization)),
+            schema::runner_minute::minutes.eq(minutes),
+            schema::runner_minute::created.eq(created),
         ))
         .execute(&mut conn)
-        .expect("Failed to insert the job duration");
+        .expect("Failed to insert the runner minutes");
 }
 
 /// Set the project's visibility straight in the database.
