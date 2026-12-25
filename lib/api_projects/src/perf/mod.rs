@@ -413,8 +413,8 @@ fn queried_spec(
     let Some(spec_uuid) = spec_uuid else {
         return QueriedSpec::Spec(None);
     };
-    match QuerySpec::get_id(conn, spec_uuid) {
-        Ok(spec_id) => QueriedSpec::Spec(Some(spec_id)),
+    match QuerySpec::from_uuid(conn, spec_uuid) {
+        Ok(spec) => QueriedSpec::Spec(Some(spec.id)),
         Err(e) => {
             slog::info!(log, "Skipping perf query for nonexistent spec UUID: {spec_uuid}"; "error" => %e);
             QueriedSpec::Missing

@@ -15,7 +15,7 @@ use crate::{
     context::DbConnection,
     error::{issue_error, resource_not_found_err},
     macros::{
-        fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
+        fn_get::{fn_from_uuid, fn_get, fn_get_uuid},
         resource_id::{fn_eq_resource_id, fn_from_resource_id},
         slug::ok_slug,
     },
@@ -44,7 +44,6 @@ pub struct QuerySpec {
 
 impl QuerySpec {
     fn_get!(spec, SpecId);
-    fn_get_id!(spec, SpecId, SpecUuid);
     fn_get_uuid!(spec, SpecId, SpecUuid);
     fn_from_uuid!(spec, SpecUuid, Spec);
     fn_eq_resource_id!(spec, SpecResourceId);

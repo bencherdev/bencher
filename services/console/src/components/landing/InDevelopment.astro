@@ -1,7 +1,8 @@
 ---
-// Terminal mock of `bencher run --image` output at BMF version 1, with the
-// links the run output writes for a public project. Benchmark names match the
-// PRComment section so the two mocks tell the same story.
+// Terminal mock of `bencher run --image` output at BMF version 1. Its results
+// and alerts link to a public plot of real data in the Bencher project, which a
+// signed out visitor can open. Benchmark names match the PRComment section so
+// the two mocks tell the same story.
 const jobUuid = "e2215f33-824c-4aa9-925b-8056526b1a07";
 
 // Criterion time lines: [low typical high].
@@ -19,8 +20,9 @@ const reportUrl = `https://bencher.dev/console/projects/bencher/reports/${report
 // A measure no threshold checks names its default metric, and an alert names the metric its threshold checks.
 const measure = "Latency: typical";
 
+// The report's plot is of version 0 data, whose metric is `value`, not `typical`.
 const plotUrl = (benchmark: string, metric?: string) =>
-	`https://bencher.dev/perf/bencher?branches=bdcbbf3c-9073-4006-b194-b11aff2f94c1&heads=e7c9a1d4-3f2b-4c8e-9d61-5a0b7f2e8c13&testbeds=0d991aac-b241-493a-8b0f-8d41419455d2&specs=a4b2c6d8-1e3f-4a5b-8c7d-9e0f1a2b3c4d&benchmarks=${benchmark}&measures=4358146b-b647-4869-9d24-bd22bb0c49b5&start_time=1760777887000&end_time=1763197087000&report=${reportUuid}${metric ? `&metrics=${metric}` : ""}`;
+	`https://bencher.dev/perf/bencher?branches=e2075f16-da03-4229-9b46-5b96bb00c77e&heads=e2075f16-da03-4229-9b46-5b96bb00c77e&testbeds=0d991aac-b241-493a-8b0f-8d41419455d2&benchmarks=${benchmark}&measures=4358146b-b647-4869-9d24-bd22bb0c49b5${metric ? `&metrics=${metric}` : ""}&start_time=1699142400000&end_time=1701734399000&report=${reportUuid}`;
 
 const benchmarks: [string, string][] = [
 	["Adapter::Json", "e93b3d71-8499-4fae-bb7c-4e540b775714"],
@@ -37,7 +39,7 @@ const viewResults = benchmarks.map(([name, uuid]) => ({
 
 const viewAlerts = benchmarks
 	.filter(([name]) => name === "Adapter::Json")
-	.map(([name, uuid]) => ({ name, url: plotUrl(uuid, "typical") }));
+	.map(([name, uuid]) => ({ name, url: plotUrl(uuid, "value") }));
 ---
 
 <section class="landing-section">
