@@ -79,6 +79,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
     请参阅[如何选择边界][choose a boundary]。
     (例如：`--threshold-upper-boundary 0.20`)
 13. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+    只有当仓库[要求其状态检查][github required status checks]时，失败的作业才会阻止合并。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
 14. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
@@ -108,6 +109,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/zh/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [harnesses]: /zh/docs/harnesses/

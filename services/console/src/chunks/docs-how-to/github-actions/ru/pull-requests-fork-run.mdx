@@ -1,5 +1,9 @@
 import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 
+Этот workflow запускается для каждого pull request, а не только для тех, что из форков.
+Если у вас есть и workflow для pull request из того же репозитория, каждый такой pull request запускает свои бенчмарки 2 раза и получает еще и ветку `fork/`.
+В этом случае добавьте `if: github.event.pull_request.head.repo.full_name != github.repository` в job. Тогда и второй workflow пропустит их.
+
 <PullRequestsForkRunCode />
 
 1. Создайте первый файл `workflow` GitHub Actions.
@@ -22,7 +26,9 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    См. [документацию по `runs-on` в GitHub Actions][github actions runs-on]
    для полного обзора.
    (например: `runs-on: ubuntu-latest`)
-6. Выполните checkout исходного кода ветки fork PR.
+6. Получите исходный код pull request.
+   При событии `pull_request` это merge-коммит GitHub из ветки PR и ее базовой ветки, а не head-коммит ветки PR.
+   Бенчмарки измеряют этот merge-коммит.
    (например: `uses: actions/checkout@v6`)
 7. Запустите тесты производительности и сохраните результаты в файл.
    (например: `cargo bench > benchmark_results.txt`)

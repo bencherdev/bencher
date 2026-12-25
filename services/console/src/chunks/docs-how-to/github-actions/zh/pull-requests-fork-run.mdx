@@ -1,5 +1,9 @@
 import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 
+此工作流会为每个拉取请求运行，而不仅仅是来自 fork 的拉取请求。
+如果您还有一个用于同一仓库拉取请求的工作流，则这些拉取请求的基准测试都会运行 2 次，并且还会得到一个 `fork/` 分支。
+在这种情况下，请将 `if: github.event.pull_request.head.repo.full_name != github.repository` 添加到作业中。这样第二个工作流也会跳过它们。
+
 <PullRequestsForkRunCode />
 
 1. 创建第一个 GitHub Actions `workflow` 文件。
@@ -22,7 +26,9 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    查看 [GitHub Actions `runs-on` 文档][github actions runs-on]
    了解完整概况。
    （例如：`runs-on: ubuntu-latest`）
-6. 检出fork PR分支的源代码。
+6. 检出拉取请求的源代码。
+   在 `pull_request` 事件中，这是 GitHub 将 PR 分支与其基分支合并后的提交，而不是 PR 分支的头提交。
+   基准测试测量的是该合并提交。
    （例如：`uses: actions/checkout@v6`）
 7. 运行基准测试并将结果保存到文件。
    （例如：`cargo bench > benchmark_results.txt`）

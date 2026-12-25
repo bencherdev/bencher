@@ -80,6 +80,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     [境界の選び方][choose a boundary]を参照してください。
     （例: `--threshold-upper-boundary 0.20`）
 13. アラートが発生した場合にコマンドを失敗させるために `--error-on-alert` フラグを設定します。
+    失敗したジョブがマージをブロックするのは、GitLabプロジェクトが[パイプラインの成功を必須にしている][gitlab successful pipeline]場合だけです。
     [`--error-on-alert` ドキュメント][alert err] を参照して、全体像を確認してください。
     （例: `--error-on-alert`）
 14. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
@@ -111,6 +112,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /ja/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ja/docs/harnesses/rust/criterion/
 [harnesses]: /ja/docs/harnesses/

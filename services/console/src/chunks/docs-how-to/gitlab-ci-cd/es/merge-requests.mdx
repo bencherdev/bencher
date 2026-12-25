@@ -84,6 +84,7 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
     Consulta [cómo elegir un Límite][choose a boundary].
     (ej: `--threshold-upper-boundary 0.20`)
 13. Activa el indicador `--error-on-alert` para fallar el comando si se genera una Alerta.
+   Un trabajo fallido bloquea una fusión solo si el proyecto de GitLab [requiere un pipeline exitoso][gitlab successful pipeline].
    Consulta la documentación de [la opción `--error-on-alert`][alert err] para una visión completa.
    (ej: `--error-on-alert`)
 14. Configura la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
@@ -115,6 +116,7 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
 [start point reset]: /es/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /es/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /es/docs/harnesses/rust/criterion/
 [harnesses]: /es/docs/harnesses/

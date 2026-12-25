@@ -52,7 +52,9 @@ Sem um resultado anterior ali, o GitHub Check passa sem ter comparado nada.
    Veja a [documentação `runs-on` do GitHub Actions][github actions runs-on]
    para uma visão geral completa.
    (ex: `runs-on: ubuntu-latest`)
-8. Faça o checkout do código fonte da branch do PR.
+8. Faça o checkout do código-fonte do pull request.
+   Em um evento `pull_request`, esse é o commit de merge do GitHub entre a branch do PR e a sua branch base, e não o commit head da branch do PR.
+   Os benchmarks medem esse commit de merge.
    (ex: `uses: actions/checkout@v6`)
 9. Instale o Bencher CLI usando [a GitHub Action][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
@@ -113,6 +115,7 @@ Sem um resultado anterior ali, o GitHub Check passa sem ter comparado nada.
     Veja [como escolher um Limite][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 18. Defina o flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
+   Um job com falha bloqueia um merge somente se o repositório [exige essa verificação][github required status checks].
    Veja [a documentação `--error-on-alert`][alert err] para uma visão geral completa.
    (ex: `--error-on-alert`)
 19. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
@@ -134,6 +137,7 @@ Sem um resultado anterior ali, o GitHub Check passa sem ter comparado nada.
 [github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
 [github token permissions security]: https://docs.github.com/pt/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/pt/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[github required status checks]: https://docs.github.com/pt/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/pt/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/pt/actions/security-guides/automatic-token-authentication

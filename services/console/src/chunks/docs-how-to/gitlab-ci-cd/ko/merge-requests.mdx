@@ -80,6 +80,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
     (예: `--threshold-upper-boundary 0.20`)
 13. 경고가 생성될 경우 명령을 실패하게 하는 `--error-on-alert` 플래그 설정.
+   실패한 작업은 GitLab 프로젝트가 [파이프라인 성공을 요구하는][gitlab successful pipeline] 경우에만 병합을 막습니다.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
    (예: `--error-on-alert`)
 14. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
@@ -111,6 +112,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /ko/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [harnesses]: /ko/docs/harnesses/

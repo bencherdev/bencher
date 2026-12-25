@@ -79,6 +79,7 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
     (예: `--threshold-upper-boundary 0.20`)
 13. 경고가 생성될 경우 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다.
+    실패한 작업은 저장소가 [그 상태 검사를 필수로 요구하는][github required status checks] 경우에만 병합을 막습니다.
     전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하십시오.
     (예: `--error-on-alert`)
 14. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
@@ -108,6 +109,7 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 [start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/ko/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [harnesses]: /ko/docs/harnesses/

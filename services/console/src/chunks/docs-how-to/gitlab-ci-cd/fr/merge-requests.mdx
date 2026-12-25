@@ -87,6 +87,7 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
     Consultez [comment choisir une Limite][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 13. Activez le drapeau `--error-on-alert` pour échouer à la commande si une alerte est générée.
+   Un job en échec ne bloque une fusion que si le projet GitLab [exige un pipeline réussi][gitlab successful pipeline].
    Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex : `--error-on-alert`)
 14. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
@@ -118,6 +119,7 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /fr/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /fr/docs/harnesses/rust/criterion/
 [harnesses]: /fr/docs/harnesses/

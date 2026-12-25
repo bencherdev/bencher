@@ -86,6 +86,7 @@ Ohne ein früheres Ergebnis dort besteht der Job, ohne dass etwas verglichen wur
     Siehe [wie Sie eine Grenze wählen][choose a boundary].
     (z.B.: `--threshold-upper-boundary 0.20`)
 14. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
+    Ein fehlgeschlagener Job blockiert einen Merge nur, wenn das Repository [dessen Statusprüfung erfordert][github required status checks].
     Siehe [die `--error-on-alert`-Dokumentation][alert err] für einen vollständigen Überblick.
     (z.B.: `--error-on-alert`)
 15. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
@@ -118,6 +119,7 @@ Ohne ein früheres Ergebnis dort besteht der Job, ohne dass etwas verglichen wur
 [start point hash]: /de/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/de/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /de/docs/harnesses/rust/criterion/
 [harnesses]: /de/docs/harnesses/

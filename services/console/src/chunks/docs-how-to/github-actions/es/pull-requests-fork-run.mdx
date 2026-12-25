@@ -1,5 +1,9 @@
 import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 
+Este workflow se ejecuta para cada pull request, no solo para las que vienen de forks.
+Si también tienes un workflow para las pull requests del mismo repositorio, cada una de ellas ejecuta sus benchmarks 2 veces y además obtiene una rama `fork/`.
+En ese caso, añade `if: github.event.pull_request.head.repo.full_name != github.repository` al job. El segundo workflow también las omite entonces.
+
 <PullRequestsForkRunCode />
 
 1. Crea un primer archivo de `workflow` de GitHub Actions.
@@ -22,7 +26,9 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    Consulta la [documentación de `runs-on` de GitHub Actions][github actions runs-on]
    para una vista completa.
    (ej: `runs-on: ubuntu-latest`)
-6. Verifica el código fuente de la rama PR del fork.
+6. Haz checkout del código fuente de la pull request.
+   En un evento `pull_request`, ese es el commit de merge de GitHub entre la rama PR y su rama base, no el commit head de la rama PR.
+   Los benchmarks miden ese commit de merge.
    (ej: `uses: actions/checkout@v6`)
 7. Ejecuta tus pruebas de rendimiento y guarda los resultados en un archivo.
    (ej: `cargo bench > benchmark_results.txt`)

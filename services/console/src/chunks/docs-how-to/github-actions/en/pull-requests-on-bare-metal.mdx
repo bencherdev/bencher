@@ -22,7 +22,8 @@ Use this pattern in conjunction with
 the [Pull Requests from Forks][pull requests from forks] workflow above
 to get bare metal benchmarking for fork PRs.
 
-First, link the repository to the Project, once:
+First, link the repository to the Project, once.
+Without this link, `bencher run` fails in both workflows below: Bencher refuses the run, so no Job runs and nothing is measured.
 
 1. In the Bencher Console, open the Project's `Settings`, then `Connections`.
 2. On the GitHub card, click `Link repository`.
@@ -60,7 +61,7 @@ Run the base Branch on Bare Metal too, before the first pull request, with a cha
 Both runs need `--threshold-measure` and `--threshold-metric`.
 Without an earlier Bare Metal result on that Branch, the GitHub Check passes with nothing compared.
 
-Both workflows build the same Image from a `Dockerfile` at the root of the repository.
+Each workflow builds its own Image from a `Dockerfile` at the root of the repository.
 Commit this one, which is for [Criterion][criterion]. Without it, both workflows stop before `bencher run`.
 Shared Bare Metal Runners have no network access, so the `Dockerfile` downloads the dependencies and builds the benchmarks when you build the Image.
 
@@ -73,15 +74,15 @@ Shared Bare Metal Runners have no network access, so the `Dockerfile` downloads 
 2. Run on `push` events to the `main` branch.
    (ex: `on: push: branches: main`)
 3. Build the Image of the pushed commit from the `Dockerfile`, and push it to [the Bencher registry][registry].
-   If your Image is already in the Project's registry, leave this step out and name it in `--image`.
-   The run measures the code in it.
+   Leave this step out only if something else pushes an Image for each commit.
+   With a fixed tag like `latest`, both workflows can measure the same code.
    (ex: `docker build --tag "$IMAGE" .`)
 4. Set the `--branch` option to the base Branch, and the `--hash` option to the pushed commit.
    The pull request starts from this Branch at its own base commit.
    (ex: `--branch main`)
 5. Set the changepoint model, with the options of [the Base Branch][base branch] above.
    (ex: `--threshold-test changepoint`)
-6. Set the `--image` option to the Image that you pushed.
+6. Set the `--image` option to this commit's Image.
    Leave `--testbed` out of both workflows, so that both use the name of the Spec.
    (ex: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
 7. Set the `--detach` flag and the `--github-actions` option.
@@ -114,16 +115,18 @@ Without the results of that workflow, the GitHub Check passes with nothing compa
 7. Set the type of machine the job will run on.
    It only submits the Job, so a small machine is enough.
    (ex: `runs-on: ubuntu-latest`)
-8. Checkout the PR branch source code.
+8. Checkout the source code of the pull request.
+   On a `pull_request` event, that is GitHub's merge commit of the PR branch and its base branch, not the head commit of the PR branch.
+   The benchmarks measure that merge commit.
    (ex: `uses: actions/checkout@v6`)
 9. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
 10. Build the pull request's benchmark Image from the `Dockerfile` in [Bare Metal Base Branch][bare metal base branch],
     and push it to [the Bencher registry][registry].
-    If your Image is already in the Project's registry, leave this step out and name it in `--image`.
-    The run measures the code in it.
+    Leave this step out only if something else builds and pushes an Image for each commit, and name the Image of this commit in `--image`.
+    With a fixed tag, such as `latest`, this run and the base Branch's run can measure the same code, and then no regression shows.
     Log in with the Project slug as the username and the Project's API key as the password.
-    The tag is the PR branch `git` hash, so each run gets the Image of its own code.
+    The tag is the PR branch `git` hash, so each commit gets an Image of its own. The code in it is the merge commit from the checkout step.
     See [Bare Metal Images][images] for what an Image needs.
     (ex: `docker build --tag "$IMAGE" .`)
 11. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
@@ -153,7 +156,7 @@ Without the results of that workflow, the GitHub Check passes with nothing compa
 18. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
     See [your harness page][harnesses] for the adapter of another benchmark harness.
     (ex: `--adapter rust_criterion`)
-19. Set the `--image` option to the Image that you pushed.
+19. Set the `--image` option to the Image of this commit.
     See [the `--image` docs][image option] for a full overview.
     (ex: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
 20. Set the `--detach` flag to exit as soon as the Job is submitted.

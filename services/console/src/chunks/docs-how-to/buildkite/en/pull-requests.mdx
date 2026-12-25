@@ -85,6 +85,7 @@ Without an earlier result there, the job passes with nothing compared.
     See [how to choose a Boundary][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 13. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+    A failed job blocks a merge only if the repository [requires its status check][github required status checks].
     See [the `--error-on-alert` docs][alert err] for a full overview.
     (ex: `--error-on-alert`)
 14. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
@@ -115,6 +116,7 @@ Without an earlier result there, the job passes with nothing compared.
 [start point hash]: /docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /docs/concepts/branches/#--start-point-reset
 [testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /docs/concepts/thresholds/#--error-on-alert
 [criterion]: /docs/harnesses/rust/criterion/
 [harnesses]: /docs/harnesses/

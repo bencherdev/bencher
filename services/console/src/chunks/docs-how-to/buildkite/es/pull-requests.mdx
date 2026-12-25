@@ -82,6 +82,7 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
     Consulte [cómo elegir un Límite][choose a boundary].
     (ej: `--threshold-upper-boundary 0.20`)
 13. Configure la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
+    Un trabajo fallido bloquea un merge solo si el repositorio [requiere su verificación de estado][github required status checks].
     Vea [los documentos de `--error-on-alert`][alert err] para una visión completa.
     (ej: `--error-on-alert`)
 14. Configure la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
@@ -111,6 +112,7 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
 [start point hash]: /es/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /es/docs/concepts/branches/#--start-point-reset
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/es/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /es/docs/harnesses/rust/criterion/
 [harnesses]: /es/docs/harnesses/
