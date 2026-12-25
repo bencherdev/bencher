@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use bencher_valid::{
-    GitHubInstallationId, GitHubInstallationPermission, GitHubRepositoryId, GitHubRepositoryName,
-    ValidError,
+    GitHubInstallationId, GitHubInstallationPermission, GitHubOwnerId, GitHubRepositoryId,
+    GitHubRepositoryName, NonEmpty, Secret, ValidError,
 };
 use oauth2::AccessToken;
 use reqwest::{
@@ -143,7 +143,7 @@ impl GitHubApi {
                 .await?;
             for JsonRepository {
                 id,
-                owner: JsonOwner { login },
+                owner: JsonOwner { id: _, login },
                 name,
                 permissions: JsonRepositoryPermissions { push },
             } in repositories
@@ -168,22 +168,20 @@ impl GitHubApi {
     pub(crate) async fn get_following_redirect<T>(
         &self,
         path: &[&str],
-        bearer: &str,
+        authorization: Authorization<'_>,
     ) -> Result<T, GitHubApiError>
     where
         T: DeserializeOwned,
     {
-        let response = self
-            .http
-            .get(self.url(path))
-            .bearer_auth(bearer)
+        let response = authorization
+            .add_to(self.http.get(self.url(path)))
             .send()
             .await
             .map_err(GitHubApiError::Request)?;
         if response.status().is_redirection()
             && let Some(location) = self.same_origin(&response)
         {
-            return send(self.http.get(location).bearer_auth(bearer)).await;
+            return send(authorization.add_to(self.http.get(location))).await;
         }
         answer(response).await
     }
@@ -305,6 +303,25 @@ impl GitHubApi {
         let location = response.headers().get(LOCATION)?.to_str().ok()?;
         let url = response.url().join(location).ok()?;
         (url.origin() == self.base.origin()).then_some(url)
+    }
+}
+
+/// Who a request says that it is from.
+#[derive(Clone, Copy)]
+pub(crate) enum Authorization<'a> {
+    Bearer(&'a str),
+    /// An app, by its client ID and secret, which reads what is public.
+    Client(&'a NonEmpty, &'a Secret),
+    Nobody,
+}
+
+impl Authorization<'_> {
+    fn add_to(self, request: RequestBuilder) -> RequestBuilder {
+        match self {
+            Self::Bearer(token) => request.bearer_auth(token),
+            Self::Client(id, secret) => request.basic_auth(id.as_ref(), Some(secret.as_ref())),
+            Self::Nobody => request,
+        }
     }
 }
 
@@ -464,6 +481,7 @@ struct JsonRepository {
 
 #[derive(Deserialize)]
 pub(crate) struct JsonOwner {
+    pub id: GitHubOwnerId,
     pub login: String,
 }
 

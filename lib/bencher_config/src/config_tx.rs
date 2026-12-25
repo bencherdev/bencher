@@ -434,6 +434,7 @@ async fn into_context(
     let Plus {
         github_client,
         github_app,
+        github_actions,
         google_client,
         stats,
         biller,
@@ -557,6 +558,8 @@ async fn into_context(
         github_client,
         #[cfg(feature = "plus")]
         github_app,
+        #[cfg(feature = "plus")]
+        github_actions,
         #[cfg(feature = "plus")]
         google_client,
         #[cfg(feature = "plus")]
