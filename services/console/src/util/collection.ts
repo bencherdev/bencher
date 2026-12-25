@@ -19,8 +19,6 @@ enum Collection {
 	case_study = "case_study",
 	engineering = "engineering",
 	learn_talks = "learn_talks",
-	// Onboard
-	onboard = "onboard",
 }
 
 export const ApiCollections = [Collection.docs_api];
@@ -55,8 +53,6 @@ export const collectionPath = (collection: Collection) => {
 			return "engineering";
 		case Collection.learn_talks:
 			return "talks";
-		case Collection.onboard:
-			return "onboard";
 	}
 };
 

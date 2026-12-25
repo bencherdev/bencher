@@ -96,8 +96,6 @@ export const collections = {
 	case_study: i18n_collection("case-study"),
 	engineering: i18n_collection("engineering"),
 	learn_talks: i18n_collection("learn-talks"),
-	// onboard
-	onboard: i18n_collection("onboard"),
 };
 
 export const keywords = ["Continuous Benchmarking"];

@@ -8,10 +8,11 @@ const indexes = new Map<Language, Promise<SearchIndex>>();
 
 /**
  * A locale's index, parsed from the static file the build wrote beside the
- * pages when it is first searched, and held from then on: each is some 2.5 MB
- * of heap, so every locale's fits a Worker's 128 MB many times over. A file
- * that is missing or does not parse fails the same way on every search until
- * the server restarts, without reading it again.
+ * pages when it is first searched, and held from then on: each is 5 to 10 MB
+ * of heap, and up to 30 MB while it is read, so every locale's fits a Worker's
+ * 128 MB as long as the Worker itself stays small (`built/worker.built.ts`). A
+ * file that is missing or does not parse fails the same way on every search
+ * until the server restarts, without reading it again.
  */
 export const indexFor = (
 	lang: Language,

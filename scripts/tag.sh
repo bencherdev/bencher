@@ -114,9 +114,9 @@ git add ./services/runner/templates/output/install-runner.sh
     git add ./src/chunks/general/cli-unix-script-version.mdx
     sedi "s/\$env:BENCHER_VERSION=\"[0-9]*\.[0-9]*\.[0-9]*\"/\$env:BENCHER_VERSION=\"$VERSION\"/" ./src/chunks/general/cli-windows-script-version.mdx
     git add ./src/chunks/general/cli-windows-script-version.mdx
-    sedi "s/export BENCHER_VERSION=[0-9]*\.[0-9]*\.[0-9]*/export BENCHER_VERSION=$VERSION/" ./src/content/onboard/en/install-cli-version.mdx
-    sedi "s/\$env:BENCHER_VERSION=\"[0-9]*\.[0-9]*\.[0-9]*\"/\$env:BENCHER_VERSION=\"$VERSION\"/" ./src/content/onboard/en/install-cli-version.mdx
-    git add ./src/content/onboard/en/install-cli-version.mdx
+    sedi "s/export BENCHER_VERSION=[0-9]*\.[0-9]*\.[0-9]*/export BENCHER_VERSION=$VERSION/" ./src/chunks/onboard/install-cli-version.mdx
+    sedi "s/\$env:BENCHER_VERSION=\"[0-9]*\.[0-9]*\.[0-9]*\"/\$env:BENCHER_VERSION=\"$VERSION\"/" ./src/chunks/onboard/install-cli-version.mdx
+    git add ./src/chunks/onboard/install-cli-version.mdx
 )
 
 git commit -m "Release $TAG"
