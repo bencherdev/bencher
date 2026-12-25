@@ -39,6 +39,7 @@ icu_normalizer.workspace = true
 icu_properties.workspace = true
 jiff = { workspace = true, optional = true }
 ordered-float = { workspace = true, features = ["serde"] }
+percent-encoding.workspace = true
 rand = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }

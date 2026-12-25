@@ -69,5 +69,6 @@
 "HeartbeatTimeout" = "number"
 "GitHubInstallationId" = "number"
 "GitHubIssueNumber" = "number"
+"GitHubOwnerId" = "number"
 "GitHubRepositoryId" = "number"
 "GitHubRepositoryName" = "string"
