@@ -1,5 +1,9 @@
 import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 
+Dieser Workflow läuft für jeden Pull Request, nicht nur für die aus Forks.
+Wenn Sie auch einen Workflow für Pull Requests aus demselben Repository haben, führt jeder davon seine Benchmarks 2-mal aus und erhält auch einen `fork/`-Branch.
+Fügen Sie in diesem Fall `if: github.event.pull_request.head.repo.full_name != github.repository` zum Job hinzu. Der zweite Workflow überspringt sie dann auch.
+
 <PullRequestsForkRunCode />
 
 1. Erstellen Sie eine erste GitHub Actions `workflow`-Datei.
@@ -22,7 +26,9 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    Siehe die [GitHub Actions `runs-on`-Dokumentation][github actions runs-on]
    für einen vollständigen Überblick.
    (z.B.: `runs-on: ubuntu-latest`)
-6. Überprüfen Sie den Quellcode des Fork PR Branch.
+6. Checken Sie den Quellcode des Pull Requests aus.
+   Bei einem `pull_request`-Ereignis ist das GitHubs Merge-Commit aus dem PR-Branch und seinem Basis-Branch, nicht der Head-Commit des PR-Branches.
+   Die Benchmarks messen diesen Merge-Commit.
    (z.B.: `uses: actions/checkout@v6`)
 7. Führen Sie Ihre Benchmarks durch und speichern Sie die Ergebnisse in einer Datei.
    (z.B.: `cargo bench > benchmark_results.txt`)

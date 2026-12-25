@@ -82,6 +82,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     请参阅[如何选择边界][choose a boundary]。
     (例如：`--threshold-upper-boundary 0.20`)
 13. 设置 `--error-on-alert` 标志以便在生成警报时使命令失败。
+   只有当 GitLab 项目[要求流水线成功][gitlab successful pipeline]时，失败的作业才会阻止合并。
    请参阅[`--error-on-alert` 文档][alert err]了解完整概览。
    (例如：`--error-on-alert`)
 14. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
@@ -113,6 +114,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /zh/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [harnesses]: /zh/docs/harnesses/

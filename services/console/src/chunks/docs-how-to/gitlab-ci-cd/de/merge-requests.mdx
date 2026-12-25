@@ -88,6 +88,7 @@ Ohne ein früheres Ergebnis dort besteht der Job, ohne dass etwas verglichen wur
     Siehe [wie Sie eine Grenze wählen][choose a boundary].
     (z.B.: `--threshold-upper-boundary 0.20`)
 13. Setzen Sie das `--error-on-alert` Flag, um den Befehl bei Auslösung eines Alarms zum Abbruch zu bringen.
+    Ein fehlgeschlagener Job blockiert einen Merge nur, wenn das GitLab-Projekt [eine erfolgreiche Pipeline erfordert][gitlab successful pipeline].
     Siehe [die `--error-on-alert` Dokumentation][alert err] für einen vollständigen Überblick.
     (z.B.: `--error-on-alert`)
 14. Setzen Sie die `--adapter` Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
@@ -119,6 +120,7 @@ Ohne ein früheres Ergebnis dort besteht der Job, ohne dass etwas verglichen wur
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /de/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /de/docs/harnesses/rust/criterion/
 [harnesses]: /de/docs/harnesses/

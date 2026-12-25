@@ -112,6 +112,8 @@ To catch regressions, give each pull request's run the `percentage` test with
 run a changepoint model:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
 Both need `--threshold-measure` and `--threshold-metric` (see [ci.md](./ci.md)).
+In CI, build and push an image for each commit, and name it in `--image`: with a fixed tag, such as the
+`latest` above, both runs can measure the same code, and then no regression shows.
 
 Pass `--project` with `--image`, so the run reads the project's BMF version;
 without it, the run declares version 1 (see `local-runs.md`).
@@ -149,7 +151,8 @@ bencher run --project my-project --image my-project:latest --detach
 ```
 
 In a workflow, a detached run still needs `--github-actions`. Without it, Bencher posts no
-GitHub Check and no comment.
+GitHub Check and no comment. With it, `bencher run` fails and no job runs until the repository is linked
+to the project.
 
 On GitHub Actions, `--detach` with `--github-actions` sends the pull request with the job, and when
 the job finishes, Bencher posts the GitHub Check and the PR comment to the project's linked

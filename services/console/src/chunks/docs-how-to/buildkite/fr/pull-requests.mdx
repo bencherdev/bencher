@@ -84,6 +84,7 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
     Consultez [comment choisir une Limite][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 13. Définissez le flag `--error-on-alert` pour que la commande échoue si une alerte est générée.
+    Un job en échec ne bloque une fusion que si le dépôt [exige sa vérification d'état][github required status checks].
     Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
     (ex : `--error-on-alert`)
 14. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
@@ -113,6 +114,7 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
 [start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/fr/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /fr/docs/harnesses/rust/criterion/
 [harnesses]: /fr/docs/harnesses/

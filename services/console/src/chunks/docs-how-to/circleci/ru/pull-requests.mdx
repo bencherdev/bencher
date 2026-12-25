@@ -85,6 +85,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
     См., [как выбрать границу][choose a boundary].
     (например, `--threshold-upper-boundary 0.20`)
 14. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если создаётся предупреждение.
+   Неудачная задача блокирует слияние, только если репозиторий [требует ее проверку статуса][github required status checks].
    Смотрите [документацию `--error-on-alert`][alert err] для полного обзора.
    (например, `--error-on-alert`)
 15. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
@@ -117,6 +118,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[github required status checks]: https://docs.github.com/ru/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [harnesses]: /ru/docs/harnesses/

@@ -22,6 +22,7 @@ Jobが終了すると、Bencher自身がGitHubチェックを完了し、
 このパターンを上記の[フォークからのプルリクエスト][pull requests from forks]のワークフローと組み合わせて使用してください。
 
 まず、リポジトリをプロジェクトに一度だけリンクします。
+このリンクがないと、以下の両方のワークフローで`bencher run`が失敗します。Bencherが実行を拒否するため、Jobは実行されず、何も測定されません。
 
 1. Bencher Consoleで、プロジェクトの`Settings`を開き、次に`Connections`を開きます。
 2. GitHubカードで`Link repository`をクリックします。
@@ -55,7 +56,7 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 どちらの実行にも`--threshold-measure`と`--threshold-metric`が必要です。
 そのブランチに過去のベアメタルの結果がなければ、GitHub Checkは何も比較せずに成功します。
 
-どちらのワークフローも、リポジトリのルートにある`Dockerfile`から同じイメージをビルドします。
+それぞれのワークフローは、リポジトリのルートにある`Dockerfile`から自身のイメージをビルドします。
 次の[Criterion][criterion]用の`Dockerfile`をコミットしてください。これがないと、どちらのワークフローも`bencher run`の前に停止します。
 共有のベアメタルランナーはネットワークにアクセスできません。そのため、この`Dockerfile`はイメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
 
@@ -68,15 +69,15 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 2. `main`ブランチへの`push`イベントで実行します。
    (例: `on: push: branches: main`)
 3. プッシュされたコミットのイメージを`Dockerfile`からビルドし、[Bencherレジストリ][registry]にプッシュします。
-   プロジェクトのレジストリにイメージがすでにある場合は、このステップを省き、そのイメージを`--image`に指定します。
-   実行が測定するのは、イメージの中のコードです。
+   このステップを省けるのは、ほかの仕組みがコミットごとにイメージをプッシュする場合だけです。
+   `latest`のような固定のタグでは、両方のワークフローが同じコードを測定することがあります。
    (例: `docker build --tag "$IMAGE" .`)
 4. `--branch`オプションをベースブランチに、`--hash`オプションをプッシュされたコミットに設定します。
    プルリクエストは、自身のベースコミットの時点のこのブランチから始まります。
    (例: `--branch main`)
 5. 上記の[ベースブランチ][base branch]と同じオプションで、チェンジポイントモデルを設定します。
    (例: `--threshold-test changepoint`)
-6. `--image`オプションを、プッシュしたイメージに設定します。
+6. `--image`オプションを、プッシュされたコミットのイメージに設定します。
    どちらのワークフローでも`--testbed`オプションを省略し、両方でSpecの名前が使われるようにします。
    (例: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
 7. `--detach`フラグと`--github-actions`オプションを設定します。
@@ -108,15 +109,17 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 7. ジョブが実行されるマシンタイプを設定します。
    Jobを送信するだけなので、小さなマシンで十分です。
    (例: `runs-on: ubuntu-latest`)
-8. PRブランチのソースコードをチェックアウトします。
+8. プルリクエストのソースコードをチェックアウトします。
+   `pull_request`イベントでは、これはPRブランチのヘッドコミットではなく、PRブランチとそのベースブランチをGitHubがマージしたコミットです。
+   ベンチマークはそのマージコミットを測定します。
    (例: `uses: actions/checkout@v6`)
 9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
    (例: `uses: bencherdev/bencher@main`)
 10. [ベアメタルのベースブランチ][bare metal base branch]の`Dockerfile`からプルリクエストのベンチマークImageをビルドし、[Bencherレジストリ][registry]にプッシュします。
-    プロジェクトのレジストリにImageがすでにある場合は、このステップを省き、そのImageを`--image`に指定します。
-    実行が測定するのは、Imageの中のコードです。
+    このステップを省けるのは、ほかの仕組みがコミットごとにImageをビルドしてプッシュする場合だけです。その場合は、このコミットのImageを`--image`に指定します。
+    `latest`のような固定のタグでは、この実行とベースブランチの実行が同じコードを測定することがあり、その場合は性能の低下が現れません。
     ユーザー名にプロジェクトのスラッグ、パスワードにプロジェクトのAPIキーを使用してログインします。
-    タグはPRブランチの`git`ハッシュなので、各実行は自身のコードのImageを使用します。
+    タグはPRブランチの`git`ハッシュなので、コミットごとに専用のImageができます。その中のコードは、チェックアウトのステップで取得したマージコミットです。
     Imageに必要なものは[ベアメタルイメージ][images]を参照してください。
     (例: `docker build --tag "$IMAGE" .`)
 11. プルリクエストブランチのベンチマークを送信するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
@@ -144,7 +147,7 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 18. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
     別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
     (例: `--adapter rust_criterion`)
-19. `--image`オプションを、プッシュしたImageに設定します。
+19. `--image`オプションを、このコミットのImageに設定します。
     全体を把握するために[`--image`ドキュメント][image option]を参照してください。
     (例: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
 20. Jobを送信したらすぐに終了するように`--detach`フラグを設定します。

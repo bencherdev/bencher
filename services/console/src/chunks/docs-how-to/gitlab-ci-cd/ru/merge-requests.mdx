@@ -87,6 +87,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     См., [как выбрать границу][choose a boundary].
     (например, `--threshold-upper-boundary 0.20`)
 13. Установите флаг `--error-on-alert` для вызова ошибки команды, если будет сгенерировано предупреждение.
+   Неудачное задание блокирует слияние, только если проект GitLab [требует успешный конвейер][gitlab successful pipeline].
    Просмотрите [документацию по `--error-on-alert`][alert err] для полного обзора.
    (например, `--error-on-alert`)
 14. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
@@ -118,6 +119,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /ru/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [harnesses]: /ru/docs/harnesses/

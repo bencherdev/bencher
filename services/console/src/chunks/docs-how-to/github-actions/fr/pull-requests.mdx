@@ -52,7 +52,9 @@ Sans résultat antérieur à cet endroit, le GitHub Check réussit sans que rien
    Voir la [documentation `runs-on` de GitHub Actions][github actions runs-on]
    pour un aperçu complet.
    (ex : `runs-on: ubuntu-latest`)
-8. Validez le code source de la branche PR.
+8. Récupérez le code source de la pull request.
+   Lors d'un événement `pull_request`, il s'agit du commit de fusion de GitHub entre la branche PR et sa branche de base, et non du commit de tête de la branche PR.
+   Les benchmarks mesurent ce commit de fusion.
    (ex : `uses: actions/checkout@v6`)
 9. Installez le Bencher CLI en utilisant [l'Action GitHub][bencher cli github action].
    (ex : `uses: bencherdev/bencher@main`)
@@ -113,6 +115,7 @@ Sans résultat antérieur à cet endroit, le GitHub Check réussit sans que rien
     Consultez [comment choisir une Limite][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 18. Définissez le drapeau `--error-on-alert` pour échouer la commande si une Alerte est générée.
+   Un job en échec ne bloque une fusion que si le dépôt [exige cette vérification][github required status checks].
    Voir [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex : `--error-on-alert`)
 19. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
@@ -134,6 +137,7 @@ Sans résultat antérieur à cet endroit, le GitHub Check réussit sans que rien
 [github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
 [github token permissions security]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/fr/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[github required status checks]: https://docs.github.com/fr/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/fr/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication

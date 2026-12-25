@@ -95,6 +95,10 @@ It needs `--start-point` and `--start-point-reset`: without the reset, a second 
 pull request's own first push. Do not add `--iter` to it: each iteration is checked against the earlier
 ones of the same run first, unless `--fold` makes 1 result of them, at BMF version 0.
 
+On a `pull_request` event, `actions/checkout` takes GitHub's merge commit of the PR branch and its base
+branch, so the benchmarks measure that merge commit, not the head commit in `--hash`.
+`--error-on-alert` fails the job. A failed job blocks a merge only if the repository requires that check.
+
 ### PR Comment Options
 
 | Flag | Purpose |
@@ -124,14 +128,16 @@ With only an `ubuntu-latest` run on `main`, the check passes with nothing compar
 Leave `--testbed` out of both.
 
 Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
-never benchmarks an old image. The build needs a `Dockerfile` committed at the root of the repository:
+never benchmarks an old image. The pull request's image is tagged with the head commit and holds GitHub's
+merge commit. The build needs a `Dockerfile` committed at the root of the repository:
 without one, the job stops before `bencher run`, so write it with the workflows. See
 [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for the image, whose entrypoint runs the
 benchmarks here. Before the push, log in to `registry.bencher.dev`: the username is the project slug,
 and the password is the project's API key. With a user API key, the username is the user's email. The
 command is in [Build and Push](./bare-metal.md#build-and-push), and its step needs `BENCHER_API_KEY`
-in its `env:`. If the project's registry already has the image to measure, leave out the login, the
-build, and the push, and name that image in `--image`.
+in its `env:`. Leave out the login, the build, and the push only if something else builds and pushes an
+image for each commit, and name the image of that commit in `--image`. With a fixed tag, such as `latest`,
+the pull request and the base branch can measure the same code, and then no regression shows.
 
 ```yaml
 # on: push, to main
@@ -201,9 +207,9 @@ submit_pr_benchmarks:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 ```
 
-The submit is refused when the server has no GitHub App, the project is unclaimed, or the project
-has no connected linked repository for the workflow's repository. The CLI refuses the run against a
-server older than v0.6.18.
+`bencher run` fails and no job runs when the server has no GitHub App, the project is unclaimed, or the
+project has no connected linked repository for the workflow's repository. This is true for both workflows.
+The CLI refuses the run against a server older than v0.6.18.
 `--error-on-alert` conflicts with `--detach`: an alert fails the GitHub Check instead.
 The check belongs to Bencher's GitHub App, so a required status check must name the app as its source.
 If the app's installation has not approved Checks and Pull requests write, the post fails and the

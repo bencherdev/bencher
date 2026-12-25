@@ -1,5 +1,9 @@
 import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 
+This workflow runs for each pull request, not only for those from forks.
+If you also have a workflow for pull requests from the same repository, each of those runs its benchmarks 2 times and also gets a `fork/` branch.
+In that case, add `if: github.event.pull_request.head.repo.full_name != github.repository` to the job. The second workflow then skips them too.
+
 <PullRequestsForkRunCode />
 
 1. Create a first GitHub Actions `workflow` file.
@@ -22,7 +26,9 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    See the [GitHub Actions `runs-on` documentation][github actions runs-on]
    for a full overview.
    (ex: `runs-on: ubuntu-latest`)
-6. Checkout the fork PR branch source code.
+6. Checkout the source code of the pull request.
+   On a `pull_request` event, that is GitHub's merge commit of the PR branch and its base branch, not the head commit of the PR branch.
+   The benchmarks measure that merge commit.
    (ex: `uses: actions/checkout@v6`)
 7. Run your benchmarks and save the results to a file.
    (ex: `cargo bench > benchmark_results.txt`)

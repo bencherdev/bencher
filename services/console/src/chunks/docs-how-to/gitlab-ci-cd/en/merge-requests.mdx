@@ -88,6 +88,7 @@ Without an earlier result there, the job passes with nothing compared.
     See [how to choose a Boundary][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
 13. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+   A failed job blocks a merge only if the GitLab project [requires a successful pipeline][gitlab successful pipeline].
    See [the `--error-on-alert` docs][alert err] for a full overview.
    (ex: `--error-on-alert`)
 14. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
@@ -120,6 +121,7 @@ Without an earlier result there, the job passes with nothing compared.
 [start point reset]: /docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[gitlab successful pipeline]: https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge
 [alert err]: /docs/concepts/thresholds/#--error-on-alert
 [criterion]: /docs/harnesses/rust/criterion/
 [harnesses]: /docs/harnesses/

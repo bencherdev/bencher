@@ -52,7 +52,9 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    См. [документацию GitHub Actions `runs-on`][github actions runs-on]
    для полного обзора.
    (пример: `runs-on: ubuntu-latest`)
-8. Проверьте исходный код ветки PR.
+8. Получите исходный код pull request.
+   При событии `pull_request` это merge-коммит GitHub из ветки PR и ее базовой ветки, а не head-коммит ветки PR.
+   Бенчмарки измеряют этот merge-коммит.
    (пример: `uses: actions/checkout@v6`)
 9. Установите Bencher CLI с использованием [GitHub Action][bencher cli github action].
    (пример: `uses: bencherdev/bencher@main`)
@@ -113,6 +115,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     См., [как выбрать границу][choose a boundary].
     (например, `--threshold-upper-boundary 0.20`)
 18. Установите флаг `--error-on-alert`, чтобы команда завершалась неудачей, если генерируется предупреждение.
+   Неудачный job блокирует слияние, только если репозиторий [требует эту проверку][github required status checks].
    См. [документацию `--error-on-alert`][alert err] для полного обзора.
    (пример: `--error-on-alert`)
 19. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
@@ -134,6 +137,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
 [github token permissions security]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[github required status checks]: https://docs.github.com/ru/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/ru/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication

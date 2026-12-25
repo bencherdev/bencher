@@ -43,7 +43,9 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 7. 작업을 실행할 머신의 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
-8. PR 브랜치의 소스 코드를 체크아웃합니다.
+8. Pull request의 소스 코드를 체크아웃합니다.
+   `pull_request` 이벤트에서 이것은 PR 브랜치의 헤드 커밋이 아니라, GitHub가 PR 브랜치와 그 기본 브랜치를 병합한 커밋입니다.
+   벤치마크는 그 병합 커밋을 측정합니다.
    (예: `uses: actions/checkout@v6`)
 9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
@@ -100,6 +102,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
     (예: `--threshold-upper-boundary 0.20`)
 18. 알림이 생성되면 명령어를 실패시키도록 `--error-on-alert` 플래그를 설정합니다.
+   실패한 작업은 저장소가 [그 검사를 필수로 요구하는][github required status checks] 경우에만 병합을 막습니다.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
    (예: `--error-on-alert`)
 19. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
@@ -120,6 +123,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
 [github token permissions security]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[github required status checks]: https://docs.github.com/ko/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
