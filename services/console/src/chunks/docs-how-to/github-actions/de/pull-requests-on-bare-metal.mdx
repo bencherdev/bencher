@@ -58,8 +58,9 @@ Führen Sie auch den Basis-Branch auf Bare Metal aus, vor dem ersten Pull Reques
 Beide Läufe brauchen `--threshold-measure` und `--threshold-metric`.
 Ohne ein früheres Bare-Metal-Ergebnis auf diesem Branch besteht der GitHub Check, ohne dass etwas verglichen wurde.
 
-Beide Workflows bauen dasselbe Image. Dieses `Dockerfile` ist für [Criterion][criterion].
-Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt es die Abhängigkeiten herunter und baut die Benchmarks, wenn Sie das Image bauen.
+Beide Workflows bauen dasselbe Image aus einem `Dockerfile` im Wurzelverzeichnis des Repositorys.
+Committen Sie dieses, es ist für [Criterion][criterion]. Ohne das `Dockerfile` brechen beide Workflows vor `bencher run` ab.
+Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt das `Dockerfile` die Abhängigkeiten herunter und baut die Benchmarks, wenn Sie das Image bauen.
 
 <BareMetalDockerfile />
 
@@ -69,7 +70,9 @@ Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt e
    (z.B.: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. Ausführung bei `push`-Ereignissen auf den `main`-Branch.
    (z.B.: `on: push: branches: main`)
-3. Bauen Sie das Image des gepushten Commits und pushen Sie es in [die Bencher-Registry][registry], wie im Pull-Request-Workflow unten.
+3. Bauen Sie das Image des gepushten Commits aus dem `Dockerfile` und pushen Sie es in [die Bencher-Registry][registry].
+   Wenn die Registry des Projekts Ihr Image schon enthält, lassen Sie diesen Schritt weg und nennen Sie dieses Image in `--image`.
+   Der Lauf misst den Code im Image.
    (z.B.: `docker build --tag "$IMAGE" .`)
 4. Setzen Sie die Option `--branch` auf den Basis-Branch und die Option `--hash` auf den gepushten Commit.
    Der Pull Request beginnt bei diesem Branch an seinem eigenen Basis-Commit.
@@ -109,7 +112,10 @@ Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt e
    (z.B.: `uses: actions/checkout@v6`)
 9. Installieren Sie die Bencher CLI mithilfe [der GitHub Action][bencher cli github action].
    (z.B.: `uses: bencherdev/bencher@main`)
-10. Bauen Sie das Benchmark-Image des Pull Requests und pushen Sie es in [die Bencher-Registry][registry].
+10. Bauen Sie das Benchmark-Image des Pull Requests aus dem `Dockerfile` unter [Basis-Branch auf Bare Metal][bare metal base branch]
+    und pushen Sie es in [die Bencher-Registry][registry].
+    Wenn die Registry des Projekts Ihr Image schon enthält, lassen Sie diesen Schritt weg und nennen Sie dieses Image in `--image`.
+    Der Lauf misst den Code im Image.
     Melden Sie sich mit dem Projekt-Slug als Benutzernamen und dem API-Schlüssel des Projekts als Passwort an.
     Der Tag ist der `git`-Hash des PR-Branches, sodass jeder Lauf das Image seines eigenen Codes erhält.
     Siehe [Bare Metal Images][images] dafür, was ein Image braucht.
@@ -215,5 +221,6 @@ erhält er für diese einen zweiten Kommentar, vom GitHub Actions Bot.
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #basis-branch
+[bare metal base branch]: #basis-branch-auf-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-aus-forks

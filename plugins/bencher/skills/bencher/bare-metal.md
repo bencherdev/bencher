@@ -49,6 +49,7 @@ bencher run --project my-project --image my-project:latest --spec intel-v1
 ### Writing a Dockerfile
 
 The image must contain everything needed to run benchmarks.
+Commit the `Dockerfile` at the root of the repository, where a CI workflow's `docker build` looks for it.
 The command passed to `bencher run` executes inside the container.
 
 Example for Rust (Criterion):
@@ -83,10 +84,11 @@ RUN pip install -e ".[bench]"
 A claimed project's repository needs a login first. With a project API key
 (`bencher_run_*`), the username is the project slug. With a user API key
 (`bencher_user_*`), it is the user's email. The password is the key, read here from
-`BENCHER_API_KEY`.
+`BENCHER_API_KEY`. Bencher Cloud's runners are x86_64, so an image built on an ARM machine, such as an
+Apple silicon Mac, needs `--platform linux/amd64`.
 ```bash
 docker login registry.bencher.dev -u my-project --password-stdin <<< "$BENCHER_API_KEY"
-docker build -t registry.bencher.dev/my-project:latest .
+docker build --platform linux/amd64 -t registry.bencher.dev/my-project:latest .
 docker push registry.bencher.dev/my-project:latest
 ```
 

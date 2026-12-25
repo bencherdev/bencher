@@ -1,0 +1,23 @@
+import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+
+## Сборка образа
+
+Образу нужны код ваших бенчмарков, его инструментарий и зависимости, а также точка входа, которая запускает бенчмарки и печатает вывод оболочки бенчмаркинга.
+Если у образа нет точки входа, передайте эту команду в `bencher run`.
+
+Этот `Dockerfile` предназначен для [Criterion][criterion].
+Он загружает зависимости и собирает бенчмарки внутри образа, потому что у [общих Runner на выделенном оборудовании][runner] нет доступа к сети.
+Для другой [оболочки бенчмаркинга][harnesses] измените инструментарий в `FROM`, сборку в `RUN` и команду в `ENTRYPOINT`.
+
+<BareMetalDockerfile />
+
+Runner'ы Bencher Cloud работают на x86_64, поэтому на машине с ARM, например на Mac с Apple silicon, собирайте образ командой `docker build --platform linux/amd64`.
+
+Затем [отправьте образ][push] в реестр Bencher.
+О том, как собирать и отправлять его в CI, читайте в разделе [Pull Requests на выделенном оборудовании][ci].
+
+[criterion]: /ru/docs/harnesses/rust/criterion/
+[runner]: /ru/docs/concepts/bare-metal/#runner
+[harnesses]: /ru/docs/harnesses/
+[push]: /ru/docs/start/bare-metal/#отправка-образа-бенчмарка
+[ci]: /ru/docs/guides/github-actions/#pull-requests-на-выделенном-оборудовании

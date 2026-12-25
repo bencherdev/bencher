@@ -1,0 +1,23 @@
+import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+
+## Construir una Imagen
+
+Una Imagen necesita tu código de benchmark, su toolchain y sus dependencias, y un entrypoint que ejecute los benchmarks e imprima la salida del arnés.
+Si la Imagen no tiene entrypoint, pasa ese comando a `bencher run`.
+
+Este `Dockerfile` es para [Criterion][criterion].
+Descarga las dependencias y compila los benchmarks dentro de la Imagen, porque los [Runners Bare Metal compartidos][runner] no tienen acceso a la red.
+Para otro [arnés de benchmark][harnesses], cambia la toolchain en `FROM`, la compilación en `RUN` y el comando en `ENTRYPOINT`.
+
+<BareMetalDockerfile />
+
+Los Runners de Bencher Cloud son x86_64, así que en una máquina ARM, como un Mac con Apple silicon, construye la Imagen con `docker build --platform linux/amd64`.
+
+Después, [sube la Imagen][push] al registro de Bencher.
+Para construirla y subirla en CI, consulta [Pull Requests en Bare Metal][ci].
+
+[criterion]: /es/docs/harnesses/rust/criterion/
+[runner]: /es/docs/concepts/bare-metal/#runner
+[harnesses]: /es/docs/harnesses/
+[push]: /es/docs/start/bare-metal/#sube-tu-imagen-de-benchmark
+[ci]: /es/docs/guides/github-actions/#pull-requests-en-bare-metal

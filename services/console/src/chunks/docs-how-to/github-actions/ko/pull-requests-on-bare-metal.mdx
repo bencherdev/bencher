@@ -54,8 +54,9 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
 두 실행 모두 `--threshold-measure`와 `--threshold-metric`이 필요합니다.
 그 브랜치에 이전 베어 메탈 결과가 없으면 GitHub Check는 아무것도 비교하지 않고 통과합니다.
 
-두 워크플로는 같은 이미지를 빌드합니다. 이 `Dockerfile`은 [Criterion][criterion]용입니다.
-공유 베어 메탈 러너는 네트워크에 접근할 수 없으므로, 이미지를 빌드할 때 의존성을 다운로드하고 벤치마크를 빌드합니다.
+두 워크플로는 저장소 루트에 있는 `Dockerfile`로 같은 이미지를 빌드합니다.
+다음 `Dockerfile`을 커밋하세요. 이것은 [Criterion][criterion]용입니다. 이 파일이 없으면 두 워크플로는 `bencher run` 전에 중단됩니다.
+공유 베어 메탈 러너는 네트워크에 접근할 수 없으므로, 이 `Dockerfile`은 이미지를 빌드할 때 의존성을 다운로드하고 벤치마크를 빌드합니다.
 
 <BareMetalDockerfile />
 
@@ -65,7 +66,9 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
    (예: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. `main` 브랜치에 대한 `push` 이벤트에서 실행합니다.
    (예: `on: push: branches: main`)
-3. 아래의 pull request 워크플로처럼, 푸시된 커밋의 이미지를 빌드하여 [Bencher 레지스트리][registry]에 푸시합니다.
+3. `Dockerfile`로 푸시된 커밋의 이미지를 빌드하여 [Bencher 레지스트리][registry]에 푸시합니다.
+   프로젝트의 레지스트리에 이미지가 이미 있으면 이 단계를 빼고 `--image`에 그 이미지를 지정합니다.
+   실행은 이미지 안의 코드를 측정합니다.
    (예: `docker build --tag "$IMAGE" .`)
 4. `--branch` 옵션을 기본 브랜치로, `--hash` 옵션을 푸시된 커밋으로 설정합니다.
    Pull request는 자신의 기준 커밋 시점의 이 브랜치에서 시작합니다.
@@ -105,7 +108,9 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
    (예: `uses: actions/checkout@v6`)
 9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
-10. pull request의 벤치마크 Image를 빌드하고 [Bencher 레지스트리][registry]에 푸시합니다.
+10. [베어 메탈의 기본 브랜치][bare metal base branch]에 있는 `Dockerfile`로 pull request의 벤치마크 Image를 빌드하고 [Bencher 레지스트리][registry]에 푸시합니다.
+    프로젝트의 레지스트리에 Image가 이미 있으면 이 단계를 빼고 `--image`에 그 Image를 지정합니다.
+    실행은 Image 안의 코드를 측정합니다.
     프로젝트 슬러그를 사용자 이름으로, 프로젝트의 API 키를 비밀번호로 사용하여 로그인합니다.
     태그는 PR 브랜치의 `git` 해시이므로, 각 실행은 자신의 코드로 만든 Image를 사용합니다.
     Image에 필요한 것은 [베어 메탈 이미지][images]를 참조하세요.
@@ -204,5 +209,6 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #기본-브랜치
+[bare metal base branch]: #베어-메탈의-기본-브랜치
 [pull requests]: #pull-requests
 [pull requests from forks]: #포크로부터의-풀-리퀘스트

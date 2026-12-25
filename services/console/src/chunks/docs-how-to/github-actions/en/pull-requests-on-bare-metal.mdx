@@ -58,8 +58,9 @@ Run the base Branch on Bare Metal too, before the first pull request, with a cha
 Both runs need `--threshold-measure` and `--threshold-metric`.
 Without an earlier Bare Metal result on that Branch, the GitHub Check passes with nothing compared.
 
-Both workflows build the same Image. This `Dockerfile` is for [Criterion][criterion].
-Shared Bare Metal Runners have no network access, so it downloads the dependencies and builds the benchmarks when you build the Image.
+Both workflows build the same Image from a `Dockerfile` at the root of the repository.
+Commit this one, which is for [Criterion][criterion]. Without it, both workflows stop before `bencher run`.
+Shared Bare Metal Runners have no network access, so the `Dockerfile` downloads the dependencies and builds the benchmarks when you build the Image.
 
 <BareMetalDockerfile />
 
@@ -69,18 +70,20 @@ Shared Bare Metal Runners have no network access, so it downloads the dependenci
    (ex: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. Run on `push` events to the `main` branch.
    (ex: `on: push: branches: main`)
-3. Build the Image of the pushed commit, and push it to [the Bencher registry][registry], as in the pull request workflow below.
+3. Build the Image of the pushed commit from the `Dockerfile`, and push it to [the Bencher registry][registry].
+   If your Image is already in the Project's registry, leave this step out and name it in `--image`.
+   The run measures the code in it.
    (ex: `docker build --tag "$IMAGE" .`)
 4. Set the `--branch` option to the base Branch, and the `--hash` option to the pushed commit.
    The pull request starts from this Branch at its own base commit.
    (ex: `--branch main`)
-5. Set the changepoint model, with the same options as in [the Base Branch][base branch] above.
+5. Set the changepoint model, with the options of [the Base Branch][base branch] above.
    (ex: `--threshold-test changepoint`)
 6. Set the `--image` option to the Image that you pushed.
-   Leave out the `--testbed` option in both workflows, so that both use the name of the Spec.
+   Leave `--testbed` out of both workflows, so that both use the name of the Spec.
    (ex: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
 7. Set the `--detach` flag and the `--github-actions` option.
-   A `push` event has no pull request, so Bencher posts a GitHub Check on the commit and no comment.
+   A `push` event has no pull request, so Bencher posts a GitHub Check and no comment.
    (ex: `--detach`)
 
 ### Bare Metal Pull Request
@@ -110,7 +113,10 @@ Shared Bare Metal Runners have no network access, so it downloads the dependenci
    (ex: `uses: actions/checkout@v6`)
 9. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
-10. Build the pull request's benchmark Image, and push it to [the Bencher registry][registry].
+10. Build the pull request's benchmark Image from the `Dockerfile` in [Bare Metal Base Branch][bare metal base branch],
+    and push it to [the Bencher registry][registry].
+    If your Image is already in the Project's registry, leave this step out and name it in `--image`.
+    The run measures the code in it.
     Log in with the Project slug as the username and the Project's API key as the password.
     The tag is the PR branch `git` hash, so each run gets the Image of its own code.
     See [Bare Metal Images][images] for what an Image needs.
@@ -218,5 +224,6 @@ it gets a second comment for them, from the GitHub Actions bot.
 [command argument]: /docs/concepts/bencher-run/#benchmark-command
 
 [base branch]: #base-branch
+[bare metal base branch]: #bare-metal-base-branch
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-from-forks

@@ -1,0 +1,23 @@
+import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+
+## イメージをビルドする
+
+イメージには、ベンチマークのコード、そのツールチェーンと依存関係、そしてベンチマークを実行してハーネスの出力を表示するエントリポイントが必要です。
+イメージにエントリポイントがない場合は、代わりにそのコマンドを`bencher run`に渡します。
+
+この`Dockerfile`は[Criterion][criterion]用です。
+[共有ベアメタルRunner][runner]にはネットワークアクセスがないため、イメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
+別の[ベンチマークハーネス][harnesses]では、`FROM`のツールチェーン、`RUN`のビルド、`ENTRYPOINT`のコマンドを変更します。
+
+<BareMetalDockerfile />
+
+Bencher CloudのRunnerはx86_64です。そのため、Apple siliconのMacなどのARMマシンでは、`docker build --platform linux/amd64`でイメージをビルドします。
+
+次に、Bencherレジストリに[イメージをプッシュ][push]します。
+CIでビルドしてプッシュする方法は、[ベアメタル上のプルリクエスト][ci]を参照してください。
+
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[runner]: /ja/docs/concepts/bare-metal/#runner
+[harnesses]: /ja/docs/harnesses/
+[push]: /ja/docs/start/bare-metal/#ベンチマークイメージをプッシュする
+[ci]: /ja/docs/guides/github-actions/#ベアメタル上のプルリクエスト
