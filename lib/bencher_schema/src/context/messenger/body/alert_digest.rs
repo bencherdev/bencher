@@ -50,14 +50,12 @@ impl AlertDigestBody {
         token: &Jwt,
         now: DateTime,
     ) -> Self {
-        let mut unsubscribe_url = console_link(console_url, "/auth/unsubscribe");
-        unsubscribe_url.set_fragment(Some(&format!("token={}", token.as_ref())));
         Self {
             projects,
             now,
             console_url: console_url.clone(),
             settings_url: console_link(console_url, &format!("/console/users/{user}/settings")),
-            unsubscribe_url,
+            unsubscribe_url: unsubscribe_url(console_url, token),
         }
     }
 
@@ -384,6 +382,13 @@ impl FmtBody for AlertDigestBody {
     }
 }
 
+/// The page whose one press turns off what the token names, with the token in its fragment.
+pub(super) fn unsubscribe_url(console_url: &Url, token: &Jwt) -> Url {
+    let mut url = console_link(console_url, "/auth/unsubscribe");
+    url.set_fragment(Some(&format!("token={}", token.as_ref())));
+    url
+}
+
 /// Where a mail client's own unsubscribe button posts: the API's endpoint, through the console's
 /// relay, with the token in its query.
 pub fn list_unsubscribe_url(console_url: &Url, token: &Jwt) -> Url {
@@ -393,7 +398,7 @@ pub fn list_unsubscribe_url(console_url: &Url, token: &Jwt) -> Url {
 }
 
 /// The console's page at `path`.
-fn console_link(console_url: &Url, path: &str) -> Url {
+pub(super) fn console_link(console_url: &Url, path: &str) -> Url {
     let mut url = console_url.clone();
     url.set_path(path);
     url.set_query(None);

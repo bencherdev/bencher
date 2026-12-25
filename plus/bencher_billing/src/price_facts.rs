@@ -229,6 +229,11 @@ pub enum CentsError {
 }
 
 impl Cents {
+    pub fn is_zero(self) -> bool {
+        let Self(picocents) = self;
+        picocents == 0
+    }
+
     /// An amount as Stripe gives it: its decimal, or else its whole cents.
     fn read(decimal: Option<&str>, cents: Option<i64>) -> Result<Option<Self>, CentsError> {
         match (decimal, cents) {

@@ -31,6 +31,8 @@ mod changepoints;
 mod commit_titles;
 mod database;
 #[cfg(feature = "plus")]
+mod email_task;
+#[cfg(feature = "plus")]
 mod grace;
 #[cfg(feature = "plus")]
 mod handouts;
@@ -51,6 +53,8 @@ mod relay;
 mod runner_update;
 #[cfg(feature = "plus")]
 mod stats;
+#[cfg(feature = "plus")]
+mod usage_alerts;
 
 #[cfg(feature = "plus")]
 pub use crate::model::project::artifact::{ArtifactLimit, ArtifactLimits};
@@ -78,7 +82,9 @@ pub use indexer::{IndexError, Indexer};
 #[cfg(all(test, feature = "plus"))]
 pub(crate) use messenger::FmtBody;
 #[cfg(feature = "plus")]
-pub use messenger::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
+pub use messenger::{
+    AlertDigestBody, RunnerStatusBody, ServerStatsBody, UsageAlertBody, list_unsubscribe_url,
+};
 pub use messenger::{
     Body, Button, ButtonBody, Clipboard, Email, Message, Messenger, NewUserBody, SignInBody,
 };
@@ -99,6 +105,8 @@ pub use runner_update::RunnerUpdate;
 pub use stats::StatsSettings;
 #[cfg(feature = "plus")]
 pub use tokio_util::sync::CancellationToken;
+#[cfg(feature = "plus")]
+pub use usage_alerts::UsageAlerts;
 
 pub struct ApiContext {
     pub console_url: Url,
@@ -177,6 +185,9 @@ pub struct ApiContext {
     /// Sends each user their daily alert digest, for a server with SMTP.
     #[cfg(feature = "plus")]
     pub alert_digests: AlertDigests,
+    /// Sends each usage alert to the Leaders of its organization, for a server with SMTP.
+    #[cfg(feature = "plus")]
+    pub usage_alerts: UsageAlerts,
     /// Runner self-update URL construction and cloud channel checksum cache.
     #[cfg(feature = "plus")]
     pub runner_update: RunnerUpdate,

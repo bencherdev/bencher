@@ -5,13 +5,17 @@ use std::{
 
 use bencher_json::{Clock, DateTime};
 use bencher_token::TokenKey;
-use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
+use diesel::r2d2::{ConnectionManager, Pool};
 use slog::Logger;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use super::{Database, DbConnection, Email, Message, Messenger, with_grace};
+use super::{
+    Database, DbConnection, Messenger,
+    email_task::{Mailer, Sent, read_conn},
+    with_grace,
+};
 use crate::model::user::digest::Digest;
 
 /// Owns the task that sends each user their daily alert digest.
@@ -72,25 +76,6 @@ impl AlertDigests {
     }
 }
 
-/// How the task sends an email, apart from the task so a test can answer for SMTP.
-trait Mailer {
-    fn deliver(
-        &self,
-        log: &Logger,
-        message: Message,
-    ) -> impl Future<Output = Result<(), mail_send::Error>> + Send;
-}
-
-impl Mailer for Email {
-    fn deliver(
-        &self,
-        log: &Logger,
-        message: Message,
-    ) -> impl Future<Output = Result<(), mail_send::Error>> + Send {
-        self.send_and_wait(log, message)
-    }
-}
-
 /// Wake at the top of every UTC hour and send the digests due then, until `shutdown`.
 async fn run<M: Mailer>(sender: Sender<M>, shutdown: CancellationToken, log: Logger) {
     loop {
@@ -128,7 +113,7 @@ impl<M: Mailer> Sender<M> {
     async fn wake(&self, log: &Logger, shutdown: &CancellationToken) {
         let now = self.clock.now();
         let digests = {
-            let Some(mut conn) = shutdown.run_until_cancelled(self.read()).await else {
+            let Some(mut conn) = shutdown.run_until_cancelled(read_conn(&self.reader)).await else {
                 return;
             };
             Digest::select(&mut conn, now)
@@ -148,7 +133,7 @@ impl<M: Mailer> Sender<M> {
                 shutdown
                     .run_until_cancelled(self.mark(log, &digest))
                     .await
-                    .map(|()| Sent::Mark)
+                    .map(|()| Sent::Settled)
             } else {
                 let wanted = self.is_wanted(log, &digest);
                 match shutdown.run_until_cancelled(wanted).await {
@@ -158,7 +143,7 @@ impl<M: Mailer> Sender<M> {
                 }
                 let sent = with_grace(shutdown, async {
                     let sent = self.send(log, &digest, now).await;
-                    if let Sent::Mark = sent {
+                    if let Sent::Settled = sent {
                         self.mark(log, &digest).await;
                     }
                     sent
@@ -178,7 +163,7 @@ impl<M: Mailer> Sender<M> {
     /// Whether the user still gets the digest. A read that fails leaves the digest to the next
     /// wake.
     async fn is_wanted(&self, log: &Logger, digest: &Digest) -> bool {
-        let wanted = digest.is_wanted(&mut *self.read().await);
+        let wanted = digest.is_wanted(&mut *read_conn(&self.reader).await);
         wanted.unwrap_or_else(|e| {
             slog::error!(log, "Failed to read whether a user still gets their alert digest, the next wake tries again"; "user" => %digest.user.uuid, "error" => %e);
             false
@@ -196,11 +181,11 @@ impl<M: Mailer> Sender<M> {
             },
         };
         let Err(e) = self.mailer.deliver(log, message).await else {
-            return Sent::Mark;
+            return Sent::Settled;
         };
         let sent = Sent::from(&e);
         match sent {
-            Sent::Mark => {
+            Sent::Settled => {
                 slog::error!(log, "An alert digest was refused, so it is not sent again"; "user" => %user, "error" => %e);
             },
             Sent::Keep => {
@@ -219,57 +204,11 @@ impl<M: Mailer> Sender<M> {
             slog::error!(log, "Failed to mark an alert digest sent"; "user" => %digest.user.uuid, "error" => %e);
         }
     }
-
-    async fn read(&self) -> PooledConnection<ConnectionManager<DbConnection>> {
-        loop {
-            if let Some(conn) = self.reader.try_get() {
-                return conn;
-            }
-            tokio::time::sleep(self.reader.connection_timeout()).await;
-        }
-    }
-}
-
-/// What the result of a send does to the user's mark, and to the rest of the wake.
-enum Sent {
-    /// Move the mark: the digest went out, or a 5xx reply refused it for good.
-    Mark,
-    /// Leave the mark, so the next wake sends the digest again.
-    Keep,
-    /// Leave the mark, and send nothing more this wake: every send would fail the same way.
-    Stop,
-}
-
-impl From<&mail_send::Error> for Sent {
-    fn from(error: &mail_send::Error) -> Self {
-        match error {
-            mail_send::Error::UnexpectedReply(reply) => {
-                if (500..600).contains(&reply.code) {
-                    Self::Mark
-                } else {
-                    Self::Keep
-                }
-            },
-            mail_send::Error::Io(_)
-            | mail_send::Error::Tls(_)
-            | mail_send::Error::UnparseableReply
-            | mail_send::Error::InvalidTLSName
-            | mail_send::Error::Timeout
-            | mail_send::Error::MissingStartTls
-            | mail_send::Error::Auth(_)
-            | mail_send::Error::AuthenticationFailed(_)
-            | mail_send::Error::MissingCredentials
-            | mail_send::Error::UnsupportedAuthMechanism
-            | mail_send::Error::MissingMailFrom => Self::Stop,
-            mail_send::Error::Base64(_) | mail_send::Error::MissingRcptTo => Self::Keep,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::VecDeque,
         sync::{
             Arc, Mutex,
             atomic::{AtomicBool, Ordering},
@@ -282,7 +221,6 @@ mod tests {
         project::{alert::AlertStatus, boundary::BoundaryLimit},
         system::config::JsonSmtp,
     };
-    use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
     use diesel::{
         Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
         connection::SimpleConnection as _,
@@ -295,7 +233,14 @@ mod tests {
 
     use super::{AlertDigests, Mailer, Sender, run};
     use crate::{
-        context::{Database, DbConnection, Email, Message, Messenger, SHUTDOWN_GRACE},
+        context::{
+            Database, DbConnection, Email, Message, Messenger, SHUTDOWN_GRACE,
+            email_task::test::{
+                Answer, Mailbox, authentication, clock, console_url, discard, io, joined, reply,
+                stop_time, tls, token_key,
+            },
+            messenger::SendError,
+        },
         macros::sql::last_insert_rowid,
         model::{
             organization::OrganizationId,
@@ -1049,7 +994,7 @@ mod tests {
     }
 
     impl Mailer for Arc<Relay> {
-        async fn deliver(&self, _log: &Logger, message: Message) -> Result<(), mail_send::Error> {
+        async fn deliver(&self, _log: &Logger, message: Message) -> Result<(), SendError> {
             let sends = self.taken.lock().unwrap().len();
             if self.kill == KillAt::Send(sends) {
                 self.stop().await;
@@ -1059,84 +1004,6 @@ mod tests {
                 self.stop().await;
             }
             Ok(())
-        }
-    }
-
-    /// How a [`Mailbox`] answers a send.
-    enum Answer {
-        Fail(mail_send::Error),
-        /// Succeed after this long.
-        Slow(Duration),
-        /// Run this, then succeed.
-        During(Box<dyn FnOnce() + Send>),
-    }
-
-    /// Keeps each recipient a send was asked for, and when, and answers each send with the next
-    /// of its answers, or success once they run out.
-    struct Mailbox {
-        sent: Mutex<Vec<(String, Instant)>>,
-        answers: Mutex<VecDeque<Answer>>,
-    }
-
-    impl Mailbox {
-        fn new<const N: usize>(answers: [Answer; N]) -> Arc<Self> {
-            Arc::new(Self {
-                sent: Mutex::new(Vec::new()),
-                answers: Mutex::new(answers.into()),
-            })
-        }
-
-        fn sent(&self) -> Vec<String> {
-            self.sent
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(email, _)| email.clone())
-                .collect()
-        }
-
-        /// Wait until `count` sends have begun, for at most a few hours of the paused clock.
-        async fn until_sent(&self, count: usize) {
-            let sent = async {
-                while self.sent.lock().unwrap().len() < count {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
-            };
-            tokio::time::timeout(Duration::from_hours(3), sent)
-                .await
-                .expect("Too few sends");
-        }
-
-        /// Each recipient, with how long after `started` its send began.
-        fn times(&self, started: Instant) -> Vec<(String, Duration)> {
-            self.sent
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(email, at)| (email.clone(), *at - started))
-                .collect()
-        }
-    }
-
-    impl Mailer for Arc<Mailbox> {
-        async fn deliver(&self, _log: &Logger, message: Message) -> Result<(), mail_send::Error> {
-            self.sent
-                .lock()
-                .unwrap()
-                .push((message.to_email, Instant::now()));
-            let answer = self.answers.lock().unwrap().pop_front();
-            match answer {
-                None => Ok(()),
-                Some(Answer::Fail(failure)) => Err(failure),
-                Some(Answer::Slow(slow)) => {
-                    tokio::time::sleep(slow).await;
-                    Ok(())
-                },
-                Some(Answer::During(during)) => {
-                    during();
-                    Ok(())
-                },
-            }
         }
     }
 
@@ -1396,28 +1263,6 @@ mod tests {
         }
     }
 
-    /// How long `stopping` takes to finish, for at most a minute of the paused clock.
-    async fn stop_time(stopping: impl Future<Output = ()>) -> Duration {
-        let started = Instant::now();
-        tokio::time::timeout(Duration::from_mins(1), stopping)
-            .await
-            .expect("The task did not stop");
-        started.elapsed()
-    }
-
-    async fn joined(task: JoinHandle<()>) {
-        task.await.unwrap();
-    }
-
-    /// A clock that reads `start` when made and moves with tokio's clock, paused or not.
-    fn clock(start: DateTime) -> Clock {
-        let made = Instant::now();
-        Clock::Custom(Arc::new(move || {
-            let elapsed = i64::try_from(made.elapsed().as_secs()).unwrap();
-            DateTime::try_from(start.timestamp() + elapsed).unwrap()
-        }))
-    }
-
     /// The wake of a user due at 14:00 UTC.
     fn wake() -> DateTime {
         at(15, 14, 0)
@@ -1440,45 +1285,7 @@ mod tests {
             .into()
     }
 
-    fn reply(code: u16) -> mail_send::Error {
-        mail_send::Error::UnexpectedReply(smtp_proto::Response {
-            code,
-            esc: [0, 0, 0],
-            message: format!("{code} reply"),
-        })
-    }
-
-    fn io() -> mail_send::Error {
-        mail_send::Error::Io(std::io::ErrorKind::ConnectionReset.into())
-    }
-
-    fn tls() -> mail_send::Error {
-        mail_send::Error::Tls(Box::new(tokio_rustls::rustls::Error::General(
-            "handshake failed".to_owned(),
-        )))
-    }
-
-    fn authentication() -> mail_send::Error {
-        mail_send::Error::AuthenticationFailed(smtp_proto::Response {
-            code: 535,
-            esc: [5, 7, 8],
-            message: "Authentication credentials invalid".to_owned(),
-        })
-    }
-
-    fn console_url() -> url::Url {
-        "https://bencher.example".parse().unwrap()
-    }
-
-    fn token_key() -> TokenKey {
-        TokenKey::new("https://bencher.example/".to_owned(), &DEFAULT_SECRET_KEY).unwrap()
-    }
-
     fn uuid() -> String {
         UserUuid::new().to_string()
-    }
-
-    fn discard() -> Logger {
-        Logger::root(slog::Discard, slog::o!())
     }
 }

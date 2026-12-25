@@ -5,8 +5,8 @@ use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
 };
 use bencher_json::{
-    JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty, OrganizationResourceId,
-    OrganizationUuid, PlanLevel, PlanStatus,
+    BENCHER_CALENDLY_URL, JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty,
+    OrganizationResourceId, OrganizationUuid, PlanLevel, PlanStatus,
     organization::plan::{
         JsonNewPlan, JsonPlan, JsonPlanPortal, JsonPlanSubscription, JsonUpdatePlan,
     },
@@ -40,8 +40,6 @@ use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
-
-const BENCHER_CALENDLY_URL: &str = "https://calendly.com/bencher/demo";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OrgPlanParams {

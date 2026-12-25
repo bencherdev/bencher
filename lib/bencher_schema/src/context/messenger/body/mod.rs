@@ -4,6 +4,7 @@ mod new_user;
 mod runner_status;
 mod server_stats;
 mod sign_in;
+mod usage_alert;
 
 #[cfg(feature = "plus")]
 pub use alert_digest::{AlertDigestBody, list_unsubscribe_url};
@@ -15,6 +16,8 @@ pub use runner_status::RunnerStatusBody;
 pub use server_stats::ServerStatsBody;
 pub use sign_in::SignInBody;
 use slog::Logger;
+#[cfg(feature = "plus")]
+pub use usage_alert::UsageAlertBody;
 
 static CSS_INLINER: std::sync::LazyLock<css_inline::CSSInliner<'static>> =
     std::sync::LazyLock::new(|| {
@@ -43,6 +46,8 @@ pub enum Body {
     RunnerStatus(RunnerStatusBody),
     #[cfg(feature = "plus")]
     AlertDigest(AlertDigestBody),
+    #[cfg(feature = "plus")]
+    UsageAlert(UsageAlertBody),
 }
 
 impl FmtBody for Body {
@@ -57,6 +62,8 @@ impl FmtBody for Body {
             Self::RunnerStatus(body) => body.text(),
             #[cfg(feature = "plus")]
             Self::AlertDigest(body) => body.text(),
+            #[cfg(feature = "plus")]
+            Self::UsageAlert(body) => body.text(),
         }
     }
 
@@ -71,6 +78,8 @@ impl FmtBody for Body {
             Self::RunnerStatus(body) => body.html(log),
             #[cfg(feature = "plus")]
             Self::AlertDigest(body) => body.html(log),
+            #[cfg(feature = "plus")]
+            Self::UsageAlert(body) => body.html(log),
         }
     }
 }

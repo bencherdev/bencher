@@ -707,3 +707,29 @@ async fn a_server_without_email_records_nothing() {
     assert_eq!(cloud.marks(), []);
     assert_eq!(cloud.posted(1).await, ["251"]);
 }
+
+/// The report that records an alert wakes the task that sends its emails, and a report that records
+/// none does not. The mail server is out of reach, so each send of the task leaves an error in the log.
+///
+/// Kills: an alert that waits for a restart of the server, and a wake before the alert commits, which
+/// finds nothing to send.
+#[tokio::test]
+async fn a_new_alert_wakes_the_task_that_sends_it() {
+    const FAILED: &str = "Failed to send a usage alert";
+    let cloud = Cloud::new("active", pro_items()).await;
+    cloud.report(199).await;
+    assert_eq!(cloud.logged(FAILED), 0);
+    cloud.report(200).await;
+    assert_eq!(cloud.marks(), [series(200, 250)]);
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while cloud.logged(FAILED) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("The alert did not wake the task");
+    assert_eq!(
+        usage_alerts(&cloud.server)[0].emails,
+        [cloud.leader.email.to_string()]
+    );
+}

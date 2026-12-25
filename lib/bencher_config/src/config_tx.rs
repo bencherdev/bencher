@@ -528,6 +528,16 @@ async fn into_context(
         console_url.clone(),
         token_key.clone(),
     );
+    #[cfg(feature = "plus")]
+    let usage_alerts = bencher_schema::context::UsageAlerts::spawn(
+        log.clone(),
+        &database,
+        shutdown.clone(),
+        clock.clone(),
+        &messenger,
+        console_url.clone(),
+        token_key.clone(),
+    );
 
     debug!(log, "Creating API context");
     Ok(ApiContext {
@@ -594,6 +604,8 @@ async fn into_context(
         changepoints,
         #[cfg(feature = "plus")]
         alert_digests,
+        #[cfg(feature = "plus")]
+        usage_alerts,
         #[cfg(feature = "plus")]
         runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
         #[cfg(feature = "plus")]

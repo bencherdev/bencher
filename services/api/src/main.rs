@@ -160,8 +160,8 @@ async fn run(
     serve_until_stopped(log, server, std::future::pending()).await
 }
 
-/// How long a stop waits for the work in hand: the grace that a job or an alert digest has, and 1
-/// second to take back the tries that the stop cut short. Only work that a long write holds up takes
+/// How long a stop waits for the work in hand: the grace that a job or an email has, and 1 second
+/// to take back the tries that the stop cut short. Only work that a long write holds up takes
 /// longer, and it ends with the process.
 ///
 /// The save of the rate limits and Litestream's last sync come after this wait, so it has to leave them
@@ -282,6 +282,7 @@ async fn shutdown(
     let upload_sweep = ctx.oci_storage.close_upload_sweep();
     let changepoints = ctx.changepoints.clone();
     let alert_digests = ctx.alert_digests.clone();
+    let usage_alerts = ctx.usage_alerts.clone();
     // Signal the work on jobs, long-lived handlers (the runner WebSocket channel), the periodic rate
     // limiting prune, and callback deliveries to wind down, so the in-flight connection drain in
     // `server.close()` can complete instead of hanging until the platform escalates to SIGKILL
@@ -329,9 +330,11 @@ async fn shutdown(
         // of a line; a scan cut short before its write writes nothing, and its report's row
         // keeps the line for the next start.
         changepoints.drain(log).await;
-        // The alert digest task stops at the shutdown signal above, but a send in progress has a
-        // few seconds from that signal to finish and move its mark, so it drains after the save.
+        // The alert digest and usage alert tasks stop at the shutdown signal above, but a send in
+        // progress has a few seconds from that signal to finish and be recorded, so they drain
+        // after the save.
         alert_digests.drain(log).await;
+        usage_alerts.drain(log).await;
         // Last, so a delivery slow to stop never delays the save. No handler is left to fire a
         // callback, and a detached heartbeat timeout that fires one after the drain begins finds
         // the owner closed and leaves it pending for the next start.
@@ -623,6 +626,8 @@ mod tests {
     #[cfg(feature = "plus")]
     use std::sync::mpsc;
 
+    #[cfg(feature = "plus")]
+    use bencher_json::system::config::JsonSmtp;
     #[cfg(feature = "plus")]
     use bencher_schema::model::runner::JobId;
     #[cfg(all(feature = "plus", unix))]
@@ -1074,6 +1079,90 @@ mod tests {
             ),
             "{result:?}"
         );
+    }
+
+    // Fails if a stop does not wait for the usage alert that is being sent, which the next start would
+    // send again.
+    #[cfg(feature = "plus")]
+    #[tokio::test]
+    async fn a_stop_waits_for_the_usage_alert_in_hand() {
+        use diesel::{QueryDsl as _, RunQueryDsl as _};
+        use tokio::{io::AsyncWriteExt as _, net::TcpListener, sync::oneshot};
+
+        use bencher_schema::schema;
+
+        let dir = tempfile::tempdir().unwrap();
+        let smtp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut json = config_in(dir.path()).into_inner();
+        json.smtp = Some(smtp_at(smtp.local_addr().unwrap()));
+        let server = super::create_api_server(json.into()).await.unwrap();
+        let context = server.app_private();
+        let connection = context.database.connection.clone();
+        insert_usage_alert_to_send(&mut *connection.lock().await);
+        context.usage_alerts.wake();
+        let to_send = async || {
+            schema::usage_alert_email::table
+                .count()
+                .get_result::<i64>(&mut *connection.lock().await)
+                .unwrap()
+        };
+
+        let (sends, sending) = oneshot::channel();
+        let smtp = tokio::spawn(async move {
+            let (mut stream, _) = smtp.accept().await.unwrap();
+            sends.send(()).unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            // A refusal for good, which settles the send as a delivery does.
+            stream.write_all(b"554 5.7.1 Refused\r\n").await.unwrap();
+        });
+        let until = async {
+            sending.await.unwrap();
+            assert_eq!(to_send().await, 1);
+            Ok(())
+        };
+        super::serve_until_stopped(&discard(), server, until)
+            .await
+            .unwrap();
+
+        assert_eq!(to_send().await, 0);
+        smtp.await.unwrap();
+    }
+
+    #[cfg(feature = "plus")]
+    fn smtp_at(address: SocketAddr) -> JsonSmtp {
+        serde_json::from_value(serde_json::json!({
+            "hostname": address.ip(),
+            "port": address.port(),
+            "username": "bencher",
+            "secret": "an-smtp-secret",
+            "from_name": "Bencher",
+            "from_email": "bencher@example.com",
+        }))
+        .unwrap()
+    }
+
+    /// A usage alert recorded now, with an email still to send to the 1 Leader of its organization.
+    #[cfg(feature = "plus")]
+    fn insert_usage_alert_to_send(conn: &mut bencher_schema::context::DbConnection) {
+        use diesel::connection::SimpleConnection as _;
+
+        conn.batch_execute(
+            r#"INSERT INTO organization (id, uuid, name, slug, created, modified)
+                VALUES (1, '00000000-0000-4000-8000-000000000001', 'Acme', 'acme', 0, 0);
+            INSERT INTO user (id, uuid, name, slug, email, email_verified, time_zone, digest,
+                    digest_hour, digest_through, usage_alert, admin, locked, created, modified)
+                VALUES (1, '00000000-0000-4000-8000-000000000002', 'Ada', 'ada', 'ada@example.com', 1,
+                    'UTC', 1, 0, 0, 0, 0, 0, 0, 0);
+            INSERT INTO organization_role (user_id, organization_id, role, created, modified)
+                VALUES (1, 1, 'leader', 0, 0);
+            INSERT INTO usage_alert (id, organization_id, kind, period_start, period_end, mark, facts,
+                    created)
+                VALUES (1, 1, 1, 0, 1, 10000,
+                    '{"level":"pro","trial":false,"cancel_at_period_end":false,"usage":{"kind":"bare_metal","used":10001,"amount":10000}}',
+                    unixepoch());
+            INSERT INTO usage_alert_email (usage_alert_id, user_id) VALUES (1, 1);"#,
+        )
+        .unwrap();
     }
 
     /// How a server stopped, and its database after that.

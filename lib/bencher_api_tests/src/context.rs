@@ -363,7 +363,6 @@ impl TestServer {
 
         // Build minimal ApiContext
         let database = database_at(&db_path, busy_timeout.unwrap_or(BUSY_TIMEOUT));
-        let token_key = issuer_token_key();
         let clock = clock.unwrap_or(bencher_json::Clock::System);
         let callback_key = callback_key();
         let tasks = BackgroundTasks::spawn(
@@ -375,19 +374,20 @@ impl TestServer {
             callback_schedule.unwrap_or(CALLBACK_SCHEDULE),
             changepoints_held,
         );
+        let console_url = console_url.unwrap_or_else(default_console_url);
+        let messenger = messenger.unwrap_or_default();
+        let usage_alerts = usage_alerts(&log, &database, &tasks, &clock, &messenger, &console_url);
         let context = ApiContext {
-            console_url: console_url.unwrap_or_else(default_console_url),
+            console_url,
             internal_console_url,
             request_body_max_bytes: request_body_max_bytes(max_body_size),
             token_key: issuer_token_key(),
             rbac: init_rbac().expect("Failed to init RBAC").into(),
-            messenger: messenger.unwrap_or_default(),
+            messenger,
             database,
             relay: Relay::new(relay_secret.as_ref()),
             code_key: code_key(),
-            rate_limiting: Arc::new(
-                rate_limiting.unwrap_or_else(bencher_schema::context::RateLimiting::max),
-            ),
+            rate_limiting: rate_limits(rate_limiting),
             // The test server never spawns the periodic prune, so the slot stays empty.
             rate_limiting_prune: bencher_schema::context::RateLimitingPruneTask::default(),
             github_client,
@@ -416,6 +416,7 @@ impl TestServer {
             changepoints: tasks.changepoints,
             // The digest task has its own tests, so a test server sends no digest.
             alert_digests: bencher_schema::context::AlertDigests::none(),
+            usage_alerts,
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
@@ -425,7 +426,7 @@ impl TestServer {
         Self::start_server(
             context,
             &log,
-            token_key,
+            issuer_token_key(),
             db_path,
             db_dir,
             tasks.callback_sender,
@@ -880,6 +881,8 @@ impl TestServer {
         server.app_private().commit_titles.drain(&log).await;
         #[cfg(feature = "plus")]
         server.app_private().changepoints.drain(&log).await;
+        #[cfg(feature = "plus")]
+        server.app_private().usage_alerts.drain(&log).await;
         drop(server.close().await);
         #[cfg(feature = "plus")]
         callbacks.drain(&log).await;
@@ -1041,6 +1044,35 @@ fn changepoint_task(
             clock.clone(),
         )
     }
+}
+
+/// The usage alert task of a test server that sends email, until its other tasks shut down.
+#[cfg(feature = "plus")]
+fn usage_alerts(
+    log: &slog::Logger,
+    database: &Database,
+    tasks: &BackgroundTasks,
+    clock: &bencher_json::Clock,
+    messenger: &Messenger,
+    console_url: &url::Url,
+) -> bencher_schema::context::UsageAlerts {
+    bencher_schema::context::UsageAlerts::spawn(
+        log.clone(),
+        database,
+        tasks.shutdown.clone(),
+        clock.clone(),
+        messenger,
+        console_url.clone(),
+        issuer_token_key(),
+    )
+}
+
+/// The rate limits of a test server: the ones it is given, or none that a test reaches.
+#[cfg(feature = "plus")]
+fn rate_limits(
+    rate_limiting: Option<bencher_schema::context::RateLimiting>,
+) -> Arc<bencher_schema::context::RateLimiting> {
+    Arc::new(rate_limiting.unwrap_or_else(bencher_schema::context::RateLimiting::max))
 }
 
 /// The OCI storage of a test server, in files beside its database.

@@ -6,9 +6,15 @@ use bencher_json::system::config::JsonSmtp;
 #[cfg(all(test, feature = "plus"))]
 pub(crate) use body::FmtBody;
 #[cfg(feature = "plus")]
-pub use body::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
+pub use body::{
+    AlertDigestBody, RunnerStatusBody, ServerStatsBody, UsageAlertBody, list_unsubscribe_url,
+};
 pub use body::{Body, Button, ButtonBody, Clipboard, NewUserBody, SignInBody};
 pub use email::Email;
+#[cfg(feature = "plus")]
+pub(super) use email::SendError;
+#[cfg(all(test, feature = "plus"))]
+pub(super) use email::tests::{Lines, Seen, SmtpServer};
 pub use message::Message;
 use slog::{Logger, info};
 
