@@ -30,6 +30,8 @@ export interface FeedbackAbout {
 	/** The organization and project as the crumb names them, on a project's page. */
 	project?: string | undefined;
 	slug?: string | undefined;
+	/** The organization, on a page of its own. */
+	organization?: { name: string; slug?: string } | undefined;
 	/** The signed in reader's slug, whose account holds the email the dialog offers. */
 	reader?: string | undefined;
 }
@@ -79,6 +81,15 @@ const FeedbackDialog = (props: FeedbackDialogProps) => {
 						},
 					]
 				: []),
+			...(props.about.organization
+				? [
+						{
+							id: "organization" as const,
+							label: "Organization",
+							value: props.about.organization.name,
+						},
+					]
+				: []),
 			{
 				id: "browser",
 				label: "Browser",
@@ -121,6 +132,7 @@ const FeedbackDialog = (props: FeedbackDialogProps) => {
 				{
 					url: location.href,
 					slug: props.about.slug,
+					organization: props.about.organization?.slug,
 					email: email(),
 					build: version,
 				},

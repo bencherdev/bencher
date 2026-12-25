@@ -65,6 +65,20 @@ describe("feedbackArgs", () => {
 		});
 	});
 
+	// Kills an organization's page that tags no organization, one tagged as a
+	// project, and an unticked one still sent.
+	test("an organization's page tags the organization until it is unticked", () => {
+		const { slug: _, ...about } = { ...ABOUT, organization: "muriel-bagge" };
+		expect(feedbackArgs(form(), about).params.tags).toStrictEqual({
+			kind: "bug",
+			organization: "muriel-bagge",
+			build: "0.6.13",
+		});
+		expect(
+			feedbackArgs(form(["organization"]), about).params.tags,
+		).toStrictEqual({ kind: "bug", build: "0.6.13" });
+	});
+
 	// Kills an image left out of the call, or sent under another name or type.
 	test("an image goes as an attachment", () => {
 		const data = new Uint8Array([137, 80, 78, 71]);

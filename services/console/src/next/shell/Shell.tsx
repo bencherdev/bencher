@@ -23,7 +23,7 @@ interface ShellProps {
 	org?: boolean | undefined;
 	tab?: Tab | undefined;
 	/** Unknown until the project loads; the crumb holds its place until then. */
-	organization?: { name: string; uuid: string } | undefined;
+	organization?: { name: string; uuid: string; slug?: string } | undefined;
 	project?: string | undefined;
 	/** The active alert count, unknown until it loads. */
 	alerts?: number | undefined;
@@ -110,10 +110,13 @@ const Shell = (props: ShellProps) => {
 				<Tools>
 					<Feedback
 						about={() => ({
-							project: props.organization
-								? `${props.organization.name} / ${props.project ?? props.slug}`
-								: (props.project ?? props.slug),
+							project:
+								props.slug &&
+								[props.organization?.name, props.project ?? props.slug]
+									.filter(Boolean)
+									.join(" / "),
 							slug: props.slug,
+							organization: props.slug ? undefined : props.organization,
 							reader: props.user?.slug,
 						})}
 					/>
