@@ -15,6 +15,7 @@ mod commit_title;
 mod date_time;
 mod email;
 mod error;
+mod expression;
 mod git_hash;
 mod hour;
 #[cfg(feature = "plus")]
@@ -38,6 +39,7 @@ mod time_zone;
 mod units;
 mod url;
 mod user_name;
+mod variable_name;
 mod wasm;
 
 pub use crate::git_hash::GitHash;
@@ -53,6 +55,7 @@ pub use commit_title::CommitTitle;
 pub use date_time::{DateTime, DateTimeMillis};
 pub use email::{Email, EmailHash};
 pub use error::ValidError;
+pub use expression::{Expression, ExpressionError};
 pub use hour::Hour;
 pub use index::Index;
 pub use jwt::Jwt;
@@ -99,6 +102,7 @@ pub use units::{
     NANOSECONDS, OPERATIONS_PER_SECOND, PERCENTAGE, SECONDS, Units,
 };
 pub use user_name::UserName;
+pub use variable_name::VariableName;
 
 const MAX_LEN: usize = 64;
 

@@ -17,6 +17,17 @@ Glossary of terms for Bencher concepts.
   For Changepoint detection, a Line is one Metric name of a Series on one Head under one Spec.
   Each of its points is a version native to the Head (above its Start Point),
   valued at the median of the Line's Metrics on that version and ordered by version number.
+- **Formula**:
+  A calculation on a Plot.
+  Its expression names Variables, and each Variable is bound to a Measure,
+  optionally to 1 of its Metric names, or to 1 Parameter.
+  A Formula that is only 1 Measure draws that Measure's Lines.
+  Any other Formula draws Derived Lines.
+- **Derived Line**:
+  What a Formula draws for 1 Branch, Testbed, and Variant,
+  calculated from the Metrics of each Report.
+  It belongs to no Series, so it is never billed,
+  and no Threshold or Changepoint Model checks it.
 - **Permutation**:
   A unique combination of Branch, Testbed, Benchmark, and Measure.
   A Permutation has a separate Line per Variant of its Benchmark.

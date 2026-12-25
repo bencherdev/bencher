@@ -1,4 +1,4 @@
-use crate::{Boundary, ModelSlot, ModelTest, SampleSize, Window};
+use crate::{Boundary, ExpressionError, ModelSlot, ModelTest, SampleSize, Window};
 
 #[cfg(feature = "plus")]
 pub(crate) const REGEX_ERROR: &str = "Failed to compile regex.";
@@ -37,6 +37,10 @@ pub enum ValidError {
     ParameterKey(String),
     #[error("Failed to validate benchmark parameter value: {0}")]
     ParameterValue(String),
+    #[error("Failed to validate expression: {0}")]
+    Expression(ExpressionError),
+    #[error("Failed to validate variable name: {0}")]
+    VariableName(String),
     #[error("Failed to validate non-empty ID: {0}")]
     NonEmpty(String),
     #[error("Failed to validate resource name string: {0}")]
