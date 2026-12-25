@@ -967,6 +967,7 @@
               "spec",
               "entrypoint",
               "env",
+              "profile",
               "detach",
               "callback_url",
               "callback_header",
@@ -1004,6 +1005,12 @@
             "takes_value": true,
             "repeatable": true,
             "help": "Environment variable in KEY=VALUE format (requires: --image)"
+          },
+          {
+            "id": "profile",
+            "long": "profile",
+            "heading": "Bare Metal",
+            "help": "Count what the job executes, such as instructions and cycles, and run it once more to take its profile (requires: --image). The counts can slow a job that starts many short processes by a few percent, so set this for every run of a series or for none. The command and the image's repository become part of the results, so pass a secret with `--env`, never in the command"
           },
           {
             "id": "job_timeout",

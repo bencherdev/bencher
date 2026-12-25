@@ -1472,7 +1472,7 @@
         "cli"
       ],
       "status": null,
-      "cause": "The API server is too old to profile a bare metal job."
+      "cause": "The API server is too old for `bencher run --profile`."
     },
     {
       "code": "build_time_needs_command",

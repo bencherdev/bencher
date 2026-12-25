@@ -34,6 +34,7 @@
 パラメータが制限を満たさないバリアントも同様にスキップされ、
 レポートはそれぞれを警告の件数に数えます。
 予約されたキーを含むこと以外は制限を満たすバリアントはスキップされず、その場合はAPIがリクエスト全体を拒否します。
+結果に予約されたキーが含まれる[ベアメタルJob][job]は失敗し、その結果は1つも保存されません。
 値が数値ではないメトリックがあると、ペイロード全体が失敗します。
 
 [benchmark]: /ja/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@
 [measure]: /ja/docs/concepts/benchmarking/#measure
 [metric]: /ja/docs/concepts/benchmarking/#metric
 [parameters]: /ja/docs/concepts/benchmarking/#parameters
+[job]: /ja/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

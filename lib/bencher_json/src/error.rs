@@ -514,7 +514,7 @@ cli_error_codes! {
     JobRequiresProject = "job_requires_project", "Attaching to a job with `--job` needs its project.";
     CallbackInvalid = "callback_invalid", "The detached run's callback is not valid: its URL, a header, or its body.";
     DetachNeedsNewerServer = "detach_needs_newer_server", "The API server is too old to post a detached run's GitHub Check and pull request comment.";
-    ProfileNeedsNewerServer = "profile_needs_newer_server", "The API server is too old to profile a bare metal job.";
+    ProfileNeedsNewerServer = "profile_needs_newer_server", "The API server is too old for `bencher run --profile`.";
     BuildTimeNeedsCommand = "build_time_needs_command", "`--build-time` needs a benchmark command or an image to time.";
     ShellUnknown = "shell_unknown", "The CLI knows no default shell or shell flag for this platform.";
     NoCommand = "no_command", "The run has no benchmark command, results file, or results on standard input.";

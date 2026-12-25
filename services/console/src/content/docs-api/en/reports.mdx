@@ -1,7 +1,7 @@
 ---
 title: "Reports"
 description: "The Bencher REST API for a project's reports"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-25T05:30:00Z"
 ---
 
 A [report](/docs/concepts/benchmarking/#report) is a collection of benchmarks and their metrics
@@ -11,3 +11,4 @@ so it is the easier way to add results.
 
 Deleting a report removes its version from the branch when no other report is left at that version.
 A report can also store output files as artifacts.
+One whose job was [profiled](/docs/guides/profile-benchmarks/) has its profile, and the earlier one to compare it with, in its `profile` field.

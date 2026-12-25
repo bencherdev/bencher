@@ -36,6 +36,7 @@ If the Runner has reconnected and resumed heartbeats, the execution continues;
 otherwise the execution is marked `unknown`, or the Job `canceled` if it had exceeded the hard timeout.
 The server checks an `unknown` execution again at its deadline:
 the time it was sent with plus the grace period, counted from when it started.
+If the execution that takes the profile is lost, the Job gives up on it after 5 minutes at most, and goes on without a profile.
 On startup, the server also marks orphaned executions that were sent but never started `unknown`,
 reschedules timeouts for executions in flight,
 leaves a Job between its executions `running` for its next execution,

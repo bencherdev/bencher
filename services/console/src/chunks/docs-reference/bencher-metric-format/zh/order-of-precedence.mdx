@@ -34,6 +34,7 @@
 参数超出限制的变体也会被跳过，
 报告会在其警告中统计每一项。
 除了包含保留的键之外都符合限制的变体不会被跳过：此时 API 会拒绝整个请求。
+如果[裸机 Job][job] 的结果包含保留的键，该 Job 会失败，并且不会存储其任何结果。
 值不是数字的指标会导致整个负载失败。
 
 [benchmark]: /zh/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@
 [measure]: /zh/docs/concepts/benchmarking/#measure
 [metric]: /zh/docs/concepts/benchmarking/#metric
 [parameters]: /zh/docs/concepts/benchmarking/#parameters
+[job]: /zh/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

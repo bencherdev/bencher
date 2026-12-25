@@ -20,8 +20,17 @@ Um Job tem no máximo uma execução em andamento: sua próxima mensagem `job` s
 Entre Jobs da mesma prioridade, vai primeiro o Job cuja última execução saiu há mais tempo,
 de modo que um Job de uma iteração espera no máximo uma iteração de um Job mais longo.
 
+Um Job com [a flag `--profile`][profile] tem mais uma execução, depois da última de suas iterações.
+Sua mensagem `job` tem `take_profile` definido como `true`.
+O Runner executa a Image mais uma vez, faz a amostragem do Sandbox enquanto ele é executado e envia o perfil para o Report do Job.
+Os resultados dessa execução não entram em nenhum Report, e ela sai antes dos outros Jobs da mesma prioridade.
+Ela só vai para um Runner da versão `v0.6.22` ou posterior que informe sua versão em `ready`, e o Job espera por um durante no máximo 5 minutos.
+Seja como for que ela termine, o Job mantém seus resultados.
+
 Se um Job é cancelado enquanto sua execução está em andamento,
 o servidor responde ao próximo `running` ou `heartbeat` dessa execução com `cancel`.
 O Runner para o benchmark e responde com `canceled`, que o servidor confirma.
 
 <FlowDiagram />
+
+[profile]: /pt/docs/concepts/images/#--profile

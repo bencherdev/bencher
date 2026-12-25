@@ -5,7 +5,7 @@ Messages envoyés du serveur vers le Runner.
 | Event    | Description                                       | Charge utile                                                     |
 | -------- | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Accuse réception d'un message reçu                | `job` optionnel (l'UUID du message `job`)                        |
-| `job`    | Assigne une exécution d'un Job au Runner          | L'UUID de l'exécution, le Spec du Job, sa configuration du Job comme une itération avec ce qui reste du délai d'attente du Job, un jeton de récupération OCI à courte durée de vie et, pour un Job qui déclare des artefacts, un jeton de téléversement d'artefacts avec le Report, l'itération et le délai de grâce |
+| `job`    | Assigne une exécution d'un Job au Runner          | L'UUID de l'exécution, le Spec du Job, sa configuration du Job comme une itération avec ce qui reste du délai d'attente du Job, un jeton de récupération OCI à courte durée de vie et, pour un Job qui déclare des artefacts, un jeton de téléversement d'artefacts avec le Report, l'itération et le délai de grâce. L'exécution qui prend le profil du Job a `take_profile` défini à `true`, et un jeton de téléversement pour le profil |
 | `no_job` | Le délai d'attente du poll a expiré sans Job disponible | Aucune                                                     |
 | `cancel` | Le Job a été annulé ou a expiré, ou l'exécution est retournée dans la file d'attente ; arrêter l'exécution | Aucune                                                      |
 | `update` | Le Runner doit se mettre à jour vers une nouvelle version | `version`, `url` (URL de téléchargement) et `checksum` (SHA-256) |

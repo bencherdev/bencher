@@ -10,10 +10,17 @@ Job의 모든 반복의 결과가 정해지면,
 저장된 출력은 반복별 `results` 배열을 포함하고, 실패 시에는 `error` 문자열을 포함합니다.
 각 반복은 `exit_code`, `stdout`, `stderr`,
 수집된 출력 파일과 그 내용의 맵,
-그리고 저장되지 않은 선언된 각 아티팩트와 그 이유를 담은 `failed_artifacts`를 기록합니다.
+저장되지 않은 선언된 각 아티팩트와 그 이유를 담은 `failed_artifacts`,
+그리고 `counters`를 기록합니다.
+`counters`는 [`--profile` 플래그][profile]가 있고 Runner가 카운트할 수 있는 Job에만 있습니다.
+각 항목은 `instructions`와 같은 `event`와, `user` 또는 `kernel`인 `ring`을 밝힙니다.
+그 `value`는 Sandbox 전체의 카운트인 `raw`에서, 같은 Runner에 있는 같은 구성의 빈 Sandbox의 카운트 중앙값인 `baseline`을 뺀 값입니다.
 아티팩트는 출력에 담겨 전달되지 않습니다. Runner가 직접 업로드하며,
 실패한 업로드는 여기에 나열될 뿐 실행이나 Job을 실패시키지 않습니다.
 API에서 읽은 Job에서는 나열된 아티팩트 중 결국 저장된 것이 제외됩니다.
+`--profile` 플래그가 있는 Job에 프로파일이 없으면, 출력은 그 이유를 `missing_profile`에 담습니다. 여기에는 `reason`이 있고, 흔히 `error`도 있습니다.
+Job의 명령이 프로파일을 수집하는 동안에만 실패했다면, 출력의 `profile_exit_code`에 그 종료 코드가 있습니다.
+둘 다 Job의 상태를 바꾸지 않습니다.
 `allow_failure`에서는 실행이 실패한 반복은 `exit_code`와 `stderr`만 유지하므로,
 자리를 지키면서도 그 반복의 Metric은 Report에 들어가지 않습니다.
 각 실행의 출력은 저장되는 즉시 [벤치마크 하네스 어댑터][adapters]로 파싱되며,
@@ -26,4 +33,5 @@ WebSocket 메시지를 제한하는 동일한 `request_body_max_bytes` 제한이
 Runner가 전달할 수 있는 출력의 크기를 제한합니다.
 
 [adapters]: /ko/docs/concepts/adapters/
+[profile]: /ko/docs/concepts/images/#--profile
 [job query api]: /ko/docs/api/jobs/#proj-job-get

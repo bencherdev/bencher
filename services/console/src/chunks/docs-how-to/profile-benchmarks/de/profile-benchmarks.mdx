@@ -1,0 +1,208 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+Ein Profil zeigt, in welchen Funktionen ein Benchmark seine CPU-Zeit verbringt.
+Mit dem Flag `--profile` nimmt <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> ein Profil Ihres [Bare-Metal-Laufs][bare metal] auf
+und zeichnet es als Flame Graph, verglichen mit dem Profil Ihres Basis-Branches.
+Wenn ein Benchmark langsamer wird, sehen Sie so die Funktion, die länger braucht.
+Das Flag zählt auch die Instruktionen und die CPU-Zyklen des Laufs.
+
+Sie brauchen ein [beanspruchtes Projekt][claim] und einen Runner, der eine [Sandbox][sandbox] verwendet, wie es die On-Demand-Runner von Bencher Cloud tun.
+
+> 🐰 Bei einem öffentlichen Projekt kann jeder das Profil sehen: die Namen, Quelldateien und Zeilen Ihrer Funktionen.
+
+## Einen Bare-Metal-Lauf profilieren
+
+Fügen Sie das Flag `--profile` zu einem `bencher run`-Befehl hinzu, der [die Option `--image`][image option] hat:
+
+<RunCode />
+
+Wie Sie ein Image bauen und pushen, steht unter [Bare-Metal-Images][images].
+Bauen Sie es mit Symbolen und Frame-Pointern, sonst [können dem Profil Funktionsnamen und Aufrufer fehlen](#funktionsnamen-in-einem-profil-anzeigen).
+
+Der Befehl und das Repository des Images werden Teil der Ergebnisse. Übergeben Sie ein Geheimnis daher mit [`--env`][env option], nie im Befehl.
+Bencher speichert den Wert mit dem Job, und er steht nicht in den Ergebnissen.
+Eine Variable, die Ihre eigene Shell ersetzt, wie `"$TOKEN"`, kommt im Befehl als ihr Wert an.
+
+Bencher zählt, was jede Iteration des Jobs ausführt, und führt den Job dann noch einmal aus, um das Profil aufzunehmen.
+Die Ergebnisse dieses letzten Laufs stehen nicht in Ihrem Bericht.
+Dieser Lauf wird wie jeder andere abgerechnet, und er nutzt, was von [`--job-timeout`][job timeout] übrig ist.
+Setzen Sie daher ein Timeout, das Platz für 1 weiteren Lauf hat, sonst hat der Job kein Profil.
+Im Free-Plan hat ein Job höchstens 5 Minuten, Ihre Benchmarks müssen also weniger als die Hälfte davon brauchen.
+Die Zählwerte stehen in Ihrem Bericht, und sie fügen Ihrem Plan für jeden Benchmark-Befehl auf jedem Testbed 4 bis 10 [Benchmark-Serien][pricing] hinzu.
+
+Wenn der Job endet, listet `bencher run` unter `Bencher Artifacts` die Datei `profile.pprof` auf.
+Öffnen Sie den Link `View report`, den es ausgibt:
+Die Seite des Berichts zeichnet das Profil unter den Ergebnissen, unter `Profile of the whole run`.
+
+Ein Runner, den Sie selbst verwalten, braucht Version `v0.6.22` oder neuer.
+Die `bencher` CLI und Bencher Self-Hosted brauchen `v0.6.23` oder neuer.
+
+## Den Basis-Branch und jeden Pull Request profilieren
+
+Um einen Pull Request mit seinem Basis-Branch zu vergleichen, verwenden Sie das Flag `--profile` bei den Läufen von beiden.
+Führen Sie auf dem Basis-Branch, hier `main`, bei jedem Merge dies aus:
+
+<BaseBranchCode />
+
+Führen Sie dann für jeden Pull Request dies aus:
+
+<PullRequestCode />
+
+Die Schwellenwerte sind die üblichen für Bare Metal, und sie brauchen [BMF Version 1][bmf versions].
+Siehe [wie Sie eine Grenze wählen][choose a boundary].
+
+Das Profil eines Pull Requests wird mit dem neuesten Profil an oder vor seinem [Startpunkt][start point] verglichen.
+Ein Profil auf dem Basis-Branch wird mit dem davor verglichen.
+Beide müssen dasselbe Image-Repository, denselben Benchmark-Befehl, dasselbe [Testbed][testbed] und dieselbe [Spec][spec] haben.
+Wenn es kein solches Profil gibt, zeichnet die Seite des Berichts nur das neue und sagt das auch.
+
+Wenn Sie mehrere Images haben, geben Sie jedem ein eigenes Repository, etwa `project-abc4567-wxyz123456789/parser`.
+Sonst vergleicht Bencher das Profil des einen mit dem eines anderen.
+
+Verwenden Sie das Flag für jeden Lauf eines Branches oder für keinen.
+Der Runner zählt, während Ihre Benchmarks laufen.
+Für eine Berechnung macht das keinen echten Unterschied, aber ein Job, der viele kurze Prozesse startet, kann einige Prozent langsamer laufen.
+Daher kann der erste Lauf mit dem Flag wie eine Regression aussehen.
+
+Um beide Befehle in CI auszuführen, fügen Sie das Flag `--profile` zu den Workflows für [Pull Requests auf Bare Metal][ci] hinzu,
+und verwenden Sie [das `Dockerfile` mit Symbolen und Frame-Pointern](#funktionsnamen-in-einem-profil-anzeigen) anstelle des dortigen.
+Der Kommentar im Pull Request verlinkt dann auf das Profil.
+Diese Workflows verwenden `--detach`, ihre Logs sagen daher nicht, [warum ein Profil fehlt](#herausfinden-warum-es-kein-profil-gibt).
+
+## Den Flame Graph lesen
+
+Die Seite des Berichts zeichnet das Profil als Flame Graph, auch Flamegraph geschrieben.
+Jeder Kasten ist eine Funktion, unter der Funktion, die sie aufgerufen hat.
+Seine Breite ist die CPU-Zeit der Funktion und von allem, was sie aufruft.
+Wählen Sie einen Kasten aus, um hineinzuzoomen, und verwenden Sie das Suchfeld, um eine Funktion nach ihrem Namen zu finden.
+
+Im Vergleich mit einem Basisprofil braucht ein Kasten mit einem `+` mehr Zeit als zuvor und ein Kasten mit einem `-` weniger.
+Ein grauer Kasten hat keine klare Änderung, und einer mit einem `±` enthält Teile, die mehr brauchen, und Teile, die weniger brauchen.
+`Time` vergleicht die CPU-Zeit, und `Share` vergleicht den Anteil jeder Funktion am Ganzen.
+
+- **Das Profil umfasst den ganzen Job.**
+  Auch der Benchmark-Harness und die Vorbereitung Ihrer Benchmarks sind darin.
+- **Es enthält nur CPU-Zeit.**
+  Die Zeit, in der ein Programm auf eine Festplatte oder ein Lock wartet, ist nicht darin.
+- **Vergleichen Sie nach `Share`, wenn Ihr Harness jeden Benchmark für eine feste Zeit ausführt**, wie Criterion es tut.
+  Eine langsamere Funktion läuft dann weniger oft, und die CPU-Zeit des Jobs bleibt etwa gleich.
+- **Vertrauen Sie dem Vergleich nicht, wenn die Seite sagt, dass der Befehl beim Profilieren fehlgeschlagen ist.**
+  Dieses Profil umfasst nur die Zeit, bis der Befehl fehlgeschlagen ist.
+
+Die Seite eines [Changepoints][changepoints] zeichnet die Profile vor und nach seinem Sprung auf dieselbe Weise.
+
+## Die Anzahl der Instruktionen lesen
+
+Mit dem Flag `--profile` hat Ihr Bericht auch die Measures `instructions` und `cycles`, jede mit der Metrik `value`.
+Eine CPU hat nur wenige Hardware-Zähler, daher gibt es `branches`, `branch-misses` und `cache-misses` nur auf manchen Runnern.
+Ein Bericht hat keine davon, wenn sein Runner nicht zählen kann oder noch keine leere Sandbox gemessen hat, wie beim ersten Job einer neuen Spec.
+
+Vergleichen Sie die Zählwerte nur zwischen Läufen, die dieselbe Arbeit tun, also nicht mit einem Harness, der jeden Benchmark für eine feste Zeit ausführt, wie Criterion es tut.
+Die Zählwerte gelten für den ganzen Job, nicht für jeden Benchmark darin.
+Daher stehen sie bei einem eigenen [Benchmark][benchmark], mit dem Namen des Repositorys Ihres Images, etwa `project-abc4567-wxyz123456789`.
+Diese [Parameter][parameters] unterscheiden seine Varianten:
+
+- `bencher.source`: immer `runner`, da der Runner von außerhalb der Sandbox zählt
+- `bencher.ring`: `user` für Ihren Code oder `kernel` für das Betriebssystem in der Sandbox
+- `bencher.command`: der Benchmark-Befehl, oder leer, wenn Sie ihn weglassen
+
+Ein neuer Befehl beginnt eine neue Historie, daher darf der Befehl keinen Zeitstempel und keinen anderen Wert enthalten, der sich ändert.
+Jede Measure ist für jeden Ring 1 weitere [Benchmark-Serie][pricing] Ihres Plans, ein Benchmark-Befehl fügt also auf jedem Testbed 4 bis 10 hinzu.
+
+## Die Anzahl der Instruktionen eines Pull Requests prüfen
+
+Wenn Ihre Benchmarks in jedem Lauf dieselbe Arbeit tun, findet die Anzahl der Instruktionen eine Verlangsamung, die das Rauschen der Zeit verbergen kann.
+Diese Prüfung funktioniert nicht mit einem Harness, der jeden Benchmark für eine feste Zeit ausführt, wie Criterion.
+Diese Schwellenwerte prüfen die Instruktionen Ihres eigenen Codes, ohne die des Kernels.
+Führen Sie auf dem Basis-Branch, hier `main`, bei jedem Merge dies aus:
+
+<InstructionsBaseCode />
+
+Führen Sie dann für jeden Pull Request dies aus:
+
+<InstructionsCode />
+
+Beide Schwellenwerte brauchen [BMF Version 1][bmf versions].
+Um im selben Lauf auch die Zeit zu prüfen, siehe [wie Sie beide setzen][multiple thresholds],
+und geben Sie dem Schwellenwert für die Zeit `--threshold-parameters _`. Ohne dies geht der Filter an den ersten Schwellenwert im Befehl.
+Ein Schwellenwert auf `instructions` ohne `--threshold-parameters` prüft auch die Zählwerte des Kernels.
+
+## Funktionsnamen in einem Profil anzeigen
+
+Ein Profil erhält seine Namen aus den Symbolen Ihres Programms und seine Aufrufstapel aus Frame-Pointern.
+Ohne Symbole hat ein Kasten nur den Namen der Programmdatei in eckigen Klammern, etwa `[bench]`.
+Ohne Frame-Pointer kann ein Stapel nach 2 Funktionen enden.
+Bauen Sie Ihr Programm daher mit beidem.
+Bauen Sie es, wenn Sie das Image bauen: Ein Build im Job ist auch im Profil und in den Zählwerten.
+Verwenden Sie für [Criterion][criterion] dieses `Dockerfile`:
+
+<DockerfileCode />
+
+Diese Variablen ändern das Programm, das Sie messen. Ändern Sie den Build daher zuerst auf Ihrem Basis-Branch.
+Sonst wird ein Pull Request mit ihnen mit einer Basis ohne sie verglichen.
+
+Für andere Sprachen:
+
+- **C und C++**: Kompilieren Sie mit `-g -fno-omit-frame-pointer`, und wenden Sie `strip` nicht auf das Programm an.
+- **Go**: Bauen Sie die Test-Binärdatei mit `go test -c`, und führen Sie sie mit `-test.bench .` aus. Die, die `go test -bench` baut, hat keine Symbole.
+- **Node.js**: Führen Sie `node --perf-basic-prof` aus.
+- **Python**: Führen Sie `python -X perf` aus, ab Version 3.12.
+
+## Ein Profil herunterladen
+
+Das Profil ist eine Datei im pprof-Format, die `go tool pprof` und andere Programme öffnen.
+Wählen Sie auf der Seite des Berichts unter `Artifacts` `Download`, oder verwenden Sie [`bencher artifact download`][artifact download]:
+
+<DownloadCode />
+
+`<REPORT>` ist der letzte Teil des Links `View report`, und `<ARTIFACT>` ist das, was der erste Befehl ausgibt.
+
+Ein Profil zählt zum Limit Ihres Plans für [Artefakte][artifacts], und die ältesten werden zuerst entfernt.
+Laden Sie daher eines herunter, das Sie behalten möchten.
+
+## Herausfinden, warum es kein Profil gibt
+
+Ein Lauf ohne Profil behält seine Ergebnisse und seinen Exit-Code.
+`bencher run` gibt eine Zeile aus, die mit `No profile:` und dem Grund beginnt.
+Mit `--detach` beendet es sich vorher. Um die Zeile zu erhalten, führen Sie `bencher run --project project-abc4567-wxyz123456789 --job <JOB>` aus,
+wobei `<JOB>` die UUID ist, die es nach `Remote job submitted successfully:` ausgegeben hat.
+
+| Grund | Was zu tun ist |
+| :---- | :------------- |
+| `the job had no time left to take it` | Setzen Sie ein längeres `--job-timeout`, im Free-Plan höchstens 5 Minuten, oder führen Sie weniger Benchmarks aus. Die Zeit, in der der Job auf einen Runner wartet, zählt auch, und ein Timeout von 10 Sekunden oder weniger reicht nie. |
+| `the run that takes it failed: the time ran out before the command ended` | Setzen Sie ein `--job-timeout` mit Platz für 1 weiteren Lauf, im Free-Plan höchstens 5 Minuten, oder führen Sie weniger Benchmarks aus. Der Lauf, der geendet hat, wird auch abgerechnet. |
+| `the run that takes it failed: only a sandboxed run has a profile` | Verwenden Sie eine [Spec][spec] mit einer [Sandbox][sandbox]. |
+| `no runner that takes profiles was free soon enough` | Führen Sie es noch einmal aus. Ein Runner, den Sie selbst verwalten, braucht Version `v0.6.22` oder neuer und kein `--no-auto-update`. |
+| `its upload failed` | Führen Sie es noch einmal aus. |
+| `every iteration failed` | Korrigieren Sie den Benchmark-Befehl. |
+| `it does not fit in the plan's limit on artifacts` | Speichern Sie weniger oder kleinere [Artefakte][artifacts] mit dem Lauf. |
+
+Bei einem nicht beanspruchten Projekt gibt `bencher run` `Skipping the profile:` aus und wie Sie das Projekt beanspruchen.
+
+[bare metal]: /de/docs/concepts/bare-metal/
+[claim]: /de/docs/guides/claim/
+[sandbox]: /de/docs/concepts/bare-metal/#sandbox
+[image option]: /de/docs/concepts/images/#--image-image
+[images]: /de/docs/concepts/images/
+[env option]: /de/docs/concepts/images/#--env-keyvalue
+[job timeout]: /de/docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
+[start point]: /de/docs/concepts/branches/#--start-point-branch
+[testbed]: /de/docs/concepts/testbeds/
+[spec]: /de/docs/concepts/testbeds/#--spec-spec
+[ci]: /de/docs/guides/github-actions/#pull-requests-auf-bare-metal
+[changepoints]: /de/docs/concepts/changepoints/
+[benchmark]: /de/docs/concepts/benchmarking/#benchmark
+[parameters]: /de/docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /de/docs/concepts/thresholds/#mehrere-schwellenwerte
+[criterion]: /de/docs/harnesses/rust/criterion/
+[artifact download]: /de/docs/reference/cli/artifact/download/
+[artifacts]: /de/docs/api/artifacts/

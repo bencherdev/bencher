@@ -75,6 +75,17 @@ Runner は Job を一度に 1 つずつ実行するため、
 `0` は指定できません。
 環境変数 `BENCHER_JAIL_GID` でも設定できます。
 
+### `--profile`
+
+各反復が実行する命令やサイクルなどをカウントし、反復の後に Image をもう 1 回実行して [プロファイルを取得][profile benchmarks] します。
+`--sandbox` が必要です。
+
+### `--profile-output <PROFILE_OUTPUT>`
+
+プロファイルの書き込み先のファイル。gzip 圧縮された pprof 形式で書き込まれます。
+デフォルトでは `profile.pprof` が使用されます。
+`--profile` が必要です。
+
 ### `--iter <ITER>`
 
 実行するベンチマークの反復回数。
@@ -152,4 +163,5 @@ Linux カーネルの `MAXSYMLINKS` 制限に一致します。
 ヘルプを表示します。
 
 [images]: /ja/docs/concepts/images/
+[profile benchmarks]: /ja/docs/guides/profile-benchmarks/
 [runner up]: #runner-up

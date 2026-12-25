@@ -36,6 +36,7 @@ Si el Runner se ha reconectado y reanudado los heartbeats, la ejecución contin�
 de lo contrario, la ejecución se marca como `unknown`, o el Job como `canceled` si había excedido el timeout duro.
 El servidor vuelve a comprobar una ejecución `unknown` cuando vence su plazo:
 el tiempo con el que se envió más el periodo de gracia, contado desde que empezó.
+Si se pierde la ejecución que toma el perfil, el Job renuncia a ella después de 5 minutos como máximo y continúa sin perfil.
 Al arrancar, el servidor también marca como `unknown` las ejecuciones huérfanas que se enviaron pero nunca empezaron,
 reprograma los timeouts de las ejecuciones en curso,
 deja `running` a un Job entre sus ejecuciones para su siguiente ejecución,

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { JsonArtifact } from "../../types/bencher";
-import type { Api } from "../api";
+import { type Api, ApiError } from "../api";
 import type { Flame } from "./flame";
 import type { Opened } from "./open";
 import { readProfile } from "./read";
@@ -84,3 +84,20 @@ test.each<[string, Opened, Opened]>([
 		expect(opened).toEqual(expected);
 	},
 );
+
+// Kills the base's own reason in the place of the one for the profile, which is
+// what the reader asked for.
+test("says that the profile is gone where its base has no samples", async () => {
+	const gone = new ApiError(404, "not_found", "");
+	vi.mocked(readProfile).mockResolvedValue({ refusal: "empty" });
+	const opened = openStored(
+		{
+			get: (path: string) =>
+				path.endsWith(OWN) ? Promise.reject(gone) : api.get(path),
+		} as unknown as Api,
+		"hashbrown",
+		{ profile: stored(OWN), base: stored(BASE), baseAlone: true },
+		new AbortController().signal,
+	);
+	await expect(opened).rejects.toBe(gone);
+});

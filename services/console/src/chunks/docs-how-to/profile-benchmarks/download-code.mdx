@@ -1,0 +1,14 @@
+```sh
+bencher report view project-abc4567-wxyz123456789 <REPORT> \
+| jq --raw-output .profile.artifact.uuid
+bencher artifact download project-abc4567-wxyz123456789 \
+<REPORT> <ARTIFACT> --output profile.pprof
+# Shows where the time goes, not what got slower
+go tool pprof -top profile.pprof
+# To see what got slower, download the earlier profile as `base.pprof` in
+# the same way.
+# In the JSON of `bencher report view`, `.profile.base` has its `report`
+# and `artifact.uuid`.
+# The profile of any other Report works too.
+go tool pprof -top -diff_base base.pprof profile.pprof
+```

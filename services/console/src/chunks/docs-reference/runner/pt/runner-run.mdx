@@ -75,6 +75,17 @@ Por padrão, `61016` é usado.
 Não pode ser `0`.
 Também pode ser definido com a variável de ambiente `BENCHER_JAIL_GID`.
 
+### `--profile`
+
+Conta o que cada iteração executa, como instruções e ciclos, e executa a Image mais uma vez depois delas para [obter o seu perfil][profile benchmarks].
+Requer `--sandbox`.
+
+### `--profile-output <PROFILE_OUTPUT>`
+
+O arquivo em que o perfil é gravado, no formato pprof compactado com gzip.
+Por padrão, `profile.pprof` é usado.
+Requer `--profile`.
+
 ### `--iter <ITER>`
 
 O número de iterações de benchmark a executar.
@@ -152,4 +163,5 @@ Por padrão, `warning` é usado.
 Imprime a ajuda.
 
 [images]: /pt/docs/concepts/images/
+[profile benchmarks]: /pt/docs/guides/profile-benchmarks/
 [runner up]: #runner-up

@@ -137,6 +137,7 @@
 	"Hardware spec slug or UUID (requires: --image)": "硬件 Spec 的 slug 或 UUID（需要：--image）",
 	"Container entrypoint override (requires: --image)": "覆盖容器入口点（需要：--image）",
 	"Environment variable in KEY=VALUE format (requires: --image)": "KEY=VALUE 格式的环境变量（需要：--image）",
+	"Count what the job executes, such as instructions and cycles, and run it once more to take its profile (requires: --image). The counts can slow a job that starts many short processes by a few percent, so set this for every run of a series or for none. The command and the image's repository become part of the results, so pass a secret with `--env`, never in the command": "统计 Job 执行了什么，例如指令数和周期数，并再运行一次以采集其性能剖析（需要：--image）。计数可能会使启动许多短进程的 Job 慢百分之几，因此请为一个系列的每次运行都设置此选项，或者都不设置。命令和镜像的仓库会成为结果的一部分，因此请用 `--env` 传递机密，绝不要写在命令中",
 	"Maximum job execution time in seconds, or with `--job` the maximum seconds to wait (requires: --image or --job)": "Job 的最长执行时间（秒），或者配合 `--job` 时为最长等待秒数（需要：--image 或 --job）",
 	"Poll interval in seconds when waiting for remote job completion (requires: --image or --job)": "等待远程 Job 完成时的轮询间隔（秒）（需要：--image 或 --job）",
 	"Detach after submitting the remote job, without waiting for completion (requires: --image; conflicts with: --error-on-alert). To get its results on the pull request, also set `--github-actions`: without it, a detached run posts nothing to GitHub": "提交远程 Job 后分离，不等待其完成（需要：--image；冲突：--error-on-alert）。要在拉取请求上获得其结果，还需设置 `--github-actions`：如果不设置，分离运行不会向 GitHub 发布任何内容",

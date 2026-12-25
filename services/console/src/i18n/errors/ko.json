@@ -182,7 +182,7 @@
 	"job_requires_project": "[`--project`](/ko/docs/reference/cli/run/#--project) 또는 `BENCHER_PROJECT`를 작업의 프로젝트로 설정하세요.",
 	"callback_invalid": "[`--callback-url`](/ko/docs/reference/cli/run/#--callback-url)을 `https` URL로 설정하고, 각 `--callback-header`를 `NAME: VALUE` 형식으로 쓰고, `--callback-body`에는 알려진 값만 지정하세요.",
 	"detach_needs_newer_server": "Bencher 서버를 업그레이드하거나, `--github-actions`를 빼고 [`--callback-url`](/ko/docs/reference/cli/run/#--callback-url)로 콜백을 보내세요.",
-	"profile_needs_newer_server": "Bencher 서버를 업그레이드하거나, 프로파일 없이 작업을 실행하세요.",
+	"profile_needs_newer_server": "Bencher 서버를 업그레이드하거나 [`--profile`](/ko/docs/reference/cli/run/#--profile)을 빼세요.",
 	"build_time_needs_command": "`bencher run`에 시간을 잴 벤치마크 명령이나 [`--image`](/ko/docs/reference/cli/run/#--image)를 지정하세요. [빌드 시간 추적](/ko/docs/guides/track-build-time/)을 참조하세요.",
 	"shell_unknown": "[`--shell`](/ko/docs/reference/cli/run/#--shell)로 셸을, [`--flag`](/ko/docs/reference/cli/run/#--flag)로 셸 플래그를 설정하거나, [`--exec`](/ko/docs/reference/cli/run/#--exec)로 셸 없이 명령을 실행하세요.",
 	"no_command": "`bencher run`에 벤치마크 명령이나 [`--file`](/ko/docs/reference/cli/run/#--file)로 결과 파일을 지정하거나, 표준 입력으로 결과를 파이프하세요.",

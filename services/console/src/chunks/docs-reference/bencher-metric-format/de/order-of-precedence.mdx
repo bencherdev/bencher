@@ -34,6 +34,7 @@ Ein Benchmark-, Measure- oder Metrikname, der seine Grenzen verletzt, wird über
 ebenso eine Variante, deren Parameter ihre Grenzen verletzen,
 und der Bericht zählt jeden davon in seinen Warnungen.
 Eine Variante, die ihre Grenzen bis auf einen reservierten Schlüssel einhält, wird nicht übersprungen: Dann lehnt die API die gesamte Anfrage ab.
+Ein [Bare-Metal-Job][job], dessen Ergebnisse einen reservierten Schlüssel enthalten, schlägt fehl, und keines seiner Ergebnisse wird gespeichert.
 Eine Metrik, deren Wert keine Zahl ist, lässt die gesamte Nutzlast scheitern.
 
 [benchmark]: /de/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@ Eine Metrik, deren Wert keine Zahl ist, lässt die gesamte Nutzlast scheitern.
 [measure]: /de/docs/concepts/benchmarking/#measure
 [metric]: /de/docs/concepts/benchmarking/#metric
 [parameters]: /de/docs/concepts/benchmarking/#parameters
+[job]: /de/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

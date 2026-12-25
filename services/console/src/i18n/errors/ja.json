@@ -182,7 +182,7 @@
 	"job_requires_project": "[`--project`](/ja/docs/reference/cli/run/#--project)または`BENCHER_PROJECT`にジョブのプロジェクトを設定してください。",
 	"callback_invalid": "[`--callback-url`](/ja/docs/reference/cli/run/#--callback-url)に`https`のURLを設定し、各`--callback-header`を`NAME: VALUE`の形式で記述し、`--callback-body`では既知の値のみを指定してください。",
 	"detach_needs_newer_server": "Bencherサーバーをアップグレードするか、`--github-actions`を外して[`--callback-url`](/ja/docs/reference/cli/run/#--callback-url)でコールバックを送信してください。",
-	"profile_needs_newer_server": "Bencherサーバーをアップグレードするか、プロファイルなしでジョブを実行してください。",
+	"profile_needs_newer_server": "Bencherサーバーをアップグレードするか、[`--profile`](/ja/docs/reference/cli/run/#--profile)を外してください。",
 	"build_time_needs_command": "`bencher run`に、時間を計測するベンチマークコマンドまたは[`--image`](/ja/docs/reference/cli/run/#--image)を指定してください。[ビルド時間の追跡](/ja/docs/guides/track-build-time/)を参照してください。",
 	"shell_unknown": "[`--shell`](/ja/docs/reference/cli/run/#--shell)でシェルを、[`--flag`](/ja/docs/reference/cli/run/#--flag)でそのフラグを設定するか、[`--exec`](/ja/docs/reference/cli/run/#--exec)でシェルなしでコマンドを実行してください。",
 	"no_command": "`bencher run`にベンチマークコマンドを指定するか、[`--file`](/ja/docs/reference/cli/run/#--file)で結果ファイルを指定するか、標準入力で結果をパイプしてください。",

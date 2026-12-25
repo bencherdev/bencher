@@ -87,6 +87,7 @@
 | `--spec-reset` | Reset testbed spec (requires `--testbed`, conflicts with `--image`) |
 | `--entrypoint <cmd>` | Container entrypoint override |
 | `--env KEY=VALUE` | Environment variable (repeatable) |
+| `--profile` | Count the job's instructions and cycles, and run it once more to take a CPU profile (see [bare-metal.md](./bare-metal.md#profiles)) |
 | `--job-timeout <secs>` | Maximum execution time |
 | `--job-poll-interval <secs>` | Poll interval |
 | `--detach` | Submit without waiting (conflicts with `--job-poll-interval` and `--error-on-alert`) |

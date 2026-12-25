@@ -1,7 +1,7 @@
 ---
 title: "Relatórios"
 description: "A REST API do Bencher para os relatórios de um projeto"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 Um [relatório](/pt/docs/concepts/benchmarking/#report) é uma coleção de benchmarks e suas métricas
@@ -11,3 +11,4 @@ então ele é a forma mais fácil de adicionar resultados.
 
 Excluir um relatório remove a sua versão do branch quando nenhum outro relatório resta nessa versão.
 Um relatório também pode armazenar arquivos de saída como artefatos.
+Um relatório cujo job foi [perfilado](/pt/docs/guides/profile-benchmarks/) tem o seu perfil, e o perfil anterior com o qual compará-lo, no seu campo `profile`.

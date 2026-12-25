@@ -36,6 +36,7 @@ Hat sich der Runner erneut verbunden und die Heartbeats wieder aufgenommen, läu
 andernfalls wird die Ausführung als `unknown` markiert, oder der Job als `canceled`, falls er das harte Timeout überschritten hatte.
 Eine `unknown`-Ausführung prüft der Server bei Ablauf ihrer Frist erneut:
 die Zeit, mit der sie versendet wurde, plus die Karenzzeit, gezählt ab ihrem Start.
+Wenn die Ausführung, die das Profil aufnimmt, verloren geht, gibt der Job sie nach höchstens 5 Minuten auf und macht ohne Profil weiter.
 Beim Start markiert der Server außerdem verwaiste Ausführungen, die versendet, aber nie gestartet wurden, als `unknown`,
 plant Timeouts für laufende Ausführungen neu,
 belässt einen Job zwischen seinen Ausführungen für seine nächste Ausführung auf `running`

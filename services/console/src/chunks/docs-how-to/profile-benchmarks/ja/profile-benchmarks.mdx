@@ -1,0 +1,205 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+プロファイルは、ベンチマークがどの関数でCPU時間を使っているかを示します。
+`--profile`フラグを付けると、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>は[ベアメタル][bare metal]での実行のプロファイルを取得し、ベースBranchのプロファイルと比較したフレームグラフとして描画します。
+そのため、ベンチマークが遅くなったときに、時間が長くなった関数がわかります。
+このフラグは、実行の命令数とCPUサイクル数もカウントします。
+
+必要なのは、[`claimed`プロジェクト][claim]と、Bencher CloudのOn-Demand Runnerのように[Sandbox][sandbox]を使用するRunnerです。
+
+> 🐰 公開プロジェクトでは、関数の名前、ソースファイル、行を含むプロファイルを誰でも見ることができます。
+
+## ベアメタルの実行をプロファイルする
+
+[`--image`オプション][image option]のある`bencher run`コマンドに、`--profile`フラグを追加します。
+
+<RunCode />
+
+イメージをビルドしてプッシュする方法は、[ベアメタルイメージ][images]を参照してください。
+イメージは、シンボルとフレームポインタを付けてビルドします。そうしないと、[プロファイルに関数名や呼び出し元が欠けることがあります](#プロファイルに関数名を表示する)。
+
+コマンドとイメージのリポジトリは結果の一部になるため、シークレットはコマンドには決して含めず、[`--env`][env option]で渡してください。
+Bencherはその値をJobとともに保存し、値は結果には含まれません。
+`"$TOKEN"`のように自分のシェルが展開する変数は、その値になってコマンドに入ります。
+
+BencherはJobの各反復が実行するものをカウントし、その後、プロファイルを取得するためにJobをもう1回実行します。
+この最後の実行の結果は、レポートには入りません。
+この実行は他の実行と同じように課金され、[`--job-timeout`][job timeout]の残り時間を使います。
+そのため、もう1回分の実行の余裕があるタイムアウトを設定してください。余裕がないと、Jobにプロファイルは残りません。
+FreeプランのJobは最大5分なので、ベンチマークはその半分未満の時間で終わる必要があります。
+カウントはレポートに入り、プランの[ベンチマークシリーズ][pricing]は、各Testbedのベンチマークコマンドごとに4から10個増えます。
+
+Jobが終わると、`bencher run`は`Bencher Artifacts`の下に`profile.pprof`を表示します。
+出力された`View report`のリンクを開いてください。
+レポートのページは、結果の下の`Profile of the whole run`にプロファイルを描画します。
+
+自分で管理するRunnerには、バージョン`v0.6.22`以降が必要です。
+`bencher` CLIとBencher Self-Hostedには、`v0.6.23`以降が必要です。
+
+## ベースBranchと各プルリクエストをプロファイルする
+
+プルリクエストをベースBranchと比較するには、両方の実行で`--profile`フラグを使います。
+ベースBranch（ここでは`main`）では、マージのたびに次のコマンドを実行します。
+
+<BaseBranchCode />
+
+次に、プルリクエストごとに次のコマンドを実行します。
+
+<PullRequestCode />
+
+しきい値はベアメタル向けの通常のもので、[BMFバージョン1][bmf versions]が必要です。
+[境界の選び方][choose a boundary]を参照してください。
+
+プルリクエストのプロファイルは、その[Start Point][start point]の時点またはそれより前の、最新のプロファイルと比較されます。
+ベースBranchのプロファイルは、その1つ前のプロファイルと比較されます。
+両方のプロファイルで、イメージのリポジトリ、ベンチマークコマンド、[Testbed][testbed]、[Spec][spec]が同じである必要があります。
+そのようなプロファイルがない場合、レポートのページは新しいプロファイルだけを描画し、そのことを示します。
+
+イメージが複数ある場合は、`project-abc4567-wxyz123456789/parser`のように、それぞれに専用のリポジトリを使います。
+そうしないと、Bencherは、あるイメージのプロファイルを別のイメージのプロファイルと比較します。
+
+このフラグは、Branchのすべての実行で使うか、どの実行でも使わないかのどちらかにしてください。
+Runnerは、ベンチマークの実行中にカウントします。
+計算処理では実質的な差は出ませんが、短いプロセスを多数起動するJobは数パーセント遅くなることがあります。
+そのため、このフラグを付けた最初の実行は、リグレッションのように見えることがあります。
+
+両方のコマンドをCIで実行するには、[ベアメタル上のプルリクエスト][ci]のワークフローに`--profile`フラグを追加し、そこにある`Dockerfile`の代わりに、[シンボルとフレームポインタを付ける`Dockerfile`](#プロファイルに関数名を表示する)を使います。
+すると、プルリクエストのコメントがプロファイルにリンクします。
+これらのワークフローは`--detach`を使うため、[プロファイルがない理由](#プロファイルがない理由を調べる)はログに出ません。
+
+## フレームグラフを読む
+
+レポートのページは、プロファイルをフレームグラフ（flame graph、flamegraph）として描画します。
+それぞれのボックスは関数で、その関数を呼び出した関数の下にあります。
+ボックスの幅は、その関数と、その関数が呼び出すすべてのもののCPU時間です。
+ボックスを選択すると拡大され、検索フィールドを使うと関数を名前で見つけられます。
+
+ベースのプロファイルと比較すると、`+`の付いたボックスは以前より時間がかかっていて、`-`の付いたボックスは以前より時間が短くなっています。
+灰色のボックスには明確な変化がなく、`±`の付いたボックスには、時間が長くなった部分と短くなった部分の両方が含まれています。
+`Time`はCPU時間を比較し、`Share`は全体に占める各関数の割合を比較します。
+
+- **プロファイルはJob全体を対象とします。**
+  ベンチマークハーネスと、ベンチマークのセットアップも含まれます。
+- **含まれるのはCPU時間だけです。**
+  プログラムがディスクやロックを待つ時間は含まれません。
+- **ハーネスが各ベンチマークを決まった時間だけ実行する場合（Criterionなど）は、`Share`で比較してください。**
+  その場合、遅くなった関数は実行回数が減り、JobのCPU時間はほぼ同じままになります。
+- **プロファイル中にコマンドが失敗したとページに表示されている場合は、比較を信頼しないでください。**
+  そのプロファイルは、コマンドが失敗するまでの時間だけを対象としています。
+
+[チェンジポイント][changepoints]のページは、ステップの前と後のプロファイルを同じように描画します。
+
+## 命令数を読む
+
+`--profile`フラグを付けると、レポートには`instructions`メジャーと`cycles`メジャーも入り、それぞれに`value`メトリックがあります。
+CPUのハードウェアカウンターは数が少ないため、`branches`、`branch-misses`、`cache-misses`があるのは一部のRunnerだけです。
+Runnerがカウントできない場合や、新しいSpecの最初のJobのように、空のSandboxをまだ計測していない場合、レポートにはこれらのどれも入りません。
+
+カウントは、同じ処理をする実行の間でだけ比較してください。そのため、Criterionのように各ベンチマークを決まった時間だけ実行するハーネスでは比較できません。
+カウントはJob全体のもので、その中の各ベンチマークのものではありません。
+そのため、カウントは専用の[ベンチマーク][benchmark]に入り、その名前は`project-abc4567-wxyz123456789`のようなイメージのリポジトリ名になります。
+次の[パラメータ][parameters]がそのバリアントを区別します。
+
+- `bencher.source`：常に`runner`です。RunnerがSandboxの外からカウントするためです
+- `bencher.ring`：自分のコードなら`user`、Sandbox内のオペレーティングシステムなら`kernel`です
+- `bencher.command`：ベンチマークコマンドです。コマンドを省略した場合は空です
+
+新しいコマンドは新しい履歴を開始するため、コマンドにタイムスタンプなどの変化する値を含めてはいけません。
+メジャーごとに、リング1つにつきプランの[ベンチマークシリーズ][pricing]が1個増えるため、ベンチマークコマンド1つで、各Testbedに4から10個増えます。
+
+## プルリクエストの命令数をチェックする
+
+ベンチマークが実行のたびに同じ処理をする場合、時間のノイズに隠れることがある速度の低下を、命令数で見つけられます。
+このチェックは、Criterionのように各ベンチマークを決まった時間だけ実行するハーネスでは機能しません。
+次のしきい値は、カーネルの命令を除いた、自分のコードの命令をチェックします。
+ベースBranch（ここでは`main`）では、マージのたびに次のコマンドを実行します。
+
+<InstructionsBaseCode />
+
+次に、プルリクエストごとに次のコマンドを実行します。
+
+<InstructionsCode />
+
+どちらのしきい値にも、[BMFバージョン1][bmf versions]が必要です。
+同じ実行で時間もチェックするには、[両方を設定する方法][multiple thresholds]を参照し、時間のしきい値に`--threshold-parameters _`を指定します。指定しないと、フィルタはコマンドの最初のしきい値に適用されます。
+`--threshold-parameters`のない`instructions`のしきい値は、カーネルのカウントもチェックします。
+
+## プロファイルに関数名を表示する
+
+プロファイルは、名前をプログラムのシンボルから、コールスタックをフレームポインタから取得します。
+シンボルがないと、ボックスには`[bench]`のように、角括弧で囲まれたプログラムのファイル名だけが表示されます。
+フレームポインタがないと、スタックは関数2つで途切れることがあります。
+そのため、両方を付けてプログラムをビルドしてください。
+ビルドは、イメージをビルドするときに行います。Jobの中でビルドすると、ビルドもプロファイルとカウントに入ってしまいます。
+[Criterion][criterion]では、次の`Dockerfile`を使います。
+
+<DockerfileCode />
+
+これらの変数は計測するプログラムを変えるため、先にベースBranchのビルドを変更してください。
+そうしないと、変数のあるプルリクエストが、変数のないベースと比較されます。
+
+その他の言語では、次のようにします。
+
+- **CとC++**：`-g -fno-omit-frame-pointer`を付けてコンパイルし、プログラムを`strip`しないでください。
+- **Go**：`go test -c`でテストバイナリをビルドし、`-test.bench .`を付けて実行します。`go test -bench`がビルドするバイナリにはシンボルがありません。
+- **Node.js**：`node --perf-basic-prof`を実行します。
+- **Python**：バージョン3.12以降で、`python -X perf`を実行します。
+
+## プロファイルをダウンロードする
+
+プロファイルはpprof形式のファイルで、`go tool pprof`などのプログラムで開けます。
+レポートのページの`Artifacts`の下にある`Download`を選択するか、[`bencher artifact download`][artifact download]を使います。
+
+<DownloadCode />
+
+`<REPORT>`は`View report`のリンクの最後の部分で、`<ARTIFACT>`は最初のコマンドが出力するものです。
+
+プロファイルはプランの[アーティファクト][artifacts]の上限に数えられ、最も古いものから削除されます。
+そのため、残しておきたいプロファイルはダウンロードしてください。
+
+## プロファイルがない理由を調べる
+
+プロファイルのない実行でも、結果と終了コードは変わりません。
+`bencher run`は、`No profile:`で始まり、理由が続く行を出力します。
+`--detach`を付けると、その前に終了します。その行を表示するには、`bencher run --project project-abc4567-wxyz123456789 --job <JOB>`を実行します。
+`<JOB>`は、`Remote job submitted successfully:`の後に出力されたUUIDです。
+
+| 理由 | 対処方法 |
+| :--- | :------- |
+| `the job had no time left to take it` | より長い`--job-timeout`を設定するか（Freeプランでは最大5分）、実行するベンチマークを減らします。JobがRunnerを待つ時間も数えられます。10秒以下のタイムアウトで足りることはありません。 |
+| `the run that takes it failed: the time ran out before the command ended` | もう1回分の実行の余裕がある`--job-timeout`を設定するか（Freeプランでは最大5分）、実行するベンチマークを減らします。時間切れで終わった実行も課金されます。 |
+| `the run that takes it failed: only a sandboxed run has a profile` | [Sandbox][sandbox]のある[Spec][spec]を使います。 |
+| `no runner that takes profiles was free soon enough` | もう一度実行します。自分で管理するRunnerには、バージョン`v0.6.22`以降が必要で、`--no-auto-update`は指定できません。 |
+| `its upload failed` | もう一度実行します。 |
+| `every iteration failed` | ベンチマークコマンドを修正します。 |
+| `it does not fit in the plan's limit on artifacts` | 実行で保存する[アーティファクト][artifacts]を減らすか、小さくします。 |
+
+`unclaimed`プロジェクトでは、`bencher run`は`Skipping the profile:`と、プロジェクトを取得する方法を出力します。
+
+[bare metal]: /ja/docs/concepts/bare-metal/
+[claim]: /ja/docs/guides/claim/
+[sandbox]: /ja/docs/concepts/bare-metal/#sandbox
+[image option]: /ja/docs/concepts/images/#--image-image
+[images]: /ja/docs/concepts/images/
+[env option]: /ja/docs/concepts/images/#--env-keyvalue
+[job timeout]: /ja/docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
+[testbed]: /ja/docs/concepts/testbeds/
+[spec]: /ja/docs/concepts/testbeds/#--spec-spec
+[ci]: /ja/docs/guides/github-actions/#ベアメタル上のプルリクエスト
+[changepoints]: /ja/docs/concepts/changepoints/
+[benchmark]: /ja/docs/concepts/benchmarking/#benchmark
+[parameters]: /ja/docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /ja/docs/concepts/thresholds/#複数のしきい値
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[artifact download]: /ja/docs/reference/cli/artifact/download/
+[artifacts]: /ja/docs/api/artifacts/

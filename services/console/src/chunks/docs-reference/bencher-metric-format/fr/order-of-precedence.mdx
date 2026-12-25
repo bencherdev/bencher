@@ -34,6 +34,7 @@ Un nom de Benchmark, de Mesure ou de Métrique qui dépasse ses limites est igno
 tout comme une Variante dont les Paramètres dépassent les leurs,
 et le Rapport compte chacun d'eux dans ses avertissements.
 Une Variante qui respecte ses limites, à l'exception d'une clé réservée, n'est pas ignorée : l'API refuse alors toute la requête.
+Un [Job Bare Metal][job] dont les résultats contiennent une clé réservée échoue, et aucun de ses résultats n'est stocké.
 Une Métrique dont la valeur n'est pas un nombre fait échouer toute la charge utile.
 
 [benchmark]: /fr/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@ Une Métrique dont la valeur n'est pas un nombre fait échouer toute la charge u
 [measure]: /fr/docs/concepts/benchmarking/#measure
 [metric]: /fr/docs/concepts/benchmarking/#metric
 [parameters]: /fr/docs/concepts/benchmarking/#parameters
+[job]: /fr/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

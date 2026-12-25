@@ -34,6 +34,7 @@ Una Rama, un Banco de pruebas o un Adaptador que todos los Informes comparten pa
 A continuación, una tabla contiene las Alertas de todos los Informes, con una columna para el Informe.
 Luego siguen los resultados de cada Informe en un bloque desplegable (ej: `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 que está abierto cuando el Informe tiene Alertas.
+Un Informe cuyo Job se ejecutó con [la bandera `--profile`](/es/docs/concepts/images/#--profile) tiene una fila Profile, que enlaza a su gráfico de llamas.
 Cada fila de los resultados es una [Variante][variant]: el Benchmark, seguido de sus Parámetros como pares `key=value`.
 Cada Medida tiene un grupo de columnas por cada Métrica que comprueban sus Umbrales,
 o si no, por cada Métrica que vigila un modelo de changepoint,

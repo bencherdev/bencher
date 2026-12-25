@@ -121,6 +121,7 @@ Changepoints 标签页按状态列出项目的变点，
 以及阶跃前后的均值、变化、p 值和用于判定它的变点模型。
 它的历史显示它被找到、被确认、被忽略或恢复的时间，
 以及它从哪个变点移来或移到哪个变点。
+如果这条线的运行会[采集性能剖析][profile benchmarks]，该页面还会绘制阶跃之后的性能剖析，并与阶跃之前的进行比较。
 
 ### 性能图表
 
@@ -172,5 +173,6 @@ Bencher 的变点检测是把 [Apache Otava][otava]（原名 Hunter）的默认�
 [changepoint test]: /zh/docs/concepts/thresholds/#changepoint
 [detect changepoints]: /zh/docs/guides/detect-changepoints/
 [alert digest]: /zh/docs/concepts/alert-digest/
+[profile benchmarks]: /zh/docs/guides/profile-benchmarks/
 [changepoints api]: /zh/docs/api/changepoints/
 [mcp]: /zh/docs/agents/mcp-server/

@@ -10,10 +10,17 @@ and stores it at the path `{project}/output/v0/jobs/{job}`.
 The stored output contains a per-iteration `results` array and, on failure, an `error` string.
 Each iteration records its `exit_code`, `stdout`, `stderr`,
 a map of any collected output files to their contents,
-and `failed_artifacts`, each declared artifact that was not stored and why.
+`failed_artifacts`, each declared artifact that was not stored and why,
+and `counters`.
+The `counters` are there only for a Job with [the `--profile` flag][profile] whose Runner can count.
+Each one names its `event`, such as `instructions`, and its `ring`, which is `user` or `kernel`.
+Its `value` is the `raw` count of the whole Sandbox less the `baseline`, the median count of an empty Sandbox of the same shape on the same Runner.
 An artifact never travels in the output: the Runner uploads it itself,
 and a failed upload is listed there and never fails the execution or the Job.
 A Job read from the API leaves out each listed artifact that was stored after all.
+If a Job with the `--profile` flag has no profile, the output says why in `missing_profile`, with a `reason` and often an `error`.
+If the Job's command failed only while its profile was taken, the output has its exit code in `profile_exit_code`.
+Neither one changes the status of the Job.
 Under `allow_failure`, an iteration whose run failed keeps only its `exit_code` and `stderr`,
 so it holds its place and no Metrics from it reach the Report.
 Each execution's output is parsed with the [benchmark harness adapter][adapters] as soon as it is stored,
@@ -26,4 +33,5 @@ The same `request_body_max_bytes` limit that bounds WebSocket messages
 caps the size of the output a Runner can deliver.
 
 [adapters]: /docs/concepts/adapters/
+[profile]: /docs/concepts/images/#--profile
 [job query api]: /docs/api/jobs/#proj-job-get

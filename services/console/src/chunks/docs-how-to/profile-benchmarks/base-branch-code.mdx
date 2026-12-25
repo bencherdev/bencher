@@ -1,0 +1,19 @@
+```sh
+# Needs the Image of this commit in your Project's registry.
+# `--profile` runs the Job 1 more time. That run is billed,
+# and it must fit in the `--job-timeout`.
+# `typical` is a Metric of Criterion: name one that your harness has.
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch main \
+--hash 32aea434d751648726097ed3ac760b57107edd8b \
+--threshold-measure latency \
+--threshold-metric typical \
+--threshold-test changepoint \
+--threshold-max-sample-size 64 \
+--threshold-upper-boundary 0.05 \
+--threshold-significance 0.001 \
+--adapter rust_criterion \
+--image project-abc4567-wxyz123456789:32aea434d751648726097ed3ac760b57107edd8b \
+--profile
+```

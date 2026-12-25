@@ -1,0 +1,208 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+A profile shows which functions a benchmark spends its CPU time in.
+With the `--profile` flag, <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> takes a profile of your [Bare Metal][bare metal] run
+and draws it as a flame graph, compared with the profile of your base Branch.
+So when a benchmark gets slower, you see the function that takes longer.
+The flag also counts the instructions and the CPU cycles of the run.
+
+You need a [claimed Project][claim], and a Runner that uses a [Sandbox][sandbox], as the On-Demand Runners of Bencher Cloud do.
+
+> 🐰 On a public Project, everyone can see the profile: the names, source files, and lines of your functions.
+
+## Profile a Bare Metal Run
+
+Add the `--profile` flag to a `bencher run` command that has [the `--image` option][image option]:
+
+<RunCode />
+
+To build and push an Image, see [Bare Metal Images][images].
+Build it with symbols and frame pointers, or [the profile can lack function names and callers](#show-function-names-in-a-profile).
+
+The command and the Image's repository become part of the results, so pass a secret with [`--env`][env option], never in the command.
+Bencher stores the value with the Job, and it is not in the results.
+A variable that your own shell fills in, such as `"$TOKEN"`, arrives in the command as its value.
+
+Bencher counts what each iteration of the Job executes, and then runs the Job once more to take the profile.
+The results of that last run are not in your Report.
+That run is billed as any other, and it uses what is left of [the `--job-timeout`][job timeout].
+So set a timeout that has room for 1 more run, or the Job has no profile.
+On the Free plan, a Job has at most 5 minutes, so your benchmarks must take less than half of that.
+The counts are in your Report, and they add 4 to 10 [Benchmark Series][pricing] to your plan for each benchmark command on each Testbed.
+
+When the Job ends, `bencher run` lists `profile.pprof` under `Bencher Artifacts`.
+Open the `View report` link that it prints:
+the Report page draws the profile below the results, under `Profile of the whole run`.
+
+A Runner that you manage needs version `v0.6.22` or later.
+The `bencher` CLI and Bencher Self-Hosted need `v0.6.23` or later.
+
+## Profile the Base Branch and Each Pull Request
+
+To compare a pull request with its base Branch, use the `--profile` flag on the runs of both.
+On the base Branch, here `main`, run this for every merge:
+
+<BaseBranchCode />
+
+Then run this for each pull request:
+
+<PullRequestCode />
+
+The Thresholds are the usual ones for Bare Metal, and they need [BMF version 1][bmf versions].
+See [how to choose a Boundary][choose a boundary].
+
+The profile of a pull request is compared with the newest profile at or before its [Start Point][start point].
+A profile on the base Branch is compared with the one before it.
+Both must have the same Image repository, benchmark command, [Testbed][testbed], and [Spec][spec].
+If there is no such profile, the Report page draws the new one alone and says so.
+
+If you have several Images, give each its own repository, such as `project-abc4567-wxyz123456789/parser`.
+Otherwise, Bencher compares the profile of one with that of another.
+
+Use the flag for every run of a Branch, or for none.
+The Runner counts while your benchmarks run.
+That makes no real difference to a calculation, but a Job that starts many short processes can run a few percent slower.
+So the first run with the flag can look like a regression.
+
+To run both commands in CI, add the `--profile` flag to the workflows for [Pull Requests on Bare Metal][ci],
+and use [the `Dockerfile` with symbols and frame pointers](#show-function-names-in-a-profile) in place of the one there.
+The pull request comment then links to the profile.
+Those workflows use `--detach`, so their logs do not say [why a profile is missing](#find-out-why-there-is-no-profile).
+
+## Read the Flame Graph
+
+The Report page draws the profile as a flame graph, or flamegraph.
+Each box is a function, below the function that called it.
+Its width is the CPU time of the function and of everything that it calls.
+Select a box to zoom in, and use the search field to find a function by its name.
+
+Compared with a base profile, a box with a `+` takes more time than before, and a box with a `-` takes less.
+A gray box has no clear change, and one with a `±` holds parts that take more and parts that take less.
+`Time` compares the CPU time, and `Share` compares each function's part of the whole.
+
+- **The profile covers the whole Job.**
+  The benchmark harness and the setup of your benchmarks are in it too.
+- **It has CPU time only.**
+  The time that a program waits for a disk or a lock is not in it.
+- **Compare by `Share` if your harness runs each benchmark for a set time**, as Criterion does.
+  A slower function then runs fewer times, and the CPU time of the Job stays about the same.
+- **Do not trust the comparison if the page says that the command failed while it was profiled.**
+  That profile covers only the time until the command failed.
+
+The page of a [changepoint][changepoints] draws the profiles before and after its step in the same way.
+
+## Read the Instruction Count
+
+With the `--profile` flag, your Report also has the Measures `instructions` and `cycles`, each with the Metric `value`.
+A CPU has only a few hardware counters, so `branches`, `branch-misses`, and `cache-misses` are there only on some Runners.
+A Report has none of them if its Runner cannot count, or has not measured an empty Sandbox yet, as in the first Job of a new Spec.
+
+Compare the counts only between runs that do the same work, so not with a harness that runs each benchmark for a set time, as Criterion does.
+The counts are of the whole Job, not of each benchmark in it.
+So they are on a [Benchmark][benchmark] of their own, with the name of your Image's repository, such as `project-abc4567-wxyz123456789`.
+These [Parameters][parameters] tell its Variants apart:
+
+- `bencher.source`: always `runner`, since the Runner counts from outside the Sandbox
+- `bencher.ring`: `user` for your code, or `kernel` for the operating system in the Sandbox
+- `bencher.command`: the benchmark command, or empty if you leave it out
+
+A new command starts a new history, so the command must not contain a timestamp or another value that changes.
+Each Measure is 1 more [Benchmark Series][pricing] of your plan for each ring, so a benchmark command adds 4 to 10 on each Testbed.
+
+## Check the Instruction Count of a Pull Request
+
+If your benchmarks do the same work in each run, the instruction count finds a slowdown that the noise of the time can hide.
+This check does not work with a harness that runs each benchmark for a set time, such as Criterion.
+These Thresholds check the instructions of your own code, without those of the kernel.
+On the base Branch, here `main`, run this for every merge:
+
+<InstructionsBaseCode />
+
+Then run this for each pull request:
+
+<InstructionsCode />
+
+Both Thresholds need [BMF version 1][bmf versions].
+To check the time in the same run, see [how to set both][multiple thresholds],
+and give the Threshold for the time `--threshold-parameters _`. Without it, the filter goes to the first Threshold in the command.
+A Threshold on `instructions` without `--threshold-parameters` checks the counts of the kernel too.
+
+## Show Function Names in a Profile
+
+A profile gets its names from the symbols of your program, and its call stacks from frame pointers.
+Without symbols, a box has only the name of the program's file in brackets, such as `[bench]`.
+Without frame pointers, a stack can stop after 2 functions.
+So build your program with both.
+Build it when you build the Image: a build in the Job is in the profile and in the counts too.
+For [Criterion][criterion], use this `Dockerfile`:
+
+<DockerfileCode />
+
+These variables change the program that you measure, so change the build on your base Branch first.
+Otherwise, a pull request with them is compared with a base without them.
+
+For other languages:
+
+- **C and C++**: compile with `-g -fno-omit-frame-pointer`, and do not `strip` the program.
+- **Go**: build the test binary with `go test -c` and run it with `-test.bench .`. The one that `go test -bench` builds has no symbols.
+- **Node.js**: run `node --perf-basic-prof`.
+- **Python**: run `python -X perf`, from version 3.12 on.
+
+## Download a Profile
+
+The profile is a file in the pprof format, which `go tool pprof` and other programs open.
+Select `Download` under `Artifacts` on the Report page, or use [`bencher artifact download`][artifact download]:
+
+<DownloadCode />
+
+`<REPORT>` is the last part of the `View report` link, and `<ARTIFACT>` is what the first command prints.
+
+A profile counts toward your plan's limit on [artifacts][artifacts], and the oldest are evicted first.
+So download one that you want to keep.
+
+## Find Out Why There Is No Profile
+
+A run without a profile keeps its results and its exit code.
+`bencher run` prints a line that starts with `No profile:` and the reason.
+With `--detach`, it exits before that. To get the line, run `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
+where `<JOB>` is the UUID that it printed after `Remote job submitted successfully:`.
+
+| Reason | What to do |
+| :----- | :--------- |
+| `the job had no time left to take it` | Set a longer `--job-timeout`, at most 5 minutes on the Free plan, or run fewer benchmarks. The time that the Job waits for a Runner counts too, and a timeout of 10 seconds or less is never enough. |
+| `the run that takes it failed: the time ran out before the command ended` | Set a `--job-timeout` with room for 1 more run, at most 5 minutes on the Free plan, or run fewer benchmarks. The run that ended is billed too. |
+| `the run that takes it failed: only a sandboxed run has a profile` | Use a [Spec][spec] with a [Sandbox][sandbox]. |
+| `no runner that takes profiles was free soon enough` | Run it again. A Runner that you manage needs version `v0.6.22` or later, and no `--no-auto-update`. |
+| `its upload failed` | Run it again. |
+| `every iteration failed` | Fix the benchmark command. |
+| `it does not fit in the plan's limit on artifacts` | Store fewer or smaller [artifacts][artifacts] with the run. |
+
+For an unclaimed Project, `bencher run` prints `Skipping the profile:` and how to claim the Project.
+
+[bare metal]: /docs/concepts/bare-metal/
+[claim]: /docs/guides/claim/
+[sandbox]: /docs/concepts/bare-metal/#sandbox
+[image option]: /docs/concepts/images/#--image-image
+[images]: /docs/concepts/images/
+[env option]: /docs/concepts/images/#--env-keyvalue
+[job timeout]: /docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
+[start point]: /docs/concepts/branches/#--start-point-branch
+[testbed]: /docs/concepts/testbeds/
+[spec]: /docs/concepts/testbeds/#--spec-spec
+[ci]: /docs/guides/github-actions/#pull-requests-on-bare-metal
+[changepoints]: /docs/concepts/changepoints/
+[benchmark]: /docs/concepts/benchmarking/#benchmark
+[parameters]: /docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /docs/concepts/thresholds/#multiple-thresholds
+[criterion]: /docs/harnesses/rust/criterion/
+[artifact download]: /docs/reference/cli/artifact/download/
+[artifacts]: /docs/api/artifacts/

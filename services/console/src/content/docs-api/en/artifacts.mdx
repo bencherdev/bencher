@@ -1,12 +1,13 @@
 ---
 title: "Artifacts"
 description: "The Bencher REST API for a report's artifacts"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T05:30:00Z"
 ---
 
 An artifact is an output file from a run, stored with its report.
 [`bencher run --artifact`](/docs/reference/cli/run/) stores them for a local run,
 and a [bare metal runner](/docs/concepts/bare-metal/#runner) uploads them for a job.
+The [profile](/docs/guides/profile-benchmarks/) that `bencher run --profile` takes is one too, with the path `profile.pprof` and `profile` set to `true`.
 An unclaimed project stores none until you [claim](/docs/guides/claim/) it.
 
 Artifacts go up through uploads.

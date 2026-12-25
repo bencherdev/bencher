@@ -34,6 +34,7 @@ A Benchmark, Measure, or Metric name that breaks its limits is skipped,
 as is a Variant whose Parameters break theirs,
 and the Report counts each one in its warnings.
 A Variant that is within its limits except for a reserved key is not skipped: the API then refuses the whole request.
+A [Bare Metal Job][job] whose results hold a reserved key fails, and none of its results are stored.
 A Metric whose value is not a number fails the whole payload.
 
 [benchmark]: /docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@ A Metric whose value is not a number fails the whole payload.
 [measure]: /docs/concepts/benchmarking/#measure
 [metric]: /docs/concepts/benchmarking/#metric
 [parameters]: /docs/concepts/benchmarking/#parameters
+[job]: /docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

@@ -103,6 +103,7 @@ Runner, запущенный от имени `root`, удерживает бло
 
 Отключить автоматические обновления с сервера.
 По умолчанию runner обновляет себя между Job, когда сервер предлагает новую версию.
+Runner с этим флагом не сообщает серверу свою версию, поэтому он не снимает [профили][profile benchmarks].
 Также может быть задано переменной окружения `BENCHER_NO_AUTO_UPDATE`.
 
 ### `--update-channel <UPDATE_CHANNEL>`
@@ -158,4 +159,5 @@ Runner хранит блобы конфигурации и слоёв каждо
 [self hosted runners]: /ru/docs/concepts/runners/
 [create a runner]: /ru/docs/concepts/runners/
 [runner protocol]: /ru/docs/reference/runner-protocol/
+[profile benchmarks]: /ru/docs/guides/profile-benchmarks/
 [sandbox]: /ru/docs/concepts/bare-metal/#sandbox

@@ -1,0 +1,13 @@
+```dockerfile title="Dockerfile"
+FROM rust:1-bookworm
+# Function names with their files and lines
+ENV CARGO_PROFILE_BENCH_DEBUG=line-tables-only
+# Keeps the names if your `Cargo.toml` has `strip = true`
+ENV CARGO_PROFILE_BENCH_STRIP=none
+# Whole call stacks
+ENV RUSTFLAGS="-C force-frame-pointers=yes"
+WORKDIR /app
+COPY . .
+RUN cargo bench --no-run
+ENTRYPOINT ["cargo", "bench", "--offline"]
+```

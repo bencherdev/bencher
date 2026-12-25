@@ -34,6 +34,7 @@ Un nombre de Benchmark, Medida o Métrica que incumple sus límites se omite,
 al igual que una Variante cuyos Parámetros incumplen los suyos,
 y el Informe cuenta cada uno en sus advertencias.
 Una Variante que cumple sus límites salvo por una clave reservada no se omite: en ese caso, la API rechaza toda la solicitud.
+Un [Job de Bare Metal][job] cuyos resultados contienen una clave reservada falla, y no se almacena ninguno de sus resultados.
 Una Métrica cuyo valor no es un número hace fallar toda la carga útil.
 
 [benchmark]: /es/docs/concepts/benchmarking/#benchmark
@@ -41,4 +42,5 @@ Una Métrica cuyo valor no es un número hace fallar toda la carga útil.
 [measure]: /es/docs/concepts/benchmarking/#measure
 [metric]: /es/docs/concepts/benchmarking/#metric
 [parameters]: /es/docs/concepts/benchmarking/#parameters
+[job]: /es/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

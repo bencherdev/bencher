@@ -389,8 +389,10 @@ pub struct CliRunJob {
     #[clap(long, requires = "image", value_parser = check_env)]
     pub env: Option<Vec<String>>,
 
-    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles, and run the job once more to take its profile (requires: --image)
-    #[clap(long, requires = "image", hide = true)]
+    /// Count what the job executes, such as instructions and cycles, and run it once more to take its profile (requires: --image).
+    /// The counts can slow a job that starts many short processes by a few percent, so set this for every run of a series or for none.
+    /// The command and the image's repository become part of the results, so pass a secret with `--env`, never in the command.
+    #[clap(long, requires = "image")]
     pub profile: bool,
 
     /// Maximum job execution time in seconds, or with `--job` the maximum seconds to wait (requires: --image or --job)
@@ -698,14 +700,6 @@ mod tests {
         };
         assert_missing(&run(&["bencher", "mock"]).unwrap_err(), &["--image"]);
         assert!(run(&["--image", "alpine:3.18"]).unwrap().job.profile);
-    }
-
-    // Kills a flag shown before it takes a profile too.
-    #[test]
-    fn profile_is_hidden() {
-        let help = CliRun::command().render_long_help().to_string();
-        assert!(help.contains("--image"), "{help}");
-        assert!(!help.contains("--profile"), "{help}");
     }
 
     fn parse_callback(args: &[&str]) -> Result<CliRun, clap::Error> {

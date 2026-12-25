@@ -1,0 +1,204 @@
+import RunCode from "../run-code.mdx";
+import BaseBranchCode from "../base-branch-code.mdx";
+import PullRequestCode from "../pull-request-code.mdx";
+import InstructionsBaseCode from "../instructions-base-code.mdx";
+import InstructionsCode from "../instructions-code.mdx";
+import DockerfileCode from "../dockerfile.mdx";
+import DownloadCode from "../download-code.mdx";
+
+性能剖析（profile）显示基准测试把 CPU 时间花在了哪些函数上。
+使用 `--profile` 标志时，<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 会采集您的[裸机][bare metal]运行的性能剖析，并将其绘制为火焰图，与基础分支的性能剖析进行比较。
+因此，当基准测试变慢时，您可以看到是哪个函数耗时更长。
+该标志还会统计这次运行的指令数和 CPU 周期数。
+
+您需要一个[已认领的项目][claim]，以及一个使用 [Sandbox][sandbox] 的 Runner，Bencher Cloud 的 On-Demand Runner 就是如此。
+
+> 🐰 在公开项目中，所有人都能看到性能剖析：您的函数的名称、源文件和行号。
+
+## 对裸机运行进行性能剖析
+
+在带有 [`--image` 选项][image option]的 `bencher run` 命令中添加 `--profile` 标志：
+
+<RunCode />
+
+要构建并推送镜像，请参见[裸机镜像][images]。
+构建时请带上符号和帧指针（frame pointer），否则[性能剖析可能缺少函数名和调用者](#在性能剖析中显示函数名)。
+
+命令和镜像的仓库会成为结果的一部分，因此请用 [`--env`][env option] 传递机密，绝不要写在命令中。
+Bencher 会将该值与 Job 一起存储，它不会出现在结果中。
+由您自己的 shell 填充的变量，例如 `"$TOKEN"`，到达命令时已经是它的值。
+
+Bencher 会统计 Job 的每次迭代执行了什么，然后再运行一次该 Job 以采集性能剖析。
+最后这次运行的结果不在您的报告中。
+这次运行与其他运行一样计费，并使用 [`--job-timeout`][job timeout] 的剩余时间。
+因此，请设置足以再运行 1 次的超时时间，否则 Job 没有性能剖析。
+在 Free 计划中，一个 Job 最多有 5 分钟，因此您的基准测试用时必须少于其一半。
+这些计数在您的报告中，它们会使每个测试平台上的每条基准测试命令为您的计划增加 4 到 10 个[基准测试序列][pricing]。
+
+Job 结束时，`bencher run` 会在 `Bencher Artifacts` 下列出 `profile.pprof`。
+打开它打印的 `View report` 链接：
+报告页面会在结果下方的 `Profile of the whole run` 下绘制性能剖析。
+
+您自己管理的 Runner 需要 `v0.6.22` 或更高版本。
+`bencher` CLI 和 Bencher Self-Hosted 需要 `v0.6.23` 或更高版本。
+
+## 对基础分支和每个拉取请求进行性能剖析
+
+要将拉取请求与其基础分支进行比较，请在两者的运行中都使用 `--profile` 标志。
+在基础分支（这里是 `main`）上，每次合并都运行：
+
+<BaseBranchCode />
+
+然后对每个拉取请求运行：
+
+<PullRequestCode />
+
+这些阈值是裸机的常用阈值，它们需要 [BMF 版本 1][bmf versions]。
+请参见[如何选择边界][choose a boundary]。
+
+拉取请求的性能剖析会与其[起始点][start point]处或之前最新的性能剖析进行比较。
+基础分支上的性能剖析会与它的前一个进行比较。
+两者的镜像仓库、基准测试命令、[测试平台][testbed]和 [Spec][spec] 必须相同。
+如果没有这样的性能剖析，报告页面会只绘制新的性能剖析，并加以说明。
+
+如果您有多个镜像，请为每个镜像设置各自的仓库，例如 `project-abc4567-wxyz123456789/parser`。
+否则，Bencher 会将一个镜像的性能剖析与另一个镜像的进行比较。
+
+请在一个分支的每次运行中都使用该标志，或者都不使用。
+Runner 会在您的基准测试运行时进行计数。
+这对计算任务没有实际影响，但启动许多短进程的 Job 可能会慢百分之几。
+因此，第一次使用该标志的运行可能看起来像性能回归。
+
+要在 CI 中运行这两条命令，请在[裸机上的 Pull Requests][ci] 的工作流中添加 `--profile` 标志，并使用[带有符号和帧指针的 `Dockerfile`](#在性能剖析中显示函数名)代替那里的 `Dockerfile`。
+这样，拉取请求评论就会链接到性能剖析。
+这些工作流使用 `--detach`，因此它们的日志不会说明[为什么缺少性能剖析](#查明没有性能剖析的原因)。
+
+## 阅读火焰图
+
+报告页面将性能剖析绘制为火焰图（flame graph，也写作 flamegraph）。
+每个方框是一个函数，位于调用它的函数下方。
+方框的宽度是该函数及其调用的所有内容的 CPU 时间。
+选择一个方框即可放大，使用搜索框可按名称查找函数。
+
+与用作基准的性能剖析相比，带 `+` 的方框比以前耗时更多，带 `-` 的方框耗时更少。
+灰色方框没有明显变化，带 `±` 的方框中既有耗时更多的部分，也有耗时更少的部分。
+`Time` 比较 CPU 时间，`Share` 比较每个函数在整体中所占的比例。
+
+- **性能剖析涵盖整个 Job。**
+  基准测试工具和基准测试的准备工作也包含在内。
+- **它只有 CPU 时间。**
+  程序等待磁盘或锁的时间不在其中。
+- **如果您的基准测试工具让每个基准测试运行固定的时间，请按 `Share` 比较**，Criterion 就是如此。
+  这时，变慢的函数运行次数会减少，而 Job 的 CPU 时间大致不变。
+- **如果页面提示命令在采集性能剖析时失败，请不要相信该比较。**
+  这样的性能剖析只涵盖命令失败之前的时间。
+
+[变点][changepoints]的页面会以同样的方式绘制其阶跃前后的性能剖析。
+
+## 阅读指令数
+
+使用 `--profile` 标志时，您的报告还会有 `instructions` 和 `cycles` 度量，每个度量都有指标 `value`。
+CPU 只有少量硬件计数器，因此 `branches`、`branch-misses` 和 `cache-misses` 只在部分 Runner 上才有。
+如果报告的 Runner 无法计数，或者尚未测量过空的 Sandbox（例如新 Spec 的第一个 Job），则报告中没有上述任何度量。
+
+请只在执行相同工作的运行之间比较这些计数，因此不要用于让每个基准测试运行固定时间的基准测试工具，例如 Criterion。
+这些计数是整个 Job 的计数，而不是其中每个基准测试的计数。
+因此，它们属于一个单独的[基准测试][benchmark]，其名称是您的镜像的仓库名，例如 `project-abc4567-wxyz123456789`。
+以下[参数][parameters]用于区分它的变体：
+
+- `bencher.source`：始终为 `runner`，因为 Runner 从 Sandbox 外部计数
+- `bencher.ring`：`user` 表示您的代码，`kernel` 表示 Sandbox 中的操作系统
+- `bencher.command`：基准测试命令，如果您省略了命令则为空
+
+新的命令会开始新的历史记录，因此命令中不能包含时间戳或其他会变化的值。
+对于每个环（ring），每个度量都会为您的计划增加 1 个[基准测试序列][pricing]，因此一条基准测试命令会在每个测试平台上增加 4 到 10 个。
+
+## 检查拉取请求的指令数
+
+如果您的基准测试在每次运行中执行相同的工作，指令数就能发现可能被时间噪声掩盖的性能下降。
+此检查不适用于让每个基准测试运行固定时间的基准测试工具，例如 Criterion。
+这些阈值检查您自己代码的指令，不包括内核的指令。
+在基础分支（这里是 `main`）上，每次合并都运行：
+
+<InstructionsBaseCode />
+
+然后对每个拉取请求运行：
+
+<InstructionsCode />
+
+两个阈值都需要 [BMF 版本 1][bmf versions]。
+要在同一次运行中检查时间，请参见[如何同时设置两者][multiple thresholds]，并为时间的阈值设置 `--threshold-parameters _`。没有它，过滤器会用于命令中的第一个阈值。
+`instructions` 上没有 `--threshold-parameters` 的阈值也会检查内核的计数。
+
+## 在性能剖析中显示函数名
+
+性能剖析从程序的符号中获取名称，从帧指针中获取调用栈。
+没有符号时，方框中只有方括号括起来的程序文件名，例如 `[bench]`。
+没有帧指针时，调用栈可能在 2 个函数之后就中断。
+因此，构建程序时请同时带上这两者。
+请在构建镜像时构建程序：在 Job 中进行的构建也会进入性能剖析和计数。
+对于 [Criterion][criterion]，请使用此 `Dockerfile`：
+
+<DockerfileCode />
+
+这些变量会改变您所测量的程序，因此请先在基础分支上更改构建。
+否则，带有这些变量的拉取请求会与没有这些变量的基础分支进行比较。
+
+对于其他语言：
+
+- **C 和 C++**：使用 `-g -fno-omit-frame-pointer` 编译，并且不要对程序执行 `strip`。
+- **Go**：用 `go test -c` 构建测试二进制文件，并用 `-test.bench .` 运行它。`go test -bench` 构建的二进制文件没有符号。
+- **Node.js**：运行 `node --perf-basic-prof`。
+- **Python**：运行 `python -X perf`，需要 3.12 或更高版本。
+
+## 下载性能剖析
+
+性能剖析是一个 pprof 格式的文件，`go tool pprof` 和其他程序都可以打开它。
+在报告页面的 `Artifacts` 下选择 `Download`，或者使用 [`bencher artifact download`][artifact download]：
+
+<DownloadCode />
+
+`<REPORT>` 是 `View report` 链接的最后一部分，`<ARTIFACT>` 是第一条命令打印的内容。
+
+性能剖析会计入您的计划对[工件][artifacts]的限制，最旧的工件会最先被驱逐。
+因此，请下载您想保留的性能剖析。
+
+## 查明没有性能剖析的原因
+
+没有性能剖析的运行会保留其结果和退出码。
+`bencher run` 会打印一行以 `No profile:` 开头的内容，并给出原因。
+使用 `--detach` 时，它会在此之前退出。要获得这一行，请运行 `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`，其中 `<JOB>` 是它在 `Remote job submitted successfully:` 之后打印的 UUID。
+
+| 原因 | 解决方法 |
+| :--- | :------- |
+| `the job had no time left to take it` | 设置更长的 `--job-timeout`（在 Free 计划中最多 5 分钟），或者运行更少的基准测试。Job 等待 Runner 的时间也计算在内，10 秒或更短的超时时间永远不够。 |
+| `the run that takes it failed: the time ran out before the command ended` | 设置足以再运行 1 次的 `--job-timeout`（在 Free 计划中最多 5 分钟），或者运行更少的基准测试。被终止的那次运行也会计费。 |
+| `the run that takes it failed: only a sandboxed run has a profile` | 使用带有 [Sandbox][sandbox] 的 [Spec][spec]。 |
+| `no runner that takes profiles was free soon enough` | 重新运行。您自己管理的 Runner 需要 `v0.6.22` 或更高版本，并且不能使用 `--no-auto-update`。 |
+| `its upload failed` | 重新运行。 |
+| `every iteration failed` | 修复基准测试命令。 |
+| `it does not fit in the plan's limit on artifacts` | 随运行存储更少或更小的[工件][artifacts]。 |
+
+对于未认领的项目，`bencher run` 会打印 `Skipping the profile:` 以及如何认领该项目。
+
+[bare metal]: /zh/docs/concepts/bare-metal/
+[claim]: /zh/docs/guides/claim/
+[sandbox]: /zh/docs/concepts/bare-metal/#sandbox
+[image option]: /zh/docs/concepts/images/#--image-image
+[images]: /zh/docs/concepts/images/
+[env option]: /zh/docs/concepts/images/#--env-keyvalue
+[job timeout]: /zh/docs/concepts/images/#--job-timeout-seconds
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[testbed]: /zh/docs/concepts/testbeds/
+[spec]: /zh/docs/concepts/testbeds/#--spec-spec
+[ci]: /zh/docs/guides/github-actions/#裸机上的-pull-requests
+[changepoints]: /zh/docs/concepts/changepoints/
+[benchmark]: /zh/docs/concepts/benchmarking/#benchmark
+[parameters]: /zh/docs/concepts/benchmarking/#parameters
+[pricing]: /pricing/#faq-benchmark-series
+[multiple thresholds]: /zh/docs/concepts/thresholds/#多重阈值
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[artifact download]: /zh/docs/reference/cli/artifact/download/
+[artifacts]: /zh/docs/api/artifacts/

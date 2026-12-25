@@ -275,7 +275,10 @@ pub struct JsonNewRunJob {
     /// command must end within that time, or the job has no profile, so set a timeout with room for 1
     /// run more. The time in the queue counts, so a job that was long in the queue has less time for
     /// its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
-    /// the job has no profile, its results stand, and its output says why
+    /// the job has no profile, its results stand, and its output says why. The counts can slow a job
+    /// that starts many short processes by a few percent, so set this for every run of a series or
+    /// for none: the first run with it can look like a regression. The command and the image's
+    /// repository become part of the results, so pass a secret in `env`, never in the command
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<bool>,
     /// Number of benchmark iterations for the runner to execute
@@ -569,7 +572,10 @@ pub struct JsonJobConfig {
     /// command must end within that time, or the job has no profile, so set a timeout with room for 1
     /// run more. The time in the queue counts, so a job that was long in the queue has less time for
     /// its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If
-    /// the job has no profile, its results stand, and its output says why
+    /// the job has no profile, its results stand, and its output says why. The counts can slow a job
+    /// that starts many short processes by a few percent, so set this for every run of a series or
+    /// for none: the first run with it can look like a regression. The command and the image's
+    /// repository become part of the results, so pass a secret in `env`, never in the command
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<bool>,
     /// Benchmark harness suggested central tendency

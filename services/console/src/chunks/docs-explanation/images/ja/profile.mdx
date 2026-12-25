@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+[Job][job]が実行する命令やサイクルなどをカウントし、プロファイルを取得するためにもう1回実行します。
+[レポート][report]にはそのカウントが入り、レポートのページはプロファイルをフレームグラフとして描画します。
+全体の概要は[ベンチマークのプロファイリング][profile benchmarks]を参照してください。
+このオプションは、[`--image`オプション][image]が設定されていて、プロジェクトが[`claimed`][claim]である必要があります。
+公開プロジェクトでは、関数の名前を含むプロファイルを誰でも見ることができます。
+
+プロファイルを取得する実行は他の実行と同じように課金され、[`--job-timeout`][job timeout]の中にそのための時間が必要です。
+カウントにより、プランの[ベンチマークシリーズ][pricing]は、各Testbedのベンチマークコマンドごとに4から10個増えます。
+カウントは、短いプロセスを多数起動するJobを数パーセント遅くすることがあるため、このフラグはBranchのすべての実行で使うか、どの実行でも使わないかのどちらかにしてください。
+
+コマンドとイメージのリポジトリは結果の一部になるため、シークレットはコマンドには決して含めず、[`--env`][env]で渡してください。
+
+[job]: /ja/docs/concepts/bare-metal/#job
+[report]: /ja/docs/concepts/benchmarking/#report
+[profile benchmarks]: /ja/docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /ja/docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

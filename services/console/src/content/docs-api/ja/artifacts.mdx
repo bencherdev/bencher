@@ -1,12 +1,13 @@
 ---
 title: "アーティファクト"
 description: "レポートのアーティファクトのためのBencher REST API"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 アーティファクトは、実行の出力ファイルで、そのレポートとともに保存されます。
 ローカルでの実行では[`bencher run --artifact`](/ja/docs/reference/cli/run/)がアーティファクトを保存し、
 ジョブでは[ベアメタルランナー](/ja/docs/concepts/bare-metal/#runner)がアーティファクトをアップロードします。
+`bencher run --profile`が取得する[プロファイル](/ja/docs/guides/profile-benchmarks/)もアーティファクトの1つで、パスは`profile.pprof`、`profile`は`true`です。
 未取得のプロジェクトには、[取得](/ja/docs/guides/claim/)するまでアーティファクトは保存されません。
 
 アーティファクトはアップロードを通じて送られます。

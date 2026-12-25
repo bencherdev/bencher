@@ -9,11 +9,18 @@ e a armazena no caminho `{project}/output/v0/jobs/{job}`.
 
 A saída armazenada contém um array `results` por iteração e, em caso de falha, uma string `error`.
 Cada iteração registra seu `exit_code`, `stdout`, `stderr`,
-um mapa de quaisquer arquivos de saída coletados para seus conteúdos
-e `failed_artifacts`, cada artefato declarado que não foi armazenado e o motivo.
+um mapa de quaisquer arquivos de saída coletados para seus conteúdos,
+`failed_artifacts`, cada artefato declarado que não foi armazenado e o motivo,
+e `counters`.
+Os `counters` só estão lá para um Job com [a flag `--profile`][profile] cujo Runner consegue contar.
+Cada um nomeia seu `event`, como `instructions`, e seu `ring`, que é `user` ou `kernel`.
+Seu `value` é a contagem `raw` do Sandbox inteiro menos a `baseline`, a contagem mediana de um Sandbox vazio do mesmo formato no mesmo Runner.
 Um artefato nunca viaja na saída: o próprio Runner o envia,
 e um envio que falhou é listado ali e nunca faz a execução nem o Job falhar.
 Um Job lido pela API omite cada artefato listado que acabou sendo armazenado.
+Se um Job com a flag `--profile` não tem perfil, a saída diz o motivo em `missing_profile`, com um `reason` e muitas vezes um `error`.
+Se o comando do Job falhou só enquanto seu perfil era obtido, a saída contém o código de saída do comando em `profile_exit_code`.
+Nenhum dos dois muda o status do Job.
 Com `allow_failure`, uma iteração cuja execução falhou mantém apenas seu `exit_code` e seu `stderr`,
 de modo que mantém seu lugar e nenhuma Metric dela chega ao Report.
 A saída de cada execução é analisada com o [adaptador de harness de benchmark][adapters] assim que é armazenada,
@@ -26,4 +33,5 @@ O mesmo limite `request_body_max_bytes` que limita as mensagens WebSocket
 restringe o tamanho da saída que um Runner pode entregar.
 
 [adapters]: /pt/docs/concepts/adapters/
+[profile]: /pt/docs/concepts/images/#--profile
 [job query api]: /pt/docs/api/jobs/#proj-job-get

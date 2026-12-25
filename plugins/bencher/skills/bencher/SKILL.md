@@ -28,6 +28,7 @@ Choose your workflow:
 | Run benchmarks locally | See [local-runs.md](./local-runs.md) |
 | Send custom results (BMF JSON) or move a project to BMF version 1 | See [local-runs.md](./local-runs.md#bmf-version) |
 | Run benchmarks on dedicated hardware (Bencher Cloud) | See [bare-metal.md](./bare-metal.md) |
+| Find the function that made a benchmark slower (profile) | See [bare-metal.md](./bare-metal.md#profiles) |
 | Set up CI regression detection | See [ci.md](./ci.md) |
 | Configure statistical thresholds | See [thresholds.md](./thresholds.md) |
 | Find steps on the base branch after the fact (changepoints) | See [thresholds.md](./thresholds.md#changepoint-detection) |

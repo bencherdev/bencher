@@ -1,0 +1,11 @@
+```sh
+# Needs a claimed Project, and an Image in its registry
+# whose entrypoint runs your benchmarks.
+# On a public Project, everyone can see the profile, with its function names.
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch main \
+--adapter rust_criterion \
+--image project-abc4567-wxyz123456789:latest \
+--profile
+```

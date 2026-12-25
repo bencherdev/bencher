@@ -1,7 +1,7 @@
 ---
 title: "Rapports"
 description: "L'API REST de Bencher pour les rapports d'un projet"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 Un [rapport](/fr/docs/concepts/benchmarking/#report) est une collection de benchmarks et de leurs métriques
@@ -11,3 +11,4 @@ c'est donc la façon la plus simple d'ajouter des résultats.
 
 Supprimer un rapport retire sa version de la branche quand aucun autre rapport ne reste à cette version.
 Un rapport peut aussi stocker des fichiers de sortie comme artefacts.
+Un rapport dont le job a été [profilé](/fr/docs/guides/profile-benchmarks/) a son profil, et le profil antérieur auquel le comparer, dans son champ `profile`.

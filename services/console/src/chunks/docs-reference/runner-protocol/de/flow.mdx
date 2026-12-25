@@ -20,8 +20,17 @@ Ein Job hat höchstens eine Ausführung in Arbeit: Seine nächste `job`-Nachrich
 Unter Jobs derselben Priorität kommt der Job als Nächstes an die Reihe, dessen letzte Ausführung am längsten zurückliegt,
 sodass ein Job mit einer Iteration höchstens auf eine Iteration eines längeren Jobs wartet.
 
+Ein Job mit [dem Flag `--profile`][profile] hat eine weitere Ausführung, nach der letzten seiner Iterationen.
+In ihrer `job`-Nachricht ist `take_profile` auf `true` gesetzt.
+Der Runner führt das Image noch einmal aus, nimmt Stichproben der Sandbox, während sie läuft, und lädt das Profil in den Report des Jobs hoch.
+Die Ergebnisse dieser Ausführung gehen in keinen Report ein, und die Ausführung geht vor den anderen Jobs derselben Priorität hinaus.
+Sie geht nur an einen Runner ab Version `v0.6.22`, der seine Version in `ready` meldet, und der Job wartet höchstens 5 Minuten auf einen solchen.
+Wie auch immer sie endet, der Job behält seine Ergebnisse.
+
 Wird ein Job abgebrochen, während seine Ausführung läuft,
 antwortet der Server auf das nächste `running` oder `heartbeat` dieser Ausführung mit `cancel`.
 Der Runner stoppt den Benchmark und antwortet mit `canceled`, was der Server bestätigt.
 
 <FlowDiagram />
+
+[profile]: /de/docs/concepts/images/#--profile

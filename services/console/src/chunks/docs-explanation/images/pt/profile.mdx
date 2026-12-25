@@ -1,0 +1,24 @@
+## `--profile`
+
+<br />
+
+Conta o que o [Job][job] executa, como instruções e ciclos, e o executa mais uma vez para obter o seu perfil.
+O [Relatório][report] então tem as contagens, e a página dele desenha o perfil como um flame graph.
+Veja [Perfilar Benchmarks][profile benchmarks] para uma visão geral completa.
+Esta opção requer que [a opção `--image`][image] esteja definida, e o Projeto deve estar [reivindicado][claim].
+Em um Projeto público, todos podem ver o perfil, com os nomes das suas funções.
+
+A execução que obtém o perfil é cobrada como qualquer outra, e precisa de tempo dentro [do `--job-timeout`][job timeout].
+As contagens adicionam de 4 a 10 [Benchmark Series][pricing] ao seu plano para cada comando de benchmark em cada Testbed.
+As contagens podem deixar um Job que inicia muitos processos curtos alguns por cento mais lento, então use a flag em todas as execuções de um Branch, ou em nenhuma.
+
+O comando e o repositório da Image passam a fazer parte dos resultados, então passe um segredo com [`--env`][env], nunca no comando.
+
+[job]: /pt/docs/concepts/bare-metal/#job
+[report]: /pt/docs/concepts/benchmarking/#report
+[profile benchmarks]: /pt/docs/guides/profile-benchmarks/
+[image]: #--image-image
+[claim]: /pt/docs/guides/claim/
+[pricing]: /pricing/#faq-benchmark-series
+[env]: #--env-keyvalue
+[job timeout]: #--job-timeout-seconds

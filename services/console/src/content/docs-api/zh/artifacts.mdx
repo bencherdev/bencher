@@ -1,12 +1,13 @@
 ---
 title: "工件"
 description: "报告工件的 Bencher REST API"
-modified: "2026-12-23T21:06:00Z"
+modified: "2026-12-25T23:00:00Z"
 ---
 
 工件是一次运行的输出文件，与其报告一起存储。
 [`bencher run --artifact`](/zh/docs/reference/cli/run/) 为本地运行存储工件，
 而[裸机 Runner](/zh/docs/concepts/bare-metal/#runner) 为 Job 上传工件。
+`bencher run --profile` 采集的[性能剖析](/zh/docs/guides/profile-benchmarks/)也是一个工件，其路径为 `profile.pprof`，且 `profile` 设置为 `true`。
 未认领的项目不会存储工件，直到你[认领](/zh/docs/guides/claim/)它。
 
 工件通过上传进行传输。

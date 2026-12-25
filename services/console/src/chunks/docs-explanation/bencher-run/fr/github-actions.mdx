@@ -34,6 +34,7 @@ Une Branche, un Banc d'essai ou un Adaptateur que tous les Rapports partagent pa
 Ensuite, un tableau contient les Alertes de tous les Rapports, avec une colonne pour le Rapport.
 Puis les résultats de chaque Rapport suivent dans un bloc repliable (ex : `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 qui est ouvert lorsque le Rapport a des Alertes.
+Un Rapport dont le Job a été exécuté avec [le drapeau `--profile`](/fr/docs/concepts/images/#--profile) a une ligne Profile, qui renvoie vers son flame graph.
 Chaque ligne des résultats est une [Variante][variant] : le Benchmark, suivi de ses Paramètres sous forme de paires `key=value`.
 Chaque Mesure a un groupe de colonnes pour chaque Métrique que ses Seuils vérifient,
 ou sinon pour chaque Métrique qu'un modèle de changepoint surveille,

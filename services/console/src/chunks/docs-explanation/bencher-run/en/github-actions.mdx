@@ -34,6 +34,7 @@ A Branch, Testbed, or Adapter that every Report shares moves out of the summary 
 Next, one table holds the Alerts of every Report, with a Report column.
 Then the results of each Report follow in a collapsible block (ex: `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 which is open when the Report has Alerts.
+A Report whose Job was run with [the `--profile` flag](/docs/concepts/images/#--profile) has a Profile row, which links to its flame graph.
 Each row of the results is a [Variant][variant]: the Benchmark, followed by its Parameters as `key=value` pairs.
 Each Measure has a group of columns for each Metric that its Thresholds check,
 or else for each Metric that a changepoint model watches,
