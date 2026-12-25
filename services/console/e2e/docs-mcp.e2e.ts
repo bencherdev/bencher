@@ -1,9 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
-import { twins } from "./docs";
+import { MAX_SECTION, twins } from "./docs";
 import { expect, seed, test } from "./fixtures";
-
-/** The most characters of a section that `search_docs` returns. */
-const MAX_SECTION = 4_000;
 
 /** The most characters that `read_docs` returns. */
 const MAX_READ = 48_000;

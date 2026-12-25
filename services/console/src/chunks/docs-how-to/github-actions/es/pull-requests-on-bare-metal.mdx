@@ -88,6 +88,9 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que el `Do
 
 ### Pull Request en Bare Metal
 
+Este workflow compara cada pull request con su Rama base en Bare Metal, así que también necesita el workflow y el `Dockerfile` de [Rama base en Bare Metal][bare metal base branch].
+Sin los resultados de ese workflow, el GitHub Check pasa sin haber comparado nada.
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. Crea un archivo de `workflow` de GitHub Actions.

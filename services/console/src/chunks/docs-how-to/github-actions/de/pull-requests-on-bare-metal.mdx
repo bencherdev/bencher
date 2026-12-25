@@ -88,6 +88,9 @@ Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt d
 
 ### Pull Request auf Bare Metal
 
+Dieser Workflow vergleicht jeden Pull Request mit seinem Basis-Branch auf Bare Metal. Er braucht daher auch den Workflow und das `Dockerfile` unter [Basis-Branch auf Bare Metal][bare metal base branch].
+Ohne die Ergebnisse jenes Workflows besteht der GitHub Check, ohne dass etwas verglichen wurde.
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. Erstellen Sie eine GitHub Actions `workflow`-Datei.

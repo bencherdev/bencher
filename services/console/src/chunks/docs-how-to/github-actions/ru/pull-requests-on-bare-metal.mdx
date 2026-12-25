@@ -88,6 +88,9 @@ Bencher создает токен для связанного репозитор
 
 ### Pull Request на Bare Metal
 
+Этот рабочий процесс сравнивает каждый pull request с его базовой веткой на Bare Metal, поэтому ему нужны также рабочий процесс и `Dockerfile` из раздела [Базовая ветка на Bare Metal][bare metal base branch].
+Без результатов того рабочего процесса GitHub Check проходит, ничего не сравнив.
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. Создайте файл `workflow` GitHub Actions.

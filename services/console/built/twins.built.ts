@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { links, twins } from "../e2e/docs";
+import { MAX_SECTION, links, twins } from "../e2e/docs";
 import { anchorsIn, reader } from "./reader";
 import {
 	LOCALES,
@@ -260,4 +260,43 @@ test("read_docs returns all of each section that the search finds, and each that
 		}
 	}
 	expect([...faults]).toEqual([]);
+});
+
+/** The harnesses whose workflows, 3 in a section, are longer than a search returns. */
+const CUT_WORKFLOWS = [
+	"grpc/ghz",
+	"haskell/criterion",
+	"http/artillery",
+	"http/bombardier",
+	"http/fortio",
+	"http/hey",
+	"http/jmeter",
+	"http/locust",
+	"http/oha",
+	"http/vegeta",
+	"shell/hyperfine",
+	"web/lighthouse",
+].map((harness) => `/docs/harnesses/${harness}/#github-actions`);
+
+// Kills a sentence too many in a section that holds a whole workflow, which the
+// MCP server's `search_docs` would then return without its end.
+test("search_docs returns the Bare Metal base workflow and the harnesses' workflows whole", () => {
+	const { s: sections }: { s: { u: string; m: string }[] } = JSON.parse(
+		read("/_search/en.json") ?? "{}",
+	);
+	const base = "/docs/guides/github-actions/#bare-metal-base-branch";
+	const whole = sections.filter(
+		({ u }) =>
+			u === base ||
+			(/^\/docs\/harnesses\/.+\/#github-actions$/.test(u) &&
+				!CUT_WORKFLOWS.includes(u)),
+	);
+	expect(whole.map(({ u }) => u)).toContain(base);
+	expect(whole.length).toBeGreaterThan(CUT_WORKFLOWS.length);
+	const cut = whole.flatMap(({ u, m }) => {
+		const answer = m.replaceAll("](/", "](https://bencher.dev/").trimEnd();
+		const over = [...answer].length - MAX_SECTION;
+		return over > 0 ? [`${u}: ${over} characters over`] : [];
+	});
+	expect(cut).toEqual([]);
 });
