@@ -69,7 +69,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Полный обзор см. в [документации `--start-point-hash`][start point hash].
     (например, `--start-point-hash "$PR_BASE_SHA"`)
     3. Установите флаг `--start-point-reset` для всегда сбрасывания ветки PR форка к начальной точке.
-    Это предотвратит сдвиг данных бенчмарков.
+    Без него второй push сравнивается с первым push того же pull request.
     Полный обзор см. в [документации `--start-point-reset`][start point reset].
     (например, `--start-point-reset`)
 18. Установите параметр `--testbed` на имя Testbed.

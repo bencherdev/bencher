@@ -3,3 +3,6 @@
 <br />
 
 Opcional: Número de iteraciones de ejecución. El valor predeterminado es `1`.
+Cada iteración se comprueba por separado, primero contra las iteraciones anteriores de la misma ejecución.
+Por eso, no la use con `--threshold-max-sample-size 1`: solo la primera iteración se compararía con la Rama base.
+En la versión 0 de BMF, `--fold` convierte antes las iteraciones en 1 resultado, así que ahí puede usar ambas.

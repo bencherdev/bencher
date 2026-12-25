@@ -6,6 +6,7 @@
 当设置了 [`--start-point`][start point option] 选项时，
 `branch` 将被重置到指定的起始点。
 这对于防止[统计连续基准测试][statistical continuous benchmarking]数据的偏差非常有用。
+没有该标志，拉取请求的第二次推送会与同一个拉取请求的第一次推送比较。
 在未指定起始点的情况下，`--start-point-reset` 的主要用例是[相对连续基准测试][relative continuous benchmarking]。
 
 - 如果 `branch` 不存在且未指定起始点，将在没有任何历史数据的情况下创建该 `branch`。

@@ -9,6 +9,7 @@ Um host local perde sua porta, porque o Lighthouse CI escolhe uma nova para cada
 - Uma página que não carregou é recusada, com o motivo do próprio Lighthouse.
 
 A documentação do Lighthouse diz que os resultados dele variam de uma execução para outra e recomenda executá-lo várias vezes.
-Use `--iter` para isso: cada iteração é mantida.
+Use `--iter` para isso na execução do Branch base: cada iteração é mantida.
+Deixe-a de fora da execução de um pull request, cujo Limiar tem um tamanho máximo de amostra de `1`: só a primeira iteração seria comparada com o Branch base.
 
 Este adaptador lê resultados apenas na versão 1 do BMF.

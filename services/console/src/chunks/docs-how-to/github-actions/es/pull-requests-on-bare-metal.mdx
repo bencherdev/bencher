@@ -144,8 +144,8 @@ Sin los resultados de ese workflow, el GitHub Check pasa sin haber comparado nad
 16. Establece el Punto de Inicio para la Rama PR, como en [Pull Requests][pull requests] más arriba.
     Consulta [los documentos de `--start-point`][start point] para una visión completa.
     (ej: `--start-point "$GITHUB_BASE_REF"`)
-17. Establece el Umbral para la Rama PR, como en [Pull Requests][pull requests] más arriba: un porcentaje de la media, pero con un Límite Superior de `0.05`.
-    Los resultados en Bare Metal varían poco entre ejecuciones, así que una Alerta puede empezar en un 5% peor que la media.
+17. Establece el Umbral para la Rama PR, como en [Pull Requests][pull requests] más arriba, pero con un Límite Superior de `0.05`.
+    Los resultados en Bare Metal varían poco entre ejecuciones, así que una Alerta puede empezar en un 5% peor que el resultado de la Rama base.
     Consulta [cómo elegir un Límite][choose a boundary].
     (ej: `--threshold-upper-boundary 0.05`)
 18. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].

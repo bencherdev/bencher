@@ -6,6 +6,7 @@ Restablecer la `branch` especificada.
 Cuando se establece la opción [`--start-point`][start point option],
 la `branch` se restablecerá al Punto de Inicio especificado.
 Esto es útil para prevenir la desviación en los datos de [Benchmarking Continuo Estadístico][statistical continuous benchmarking].
+Sin `--start-point-reset`, un segundo push a un pull request se compara con el primer push del mismo pull request.
 El caso de uso principal para `--start-point-reset` sin especificar un Punto de Inicio
 es el [Benchmarking Continuo Relativo][relative continuous benchmarking].
 

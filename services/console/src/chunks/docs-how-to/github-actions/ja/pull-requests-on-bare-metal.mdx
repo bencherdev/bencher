@@ -135,8 +135,8 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 16. 上記の[プルリクエスト][pull requests]と同じように、PRブランチの開始ポイントを設定します。
     全体を把握するために[`--start-point`ドキュメント][start point]を参照してください。
     (例: `--start-point "$GITHUB_BASE_REF"`)
-17. 上記の[プルリクエスト][pull requests]と同じように、PRブランチのしきい値を平均に対するパーセンテージで設定します。ただし、上限境界は`0.05`にします。
-    ベアメタルの結果は実行ごとの変動が小さいため、平均より5%悪化した時点からアラートを生成できます。
+17. 上記の[プルリクエスト][pull requests]と同じように、PRブランチのしきい値を設定します。ただし、上限境界は`0.05`にします。
+    ベアメタルの結果は実行ごとの変動が小さいため、ベースブランチの結果より5%悪化した時点からアラートを生成できます。
     [境界の選び方][choose a boundary]を参照してください。
     (例: `--threshold-upper-boundary 0.05`)
 18. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。

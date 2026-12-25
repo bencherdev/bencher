@@ -135,8 +135,8 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 16. 像上面的[拉取请求][pull requests]一样，设置 PR 分支的起点。
     查看 [`--start-point` 文档][start point] 以获取完整概览。
     （例如：`--start-point "$GITHUB_BASE_REF"`）
-17. 像上面的[拉取请求][pull requests]一样，为 PR 分支设置阈值：均值的百分比，但上边界为 `0.05`。
-    裸机结果在各次运行之间变化很小，因此可以从比平均值差 5% 时开始生成警报。
+17. 像上面的[拉取请求][pull requests]一样，为 PR 分支设置阈值，但上边界为 `0.05`。
+    裸机结果在各次运行之间变化很小，因此可以从比基础分支的结果差 5% 时开始生成警报。
     请参见[如何选择边界][choose a boundary]。
     （例如：`--threshold-upper-boundary 0.05`）
 18. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。

@@ -52,7 +52,7 @@ you can do so with the `--thresholds-reset` flag.
 For example, to check a feature branch against `main`
 with a Threshold for the `value` Metric of the Latency Measure
 using [a Percentage Test][percentage test]
-with a maximum sample size of `30`
+with a maximum sample size of `1`, so only the newest result of `main` counts,
 and an Upper Boundary of `0.20`, you could write something like this:
 
 <ThresholdCode />

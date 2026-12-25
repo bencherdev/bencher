@@ -1,6 +1,6 @@
 ## Choose a Boundary
 
-On a pull request, start with [a Percentage Test][percentage test]: an Alert starts when a Metric is that much worse than the mean of its history.
+On a pull request, start with [a Percentage Test][percentage test] and a maximum sample size of `1`: an Alert starts when a Metric is that much worse than the newest result of the base Branch alone, so an older change on `main` does not stay in the comparison.
 How much depends on the machine:
 
 | Where the benchmarks run | Boundary |

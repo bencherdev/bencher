@@ -16,6 +16,7 @@ import {
 	baseWorkflow,
 	closedWorkflow,
 	pullWorkflow,
+	thresholdCommand,
 } from "./workflow";
 
 const CONTENT = new URL("../../../content/docs-harnesses/", import.meta.url);
@@ -154,6 +155,11 @@ describe("the harnesses", () => {
 				"--threshold-test",
 				"percentage",
 			]);
+			// Kills a first command that compares with a mean of older results.
+			expect(
+				thresholdCommand(harness, { command: "bench", file: "results.json" }),
+				harness.name,
+			).toContain("--threshold-max-sample-size 1 \\");
 		}
 	});
 
@@ -230,7 +236,7 @@ describe("the harnesses", () => {
 				expect.stringContaining(`# Alerts at ${boundary}: `),
 				...same,
 				"--threshold-test percentage",
-				"--threshold-max-sample-size 30",
+				"--threshold-max-sample-size 1",
 				`--threshold-${side}-boundary ${boundary}`,
 			]);
 		}

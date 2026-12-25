@@ -149,6 +149,9 @@ Run the benchmark multiple times:
 bencher run --iter 5 "cargo bench"
 ```
 
+Do not use it with `--threshold-max-sample-size 1`, as on a pull request: each iteration is checked
+against the earlier ones of the same run first. At version 0, `--fold` makes 1 result of them, so there both work.
+
 At version 1, every iteration is stored. `--fold` (`mean`, `median`, `min`, `max`)
 folds the iterations into one result at BMF version 0 only; at version 1 it is
 ignored with a warning on the report.

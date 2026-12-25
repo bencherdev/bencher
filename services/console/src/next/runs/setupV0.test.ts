@@ -23,7 +23,7 @@ describe("runCommandV0", () => {
 		expect(run.get("adapter")).toBe("json");
 		expect(run.get("file")).toBe("results.json");
 		expect(run.get("threshold-test")).toBe("percentage");
-		expect(run.get("threshold-max-sample-size")).toBe("30");
+		expect(run.get("threshold-max-sample-size")).toBe("1");
 		expect(run.get("threshold-upper-boundary")).toBe("0.20");
 		expect(command).not.toContain("--threshold-metric");
 		expect(command).not.toContain("--threshold-parameters");

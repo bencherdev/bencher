@@ -1437,45 +1437,45 @@ export const howItReads = label({
 /** What the boundary means, and the machine it suits. */
 export const sharedNote = label({
 	[Language.en]:
-		"The `0.20` boundary alerts at 20% worse than the mean of the last 30 results, which suits a shared CI runner and your own computer. On [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
+		"The `0.20` boundary alerts at 20% worse than the newest result before it, so your next run on the same branch is compared with this one. It suits a shared CI runner and your own computer. On [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
 	[Language.de]:
-		"Die Grenze `0.20` löst einen Alarm aus, wenn ein Ergebnis 20 % schlechter ist als der Mittelwert der letzten 30 Ergebnisse. Das passt zu einem geteilten CI-Runner und zu Ihrem eigenen Computer. Verwenden Sie auf [Bare Metal](/docs/start/bare-metal/) `0.05`.",
+		"Die Grenze `0.20` löst einen Alarm aus, wenn ein Ergebnis 20 % schlechter ist als das neueste davor. Ihr nächster Lauf auf demselben Branch wird also mit diesem verglichen. Das passt zu einem geteilten CI-Runner und zu Ihrem eigenen Computer. Verwenden Sie auf [Bare Metal](/docs/start/bare-metal/) `0.05`.",
 	[Language.es]:
-		"El límite `0.20` genera una alerta cuando un resultado es un 20 % peor que la media de los últimos 30, lo que conviene a un runner de CI compartido y a su propio ordenador. En [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
+		"El límite `0.20` genera una alerta cuando un resultado es un 20 % peor que el más reciente antes de él, así que su próxima ejecución en la misma rama se compara con esta. Conviene a un runner de CI compartido y a su propio ordenador. En [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
 	[Language.fr]:
-		"La limite `0.20` déclenche une alerte quand un résultat est 20 % moins bon que la moyenne des 30 derniers, ce qui convient à un runner de CI partagé et à votre propre ordinateur. Sur [Bare Metal](/docs/start/bare-metal/), utilisez `0.05`.",
+		"La limite `0.20` déclenche une alerte quand un résultat est 20 % moins bon que le plus récent avant lui : votre prochaine exécution sur la même branche est donc comparée à celle-ci. Elle convient à un runner de CI partagé et à votre propre ordinateur. Sur [Bare Metal](/docs/start/bare-metal/), utilisez `0.05`.",
 	[Language.ja]:
-		"境界 `0.20` は、直近 30 件の結果の平均より 20% 悪化するとアラートを生成します。これは共有の CI ランナーとご自分のコンピューターに適しています。[ベアメタル](/docs/start/bare-metal/)では `0.05` を使用してください。",
+		"境界 `0.20` は、結果がその直前の最新の結果より 20% 悪化するとアラートを生成します。つまり、同じブランチでの次の実行は今回の実行と比較されます。これは共有の CI ランナーとご自分のコンピューターに適しています。[ベアメタル](/docs/start/bare-metal/)では `0.05` を使用してください。",
 	[Language.ko]:
-		"경계 `0.20`는 최근 결과 30개의 평균보다 20% 나빠지면 경고를 생성합니다. 이 값은 공유 CI 러너와 사용자의 컴퓨터에 적합합니다. [베어 메탈](/docs/start/bare-metal/)에서는 `0.05`를 사용하세요.",
+		"경계 `0.20`는 결과가 바로 앞의 최신 결과보다 20% 나빠지면 경고를 생성합니다. 그래서 같은 브랜치의 다음 실행은 이번 실행과 비교됩니다. 이 값은 공유 CI 러너와 사용자의 컴퓨터에 적합합니다. [베어 메탈](/docs/start/bare-metal/)에서는 `0.05`를 사용하세요.",
 	[Language.pt]:
-		"O limite `0.20` gera um alerta quando um resultado é 20% pior que a média dos últimos 30, o que serve para um runner de CI compartilhado e para o seu próprio computador. Em [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
+		"O limite `0.20` gera um alerta quando um resultado é 20% pior que o mais recente antes dele, então a sua próxima execução no mesmo branch é comparada com esta. Ele serve para um runner de CI compartilhado e para o seu próprio computador. Em [Bare Metal](/docs/start/bare-metal/), use `0.05`.",
 	[Language.ru]:
-		"Граница `0.20` создает оповещение, когда результат на 20 % хуже среднего последних 30 результатов. Она подходит для общего CI-раннера и для вашего собственного компьютера. На [Bare Metal](/docs/start/bare-metal/) используйте `0.05`.",
+		"Граница `0.20` создает оповещение, когда результат на 20 % хуже самого нового результата перед ним, поэтому следующий запуск в той же ветке сравнивается с этим. Она подходит для общего CI-раннера и для вашего собственного компьютера. На [Bare Metal](/docs/start/bare-metal/) используйте `0.05`.",
 	[Language.zh]:
-		"边界 `0.20` 会在结果比最近 30 个结果的平均值差 20% 时生成警报，适合共享的 CI Runner 和您自己的电脑。在[裸机](/docs/start/bare-metal/)上，请使用 `0.05`。",
+		"边界 `0.20` 会在结果比它之前最新的结果差 20% 时生成警报，因此您在同一分支上的下一次运行会与这一次比较。它适合共享的 CI Runner 和您自己的电脑。在[裸机](/docs/start/bare-metal/)上，请使用 `0.05`。",
 });
 
 /** What the boundary of a metric that is the same on every machine means. */
 export const exactNote = label({
 	[Language.en]:
-		"The `0.05` boundary alerts at 5% worse than the mean of the last 30 results. This metric does not depend on the machine, so `0.05` suits every runner.",
+		"The `0.05` boundary alerts at 5% worse than the newest result before it, so your next run on the same branch is compared with this one. This metric does not depend on the machine, so `0.05` suits every runner.",
 	[Language.de]:
-		"Die Grenze `0.05` löst einen Alarm aus, wenn ein Ergebnis 5 % schlechter ist als der Mittelwert der letzten 30 Ergebnisse. Diese Metrik hängt nicht von der Maschine ab, daher passt `0.05` zu jedem Runner.",
+		"Die Grenze `0.05` löst einen Alarm aus, wenn ein Ergebnis 5 % schlechter ist als das neueste davor. Ihr nächster Lauf auf demselben Branch wird also mit diesem verglichen. Diese Metrik hängt nicht von der Maschine ab, daher passt `0.05` zu jedem Runner.",
 	[Language.es]:
-		"El límite `0.05` genera una alerta cuando un resultado es un 5 % peor que la media de los últimos 30. Esta métrica no depende de la máquina, así que `0.05` sirve para cualquier runner.",
+		"El límite `0.05` genera una alerta cuando un resultado es un 5 % peor que el más reciente antes de él, así que su próxima ejecución en la misma rama se compara con esta. Esta métrica no depende de la máquina, así que `0.05` sirve para cualquier runner.",
 	[Language.fr]:
-		"La limite `0.05` déclenche une alerte quand un résultat est 5 % moins bon que la moyenne des 30 derniers. Cette métrique ne dépend pas de la machine : `0.05` convient donc à tous les runners.",
+		"La limite `0.05` déclenche une alerte quand un résultat est 5 % moins bon que le plus récent avant lui : votre prochaine exécution sur la même branche est donc comparée à celle-ci. Cette métrique ne dépend pas de la machine : `0.05` convient donc à tous les runners.",
 	[Language.ja]:
-		"境界 `0.05` は、直近 30 件の結果の平均より 5% 悪化するとアラートを生成します。このメトリックはマシンに依存しないため、`0.05` はどのランナーにも適しています。",
+		"境界 `0.05` は、結果がその直前の最新の結果より 5% 悪化するとアラートを生成します。つまり、同じブランチでの次の実行は今回の実行と比較されます。このメトリックはマシンに依存しないため、`0.05` はどのランナーにも適しています。",
 	[Language.ko]:
-		"경계 `0.05`는 최근 결과 30개의 평균보다 5% 나빠지면 경고를 생성합니다. 이 메트릭은 머신에 따라 달라지지 않으므로 `0.05`는 모든 러너에 적합합니다.",
+		"경계 `0.05`는 결과가 바로 앞의 최신 결과보다 5% 나빠지면 경고를 생성합니다. 그래서 같은 브랜치의 다음 실행은 이번 실행과 비교됩니다. 이 메트릭은 머신에 따라 달라지지 않으므로 `0.05`는 모든 러너에 적합합니다.",
 	[Language.pt]:
-		"O limite `0.05` gera um alerta quando um resultado é 5% pior que a média dos últimos 30. Esta métrica não depende da máquina, então `0.05` serve para qualquer runner.",
+		"O limite `0.05` gera um alerta quando um resultado é 5% pior que o mais recente antes dele, então a sua próxima execução no mesmo branch é comparada com esta. Esta métrica não depende da máquina, então `0.05` serve para qualquer runner.",
 	[Language.ru]:
-		"Граница `0.05` создает оповещение, когда результат на 5 % хуже среднего последних 30 результатов. Эта метрика не зависит от машины, поэтому `0.05` подходит для любого раннера.",
+		"Граница `0.05` создает оповещение, когда результат на 5 % хуже самого нового результата перед ним, поэтому следующий запуск в той же ветке сравнивается с этим. Эта метрика не зависит от машины, поэтому `0.05` подходит для любого раннера.",
 	[Language.zh]:
-		"边界 `0.05` 会在结果比最近 30 个结果的平均值差 5% 时生成警报。该指标不取决于机器，因此 `0.05` 适合任何 Runner。",
+		"边界 `0.05` 会在结果比它之前最新的结果差 5% 时生成警报，因此您在同一分支上的下一次运行会与这一次比较。该指标不取决于机器，因此 `0.05` 适合任何 Runner。",
 });
 
 /** The same, where the first metric is a tail percentile: {metric} is it. */

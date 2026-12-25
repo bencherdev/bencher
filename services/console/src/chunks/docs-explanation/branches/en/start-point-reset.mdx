@@ -7,6 +7,7 @@ Reset the specified `branch`.
 When the [`--start-point`][start point option] option is set,
 the `branch` will be reset to the specified Start Point.
 This is useful to prevent drift in [Statistical Continuous Benchmarking][statistical continuous benchmarking] data.
+Without it, a second push to a pull request is compared with the pull request's own first push.
 The primary use case for `--start-point-reset` without specifying a Start Point
 is [Relative Continuous Benchmarking][relative continuous benchmarking].
 

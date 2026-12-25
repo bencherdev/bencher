@@ -57,7 +57,7 @@ Without an earlier result there, the job passes with nothing compared.
     After an improvement on the base Branch, a pull request that is behind it can look worse and alert.
     Rebase it, and run its benchmarks again.
     3. Set the `--start-point-reset` flag to always reset the pull request Branch to the start point.
-    This will prevent benchmark data drift.
+    Without it, a second push is compared with the pull request's own first push.
     See [the `--start-point-reset` docs][start point reset] for a full overview.
     (ex: `--start-point-reset`)
 12. Set the `--testbed` option to the Testbed name.
@@ -73,13 +73,13 @@ Without an earlier result there, the job passes with nothing compared.
     Without this option, the Threshold is skipped with a warning, so it checks nothing too.
     See [the `--threshold-metric` docs][threshold metric option] for more details.
     (ex: `--threshold-metric typical`)
-    3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
+    3. Set the `--threshold-test` option to a Percentage Test (`percentage`).
     See [the `--threshold-test` docs][threshold test option] for a full overview.
     (ex: `--threshold-test percentage`)
-    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
+    4. Set the `--threshold-max-sample-size` option to `1`, so the run is compared with the newest result of the base Branch alone, and an older change on `main` does not stay in the comparison.
     See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
+    (ex: `--threshold-max-sample-size 1`)
+    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than that result.
     The number follows the machine: a CircleCI machine is shared, so its results move more.
     On [Bare Metal][bare metal], use `0.05`.
     See [how to choose a Boundary][choose a boundary].

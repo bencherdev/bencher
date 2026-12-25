@@ -11,7 +11,7 @@ mit einem Schwellenwert für die `value`-Metrik der `latency`-Measure:
 
 <ThresholdCmdExample />
 
-Ein Alarm wird ausgelöst, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist, und er lässt den Befehl fehlschlagen. Das passt zu einem gemeinsam genutzten CI-Runner und zu Ihrem eigenen Rechner.
+Ein Alarm wird ausgelöst, sobald ein Wert mehr als 20% schlechter als das neueste Ergebnis von `main` ist, und er lässt den Befehl fehlschlagen. Das passt zu einem gemeinsam genutzten CI-Runner und zu Ihrem eigenen Rechner.
 Verwenden Sie auf Bare Metal `0.05`: Siehe [wie Sie eine Grenze wählen][choose a boundary].
 
 Um mehrere Measures zu prüfen, geben Sie im selben Befehl jeder ihren eigenen Schwellenwert: siehe [ein Beispiel mit zwei Measures][multiple thresholds].

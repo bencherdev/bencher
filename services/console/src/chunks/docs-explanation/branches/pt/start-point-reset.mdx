@@ -2,7 +2,7 @@
 
 <br />
 
-Redefina o `branch` especificado. Quando a opção [`--start-point`][start point option] é definida, o `branch` será redefinido para o Ponto de Partida especificado. Isso é útil para evitar desvios nos dados de [Benchmarking Contínuo Estatístico][statistical continuous benchmarking]. O principal caso de uso para `--start-point-reset` sem especificar um Ponto de Partida é o [Benchmarking Contínuo Relativo][relative continuous benchmarking].
+Redefina o `branch` especificado. Quando a opção [`--start-point`][start point option] é definida, o `branch` será redefinido para o Ponto de Partida especificado. Isso é útil para evitar desvios nos dados de [Benchmarking Contínuo Estatístico][statistical continuous benchmarking]. Sem `--start-point-reset`, um segundo push em um pull request é comparado com o primeiro push do mesmo pull request. O principal caso de uso para `--start-point-reset` sem especificar um Ponto de Partida é o [Benchmarking Contínuo Relativo][relative continuous benchmarking].
 
 - Se o `branch` não existir e nenhum Ponto de Partida for especificado, o `branch` será criado sem qualquer dado histórico.
 - Se o `branch` existir e nenhum Ponto de Partida for especificado, um novo [Head][head] do `branch` será criado sem qualquer dado histórico.

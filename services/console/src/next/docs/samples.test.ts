@@ -218,7 +218,14 @@ describe("the samples a reader copies", () => {
 				pulls,
 			),
 		).toEqual([]);
-
+		// Without the reset, the newest result is the pull request's own last push,
+		// and with `--iter` its own last iteration.
+		expect(
+			wrong(
+				(code) => /--start-point-reset\b/.test(code) && !/--iter\b/.test(code),
+				pulls,
+			),
+		).toEqual([]);
 		const bases = commands.filter(({ code }) => /--branch main\b/.test(code));
 		expect(bases.length).toBeGreaterThan(15);
 		expect(
@@ -246,8 +253,36 @@ describe("the samples a reader copies", () => {
 		).toEqual([]);
 	});
 
+	// Kills a percentage of a mean in which an older change stays, with a start
+	// point or without one. A base that the same job resets has 1 result, so it
+	// needs no sample size.
+	test("compare each percentage with the newest result alone", () => {
+		const groups = samples.flatMap(({ file, code }) =>
+			code
+				.split(/(?=--(?:threshold-)?measure |"measure": )/)
+				.slice(1)
+				.map((group) => ({ file, group })),
+		);
+		const percentages = groups.filter(({ group }) =>
+			/--(?:threshold-)?test percentage|"test": "percentage"/.test(group),
+		);
+		expect(percentages.length).toBeGreaterThan(20);
+		expect(
+			percentages
+				.filter(
+					({ group }) =>
+						!/--(?:threshold-)?max-sample-size 1\s|"max_sample_size": 1\b/.test(
+							group,
+						),
+				)
+				.map(({ file }) => file),
+		).toEqual([
+			"services/console/src/chunks/docs-how-to/track-benchmarks/run-feature-relative.mdx",
+		]);
+	});
+
 	// Kills an API sample whose boundary is not that of the runner it names, or
-	// of a machine that is not known.
+	// of a machine that is not known, and one that checks a mean of older results.
 	test("take each boundary from the machine in the API's bodies too", () => {
 		const bodies = apiGroups()
 			.flatMap(({ operations }) => operations)
@@ -261,6 +296,7 @@ describe("the samples a reader copies", () => {
 		for (const { id, body } of bodies) {
 			const [, measure = "latency"] = /"measure": "([^"]+)"/.exec(body) ?? [];
 			const [, boundary] = /"upper_boundary": ([\d.]+)/.exec(body) ?? [];
+			expect(body, id).toContain('"max_sample_size": 1,');
 			expect(Number(boundary), id).toBe(
 				Number(
 					recommendedBoundary({ adapter: "json", measure, bareMetal: false }),

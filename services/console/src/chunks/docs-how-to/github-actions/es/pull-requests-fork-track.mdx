@@ -71,7 +71,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Consulta [los documentos de `--start-point-hash`][start point hash] para una visión completa.
     (ej: `--start-point-hash "$PR_BASE_SHA"`)
     3. Establece el flag `--start-point-reset` para siempre restablecer la Ramas PR del fork al punto de inicio.
-    Esto evitará la deriva de datos de benchmark.
+    Sin él, un segundo push se compara con el primer push del mismo pull request.
     Consulta [los documentos de `--start-point-reset`][start point reset] para una visión completa.
     (ej: `--start-point-reset`)
 18. Establece la opción `--testbed` al nombre del Entorno de Pruebas.

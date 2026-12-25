@@ -16,13 +16,14 @@ bencher run \
   --threshold-measure latency \
   --threshold-metric typical \
   --threshold-test percentage \
-  --threshold-max-sample-size 30 \
+  --threshold-max-sample-size 1 \
   --threshold-upper-boundary 0.20 \
   "cargo bench"
 ```
 
 This creates (or updates) a threshold for the `typical` metric of the `latency`
-measure that alerts at 20% worse than the mean of the last 30 results.
+measure that alerts at 20% worse than the newest result before it. This command has no
+start point, so the next run on the same branch is compared with this one.
 
 ## Choosing the Boundary
 
@@ -40,6 +41,12 @@ A shared machine runs other work, so its results move more from run to run. The
 Boundary is `--threshold-upper-boundary` where lower is better, such as latency, and
 `--threshold-lower-boundary` where higher is better, such as throughput. A percentage
 test needs only 1 earlier result.
+
+Give each percentage threshold `--threshold-max-sample-size 1`: the run is compared with the newest result
+alone, so an older change does not stay in the comparison. On a pull request's run, add
+`--start-point <base branch>` and `--start-point-reset`, so that result is the base branch's
+(see [ci.md](./ci.md#pull-request-runs-on-pr)). Without a start point, it is the run before on the same
+branch, so a slow drift passes: the base branch's changepoint model finds it.
 
 ## Choosing the Metric
 
@@ -83,7 +90,7 @@ bencher run \
   --threshold-metric median \
   --threshold-parameters '{"size": 64}' \
   --threshold-test percentage \
-  --threshold-max-sample-size 30 \
+  --threshold-max-sample-size 1 \
   --threshold-upper-boundary 0.20 \
   "pytest --benchmark-json results.json"
 ```
@@ -97,7 +104,7 @@ bencher run \
   --threshold-measure latency \
   --threshold-metric typical \
   --threshold-test percentage \
-  --threshold-max-sample-size 30 \
+  --threshold-max-sample-size 1 \
   --threshold-upper-boundary 0.20 \
   --error-on-alert \
   "cargo bench"
@@ -130,14 +137,16 @@ Thresholds can have a lower boundary, upper boundary, or both:
 
 ```bash
 # Alert if latency increases (upper only, most common)
---threshold-measure latency --threshold-metric typical --threshold-test percentage --threshold-upper-boundary 0.20
+--threshold-measure latency --threshold-metric typical --threshold-test percentage \
+  --threshold-max-sample-size 1 --threshold-upper-boundary 0.20
 
 # Alert if throughput decreases (lower only)
---threshold-measure throughput --threshold-metric typical --threshold-test percentage --threshold-lower-boundary 0.20
+--threshold-measure throughput --threshold-metric typical --threshold-test percentage \
+  --threshold-max-sample-size 1 --threshold-lower-boundary 0.20
 
 # Alert on any change (both)
 --threshold-measure latency --threshold-metric typical --threshold-test percentage \
-  --threshold-lower-boundary 0.20 --threshold-upper-boundary 0.20
+  --threshold-max-sample-size 1 --threshold-lower-boundary 0.20 --threshold-upper-boundary 0.20
 ```
 
 ## Sample Size, Window, and Reset
@@ -152,8 +161,7 @@ bencher run \
   --threshold-measure latency \
   --threshold-metric typical \
   --threshold-test percentage \
-  --threshold-min-sample-size 2 \
-  --threshold-max-sample-size 30 \
+  --threshold-max-sample-size 1 \
   --threshold-window 2592000 \
   --threshold-upper-boundary 0.20 \
   "cargo bench"
@@ -161,7 +169,7 @@ bencher run \
 
 | Flag | Purpose |
 |------|---------|
-| `--threshold-min-sample-size <n>` | Minimum historical samples required |
+| `--threshold-min-sample-size <n>` | Minimum historical samples required, at most the maximum |
 | `--threshold-max-sample-size <n>` | Maximum historical samples to consider |
 | `--threshold-window <secs>` | Time window in seconds for historical data |
 | `--thresholds-reset` | Reset all unspecified thresholds for the branch and testbed |
@@ -186,7 +194,7 @@ bencher threshold view my-project <threshold-uuid>
 bencher threshold create my-project \
   --branch feature-branch --testbed localhost \
   --measure latency --metric median --parameters '{"size": 64}' \
-  --test percentage --upper-boundary 0.20
+  --test percentage --max-sample-size 1 --upper-boundary 0.20
 
 # Create a threshold with only a changepoint model, as for the base branch
 bencher threshold create my-project \
@@ -224,11 +232,13 @@ bencher run \
   --threshold-measure latency \
   --threshold-metric typical \
   --threshold-test percentage \
+  --threshold-max-sample-size 1 \
   --threshold-lower-boundary _ \
   --threshold-upper-boundary 0.20 \
   --threshold-measure throughput \
   --threshold-metric typical \
   --threshold-test percentage \
+  --threshold-max-sample-size 1 \
   --threshold-lower-boundary 0.20 \
   --threshold-upper-boundary _ \
   "cargo bench"

@@ -1,6 +1,6 @@
 ## Escolher um Limite
 
-Em um pull request, comece com [um Teste de Porcentagem][percentage test]: um Alerta é gerado quando uma Métrica fica uma certa porcentagem pior que a média do seu histórico.
+Em um pull request, comece com [um Teste de Porcentagem][percentage test] e um tamanho máximo de amostra de `1`: um Alerta é gerado quando uma Métrica fica uma certa porcentagem pior que o resultado mais recente do Branch base, e só ele. Assim, uma mudança mais antiga em `main` não fica na comparação.
 Essa porcentagem depende da máquina:
 
 | Onde os benchmarks são executados | Limite |

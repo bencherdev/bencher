@@ -56,7 +56,7 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
     Después de una mejora en la Rama base, un pull request que va por detrás de ella puede parecer peor y generar una Alerta.
     Haga rebase y ejecute de nuevo sus benchmarks.
     3. Activa el indicador `--start-point-reset` para siempre restablecer la Rama del Pull Request al punto de inicio.
-    Esto evitará la deriva de datos de referencia.
+    Sin él, un segundo push se compara con el primer push del mismo pull request.
     Consulta la documentación de [la opción `--start-point-reset`][start point reset] para una visión completa.
     (ej: `--start-point-reset`)
 11. Configure la opción `--testbed` al nombre del Testbed.
@@ -72,11 +72,11 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
     Sin esta opción, el Umbral se omite con una advertencia, así que tampoco comprueba nada.
     Consulte [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
     (ej: `--threshold-metric typical`)
-    3. Establezca la opción `--threshold-test` a un porcentaje de la media (`percentage`). Consulte [la documentación de `--threshold-test`][threshold test option] para una visión completa.
+    3. Establezca la opción `--threshold-test` a una Prueba de Porcentaje (`percentage`). Consulte [la documentación de `--threshold-test`][threshold test option] para una visión completa.
     (ej: `--threshold-test percentage`)
-    4. Establezca la opción `--threshold-max-sample-size` al tamaño máximo de muestra de `30`. Consulte [la documentación de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
-    (ej: `--threshold-max-sample-size 30`)
-    5. Establezca la opción `--threshold-upper-boundary` al Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que la media.
+    4. Establezca la opción `--threshold-max-sample-size` en `1`: así la ejecución se compara solo con el resultado más reciente de la Rama base, y un cambio anterior en `main` no permanece en la comparación. Consulte [la documentación de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
+    (ej: `--threshold-max-sample-size 1`)
+    5. Establezca la opción `--threshold-upper-boundary` al Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que ese resultado.
     El número depende de la máquina: un agente alojado por Buildkite es compartido, así que sus resultados varían más.
     En [Bare Metal][bare metal], use `0.05`.
     Consulte [cómo elegir un Límite][choose a boundary].

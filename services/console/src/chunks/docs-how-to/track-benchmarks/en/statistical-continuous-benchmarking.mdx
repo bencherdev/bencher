@@ -126,7 +126,7 @@ This is how we would track the performance of a new feature branch in CI, aptly 
    See [the `--start-point-hash` docs][start point hash] for a full overview.
    (ex: `--start-point-hash 32ae...dd8b`)
    3. Set the `--start-point-reset` flag to always reset the Branch to the start point.
-   This will prevent benchmark data drift.
+   Without it, a second run is compared with the feature Branch's own first run.
    See [the `--start-point-reset` docs][start point reset] for a full overview.
    (ex: `--start-point-reset`)
 5. Set the `--testbed` option to the Testbed name.
@@ -140,13 +140,13 @@ This is how we would track the performance of a new feature branch in CI, aptly 
    With your own benchmark harness, use the Metric that [its harness page][harnesses] recommends to threshold first.
    See [the `--threshold-metric` docs][threshold metric option] for more details.
    (ex: `--threshold-metric value`)
-   3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
+   3. Set the `--threshold-test` option to a Percentage Test (`percentage`).
    See [the `--threshold-test` docs][threshold test option] for a full overview.
    (ex: `--threshold-test percentage`)
-   4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
+   4. Set the `--threshold-max-sample-size` option to `1`, so the run is compared only with the newest result of the base Branch up to `--start-point-hash`, and an older change on `main` does not stay in the comparison.
    See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
-   (ex: `--threshold-max-sample-size 30`)
-   5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
+   (ex: `--threshold-max-sample-size 1`)
+   5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than that result.
    The number follows the machine: a hosted CI runner is shared, so its results move more.
    On [Bare Metal][bare metal], use `0.05`.
    See [how to choose a Boundary][choose a boundary].

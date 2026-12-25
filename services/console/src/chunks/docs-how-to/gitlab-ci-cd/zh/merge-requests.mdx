@@ -51,7 +51,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     请参阅[`--start-point-hash` 文档][start point hash]了解完整概览。
     (例如：`--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. 设置 `--start-point-reset` 标志以始终重置MR分支到起始点。
-    这将防止基准数据漂移。
+    没有它，第二次推送会与同一个合并请求的第一次推送比较。
     请参阅[`--start-point-reset` 文档][start point reset]了解完整概览。
     (例如：`--start-point-reset`)
     4. 使用 [GitLab CI/CD 预定义变量][gitlab ci cd redefined variables]设置 `--start-point-idempotency-key` 选项为流水线 ID，使同一流水线的所有作业共享 MR 分支的一个 Head。
@@ -70,13 +70,13 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
     请参阅 [ `--threshold-metric` 文档][threshold metric option] 了解更多详情。
     (例如：`--threshold-metric typical`)
-    3. 将 `--threshold-test` 选项设置为均值的百分比（`percentage`）。
+    3. 将 `--threshold-test` 选项设置为百分比测试（`percentage`）。
     请参阅 [ `--threshold-test` 文档][threshold test option] 了解完整概述。
     (例如：`--threshold-test percentage`)
-    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `30`。
+    4. 将 `--threshold-max-sample-size` 选项设置为 `1`，这样运行只与基础分支截至 `--start-point-hash` 的最新一个结果比较，`main` 上较早的变更不会留在比较中。
     请参阅 [ `--threshold-max-sample-size` 文档][threshold max sample size] 了解更多详情。
-    (例如：`--threshold-max-sample-size 30`)
-    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比均值差 20% 时就会生成警报。
+    (例如：`--threshold-max-sample-size 1`)
+    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比该结果差 20% 时就会生成警报。
     这个数值取决于机器：GitLab 托管的运行器是共享的，因此其结果波动更大。
     在[裸机][bare metal]上，请使用 `0.05`。
     请参阅[如何选择边界][choose a boundary]。

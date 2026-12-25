@@ -79,7 +79,7 @@ benchmark_pr:
           --threshold-measure latency \
           --threshold-metric typical \
           --threshold-test percentage \
-          --threshold-max-sample-size 30 \
+          --threshold-max-sample-size 1 \
           --threshold-upper-boundary 0.20 \
           --error-on-alert \
           --github-actions <token> \
@@ -88,6 +88,12 @@ benchmark_pr:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 ```
+
+The sample size of `1` compares the run only with the newest result of the base branch
+up to `--start-point-hash`, so an older change on it does not stay in the comparison.
+It needs `--start-point` and `--start-point-reset`: without the reset, a second push is compared with the
+pull request's own first push. Do not add `--iter` to it: each iteration is checked against the earlier
+ones of the same run first, unless `--fold` makes 1 result of them, at BMF version 0.
 
 ### PR Comment Options
 
@@ -185,7 +191,7 @@ submit_pr_benchmarks:
           --threshold-measure latency \
           --threshold-metric typical \
           --threshold-test percentage \
-          --threshold-max-sample-size 30 \
+          --threshold-max-sample-size 1 \
           --threshold-upper-boundary 0.05 \
           --image "my-project:$HEAD_SHA" \
           --detach \
@@ -269,7 +275,7 @@ benchmark_mr:
         --threshold-measure latency \
         --threshold-metric typical \
         --threshold-test percentage \
-        --threshold-max-sample-size 30 \
+        --threshold-max-sample-size 1 \
         --threshold-upper-boundary 0.20 \
         --error-on-alert \
         --quiet \
@@ -306,7 +312,7 @@ adapter's threshold first metric in [local-runs.md](./local-runs.md#adapters)
 The pattern works on any CI platform:
 
 1. Run benchmarks on the target branch (push to main) with a changepoint model
-2. Run benchmarks on PRs/MRs with `--start-point`, a percentage threshold, and `--error-on-alert`
+2. Run benchmarks on PRs/MRs with `--start-point`, `--start-point-reset`, a percentage threshold with `--threshold-max-sample-size 1`, and `--error-on-alert`
 3. Use `--format html` and post results via the platform's API
 
 Key environment variables to map from your CI platform:
@@ -324,7 +330,7 @@ When benchmarking a PR/MR branch:
 --start-point-reset
 ```
 
-- `--start-point-reset`: Reset the branch head so only PR data is included
+- `--start-point-reset`: Reset the branch to its start point. Without it, a second push is compared with the PR's own first push
 - `--start-point-idempotency-key`: Share one reset branch head between the parallel jobs of one CI run. GitHub Actions sets it to the workflow run attempt. Elsewhere, use a pipeline ID (ex: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 
 ## Move from Cloned Thresholds

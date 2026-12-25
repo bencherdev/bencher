@@ -3,3 +3,6 @@
 <br />
 
 Optionnel : Nombre d'itérations d'exécution. La valeur par défaut est `1`.
+Chaque itération est vérifiée séparément, d'abord par rapport aux itérations précédentes de la même exécution.
+Ne l'utilisez donc pas avec `--threshold-max-sample-size 1` : seule la première itération serait comparée à la Branche de base.
+En version 0 de BMF, `--fold` réunit d'abord les itérations en 1 résultat : là, vous pouvez donc utiliser les deux.

@@ -51,7 +51,7 @@ können Sie dies mit dem `--thresholds-reset` Flag tun.
 Um zum Beispiel einen Feature-Branch gegen `main` zu prüfen,
 mit einem Schwellenwert für die Metrik `value` der Measure Latency,
 mit [einem Prozentsatztest][percentage test],
-einer maximalen Stichprobengröße von `30`
+einer maximalen Stichprobengröße von `1`, sodass nur das neueste Ergebnis von `main` zählt,
 und einer Obergrenze von `0.20`, könnten Sie so etwas schreiben:
 
 <ThresholdCode />

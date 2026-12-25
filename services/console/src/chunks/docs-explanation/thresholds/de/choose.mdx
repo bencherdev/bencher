@@ -1,6 +1,6 @@
 ## Eine Grenze wählen
 
-Beginnen Sie auf einem Pull Request mit [einem Prozentsatztest][percentage test]: Ein Alarm wird ausgelöst, wenn eine Metrik um einen bestimmten Anteil schlechter ist als der Mittelwert ihrer Historie.
+Beginnen Sie auf einem Pull Request mit [einem Prozentsatztest][percentage test] und einer maximalen Stichprobengröße von `1`: Ein Alarm wird ausgelöst, wenn eine Metrik um einen bestimmten Anteil schlechter ist als das neueste Ergebnis des Basis-Branches allein. So bleibt eine ältere Änderung auf `main` nicht im Vergleich.
 Wie groß der Anteil sein sollte, hängt von der Maschine ab:
 
 | Wo die Benchmarks laufen | Grenze |

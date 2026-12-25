@@ -11,7 +11,7 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 <ThresholdCmdExample />
 
-当结果比均值差 20% 时就会生成警报并让命令失败，这适合共享的 CI 运行器和你自己的电脑。
+当结果比 `main` 的最新结果差 20% 时就会生成警报并让命令失败，这适合共享的 CI 运行器和你自己的电脑。
 在裸机上，请使用 `0.05`：参见[如何选择边界][choose a boundary]。
 
 要检查多个度量，请在同一个命令中为每个度量设置它自己的阈值：参见[两个度量的示例][multiple thresholds]。
