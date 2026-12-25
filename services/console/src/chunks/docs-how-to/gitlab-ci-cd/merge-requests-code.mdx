@@ -8,6 +8,7 @@ benchmark_mr_branch:
     - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
     - export PATH="$HOME/.cargo/bin:$PATH"
   script:
+    # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
     - |
       bencher run \
       --project project-abc4567-wxyz123456789 \

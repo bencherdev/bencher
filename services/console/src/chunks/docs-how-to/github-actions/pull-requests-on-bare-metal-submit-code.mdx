@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: bencherdev/bencher@main
+      # Use your own Project's slug in all 4 places, whatever its form, such as `my-project`.
       - name: Build and push the benchmark Image
         env:
           IMAGE: registry.bencher.dev/project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}
