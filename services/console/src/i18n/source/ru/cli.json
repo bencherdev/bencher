@@ -500,6 +500,8 @@
 	"Each day at the digest hour": "Каждый день в час сводки",
 	"Never": "Никогда",
 	"Hour of the day, from 0 to 23 in the user's time zone, for the alert digest": "Час дня, от 0 до 23 в часовом поясе пользователя, для сводки оповещений",
+	"When the user gets usage alerts": "Когда пользователь получает оповещения об использовании",
+	"As soon as usage nears or passes a price tier or the bare metal amount": "Как только использование приближается к ценовому уровню или к сумме за bare metal либо превышает их",
 	"User is admin": "Пользователь является администратором",
 	"User is locked": "Пользователь заблокирован",
 	"Manage user API keys": "Управление API-ключами пользователя",

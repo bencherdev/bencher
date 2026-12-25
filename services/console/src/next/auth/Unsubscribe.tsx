@@ -3,9 +3,10 @@ import Button from "@bencherdev/ui/Button";
 import ButtonLink from "@bencherdev/ui/ButtonLink";
 import Heading from "@bencherdev/ui/Heading";
 import { Match, Show, Switch, createSignal } from "solid-js";
+import type { UnsubscribeScope } from "../../types/bencher";
 import { type Answer, ask } from "./request";
 
-/** Where Open Profile goes: the reader's own Profile, where the digest is set. */
+/** Where Open Profile goes: the reader's own Profile, where each kind of email is set. */
 export const PROFILE = "/console/users/settings";
 
 /** A token is a JWT: three base64url parts. */
@@ -26,7 +27,7 @@ type State =
 	| { kind: "invalid" };
 
 /**
- * The alert digest's unsubscribe link: one press turns the digest off, or the
+ * An email's unsubscribe link: one press turns that kind of email off, or the
  * link is not valid. Nothing changes before the press.
  */
 const Unsubscribe = (props: {
@@ -57,7 +58,7 @@ const Unsubscribe = (props: {
 	return (
 		<>
 			<Heading level={1} size="xl">
-				Alert digest
+				{headingOf(token)}
 			</Heading>
 			<Switch>
 				<Match when={ready()}>
@@ -100,3 +101,19 @@ const Unsubscribe = (props: {
 };
 
 export default Unsubscribe;
+
+const USAGE_ALERT: `${UnsubscribeScope}` = "usage_alert";
+
+/** The emails the token says it turns off, for display alone: the API reads the token itself. */
+const headingOf = (token: string) =>
+	scopeOf(token) === USAGE_ALERT ? "Usage alerts" : "Alert digest";
+
+const scopeOf = (token: string): unknown => {
+	const [, claims = ""] = token.split(".");
+	try {
+		return JSON.parse(atob(claims.replace(/-/g, "+").replace(/_/g, "/")))
+			?.scope;
+	} catch {
+		return undefined;
+	}
+};

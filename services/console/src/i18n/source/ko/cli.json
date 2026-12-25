@@ -500,6 +500,8 @@
 	"Each day at the digest hour": "매일 다이제스트 시각에",
 	"Never": "받지 않음",
 	"Hour of the day, from 0 to 23 in the user's time zone, for the alert digest": "경고 다이제스트를 받을 시각. 사용자 시간대 기준 0부터 23까지입니다",
+	"When the user gets usage alerts": "사용자가 사용량 경고를 받는 시점",
+	"As soon as usage nears or passes a price tier or the bare metal amount": "사용량이 요금 구간 또는 베어 메탈 금액에 가까워지거나 이를 넘는 즉시",
 	"User is admin": "사용자가 관리자임",
 	"User is locked": "사용자가 잠김",
 	"Manage user API keys": "사용자 API 키 관리",

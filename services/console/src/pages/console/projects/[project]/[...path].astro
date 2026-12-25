@@ -5,12 +5,14 @@
 // never empty.
 export const prerender = false;
 
+import { IS_BENCHER_CLOUD } from "astro:env/client";
 import { BENCHER_API_URL } from "astro:env/server";
 
 import { classicRedirect } from "../../../../next/classic";
 import ContentSkeleton from "../../../../next/ContentSkeleton";
 import Head from "../../../../next/Head.astro";
 import Main from "../../../../next/astro/Main.astro";
+import Mount from "../../../../next/astro/Mount.astro";
 import NextHead from "../../../../next/astro/NextHead.astro";
 import ShellPaint from "../../../../next/astro/ShellPaint.astro";
 import { drawsPlot } from "../../../../next/explore/request";
@@ -79,10 +81,10 @@ const preloads =
 		{preloads.map((href) => <link rel="modulepreload" href={href} />)}
 	</head>
 	<body>
-		<div id="console" class="console" data-api-url={BENCHER_API_URL}>
+		<Mount apiUrl={BENCHER_API_URL} cloud={IS_BENCHER_CLOUD}>
 			<Shell slug={slug} tab={tab} />
 			<ContentSkeleton />
-		</div>
+		</Mount>
 		<ShellPaint slug={slug} />
 		<Main />
 	</body>

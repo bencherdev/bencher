@@ -169,7 +169,7 @@
 	"email_change_expired": "계정 설정에서 이메일 변경을 다시 요청한 다음, 가장 최근 링크를 여세요.",
 	"email_change_used": "그대로 두세요: 새 이메일은 이미 확인되었습니다.",
 	"email_change_elsewhere": "이메일 변경을 요청한 브라우저에서 로그인한 상태로 확인 링크를 여세요.",
-	"invalid_unsubscribe": "계정 설정에서, 또는 [`bencher user update --digest never`](/ko/docs/reference/cli/user/update/#--digest)로 경고 다이제스트를 끄세요.",
+	"invalid_unsubscribe": "계정 설정에서, 또는 [`bencher user update --digest never`](/ko/docs/reference/cli/user/update/#--digest)나 [`bencher user update --usage-alert never`](/ko/docs/reference/cli/user/update/#--usage-alert)로 경고 다이제스트 또는 사용량 경고를 끄세요.",
 	"cli_internal_error": "명령을 다시 시도하세요. 다시 실패하면 메시지와 함께 문제를 보고하세요.",
 	"arguments_invalid": "메시지가 가리키는 플래그나 값을 수정하세요. 명령을 `--help`와 함께 실행하면 플래그 목록을 볼 수 있습니다.",
 	"api_unreachable": "[`--host`](/ko/docs/reference/cli/run/#--host) 또는 `BENCHER_HOST`와 네트워크를 확인한 다음, 다시 시도하세요. 연결이 느리면 [`--attempts`](/ko/docs/reference/cli/run/#--attempts) 또는 [`--timeout`](/ko/docs/reference/cli/run/#--timeout)을 늘리세요.",

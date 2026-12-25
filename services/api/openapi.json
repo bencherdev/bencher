@@ -21532,6 +21532,15 @@
                 "$ref": "#/components/schemas/TimeZone"
               }
             ]
+          },
+          "usage_alert": {
+            "nullable": true,
+            "description": "When the user gets usage alerts.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsageAlert"
+              }
+            ]
           }
         }
       },
@@ -21710,6 +21719,15 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/TimeZone"
+              }
+            ]
+          },
+          "usage_alert": {
+            "nullable": true,
+            "description": "When the user gets usage alerts. Optional for backwards compatibility with older servers.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsageAlert"
               }
             ]
           },
@@ -23021,6 +23039,24 @@
       },
       "Url": {
         "type": "string"
+      },
+      "UsageAlert": {
+        "description": "When a user gets usage alerts: the emails that tell an organization's Leaders that its usage nears or passes a step in its price.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "never"
+            ]
+          },
+          {
+            "description": "As soon as usage nears or passes a price tier or the bare metal amount.",
+            "type": "string",
+            "enum": [
+              "immediate"
+            ]
+          }
+        ]
       },
       "UsageKind": {
         "oneOf": [

@@ -2,7 +2,7 @@ use bencher_json::Email;
 #[cfg(feature = "plus")]
 use bencher_json::{
     GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid, ProjectUuid,
-    RunnerUuid, UserUuid,
+    RunnerUuid, UnsubscribeScope, UserUuid,
 };
 use chrono::Utc;
 use jsonwebtoken::errors::ErrorKind as JsonWebTokenErrorKind;
@@ -87,7 +87,7 @@ pub struct GitHubGrantClaims {
     pub full_name: GitHubRepositoryName,
 }
 
-/// Claims that turn one user's alert digest off, from a link in the digest itself.
+/// Claims that turn off one kind of email to one user, from a link in the email itself.
 #[cfg(feature = "plus")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnsubscribeClaims {
@@ -96,6 +96,9 @@ pub struct UnsubscribeClaims {
     pub iat: i64,
     pub iss: String,
     pub sub: UserUuid,
+    /// A token with none is an alert digest's.
+    #[serde(default)]
+    pub scope: UnsubscribeScope,
 }
 
 /// Claims that let a runner upload the artifacts of one execution it was sent.

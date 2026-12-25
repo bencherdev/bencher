@@ -303,9 +303,9 @@ mod tests {
             "INSERT INTO organization (uuid, name, slug, created, modified)
                 VALUES ('{organization}', 'Organization', 'organization', 0, 0);
             INSERT INTO user (uuid, name, slug, email, time_zone, digest, digest_hour,
-                    digest_through, admin, locked, created, modified)
-                VALUES ('{leader}', 'Ada', 'ada', '{LEADER}', 'UTC', 0, 0, 0, 0, 0, 0, 0),
-                    ('{invited}', 'Grace', 'grace', '{INVITED}', 'UTC', 0, 0, 0, 0, 0, 0, 0);",
+                    digest_through, usage_alert, admin, locked, created, modified)
+                VALUES ('{leader}', 'Ada', 'ada', '{LEADER}', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0),
+                    ('{invited}', 'Grace', 'grace', '{INVITED}', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0);",
             organization = OrganizationUuid::new(),
             leader = UserUuid::new(),
             invited = UserUuid::new(),

@@ -185,6 +185,8 @@ pub use user::{
         SignInRefusal, TRIES_LEFT,
     },
     token::{JsonToken, JsonTokens, TokenUuid},
+    unsubscribe::UnsubscribeScope,
+    usage_alert::UsageAlert,
 };
 
 pub const BENCHER_API_VERSION: &str = env!("CARGO_PKG_VERSION");

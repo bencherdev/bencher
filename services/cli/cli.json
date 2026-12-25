@@ -8324,6 +8324,25 @@
                 "help": "Hour of the day, from 0 to 23 in the user's time zone, for the alert digest"
               },
               {
+                "id": "usage_alert",
+                "long": "usage-alert",
+                "value_names": [
+                  "USAGE_ALERT"
+                ],
+                "takes_value": true,
+                "possible_values": [
+                  {
+                    "name": "immediate",
+                    "help": "As soon as usage nears or passes a price tier or the bare metal amount"
+                  },
+                  {
+                    "name": "never",
+                    "help": "Never"
+                  }
+                ],
+                "help": "When the user gets usage alerts"
+              },
+              {
                 "id": "admin",
                 "long": "admin",
                 "value_names": [

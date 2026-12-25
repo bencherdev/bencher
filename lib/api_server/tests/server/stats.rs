@@ -6,10 +6,10 @@ use bencher_api_tests::TestServer;
 use bencher_schema::model::server::QueryServer;
 use http::StatusCode;
 
-// Kills stats that carry an admin's alert digest settings, which a self-hosted server sends
-// to Bencher Cloud.
+// Kills stats that carry an admin's alert digest or usage alert settings, which a self-hosted
+// server sends to Bencher Cloud.
 #[tokio::test]
-async fn stats_admins_carry_no_digest_settings() {
+async fn stats_admins_carry_no_email_settings() {
     let server = TestServer::new().await;
     let admin = server.signup("Stats Admin", "statsadmin@example.com").await;
     // The API makes its server's row as it starts; the test server does not.
@@ -41,7 +41,7 @@ async fn stats_admins_carry_no_digest_settings() {
         .and_then(|json| json.as_object())
         .expect("No admin");
     assert_eq!(json_admin["email"], admin.email.as_ref());
-    for field in ["time_zone", "digest", "digest_hour"] {
+    for field in ["time_zone", "digest", "digest_hour", "usage_alert"] {
         assert!(!json_admin.contains_key(field), "{field} is in the stats");
     }
 }

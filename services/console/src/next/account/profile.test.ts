@@ -8,6 +8,7 @@ const SAVED: Draft = {
 	time_zone: "UTC",
 	digest: "daily",
 	digest_hour: 0,
+	usage_alert: "immediate",
 };
 
 describe("patchOf", () => {

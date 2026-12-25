@@ -55,6 +55,7 @@ async-trait.workspace = true
 bencher_api_tests.workspace = true
 bencher_turnstile = { workspace = true, features = ["plus"] }
 bencher_json = { workspace = true, features = ["server", "schema"] }
+jsonwebtoken.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

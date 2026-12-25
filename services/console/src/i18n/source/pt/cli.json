@@ -500,6 +500,8 @@
 	"Each day at the digest hour": "Todos os dias, na hora do resumo",
 	"Never": "Nunca",
 	"Hour of the day, from 0 to 23 in the user's time zone, for the alert digest": "Hora do dia, de 0 a 23 no fuso horário do usuário, para o resumo de alertas",
+	"When the user gets usage alerts": "Quando o usuário recebe os alertas de uso",
+	"As soon as usage nears or passes a price tier or the bare metal amount": "Assim que o uso se aproxima de uma faixa de preço ou do valor de bare metal, ou ultrapassa um dos dois",
 	"User is admin": "O usuário é administrador",
 	"User is locked": "O usuário está bloqueado",
 	"Manage user API keys": "Gerenciar as chaves de API do usuário",
