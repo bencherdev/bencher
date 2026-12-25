@@ -1582,9 +1582,9 @@ pub mod haskell {
 mod tests {
     use std::collections::HashSet;
 
-    use bencher_valid::{ResourceName, Scale};
+    use bencher_valid::{BUILT_IN_UNITS, ResourceName, Scale};
 
-    use super::ALL;
+    use super::{ALL, http::Responses};
 
     /// The slug of every measure this file declares, read from its source.
     fn declared() -> HashSet<String> {
@@ -1628,6 +1628,22 @@ mod tests {
         );
         let missing = declared.difference(&listed).collect::<Vec<_>>();
         assert!(missing.is_empty(), "not looked up: {missing:?}");
+    }
+
+    // Kills units that the console cannot offer for a formula.
+    #[test]
+    fn the_built_in_units_are_those_of_every_built_in_measure() {
+        let mut units = Vec::new();
+        for of in ALL
+            .iter()
+            .map(|built_in| built_in.units)
+            .chain([Responses::UNITS_STR])
+        {
+            if !units.contains(&of) {
+                units.push(of);
+            }
+        }
+        assert_eq!(BUILT_IN_UNITS, units);
     }
 
     // Kills a default scale for units that no built-in measure has, such as `ops/s` alone.

@@ -11,9 +11,11 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	on,
 	onCleanup,
 	onMount,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { JsonConsolePerf, JsonPlot } from "../../types/bencher";
 import { ApiError } from "../api";
 import ContentSkeleton from "../ContentSkeleton";
@@ -22,9 +24,10 @@ import { plotData } from "../explore/data";
 import { BOXES, clearable, settleFocus } from "../explore/edit";
 import Editor from "../explore/Editor";
 import { embedCode } from "../embed/code";
+import { useFormulaEditor } from "../explore/formula";
 import Header, { type Confirmation } from "../explore/Header";
 import type { Copied } from "../explore/Share";
-import { measuresLayout } from "../explore/layout";
+import { lineCapWarning, measuresLayout } from "../explore/layout";
 import Leave from "../explore/Leave";
 import { useAlertChange } from "../alerts/change";
 import { changepointLinks } from "../changepoints/links";
@@ -95,16 +98,47 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 	const location = useLocation();
 	const navigate = useProjectNavigate();
 	const narrow = useNarrow();
-	const query = createMemo(() => decodeQuery(location.search));
+	// A query the page shows is the query at once, though the router takes a moment to spell it.
+	const [ahead, setAhead] = createSignal<ExploreQuery>();
+	const query = createMemo(
+		() => ahead() ?? decodeQuery(location.search),
+		undefined,
+		{ equals: (a, b) => encodeQuery(a) === encodeQuery(b) },
+	);
 	// Router paths are relative to the console's base.
 	const here = () => location.pathname.slice(PROJECTS_PATH.length);
 	// A view change keeps where the query came from; an edit makes it the reader's own.
-	const go = (next: ExploreQuery, replace = false) =>
-		navigate(`${here()}${encodeQuery(next)}`, {
+	/** Where a move of the page's own goes, until it is there. */
+	let going: string | undefined;
+	// A browser spells some characters its own way.
+	const spelled = (search: string) => encodeQuery(decodeQuery(search));
+	const go = (next: ExploreQuery, replace = false) => {
+		const search = encodeQuery(next);
+		going =
+			spelled(search) === spelled(location.search)
+				? undefined
+				: spelled(search);
+		navigate(`${here()}${search}`, {
 			replace,
 			scroll: false,
 			...(replace ? { state: location.state } : {}),
 		});
+		setAhead(decodeQuery(search));
+	};
+	createEffect(
+		on(
+			[() => location.search, slug],
+			([search]) => {
+				setAhead(undefined);
+				// A move this page did not make, such as Back, takes the open formula's place on the plot away.
+				if (spelled(search) !== going) {
+					formula.drop();
+				}
+				going = undefined;
+			},
+			{ defer: true },
+		),
+	);
 	const project = () => `/v0/projects/${encodeURIComponent(slug())}`;
 
 	// A classic perf link, or one edited by hand, settles into Explore's spelling.
@@ -133,10 +167,13 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 		client.invalidateQueries({ queryKey: ["console", "plots", slug()] });
 	};
 
+	/** What a formula's draft asks for, which has waited for the reader to stop typing. */
+	let typed: string | undefined;
 	const { requested, pending } = useRequested(
 		query,
 		requestKey,
 		(next) =>
+			requestKey(next) === typed ||
 			client.getQueryData(perfQuery(api, slug(), next).queryKey) !== undefined,
 	);
 	const perf = useQueryResult(() => ({
@@ -244,13 +281,64 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 	}>();
 	const [copied, setCopied] = createSignal<Copied>();
 	const [working, setWorking] = createSignal(false);
-	const [failure, setFailure] = createSignal<string>();
+	const [failure, setFailure] = createSignal<{
+		text: string;
+		idle?: boolean;
+	}>();
 	/** The reader changed the query. */
 	const edit = (next: ExploreQuery, replace = false) => {
-		setConfirmation(undefined);
+		setConfirmation((pin) =>
+			pin && steady()
+				? { ...pin, shown: { ...pin.shown, idle: true } }
+				: undefined,
+		);
 		setCopied(undefined);
-		setFailure(undefined);
+		setFailure((failed) =>
+			failed && steady() ? { ...failed, idle: true } : undefined,
+		);
 		go(settleVisibility(next, drawn()), replace);
+	};
+
+	/** The controls show how many of the lines are drawn. */
+	const capped = () =>
+		chosen() !== undefined ||
+		lineCapWarning(answer()?.total ?? 0) !== undefined;
+	const [sheet, setSheet] = createSignal(false);
+	const formula = useFormulaEditor({
+		query,
+		answer,
+		busy,
+		capped,
+		show: (next, replace) => {
+			typed = requestKey(next);
+			edit(next, replace);
+		},
+		onAsk: () => setFailure(undefined),
+		onMissing: () => {
+			setSheet(false);
+			setFailure({ text: "The formula editor did not load" });
+		},
+	});
+	/** A formula is typed under the controls, so nothing over it may move it. A phone's is in a sheet of its own. */
+	const steady = () => formula.session() !== undefined && !narrow();
+	createEffect(() => {
+		if (!steady()) {
+			setConfirmation((pin) => (pin?.shown.idle ? undefined : pin));
+			setFailure((failed) => (failed?.idle ? undefined : failed));
+		}
+	});
+	/** The sheet's Done is the formula's, so a fault that holds one holds both. */
+	const closeSheet = () => {
+		if (formula.session()?.finish() !== false) {
+			// One still on its way has no sheet to open in.
+			formula.drop();
+			setSheet(false);
+			return;
+		}
+		// A phone's Back closes a dialog whatever the page says when it is pressed again.
+		document
+			.querySelector<HTMLDialogElement>("dialog.ui-sheet:not([open])")
+			?.showModal();
 	};
 
 	const plotResult = useQueryResult(() => ({
@@ -291,7 +379,10 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 		!plotResult().isError;
 	const dirty = () => {
 		const plot = pinned();
-		return plot !== undefined && unsaved(query(), plot, drawn());
+		return (
+			plot !== undefined &&
+			(unsaved(query(), plot, drawn()) || formula.session()?.undrawn() === true)
+		);
 	};
 	const blank = () =>
 		query().plot === undefined && query().benchmarks.length === 0;
@@ -309,11 +400,17 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 			),
 		);
 	const titleOf = async (current: ExploreQuery) => {
-		const response = answer();
+		// An edit just made names what it draws once that has answered.
+		const response = busy()
+			? await client.query(perfQuery(api, slug(), current))
+			: answer();
 		if (!response) {
 			return "";
 		}
-		const shown = shownAmong(current, drawn());
+		const shown = shownAmong(
+			current,
+			plotData(response).lines.map(({ id }) => id),
+		);
 		const benchmarks = response.lines
 			.filter(shown)
 			.map(({ benchmark }) => response.benchmarks[benchmark]?.uuid)
@@ -324,8 +421,19 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 			await variantsOf([...new Set(benchmarks)]),
 		);
 	};
+	/** The link holds the pin as the API keeps it, or an edit made since it was sent. */
+	const settle = (
+		sent: ExploreQuery,
+		plot: JsonPlot,
+		landed: (() => void) | undefined,
+	) => {
+		const now = query();
+		go(now === sent ? queryFromPlot(plot) : { ...now, plot: plot.uuid }, true);
+		landed?.();
+	};
 	/** Pin the query as a new plot at the top of Plots, and edit that pin. */
 	const create = async (text: string) => {
+		const landed = formula.session()?.send();
 		const before = query();
 		setWorking(true);
 		setFailure(undefined);
@@ -339,7 +447,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 			client.setQueryData(plotKey(slug(), plot.uuid), plot);
 			countPins(client, api, slug(), 1);
 			pinsChanged();
-			go(queryFromPlot(plot), true);
+			settle(before, plot, landed);
 			setConfirmation({
 				shown: {
 					text,
@@ -355,7 +463,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 				},
 			});
 		} catch {
-			setFailure("Bencher did not pin the plot");
+			setFailure({ text: "Bencher did not pin the plot" });
 		} finally {
 			setWorking(false);
 		}
@@ -370,32 +478,34 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 			await pin.undo();
 			setConfirmation(undefined);
 		} catch {
-			setFailure("Bencher did not remove the pin");
+			setFailure({ text: "Bencher did not remove the pin" });
 		} finally {
 			setWorking(false);
 		}
 	};
-	/** Write the query over the pin; the link then holds the pin as the API keeps it. */
+	/** Write the query over the pin. */
 	const save = async () => {
 		const plot = pinned();
 		if (!plot) {
 			return false;
 		}
+		const landed = formula.session()?.send();
+		const sent = query();
 		setWorking(true);
 		setFailure(undefined);
 		try {
 			const { data: saved } = await api.send<JsonPlot>(
 				"PATCH",
 				`${project()}/plots/${plot.uuid}`,
-				plotPatch(query(), drawn(), Date.now()),
+				plotPatch(sent, drawn(), Date.now()),
 			);
 			client.setQueryData(plotKey(slug(), saved.uuid), saved);
 			pinsChanged();
 			setConfirmation(undefined);
-			go(queryFromPlot(saved), true);
+			settle(sent, saved, landed);
 			return true;
 		} catch {
-			setFailure("Bencher did not save the plot");
+			setFailure({ text: "Bencher did not save the plot" });
 			return false;
 		} finally {
 			setWorking(false);
@@ -548,8 +658,6 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 		return hash ? <>from report {link}</> : <>from a {link}</>;
 	};
 
-	const [sheet, setSheet] = createSignal(false);
-
 	// Clear's place is held while it has nothing to clear, so its arrival moves nothing.
 	const clear = () => (
 		<Show when={!props.readOnly}>
@@ -563,6 +671,8 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 						.closest(".ex-qp")
 						?.querySelector<HTMLElement>(".ui-chip, .ex-add")
 						?.focus();
+					formula.drop();
+					formula.takeKept();
 					edit(blankQuery());
 				}}
 			>
@@ -587,9 +697,27 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 					? `${PROJECTS_PATH}/${slug()}/settings#bmf-version`
 					: undefined
 			}
-			onQuery={(next) => edit(settleFocus(query(), next))}
+			onQuery={(next) => {
+				formula.session()?.keepFocus();
+				edit(settleFocus(query(), next));
+			}}
+			formula={formula}
+			steady={steady()}
 			onBenchmarks={() => wantPlot()}
 		/>
+	);
+	const row = () => (
+		<Show when={formula.session()} keyed>
+			{(session) => (
+				<Dynamic
+					component={formula.Row()}
+					session={session}
+					sheet={narrow()}
+					onDone={() => formula.leave()}
+					onUndo={() => formula.leave(true)}
+				/>
+			)}
+		</Show>
 	);
 
 	const page = () => (
@@ -603,6 +731,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 					}
 					plotsHref={projectPath(slug(), "plots")}
 					dirty={dirty()}
+					steady={steady()}
 					source={source()}
 					ready={bootstrap().data !== undefined}
 					canPin={canPin()}
@@ -619,6 +748,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 					onDiscard={() => {
 						const plot = pinned();
 						if (plot) {
+							formula.drop();
 							edit(queryFromPlot(plot));
 						}
 					}}
@@ -626,9 +756,15 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 					onSaveNew={() => create("Saved as new")}
 				/>
 				<Show when={failure()}>
-					<p class="ferror" role="alert">
-						{failure()}
-					</p>
+					{(failed) => (
+						<p
+							class="ferror"
+							classList={{ "ex-idle": failed().idle }}
+							role="alert"
+						>
+							{failed().text}
+						</p>
+					)}
 				</Show>
 				<Show when={narrow()}>
 					<div class="chips ex-chips">
@@ -647,14 +783,32 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 							)}
 						</For>
 					</div>
-					<Sheet open={sheet()} onClose={() => setSheet(false)} title="Query">
+					<Sheet
+						open={sheet()}
+						onClose={closeSheet}
+						// Escape and a phone's Back close the menu, then the formula, then the sheet.
+						onCancel={(event) => {
+							const session = formula.session();
+							if (session && event.target === event.currentTarget) {
+								event.preventDefault();
+								if (session.menu()) {
+									session.setMenu(undefined);
+								} else {
+									formula.leave(true);
+								}
+							}
+						}}
+						title="Query"
+					>
 						{editor()}
+						{row()}
 					</Sheet>
 				</Show>
 				<Controls
 					query={query()}
 					total={answer()?.total}
 					chosen={chosen()}
+					steady={steady()}
 					now={Date.now}
 					onQuery={(next) => edit(next)}
 				>
@@ -670,7 +824,17 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 					</Show>
 					{clear()}
 				</Controls>
-				<Show when={!narrow()}>{editor()}</Show>
+				<Show
+					when={steady() && !capped() && formula.session()?.holdsCap() === true}
+				>
+					<p class="ex-cap ex-idle">
+						<b>{"\u00a0"}</b>
+					</p>
+				</Show>
+				<Show when={!narrow()}>
+					{editor()}
+					{row()}
+				</Show>
 			</section>
 			<Show when={drawable(query())}>
 				<section class="ex-plot" aria-label="Plot" aria-busy={busy()}>
@@ -717,6 +881,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 									focused={focused()}
 									onHiddenChange={(hide) => edit({ ...settled(), hide }, true)}
 									onFocusChange={(focus) => {
+										formula.session()?.keepFocus();
 										const { focus: _focus, ...rest } = settled();
 										edit(focus === null ? rest : { ...rest, focus }, true);
 									}}
@@ -745,6 +910,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 								'.ex-qp [aria-label="Benchmarks"] .ex-add, .ex-chips > :nth-child(3)',
 							)
 							?.focus();
+						formula.drop();
 						edit(next);
 					}}
 				/>

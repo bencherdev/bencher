@@ -2,6 +2,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { JsonMeasure } from "../src/types/bencher";
 import { decodeQuery, encodeQuery } from "../src/next/query/query";
 import { createProject, listPlots, postReport } from "./api";
+import { axeInBothThemes } from "./axe";
 import { dimensions, explore } from "./explore";
 import {
 	consolePath,
@@ -19,6 +20,16 @@ const PIN = "blake3, Latency and Hash rate on main";
 
 const plot = (page: Page) => page.getByRole("figure");
 const measures = (page: Page) => page.getByRole("group", { name: "Measures" });
+const row = (page: Page) => page.getByRole("group", { name: "Formula" });
+const field = (page: Page, name: "Formula" | "Units") =>
+	row(page).getByRole("combobox", { name });
+/** `New formula` of the add menu, with `text` in its search. */
+const newFormula = async (page: Page, text = "") => {
+	await measures(page).getByRole("button", { name: "Add measure" }).click();
+	await page.getByRole("searchbox").fill(text);
+	await page.getByRole("menuitem", { name: "New formula" }).click();
+	await expect(field(page, "Formula")).toBeFocused();
+};
 const query = (page: Page) => decodeQuery(new URL(page.url()).search);
 
 const rateOf = (latency: string) => ({
@@ -166,6 +177,8 @@ test.describe("a member", () => {
 			explore(project.slug, { ...lines, measures: [latency, rate] }),
 		);
 		await page.getByRole("button", { name: "Pin to Plots" }).click();
+		// Back goes to the pin, which an edit made before it is one would not.
+		await expect(page.getByText('Pinned "')).toBeVisible();
 		await measures(page)
 			.getByRole("button", { name: "Remove measure Latency" })
 			.click();
@@ -252,6 +265,225 @@ test.describe("a member", () => {
 		expect(await formulas()).toEqual([]);
 	});
 
+	// Kills an editor whose names, metrics, or units the API does not take, one
+	// whose parser loads with the page, and a pin that opens as another formula
+	// than was typed.
+	test("a latency plotted becomes a named throughput, which is pinned, opened again, and edited", async ({
+		page,
+		request,
+	}) => {
+		const { project, latency, query: lines } = await hashed(request, STARTS);
+		const loaded: string[] = [];
+		page.on("request", (sent) => {
+			if (sent.url().endsWith(".wasm")) {
+				loaded.push(sent.url());
+			}
+		});
+		await page.goto(
+			explore(project.slug, {
+				...lines,
+				measures: [latency],
+				metrics: ["value"],
+			}),
+		);
+		await expect(plot(page)).toHaveAccessibleName("2 lines");
+		await expect(
+			page.getByRole("button", { name: "Pin to Plots" }),
+		).toBeEnabled();
+		expect(loaded).toEqual([]);
+
+		await newFormula(page);
+		expect(loaded).toHaveLength(1);
+		await page.keyboard.type("1e9 * inp");
+		await expect(row(page).getByRole("option")).toHaveText(/^input_bytes=/);
+		await page.keyboard.press("Enter");
+		await page.keyboard.type(" / lat");
+		await expect(row(page).getByRole("option")).toHaveText(/^Latency/);
+		await page.keyboard.press("Enter");
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+		await expect(row(page).getByText("2 lines")).toBeVisible();
+		await row(page).getByRole("textbox", { name: "Name" }).fill("Throughput");
+		await field(page, "Units").click();
+		await page.keyboard.type("bytes / sec");
+		await row(page)
+			.getByRole("option", { name: "bytes / second (B/s)" })
+			.click();
+		await row(page).getByRole("button", { name: "Done" }).click();
+		await expect(
+			page.getByRole("group", { name: "4 lines, Latency and Throughput" }),
+		).toBeVisible();
+		const throughput = {
+			expression: "1e9 * input_bytes / latency",
+			name: "Throughput",
+			units: "bytes / second (B/s)",
+			variables: {
+				input_bytes: { parameter: "input_bytes" },
+				latency: { measure: latency },
+			},
+		};
+		expect(query(page).measures).toEqual([latency, throughput]);
+
+		await page.getByRole("button", { name: "Pin to Plots" }).click();
+		await expect(page.getByText('Pinned "')).toBeVisible();
+		await page.goto(consolePath(project.slug, "plots"));
+		await page.getByRole("link", { name: /^Open hash, / }).click();
+		const value = measures(page).getByRole("button", {
+			name: "Throughput, edit the formula",
+		});
+		await value.click();
+		await expect(field(page, "Formula")).toHaveValue(throughput.expression);
+		await expect(page.getByText("Unsaved changes")).toBeHidden();
+		await field(page, "Formula").fill("1e6 * input_bytes / latency");
+		await expect(page.getByText("Unsaved changes")).toBeVisible();
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Unsaved changes")).toBeHidden();
+		const [pin] = await listPlots(request, project.slug);
+		expect(pin?.formulas[1]).toEqual({
+			...throughput,
+			expression: "1e6 * input_bytes / latency",
+		});
+		await field(page, "Formula").press("Escape");
+		await expect(value).toBeFocused();
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+	});
+
+	// Kills a Back that leaves a formula open whose place on the plot is gone, or
+	// that goes through each pause of the typing.
+	test("Back takes an editing session away in 1 step, and closes the formula", async ({
+		page,
+		request,
+	}) => {
+		const { project, latency, query: lines } = await hashed(request, STARTS);
+		await page.goto(explore(project.slug, { ...lines, measures: [latency] }));
+		await newFormula(page, "1e9 / latency");
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+		await field(page, "Formula").fill("2e9 / latency");
+		await expect
+			.poll(() => query(page).measures[1])
+			.toMatchObject({ expression: "2e9 / latency" });
+		await page.goBack();
+		await expect(row(page)).toHaveCount(0);
+		await expect(plot(page)).toHaveAccessibleName("2 lines");
+		expect(query(page).measures).toEqual([latency]);
+		await page.goForward();
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+		await expect(row(page)).toHaveCount(0);
+	});
+
+	// Kills a formula left open over the plot that Forward brings back, which
+	// typing in it would then change.
+	test("Forward to the plot last shown closes a formula opened since", async ({
+		page,
+		request,
+	}) => {
+		const { project, latency, query: lines } = await hashed(request, STARTS);
+		await page.goto(explore(project.slug, { ...lines, measures: [latency] }));
+		await newFormula(page, "1e9 / latency");
+		await row(page).getByRole("button", { name: "Done" }).click();
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+		await page.goBack();
+		await expect(plot(page)).toHaveAccessibleName("2 lines");
+		await newFormula(page);
+		await page.goForward();
+		await expect(row(page)).toHaveCount(0);
+		await expect(plot(page)).toHaveAccessibleName("4 lines");
+		await expect(measures(page)).toContainText("1e9 / latency");
+	});
+
+	// Kills a formula nobody touched left open over blank Explore, by the tab or
+	// by a pick in the start lists.
+	test("a formula closes as the Explore tab or a start list brings another plot", async ({
+		page,
+		request,
+	}) => {
+		const {
+			project,
+			latency,
+			rate,
+			query: lines,
+		} = await hashed(request, STARTS);
+		await page.goto(
+			explore(project.slug, { ...lines, measures: [latency, rate] }),
+		);
+		await measures(page)
+			.getByRole("button", { name: "Hash rate, edit the formula" })
+			.click();
+		await expect(field(page, "Formula")).toBeFocused();
+		await page.getByRole("link", { name: "Explore", exact: true }).click();
+		const runs = page.getByRole("region", { name: "Latest runs" });
+		await expect(runs).toBeVisible();
+		await expect(row(page)).toHaveCount(0);
+		await expect(measures(page)).not.toContainText("Hash rate");
+
+		await newFormula(page);
+		await runs
+			.getByRole("button", { name: /^main, run / })
+			.first()
+			.click();
+		await runs.getByRole("button", { name: /^1 main · / }).click();
+		await page.getByRole("menuitem", { name: "hash", exact: true }).click();
+		await expect(plot(page)).toHaveAccessibleName("2 lines");
+		await expect(row(page)).toHaveCount(0);
+	});
+
+	// Kills an editor that breaks or says nothing when its code or its parser does
+	// not arrive, one that never asks for either again, and a message that outlives
+	// the failure.
+	test("an editor that did not load says so, and loads on the next press", async ({
+		allowErrors,
+		page,
+		request,
+	}) => {
+		allowErrors(
+			/Failed to load resource|ERR_FAILED|WebAssembly|dynamically imported/,
+		);
+		const { project, latency, query: lines } = await hashed(request, STARTS);
+		await page.goto(explore(project.slug, { ...lines, measures: [latency] }));
+		await expect(plot(page)).toHaveAccessibleName("2 lines");
+		const alert = page.getByRole("alert");
+		for (const file of ["**/*.js", "**/*.wasm"]) {
+			let asked = 0;
+			await page.route(file, (route) => {
+				asked += 1;
+				return route.abort();
+			});
+			await measures(page).getByRole("button", { name: "Add measure" }).click();
+			await page.getByRole("menuitem", { name: "New formula" }).click();
+			await expect(alert).toHaveText("The formula editor did not load");
+			expect(asked).toBeGreaterThan(0);
+			await page.unroute(file);
+		}
+		await newFormula(page);
+		await expect(alert).toHaveCount(0);
+	});
+
+	// Kills a row, a menu, or a formula's value that a reader of either theme or
+	// on a phone cannot use.
+	test("axe finds nothing with a formula open", async ({ page, request }) => {
+		const {
+			project,
+			latency,
+			rate,
+			query: lines,
+		} = await hashed(request, STARTS);
+		await axeInBothThemes(
+			page,
+			explore(project.slug, { ...lines, measures: [latency, rate] }),
+			async () => {
+				await expect(field(page, "Formula")).toBeVisible();
+				await expect(row(page).getByText("2 lines")).toBeVisible();
+			},
+			async () => {
+				if (page.viewportSize()?.width === 390) {
+					await page.getByRole("button", { name: /^measures / }).click();
+				}
+				await measures(page)
+					.getByRole("button", { name: "Hash rate, edit the formula" })
+					.click();
+			},
+		);
+	});
+
 	// Kills a page that drops or repairs a formula the API refuses, which draws a
 	// plot the link did not ask for, or that breaks on one that is not JSON.
 	test("a formula that does not parse is refused, and one that is not JSON is dropped", async ({
@@ -295,6 +527,27 @@ test.describe("a member", () => {
 					.getByRole("dialog", { name: "Query" })
 					.getByRole("button", { name: "Remove formula Hash rate" }),
 			).toBeVisible();
+		});
+
+		// Kills a sheet that leaves no room for the row, or whose Done loses the
+		// formula typed in it.
+		test("a formula is typed in the sheet, and its Done draws it", async ({
+			page,
+			request,
+		}) => {
+			const { project, latency, query: lines } = await hashed(request, STARTS);
+			await page.goto(explore(project.slug, { ...lines, measures: [latency] }));
+			const chip = page.getByRole("button", { name: /^measures / });
+			await chip.click();
+			await newFormula(page, "1e9 / latency");
+			await expect(field(page, "Formula")).toBeInViewport({ ratio: 1 });
+			await page
+				.getByRole("dialog", { name: "Query" })
+				.getByRole("button", { name: "Done" })
+				.click();
+			await expect(plot(page)).toHaveAccessibleName("4 lines");
+			await expect(chip).toHaveText("measures Latency, 1e9 / latency");
+			await expect(chip).toBeFocused();
 		});
 
 		// Kills an expression cut by its head on the chip, which would keep only

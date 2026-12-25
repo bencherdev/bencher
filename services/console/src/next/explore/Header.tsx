@@ -9,6 +9,8 @@ export interface Confirmation {
 	text: string;
 	title: string;
 	window: string;
+	/** An edit has passed it by, and only its place is left. */
+	idle?: boolean;
 }
 
 const PinIcon = () => (
@@ -34,6 +36,8 @@ const Header = (props: {
 	pinned: string | undefined;
 	plotsHref: string;
 	dirty: boolean;
+	/** A field below is being typed in, so what comes and goes here holds its place. */
+	steady?: boolean | undefined;
 	/** Where an unsaved plot came from, under its eyebrow. */
 	source: JSX.Element;
 	/** The shell has said what the reader may do, so the actions draw once. */
@@ -86,8 +90,10 @@ const Header = (props: {
 							<Heading level={1} size="lg">
 								<Truncate text={title()} reveal />
 							</Heading>
-							<Show when={props.dirty}>
-								<span class="ex-pill">Unsaved changes</span>
+							<Show when={props.dirty || props.steady}>
+								<span class="ex-pill" classList={{ "ex-idle": !props.dirty }}>
+									Unsaved changes
+								</span>
 							</Show>
 						</div>
 					)}
@@ -145,7 +151,11 @@ const Header = (props: {
 			</div>
 			<Show when={props.confirmation}>
 				{(confirmation) => (
-					<p class="ex-confirm" role="status">
+					<p
+						class="ex-confirm"
+						classList={{ "ex-idle": confirmation().idle }}
+						role="status"
+					>
 						<svg
 							viewBox="0 0 24 24"
 							width="14"

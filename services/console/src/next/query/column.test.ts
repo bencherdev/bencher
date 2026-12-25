@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { JsonNewFormula } from "../../types/bencher";
-import { calculationOf, columnOf, formulaOf } from "./column";
+import {
+	calculationOf,
+	columnLists,
+	columnOf,
+	formulaOf,
+	readFormula,
+} from "./column";
 import { formulaKey } from "./formula";
 import { type LineIdentity, lineKey } from "./line";
 
@@ -48,6 +54,26 @@ describe("columnOf", () => {
 		]) {
 			expect(columnOf(formula)).toBe(formula);
 		}
+	});
+});
+
+describe("a variable named as what every object inherits", () => {
+	// Kills a binding lost on its way through a link, or read where there is none.
+	test.each(["constructor", "__proto__"])("%s", (name) => {
+		const variables = { [name]: { measure: LATENCY } };
+		const twice = { expression: `${name} * 2`, variables };
+		const [text = ""] = columnLists([twice]).formulas;
+		expect(text).toBe(
+			`{"expression":"${name} * 2","variables":{"${name}":{"measure":"${LATENCY}"}}}`,
+		);
+		const [read = ""] = readFormula(text);
+		expect(calculationOf(read)).toBe(calculationOf(twice));
+		expect(calculationOf(twice)).toBe(formulaKey(twice));
+		expect(formulaKey(twice)).toBe(text);
+
+		expect(columnOf({ expression: name, variables })).toBe(LATENCY);
+		const loose = { expression: name, variables: {} };
+		expect(columnOf(loose)).toBe(loose);
 	});
 });
 

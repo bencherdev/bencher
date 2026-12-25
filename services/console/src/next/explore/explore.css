@@ -91,7 +91,8 @@
 .ex-clear {
 	margin-left: auto;
 }
-.ex-clear.ex-idle {
+/* Its place is held for what is not there now. */
+.ex-idle {
 	visibility: hidden;
 }
 /* A fieldset is never narrower than its content unless told, so on a phone To wraps under From. */
@@ -316,6 +317,10 @@
 	padding: 8px;
 	color: var(--color-text-muted);
 	font-size: 12.5px;
+}
+/* What Enter in the search takes. */
+.ui-menu:not(:has(.ui-menu-item:focus)) > .ui-menu-list > [data-active] {
+	background: var(--color-overlay-pressed);
 }
 /* Share's menu opens under it. */
 .share {

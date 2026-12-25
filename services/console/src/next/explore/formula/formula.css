@@ -1,0 +1,239 @@
+/* The formula's row, and what holds its place over it, read as text: only a page with a formula open pays for them. */
+
+/* The layout holds its place where the reader has none to pick. */
+.ex-pair:is([data-control="none"], [data-control="forced"]) {
+	visibility: hidden;
+}
+/* The value of the formula that is open. */
+.ex-val.ex-fon {
+	box-shadow: inset 0 0 0 1px var(--color-border-accent);
+	background: var(--color-accent-muted);
+}
+/* The formula, its name, and its units over 1 pill for each variable. The container decides: the panel, or the sheet. */
+.ex-f {
+	display: grid;
+	grid-template-areas: "x" "vars" "n" "u";
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px 16px;
+}
+.ex-ff {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.ex-fx {
+	grid-area: x;
+}
+.ex-fn {
+	grid-area: n;
+}
+.ex-fu {
+	grid-area: u;
+}
+.ex-ff > .eyebrow {
+	letter-spacing: 0.12em;
+}
+.ex-ff > :is(.ex-anchor, .ui-input) {
+	flex: 1;
+	min-width: 0;
+}
+/* Text past the field's end shows that it goes on, but in the field being typed in. */
+.ex-ff .ui-input:is(:not(:focus), :placeholder-shown) {
+	text-overflow: ellipsis;
+}
+.ex-ff .ui-input[aria-invalid="true"] {
+	border-color: var(--color-error);
+}
+.ex-fdone {
+	place-self: center end;
+}
+.ex-fvars {
+	grid-area: vars;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	min-height: 30px;
+}
+/* The fault and its Undo: under the formula, before the pills, where there is a line for them. */
+.ex-fwrong {
+	display: flex;
+	order: -1;
+	flex-basis: 100%;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.ex-fwrong > .lnk {
+	flex: none;
+}
+.ex-fcount {
+	margin-left: auto;
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+.ex-fcount.ex-zero,
+.ex-fmiss {
+	color: var(--color-text-warning);
+}
+@container (width >= 561px) {
+	.ex-f {
+		grid-template-areas: "x x done" "n u u" "vars vars vars";
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+	}
+	.ex-ff {
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+	}
+	.ex-fdone {
+		grid-area: done;
+	}
+	/* Beside the pills, so it comes and goes and moves nothing. */
+	.ex-qp > .ex-f .ex-fwrong {
+		order: 0;
+		flex-basis: auto;
+	}
+}
+@container (width >= 900px) {
+	.ex-f {
+		grid-template-areas: "x n u done" "vars vars vars vars";
+		grid-template-columns: minmax(0, 1fr) 230px 296px auto;
+	}
+}
+
+/* A variable: its name, then what it reads. */
+.ex-fv {
+	display: inline-flex;
+	max-width: 100%;
+	min-height: 30px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: 7px;
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+.ex-fvar {
+	display: inline-flex;
+	flex: 0 1 auto;
+	align-items: center;
+	min-width: 0;
+	padding: 0 10px;
+	color: var(--color-text-primary);
+	font: 12px var(--font-family-code);
+}
+.ex-fsrc {
+	appearance: none;
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 10px;
+	border: 0;
+	border-left: var(--border-width) solid var(--color-border);
+	background: transparent;
+	color: var(--color-text-secondary);
+	font: inherit;
+	cursor: pointer;
+}
+.ex-fsrc:hover {
+	background: var(--color-overlay-hover);
+	color: var(--color-text-primary);
+}
+.ex-fsrc:last-of-type {
+	border-radius: 0 6px 6px 0;
+}
+.ex-fsrc.ex-hot {
+	background: var(--color-accent-muted);
+	color: var(--color-text-primary);
+}
+.ex-fsrc:focus-visible {
+	outline-offset: -2px;
+}
+.ex-fsrc > .ui-trunc {
+	flex: 0 1 auto;
+}
+/* The source gives way before the name and the metric, and its units before its name. */
+.ex-fsrc:has(> .ex-funits),
+.ex-fsrc > .ex-funits {
+	flex-shrink: 100000;
+}
+.ex-fsrc > .ex-funits {
+	color: var(--color-text-faint);
+	font: 11.5px var(--font-family-code);
+}
+/* A parameter's key and the variable, which often spell the same, give way together. */
+.ex-fsrc:has(> .ex-tag) {
+	flex-shrink: 1;
+}
+.ex-fsrc > .ex-tag {
+	min-width: 0;
+}
+.ex-fmiss {
+	flex: none;
+}
+/* A metric that follows the Metrics box is quieter than one the formula names. */
+.ex-fsrc > .ex-fbox {
+	color: var(--color-text-muted);
+}
+.ex-fv > .ui-menu {
+	width: 300px;
+	white-space: normal;
+}
+.ex-floose {
+	border-color: var(--color-warning);
+}
+.ex-floose > .ex-fsrc {
+	color: var(--color-text-warning);
+	font-weight: var(--font-weight-semibold);
+}
+
+/* Suggestions leave the focus in their field, so the highlighted one is marked. */
+.ex-fsug {
+	width: 320px;
+	max-width: 100%;
+}
+.ex-fsug .ui-menu-item[aria-selected="true"] {
+	background: var(--color-overlay-pressed);
+}
+.ex-opt > .ex-tag {
+	flex: none;
+}
+
+/* In the sheet the row is a card of its own, and a pill's menu, which opens in the flow, takes the line under it. */
+.ui-sheet-body > .ex-f {
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: 10px;
+	background: var(--color-background-card);
+}
+.ui-sheet .ex-fsug {
+	width: auto;
+}
+.ui-sheet .ex-fv:has(> .ui-menu) {
+	display: grid;
+	flex: 1 1 100%;
+	grid-template-columns: minmax(0, auto) minmax(6em, 1fr) minmax(0, auto);
+}
+.ui-sheet .ex-fv > .ui-menu {
+	grid-column: 1 / -1;
+	width: auto;
+	max-width: none;
+	margin: 0;
+	border-width: var(--border-width) 0 0;
+	border-radius: 0 0 6px 6px;
+	box-shadow: none;
+}
+@media (max-width: 767px) {
+	.ex-fv,
+	.ex-fsrc {
+		min-height: 44px;
+	}
+	.ex-fwrong > .lnk {
+		justify-content: center;
+		min-width: 44px;
+	}
+}

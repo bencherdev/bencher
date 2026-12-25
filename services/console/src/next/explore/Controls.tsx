@@ -32,6 +32,8 @@ const Controls = (props: {
 	total: number | undefined;
 	/** The lines a link chose that the plot drew, while it drew fewer than all of them. */
 	chosen?: { drew: number; of: number } | undefined;
+	/** A formula is typed under this, so the layout holds its place. */
+	steady?: boolean | undefined;
 	now: () => number;
 	onQuery: (query: ExploreQuery) => void;
 	/** For a reader who has no custom window: the presets end now. */
@@ -62,10 +64,7 @@ const Controls = (props: {
 	return (
 		<>
 			<div class="ex-ctl">
-				<span class="ex-pair">
-					<span class="eyebrow" aria-hidden="true">
-						X axis
-					</span>
+				<Pair label="X axis">
 					<Segmented
 						name="explore-x"
 						aria-label="X axis"
@@ -73,11 +72,8 @@ const Controls = (props: {
 						value={props.query.xAxis}
 						onChange={(xAxis) => set({ xAxis })}
 					/>
-				</span>
-				<span class="ex-pair">
-					<span class="eyebrow" aria-hidden="true">
-						Y scale
-					</span>
+				</Pair>
+				<Pair label="Y scale">
 					<Segmented
 						name="explore-y"
 						aria-label="Y scale"
@@ -85,15 +81,12 @@ const Controls = (props: {
 						value={props.query.yScale}
 						onChange={(yScale) => set({ yScale })}
 					/>
-				</span>
+				</Pair>
 				<PointsControl
 					value={props.query.points}
 					onChange={(points) => set({ points })}
 				/>
-				<span class="ex-pair">
-					<span class="eyebrow" aria-hidden="true">
-						Window
-					</span>
+				<Pair label="Window">
 					<Segmented
 						name="explore-window"
 						aria-label="Window"
@@ -105,7 +98,7 @@ const Controls = (props: {
 						}
 						onChange={pick}
 					/>
-				</span>
+				</Pair>
 				<Show when={"start" in props.query.window && props.query.window}>
 					{(window) => (
 						<CustomRange
@@ -115,11 +108,8 @@ const Controls = (props: {
 						/>
 					)}
 				</Show>
-				<Show when={layout().control === "choice"}>
-					<span class="ex-pair">
-						<span class="eyebrow" aria-hidden="true">
-							Measures
-						</span>
+				<Show when={props.steady || layout().control === "choice"}>
+					<Pair label="Measures" control={layout().control}>
 						<Segmented
 							name="explore-layout"
 							aria-label="Measures layout"
@@ -127,7 +117,7 @@ const Controls = (props: {
 							value={layout().layout}
 							onChange={(next) => set({ layout: next })}
 						/>
-					</span>
+					</Pair>
 				</Show>
 				{props.children}
 			</div>
@@ -161,3 +151,18 @@ const Controls = (props: {
 };
 
 export default Controls;
+
+/** A control beside its label, which wrap together. */
+const Pair = (props: {
+	label: string;
+	/** Whether the reader may pick, for the layout. */
+	control?: string;
+	children: JSX.Element;
+}) => (
+	<span class="ex-pair" data-control={props.control}>
+		<span class="eyebrow" aria-hidden="true">
+			{props.label}
+		</span>
+		{props.children}
+	</span>
+);

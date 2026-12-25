@@ -7,7 +7,7 @@ import {
 	createMemo,
 	mapArray,
 } from "solid-js";
-import type { JsonConsolePerf } from "../../types/bencher";
+import type { JsonConsolePerf, JsonNewFormula } from "../../types/bencher";
 import { useProject } from "../project";
 import { useQueryResult } from "../query";
 import type { Column } from "../query/column";
@@ -28,6 +28,8 @@ import Box, {
 } from "./Box";
 import { namedFormula } from "./columns";
 import { exactFirst, metricNames, withValue, withoutValue } from "./edit";
+import type { FormulaEditor } from "./formula";
+import type { Judged } from "./formula/draft";
 import { measuresLayout } from "./layout";
 import { matchedVariants, parameterRows } from "./parameters";
 import {
@@ -68,6 +70,10 @@ const Editor = (props: {
 	/** Where the reader moves the project to version 1, for one who can. */
 	upgrade?: string | undefined;
 	onQuery: (query: ExploreQuery) => void;
+	/** Where the formulas are edited, for a reader who may. */
+	formula?: FormulaEditor | undefined;
+	/** The layout control holds its place, and its hint a line of its own. */
+	steady?: boolean | undefined;
 	/** The reader reached for a benchmark: the plot is likely next. */
 	onBenchmarks?: (() => void) | undefined;
 }) => {
@@ -94,7 +100,7 @@ const Editor = (props: {
 			return () => {
 				const rows = result().data?.rows ?? [];
 				return {
-					options: rows
+					options: exactFirst(rows, text(), ({ name }) => name)
 						.filter(
 							({ uuid }) =>
 								withValue(props.query, dimension, uuid) !== props.query,
@@ -105,6 +111,7 @@ const Editor = (props: {
 							detail: units,
 						})),
 					more: Math.max(0, (result().data?.total ?? 0) - rows.length),
+					pending: result().isPending || result().isPlaceholderData,
 				};
 			};
 		};
@@ -118,8 +125,41 @@ const Editor = (props: {
 		() => props.query.measures,
 		props,
 	);
+	const open = () => props.formula?.session();
+	const typed = ({ formula, measure }: Judged) =>
+		formulaValue(formula, measure);
+	/** The plot's columns, the open formula among them as it is typed. */
+	const columns = () => {
+		const session = open();
+		const labels = measureLabels();
+		return session
+			? labels.toSpliced(session.at(), 1, typed(session.judged()))
+			: labels;
+	};
 	const measures = () => props.query.measures.length;
 	const layout = () => measuresLayout(measures(), props.query.layout);
+	const formulaProps = () => {
+		const { formula } = props;
+		return formula && !props.readOnly
+			? {
+					first: {
+						label: "New formula",
+						given: formula.takeKept,
+						onPick: (text: string) => void formula.open(undefined, text),
+					},
+					formulas: {
+						open: open()?.at(),
+						onPress: (index: number) => {
+							if (index === open()?.at()) {
+								formula.leave();
+							} else {
+								void formula.open(props.query.measures[index]);
+							}
+						},
+					},
+				}
+			: {};
+	};
 	return (
 		<div class="ex-editor">
 			<For each={BOXES}>
@@ -155,22 +195,38 @@ const Editor = (props: {
 			<Box
 				title="Measures"
 				noun="measure"
-				values={measureLabels()}
+				values={columns()}
 				twoLine
 				hint={
 					layout().control === "none"
-						? undefined
+						? props.steady
+							? "\u00a0"
+							: undefined
 						: layout().layout === "stacked"
 							? "stacked"
 							: "two y axes"
 				}
 				readOnly={props.readOnly}
-				full={measures() >= MAX_ENTRIES}
-				onRemove={(index) =>
-					props.onQuery(withoutValue(props.query, "measures", index))
-				}
+				full={columns().length >= MAX_ENTRIES}
+				onRemove={(index) => {
+					const session = open();
+					if (session) {
+						session.remove(index);
+					} else {
+						props.onQuery(withoutValue(props.query, "measures", index));
+					}
+				}}
 				options={search("measures")}
-				onAdd={(option) => add("measures", option)}
+				onAdd={(option) => {
+					const session = open();
+					if (session) {
+						remember("measures", option);
+						session.add(option.value);
+					} else {
+						add("measures", option);
+					}
+				}}
+				{...formulaProps()}
 			/>
 			<Box
 				title="Metrics"
@@ -211,6 +267,15 @@ const Editor = (props: {
 
 export default Editor;
 
+/** A formula as a value of its box; `measure` is the one it is, if it is only one. */
+const formulaValue = (
+	formula: JsonNewFormula,
+	measure: { name: string; units?: string | undefined } | undefined,
+): BoxValue => {
+	const { name, units, expression } = namedFormula(formula, measure);
+	return { label: name, detail: units, noun: "formula", expression };
+};
+
 /** Each value's name: from what the plot drew, from a pick, or asked for once the plot has answered. A formula has its own, or that of the one measure it is. */
 const useLabels = (
 	dimension: Dimension,
@@ -242,8 +307,7 @@ const useLabels = (
 				if (typeof value === "string") {
 					return { label: found?.name ?? value, detail: found?.units };
 				}
-				const { name, units, expression } = namedFormula(value, found);
-				return { label: name, detail: units, noun: "formula", expression };
+				return formulaValue(value, found);
 			};
 		}),
 	);
@@ -268,7 +332,7 @@ const Sets = (props: {
 	const hint = () =>
 		props.query.benchmarks.length > 0
 			? plural(
-					matchedVariants(props.query.sets, drawn()),
+					matchedVariants(props.query.sets, drawn()).length,
 					"variant",
 					"variants",
 				)

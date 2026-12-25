@@ -86,17 +86,17 @@ describe("parameterRows", () => {
 
 describe("matchedVariants", () => {
 	// Kills summing the rows, which counts a variant two rows match twice.
-	test("count each variant any row matches once", () => {
-		expect(matchedVariants([{ threads: 1 }, { simd: "avx2" }], VARIANTS)).toBe(
-			5,
-		);
+	test("holds each variant any row matches once", () => {
+		expect(
+			matchedVariants([{ threads: 1 }, { simd: "avx2" }], VARIANTS),
+		).toEqual(VARIANTS);
 		expect(
 			matchedVariants([{ threads: 4 }, { input_bytes: 4096 }], VARIANTS),
-		).toBe(2);
+		).toEqual([VARIANTS[2], VARIANTS[4]]);
 	});
 
 	// Kills reading no rows as no variants; an empty box is every variant.
-	test("count every variant when there are no rows", () => {
-		expect(matchedVariants([], VARIANTS)).toBe(VARIANTS.length);
+	test("holds every variant when there are no rows", () => {
+		expect(matchedVariants([], VARIANTS)).toEqual(VARIANTS);
 	});
 });

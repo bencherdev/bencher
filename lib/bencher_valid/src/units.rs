@@ -1,4 +1,6 @@
 use ordered_float::OrderedFloat;
+#[cfg(feature = "wasm")]
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::{
     ResourceName,
@@ -15,6 +17,80 @@ pub const CHARACTERS_PER_SECOND: &str = "characters / second (char/s)";
 pub const CYCLES_PER_SECOND: &str = "cycles / second (Hz)";
 pub const PERCENTAGE: &str = "percentage (%)";
 pub const DECIBELS: &str = "decibels (dB)";
+
+/// The units of every built-in measure, each once, in the order the measures are looked up.
+pub const BUILT_IN_UNITS: &[&str] = &[
+    NANOSECONDS,
+    OPERATIONS_PER_SECOND,
+    BYTES_PER_SECOND,
+    "cycles",
+    "allocations",
+    "faults",
+    BYTES,
+    "references",
+    "misses",
+    "collects / 1000 operations",
+    "collects",
+    "operations",
+    CHARACTERS_PER_SECOND,
+    CYCLES_PER_SECOND,
+    "deallocations",
+    "grows",
+    "shrinks",
+    "branches",
+    "instructions",
+    PERCENTAGE,
+    "switches",
+    "errors",
+    BITS_PER_SECOND,
+    "retransmits",
+    "packets",
+    "blocks",
+    "renders",
+    "collections",
+    SECONDS,
+    "accesses",
+    DECIBELS,
+    "requests",
+    "checks",
+    "iterations",
+    "iterations / second (iterations/s)",
+    "timeouts",
+    "responses",
+    "connections",
+    "layout shift score",
+    "elements",
+    "hits",
+    "reads/writes",
+    "events",
+    "reads",
+    "writes",
+    "misses (reads)",
+    "misses (writes)",
+    "misses (%)",
+    "hits (%)",
+    "syscalls",
+    "msec/usec/nsec",
+    "nsec",
+    "temporal locality count",
+    "spatial loss count",
+    "units",
+    "lifetimes",
+    "contexts",
+    "suppressed errors",
+    "suppressed contexts",
+    "threads",
+    "objects",
+    "retains",
+    "releases",
+];
+
+/// The units of every built-in measure, a line each.
+#[cfg(feature = "wasm")]
+#[wasm_bindgen]
+pub fn built_in_units() -> String {
+    BUILT_IN_UNITS.join("\n")
+}
 
 /// The powers of ten that values with no scale print in, largest first.
 const POWERS: [(f64, &str); 5] = [

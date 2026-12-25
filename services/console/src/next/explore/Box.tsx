@@ -11,6 +11,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	createUniqueId,
 	on,
 	onCleanup,
 	onMount,
@@ -36,7 +37,24 @@ export interface Option {
 	detail?: string | undefined;
 }
 
-export type Choices = Listed<Option>;
+export type Choices = Listed<Option> & {
+	/** The choices are still those of an earlier search. */
+	pending?: boolean | undefined;
+};
+
+/** A choice that stays over the others whatever the search holds, and takes its text along. */
+export interface First {
+	label: string;
+	/** The text the search opens with. */
+	given: () => string;
+	onPick: (text: string) => void;
+}
+
+interface Formulas {
+	/** The place of the one that is open. */
+	open: number | undefined;
+	onPress: (index: number) => void;
+}
 
 /** The first choices of a list held whole, with a count of the rest. */
 export const choicesOf = (options: Option[]): Choices => ({
@@ -58,6 +76,21 @@ export const Cross = () => (
 		aria-hidden="true"
 	>
 		<path d="M6 6l12 12M18 6L6 18" />
+	</svg>
+);
+
+const Plus = () => (
+	<svg
+		viewBox="0 0 24 24"
+		width="12"
+		height="12"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2.4"
+		stroke-linecap="round"
+		aria-hidden="true"
+	>
+		<path d="M12 5v14M5 12h14" />
 	</svg>
 );
 
@@ -85,6 +118,10 @@ const Box = (props: {
 	onAdd: (option: Option) => void;
 	/** The add control opened. */
 	onOpen?: (() => void) | undefined;
+	/** What the add menu offers over its choices. */
+	first?: First | undefined;
+	/** What opens each value that is a formula. */
+	formulas?: Formulas | undefined;
 	/** What the menu says when it has nothing to offer. */
 	empty?: string | undefined;
 	/** Rows of the children's own, each with a remove control. */
@@ -92,16 +129,20 @@ const Box = (props: {
 	children?: JSX.Element;
 }) => {
 	const [open, setOpen] = createSignal(false);
-	const held = () => props.values.length + (props.rows ?? 0);
+	const held = createMemo(() => props.values.length + (props.rows ?? 0));
 	// A remove control names its value by what tells it apart from the others.
 	const names = createMemo(() => {
 		const rests = restsOf(
 			props.values.flatMap(({ noun, label }) => (noun ? [] : label)),
 		);
 		return props.values.map(({ noun, label }) =>
-			noun ? `${noun} ${label}` : `${props.noun} ${rests.shift() ?? label}`,
+			noun
+				? `${noun} ${label}`.trim()
+				: `${props.noun} ${rests.shift() ?? label}`,
 		);
 	});
+	const opens = ({ noun }: BoxValue) =>
+		noun === undefined ? undefined : props.formulas;
 	let box: HTMLFieldSetElement | undefined;
 	let add: HTMLButtonElement | undefined;
 	// A removed row takes its focused control with it: the next row's, or Add, takes focus back.
@@ -127,7 +168,7 @@ const Box = (props: {
 	);
 	createEffect(
 		on(
-			() => props.values.length + (props.rows ?? 0),
+			held,
 			() => {
 				const at = refocus;
 				refocus = undefined;
@@ -148,20 +189,49 @@ const Box = (props: {
 			</div>
 			<Index each={props.values}>
 				{(value, index) => (
-					<div class="ex-val" classList={{ "ex-val2": props.twoLine }}>
-						<Truncate
-							class={value().expression ? "pl-mono" : ""}
-							text={value().label}
-							tail={!value().expression}
-							reveal
-						/>
+					<div
+						class="ex-val"
+						classList={{
+							"ex-val2": props.twoLine,
+							"ex-anchor": opens(value()) !== undefined,
+							"ex-fon": opens(value())?.open === index,
+						}}
+					>
+						<Show
+							when={opens(value())}
+							fallback={
+								<Truncate
+									class={value().expression ? "pl-mono" : ""}
+									text={value().label}
+									tail={!value().expression}
+									reveal
+								/>
+							}
+						>
+							{(formulas) => (
+								<button
+									type="button"
+									class="ex-rbtn"
+									classList={{ "pl-mono": value().expression }}
+									data-at={index}
+									aria-expanded={formulas().open === index}
+									aria-label={`${value().label}, edit the formula`}
+									onClick={() => formulas().onPress(index)}
+								>
+									<Truncate
+										text={value().label || "\u00a0"}
+										tail={!value().expression}
+									/>
+								</button>
+							)}
+						</Show>
 						<Show when={props.twoLine}>
 							<span class="ex-k">{value().detail}</span>
 						</Show>
 						<Show when={!props.readOnly}>
 							<button
 								type="button"
-								class="ex-x"
+								class="ex-x ex-anchor"
 								aria-label={`Remove ${names()[index] ?? value().label}`}
 								onClick={() => props.onRemove(index)}
 							>
@@ -217,18 +287,7 @@ const Box = (props: {
 							setOpen(!open());
 						}}
 					>
-						<svg
-							viewBox="0 0 24 24"
-							width="12"
-							height="12"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.4"
-							stroke-linecap="round"
-							aria-hidden="true"
-						>
-							<path d="M12 5v14M5 12h14" />
-						</svg>
+						<Plus />
 						Add {props.noun}
 					</button>
 					<Show when={open()}>
@@ -238,6 +297,7 @@ const Box = (props: {
 							anchor={add}
 							options={props.options}
 							empty={props.empty}
+							first={props.first}
 							onClose={() => setOpen(false)}
 							onPick={(option) => {
 								setOpen(false);
@@ -259,21 +319,80 @@ export const SearchMenu = (props: {
 	/** What the search box shows before anything is typed, and its name unless `searchName` says more. */
 	search: string;
 	searchName?: string | undefined;
+	/** The text it opens with. */
+	given?: string | undefined;
 	anchor: HTMLElement | undefined;
 	options: (text: () => string) => () => Choices;
+	/** Enter in the search takes the first choice, or this one when there is no text or nothing matches. */
+	first?: First | undefined;
+	/** What draws a choice, when not a row of its label beside its detail. */
+	row?: ((option: Option) => JSX.Element) | undefined;
+	/** It opens by itself, so the focus stays where it is. */
+	passive?: boolean | undefined;
 	empty?: string | undefined;
 	onClose: () => void;
 	onPick: (option: Option) => void;
 }) => {
-	const [typed, setTyped] = createSignal("");
-	const [text, setText] = createSignal("");
+	const given = props.given ?? props.first?.given() ?? "";
+	const [typed, setTyped] = createSignal(given);
+	const [text, setText] = createSignal(given.trim());
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	onCleanup(() => clearTimeout(timer));
 	const options = props.options(text);
-	return (
+	const taken = () => (text() === "" ? undefined : options().options[0]?.value);
+	const pickFirst = () => {
+		const first = props.first;
+		props.onClose();
+		first?.onPick(typed().trim());
+	};
+	// Enter waits for the choices of the text it was pressed on.
+	const [entered, setEntered] = createSignal(false);
+	createEffect(() => {
+		if (entered() && !options().pending) {
+			setEntered(false);
+			const [option] = options().options;
+			if (option && text() !== "") {
+				props.onPick(option);
+			} else {
+				pickFirst();
+			}
+		}
+	});
+	const id = createUniqueId();
+	const Item = (item: {
+		value?: string;
+		onPick: () => void;
+		children: JSX.Element;
+	}) => {
+		const active = () => props.first !== undefined && taken() === item.value;
+		return (
+			<button
+				type="button"
+				role="menuitem"
+				id={active() ? id : undefined}
+				data-active={active() ? "" : undefined}
+				tabindex={-1}
+				class="ui-menu-item"
+				onClick={() => item.onPick()}
+			>
+				{item.children}
+			</button>
+		);
+	};
+	// A menu takes the focus and scrolls to itself as it opens, but one out of sight does neither, so it scrolls once it shows.
+	const [unseen, setUnseen] = createSignal(props.passive);
+	let panel: HTMLDivElement | undefined;
+	createEffect(() => {
+		if (props.passive && !unseen()) {
+			panel?.scrollIntoView({ block: "nearest" });
+		}
+	});
+	const menu = (
 		<Menu
+			ref={panel}
 			label={props.label}
 			anchor={props.anchor}
+			style={{ display: unseen() ? "none" : undefined }}
 			onClose={props.onClose}
 			more={options().more}
 			header={
@@ -281,40 +400,60 @@ export const SearchMenu = (props: {
 					type="search"
 					size="sm"
 					aria-label={props.searchName ?? props.search}
+					aria-activedescendant={props.first && id}
 					placeholder={props.search}
 					value={typed()}
 					onInput={(event) => {
 						const value = event.currentTarget.value;
 						setTyped(value);
+						setEntered(false);
 						clearTimeout(timer);
 						timer = setTimeout(() => setText(value.trim()), SEARCH_DELAY);
+					}}
+					onFocus={(event) => event.currentTarget.select()}
+					onKeyDown={(event) => {
+						if (props.first && event.key === "Enter") {
+							event.preventDefault();
+							clearTimeout(timer);
+							setText(typed().trim());
+							setEntered(true);
+						}
 					}}
 				/>
 			}
 		>
+			<Show when={props.first}>
+				{(first) => (
+					<>
+						<Item onPick={pickFirst}>
+							<Plus />
+							<Truncate text={first().label} />
+						</Item>
+						<hr class="ui-menu-sep" />
+					</>
+				)}
+			</Show>
 			<For
 				each={options().options}
 				fallback={
 					<p class="ex-none">{text() ? "No matches" : (props.empty ?? "")}</p>
 				}
 			>
-				{(option) => (
-					<button
-						type="button"
-						role="menuitem"
-						tabindex={-1}
-						class="ui-menu-item"
-						onClick={() => props.onPick(option)}
-					>
-						<span class="ui-parts ex-opt">
-							<Truncate text={option.label} tail />
-							<Show when={option.detail}>
-								{(detail) => <Truncate class="ex-n" text={detail()} />}
-							</Show>
-						</span>
-					</button>
-				)}
+				{(option) =>
+					props.row?.(option) ?? (
+						<Item value={option.value} onPick={() => props.onPick(option)}>
+							<span class="ui-parts ex-opt">
+								<Truncate text={option.label} tail />
+								<Show when={option.detail}>
+									{(detail) => <Truncate class="ex-n" text={detail()} />}
+								</Show>
+							</span>
+						</Item>
+					)
+				}
 			</For>
 		</Menu>
 	);
+	onMount(() => setUnseen(false));
+	return menu;
 };
