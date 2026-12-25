@@ -8,8 +8,12 @@ use bencher_output_protocol::pprof::test_reader::{Frame, Profile};
 /// Defines a Dockerfile that builds a Rust program as the docs ask, with frame pointers, and runs `$cmd`
 /// with it at `/bench`. The standard library comes built without them in its leaves, so
 /// `memchr_aligned`, which is all of the work of `search_a` and `search_b`, has its caller only where the
-/// unwind table puts it back. `search_b` searches 7 parts of the text and `search_a` 3. `leaf` has a call
+/// unwind table puts it back. `search_b` is called 7 times as `search_a` is 3 times. `leaf` has a call
 /// inlined into it.
+///
+/// Each of the 3 works for many of the sampler's periods at a time, so it has as many samples as periods,
+/// give or take 1. If they took turns within a period, chance would split the samples, or, where a whole
+/// number of turns fits a period, the phase that the sampler happens to hit.
 macro_rules! rust {
     ($cmd:literal) => {
         concat!(
@@ -42,9 +46,14 @@ fn search_b(text: &str) -> usize {
 }
 #[inline(never)]
 fn middle(text: &str) -> usize {
-    let (a, b) = text.split_at(300_000);
-    let found = black_box(search_a(a)) + black_box(search_b(b));
-    black_box(found) + black_box(leaf(10_000)) as usize
+    let mut found = 0;
+    for _ in 0..300 {
+        found ^= search_a(text);
+    }
+    for _ in 0..700 {
+        found ^= search_b(text);
+    }
+    black_box(found) + black_box(leaf(10_000_000)) as usize
 }
 #[inline(never)]
 fn outer() -> usize {
