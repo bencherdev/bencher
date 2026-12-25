@@ -1,0 +1,22 @@
+```json title="create_plot"
+{
+  "project": "project-abc4567-wxyz123456789",
+  "title": "Throughput",
+  "x_axis": "date_time",
+  "window": 2419200,
+  "lower_value": false,
+  "upper_value": false,
+  "lower_boundary": false,
+  "upper_boundary": false,
+  "branches": ["<BRANCH_UUID>"],
+  "testbeds": ["<TESTBED_UUID>"],
+  "benchmarks": ["<BENCHMARK_UUID>"],
+  "formulas": [
+    {
+      "name": "Throughput",
+      "expression": "1e9 * input_bytes / latency",
+      "units": "bytes / second (B/s)"
+    }
+  ]
+}
+```

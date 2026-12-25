@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+Une Échelle est la liste des unités plus grandes et plus petites dans lesquelles s'affichent les valeurs d'une Mesure.
+Chaque palier d'une Échelle a ses unités et un facteur, qui est le nombre d'unités propres de la Mesure qui en font 1 du palier.
+Par exemple, `microseconds (µs)` a un facteur de `1000` dans l'Échelle d'une Mesure en `nanoseconds (ns)`,
+donc une Latency de `12500` nanosecondes s'affiche `12.50 µs`.
+
+Une Échelle change seulement l'affichage d'une valeur : dans la Console, dans les commentaires de pull request, dans `bencher run --format html` et dans [le résumé des alertes][alert digest].
+Les Seuils et l'API restent dans les unités propres de la Mesure.
+
+Une nouvelle Mesure reçoit l'Échelle par défaut de ses unités, quand leur texte est exactement l'un de ceux-ci :
+
+| Unités | Paliers |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+Toutes les autres unités n'ont pas d'Échelle tant que vous ne leur en donnez pas une, et une grande valeur s'affiche en puissance de dix, comme `52.4e9`.
+
+Pour changer une Échelle dans la Console, ouvrez les Settings de votre Projet, sélectionnez Dimensions, puis Measures, puis la Mesure.
+Dans sa carte Units, modifiez un palier, retirez-le, ou sélectionnez Add step.
+Un palier est enregistré quand vous quittez sa ligne ou appuyez sur Entrée.
+Use default rétablit l'Échelle par défaut.
+
+Avec la CLI, définissez l'option `--scale` de <code><a href="/fr/docs/reference/cli/measure/update/">bencher measure update</a></code>
+ou <code><a href="/fr/docs/reference/cli/measure/create/">bencher measure create</a></code>.
+Ceci affiche en octets une Mesure Bandwidth en `bits / second (b/s)`,
+donc `41943040` bits par seconde s'affichent `5.24 MB/s` et non `41.94 Mb/s` :
+
+<ScaleCode />
+
+Avec [l'API][measures api], définissez le champ `scale` :
+
+<ScaleApiCode />
+
+Pour n'avoir aucune Échelle, utilisez `--scale '[]'` ou `"scale": []`.
+Pour l'Échelle par défaut des unités, mettez à jour la Mesure avec `--scale _` ou `"scale": null`.
+Si vous changez les unités d'une Mesure sans définir d'Échelle, elle reçoit l'Échelle par défaut de ses nouvelles unités.
+
+Une Échelle a au plus `8` paliers.
+Chaque facteur est un nombre supérieur à `0` et différent de `1`, et n'est listé qu'une fois.
+Un facteur inférieur à `1` est une unité plus petite, comme `0.001` pour `milliseconds (ms)` en `seconds (s)`.
+Le symbole entre les parenthèses des unités s'affiche après la valeur, donc deux unités ne peuvent pas avoir le même.
+
+[alert digest]: /fr/docs/concepts/alert-digest/
+[measures api]: /fr/docs/api/measures/

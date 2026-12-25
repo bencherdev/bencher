@@ -1,11 +1,15 @@
 ---
 title: "Plots"
 description: "L'API REST de Bencher pour les plots d'un projet"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 Un plot est une requête de performance enregistrée, affichée sur la page d'un projet.
-Il nomme les branches, les bancs d'essai, les benchmarks et les mesures à tracer, ainsi qu'une fenêtre de temps.
+Il nomme les branches, les bancs d'essai et les benchmarks à tracer, les mesures et les formules à dessiner pour eux, ainsi qu'une fenêtre de temps.
+
+Chaque entrée de `formulas` est une [formule](/fr/docs/guides/plot-formulas/), et celle qui n'est qu'une mesure, comme `{"expression": "latency"}`, dessine cette mesure.
+Le champ `measures` est obsolète : chaque mesure qu'il contient devient une telle formule sans nom, placée avant `formulas`.
+Une mise à jour avec `measures` seul remplace ces formules et garde toutes les autres.
 
 Un projet peut avoir au plus 64 plots.
 Consultez la [vue d'ensemble du benchmarking](/fr/docs/concepts/benchmarking/) pour les éléments qu'un plot trace.

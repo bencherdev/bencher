@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+Eine Formel ist eine Berechnung in einem Plot, zum Beispiel `1e9 / latency` für den Durchsatz eines [Benchmarks][benchmark], der nur seine Latenz meldet.
+Sie zeichnet abgeleitete Linien, die Bencher beim Zeichnen des Plots aus den [Metriken][metric] jedes [Berichts][report] berechnet.
+
+Die Beispiele in dieser Anleitung verwenden diese Ergebnisse.
+Darin hat der Benchmark `blake3` erst `1024` Bytes und dann `65536` Bytes gehasht, mit seiner Latenz in Nanosekunden:
+
+<Results />
+
+Zum Mitmachen speichern Sie sie als `results.json` und verfolgen sie mit <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>:
+
+<RunCode />
+
+## Durchsatz in Explore zeichnen
+
+1. Öffnen Sie in der Bencher-Konsole den Tab Explore Ihres Projekts.
+2. Wählen Sie unter Latest runs den Lauf, dann seinen Bericht und dann den Benchmark `blake3`.
+   Der Plot zeichnet seine Latenz.
+3. Wählen Sie im Feld Measures Add measure und dann New formula.
+4. Geben Sie im Feld Formula `1e9 / latency` ein.
+   Der Name `latency` liest die [Measure][measure] Latency.
+   Eine Sekunde hat `1e9` Nanosekunden, also ist das Ergebnis Operationen pro Sekunde.
+5. Geben Sie im Feld Name `Throughput` ein.
+   Ohne Namen wird die Formel mit ihrem Ausdruck aufgeführt.
+6. Wählen Sie im Feld Units `operations / second (ops/s)`.
+   Sie können auch eigene Einheiten eingeben.
+7. Wählen Sie Done.
+   Bei einer Latenz von `640` Nanosekunden zeichnet der Plot einen Durchsatz von `1.56 Mops/s`.
+8. Um nur den Durchsatz zu zeichnen, entfernen Sie Latency aus dem Feld Measures.
+9. Wählen Sie Pin to Plots, um den Plot zu speichern.
+
+### Einen Parameter verwenden
+
+Wenn ein [Parameter][parameters] die Größe der Arbeit enthält, kann eine Formel auch ihn lesen.
+Hier ist `input_bytes` die Zahl der Bytes, die jede Operation gehasht hat,
+also ist `1e9 * input_bytes / latency` Bytes pro Sekunde:
+
+1. Wählen Sie im Feld Measures `Throughput`, um die Formel wieder zu öffnen.
+2. Geben Sie im Feld Formula `1e9 * input_bytes / latency` ein.
+3. Wählen Sie im Feld Units `bytes / second (B/s)`.
+4. Wählen Sie Done und dann Save.
+
+Die Variante mit `input_bytes` von `65536` und einer Latenz von `12500` Nanosekunden zeichnet jetzt `5.24 GB/s`.
+Bencher leitet die Einheiten einer Formel nicht ab. Ändern Sie sie also immer, wenn Sie ändern, was die Formel berechnet.
+Ihre Werte werden in der [Standardskala][scale] ihrer Einheiten angezeigt.
+
+## Durchsatz mit der CLI zeichnen
+
+Verwenden Sie die Option `--formula` von <code><a href="/de/docs/reference/cli/plot/create/">bencher plot create</a></code>,
+um einen Plot zu speichern, der eine Formel zeichnet:
+
+<CreateCode />
+
+`--window` ist in Sekunden, `2419200` sind also 4 Wochen.
+Die UUIDs finden Sie, indem Sie jede Dimension nach Namen auflisten:
+
+<UuidCode />
+
+Mit einem Parameter ändern sich nur der Ausdruck und die Einheiten:
+
+<CreateParameterCode />
+
+Der Plot, den der Befehl ausgibt, enthält die Formel und das, was jeder ihrer Namen liest:
+
+<SavedFormulas />
+
+Wiederholen Sie `--formula`, um mehr als eine Formel zu zeichnen, und fügen Sie `--measures <MEASURE_UUID>` hinzu, um eine Measure daneben zu zeichnen.
+Auch <code><a href="/de/docs/reference/cli/plot/update/">bencher plot update</a></code> nimmt `--formula` an
+und ersetzt damit jede Measure und jede Formel des Plots.
+
+## Durchsatz mit MCP zeichnen
+
+Bitten Sie mit [Bencher MCP][mcp] Ihren Agenten, den Durchsatz eines Benchmarks zu zeichnen.
+Das Tool `query_perf` zeichnet eine Formel, ohne sie zu speichern, und gibt einen Link zurück, der den Plot in Bencher öffnet:
+
+<QueryPerf />
+
+Das Tool `create_plot` speichert den Plot:
+
+<CreatePlot />
+
+## Was ein Name liest
+
+Ein Name in einem Ausdruck liest die Measure mit diesem Slug, sonst den Parameter mit diesem Schlüssel.
+Ein Name enthält Kleinbuchstaben, Ziffern und `_`. Schreiben Sie also `_` für jedes andere Zeichen:
+`file_size` liest die Measure mit dem Slug `file-size`.
+Eine gespeicherte Formel behält die Measure, die sie liest, auch wenn Sie diese Measure umbenennen.
+
+Um eine einzelne Metrik zu lesen oder etwas, das ein Name nicht schreiben kann, setzen Sie `variables`.
+Diese Formel teilt das `p99` einer Measure durch ihren `median`:
+
+<Variables />
+
+Um einen Parameter zu lesen, verwenden Sie `{ "parameter": "Input Size" }`.
+In Explore steht jeder Name unter dem Feld Formula, mit einem Menü für die Measure oder den Parameter, den er liest,
+und einem weiteren für die Metrik.
+
+Ein Ausdruck enthält Zahlen, Namen, `+`, `-`, `*`, `/` und Klammern, mit höchstens `256` Zeichen und `8` Namen.
+Ein Plot enthält höchstens `8` Measures und Formeln, die zusammen höchstens `8` Measures lesen.
+
+## Was eine Formel zeichnet
+
+Eine Formel zeichnet eine abgeleitete Linie für jeden Branch, jedes Testbed und jede Variante im Plot und für jede Metrik:
+Der Median der Latenz ergibt den Durchsatz am Median, und das `p99` der Latenz ergibt den Durchsatz bei `p99`.
+Liest eine Formel mehr als eine Measure, zeichnet sie die Metriken, die alle davon haben.
+Um nur einige Metriken zu zeichnen, wählen Sie sie im Feld Metrics oder verwenden Sie die Option `--metric`.
+
+Eine Metrik behält ihren Namen. Seien Sie also vorsichtig, wenn Sie durch eine Measure teilen.
+Das `p99` von `1e9 / latency` ist das langsame Ende, kein hoher Durchsatz.
+Ihr `min` ist der höchste Durchsatz und ihr `max` der niedrigste,
+auch das untere und das obere Ende eines Konfidenzintervalls sind vertauscht,
+und eine Streuung wie `std_dev` hat keine Bedeutung.
+
+Eine Formel zeichnet keine Linie für eine Variante, bei der eine Measure keine Metrik zum Lesen hat
+oder bei der ein Parameter fehlt oder keine Zahl ist.
+Eine Zeichenkette aus Ziffern wie `"1024"` ist keine Zahl.
+Manche Benchmark-Harnesses, zum Beispiel [JMH][jmh], melden jeden Parameter als Zeichenkette.
+Während Sie eine Formel in Explore bearbeiten, zeigt `0 lines` daneben an, dass sie nichts zeichnet.
+
+Ein Punkt braucht alle seine Metriken aus derselben Iteration desselben Berichts.
+Jede Option `--file` eines lokalen `bencher run` ist eine eigene Iteration.
+Eine Formel über eine Measure aus einer Datei und eine Measure aus einer anderen zeichnet daher keine Punkte.
+
+## Einen Alarm für den Durchsatz erhalten
+
+Kein [Schwellenwert][threshold] und kein [Changepoint-Modell][changepoints] prüft eine abgeleitete Linie, also löst sie nie einen Alarm aus.
+Um alarmiert zu werden, melden Sie Throughput als [eigene Measure][own measure] neben Latency
+und fügen Sie ihr einen Schwellenwert mit einer unteren Grenze hinzu.
+
+[benchmark]: /de/docs/concepts/benchmarking/#benchmark
+[parameters]: /de/docs/concepts/benchmarking/#parameters
+[metric]: /de/docs/concepts/benchmarking/#metric
+[measure]: /de/docs/concepts/benchmarking/#measure
+[scale]: /de/docs/concepts/benchmarking/#scale
+[report]: /de/docs/concepts/benchmarking/#report
+[threshold]: /de/docs/concepts/thresholds/
+[changepoints]: /de/docs/concepts/changepoints/
+[own measure]: /de/docs/guides/track-custom-benchmarks/#mehrere-measures
+[jmh]: /de/docs/harnesses/java/jmh/
+[mcp]: /de/docs/agents/mcp-server/

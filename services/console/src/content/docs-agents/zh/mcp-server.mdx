@@ -127,17 +127,17 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 | 工具 | 用途 |
 | :--- | :--- |
 | `submit_run` | 提交基准测试工具的原始输出；服务器会解析它，并按需自动创建分支、测试环境和阈值 |
-| `query_perf` | 查询基准测试指标随时间的变化 |
+| `query_perf` | 查询基准测试指标以及基于它们的[公式](/zh/docs/guides/plot-formulas/)随时间的变化 |
 | `list_projects`, `view_project` | 项目 |
 | `list_reports`, `create_report`, `view_report` | 报告 |
 | `list_branches`, `create_branch`, `view_branch`, `update_branch` | 分支 |
 | `list_testbeds`, `create_testbed`, `view_testbed`, `update_testbed` | 测试环境 |
 | `list_benchmarks`, `create_benchmark`, `view_benchmark`, `update_benchmark` | 基准测试 |
-| `list_measures`, `create_measure`, `view_measure`, `update_measure` | 度量 |
+| `list_measures`, `create_measure`, `view_measure`, `update_measure` | 度量，以及显示其值所用的[标度](/zh/docs/concepts/benchmarking/#scale) |
 | `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | 阈值 |
 | `list_alerts`, `view_alert`, `update_alert` | 警报 |
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | 变点 |
-| `list_plots`, `create_plot`, `view_plot`, `update_plot` | 已保存的仪表板图表 |
+| `list_plots`, `create_plot`, `view_plot`, `update_plot` | 已保存的度量和[公式](/zh/docs/guides/plot-formulas/)的仪表板图表 |
 | `list_jobs`, `view_job` | 裸机运行器任务 |
 | `search_docs`, `read_docs` | Bencher 文档 |
 

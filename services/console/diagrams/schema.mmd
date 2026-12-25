@@ -177,6 +177,8 @@ measure {
     name TEXT
     slug TEXT
     units TEXT
+    scale TEXT
+    better INTEGER
     created BIGINT
     modified BIGINT
     archived BIGINT
@@ -265,7 +267,15 @@ plot {
     lower_boundary BOOLEAN
     upper_boundary BOOLEAN
     x_axis INTEGER
+    y_axis INTEGER
+    points INTEGER
+    layout INTEGER
     window BIGINT
+    parameters BLOB
+    formulas TEXT
+    metrics TEXT
+    hidden TEXT
+    focus TEXT
     created BIGINT
     modified BIGINT
 }
@@ -282,11 +292,6 @@ plot_benchmark {
 plot_testbed {
     plot_id INTEGER
     testbed_id INTEGER
-    rank BIGINT
-}
-plot_measure {
-    plot_id INTEGER
-    measure_id INTEGER
     rank BIGINT
 }
 runner {
@@ -364,7 +369,6 @@ model ||--o{ boundary : "has"
 
 benchmark ||--o{ plot_benchmark : "part of"
 
-measure ||--o{ plot_measure : "visualized"
 measure ||--o{ metric : "measured"
 measure ||--o{ threshold : "used"
 
@@ -394,7 +398,6 @@ metric ||--o{ boundary : "has"
 plot ||--o{ plot_branch : "uses"
 plot ||--o{ plot_testbed : "uses"
 plot ||--o{ plot_benchmark : "uses"
-plot ||--o{ plot_measure : "uses"
 
 runner ||--o{ runner_spec : "supports"
 runner ||--o{ job : "runs"

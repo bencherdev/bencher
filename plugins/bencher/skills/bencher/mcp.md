@@ -146,10 +146,10 @@ Notes:
   `{"t": {"measure": "<uuid>", "metric": "p99"}}` or `{"n": {"parameter": "Input Size"}}`.
   A formula draws a line for each metric name that every measure it reads reported,
   and none for a variant where a parameter it reads is missing or is not a number.
-  No threshold checks its lines.
+  No threshold checks its lines, so report a rate as a measure of its own to get alerts on it.
   `create_plot` and `update_plot` take the same `formulas`, and a plot that has them
   needs no `measures`. On `update_plot`, `formulas` replaces everything the plot draws,
-  and `measures` alone replaces only its measures.
+  and `measures` alone, which is deprecated, replaces only its measures.
   It returns the plot the console draws: `lines` that index into tables of
   branches, testbeds, benchmarks, variants, measures, formulas, and threshold models,
   with values aligned to shared `points`. `points.x` holds each point's report
@@ -160,6 +160,11 @@ Notes:
   the plot in Bencher.
   An optional `points` of `median` draws the median of each version as the line,
   the points changepoint detection reads; `reports` (the default) draws each report.
+- `create_measure` and `update_measure` take a `scale`, the units that values print in
+  besides the measure's own, such as `[{"factor": 1000, "units": "kilobytes (KB)"}]` for
+  a measure in `bytes (B)`. `factor` is how many of the measure's own units make 1 of the
+  step's. A new measure gets the default for its units, `[]` is none, and `null` on
+  `update_measure` puts the default back. It changes how a value prints, never the value.
 - At BMF version 1, the version every new project starts at, `submit_run`'s
   `thresholds.models` is a list of entries, each naming its `measure`, `metric`,
   optional `parameters` filter, and `model`; a map of measure to model is the

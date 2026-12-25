@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+A Formula is a calculation on a Plot, such as `1e9 / latency` for the throughput of a [Benchmark][benchmark] that reports only its latency.
+It draws Derived Lines, which Bencher calculates from the [Metrics][metric] of each [Report][report] when the Plot is drawn.
+
+The examples in this guide use these results,
+where the `blake3` Benchmark hashed `1024` bytes and then `65536` bytes, with its latency in nanoseconds:
+
+<Results />
+
+To follow along, save them as `results.json` and track them with <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>:
+
+<RunCode />
+
+## Plot Throughput in Explore
+
+1. In the Bencher Console, open the Explore tab of your Project.
+2. Under Latest runs, select the run, then its Report, and then the `blake3` Benchmark.
+   The Plot draws its Latency.
+3. In the Measures box, select Add measure, and then New formula.
+4. In the Formula field, enter `1e9 / latency`.
+   The name `latency` reads the Latency [Measure][measure],
+   and there are `1e9` nanoseconds in a second, so the result is operations per second.
+5. In the Name field, enter `Throughput`.
+   Without a name, the Formula is listed by its expression.
+6. In the Units field, select `operations / second (ops/s)`.
+   You can also enter units of your own.
+7. Select Done.
+   At a latency of `640` nanoseconds, the Plot draws a throughput of `1.56 Mops/s`.
+8. To draw the throughput alone, remove Latency from the Measures box.
+9. Select Pin to Plots to save the Plot.
+
+### Use a Parameter
+
+When a [Parameter][parameters] holds the size of the work, a Formula can read it too.
+Here, `input_bytes` is the number of bytes that each operation hashed,
+so `1e9 * input_bytes / latency` is bytes per second:
+
+1. In the Measures box, select `Throughput` to open the Formula again.
+2. In the Formula field, enter `1e9 * input_bytes / latency`.
+3. In the Units field, select `bytes / second (B/s)`.
+4. Select Done, and then Save.
+
+The Variant with `input_bytes` of `65536` and a latency of `12500` nanoseconds now draws `5.24 GB/s`.
+Bencher does not work out the units of a Formula, so change them whenever you change what it calculates.
+Its values print in the [default Scale][scale] of its units.
+
+## Plot Throughput with the CLI
+
+Use the `--formula` option of <code><a href="/docs/reference/cli/plot/create/">bencher plot create</a></code>
+to save a Plot that draws a Formula:
+
+<CreateCode />
+
+The `--window` is in seconds, so `2419200` is 4 weeks.
+To find the UUIDs, list each dimension by name:
+
+<UuidCode />
+
+With a Parameter, only the expression and the units change:
+
+<CreateParameterCode />
+
+The Plot that this prints holds the Formula, with what each of its names reads:
+
+<SavedFormulas />
+
+Repeat `--formula` to draw more than one Formula, and add `--measures <MEASURE_UUID>` to draw a Measure beside them.
+<code><a href="/docs/reference/cli/plot/update/">bencher plot update</a></code> takes `--formula` too,
+which replaces every Measure and Formula of the Plot.
+
+## Plot Throughput with MCP
+
+With [Bencher MCP][mcp], ask your agent to plot the throughput of a Benchmark.
+The `query_perf` tool draws a Formula without saving it, and returns a link that opens the Plot in Bencher:
+
+<QueryPerf />
+
+The `create_plot` tool saves the Plot:
+
+<CreatePlot />
+
+## What a Name Reads
+
+A name in an expression reads the Measure with that slug, or else the Parameter with that key.
+A name holds lowercase letters, digits, and `_`, so write `_` in place of any other character:
+`file_size` reads the Measure with the slug `file-size`.
+A saved Formula keeps the Measure that it reads after you rename that Measure.
+
+To read one named Metric, or anything that a name cannot spell, set `variables`.
+This Formula divides the `p99` of a Measure by its `median`:
+
+<Variables />
+
+To read a Parameter, use `{ "parameter": "Input Size" }`.
+In Explore, each name is listed under the Formula field, with a menu for the Measure or Parameter that it reads,
+and another for the Metric.
+
+An expression holds numbers, names, `+`, `-`, `*`, `/`, and parentheses, with at most `256` characters and `8` names.
+A Plot holds at most `8` Measures and Formulas, which together read at most `8` Measures.
+
+## What a Formula Draws
+
+A Formula draws a Derived Line for each Branch, Testbed, and Variant on the Plot, and for each Metric:
+the median latency gives the throughput at the median, and the `p99` latency gives the throughput at `p99`.
+When a Formula reads more than one Measure, it draws the Metrics that all of them have.
+To draw only some Metrics, select them in the Metrics box, or use the `--metric` option.
+
+A Metric keeps its name, so take care when you divide by a Measure.
+The `p99` of `1e9 / latency` is the slow tail, not a high throughput.
+Its `min` is the highest throughput and its `max` is the lowest,
+the lower and upper ends of a confidence interval are swapped too,
+and a spread such as `std_dev` has no meaning.
+
+A Formula draws no Line for a Variant where a Measure has no Metric to read,
+or where a Parameter is missing or is not a number.
+A string of digits, such as `"1024"`, is not a number.
+Some benchmark harnesses, such as [JMH][jmh], report every Parameter as a string.
+While you edit a Formula in Explore, `0 lines` beside it says that it draws nothing.
+
+A point needs all of its Metrics from the same iteration of the same Report.
+Each `--file` option of a local `bencher run` is an iteration of its own,
+so a Formula over a Measure from one file and a Measure from another draws no points.
+
+## Get an Alert on Throughput
+
+No [Threshold][threshold] or [changepoint model][changepoints] checks a Derived Line, so it never raises an Alert.
+To be alerted, report Throughput as [its own Measure][own measure] beside Latency,
+and add a Threshold with a Lower Boundary to it.
+
+[benchmark]: /docs/concepts/benchmarking/#benchmark
+[parameters]: /docs/concepts/benchmarking/#parameters
+[metric]: /docs/concepts/benchmarking/#metric
+[measure]: /docs/concepts/benchmarking/#measure
+[scale]: /docs/concepts/benchmarking/#scale
+[report]: /docs/concepts/benchmarking/#report
+[threshold]: /docs/concepts/thresholds/
+[changepoints]: /docs/concepts/changepoints/
+[own measure]: /docs/guides/track-custom-benchmarks/#multiple-measures
+[jmh]: /docs/harnesses/java/jmh/
+[mcp]: /docs/agents/mcp-server/

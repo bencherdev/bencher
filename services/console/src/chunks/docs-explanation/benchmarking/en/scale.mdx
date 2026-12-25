@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+A Scale is the list of larger and smaller units that a Measure's values print in.
+Each step of a Scale has its units and a factor, which is how many of the Measure's own units make 1 of the step's.
+For example, `microseconds (µs)` has a factor of `1000` in the Scale of a Measure in `nanoseconds (ns)`,
+so a Latency of `12500` nanoseconds prints as `12.50 µs`.
+
+A Scale only changes how a value prints: in the Console, in pull request comments, in `bencher run --format html`, and in [the alert digest][alert digest].
+Thresholds and the API stay in the Measure's own units.
+
+A new Measure gets the default Scale for its units, when their text is exactly one of these:
+
+| Units | Steps |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+Any other units have no Scale until you give them one, and a large value prints as a power of ten, such as `52.4e9`.
+
+To change a Scale in the Console, open your Project's Settings, select Dimensions, then Measures, and then the Measure.
+In its Units card, edit a step, remove it, or select Add step.
+A step is saved when you leave its row or press Enter.
+Use default puts the default Scale back.
+
+With the CLI, set the `--scale` option of <code><a href="/docs/reference/cli/measure/update/">bencher measure update</a></code>
+or <code><a href="/docs/reference/cli/measure/create/">bencher measure create</a></code>.
+This prints a Bandwidth Measure in `bits / second (b/s)` as bytes,
+so `41943040` bits per second prints as `5.24 MB/s` and not as `41.94 Mb/s`:
+
+<ScaleCode />
+
+With [the API][measures api], set the `scale` field:
+
+<ScaleApiCode />
+
+For no Scale, use `--scale '[]'` or `"scale": []`.
+For the default Scale of the units, update the Measure with `--scale _` or `"scale": null`.
+If you change the units of a Measure and do not set a Scale, it gets the default Scale of its new units.
+
+A Scale has at most `8` steps.
+Each factor is a number above `0` other than `1`, and is listed once.
+A factor below `1` is a smaller unit, such as `0.001` for `milliseconds (ms)` in `seconds (s)`.
+The symbol in the parentheses of the units prints after a value, so no two units may have the same one.
+
+[alert digest]: /docs/concepts/alert-digest/
+[measures api]: /docs/api/measures/

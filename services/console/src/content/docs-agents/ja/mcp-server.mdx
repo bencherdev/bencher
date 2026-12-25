@@ -127,17 +127,17 @@ Bencher MCP は Bencher API と同じ `Authorization: Bearer` 認証情報も受
 | ツール | 用途 |
 | :--- | :--- |
 | `submit_run` | ベンチマークハーネスの生の出力を送信します。サーバーが解析し、ブランチ、テストベッド、しきい値を必要に応じて自動作成します |
-| `query_perf` | ベンチマークメトリクスの推移を照会します |
+| `query_perf` | ベンチマークメトリクスと、それを使う[数式](/ja/docs/guides/plot-formulas/)の推移を照会します |
 | `list_projects`, `view_project` | プロジェクト |
 | `list_reports`, `create_report`, `view_report` | レポート |
 | `list_branches`, `create_branch`, `view_branch`, `update_branch` | ブランチ |
 | `list_testbeds`, `create_testbed`, `view_testbed`, `update_testbed` | テストベッド |
 | `list_benchmarks`, `create_benchmark`, `view_benchmark`, `update_benchmark` | ベンチマーク |
-| `list_measures`, `create_measure`, `view_measure`, `update_measure` | メジャー |
+| `list_measures`, `create_measure`, `view_measure`, `update_measure` | メジャーと、その値の表示に使う[スケール](/ja/docs/concepts/benchmarking/#scale) |
 | `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | しきい値 |
 | `list_alerts`, `view_alert`, `update_alert` | アラート |
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | チェンジポイント |
-| `list_plots`, `create_plot`, `view_plot`, `update_plot` | 保存済みダッシュボードプロット |
+| `list_plots`, `create_plot`, `view_plot`, `update_plot` | メジャーと[数式](/ja/docs/guides/plot-formulas/)の保存済みダッシュボードプロット |
 | `list_jobs`, `view_job` | ベアメタルランナージョブ |
 | `search_docs`, `read_docs` | Bencher のドキュメント |
 

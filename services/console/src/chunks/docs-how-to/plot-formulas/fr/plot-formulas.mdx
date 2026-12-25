@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+Une Formule est un calcul sur un Plot, comme `1e9 / latency` pour le débit d'un [Benchmark][benchmark] qui ne rapporte que sa latence.
+Elle dessine des Lignes Dérivées, que Bencher calcule à partir des [Métriques][metric] de chaque [Rapport][report] au moment de dessiner le Plot.
+
+Les exemples de ce guide utilisent ces résultats,
+où le Benchmark `blake3` a haché `1024` octets puis `65536` octets, avec sa latence en nanosecondes :
+
+<Results />
+
+Pour suivre les étapes, enregistrez-les dans `results.json` et suivez-les avec <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code> :
+
+<RunCode />
+
+## Dessiner le Débit dans Explore
+
+1. Dans la Console Bencher, ouvrez l'onglet Explore de votre Projet.
+2. Sous Latest runs, sélectionnez l'exécution, puis son Rapport, puis le Benchmark `blake3`.
+   Le Plot dessine sa Latency.
+3. Dans la zone Measures, sélectionnez Add measure, puis New formula.
+4. Dans le champ Formula, saisissez `1e9 / latency`.
+   Le nom `latency` lit la [Mesure][measure] Latency,
+   et une seconde compte `1e9` nanosecondes, donc le résultat est en opérations par seconde.
+5. Dans le champ Name, saisissez `Throughput`.
+   Sans nom, la Formule est listée par son expression.
+6. Dans le champ Units, sélectionnez `operations / second (ops/s)`.
+   Vous pouvez aussi saisir vos propres unités.
+7. Sélectionnez Done.
+   Pour une latence de `640` nanosecondes, le Plot dessine un débit de `1.56 Mops/s`.
+8. Pour dessiner le débit seul, retirez Latency de la zone Measures.
+9. Sélectionnez Pin to Plots pour enregistrer le Plot.
+
+### Utiliser un Paramètre
+
+Quand un [Paramètre][parameters] contient la taille du travail, une Formule peut aussi le lire.
+Ici, `input_bytes` est le nombre d'octets que chaque opération a hachés,
+donc `1e9 * input_bytes / latency` est en octets par seconde :
+
+1. Dans la zone Measures, sélectionnez `Throughput` pour rouvrir la Formule.
+2. Dans le champ Formula, saisissez `1e9 * input_bytes / latency`.
+3. Dans le champ Units, sélectionnez `bytes / second (B/s)`.
+4. Sélectionnez Done, puis Save.
+
+La Variante avec `input_bytes` à `65536` et une latence de `12500` nanosecondes dessine maintenant `5.24 GB/s`.
+Bencher ne déduit pas les unités d'une Formule, donc changez-les chaque fois que vous changez ce qu'elle calcule.
+Ses valeurs s'affichent dans [l'Échelle par défaut][scale] de ses unités.
+
+## Dessiner le Débit avec la CLI
+
+Utilisez l'option `--formula` de <code><a href="/fr/docs/reference/cli/plot/create/">bencher plot create</a></code>
+pour enregistrer un Plot qui dessine une Formule :
+
+<CreateCode />
+
+`--window` est en secondes, donc `2419200` fait 4 semaines.
+Pour trouver les UUID, listez chaque dimension par son nom :
+
+<UuidCode />
+
+Avec un Paramètre, seules l'expression et les unités changent :
+
+<CreateParameterCode />
+
+Le Plot que cette commande affiche contient la Formule, avec ce que lit chacun de ses noms :
+
+<SavedFormulas />
+
+Répétez `--formula` pour dessiner plus d'une Formule, et ajoutez `--measures <MEASURE_UUID>` pour dessiner une Mesure à côté.
+<code><a href="/fr/docs/reference/cli/plot/update/">bencher plot update</a></code> accepte aussi `--formula`,
+qui remplace toutes les Mesures et Formules du Plot.
+
+## Dessiner le Débit avec MCP
+
+Avec [Bencher MCP][mcp], demandez à votre agent de dessiner le débit d'un Benchmark.
+L'outil `query_perf` dessine une Formule sans l'enregistrer, et renvoie un lien qui ouvre le Plot dans Bencher :
+
+<QueryPerf />
+
+L'outil `create_plot` enregistre le Plot :
+
+<CreatePlot />
+
+## Ce que Lit un Nom
+
+Un nom dans une expression lit la Mesure avec ce slug, ou sinon le Paramètre avec cette clé.
+Un nom contient des lettres minuscules, des chiffres et `_`, donc écrivez `_` à la place de tout autre caractère :
+`file_size` lit la Mesure dont le slug est `file-size`.
+Une Formule enregistrée garde la Mesure qu'elle lit même si vous renommez cette Mesure.
+
+Pour lire une seule Métrique, ou ce qu'un nom ne peut pas écrire, définissez `variables`.
+Cette Formule divise le `p99` d'une Mesure par son `median` :
+
+<Variables />
+
+Pour lire un Paramètre, utilisez `{ "parameter": "Input Size" }`.
+Dans Explore, chaque nom est listé sous le champ Formula, avec un menu pour la Mesure ou le Paramètre qu'il lit,
+et un autre pour la Métrique.
+
+Une expression contient des nombres, des noms, `+`, `-`, `*`, `/` et des parenthèses, avec au plus `256` caractères et `8` noms.
+Un Plot contient au plus `8` Mesures et Formules, qui lisent ensemble au plus `8` Mesures.
+
+## Ce que Dessine une Formule
+
+Une Formule dessine une Ligne Dérivée pour chaque Branche, Banc d'essai et Variante du Plot, et pour chaque Métrique :
+la latence médiane donne le débit à la médiane, et la latence `p99` donne le débit au `p99`.
+Quand une Formule lit plus d'une Mesure, elle dessine les Métriques que toutes possèdent.
+Pour ne dessiner que certaines Métriques, sélectionnez-les dans la zone Metrics, ou utilisez l'option `--metric`.
+
+Une Métrique garde son nom, donc faites attention quand vous divisez par une Mesure.
+Le `p99` de `1e9 / latency` est la queue lente, pas un débit élevé.
+Son `min` est le débit le plus élevé et son `max` est le plus faible,
+les bornes inférieure et supérieure d'un intervalle de confiance sont aussi échangées,
+et une dispersion comme `std_dev` n'a pas de sens.
+
+Une Formule ne dessine aucune Ligne pour une Variante où une Mesure n'a pas de Métrique à lire,
+ou dont un Paramètre manque ou n'est pas un nombre.
+Une chaîne de chiffres, comme `"1024"`, n'est pas un nombre.
+Certains harnais de benchmark, comme [JMH][jmh], rapportent chaque Paramètre sous forme de chaîne.
+Pendant que vous modifiez une Formule dans Explore, `0 lines` à côté indique qu'elle ne dessine rien.
+
+Un point a besoin de toutes ses Métriques dans la même itération du même Rapport.
+Chaque option `--file` d'un `bencher run` local est une itération à part,
+donc une Formule sur une Mesure d'un fichier et une Mesure d'un autre ne dessine aucun point.
+
+## Recevoir une Alerte sur le Débit
+
+Aucun [Seuil][threshold] ni [modèle de changepoint][changepoints] ne vérifie une Ligne Dérivée, donc elle ne déclenche jamais d'Alerte.
+Pour être alerté, rapportez Throughput comme [une Mesure à part][own measure] à côté de Latency,
+et ajoutez-lui un Seuil avec une Limite Inférieure.
+
+[benchmark]: /fr/docs/concepts/benchmarking/#benchmark
+[parameters]: /fr/docs/concepts/benchmarking/#parameters
+[metric]: /fr/docs/concepts/benchmarking/#metric
+[measure]: /fr/docs/concepts/benchmarking/#measure
+[scale]: /fr/docs/concepts/benchmarking/#scale
+[report]: /fr/docs/concepts/benchmarking/#report
+[threshold]: /fr/docs/concepts/thresholds/
+[changepoints]: /fr/docs/concepts/changepoints/
+[own measure]: /fr/docs/guides/track-custom-benchmarks/#mesures-multiples
+[jmh]: /fr/docs/harnesses/java/jmh/
+[mcp]: /fr/docs/agents/mcp-server/

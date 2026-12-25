@@ -127,17 +127,17 @@ API-ключ пользователя имеет доступ ко всем пр
 | Инструмент | Назначение |
 | :--- | :--- |
 | `submit_run` | Отправить необработанный вывод бенчмарк-харнесса; сервер разбирает его и на лету создаёт ветки, тестбеды и пороги |
-| `query_perf` | Запросить метрики бенчмарков во времени |
+| `query_perf` | Запросить метрики бенчмарков и [формулы](/ru/docs/guides/plot-formulas/) над ними во времени |
 | `list_projects`, `view_project` | Проекты |
 | `list_reports`, `create_report`, `view_report` | Отчёты |
 | `list_branches`, `create_branch`, `view_branch`, `update_branch` | Ветки |
 | `list_testbeds`, `create_testbed`, `view_testbed`, `update_testbed` | Тестбеды |
 | `list_benchmarks`, `create_benchmark`, `view_benchmark`, `update_benchmark` | Бенчмарки |
-| `list_measures`, `create_measure`, `view_measure`, `update_measure` | Меры |
+| `list_measures`, `create_measure`, `view_measure`, `update_measure` | Меры и [шкала](/ru/docs/concepts/benchmarking/#scale), в которой выводятся их значения |
 | `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | Пороги |
 | `list_alerts`, `view_alert`, `update_alert` | Алерты |
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Точки изменения |
-| `list_plots`, `create_plot`, `view_plot`, `update_plot` | Сохранённые графики дашборда |
+| `list_plots`, `create_plot`, `view_plot`, `update_plot` | Сохранённые графики дашборда с измерениями и [формулами](/ru/docs/guides/plot-formulas/) |
 | `list_jobs`, `view_job` | Задачи bare metal раннеров |
 | `search_docs`, `read_docs` | Документация Bencher |
 

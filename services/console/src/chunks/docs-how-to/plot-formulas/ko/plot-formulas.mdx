@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+수식은 플롯 위의 계산입니다. 예를 들어 지연 시간만 보고하는 [벤치마크][benchmark]의 처리량은 `1e9 / latency`로 구합니다.
+수식은 파생 라인을 그립니다. Bencher는 플롯을 그릴 때 각 [보고서][report]의 [메트릭][metric]으로 파생 라인을 계산합니다.
+
+이 가이드의 예제는 다음 결과를 사용합니다.
+`blake3` 벤치마크가 `1024`바이트와 `65536`바이트를 해시한 결과이며, 지연 시간의 단위는 나노초입니다.
+
+<Results />
+
+직접 따라 해 보려면 이 결과를 `results.json`으로 저장하고 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>으로 추적하세요.
+
+<RunCode />
+
+## Explore에서 처리량 그리기
+
+1. Bencher 콘솔에서 프로젝트의 Explore 탭을 엽니다.
+2. Latest runs에서 실행을 선택하고, 그 보고서를 선택한 다음 `blake3` 벤치마크를 선택합니다.
+   플롯이 Latency를 그립니다.
+3. Measures 상자에서 Add measure를 선택한 다음 New formula를 선택합니다.
+4. Formula 필드에 `1e9 / latency`를 입력합니다.
+   이름 `latency`는 Latency [측정][measure]을 읽습니다.
+   1초는 `1e9`나노초이므로 결과는 초당 연산 수입니다.
+5. Name 필드에 `Throughput`을 입력합니다.
+   이름이 없으면 수식은 표현식으로 표시됩니다.
+6. Units 필드에서 `operations / second (ops/s)`를 선택합니다.
+   원하는 단위를 직접 입력할 수도 있습니다.
+7. Done을 선택합니다.
+   지연 시간이 `640`나노초일 때 플롯은 `1.56 Mops/s`의 처리량을 그립니다.
+8. 처리량만 그리려면 Measures 상자에서 Latency를 제거합니다.
+9. Pin to Plots를 선택하여 플롯을 저장합니다.
+
+### 매개변수 사용하기
+
+[매개변수][parameters]가 작업의 크기를 담고 있으면 수식은 그것도 읽을 수 있습니다.
+여기서 `input_bytes`는 각 연산이 해시한 바이트 수이므로
+`1e9 * input_bytes / latency`는 초당 바이트 수입니다.
+
+1. Measures 상자에서 `Throughput`을 선택하여 수식을 다시 엽니다.
+2. Formula 필드에 `1e9 * input_bytes / latency`를 입력합니다.
+3. Units 필드에서 `bytes / second (B/s)`를 선택합니다.
+4. Done을 선택한 다음 Save를 선택합니다.
+
+이제 `input_bytes`가 `65536`이고 지연 시간이 `12500`나노초인 변형은 `5.24 GB/s`를 그립니다.
+Bencher는 수식의 단위를 추론하지 않으므로, 수식이 계산하는 내용을 바꿀 때마다 단위도 바꾸세요.
+수식의 값은 그 단위의 [기본 스케일][scale]로 표시됩니다.
+
+## CLI로 처리량 그리기
+
+수식을 그리는 플롯을 저장하려면
+<code><a href="/ko/docs/reference/cli/plot/create/">bencher plot create</a></code>의 `--formula` 옵션을 사용합니다.
+
+<CreateCode />
+
+`--window`는 초 단위이므로 `2419200`은 4주입니다.
+UUID를 찾으려면 각 차원을 이름으로 나열합니다.
+
+<UuidCode />
+
+매개변수를 사용할 때는 표현식과 단위만 바뀝니다.
+
+<CreateParameterCode />
+
+이 명령이 출력하는 플롯에는 수식과 그 각 이름이 읽는 대상이 들어 있습니다.
+
+<SavedFormulas />
+
+수식을 둘 이상 그리려면 `--formula`를 반복하고, 그 옆에 측정을 그리려면 `--measures <MEASURE_UUID>`를 추가합니다.
+<code><a href="/ko/docs/reference/cli/plot/update/">bencher plot update</a></code>도 `--formula`를 받으며,
+플롯의 모든 측정과 수식을 대체합니다.
+
+## MCP로 처리량 그리기
+
+[Bencher MCP][mcp]를 사용하여 에이전트에게 벤치마크의 처리량을 그려 달라고 요청하세요.
+`query_perf` 도구는 수식을 저장하지 않고 그리며, Bencher에서 플롯을 여는 링크를 반환합니다.
+
+<QueryPerf />
+
+`create_plot` 도구는 플롯을 저장합니다.
+
+<CreatePlot />
+
+## 이름이 읽는 대상
+
+표현식의 이름은 해당 슬러그의 측정을 읽고, 없으면 해당 키의 매개변수를 읽습니다.
+이름에는 소문자, 숫자, `_`만 쓸 수 있으므로 다른 문자는 `_`로 씁니다.
+예를 들어 `file_size`는 슬러그가 `file-size`인 측정을 읽습니다.
+저장된 수식은 측정의 이름을 바꾼 후에도 같은 측정을 읽습니다.
+
+메트릭 하나만 읽거나 이름으로 쓸 수 없는 것을 읽으려면 `variables`를 설정합니다.
+다음 수식은 측정의 `p99`를 그 `median`으로 나눕니다.
+
+<Variables />
+
+매개변수를 읽으려면 `{ "parameter": "Input Size" }`를 사용합니다.
+Explore에서는 각 이름이 Formula 필드 아래에 표시되며, 읽을 측정이나 매개변수를 고르는 메뉴와
+메트릭을 고르는 메뉴가 있습니다.
+
+표현식에는 숫자, 이름, `+`, `-`, `*`, `/`, 괄호를 쓸 수 있으며, 최대 `256`자, 이름은 최대 `8`개입니다.
+플롯 하나에는 측정과 수식을 합쳐 최대 `8`개까지 넣을 수 있고, 이들이 읽는 측정은 모두 합쳐 최대 `8`개입니다.
+
+## 수식이 그리는 것
+
+수식은 플롯의 브랜치, 테스트베드, 변형마다, 그리고 메트릭마다 파생 라인을 하나씩 그립니다.
+지연 시간의 중앙값은 중앙값에서의 처리량을, 지연 시간의 `p99`는 `p99`에서의 처리량을 나타냅니다.
+둘 이상의 측정을 읽는 수식은 그 측정이 모두 가진 메트릭을 그립니다.
+일부 메트릭만 그리려면 Metrics 상자에서 선택하거나 `--metric` 옵션을 사용합니다.
+
+메트릭의 이름은 그대로이므로 측정으로 나눌 때는 주의하세요.
+`1e9 / latency`의 `p99`는 느린 쪽 꼬리이며, 높은 처리량이 아닙니다.
+`min`이 가장 높은 처리량이고 `max`가 가장 낮은 처리량이며,
+신뢰 구간의 하한과 상한도 서로 바뀝니다.
+`std_dev` 같은 산포 값은 의미가 없습니다.
+
+측정에 읽을 메트릭이 없는 변형이나
+매개변수가 없거나 숫자가 아닌 변형에는 수식이 라인을 그리지 않습니다.
+`"1024"`처럼 숫자로 된 문자열은 숫자가 아닙니다.
+[JMH][jmh]처럼 모든 매개변수를 문자열로 보고하는 벤치마크 하네스도 있습니다.
+Explore에서 수식을 편집하는 동안 옆에 `0 lines`가 표시되면 그 수식은 아무것도 그리지 않습니다.
+
+포인트 하나에는 같은 보고서의 같은 반복에서 나온 메트릭이 모두 필요합니다.
+로컬 `bencher run`의 각 `--file` 옵션은 별개의 반복입니다.
+따라서 한 파일의 측정과 다른 파일의 측정을 함께 쓰는 수식은 포인트를 그리지 않습니다.
+
+## 처리량에 대한 경고 받기
+
+[임계값][threshold]도 [changepoint model][changepoints]도 파생 라인을 확인하지 않으므로 파생 라인에서는 경고가 발생하지 않습니다.
+경고를 받으려면 Throughput을 Latency와 [별개의 측정][own measure]으로 보고하고,
+하한 경계가 있는 임계값을 추가하세요.
+
+[benchmark]: /ko/docs/concepts/benchmarking/#benchmark
+[parameters]: /ko/docs/concepts/benchmarking/#parameters
+[metric]: /ko/docs/concepts/benchmarking/#metric
+[measure]: /ko/docs/concepts/benchmarking/#measure
+[scale]: /ko/docs/concepts/benchmarking/#scale
+[report]: /ko/docs/concepts/benchmarking/#report
+[threshold]: /ko/docs/concepts/thresholds/
+[changepoints]: /ko/docs/concepts/changepoints/
+[own measure]: /ko/docs/guides/track-custom-benchmarks/#여러-측정
+[jmh]: /ko/docs/harnesses/java/jmh/
+[mcp]: /ko/docs/agents/mcp-server/

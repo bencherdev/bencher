@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+标度是显示度量的值时所用的更大和更小单位的列表。
+标度的每一级都有单位和系数，系数表示多少个度量自身的单位等于该级的 1 个单位。
+例如，在单位为 `nanoseconds (ns)` 的度量的标度中，`microseconds (µs)` 的系数是 `1000`，
+所以 `12500` 纳秒的 Latency 显示为 `12.50 µs`。
+
+标度只改变值的显示方式：在控制台、pull request 评论、`bencher run --format html` 以及[警报摘要][alert digest]中。
+阈值和 API 仍使用度量自身的单位。
+
+如果新度量的单位文本与下列之一完全一致，它就会获得该单位的默认标度：
+
+| 单位 | 各级 |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+其他任何单位在你为其设置标度之前都没有标度，较大的值显示为 10 的幂，例如 `52.4e9`。
+
+要在控制台中更改标度，请打开项目的 Settings，依次选择 Dimensions、Measures 和该度量。
+在它的 Units 卡片中，编辑或移除某一级，或者选择 Add step。
+离开某一级所在的行或按 Enter 时，该级会被保存。
+Use default 会恢复默认标度。
+
+在 CLI 中，设置 <code><a href="/zh/docs/reference/cli/measure/update/">bencher measure update</a></code>
+或 <code><a href="/zh/docs/reference/cli/measure/create/">bencher measure create</a></code> 的 `--scale` 选项。
+下面的命令让单位为 `bits / second (b/s)` 的 Bandwidth 度量以字节显示，
+所以每秒 `41943040` 比特显示为 `5.24 MB/s`，而不是 `41.94 Mb/s`：
+
+<ScaleCode />
+
+在 [API][measures api] 中，设置 `scale` 字段：
+
+<ScaleApiCode />
+
+如果不需要标度，请使用 `--scale '[]'` 或 `"scale": []`。
+要使用单位的默认标度，请用 `--scale _` 或 `"scale": null` 更新度量。
+如果更改度量的单位而没有设置标度，它会获得新单位的默认标度。
+
+一个标度最多有 `8` 级。
+每个系数都是大于 `0` 且不等于 `1` 的数字，并且只能出现一次。
+小于 `1` 的系数表示更小的单位，例如在 `seconds (s)` 中，`milliseconds (ms)` 的系数是 `0.001`。
+单位括号中的符号显示在值的后面，所以两个单位不能使用相同的符号。
+
+[alert digest]: /zh/docs/concepts/alert-digest/
+[measures api]: /zh/docs/api/measures/

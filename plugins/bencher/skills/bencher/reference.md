@@ -235,6 +235,9 @@ bencher benchmark view <project> <benchmark>
 # Measures
 bencher measure list <project>
 bencher measure view <project> <measure>
+# --scale is the units values print in besides the measure's own, each with how many of its own units make 1; the default is by the units, [] is none, and measure update takes _ for the default
+bencher measure create <project> --name <name> --units 'bits / second (b/s)' --scale '[{"factor": 8000000, "units": "megabytes / second (MB/s)"}]'
+bencher measure update <project> <measure> --scale '<json>'
 
 # Reports
 bencher report list <project>

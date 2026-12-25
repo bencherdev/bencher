@@ -1,12 +1,14 @@
 ---
 title: "Mesures"
 description: "L'API REST de Bencher pour les mesures d'un projet"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 Une [mesure](/fr/docs/concepts/benchmarking/#measure) est l'unité de mesure d'une métrique.
 Chaque projet commence avec une mesure `Latency` en nanosecondes (ns)
 et une mesure `Throughput` en opérations par seconde (ops/s).
+
+Son `scale` liste les [unités plus grandes et plus petites](/fr/docs/concepts/benchmarking/#scale) dans lesquelles ses valeurs s'affichent.
 
 Une exécution crée chaque nouvelle mesure que ses résultats nomment.
 Chaque seuil vérifie une mesure.

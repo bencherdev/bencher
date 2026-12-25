@@ -1,0 +1,14 @@
+```sh
+bencher plot create project-abc4567-wxyz123456789 \
+--title Throughput \
+--x-axis date_time \
+--window 2419200 \
+--branches <BRANCH_UUID> \
+--testbeds <TESTBED_UUID> \
+--benchmarks <BENCHMARK_UUID> \
+--formula '{
+  "name": "Throughput",
+  "expression": "1e9 / latency",
+  "units": "operations / second (ops/s)"
+}'
+```

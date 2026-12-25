@@ -127,17 +127,17 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 | 도구 | 용도 |
 | :--- | :--- |
 | `submit_run` | 벤치마크 하네스의 원시 출력을 제출합니다. 서버가 이를 파싱하고 브랜치, 테스트베드, 임계값을 필요에 따라 자동 생성합니다 |
-| `query_perf` | 시간에 따른 벤치마크 메트릭을 조회합니다 |
+| `query_perf` | 시간에 따른 벤치마크 메트릭과 이를 사용하는 [수식](/ko/docs/guides/plot-formulas/)을 조회합니다 |
 | `list_projects`, `view_project` | 프로젝트 |
 | `list_reports`, `create_report`, `view_report` | 리포트 |
 | `list_branches`, `create_branch`, `view_branch`, `update_branch` | 브랜치 |
 | `list_testbeds`, `create_testbed`, `view_testbed`, `update_testbed` | 테스트베드 |
 | `list_benchmarks`, `create_benchmark`, `view_benchmark`, `update_benchmark` | 벤치마크 |
-| `list_measures`, `create_measure`, `view_measure`, `update_measure` | 메저 |
+| `list_measures`, `create_measure`, `view_measure`, `update_measure` | 메저와 그 값을 표시하는 [스케일](/ko/docs/concepts/benchmarking/#scale) |
 | `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | 임계값 |
 | `list_alerts`, `view_alert`, `update_alert` | 알림 |
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
-| `list_plots`, `create_plot`, `view_plot`, `update_plot` | 저장된 대시보드 플롯 |
+| `list_plots`, `create_plot`, `view_plot`, `update_plot` | 측정과 [수식](/ko/docs/guides/plot-formulas/)을 그리는 저장된 대시보드 플롯 |
 | `list_jobs`, `view_job` | 베어 메탈 러너 작업 |
 | `search_docs`, `read_docs` | Bencher 문서 |
 

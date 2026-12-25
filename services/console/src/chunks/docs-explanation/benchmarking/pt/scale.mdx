@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+Uma Escala é a lista de unidades maiores e menores em que os valores de uma Medida são exibidos.
+Cada passo de uma Escala tem as suas unidades e um fator, que é quantas das unidades próprias da Medida formam 1 das do passo.
+Por exemplo, `microseconds (µs)` tem um fator de `1000` na Escala de uma Medida em `nanoseconds (ns)`,
+então uma Latency de `12500` nanossegundos é exibida como `12.50 µs`.
+
+Uma Escala só muda como um valor é exibido: no Console, nos comentários de pull request, em `bencher run --format html` e no [resumo de alertas][alert digest].
+Os Limiares e a API ficam nas unidades próprias da Medida.
+
+Uma Medida nova recebe a Escala padrão das suas unidades quando o texto delas é exatamente um destes:
+
+| Unidades | Passos |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+Quaisquer outras unidades não têm Escala até que você lhes dê uma, e um valor grande é exibido como uma potência de dez, como `52.4e9`.
+
+Para mudar uma Escala no Console, abra Settings no seu Projeto, selecione Dimensions, depois Measures e depois a Medida.
+No cartão Units, edite um passo, remova-o ou selecione Add step.
+Um passo é salvo quando você sai da sua linha ou pressiona Enter.
+Use default restaura a Escala padrão.
+
+Com a CLI, defina a opção `--scale` de <code><a href="/pt/docs/reference/cli/measure/update/">bencher measure update</a></code>
+ou <code><a href="/pt/docs/reference/cli/measure/create/">bencher measure create</a></code>.
+Isto exibe em bytes uma Medida Bandwidth em `bits / second (b/s)`,
+então `41943040` bits por segundo são exibidos como `5.24 MB/s` e não como `41.94 Mb/s`:
+
+<ScaleCode />
+
+Com [a API][measures api], defina o campo `scale`:
+
+<ScaleApiCode />
+
+Para nenhuma Escala, use `--scale '[]'` ou `"scale": []`.
+Para a Escala padrão das unidades, atualize a Medida com `--scale _` ou `"scale": null`.
+Se você mudar as unidades de uma Medida e não definir uma Escala, ela recebe a Escala padrão das suas novas unidades.
+
+Uma Escala tem no máximo `8` passos.
+Cada fator é um número acima de `0` e diferente de `1`, e aparece uma só vez.
+Um fator abaixo de `1` é uma unidade menor, como `0.001` para `milliseconds (ms)` em `seconds (s)`.
+O símbolo entre os parênteses das unidades é exibido depois do valor, então duas unidades não podem ter o mesmo.
+
+[alert digest]: /pt/docs/concepts/alert-digest/
+[measures api]: /pt/docs/api/measures/
