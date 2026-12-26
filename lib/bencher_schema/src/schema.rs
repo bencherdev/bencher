@@ -415,6 +415,28 @@ diesel::table! {
 }
 
 diesel::table! {
+    oauth_setup (id) {
+        id -> Integer,
+        authorization -> Text,
+        proposal -> Text,
+        listening -> Nullable<BigInt>,
+        promise -> Integer,
+        user_id -> Nullable<Integer>,
+        repository -> Nullable<Text>,
+        choice -> Nullable<Text>,
+        auth_time -> Nullable<BigInt>,
+        code_expiration -> Nullable<BigInt>,
+        checkout -> Nullable<Text>,
+        checkout_organization -> Nullable<Text>,
+        project_id -> Nullable<Integer>,
+        redeemed -> Nullable<BigInt>,
+        denied -> Nullable<BigInt>,
+        created -> BigInt,
+        expiration -> BigInt,
+    }
+}
+
+diesel::table! {
     oauth_token (id) {
         id -> Integer,
         grant_id -> Integer,
@@ -573,6 +595,25 @@ diesel::table! {
         project_id -> Integer,
         role -> Text,
         created -> BigInt,
+        modified -> BigInt,
+    }
+}
+
+diesel::table! {
+    project_setup (project_id) {
+        project_id -> Integer,
+        repository -> Nullable<Text>,
+        repository_url -> Nullable<Text>,
+        default_branch -> Nullable<Text>,
+        directory -> Nullable<Text>,
+        push -> Nullable<Bool>,
+        agent -> Nullable<Text>,
+        user_id -> Integer,
+        grant_id -> Nullable<Integer>,
+        wanted -> Nullable<Text>,
+        install_requested -> Nullable<BigInt>,
+        installed -> Nullable<BigInt>,
+        approved -> BigInt,
         modified -> BigInt,
     }
 }
@@ -939,6 +980,8 @@ diesel::joinable!(oauth_authorization -> user (user_id));
 diesel::joinable!(oauth_authorization -> user_key (user_key_id));
 diesel::joinable!(oauth_grant -> user (user_id));
 diesel::joinable!(oauth_grant -> user_key (user_key_id));
+diesel::joinable!(oauth_setup -> project (project_id));
+diesel::joinable!(oauth_setup -> user (user_id));
 diesel::joinable!(oauth_token -> oauth_grant (grant_id));
 diesel::joinable!(organization_role -> organization (organization_id));
 diesel::joinable!(organization_role -> user (user_id));
@@ -956,6 +999,9 @@ diesel::joinable!(project_key -> project (project_id));
 diesel::joinable!(project_key -> user (creator_id));
 diesel::joinable!(project_role -> project (project_id));
 diesel::joinable!(project_role -> user (user_id));
+diesel::joinable!(project_setup -> oauth_grant (grant_id));
+diesel::joinable!(project_setup -> project (project_id));
+diesel::joinable!(project_setup -> user (user_id));
 diesel::joinable!(provider_pin -> user (user_id));
 diesel::joinable!(provider_state -> invite (invite_id));
 diesel::joinable!(provider_state -> session (session_id));
@@ -1025,6 +1071,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     model,
     oauth_authorization,
     oauth_grant,
+    oauth_setup,
     oauth_token,
     organization,
     organization_role,
@@ -1037,6 +1084,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     project,
     project_key,
     project_role,
+    project_setup,
     provider_pin,
     provider_state,
     report,

@@ -1,13 +1,14 @@
 use bencher_json::{
     DateTime, JsonOAuthAuthorization, JsonOAuthAuthorizationClient, JsonOAuthAuthorizationRedirect,
-    NonEmpty, OAuthAuthorizationUuid, OAuthClientId, OAuthCodeChallenge, OAuthCodeHash,
-    OAuthDevice, OAuthGrantUuid, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRequestState,
-    OAuthResource, OAuthScopes,
+    JsonSetupProposal, NonEmpty, OAuthAuthorizationUuid, OAuthClientId, OAuthCodeChallenge,
+    OAuthCodeHash, OAuthDevice, OAuthGrantUuid, OAuthMaxAge, OAuthNonce, OAuthRedirectUri,
+    OAuthRequestState, OAuthResource, OAuthScopes,
 };
 use chrono::TimeDelta;
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
     QueryDsl as _, RunQueryDsl as _,
+    dsl::{exists, not},
 };
 
 use crate::{
@@ -19,6 +20,7 @@ use super::{
     QueryUser, UserId,
     key::{QueryUserKey, UserKeyId},
     oauth::{OAuthGrantId, QueryOAuthGrant, earliest},
+    oauth_setup::QueryOAuthSetup,
 };
 
 crate::macros::typed_id::typed_id!(OAuthAuthorizationId);
@@ -26,7 +28,7 @@ crate::macros::typed_id::typed_id!(OAuthAuthorizationId);
 /// How long a user has to answer an app's request to connect.
 const PENDING: TimeDelta = TimeDelta::minutes(30);
 /// How long an app has to exchange its authorization code.
-const CODE: TimeDelta = TimeDelta::minutes(5);
+pub(super) const CODE: TimeDelta = TimeDelta::minutes(5);
 /// How long a grant lasts at most.
 const GRANT: TimeDelta = TimeDelta::days(365);
 
@@ -340,16 +342,33 @@ pub struct NewOAuthAuthorization {
 }
 
 impl NewOAuthAuthorization {
-    /// Record the request as pending from `now`, after dropping every expired request.
+    /// [`Self::insert`], with what the request proposes to set up.
+    pub fn insert_with_setup(
+        self,
+        conn: &mut DbConnection,
+        proposal: JsonSetupProposal,
+        now: DateTime,
+    ) -> diesel::QueryResult<OAuthAuthorizationUuid> {
+        let uuid = self.insert(conn, now)?;
+        QueryOAuthSetup::insert(conn, uuid, proposal, now, now + PENDING)?;
+        Ok(uuid)
+    }
+
+    /// Record the request as pending from `now`, after dropping every expired request, but for one
+    /// whose setup still says how it ended.
     /// Its UUID is random, since it is all a consent page needs to answer it.
     pub fn insert(
         self,
         conn: &mut DbConnection,
         now: DateTime,
     ) -> diesel::QueryResult<OAuthAuthorizationUuid> {
+        QueryOAuthSetup::delete_expired(conn, now)?;
         diesel::delete(
             schema::oauth_authorization::table
-                .filter(schema::oauth_authorization::expiration.le(now)),
+                .filter(schema::oauth_authorization::expiration.le(now))
+                .filter(not(exists(schema::oauth_setup::table.filter(
+                    schema::oauth_setup::authorization.eq(schema::oauth_authorization::uuid),
+                )))),
         )
         .execute(conn)?;
         let Self {

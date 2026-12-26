@@ -55,6 +55,8 @@ pub mod plot;
 #[cfg(feature = "plus")]
 pub mod profile;
 pub mod project_role;
+#[cfg(feature = "plus")]
+pub mod project_setup;
 pub mod report;
 pub mod series;
 pub mod testbed;

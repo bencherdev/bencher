@@ -29,6 +29,8 @@ use crate::model::project::threshold::changepoint::{
 };
 #[cfg(feature = "plus")]
 use crate::model::runner::JobId;
+#[cfg(feature = "plus")]
+use crate::model::user::UserId;
 use crate::{
     macros::sql::last_insert_rowid,
     model::{
@@ -102,6 +104,32 @@ pub fn create_base_entities(conn: &mut SqliteConnection) -> BaseEntityIds {
         organization_id,
         project_id,
     }
+}
+
+/// Create a user for testing.
+#[cfg(feature = "plus")]
+pub fn create_user(conn: &mut SqliteConnection) -> UserId {
+    diesel::insert_into(schema::user::table)
+        .values((
+            schema::user::uuid.eq("00000000-0000-0000-0000-000000000003"),
+            schema::user::name.eq("Test User"),
+            schema::user::slug.eq("test-user"),
+            schema::user::email.eq("user@example.com"),
+            schema::user::time_zone.eq("UTC"),
+            schema::user::digest.eq(0),
+            schema::user::digest_hour.eq(0),
+            schema::user::digest_through.eq(DateTime::TEST),
+            schema::user::admin.eq(false),
+            schema::user::locked.eq(false),
+            schema::user::created.eq(DateTime::TEST),
+            schema::user::modified.eq(DateTime::TEST),
+        ))
+        .execute(conn)
+        .expect("Failed to insert user");
+
+    diesel::select(last_insert_rowid())
+        .get_result(conn)
+        .expect("Failed to get user id")
 }
 
 /// IDs returned from creating a branch with head.
