@@ -1,7 +1,7 @@
 ---
 title: "Alerts"
 description: "The Bencher REST API for a project's alerts"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 An alert is created when a new metric fails the test of a [threshold](/docs/concepts/thresholds/),
@@ -10,3 +10,4 @@ Each alert points to the report, benchmark, and metric that set it off.
 
 An alert stays active until a user dismisses it, or until Bencher silences it.
 Each day, Bencher emails the new alerts to the members of the organization in an [alert digest](/docs/concepts/alert-digest/).
+Bencher Self-Hosted sends it only with [SMTP](/docs/reference/server-config/#smtp) configured.

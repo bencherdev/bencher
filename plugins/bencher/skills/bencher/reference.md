@@ -279,7 +279,8 @@ bencher plot view <project> <plot>
 # --metric and --parameters are repeatable; without --metric, the plot draws a line for each metric, such as mean, median, and p99
 bencher plot create <project> --x-axis date_time --window <secs> --branches <branch-uuid> --testbeds <testbed-uuid> --benchmarks <benchmark-uuid> --measures <measure-uuid> --metric <metric> [--parameters '<json>']
 # --formula, repeatable, draws a calculation beside --measures or in place of it; a name reads the measure with that slug, or else the parameter with that key
-# No threshold checks a formula's line. To alert on a rate, add it to the results as a measure before bencher run sends them, and set --threshold-metric to one of its metrics: the alert is on that measure's line. Keep the formula on the plot, since it also draws the runs from before
+# No threshold checks a formula's line. To alert when a rate such as 1e9 / latency falls, give the latency metric that the plot draws a percentage threshold with an upper boundary of d / (1 - d) for a fall of d, so 0.25 for 20%, and --threshold-max-sample-size 1
+# To alert on the rate itself, add it to the results as a measure before bencher run sends them, and set --threshold-metric to one of its metrics: the alert is on that measure's line. Keep the formula on the plot, since it also draws the runs from before
 bencher plot create <project> --x-axis date_time --window <secs> --branches <branch-uuid> --testbeds <testbed-uuid> --benchmarks <benchmark-uuid> --benchmarks <benchmark-uuid> --metric median --formula '{"expression": "1e9 / latency", "units": "operations / second (ops/s)"}'
 # Replaces only the sets given; --metric _ alone draws every metric again, --parameters '{}' every variant
 bencher plot update <project> <plot> --metric <metric> --parameters '<json>'

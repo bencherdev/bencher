@@ -19,6 +19,7 @@ Dann wird jede neue Metrik, die der Schwellenwert prüft, mit jedem Grenzwert ve
 anhand der Historie dieser Metrik für dieselbe [Variante][variant].
 Ein Alarm wird ausgelöst, wenn eine neue Metrik unterhalb eines unteren Grenzwertes oder oberhalb eines oberen Grenzwertes liegt.
 Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/concepts/alert-digest/) der neuen Alarme.
+Bencher Self-Hosted sendet ihn nur, wenn [SMTP](/de/docs/reference/server-config/#smtp) konfiguriert ist.
 Ein Schwellenwert kann auch ein Changepoint-Modell halten, das mit der [Changepoint-Erkennung](/de/docs/concepts/changepoints/) im Nachhinein eine ganze Linie prüft.
 
 Für ein Projekt mit BMF-Version 1 deckt eine Grenze eines t-Tests, eines z-scores oder einer Lognormalverteilung eine ganze Familie von Prüfungen ab:

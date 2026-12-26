@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ Bencher не выводит единицы Формулы сам, поэтому
 ## Получать Оповещение о пропускной способности
 
 Ни [Порог][threshold], ни [модель точек изменения][changepoints] не проверяет Производную Линию, поэтому она никогда не создаёт Оповещение.
-Чтобы получать оповещения, сообщайте Throughput как [отдельное Измерение][own measure] рядом с Latency
-и добавьте Порог с Нижней Границей к одной из его Метрик, например с `--threshold-metric median`.
-Если ваша оболочка бенчмаркинга сообщает только задержку, вычислите пропускную способность и добавьте её в результаты до того, как `bencher run` их отправит.
+Но на каждой Метрике пропускная способность `1e9 / latency` падает тогда и только тогда, когда растёт задержка,
+поэтому Порог на Latency находит то же замедление, и менять результаты не нужно.
+Задайте ему Верхнюю Границу и Метрику, которую рисует График, здесь это `median`.
+Чтобы сравнить функциональную ветку или pull request с самым новым результатом `main`:
+
+<LatencyThresholdCode />
+
+Проценты различаются: этот запуск создаёт Оповещение, когда пропускная способность падает больше чем на 20%,
+а Верхняя Граница для этого равна `0.25`, то есть `0.20 / (1 - 0.20)`.
+Это точно только при максимальном размере выборки `1`, как здесь.
+На Bare Metal для [падения на 5%][choose a boundary] используйте `0.053`.
+
+На `main` нужен более ранний результат на том же Тестовом стенде: без него проверка проходит, ничего не сравнив.
+Для самой `main` задайте [модель точек изменения][detect changepoints] на том же Измерении и той же Метрике:
+она находит скачок, который сохраняется после слияния, но не создаёт Оповещений и не приводит к сбою запуска.
+
+### Сообщать Throughput как Измерение
+
+Чтобы получать Оповещение о самой пропускной способности, сообщайте Throughput как [отдельное Измерение][own measure] рядом с Latency.
+Если ваша оболочка бенчмаркинга сообщает только задержку, вычислите пропускную способность на Метрике, которую хотите проверять, например `median`,
+и добавьте её в результаты до того, как `bencher run` их отправит, здесь для `blake3`:
+
+<ThroughputResults />
+
+Сообщайте её и на `main`, а затем добавьте к этой Метрике Порог с Нижней Границей:
+
+<ThroughputThresholdCode />
+
 Тогда Оповещение относится к Линии этого Измерения, а не к Производной Линии.
 Оставьте Формулу на Графике: она рисует и те запуски, которые были до того, как вы начали сообщать пропускную способность.
 Когда запуск сообщит это Измерение, нарисуйте его рядом с Формулой с помощью <code><a href="/ru/docs/reference/cli/plot/update/">bencher plot update</a></code>:
@@ -153,6 +181,8 @@ Bencher не выводит единицы Формулы сам, поэтому
 [report]: /ru/docs/concepts/benchmarking/#report
 [threshold]: /ru/docs/concepts/thresholds/
 [changepoints]: /ru/docs/concepts/changepoints/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
+[detect changepoints]: /ru/docs/guides/detect-changepoints/
 [own measure]: /ru/docs/guides/track-custom-benchmarks/#несколько-измерений
 [jmh]: /ru/docs/harnesses/java/jmh/
 [mcp]: /ru/docs/agents/mcp-server/

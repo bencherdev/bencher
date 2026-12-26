@@ -88,6 +88,13 @@ const jsonModels = (code: string): Model[] =>
 				: [];
 		});
 
+/** The sample that checks a fall of the throughput with a threshold on latency. */
+const LATENCY_FOR_THROUGHPUT = "plot-formulas/latency-threshold-code.mdx";
+
+/** How far latency rises when the throughput falls by `boundary`. */
+const asLatencyRise = (boundary: number) =>
+	Number((boundary / (1 - boundary)).toFixed(3));
+
 describe("the samples a reader copies", () => {
 	test("are found", () => {
 		expect(samples.length).toBeGreaterThan(100);
@@ -171,11 +178,15 @@ describe("the samples a reader copies", () => {
 					continue;
 				}
 				checked += 1;
-				const boundary = recommendedBoundary({ ...place, ...model });
+				const recommended = Number(recommendedBoundary({ ...place, ...model }));
+				const boundary =
+					model.measure === "latency" && file.endsWith(LATENCY_FOR_THROUGHPUT)
+						? asLatencyRise(recommended)
+						: recommended;
 				if (
 					model.test !== "percentage" ||
 					model.boundaries.length === 0 ||
-					model.boundaries.some((each) => each !== boundary)
+					model.boundaries.some((each) => Number(each) !== boundary)
 				) {
 					wrong.push(`${file}: ${JSON.stringify(model)}`);
 				}
@@ -183,6 +194,33 @@ describe("the samples a reader copies", () => {
 		}
 		expect(wrong).toEqual([]);
 		expect(checked).toBeGreaterThan(20);
+	});
+
+	// Kills a threshold that never alerts when its measure gets worse.
+	test("put each boundary on the side where its measure gets worse", () => {
+		const SIDES: Record<string, string> = {
+			latency: "upper",
+			throughput: "lower",
+		};
+		const groups = samples.flatMap(({ file, code }) =>
+			code
+				.split(/(?=--(?:threshold-)?measure )/)
+				.slice(1)
+				.map((group) => ({
+					file,
+					side: SIDES[/^--(?:threshold-)?measure (\S+)/.exec(group)?.[1] ?? ""],
+					sides: [
+						...group.matchAll(/--(?:threshold-)?(upper|lower)-boundary \d/g),
+					].map(([, side]) => side),
+				})),
+		);
+		const checked = groups.flatMap(({ file, side, sides }) =>
+			side && sides.length > 0 ? [{ file, side, sides }] : [],
+		);
+		expect(checked.length).toBeGreaterThan(20);
+		expect(checked.filter(({ side, sides }) => !sides.includes(side))).toEqual(
+			[],
+		);
 	});
 
 	// Kills a pull request that takes its check from the base branch, which has none

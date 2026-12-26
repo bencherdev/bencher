@@ -1,7 +1,7 @@
 ---
 title: "Alertas"
 description: "La REST API de Bencher para las alertas de un proyecto"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 Se crea una alerta cuando una nueva métrica no pasa el test de un [umbral](/es/docs/concepts/thresholds/),
@@ -10,3 +10,4 @@ Cada alerta apunta al informe, el benchmark y la métrica que la generaron.
 
 Una alerta sigue activa hasta que un usuario la descarta, o hasta que Bencher la silencia.
 Cada día, Bencher envía por correo electrónico las alertas nuevas a los miembros de la organización en un [resumen de alertas](/es/docs/concepts/alert-digest/).
+Bencher Self-Hosted lo envía solo si tiene [SMTP](/es/docs/reference/server-config/#smtp) configurado.

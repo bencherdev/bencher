@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ donc une Formule sur une Mesure d'un fichier et une Mesure d'un autre ne dessine
 ## Recevoir une Alerte sur le Débit
 
 Aucun [Seuil][threshold] ni [modèle de changepoint][changepoints] ne vérifie une Ligne Dérivée, donc elle ne déclenche jamais d'Alerte.
-Pour être alerté, rapportez Throughput comme [une Mesure à part][own measure] à côté de Latency,
-et ajoutez un Seuil avec une Limite Inférieure à l'une de ses Métriques, par exemple avec `--threshold-metric median`.
-Si votre harnais ne rapporte que la latence, calculez le débit et ajoutez-le aux résultats avant que `bencher run` ne les envoie.
+Mais à chaque Métrique, un débit de `1e9 / latency` baisse exactement quand la latence augmente :
+un Seuil sur Latency trouve donc le même ralentissement, sans rien changer à vos résultats.
+Donnez-lui une Limite Supérieure et la Métrique que le Plot dessine, ici `median`.
+Pour vérifier une branche de fonctionnalité ou une pull request par rapport au résultat le plus récent de `main` :
+
+<LatencyThresholdCode />
+
+Les pourcentages diffèrent : cette exécution déclenche une Alerte quand le débit baisse de plus de 20 %,
+et la Limite Supérieure pour cela est `0.25`, soit `0.20 / (1 - 0.20)`.
+Ce n'est exact qu'avec une taille d'échantillon maximale de `1`, comme ici.
+Sur Bare Metal, pour [une baisse de 5 %][choose a boundary], utilisez `0.053`.
+
+`main` a besoin d'un résultat antérieur sur le même Banc d'essai : sans lui, la vérification réussit sans que rien n'ait été comparé.
+Sur `main` même, mettez [un modèle de changepoint][detect changepoints] sur la même Mesure et la même Métrique :
+il trouve un saut qui se maintient après un merge, mais il ne déclenche aucune Alerte et ne fait échouer aucune exécution.
+
+### Rapporter Throughput comme une Mesure
+
+Pour une Alerte sur le débit lui-même, rapportez Throughput comme [une Mesure à part][own measure] à côté de Latency.
+Si votre harnais ne rapporte que la latence, calculez le débit à la Métrique que vous voulez vérifier, comme `median`,
+et ajoutez-le aux résultats avant que `bencher run` ne les envoie, ici pour `blake3` :
+
+<ThroughputResults />
+
+Rapportez-le aussi sur `main`, puis ajoutez un Seuil avec une Limite Inférieure à cette Métrique :
+
+<ThroughputThresholdCode />
+
 L'Alerte porte alors sur la Ligne de cette Mesure, pas sur la Ligne Dérivée.
 Gardez la Formule sur le Plot, car elle dessine aussi les exécutions d'avant que vous ne rapportiez le débit.
 Dès qu'une exécution a rapporté la Mesure, dessinez-la à côté de la Formule avec <code><a href="/fr/docs/reference/cli/plot/update/">bencher plot update</a></code> :
@@ -153,6 +181,8 @@ Dès qu'une exécution a rapporté la Mesure, dessinez-la à côté de la Formul
 [report]: /fr/docs/concepts/benchmarking/#report
 [threshold]: /fr/docs/concepts/thresholds/
 [changepoints]: /fr/docs/concepts/changepoints/
+[choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
+[detect changepoints]: /fr/docs/guides/detect-changepoints/
 [own measure]: /fr/docs/guides/track-custom-benchmarks/#mesures-multiples
 [jmh]: /fr/docs/harnesses/java/jmh/
 [mcp]: /fr/docs/agents/mcp-server/

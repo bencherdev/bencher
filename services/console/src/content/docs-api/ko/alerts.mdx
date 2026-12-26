@@ -1,7 +1,7 @@
 ---
 title: "경고"
 description: "프로젝트 경고를 위한 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 새 메트릭이 [임계값](/ko/docs/concepts/thresholds/)의 테스트에 실패하면 경고가 생성됩니다.
@@ -10,3 +10,4 @@ modified: "2026-12-22T14:00:00Z"
 
 경고는 사용자가 해제하거나 Bencher가 음소거할 때까지 활성 상태로 남습니다.
 Bencher는 매일 조직의 멤버에게 새 경고를 [경고 다이제스트](/ko/docs/concepts/alert-digest/)로 이메일로 보냅니다.
+Bencher Self-Hosted는 [SMTP](/ko/docs/reference/server-config/#smtp)가 설정된 경우에만 이 다이제스트를 보냅니다.
