@@ -74,17 +74,16 @@ impl Sampler {
         })
     }
 
-    /// Drains the rings if they are due.
-    pub(super) fn poll(&mut self) -> io::Result<()> {
-        if self.drained.elapsed() < DRAIN_INTERVAL {
-            return Ok(());
+    /// Drains the rings if they are due, and gives how long until they are again.
+    pub(super) fn poll(&mut self) -> io::Result<Duration> {
+        if self.drained.elapsed() >= DRAIN_INTERVAL {
+            self.drained = Instant::now();
+            // What another vCPU writes from now on may be from before a record already drained, so it
+            // waits for the next drain.
+            let settled = monotonic()?.saturating_sub(SETTLED);
+            self.drain(settled);
         }
-        self.drained = Instant::now();
-        // What another vCPU writes from now on may be from before a record already drained, so it
-        // waits for the next drain.
-        let settled = monotonic()?.saturating_sub(SETTLED);
-        self.drain(settled);
-        Ok(())
+        Ok(DRAIN_INTERVAL.saturating_sub(self.drained.elapsed()))
     }
 
     /// Stops the clock, and folds what is left for a command that ran for `duration` and ended with

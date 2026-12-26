@@ -14,6 +14,7 @@
 //! - Network isolation
 
 use std::fs;
+use std::ops::Range;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::process::Command;
@@ -1367,8 +1368,6 @@ CMD ["sh", "-c", "ping -c 1 -W 1 8.8.8.8 > /dev/null 2>&1 || printf '%s_%s\\n' N
         Scenario {
             name: "output_flood",
             description: "Large output is truncated (not OOM)",
-            // No more than it takes to pass the 10 MiB limit, since the guest's
-            // init collects output slowly.
             dockerfile: r#"FROM busybox
 CMD ["sh", "-c", "dd if=/dev/zero bs=1M count=11 2>/dev/null | tr '\\0' 'A' && echo DONE"]"#,
             extra_args: &["--timeout", "120", "--max-output-size", "10485760"],
@@ -2734,6 +2733,18 @@ CMD ["sh", "-c", "sleep 1 && printf '%s_%s\\n' TIMED a7f3b2c9"]"#,
             ..Scenario::default()
         },
         Scenario {
+            name: "the_command_is_timed_without_a_wait_for_its_output",
+            description: "A command that prints far more than a pipe holds is not held until the guest's init has read it",
+            dockerfile: r#"FROM busybox
+CMD ["sh", "-c", "head -c 4000000 /dev/zero | tr '\\0' 'A'"]"#,
+            extra_args: &["--timeout", "60"],
+            validate: |output| {
+                assert_guest_payload_capped(output, 'A', 4_000_000)?;
+                assert_timed_within(output, 0..2_000)
+            },
+            ..Scenario::default()
+        },
+        Scenario {
             name: "guest_writes_stay_in_their_iteration",
             description: "Each iteration boots a new disk, so a file the first iteration's guest writes is gone in the second",
             // Synced, since init reboots without a sync and an unsynced file
@@ -3108,7 +3119,7 @@ CMD ["sh", "-c", "[ -e /dev/vdd ] && sleep 3600; printf '%s_%s\\n' PROFILED VM"]
                     r#"CONFIG={"artifact_paths":[],"command":["sh","-c","#,
                     r#""env":[["PATH","/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]],"file_paths":null,"max_output_size":26214400,"workdir":"/"}"#,
                     "THREADS=Threads:1",
-                    "OPEN=5",
+                    "OPEN=6",
                     "EVENTS=0",
                     "CHILDREN=1",
                 ] {
@@ -5057,7 +5068,11 @@ fn assert_counted_nothing_and_said_why(output: &ScenarioOutput) -> Result<()> {
 /// lost the command on its way back, fails.
 fn assert_timed_alone(output: &ScenarioOutput, marker: &str) -> Result<()> {
     assert_job_succeeded(output, marker)?;
-    let held = u64::try_from(STOPPED_FOR.as_millis())?;
+    assert_timed_within(output, 1_000..u64::try_from(STOPPED_FOR.as_millis())?)
+}
+
+/// One command, whose duration is in the range `expected` of milliseconds.
+fn assert_timed_within(output: &ScenarioOutput, expected: Range<u64>) -> Result<()> {
     let durations: Vec<Option<u64>> = records_with(&output.stderr, "Command finished")
         .map(|record| {
             record
@@ -5066,8 +5081,8 @@ fn assert_timed_alone(output: &ScenarioOutput, marker: &str) -> Result<()> {
         })
         .collect();
     anyhow::ensure!(
-        matches!(durations.as_slice(), [Some(ms)] if (1_000..held).contains(ms)),
-        "Expected one command timed at 1 s or more and under the {STOPPED_FOR:?} its runner was held, got {durations:?} ms.\nstderr: {}",
+        matches!(durations.as_slice(), [Some(ms)] if expected.contains(ms)),
+        "Expected one command timed within {expected:?} ms, got {durations:?} ms.\nstderr: {}",
         output.stderr
     );
     Ok(())

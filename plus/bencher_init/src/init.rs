@@ -5,10 +5,9 @@
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{self, Read as _};
-use std::os::unix::io::RawFd;
+use std::os::fd::{AsRawFd as _, FromRawFd as _, RawFd};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bencher_output_protocol::artifacts;
@@ -27,8 +26,12 @@ const RESULTS_DRIVE: &str = "/dev/vdb";
 /// The drive after the results drive, which the host adds only for a job that declares artifacts.
 pub(crate) const ARTIFACTS_DRIVE: &str = "/dev/vdc";
 
-/// Signal flag for graceful shutdown.
-static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// What a pipe holds, unless the command makes it larger, so that 1 read empties it.
+const PIPE_LEN: usize = 64 * 1024;
+
+/// How long init still reads what a process that the command left prints, such as the last lines of a
+/// filter that the command's own output goes through.
+const LEFT_PRINTS: Duration = Duration::from_millis(100);
 
 /// Default maximum output size: 25 MiB, matching the host's default.
 const fn default_max_output_size() -> usize {
@@ -209,9 +212,9 @@ fn run_init() -> Result<Record, InitError> {
     mount_filesystems()?;
     console_log("filesystems mounted");
 
-    // Step 2: Set up signal handlers
-    setup_signal_handlers()?;
-    console_log("signal handlers set up");
+    // Step 2: Hold the signals that init waits for
+    let signals = Signals::hold()?;
+    console_log("signals held");
 
     // Step 3: Read config
     console_log("reading config...");
@@ -238,10 +241,13 @@ fn run_init() -> Result<Record, InitError> {
     }
     console_log(&format!("running benchmark: {}", config.command.join(" ")));
     let (result, profiler) = match &config.profile {
-        None => (run_benchmark(&config, &mut ())?, None),
+        None => (run_benchmark(&config, signals, &mut ())?, None),
         Some(settings) => {
             let mut profiler = Profiler::start(settings)?;
-            (run_benchmark(&config, &mut profiler)?, Some(profiler))
+            (
+                run_benchmark(&config, signals, &mut profiler)?,
+                Some(profiler),
+            )
         },
     };
     console_log(&format!(
@@ -426,43 +432,75 @@ pub(crate) fn mount(
     Ok(())
 }
 
-/// Set up signal handlers for graceful shutdown.
-fn setup_signal_handlers() -> Result<(), InitError> {
-    #[expect(
-        clippy::multiple_unsafe_ops_per_block,
-        reason = "signal handler registration is a single logical setup step"
-    )]
-    // SAFETY: `handle_signal` has the correct `extern "C" fn(c_int)` signature
-    // required by `libc::signal`. We register handlers before spawning any threads.
-    unsafe {
-        // SIGTERM - graceful shutdown request
-        if libc::signal(
-            libc::SIGTERM,
-            handle_signal as *const () as libc::sighandler_t,
-        ) == libc::SIG_ERR
-        {
-            return Err(InitError::Signal("failed to set SIGTERM handler".into()));
-        }
-        // SIGINT - also graceful shutdown
-        if libc::signal(
-            libc::SIGINT,
-            handle_signal as *const () as libc::sighandler_t,
-        ) == libc::SIG_ERR
-        {
-            return Err(InitError::Signal("failed to set SIGINT handler".into()));
-        }
-        // Use default SIGCHLD handler - we reap children explicitly via waitpid.
-        // Do NOT use SIG_IGN, as that causes children to be auto-reaped and
-        // waitpid(-1) to return ECHILD, preventing exit code collection.
-        libc::signal(libc::SIGCHLD, libc::SIG_DFL);
-    }
-
-    Ok(())
+/// The signals that init waits for, which the kernel holds until init reads them, so that none is lost
+/// between a check and a sleep.
+///
+/// Read from a descriptor and not with a handler, since `ppoll` runs no handler while a pipe is ready:
+/// a command that prints without end would keep every signal from init.
+struct Signals {
+    held: File,
+    /// The mask from before, which is the command's.
+    inherited: libc::sigset_t,
 }
 
-/// Signal handler function.
-extern "C" fn handle_signal(_sig: libc::c_int) {
-    SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst);
+impl Signals {
+    fn hold() -> Result<Self, InitError> {
+        // SAFETY: A `sigset_t` is plain integers, and all zeros is a set without a signal.
+        let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
+        for signal in [libc::SIGCHLD, libc::SIGTERM, libc::SIGINT] {
+            // SAFETY: `signals` is a valid set.
+            unsafe {
+                libc::sigaddset(&raw mut signals, signal);
+            }
+        }
+        // SAFETY: `signals` is a valid set, which the call only reads.
+        let held = unsafe { libc::signalfd(-1, &raw const signals, libc::SFD_CLOEXEC) };
+        if held < 0 {
+            return Err(InitError::Signal(io::Error::last_os_error()));
+        }
+        // SAFETY: A new descriptor, which nothing else owns.
+        let held = unsafe { File::from_raw_fd(held) };
+
+        // An ignored SIGCHLD would never come, and the kernel would reap the command itself.
+        // SAFETY: Takes a plain signal and its default action.
+        unsafe {
+            libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+        }
+        let mut inherited = signals;
+        // SAFETY: Both are valid sets, and only `inherited` is written.
+        if unsafe { libc::sigprocmask(libc::SIG_BLOCK, &raw const signals, &raw mut inherited) }
+            != 0
+        {
+            return Err(InitError::Signal(io::Error::last_os_error()));
+        }
+        Ok(Self { held, inherited })
+    }
+
+    /// Takes a signal that is held, or waits for one.
+    fn take(&mut self) -> io::Result<libc::c_int> {
+        let mut signal = [0; size_of::<libc::signalfd_siginfo>()];
+        self.held.read_exact(&mut signal)?;
+        // SAFETY: The kernel has filled all of it, and it is plain integers.
+        let signal: libc::signalfd_siginfo = unsafe { std::mem::transmute(signal) };
+        libc::c_int::try_from(signal.ssi_signo).map_err(io::Error::other)
+    }
+
+    fn release(&self) {
+        // SAFETY: `inherited` is a valid set, which the call only reads.
+        unsafe {
+            libc::sigprocmask(
+                libc::SIG_SETMASK,
+                &raw const self.inherited,
+                std::ptr::null_mut(),
+            );
+        }
+    }
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 /// Read benchmark configuration from config file.
@@ -483,7 +521,11 @@ struct BenchmarkResult {
 }
 
 /// Run the benchmark command, beside `watch`.
-fn run_benchmark<W>(config: &Config, watch: &mut W) -> Result<BenchmarkResult, InitError>
+fn run_benchmark<W>(
+    config: &Config,
+    signals: Signals,
+    watch: &mut W,
+) -> Result<BenchmarkResult, InitError>
 where
     W: Watch,
 {
@@ -499,6 +541,8 @@ where
         -1 => Err(InitError::Fork(io::Error::last_os_error().to_string())),
         0 => {
             // Child process
+            signals.release();
+
             #[expect(
                 clippy::multiple_unsafe_ops_per_block,
                 reason = "closing both read ends of the pipe pair is a single cleanup step"
@@ -599,14 +643,14 @@ where
             }
 
             // Wait for child while collecting output and reaping zombies
-            Ok(wait_for_child(
+            wait_for_child(
                 child_pid,
                 spawned,
-                stdout_read,
-                stderr_read,
-                config.max_output_size,
+                signals,
+                Output::new(stdout_read, "stdout", config.max_output_size),
+                Output::new(stderr_read, "stderr", config.max_output_size),
                 watch,
-            ))
+            )
         },
     }
 }
@@ -645,129 +689,211 @@ pub(crate) unsafe fn set_nonblocking(fd: RawFd, label: &str) {
     }
 }
 
-/// Drain all remaining bytes from a non-blocking file into `buf`, up to `max_output_size`.
-fn drain_pipe(file: &mut File, buf: &mut Vec<u8>, max_output_size: usize) {
-    let mut tmp = [0u8; 4096];
-    loop {
-        match file.read(&mut tmp) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let remaining = max_output_size.saturating_sub(buf.len());
-                buf.extend_from_slice(tmp.get(..n.min(remaining)).unwrap_or_default());
-            },
-        }
-    }
-}
-
 /// Wait for child process, collecting output and reaping zombies, beside `watch`.
 fn wait_for_child<W>(
     child_pid: libc::pid_t,
     spawned: Instant,
-    stdout_fd: RawFd,
-    stderr_fd: RawFd,
-    max_output_size: usize,
+    mut signals: Signals,
+    mut stdout: Output,
+    mut stderr: Output,
     watch: &mut W,
-) -> BenchmarkResult
+) -> Result<BenchmarkResult, InitError>
 where
     W: Watch,
 {
-    use std::os::unix::io::FromRawFd as _;
-
-    #[expect(
-        clippy::multiple_unsafe_ops_per_block,
-        reason = "setting nonblocking on both pipe fds is a single setup step"
-    )]
-    // SAFETY: Setting O_NONBLOCK on valid pipe file descriptors.
-    unsafe {
-        set_nonblocking(stdout_fd, "stdout");
-        set_nonblocking(stderr_fd, "stderr");
-    }
-
-    // SAFETY: stdout_fd is a valid file descriptor from pipe(); we take ownership.
-    let mut stdout_file = unsafe { File::from_raw_fd(stdout_fd) };
-    // SAFETY: stderr_fd is a valid file descriptor from pipe(); we take ownership.
-    let mut stderr_file = unsafe { File::from_raw_fd(stderr_fd) };
-
-    let mut stdout_buf = Vec::new();
-    let mut stderr_buf = Vec::new();
-    let mut exit_code: Option<i32> = None;
+    let mut buffer = vec![0; PIPE_LEN];
     let mut sent_sigterm = false;
+    give_way();
 
     loop {
-        watch.poll();
+        let wait = watch.poll();
+        let [signaled, printed, printed_error] =
+            ready([signals.held.as_raw_fd(), stdout.fd(), stderr.fd()], wait)
+                .map_err(InitError::Wait)?;
 
-        // Check for shutdown signal — send SIGTERM only once
-        if !sent_sigterm && SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
-            // SAFETY: child_pid is a valid process ID from fork().
-            unsafe {
-                libc::kill(child_pid, libc::SIGTERM);
-            }
-            sent_sigterm = true;
-        }
-
-        // Try to read from pipes
-        let mut buf = [0u8; 4096];
-        match stdout_file.read(&mut buf) {
-            Ok(0) => {},
-            Ok(n) => {
-                let remaining = max_output_size.saturating_sub(stdout_buf.len());
-                stdout_buf.extend_from_slice(buf.get(..n.min(remaining)).unwrap_or_default());
-            },
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {},
-            Err(e) => eprintln!("stdout read error: {e}"),
-        }
-        match stderr_file.read(&mut buf) {
-            Ok(0) => {},
-            Ok(n) => {
-                let remaining = max_output_size.saturating_sub(stderr_buf.len());
-                stderr_buf.extend_from_slice(buf.get(..n.min(remaining)).unwrap_or_default());
-            },
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {},
-            Err(e) => eprintln!("stderr read error: {e}"),
-        }
-
-        // Reap zombies and check for our child
-        let mut status: libc::c_int = 0;
-        // SAFETY: Standard zombie reaping; status is a valid mutable i32.
-        let waited = unsafe { libc::waitpid(-1, &raw mut status, libc::WNOHANG) };
-
-        if waited == child_pid {
-            // Our child exited
-            exit_code = Some(if libc::WIFEXITED(status) {
-                libc::WEXITSTATUS(status)
-            } else if libc::WIFSIGNALED(status) {
-                128 + libc::WTERMSIG(status)
-            } else {
-                1
-            });
-        } else if waited > 0 {
-            // Reaped some other zombie, continue
-        } else if waited == 0 {
-            // No children ready, sleep briefly
-            std::thread::sleep(Duration::from_millis(10));
-        } else {
-            // waited == -1: error or no children
-            // ECHILD means our child was already reaped (e.g., SIGCHLD was SIG_IGN)
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(libc::ECHILD) {
-                // Child already reaped, we can't get exit code
-                exit_code = Some(1);
+        // First, so that no read adds to the time of a command that has ended.
+        if signaled {
+            if signals.take().map_err(InitError::Wait)? == libc::SIGCHLD {
+                if let Some(exit_code) = reap(child_pid) {
+                    let duration = spawned.elapsed();
+                    watch.ended(duration, exit_code);
+                    read_left([&mut stdout, &mut stderr], &mut buffer)?;
+                    return Ok(BenchmarkResult {
+                        stdout: stdout.finish(),
+                        stderr: stderr.finish(),
+                        exit_code,
+                        duration,
+                    });
+                }
+            } else if !sent_sigterm {
+                // SAFETY: `child_pid` is a child of init that is not yet reaped.
+                unsafe {
+                    libc::kill(child_pid, libc::SIGTERM);
+                }
+                sent_sigterm = true;
             }
         }
-
-        // If we have exit code, do one more read to drain pipes
-        if let Some(exit_code) = exit_code {
-            let duration = spawned.elapsed();
-            watch.ended(duration, exit_code);
-            drain_pipe(&mut stdout_file, &mut stdout_buf, max_output_size);
-            drain_pipe(&mut stderr_file, &mut stderr_buf, max_output_size);
-            return BenchmarkResult {
-                stdout: stdout_buf,
-                stderr: stderr_buf,
-                exit_code,
-                duration,
-            };
+        // 1 read each, so that a command that prints without end keeps init from nothing else.
+        if printed {
+            stdout.read(&mut buffer);
         }
+        if printed_error {
+            stderr.read(&mut buffer);
+        }
+    }
+}
+
+/// Lets the command run on when its output wakes init. Otherwise, each line that it prints on a single
+/// vCPU stops it, inside the time that it measures, for init to read that line alone.
+fn give_way() {
+    // All that the kernel's own `sched_param` holds.
+    let priority: libc::c_int = 0;
+    // Raw, since musl's own function only fails.
+    // SAFETY: `priority` is a valid integer, which the call only reads, and the first 0 is this process.
+    let set = unsafe {
+        libc::syscall(
+            libc::SYS_sched_setscheduler,
+            0,
+            libc::SCHED_BATCH,
+            &raw const priority,
+        )
+    };
+    if set != 0 {
+        eprintln!("SCHED_BATCH not set: {}", io::Error::last_os_error());
+    }
+}
+
+/// Reads on after the command's end until every other process has closed its pipes too, for at most
+/// [`LEFT_PRINTS`]. A command that leaves no process has closed them all by its end.
+fn read_left(mut outputs: [&mut Output; 2], buffer: &mut [u8]) -> Result<(), InitError> {
+    let ended = Instant::now();
+    while outputs.iter().any(|output| output.pipe.is_some()) {
+        let left = LEFT_PRINTS.saturating_sub(ended.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        let printed = ready(outputs.each_ref().map(|output| output.fd()), Some(left))
+            .map_err(InitError::Wait)?;
+        for (output, printed) in outputs.iter_mut().zip(printed) {
+            if printed {
+                output.read(buffer);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Sleeps until 1 of `fds` is ready or `wait` has passed, and gives which are ready. A negative one never
+/// is.
+fn ready<const N: usize>(fds: [RawFd; N], wait: Option<Duration>) -> io::Result<[bool; N]> {
+    let mut fds = fds.map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    // Rounded up, since a wait that is cut to 0 would spin.
+    let wait = wait.map_or(-1, |wait| {
+        libc::c_int::try_from(wait.as_millis())
+            .unwrap_or(libc::c_int::MAX)
+            .saturating_add(1)
+    });
+    // SAFETY: `fds` is an array of N valid `pollfd`, which the call writes the results to.
+    let polled = unsafe { libc::poll(fds.as_mut_ptr(), N as libc::nfds_t, wait) };
+    if polled < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(fds.map(|fd| fd.revents != 0))
+}
+
+/// Reaps every process that has ended, up to the child `child_pid`, and gives that one's exit code.
+fn reap(child_pid: libc::pid_t) -> Option<i32> {
+    loop {
+        let mut status = 0;
+        // SAFETY: `status` is a valid integer for the call to fill.
+        match unsafe { libc::waitpid(-1, &raw mut status, libc::WNOHANG) } {
+            0 => return None,
+            // No child is left, so this one's exit code is lost.
+            -1 => return Some(1),
+            pid if pid == child_pid => {
+                return Some(if libc::WIFEXITED(status) {
+                    libc::WEXITSTATUS(status)
+                } else {
+                    128 + libc::WTERMSIG(status)
+                });
+            },
+            _orphan => {},
+        }
+    }
+}
+
+/// What the command prints to 1 of its pipes.
+struct Output {
+    /// `None` once every writer has closed it or a read has failed, since `poll` never waits on it then.
+    pipe: Option<File>,
+    name: &'static str,
+    kept: Vec<u8>,
+    max_len: usize,
+}
+
+impl Output {
+    /// Takes over `fd`, the read end of an open pipe.
+    fn new(fd: RawFd, name: &'static str, max_len: usize) -> Self {
+        // SAFETY: `fd` is a valid file descriptor.
+        unsafe {
+            set_nonblocking(fd, name);
+        }
+        // SAFETY: `fd` is a valid file descriptor, which nothing else owns.
+        let pipe = unsafe { File::from_raw_fd(fd) };
+        Self {
+            pipe: Some(pipe),
+            name,
+            kept: Vec::new(),
+            max_len,
+        }
+    }
+
+    fn fd(&self) -> RawFd {
+        self.pipe.as_ref().map_or(-1, File::as_raw_fd)
+    }
+
+    /// Reads once, and keeps what fits in `max_len`.
+    fn read(&mut self, buffer: &mut [u8]) {
+        let Some(pipe) = &mut self.pipe else {
+            return;
+        };
+        match pipe.read(buffer) {
+            Ok(0) => self.pipe = None,
+            Ok(read) => {
+                let left = self.max_len.saturating_sub(self.kept.len());
+                self.kept
+                    .extend_from_slice(buffer.get(..read.min(left)).unwrap_or_default());
+            },
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {},
+            Err(e) => {
+                eprintln!("{} read error: {e}", self.name);
+                self.pipe = None;
+            },
+        }
+    }
+
+    /// Reads what the pipe holds now, and no more: a process that the command left may print without end.
+    fn finish(mut self) -> Vec<u8> {
+        let mut held: libc::c_int = 0;
+        // SAFETY: `held` is a valid integer for the call to fill, and a closed descriptor only fails it.
+        unsafe {
+            libc::ioctl(self.fd(), libc::FIONREAD, &raw mut held);
+        }
+        let left = self.max_len.saturating_sub(self.kept.len());
+        let held = usize::try_from(held).unwrap_or_default().min(left);
+        if let Some(pipe) = self.pipe
+            && let Err(e) = pipe.take(held as u64).read_to_end(&mut self.kept)
+        {
+            eprintln!("{} read error: {e}", self.name);
+        }
+        self.kept
     }
 }
 
@@ -808,13 +934,427 @@ pub(crate) enum InitError {
     #[error("mount: {0}")]
     Mount(String),
     #[error("signal: {0}")]
-    Signal(String),
+    Signal(#[source] io::Error),
     #[error("config: {0}")]
     Config(String),
     #[error("fork: {0}")]
     Fork(String),
+    #[error("wait: {0}")]
+    Wait(#[source] io::Error),
     #[error("io: {0}")]
     Io(String),
     #[error("profile: {0}")]
     Profile(#[from] profile::ProfileError),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::os::fd::IntoRawFd as _;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::process::Command;
+
+    use super::*;
+
+    /// No test runs for near as long, so one that hangs fails.
+    const HUNG_SECS: libc::c_uint = 60;
+
+    /// More than init needs for a command that prints nothing: a pass at the start, 1 for each pipe that
+    /// closes, and 1 for the end.
+    const QUIET_PASSES: u32 = 5;
+
+    /// Counts how often init looks, asks for `wait` between 2 looks, and has init asked to stop by `stop`,
+    /// a signal, at a look.
+    #[derive(Default)]
+    struct Looks {
+        passes: u32,
+        wait: Option<Duration>,
+        stop: Option<(u32, libc::c_int)>,
+        ended: Option<(Instant, Duration)>,
+    }
+
+    impl Watch for Looks {
+        fn poll(&mut self) -> Option<Duration> {
+            self.passes += 1;
+            if let Some((at, signal)) = self.stop
+                && at == self.passes
+            {
+                // SAFETY: Signals this process, which holds the signal.
+                unsafe {
+                    libc::kill(std::process::id().cast_signed(), signal);
+                }
+            }
+            self.wait
+        }
+        fn ended(&mut self, duration: Duration, _exit_code: i32) {
+            self.ended = Some((Instant::now(), duration));
+        }
+    }
+
+    /// Runs `test` in a process like init: with 1 thread, signals of its own, and the orphans of its
+    /// children.
+    fn as_init<F>(test: F)
+    where
+        F: FnOnce(),
+    {
+        // SAFETY: No other thread of a test's process holds a lock that `test` takes.
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0, "{}", io::Error::last_os_error());
+        if pid == 0 {
+            // SAFETY: Both take plain integers.
+            #[expect(clippy::multiple_unsafe_ops_per_block, reason = "1 setup step")]
+            unsafe {
+                libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1);
+                libc::alarm(HUNG_SECS);
+            }
+            let passed = catch_unwind(AssertUnwindSafe(test)).is_ok();
+            // SAFETY: Ends the process at once, without the test harness's own cleanup.
+            unsafe {
+                libc::_exit(i32::from(!passed));
+            }
+        }
+        let mut status = 0;
+        // SAFETY: `status` is a valid integer for the call to fill.
+        let waited = unsafe { libc::waitpid(pid, &raw mut status, 0) };
+        assert_eq!((waited, status), (pid, 0), "the test's process failed");
+    }
+
+    fn run(script: &str, max_output_size: usize, looks: &mut Looks) -> BenchmarkResult {
+        run_command(&["sh", "-c", script], max_output_size, looks)
+    }
+
+    fn run_command(command: &[&str], max_output_size: usize, looks: &mut Looks) -> BenchmarkResult {
+        let config = Config {
+            command: command.iter().map(|&arg| arg.to_owned()).collect(),
+            workdir: default_workdir(),
+            env: Vec::new(),
+            file_paths: None,
+            artifact_paths: Vec::new(),
+            max_output_size,
+            profile: None,
+        };
+        run_benchmark(&config, Signals::hold().unwrap(), looks).unwrap()
+    }
+
+    /// The masks and handlers of the process whose `/proc` status this is.
+    fn signals_of(status: &str) -> Vec<&str> {
+        status
+            .lines()
+            .filter(|line| line.starts_with("Sig") && !line.starts_with("SigQ"))
+            .collect()
+    }
+
+    // Kills a wait that looks at a fixed interval, whose wakes add to every measured duration, and one
+    // that spins on a pipe that every writer has closed.
+    #[test]
+    fn init_sleeps_while_the_command_is_quiet() {
+        for script in ["sleep 0.5", "exec >&- 2>&-; sleep 0.5"] {
+            as_init(|| {
+                let mut looks = Looks::default();
+                assert_eq!(run(script, 0, &mut looks).exit_code, 0);
+                assert!(looks.passes <= QUIET_PASSES, "{} passes", looks.passes);
+            });
+        }
+    }
+
+    // Kills a wait that wakes for only 1 of the pipes, which leaves the other one full, and bytes that
+    // are lost at the end.
+    #[test]
+    fn all_of_both_outputs_is_kept() {
+        as_init(|| {
+            let result = run(
+                "head -c 4000000 /dev/zero & head -c 3000000 /dev/zero >&2; wait",
+                default_max_output_size(),
+                &mut Looks::default(),
+            );
+            assert_eq!(result.exit_code, 0);
+            assert_eq!(
+                (result.stdout.len(), result.stderr.len()),
+                (4_000_000, 3_000_000)
+            );
+        });
+    }
+
+    // Kills a limit that also ends the reads, which leaves the command stuck on a full pipe.
+    #[test]
+    fn output_past_the_limit_is_read_and_dropped() {
+        as_init(|| {
+            let script = "head -c 1000000 /dev/zero; head -c 1000000 /dev/zero >&2; exit 7";
+            let result = run(script, 100_000, &mut Looks::default());
+            assert_eq!(result.exit_code, 7);
+            assert_eq!(
+                (result.stdout.len(), result.stderr.len()),
+                (100_000, 100_000)
+            );
+        });
+    }
+
+    // Kills a wait in which a command that prints without end keeps init from a signal or from its watch,
+    // and one that sleeps past the time its watch asks for.
+    #[test]
+    fn a_stop_reaches_a_command_that_prints_and_one_that_is_quiet() {
+        for (script, signal) in [
+            ("exec yes", libc::SIGTERM),
+            ("exec sleep 100", libc::SIGINT),
+        ] {
+            as_init(|| {
+                let mut looks = Looks {
+                    wait: Some(Duration::from_millis(1)),
+                    stop: Some((20, signal)),
+                    ..Looks::default()
+                };
+                let result = run(script, 1_000, &mut looks);
+                assert_eq!(result.exit_code, 128 + libc::SIGTERM, "{script}");
+            });
+        }
+    }
+
+    // Kills a mask or a handler of init's that the command and what it starts would inherit.
+    #[test]
+    fn the_command_has_the_signals_from_before_init_held_its_own() {
+        as_init(|| {
+            let before = fs::read_to_string("/proc/self/status").unwrap();
+            // Without a shell, which may set a mask of its own.
+            let result = run_command(
+                &["cat", "/proc/self/status"],
+                default_max_output_size(),
+                &mut Looks::default(),
+            );
+            let status = String::from_utf8(result.stdout).unwrap();
+            let [_pending, blocked, ignored, _caught] = signals_of(&before)[..] else {
+                panic!("{before}");
+            };
+            assert_eq!(
+                signals_of(&status),
+                [
+                    "SigPnd:\t0000000000000000",
+                    blocked,
+                    ignored,
+                    "SigCgt:\t0000000000000000"
+                ]
+            );
+            let after = fs::read_to_string("/proc/self/status").unwrap();
+            assert!(after.contains(blocked), "init still holds its signals");
+        });
+    }
+
+    // Kills a descriptor of init's that the command would inherit.
+    #[test]
+    fn the_command_has_no_descriptor_of_init() {
+        as_init(|| {
+            let list = ["ls", "/proc/self/fd"];
+            let without_init = Command::new(list[0]).arg(list[1]).output().unwrap();
+            let result = run_command(&list, 1_000, &mut Looks::default());
+            assert_eq!(result.exit_code, 0);
+            assert_eq!(result.stdout, without_init.stdout);
+        });
+    }
+
+    // Kills a command that init stops for each line, and a policy of init's that the command would inherit.
+    #[test]
+    fn init_gives_way_to_the_command() {
+        as_init(|| {
+            let script = "policy() { cut -d ' ' -f 41 /proc/$1/stat; }
+                while now=$(policy $PPID) && [ $now != 3 ]; do :; done; policy self";
+            let result = run(script, 100, &mut Looks::default());
+            assert_eq!(result.stdout, b"0\n");
+        });
+    }
+
+    // Kills a wait for the command alone, which leaves every orphan a zombie until init ends, and 1
+    // orphan reaped for each signal, which 2 that end together have only 1 of.
+    #[test]
+    fn orphans_are_reaped_as_they_end() {
+        as_init(|| {
+            // Init is stopped until both are zombies, and the script ends once neither is. Each outlives the
+            // shell that started it, which could reap it otherwise.
+            let script = "kill -STOP $PPID; until grep -q ') T' /proc/$PPID/stat; do :; done
+                orphan='while kill -0 $$; do :; done >&- 2>&- & echo $!'
+                first=$(sh -c \"$orphan\"); second=$(sh -c \"$orphan\")
+                for orphan in $first $second; do
+                    until grep -q ') Z' /proc/$orphan/stat; do :; done
+                done
+                kill -CONT $PPID
+                while [ -d /proc/$first ] || [ -d /proc/$second ]; do sleep 0.01; done";
+            assert_eq!(run(script, 0, &mut Looks::default()).exit_code, 0);
+        });
+    }
+
+    // Kills a wait for the end of the pipes, which a process that the command left still holds, and a
+    // duration that has the time for that process in it.
+    #[test]
+    fn a_process_that_the_command_left_is_waited_for_a_moment_outside_the_duration() {
+        as_init(|| {
+            let mut looks = Looks::default();
+            let result = run("sleep 100 & echo $!", 100, &mut looks);
+            let (ended, duration) = looks.ended.unwrap();
+            assert_eq!(duration, result.duration);
+            assert!(ended.elapsed() >= LEFT_PRINTS, "ended after the wait");
+            let left = String::from_utf8(result.stdout).unwrap();
+            // SAFETY: Signals the process that the script left, which only init could have reaped.
+            let killed = unsafe { libc::kill(left.trim().parse().unwrap(), libc::SIGKILL) };
+            assert_eq!((result.exit_code, killed), (0, 0));
+        });
+    }
+
+    // Kills a wait after the end that looks at only 1 of the pipes, which loses what a filter still prints
+    // to the other.
+    #[test]
+    fn either_pipe_that_is_still_held_is_waited_for_after_the_end() {
+        for held_is_stdout in [true, false] {
+            as_init(|| {
+                let ended = File::open("/dev/null").unwrap().into_raw_fd();
+                let (held, _writer) = pipe().unwrap();
+                let (stdout, stderr) = if held_is_stdout {
+                    (held, ended)
+                } else {
+                    (ended, held)
+                };
+                let mut stdout = Output::new(stdout, "stdout", 0);
+                let mut stderr = Output::new(stderr, "stderr", 0);
+                let started = Instant::now();
+                read_left([&mut stdout, &mut stderr], &mut [0]).unwrap();
+                assert!(
+                    started.elapsed() >= LEFT_PRINTS,
+                    "held is stdout: {held_is_stdout}"
+                );
+            });
+        }
+    }
+
+    // Kills an end of the reads at the end of the command, whose output a filter may still hold.
+    #[test]
+    fn what_a_filter_prints_after_the_command_has_ended_is_kept() {
+        as_init(|| {
+            // The filter prints once init has reaped the script.
+            let script = "{ while kill -0 $$; do :; done 2>&-; echo out; echo error >&2; } &";
+            let result = run(script, 100, &mut Looks::default());
+            assert_eq!(
+                (result.stdout, result.stderr),
+                (b"out\n".to_vec(), b"error\n".to_vec())
+            );
+        });
+    }
+
+    // Kills a wait after a command that has left no process, and a duration that is taken late.
+    #[test]
+    fn a_command_that_leaves_nothing_is_not_waited_for_after_its_end() {
+        as_init(|| {
+            // More than once, since a busy machine may stop init for as long.
+            loop {
+                let mut looks = Looks::default();
+                run("exit 0", 0, &mut looks);
+                let (ended, duration) = looks.ended.unwrap();
+                if ended.elapsed() < LEFT_PRINTS && duration < LEFT_PRINTS {
+                    break;
+                }
+            }
+        });
+    }
+
+    // Kills a last read that takes less than a pipe holds that the command made larger, and one that waits
+    // for the end of a pipe that is still held or keeps more than the limit.
+    #[test]
+    fn a_large_pipe_is_read_whole_at_the_end() {
+        const HELD: usize = 300_000;
+        for max_len in [HELD + 1, HELD - 1] {
+            let (read, write) = pipe().unwrap();
+            // SAFETY: Takes an open pipe and a plain integer.
+            let len = unsafe { libc::fcntl(write, libc::F_SETPIPE_SZ, 1 << 20) };
+            assert!(len >= 1 << 20, "{}", io::Error::last_os_error());
+            // SAFETY: A new descriptor, which nothing else owns.
+            let mut write = unsafe { File::from_raw_fd(write) };
+            write.write_all(&vec![1; HELD]).unwrap();
+            let kept = Output::new(read, "stdout", max_len).finish();
+            assert_eq!(kept.len(), HELD.min(max_len));
+        }
+    }
+
+    // Kills the loss of what the pipes hold when init sees that the command has ended.
+    #[test]
+    fn what_the_command_printed_last_is_kept() {
+        as_init(|| {
+            // Init is stopped until the script is a zombie, so it sees the output and the end at once.
+            let script = "init=$PPID; kill -STOP $init
+                until grep -q ') T' /proc/$init/stat; do :; done
+                echo last; echo error >&2
+                { until grep -q ') Z' /proc/$$/stat; do :; done; kill -CONT $init; } &";
+            let result = run(script, 100, &mut Looks::default());
+            assert_eq!(result.exit_code, 0);
+            assert_eq!(
+                (result.stdout, result.stderr),
+                (b"last\n".to_vec(), b"error\n".to_vec())
+            );
+        });
+    }
+
+    // Kills a pass that reads for as long as there is more, which there always is of `/dev/zero`.
+    #[test]
+    fn output_without_end_does_not_keep_init_from_the_end_of_the_command() {
+        as_init(|| {
+            let endless = || File::open("/dev/zero").unwrap().into_raw_fd();
+            let signals = Signals::hold().unwrap();
+            #[expect(clippy::zombie_processes, reason = "init reaps it")]
+            let child = Command::new("true").spawn().unwrap();
+            let result = wait_for_child(
+                child.id().try_into().unwrap(),
+                Instant::now(),
+                signals,
+                Output::new(endless(), "stdout", 1),
+                Output::new(endless(), "stderr", 1),
+                &mut Looks::default(),
+            )
+            .unwrap();
+            assert_eq!(result.exit_code, 0);
+        });
+    }
+
+    // Kills a read error that is tried again at every pass, and with it a wait that never sleeps, and an
+    // error that takes the exit code with it.
+    #[test]
+    fn a_pipe_that_cannot_be_read_leaves_the_wait() {
+        as_init(|| {
+            let unreadable = || File::open("/").unwrap().into_raw_fd();
+            let signals = Signals::hold().unwrap();
+            #[expect(clippy::zombie_processes, reason = "init reaps it")]
+            let child = Command::new("sh")
+                .args(["-c", "sleep 0.5; exit 3"])
+                .spawn()
+                .unwrap();
+            let mut looks = Looks::default();
+            let result = wait_for_child(
+                child.id().try_into().unwrap(),
+                Instant::now(),
+                signals,
+                Output::new(unreadable(), "stdout", 1),
+                Output::new(unreadable(), "stderr", 1),
+                &mut looks,
+            )
+            .unwrap();
+            assert_eq!(result.exit_code, 3);
+            assert!(looks.passes <= QUIET_PASSES, "{} passes", looks.passes);
+        });
+    }
+
+    // Kills a wait without end for a child that is no longer there to be reaped.
+    #[test]
+    fn a_command_that_something_else_reaped_has_failed() {
+        as_init(|| {
+            let signals = Signals::hold().unwrap();
+            let mut child = Command::new("true").spawn().unwrap();
+            child.wait().unwrap();
+            let (stdout, _stdout) = pipe().unwrap();
+            let (stderr, _stderr) = pipe().unwrap();
+            let result = wait_for_child(
+                child.id().try_into().unwrap(),
+                Instant::now(),
+                signals,
+                Output::new(stdout, "stdout", 1),
+                Output::new(stderr, "stderr", 1),
+                &mut Looks::default(),
+            )
+            .unwrap();
+            assert_eq!(result.exit_code, 1);
+        });
+    }
 }
