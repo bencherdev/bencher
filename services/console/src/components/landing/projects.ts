@@ -1,6 +1,5 @@
 interface Project {
 	name: string;
-	about: string;
 	logo: string;
 	slug: string;
 	query: string;
@@ -23,7 +22,6 @@ export const PROJECTS: Project[][] = [
 	[
 		{
 			name: "Microsoft snmalloc",
-			about: "Message passing based allocator",
 			logo: "https://s3.amazonaws.com/public.bencher.dev/case-study/microsoft.png",
 			slug: "snmalloc",
 			query:
@@ -31,7 +29,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "Google Sedpack",
-			about: "Scalable and efficient data packing for ML models",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/google.svg",
 			slug: "sedpack",
 			query:
@@ -39,7 +36,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "GitLab Git",
-			about: "Git is a fast, scalable, distributed revision control system",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/gitlab.svg",
 			slug: "git",
 			query:
@@ -49,7 +45,6 @@ export const PROJECTS: Project[][] = [
 	[
 		{
 			name: "conda",
-			about: "A system-level, binary package and environment manager",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/conda.svg",
 			slug: "conda-tdj8rt90",
 			query:
@@ -57,7 +52,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "Firezone",
-			about: "Blazing-fast remote access",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/firezone.svg",
 			slug: "firezone-1l75jv1z",
 			query:
@@ -65,7 +59,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "pnpm",
-			about: "Fast, disk space efficient package manager",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/pnpm.svg",
 			slug: "pnpm",
 			query:
@@ -75,8 +68,6 @@ export const PROJECTS: Project[][] = [
 	[
 		{
 			name: "Servo",
-			about:
-				"The embeddable, independent, memory-safe, modular, parallel web rendering engine",
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/servo-tlf.svg",
 			slug: "servo",
 			query:
@@ -84,7 +75,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "Rustls",
-			about: "A modern TLS library written in Rust",
 			logo: "https://s3.amazonaws.com/public.bencher.dev/case-study/rustls.png",
 			slug: "rustls-821705769",
 			query: `key=true&reports_per_page=8&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&clear=true&tab=branches&measures=013468de-9c37-4605-b363-aebbbf63268d&branches=28fae530-2b53-4482-acd4-47e16030d54f&testbeds=62ed31c3-8a58-479c-b828-52521ed67bee&benchmarks=bd25f73c-b2b9-4188-91b4-f632287c0a1b%2C8d443816-7a23-40a1-a54c-59de911eb517%2C42edb37f-ca91-4984-8835-445514575c85&start_time=1704067200000&${caseStudy(
@@ -94,8 +84,6 @@ export const PROJECTS: Project[][] = [
 		},
 		{
 			name: "Carbon",
-			about:
-				"Carbon Language's main repository: documents, design, implementation, and related tools",
 			logo: "https://avatars.githubusercontent.com/u/63681715?v=4",
 			slug: "carbon-lang",
 			query:

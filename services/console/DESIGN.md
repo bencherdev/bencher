@@ -166,6 +166,7 @@ common endings. On a phone it fills the screen.
 | The docs' layout, actions, end, and script | [`src/next/docs/`](./src/next/docs/)                                                                                                         |
 | The docs' blocks                           | [`markdown.js`](./markdown.js), [`src/next/docs/build/code.mjs`](./src/next/docs/build/code.mjs), [`blocks.css`](./src/next/docs/blocks.css) |
 | The public bar                             | [`src/next/shell/PublicBar.tsx`](./src/next/shell/PublicBar.tsx)                                                                             |
+| Explore's directory, and its page's frame  | [`src/next/directory/`](./src/next/directory/), [`src/next/astro/PublicPage.astro`](./src/next/astro/PublicPage.astro)                       |
 | The tab row                                | [`src/next/shell/tabs.css`](./src/next/shell/tabs.css)                                                                                       |
 | Search                                     | [`src/next/docs/search/`](./src/next/docs/search/), [`src/pages/.well-known/search.ts`](./src/pages/.well-known/search.ts)                   |
 

@@ -7,26 +7,12 @@
 @import "../shell/bar.css";
 @import "../shell/tabs.css";
 @import "../shell/site-bar.css";
+@import "../shell/skip.css";
 @import "../styles/field.css";
 @import "../feedback/feedback.css";
 @import "./blocks.css";
 @import "./search/search.css";
 
-/* The skip link, out of sight until the keyboard reaches it. */
-.dz-skip {
-	position: absolute;
-	top: 8px;
-	left: 8px;
-	z-index: 50;
-	padding: 8px 12px;
-	border-radius: var(--radius-element);
-	background: var(--color-background-surface);
-	box-shadow: var(--shadow-med);
-	transform: translateY(-200%);
-}
-.dz-skip:focus-visible {
-	transform: none;
-}
 .dz-main:focus {
 	outline: none;
 }

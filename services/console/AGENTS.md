@@ -239,7 +239,7 @@ the docs, the learn posts, and the public plot) draws the public bar,
 `src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with
 `src/next/shell/site-bar.css`; a classic page draws it through
 `src/next/astro/PublicBar.astro` in `BaseLayout`'s `navbar` slot. The
-page below it stays classic, with Bulma, so the bar brings its own sheet,
+page below it stays classic, with Bulma, so there the bar brings its own sheet,
 `src/next/shell/public-bar.css`: the design system without its page-wide reset,
 base, and font, which it applies inside the bar alone, and a rule that hands
 the bar's elements back from Bulma's element rules. Its rules and the
@@ -250,6 +250,17 @@ contexts): a module both reach leaves the console's first load for a file of
 its own, and the speed ceilings fail. So its avatar opens the console, and its
 Feedback opens `FeedbackDialog`, which reads no console context; the console's
 opens `AccountFeedback`, which offers the reader's email.
+
+Explore is the public page on the design system that is not a docs page:
+`src/next/astro/PublicPage.astro` frames it, with the public bar and the site's
+footer, whose links it shares with the classic footer
+(`src/components/site/footer.ts`). Its cards are `src/next/directory/`; the
+console's own Explore is `src/next/explore/`. A person edits the list,
+`projects.ts`, and `npm run explore` reads the rest from GitHub and Bencher
+Cloud into `document.json`, which the page draws. It needs `GH_TOKEN`, and
+`BENCHER_API_KEY` to read the number of runs; without the key, each project
+keeps the number it had, and a new project gets no card. Commit the document
+with the list: a test fails when they differ.
 
 Every docs page (each section's pages, the API reference, and the docs home)
 is drawn by `src/next/docs/DocsShell.astro`, a written page through

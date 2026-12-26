@@ -2441,3 +2441,22 @@ for (const [who, state, pages] of [
 		}
 	});
 }
+
+// Kills a directory that grows past its plots, that loads a second stylesheet or
+// a module a round late, that asks the API for anything, or that moves as it loads.
+test.describe("Explore's directory", () => {
+	test.use({ storageState: signedOut });
+
+	test("a cold load holds its speed ceilings", async ({ page }) => {
+		await observeLayoutShift(page);
+		await page.goto("/explore/");
+		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+		await loadedAndIdle(page);
+		await settle(page);
+		const cost = await measure(page, RELAY);
+		report("directory cold load", cost);
+		expect(cost.apiRequests).toBe(0);
+		expect(cost.lateModules).toBe(0);
+		holds(cost, ceilings.directoryColdLoad);
+	});
+});

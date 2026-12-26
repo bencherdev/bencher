@@ -1,0 +1,91 @@
+---
+import Glyph from "../docs/Glyph.astro";
+import { inlineScript } from "../docs/inline";
+import { paintAgo } from "./ago";
+import Card from "./Card.astro";
+import type { Entry } from "./document";
+
+// The directory: the search, the chips, the sort, and a card for each project,
+// which `controls.ts` narrows and sorts in the browser.
+interface Props {
+	/** The most stars first. */
+	entries: Entry[];
+}
+
+const { entries } = Astro.props;
+
+/** The cards on a desktop's first screen. */
+const FIRST_SCREEN = 6;
+
+const counts = new Map<string, number>();
+for (const { category } of entries) {
+	counts.set(category, (counts.get(category) ?? 0) + 1);
+}
+const chips = [
+	{ category: "", label: "All", count: entries.length },
+	...[...counts]
+		.map(([category, count]) => ({ category, label: category, count }))
+		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+];
+// Runs after the cards and before the first paint, so no date moves.
+const painter = await inlineScript(paintAgo, "document,Date.now()");
+---
+
+<div class="dir">
+	<div class="dir-top">
+		<h1 class="ui-heading" data-size="xl">Explore</h1>
+		<div class="dir-search" role="search">
+			<Glyph name="search" />
+			<input
+				id="dir-search"
+				class="ui-input"
+				type="search"
+				placeholder="Search"
+				aria-label="Search projects"
+				autocomplete="off"
+				spellcheck="false"
+			/>
+		</div>
+		<label class="dir-sort">
+			<span>Sort</span>
+			<select id="dir-sort">
+				<option value="stars">Stars</option>
+				<option value="runs">Runs</option>
+				<option value="last">Last run</option>
+			</select>
+			<Glyph name="chevron-down" />
+		</label>
+	</div>
+	<div class="dir-chips" id="dir-chips" role="group" aria-label="Category">
+		{
+			chips.map(({ category, label, count }) => (
+				<button
+					type="button"
+					class="ui-chip"
+					data-category={category}
+					data-on={category === "" ? "" : undefined}
+					aria-pressed={category === "" ? "true" : "false"}
+				>
+					{label} <small>{count}</small>
+				</button>
+			))
+		}
+	</div>
+	<p class="sr-only" id="dir-count" role="status"></p>
+	<ul class="dir-grid" id="dir-grid">
+		{entries.map((entry, index) => <Card entry={entry} eager={index < FIRST_SCREEN} />)}
+	</ul>
+	<div class="dir-none" id="dir-none" hidden>
+		No projects
+		<button type="button" class="ui-button" id="dir-clear">Clear</button>
+	</div>
+	<div class="dir-add">
+		<a class="ui-button" href="/auth/signup">Add your project</a>
+	</div>
+</div>
+<script is:inline set:html={painter} />
+<script>
+	import { controls } from "./controls";
+
+	controls(document);
+</script>

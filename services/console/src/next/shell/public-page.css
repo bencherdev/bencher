@@ -1,0 +1,151 @@
+/*
+ * What every page in the public frame (`astro/PublicPage.astro`) draws: the
+ * design system, the public bar, and the site's footer. The page's own
+ * stylesheet imports it, so each page has one. Every color is a token.
+ */
+@import "@bencherdev/ui/styles.css";
+@import "./bar.css";
+@import "./site-bar.css";
+@import "./skip.css";
+@import "../styles/field.css";
+@import "../feedback/feedback.css";
+
+/* The bar alone reads at the console's size. */
+#public-bar {
+	font-size: 14px;
+	line-height: 1.45;
+}
+
+/* The skip link's target. */
+main:focus {
+	outline: none;
+}
+
+.site-foot {
+	padding: 64px 24px 40px;
+	color: var(--color-text-secondary);
+}
+.site-foot-in {
+	max-width: 1200px;
+	margin: 0 auto;
+}
+.site-foot :is(h2, p, ul) {
+	margin: 0;
+}
+.site-foot ul {
+	padding: 0;
+	list-style: none;
+}
+.site-foot a {
+	color: inherit;
+}
+.site-foot a:is(:hover, :focus-visible) {
+	color: var(--color-text-accent);
+}
+.site-foot-top {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+}
+.site-foot-brand {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+}
+.site-foot-brand p {
+	color: var(--color-text-muted);
+	font-size: 0.95rem;
+}
+.site-foot .brand {
+	display: inline-flex;
+}
+.site-foot .brand img {
+	width: 150px;
+	height: 28.25px;
+}
+.site-foot-social {
+	display: flex;
+	gap: 20px;
+	color: var(--color-text-muted);
+}
+.site-foot-social svg {
+	width: auto;
+	height: 20px;
+}
+.site-foot-cols {
+	display: grid;
+	gap: 40px 32px;
+	margin: 40px 0;
+	padding: 40px 0;
+	border-block: var(--border-width) solid var(--color-border);
+}
+.site-foot-cols h2 {
+	margin-bottom: 16px;
+	color: var(--color-text-eyebrow);
+	font-size: 0.85rem;
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: 0.15em;
+	line-height: 1;
+	text-transform: uppercase;
+}
+.site-foot-cols a {
+	display: block;
+	padding: 0.35rem 0;
+	font-size: 0.95rem;
+}
+.site-foot-fine {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	color: var(--color-text-muted);
+	font-size: 0.85rem;
+}
+.site-foot-fine ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem 1rem;
+}
+.site-foot-fine li + li::before {
+	content: "·";
+	margin-right: 16px;
+}
+
+@media (min-width: 600px) {
+	.site-foot-top,
+	.site-foot-fine {
+		flex-direction: row;
+		justify-content: space-between;
+	}
+	.site-foot-top {
+		align-items: flex-start;
+		gap: 32px;
+	}
+	.site-foot-fine {
+		align-items: center;
+		gap: 24px;
+	}
+	.site-foot-cols {
+		grid-template-columns: repeat(2, 1fr);
+	}
+}
+@media (min-width: 769px) {
+	.site-foot {
+		padding: 80px 32px 40px;
+	}
+}
+@media (min-width: 900px) {
+	.site-foot-cols {
+		grid-template-columns: repeat(4, 1fr);
+	}
+}
+@media (min-width: 1024px) {
+	.site-foot {
+		padding: 80px 64px 48px;
+	}
+}
+@media (min-width: 1216px) {
+	.site-foot {
+		padding-inline: 96px;
+	}
+}

@@ -153,7 +153,7 @@ const painter = await inlineScript(
 		<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@" />
 	</head>
 	<body class="console dz-body" data-layout={layout}>
-		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
+		<a class="skip" href="#dz-main">{skipToContent(lang)}</a>
 		<div class="dz-head">
 			<div id="public-bar" data-current={post ? undefined : "docs"} data-docs={docsHome(lang)} data-search={searchLabel(lang)}>
 				<PublicBar current={post ? undefined : "docs"} docs={docsHome(lang)} search={searchLabel(lang)} />

@@ -720,7 +720,7 @@ impl Seed {
         ]
     }
 
-    /// The door, a provider's refusal, a public project's page, and the docs.
+    /// The door, a provider's refusal, a public project's page, Explore's directory, and the docs.
     fn signed_out_routes(&self) -> Vec<(String, Marker)> {
         vec![
             (
@@ -739,6 +739,7 @@ impl Seed {
                 format!("/perf/{}", self.projects.hashbrown.slug),
                 Marker::labeled("section", "Query, read only"),
             ),
+            ("/explore/".to_owned(), Marker::element("main .dir-card")),
             (
                 "/docs/".to_owned(),
                 Marker::element("#docs[data-layout=\"home\"] .dz-map"),

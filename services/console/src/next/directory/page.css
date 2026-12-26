@@ -1,0 +1,416 @@
+/* Explore's one stylesheet. Every color is a token. */
+@import "../shell/public-page.css";
+
+.dir {
+	max-width: 1248px;
+	margin: 0 auto;
+	padding: 32px 24px 48px;
+}
+.dir ul {
+	padding: 0;
+	list-style: none;
+}
+
+.dir-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+.dir-top h1 {
+	margin-right: auto;
+}
+.dir-search {
+	position: relative;
+	display: flex;
+	align-items: center;
+	width: 280px;
+}
+.dir-search .ui-icon {
+	position: absolute;
+	left: 12px;
+	color: var(--color-text-muted);
+	pointer-events: none;
+}
+.dir-search .ui-input {
+	appearance: none;
+	padding: 0 12px 0 36px;
+}
+.dir-search .ui-input:focus-visible {
+	outline-offset: 0;
+}
+.dir-search .ui-input::placeholder {
+	color: var(--color-text-muted);
+	opacity: 1;
+}
+.dir-search .ui-input::-webkit-search-cancel-button {
+	display: none;
+}
+.dir-sort {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	height: 36px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: var(--radius-element);
+	font-size: 14px;
+}
+.dir-sort:hover {
+	background: var(--color-overlay-hover);
+}
+.dir-sort:has(:focus-visible) {
+	outline: 2px solid var(--color-focus);
+	outline-offset: 2px;
+}
+.dir-sort > span {
+	padding-left: 12px;
+	color: var(--color-text-muted);
+}
+.dir-sort select {
+	appearance: none;
+	min-width: 122px;
+	height: 100%;
+	padding: 0 32px 0 6px;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	font-weight: var(--font-weight-medium);
+	cursor: pointer;
+}
+.dir-sort option {
+	background: var(--color-background-popover);
+	color: var(--color-text-primary);
+}
+.dir-sort .ui-icon {
+	position: absolute;
+	right: 11px;
+	color: var(--color-text-muted);
+	pointer-events: none;
+}
+
+.dir-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.dir-chips .ui-chip {
+	flex: none;
+	height: 32px;
+}
+.dir-chips .ui-chip:disabled {
+	border-color: var(--color-border);
+	background: transparent;
+	color: var(--color-text-faint);
+	cursor: default;
+}
+.dir-chips small {
+	color: var(--color-text-muted);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+/* One row at 1024 px, with no chip alone on a second. */
+@media (min-width: 1020px) and (max-width: 1059px) {
+	.dir-chips {
+		gap: 6px;
+	}
+	.dir-chips .ui-chip {
+		padding-inline: 11px;
+	}
+}
+
+.dir-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+	margin-top: 20px;
+}
+@media (max-width: 1179px) {
+	.dir-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.dir-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 0;
+	overflow: clip;
+	transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.dir-card[hidden] {
+	display: none;
+}
+.dir-card:hover {
+	border-color: var(--color-border-emphasized);
+}
+.dir-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 16px 16px 0;
+}
+
+.dir-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	height: 41px;
+	padding: 0 16px;
+	border-top: var(--border-width) solid var(--color-border);
+	color: var(--color-text-muted);
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.dir-foot b {
+	color: var(--color-text-secondary);
+	font-weight: var(--font-weight-medium);
+}
+
+.dir-picture {
+	position: relative;
+	flex: none;
+	width: 44px;
+	height: 44px;
+	overflow: hidden;
+	border-radius: 22%;
+}
+.dir-picture img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.dir-picture::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: inherit;
+}
+.dir-picture[data-tile] {
+	padding: 5px;
+	background: var(--color-background-inverted);
+}
+[data-theme="light"] .dir-picture[data-tile] {
+	background: var(--color-background-surface);
+}
+
+/* A name too long for one line breaks after the owner, so neither half is cut. */
+.dir-name {
+	flex: 1;
+	min-width: 0;
+	font-size: 16px;
+	font-weight: var(--font-weight-normal);
+	line-height: 1.35;
+}
+.dir-name a {
+	display: flex;
+	flex-wrap: wrap;
+	color: var(--color-text-muted);
+}
+.dir-name span {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dir-name b {
+	max-width: 100%;
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: -0.01em;
+}
+.dir-card:hover .dir-name b {
+	color: var(--color-text-accent);
+}
+/* The whole card opens the plot. */
+.dir-name a::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: var(--radius-container);
+}
+.dir-name a:focus-visible {
+	outline: 0;
+}
+.dir-name a:focus-visible::after {
+	outline: 2px solid var(--color-focus);
+	outline-offset: -3px;
+}
+
+.dir-stars {
+	position: relative;
+	z-index: 1;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	color: var(--color-text-secondary);
+	font-size: 13px;
+	font-weight: var(--font-weight-medium);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.dir-stars:focus-visible {
+	border-radius: var(--radius-inner);
+}
+/* Room to press around it, a full touch target on a phone. */
+.dir-stars::before {
+	content: "";
+	position: absolute;
+	inset: -12px -10px;
+}
+.dir-stars .ui-icon {
+	color: var(--color-text-muted);
+	font-size: 14px;
+}
+.dir-stars:hover,
+.dir-stars:hover .ui-icon {
+	color: var(--color-text-accent);
+}
+
+.dir-about {
+	display: -webkit-box;
+	height: 40px;
+	margin: 12px 16px 0;
+	overflow: hidden;
+	color: var(--color-text-muted);
+	font-size: 14px;
+	line-height: 20px;
+	text-wrap: pretty;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.dir-title {
+	margin: 14px 16px 0;
+	overflow: hidden;
+	color: var(--color-text-secondary);
+	font-size: 13px;
+	font-weight: var(--font-weight-medium);
+	line-height: 18px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dir-plot {
+	width: 100%;
+	height: 108px;
+}
+.dir-plot path {
+	fill: none;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+.dir-plot [data-slot="1"] {
+	stroke: var(--color-data-categorical-1);
+}
+.dir-plot [data-slot="2"] {
+	stroke: var(--color-data-categorical-2);
+}
+.dir-plot [data-slot="3"] {
+	stroke: var(--color-data-categorical-3);
+}
+.dir-plot [data-slot="4"] {
+	stroke: var(--color-data-categorical-4);
+}
+.dir-plot [data-slot="5"] {
+	stroke: var(--color-data-categorical-5);
+}
+.dir-plot [data-slot="6"] {
+	stroke: var(--color-data-categorical-6);
+}
+.dir-plot [data-slot="7"] {
+	stroke: var(--color-data-categorical-7);
+}
+.dir-plot [data-slot="8"] {
+	stroke: var(--color-data-categorical-8);
+}
+/* Many lines in this room need air between them. */
+.dir-plot[data-many] path {
+	stroke-width: 1.25;
+}
+/* Time with no runs. */
+.dir-plot .gap {
+	stroke-dasharray: 1 4;
+	opacity: 0.6;
+}
+
+.dir-none {
+	display: grid;
+	justify-items: center;
+	gap: 16px;
+	padding: 72px 0;
+	color: var(--color-text-muted);
+}
+.dir-none[hidden] {
+	display: none;
+}
+.dir-add {
+	display: flex;
+	justify-content: center;
+	margin-top: 40px;
+}
+
+@media (max-width: 767px) {
+	.dir {
+		padding: 20px 16px 40px;
+	}
+	.dir-top {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 12px 8px;
+		margin-bottom: 12px;
+	}
+	.dir-top h1 {
+		grid-column: 1 / -1;
+	}
+	.dir-search {
+		width: auto;
+	}
+	.dir-sort {
+		height: 44px;
+	}
+	/* It reaches over the frame's border, so all 44 px open it. */
+	.dir-sort select {
+		min-width: 0;
+		height: 44px;
+		margin-block: calc(-1 * var(--border-width));
+		field-sizing: content;
+	}
+	/* The chips are one row, which scrolls to the screen's edges. */
+	.dir-chips {
+		flex-wrap: nowrap;
+		margin-inline: -16px;
+		padding-inline: 16px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.dir-chips::-webkit-scrollbar {
+		display: none;
+	}
+	.dir-chips .ui-chip {
+		height: 44px;
+	}
+	.dir-grid {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+		margin-top: 16px;
+	}
+	.dir-stars::before {
+		inset: -14px -12px;
+	}
+	.dir-about {
+		height: auto;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.dir-card {
+		transition: none;
+	}
+}

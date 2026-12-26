@@ -29,6 +29,7 @@
 		"node": "npm ci && npm run adapter node && npm run build",
 		"cloudflare": "npm ci && npm run adapter cloudflare && npm run build",
 		"mcp": "vite build --config vite.mcp.config.ts",
+		"explore": "node refresh_explore.js",
 		"preview": "export BENCHER_API_URL=http://127.0.0.1:6610 && export OAUTH_GITHUB=true && OAUTH_GOOGLE=true && astro preview --port 3000",
 		"astro": "astro",
 		"check": "astro check",
