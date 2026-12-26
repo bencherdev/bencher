@@ -1218,7 +1218,7 @@ mod tests {
     fn only_a_run_whose_counts_lack_a_baseline_asks_for_one() {
         use bencher_json::runner::{CounterEvent, CounterRing};
 
-        use crate::counter::tests::{empty_vm, required};
+        use crate::counter::tests::{digested, empty_vm, required};
 
         let dir = tempfile::tempdir().unwrap();
         let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
@@ -1229,7 +1229,7 @@ mod tests {
         more.extend([((CounterEvent::Branches, CounterRing::User), 1)]);
         let run = |counted| {
             let mut host = HostPreparation::new();
-            host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+            digested(host.counting());
             let (_, baseline) = with_baseline(&log, &config, &mut host, counted);
             (baseline, host.counting().next_uncalibrated())
         };
@@ -1243,7 +1243,7 @@ mod tests {
 
         let mut host = HostPreparation::new();
         let key = CacheKey {
-            host: host.counting().host(|| Ok(DiskDigests::default())).unwrap(),
+            host: digested(host.counting()),
             shape: shape.clone(),
         };
         BaselineStore::new(&config.state_dir)
@@ -1262,14 +1262,14 @@ mod tests {
     // after every job, which boots empty VMs for good for a shape that never calibrates.
     #[test]
     fn a_new_shape_is_noted_until_it_has_a_baseline_or_no_try_left() {
-        use crate::counter::tests::empty_vm;
+        use crate::counter::tests::{digested, empty_vm};
 
         let dir = tempfile::tempdir().unwrap();
         let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
         let config = crate::Config::new("image").with_state_dir(state_dir);
         let shape = VmShape::of(&config).unwrap();
         let mut host = HostPreparation::new();
-        let identity = host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+        let identity = digested(host.counting());
         let noted = |host: &mut HostPreparation| {
             note_new_shape(&config, host);
             host.counting().next_uncalibrated()
@@ -1281,7 +1281,7 @@ mod tests {
         assert_eq!(noted(&mut host), None);
 
         let mut host = HostPreparation::new();
-        host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+        digested(host.counting());
         let key = CacheKey {
             host: identity,
             shape,
@@ -1299,7 +1299,7 @@ mod tests {
     fn a_shape_with_no_baseline_is_noted_twice_and_one_that_lacks_a_count_once() {
         use bencher_json::runner::{CounterEvent, CounterRing};
 
-        use crate::counter::tests::{empty_vm, required};
+        use crate::counter::tests::{digested, empty_vm, required};
 
         let log = crate::log::discard();
         let mut more = required(500);
@@ -1309,7 +1309,7 @@ mod tests {
             let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
             let config = crate::Config::new("image").with_state_dir(state_dir);
             let mut host = HostPreparation::new();
-            let identity = host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+            let identity = digested(host.counting());
             if calibrated {
                 let key = CacheKey {
                     host: identity,
@@ -1495,16 +1495,11 @@ mod tests {
     // wait for that which a stop of the runner does not end.
     #[test]
     fn a_calibration_waits_until_earlier_files_are_gone() {
-        use crate::leftovers::tests::leave_files;
+        use crate::{counter::tests::digested, leftovers::tests::leave_files};
 
         let mut host = HostPreparation::new();
-        // Taken now, so what is left of a calibration that does not wait takes no time.
-        let digests = DiskDigests {
-            init: None,
-            kernel: None,
-            firecracker: None,
-        };
-        host.counting().host(|| Ok(digests)).unwrap();
+        // Set now, so what is left of a calibration that does not wait takes no time.
+        digested(host.counting());
         let (release, gone) = leave_files(host.leftovers());
         // It has no kernel, so no VM boots.
         let config = crate::Config::with_kernel("empty", "/nonexistent/vmlinux".into());

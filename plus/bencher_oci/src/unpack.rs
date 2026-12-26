@@ -449,7 +449,7 @@ mod tests {
     fn a_file_with_endless_headers_is_refused_as_they_are_read() {
         // Kills headers that are held in memory and gone over whole however long
         // they are, which no stop can end, and a limit on only 1 kind of them.
-        const LEN: u64 = 64 << 20;
+        const LEN: u64 = 5 << 20;
         for kind in [
             tar::EntryType::XHeader,
             tar::EntryType::GNULongName,

@@ -128,6 +128,7 @@ impl Fixture {
             .env_remove("BENCHER_API_TOKEN")
             .env_remove("BENCHER_PROJECT")
             .env("HOME", self.dir.path())
+            .envs([crate::ROOT_CERTS])
             .args([
                 "run",
                 "--host",
@@ -579,6 +580,7 @@ impl Fixture {
             .env_remove("BENCHER_API_TOKEN")
             .env_remove("BENCHER_PROJECT")
             .env("HOME", self.dir.path())
+            .envs([crate::ROOT_CERTS])
             .args([
                 "run",
                 "--host",
@@ -835,6 +837,7 @@ async fn an_attached_job_refuses_artifacts() {
     command
         .current_dir(dir.path())
         .env("HOME", dir.path())
+        .envs([crate::ROOT_CERTS])
         .args([
             "run",
             "--host",

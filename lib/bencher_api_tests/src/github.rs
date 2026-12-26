@@ -92,7 +92,7 @@ pub fn github_signature(body: &str) -> String {
     )
 }
 
-/// The app, with a fresh key.
+/// The app, sending every request to `base`.
 #[expect(clippy::expect_used, reason = "test helper")]
 pub fn app(base: url::Url) -> GitHubApp {
     install_crypto_provider();
@@ -132,7 +132,7 @@ pub(crate) fn actions_on(host: GitHubHost) -> GitHubActions {
     GitHubActions::new(host).expect("Failed to set up GitHub Actions")
 }
 
-/// The app on `host`, with a fresh key, sending every request where the host's URLs point.
+/// The app on `host`, sending every request where the host's URLs point.
 #[expect(clippy::expect_used, reason = "test helper")]
 pub(crate) fn app_on(host: GitHubHost) -> GitHubApp {
     install_crypto_provider();

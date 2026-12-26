@@ -34,6 +34,7 @@ async fn bencher(server: &TestServer, user: &TestUser, args: &[&str]) -> Output 
         .env_remove("BENCHER_API_TOKEN")
         .env_remove("BENCHER_PROJECT")
         .env("HOME", home.path())
+        .envs([crate::ROOT_CERTS])
         .args(args)
         .args([
             "--host",

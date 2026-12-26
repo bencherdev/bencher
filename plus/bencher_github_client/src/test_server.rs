@@ -201,9 +201,20 @@ pub fn install_crypto_provider() {
     let _provider = rustls_aws_lc_rs::default_provider().install_default();
 }
 
-/// A fresh RSA key for a GitHub App: the private key as a PKCS#8 PEM, and the public key as
-/// PKCS#1 DER.
+/// The RSA key of a test's GitHub App, the same one on every call: the private key as a PKCS#8 PEM,
+/// and the public key as PKCS#1 DER. A test that needs two keys takes a [`fresh_key`].
 pub fn app_key() -> (Secret, Vec<u8>) {
+    const KEY: &str = include_str!("../../../lib/bencher_token/src/test/oauth_signing_key.pem");
+    let private: String = KEY.lines().filter(|line| !line.starts_with('-')).collect();
+    let key_pair = KeyPair::from_pkcs8(&STANDARD.decode(private).unwrap()).unwrap();
+    (
+        KEY.parse().unwrap(),
+        key_pair.public_key().as_ref().to_vec(),
+    )
+}
+
+/// A new RSA key on every call, in the forms of [`app_key`].
+pub(crate) fn fresh_key() -> (Secret, Vec<u8>) {
     let key_pair = KeyPair::generate(KeySize::Rsa2048).unwrap();
     let private: Pkcs8V1Der<'static> = key_pair.as_der().unwrap();
     let pem = format!(
@@ -224,8 +235,9 @@ pub struct Issuer {
 }
 
 impl Issuer {
+    /// Each issuer has a key of its own, even with the `kid` of another.
     pub fn new(kid: &'static str) -> Self {
-        let (private, public) = app_key();
+        let (private, public) = fresh_key();
         let key = EncodingKey::from_rsa_pem(private.as_ref().as_bytes()).unwrap();
         Self { kid, key, public }
     }

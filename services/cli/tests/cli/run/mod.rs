@@ -459,6 +459,7 @@ fn bencher_in_scene(
     let mut command = Command::new(env!("CARGO_BIN_EXE_bencher"));
     command
         .env_clear()
+        .envs([crate::ROOT_CERTS])
         .envs(env.iter().copied())
         .args(subcommand)
         .args(["--host", &format!("http://{addr}")])

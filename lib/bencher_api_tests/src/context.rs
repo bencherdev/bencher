@@ -517,7 +517,9 @@ impl TestServer {
 
         let _provider = aws_lc_rs::default_provider().install_default();
 
+        // The server speaks plain HTTP, so the client loads no root certificates.
         let client = reqwest::Client::builder()
+            .tls_certs_only([])
             .build()
             .expect("Failed to create HTTP client");
 
@@ -1200,13 +1202,14 @@ fn request_body_max_bytes(max_body_size: Option<u64>) -> usize {
     })
 }
 
-/// Configures each pool connection as [`configure`] does with its busy timeout.
+/// Configures each pool connection with [`wait_out_locks`] for its busy timeout. The pools only
+/// read, so they never call `fsync`, and to turn it off would read the whole schema.
 #[derive(Debug)]
 struct Configure(std::time::Duration);
 
 impl CustomizeConnection<DbConnection, diesel::r2d2::Error> for Configure {
     fn on_acquire(&self, conn: &mut DbConnection) -> Result<(), diesel::r2d2::Error> {
-        configure(conn, self.0).map_err(diesel::r2d2::Error::QueryError)
+        wait_out_locks(conn, self.0).map_err(diesel::r2d2::Error::QueryError)
     }
 }
 
@@ -1216,11 +1219,18 @@ fn configure(
     conn: &mut DbConnection,
     busy_timeout: std::time::Duration,
 ) -> diesel::QueryResult<()> {
+    wait_out_locks(conn, busy_timeout)?;
+    test_db::no_sync(conn)
+}
+
+fn wait_out_locks(
+    conn: &mut DbConnection,
+    busy_timeout: std::time::Duration,
+) -> diesel::QueryResult<()> {
     conn.batch_execute(&format!(
         "PRAGMA busy_timeout = {}",
         busy_timeout.as_millis()
-    ))?;
-    test_db::no_sync(conn)
+    ))
 }
 
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]

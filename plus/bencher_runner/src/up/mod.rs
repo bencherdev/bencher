@@ -1470,8 +1470,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_start_notes_each_shape_another_runner_calibrated() {
-        use crate::counter::baseline::{CacheKey, DiskDigests};
-        use crate::counter::tests::empty_vm;
+        use crate::counter::baseline::CacheKey;
+        use crate::counter::tests::{digested, empty_vm};
 
         let dir = tempfile::tempdir().unwrap();
         let config = UpConfig {
@@ -1480,10 +1480,7 @@ mod tests {
         };
         let log = crate::log::discard();
         let mut preparation = crate::jail::HostPreparation::new();
-        let host = preparation
-            .counting()
-            .host(|| Ok(DiskDigests::default()))
-            .unwrap();
+        let host = digested(preparation.counting());
         let mut other = host.clone();
         other.runner = bencher_json::Sha256::compute(b"another runner");
         let store = BaselineStore::new(&config.state_dir);

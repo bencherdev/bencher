@@ -12,7 +12,6 @@ client = ["bencher_json/client"]
 server = ["bencher_json/server"]
 plus = ["bencher_json/plus"]
 # Reqwest TLS
-native-tls = ["reqwest/native-tls"]
 rustls-tls = ["reqwest/rustls-no-provider"]
 
 [dependencies]

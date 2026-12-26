@@ -2302,7 +2302,7 @@ impl Lab {
         }
     }
 
-    /// Wait, up to 20 seconds, until the job has nothing in flight.
+    /// Wait, as [`Self::until`] does, until the job has nothing in flight.
     pub(super) async fn until_nothing_is_in_flight(&self, job: JobUuid) {
         self.until(job, "nothing is in flight", |status| {
             ![0, ExecutionState::RUNNING, ExecutionState::UNKNOWN].contains(&status)
@@ -2310,10 +2310,12 @@ impl Lab {
         .await;
     }
 
-    /// Wait, up to 20 seconds, until the status of the job's last execution `is` as asked.
+    /// Wait, up to 20 seconds, until the status of the job's last execution `is` as asked. Only for
+    /// a job whose runner is gone: the wait moves the server's timers through 10 seconds more in
+    /// its first second, too fast for the heartbeats of a live runner.
     #[expect(clippy::panic, reason = "test helper")]
     async fn until(&self, job: JobUuid, what: &str, is: impl Fn(i32) -> bool) {
-        for _ in 0..200 {
+        for step in 0..2000 {
             if self
                 .executions(job)
                 .last()
@@ -2321,7 +2323,12 @@ impl Lab {
             {
                 return;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if step < 100 {
+                tokio::time::pause();
+                tokio::time::advance(std::time::Duration::from_millis(100)).await;
+                tokio::time::resume();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("Timed out before {what}: {:?}", self.executions(job));
     }

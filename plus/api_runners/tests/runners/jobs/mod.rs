@@ -47,88 +47,15 @@ use common::{
     insert_test_job_with_timeout, insert_test_spec, insert_test_spec_full,
     insert_whole_job_execution, job_of, recv_server_msg as recv_msg, send_runner_msg as send_msg,
     server_with_no_heartbeat_timeout, set_job_runner_id, set_job_status, start_via_channel,
-    try_connect_channel_ws, ws_url,
+    try_connect_channel_ws,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use futures::SinkExt as _;
 use futures_concurrency::future::Join as _;
 use tokio::sync::Mutex;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
+use tokio_tungstenite::tungstenite::Message;
 
 use crate::common;
-
-// =============================================================================
-// Auth Tests — WS channel connection should be closed for invalid auth
-// =============================================================================
-
-// WS /v0/runners/{runner}/channel - missing Authorization header (empty token)
-#[tokio::test]
-async fn claim_job_missing_auth() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "jobsadmin5@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "No Auth Runner").await;
-
-    // Connect without a valid bearer token (empty string)
-    let url = ws_url(&server, &format!("/v0/runners/{}/channel", runner.uuid));
-    let request = url.into_client_request().expect("Failed to build request");
-    // No Authorization header set
-    let result = tokio_tungstenite::connect_async(request).await;
-    match result {
-        Err(_) => {},
-        Ok((mut ws, _)) => assert_ws_closed(&mut ws).await,
-    }
-}
-
-// WS /v0/runners/{runner}/channel - token without prefix rejected
-#[tokio::test]
-async fn claim_job_no_prefix_token() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "jobsadmin8@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "No Prefix Runner").await;
-
-    // Use a token without the bencher_runner_ prefix
-    let result =
-        try_connect_channel_ws(&server, runner.uuid, "some_random_token_without_prefix").await;
-    match result {
-        Err(_) => {},
-        Ok(mut ws) => assert_ws_closed(&mut ws).await,
-    }
-}
-
-// WS /v0/runners/{runner}/channel - correct prefix but wrong length rejected
-#[tokio::test]
-async fn claim_job_wrong_length_token() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "jobsadmin-wl@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "Wrong Length Runner").await;
-
-    // Token has the correct prefix but wrong length (47 chars)
-    let result = try_connect_channel_ws(
-        &server,
-        runner.uuid,
-        "bencher_runner_00112233445566778899aabbccddeeff",
-    )
-    .await;
-    match result {
-        Err(_) => {},
-        Ok(mut ws) => assert_ws_closed(&mut ws).await,
-    }
-
-    // Token has the correct prefix but wrong length (81 chars)
-    let result = try_connect_channel_ws(
-        &server,
-        runner.uuid,
-        "bencher_runner_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeffab",
-    )
-    .await;
-    match result {
-        Err(_) => {},
-        Ok(mut ws) => assert_ws_closed(&mut ws).await,
-    }
-}
 
 // =============================================================================
 // Claim Tests — via WS channel
@@ -1591,25 +1518,6 @@ mod concurrency_safety {
 }
 
 // =============================================================================
-// Auth Cross-validation Tests
-// =============================================================================
-
-// A valid user API key, not a runner key, should be rejected on the runner channel endpoint
-#[tokio::test]
-async fn user_key_rejected_on_runner_endpoint() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "userkey@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "User Key Test Runner").await;
-
-    let result = try_connect_channel_ws(&server, runner.uuid, &admin.token).await;
-    match result {
-        Err(_) => {},
-        Ok(mut ws) => assert_ws_closed(&mut ws).await,
-    }
-}
-
-// =============================================================================
 // Multi-Spec Claiming Tests
 // =============================================================================
 
@@ -1733,24 +1641,6 @@ async fn non_admin_cannot_patch_runner() {
         http::StatusCode::FORBIDDEN,
         "Non-admin should not be able to PATCH a runner"
     );
-}
-
-/// Wrong runner's token cannot connect to a different runner's channel.
-#[tokio::test]
-async fn wrong_runner_key_claim() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "auth-wrong-claim@example.com").await;
-
-    let runner1 = create_runner(&server, &admin.token, "Auth Runner One").await;
-    let runner2 = create_runner(&server, &admin.token, "Auth Runner Two").await;
-    let runner2_key: &str = runner2.key.as_ref();
-
-    // Use runner2's token to connect to runner1's channel endpoint
-    let result = try_connect_channel_ws(&server, runner1.uuid, runner2_key).await;
-    match result {
-        Err(_) => {},
-        Ok(mut ws) => assert_ws_closed(&mut ws).await,
-    }
 }
 
 /// Archived runner's token cannot connect to channel.

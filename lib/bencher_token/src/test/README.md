@@ -1,4 +1,4 @@
-Test keys for signing OAuth ID tokens. Never use them anywhere else.
+Test keys for signing OAuth ID tokens, and for the GitHub App of the API's tests. Never use them outside of tests.
 
 Generate the signing key:
 
