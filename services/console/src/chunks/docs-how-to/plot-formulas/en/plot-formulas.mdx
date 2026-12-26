@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ so a Formula over a Measure from one file and a Measure from another draws no po
 ## Get an Alert on Throughput
 
 No [Threshold][threshold] or [changepoint model][changepoints] checks a Derived Line, so it never raises an Alert.
-To be alerted, report Throughput as [its own Measure][own measure] beside Latency,
-and add a Threshold with a Lower Boundary to one of its Metrics, such as `--threshold-metric median`.
-If your harness reports only latency, calculate the throughput and add it to the results before `bencher run` sends them.
+But at each Metric, a throughput of `1e9 / latency` falls exactly when the latency rises,
+so a Threshold on Latency finds the same slowdown, with no change to your results.
+Give it an Upper Boundary, and the Metric that the Plot draws, here `median`.
+To check a feature branch or a pull request against the newest result of `main`:
+
+<LatencyThresholdCode />
+
+The percentages differ: this run raises an Alert when the throughput falls by more than 20%,
+and the Upper Boundary for that is `0.25`, which is `0.20 / (1 - 0.20)`.
+This is exact only with a maximum sample size of `1`, as here.
+On Bare Metal, for [a fall of 5%][choose a boundary], use `0.053`.
+
+`main` needs an earlier result on the same Testbed: without one, the check passes with nothing compared.
+On `main` itself, put [a changepoint model][detect changepoints] on the same Measure and Metric:
+it finds a step that holds after a merge, but it raises no Alert and fails no run.
+
+### Report Throughput as a Measure
+
+For an Alert on the throughput itself, report Throughput as [its own Measure][own measure] beside Latency.
+If your harness reports only latency, calculate the throughput at the Metric that you want to check, such as `median`,
+and add it to the results before `bencher run` sends them, here for `blake3`:
+
+<ThroughputResults />
+
+Report it on `main` too, and then add a Threshold with a Lower Boundary to that Metric:
+
+<ThroughputThresholdCode />
+
 The Alert is then on the Line of that Measure, not on the Derived Line.
 Keep the Formula on the Plot, since it also draws the runs from before you reported the throughput.
 Once a run has reported the Measure, draw it beside the Formula with <code><a href="/docs/reference/cli/plot/update/">bencher plot update</a></code>:
@@ -153,6 +181,8 @@ Once a run has reported the Measure, draw it beside the Formula with <code><a hr
 [report]: /docs/concepts/benchmarking/#report
 [threshold]: /docs/concepts/thresholds/
 [changepoints]: /docs/concepts/changepoints/
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
+[detect changepoints]: /docs/guides/detect-changepoints/
 [own measure]: /docs/guides/track-custom-benchmarks/#multiple-measures
 [jmh]: /docs/harnesses/java/jmh/
 [mcp]: /docs/agents/mcp-server/

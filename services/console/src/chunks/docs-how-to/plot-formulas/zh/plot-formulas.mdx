@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ Bencher 不会推算公式的单位，所以每当你更改公式的计算内容
 ## 获取吞吐量的警报
 
 [阈值][threshold]和[变点模型][changepoints]都不检查派生线，所以派生线永远不会产生警报。
-要收到警报，请把 Throughput 作为 Latency 之外的[一个单独度量][own measure]来报告，
-并为它的一个指标添加带有下边界的阈值，例如使用 `--threshold-metric median`。
-如果您的基准测试工具只报告延迟，请在 `bencher run` 发送结果之前计算吞吐量，并将其添加到结果中。
+但是，在每个指标处，由 `1e9 / latency` 得出的吞吐量下降，当且仅当延迟上升，
+因此 Latency 上的阈值能发现同样的变慢，而且无需更改您的结果。
+请为它指定上边界，以及图表所绘制的指标，这里是 `median`。
+要将功能分支或 pull request 与 `main` 的最新结果进行比较：
+
+<LatencyThresholdCode />
+
+两者的百分比不同：当吞吐量下降超过 20% 时，此次运行会生成警报，
+对应的上边界是 `0.25`，即 `0.20 / (1 - 0.20)`。
+只有在最大样本大小为 `1` 时（如此处所示），这才是精确的。
+在裸机上，如果要检查 [5% 的下降][choose a boundary]，请使用 `0.053`。
+
+`main` 需要在同一测试平台上有更早的结果，如果没有，检查会在没有比较任何东西的情况下通过。
+在 `main` 本身上，请为同一度量和指标设置[变点模型][detect changepoints]：
+它能发现合并后持续存在的阶跃，但不会生成警报，也不会使运行失败。
+
+### 将 Throughput 作为度量报告
+
+要针对吞吐量本身收到警报，请把 Throughput 作为 Latency 之外的[一个单独度量][own measure]来报告。
+如果您的基准测试工具只报告延迟，请计算您要检查的指标（例如 `median`）处的吞吐量，
+并在 `bencher run` 发送结果之前将其添加到结果中，这里以 `blake3` 为例：
+
+<ThroughputResults />
+
+请在 `main` 上也报告它，然后为该指标添加带有下边界的阈值：
+
+<ThroughputThresholdCode />
+
 这时警报位于该度量的线上，而不是派生线上。
 请在图表上保留该公式，因为它还会绘制您开始报告吞吐量之前的运行。
 某次运行报告了该度量后，请使用 <code><a href="/zh/docs/reference/cli/plot/update/">bencher plot update</a></code> 将它绘制在公式旁边：
@@ -153,6 +181,8 @@ Bencher 不会推算公式的单位，所以每当你更改公式的计算内容
 [report]: /zh/docs/concepts/benchmarking/#report
 [threshold]: /zh/docs/concepts/thresholds/
 [changepoints]: /zh/docs/concepts/changepoints/
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
+[detect changepoints]: /zh/docs/guides/detect-changepoints/
 [own measure]: /zh/docs/guides/track-custom-benchmarks/#多个度量
 [jmh]: /zh/docs/harnesses/java/jmh/
 [mcp]: /zh/docs/agents/mcp-server/

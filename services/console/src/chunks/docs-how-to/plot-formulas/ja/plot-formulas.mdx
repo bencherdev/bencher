@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ Explore で数式を編集しているとき、横に `0 lines` と表示され�
 ## スループットのアラートを受け取る
 
 [しきい値][threshold]も[チェンジポイントモデル][changepoints]も派生ラインをチェックしないため、派生ラインからアラートが出ることはありません。
-アラートを受け取るには、Throughput を Latency とは[別のメジャー][own measure]として報告し、
-下限境界を持つしきい値をそのメトリックの1つに追加します。たとえば `--threshold-metric median` を指定します。
-ハーネスがレイテンシしか報告しない場合は、`bencher run` が結果を送信する前に、スループットを計算して結果に追加してください。
+ただし、どのメトリックでも、`1e9 / latency` で求めたスループットは、レイテンシが上がれば必ず下がり、それ以外では下がりません。
+そのため、Latency のしきい値で同じ速度低下を検出でき、結果を変更する必要はありません。
+しきい値には上限境界と、プロットが描画するメトリック (ここでは `median`) を指定します。
+フィーチャーブランチやプルリクエストを `main` の最新の結果と比較するには、次のように実行します。
+
+<LatencyThresholdCode />
+
+割合は同じではありません。この実行は、スループットが20%を超えて下がるとアラートを出します。
+そのための上限境界は `0.25` で、`0.20 / (1 - 0.20)` から求めます。
+この値が正確なのは、この例のように最大サンプルサイズが `1` の場合だけです。
+ベアメタルで [5% の低下][choose a boundary]を検出するには、`0.053` を使います。
+
+`main` には、同じテストベッドでの以前の結果が必要です。ない場合、チェックは何も比較せずに成功します。
+`main` 自体には、同じメジャーとメトリックに[チェンジポイントモデル][detect changepoints]を設定します。
+マージ後も続くステップを見つけますが、アラートは出さず、実行を失敗させることもありません。
+
+### Throughput をメジャーとして報告する
+
+スループットそのものにアラートを出すには、Throughput を Latency とは[別のメジャー][own measure]として報告します。
+ハーネスがレイテンシしか報告しない場合は、チェックしたいメトリック (`median` など) でのスループットを計算し、
+`bencher run` が結果を送信する前に結果に追加します。`blake3` の例を示します。
+
+<ThroughputResults />
+
+`main` でも報告し、そのメトリックに下限境界を持つしきい値を追加します。
+
+<ThroughputThresholdCode />
+
 その場合、アラートは派生ラインではなく、そのメジャーのラインに出ます。
 数式はプロットに残しておきます。スループットを報告する前の実行も描画するためです。
 実行がそのメジャーを報告したら、<code><a href="/ja/docs/reference/cli/plot/update/">bencher plot update</a></code> で数式の横に描画します。
@@ -153,6 +181,8 @@ Explore で数式を編集しているとき、横に `0 lines` と表示され�
 [report]: /ja/docs/concepts/benchmarking/#report
 [threshold]: /ja/docs/concepts/thresholds/
 [changepoints]: /ja/docs/concepts/changepoints/
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
+[detect changepoints]: /ja/docs/guides/detect-changepoints/
 [own measure]: /ja/docs/guides/track-custom-benchmarks/#複数のメジャー
 [jmh]: /ja/docs/harnesses/java/jmh/
 [mcp]: /ja/docs/agents/mcp-server/

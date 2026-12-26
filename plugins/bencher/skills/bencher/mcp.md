@@ -146,7 +146,10 @@ Notes:
   `{"t": {"measure": "<uuid>", "metric": "p99"}}` or `{"n": {"parameter": "Input Size"}}`.
   A formula draws a line for each metric name that every measure it reads reported,
   and none for a variant where a parameter it reads is missing or is not a number.
-  No threshold checks its lines. To get alerts on a rate, report it as a measure of its own,
+  No threshold checks its lines. To get alerts when a rate such as `1e9 / latency` falls, with
+  no change to the results, give the latency metric that the plot draws a percentage threshold
+  with an upper boundary of `d / (1 - d)` for a fall of `d`, so `0.25` for 20%, and
+  `--threshold-max-sample-size 1`. To get alerts on the rate itself, report it as a measure of its own,
   and give one of its metrics a threshold with a lower boundary, such as
   `--threshold-metric median`: at BMF version 1, a run without that flag creates no threshold.
   If the harness reports only latency, add the rate to the results before `bencher run`

@@ -1,7 +1,7 @@
 ---
 title: "警报"
 description: "项目警报的 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 当一个新指标未通过[阈值](/zh/docs/concepts/thresholds/)的测试时，就会创建一个警报，
@@ -10,3 +10,4 @@ modified: "2026-12-22T14:00:00Z"
 
 警报会一直保持活跃，直到用户忽略它，或者 Bencher 将其静默。
 Bencher 每天会通过[警报摘要](/zh/docs/concepts/alert-digest/)将新警报通过电子邮件发送给组织的成员。
+Bencher Self-Hosted 仅在配置了 [SMTP](/zh/docs/reference/server-config/#smtp) 时才发送。

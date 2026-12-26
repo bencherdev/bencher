@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ Eine Formel über eine Measure aus einer Datei und eine Measure aus einer andere
 ## Einen Alarm für den Durchsatz erhalten
 
 Kein [Schwellenwert][threshold] und kein [Changepoint-Modell][changepoints] prüft eine abgeleitete Linie, also löst sie nie einen Alarm aus.
-Um alarmiert zu werden, melden Sie Throughput als [eigene Measure][own measure] neben Latency
-und fügen Sie einer ihrer Metriken einen Schwellenwert mit einer unteren Grenze hinzu, etwa mit `--threshold-metric median`.
-Wenn Ihr Harness nur die Latenz meldet, berechnen Sie den Durchsatz und fügen Sie ihn den Ergebnissen hinzu, bevor `bencher run` sie sendet.
+Aber bei jeder Metrik fällt ein Durchsatz von `1e9 / latency` genau dann, wenn die Latenz steigt.
+Ein Schwellenwert auf Latency findet also dieselbe Verlangsamung, ohne dass Sie Ihre Ergebnisse ändern.
+Geben Sie ihm eine obere Grenze und die Metrik, die der Plot zeichnet, hier `median`.
+So prüfen Sie einen Feature-Branch oder einen Pull Request gegen das neueste Ergebnis von `main`:
+
+<LatencyThresholdCode />
+
+Die Prozentwerte unterscheiden sich: Dieser Lauf löst einen Alarm aus, wenn der Durchsatz um mehr als 20 % fällt,
+und die obere Grenze dafür ist `0.25`, also `0.20 / (1 - 0.20)`.
+Genau ist das nur mit einer maximalen Stichprobengröße von `1`, wie hier.
+Auf Bare Metal verwenden Sie für [einen Rückgang um 5 %][choose a boundary] `0.053`.
+
+`main` braucht ein früheres Ergebnis auf demselben Testbed. Ohne ein solches besteht die Prüfung, ohne dass etwas verglichen wurde.
+Auf `main` selbst verwenden Sie [ein Changepoint-Modell][detect changepoints] für dieselbe Measure und Metrik:
+Es findet einen Sprung, der nach einem Merge bestehen bleibt, löst aber keinen Alarm aus und lässt keinen Lauf fehlschlagen.
+
+### Throughput als Measure melden
+
+Für einen Alarm für den Durchsatz selbst melden Sie Throughput als [eigene Measure][own measure] neben Latency.
+Wenn Ihr Harness nur die Latenz meldet, berechnen Sie den Durchsatz bei der Metrik, die Sie prüfen möchten, etwa `median`,
+und fügen Sie ihn den Ergebnissen hinzu, bevor `bencher run` sie sendet, hier für `blake3`:
+
+<ThroughputResults />
+
+Melden Sie ihn auch auf `main`, und fügen Sie dann dieser Metrik einen Schwellenwert mit einer unteren Grenze hinzu:
+
+<ThroughputThresholdCode />
+
 Der Alarm liegt dann auf der Linie dieser Measure, nicht auf der abgeleiteten Linie.
 Behalten Sie die Formel im Plot, denn sie zeichnet auch die Läufe aus der Zeit, bevor Sie den Durchsatz gemeldet haben.
 Sobald ein Lauf die Measure gemeldet hat, zeichnen Sie sie mit <code><a href="/de/docs/reference/cli/plot/update/">bencher plot update</a></code> neben der Formel:
@@ -153,6 +181,8 @@ Sobald ein Lauf die Measure gemeldet hat, zeichnen Sie sie mit <code><a href="/d
 [report]: /de/docs/concepts/benchmarking/#report
 [threshold]: /de/docs/concepts/thresholds/
 [changepoints]: /de/docs/concepts/changepoints/
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
+[detect changepoints]: /de/docs/guides/detect-changepoints/
 [own measure]: /de/docs/guides/track-custom-benchmarks/#mehrere-measures
 [jmh]: /de/docs/harnesses/java/jmh/
 [mcp]: /de/docs/agents/mcp-server/

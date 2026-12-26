@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ Explore에서 수식을 편집하는 동안 옆에 `0 lines`가 표시되면 그
 ## 처리량에 대한 경고 받기
 
 [임계값][threshold]도 [changepoint model][changepoints]도 파생 라인을 확인하지 않으므로 파생 라인에서는 경고가 발생하지 않습니다.
-경고를 받으려면 Throughput을 Latency와 [별개의 측정][own measure]으로 보고하고,
-그 메트릭 중 하나에 하한 경계가 있는 임계값을 추가하세요. 예를 들어 `--threshold-metric median`을 사용합니다.
-하네스가 지연 시간만 보고한다면 `bencher run`이 결과를 보내기 전에 처리량을 계산하여 결과에 추가하세요.
+하지만 각 메트릭에서 `1e9 / latency`로 계산한 처리량은 지연 시간이 늘어나면 반드시 떨어지고, 그 외에는 떨어지지 않습니다.
+따라서 Latency의 임계값이 같은 성능 저하를 찾아내며, 결과를 바꿀 필요가 없습니다.
+임계값에는 상한 경계와 플롯이 그리는 메트릭(여기서는 `median`)을 지정합니다.
+기능 브랜치나 pull request를 `main`의 최신 결과와 비교하려면 다음과 같이 실행합니다.
+
+<LatencyThresholdCode />
+
+비율은 서로 다릅니다. 이 실행은 처리량이 20%보다 많이 떨어지면 경고를 발생시키며,
+이를 위한 상한 경계는 `0.20 / (1 - 0.20)`인 `0.25`입니다.
+이 값은 여기처럼 최대 샘플 크기가 `1`일 때만 정확합니다.
+베어 메탈에서 [5% 하락][choose a boundary]을 확인하려면 `0.053`을 사용하세요.
+
+`main`에는 같은 테스트베드의 이전 결과가 필요합니다. 없으면 검사는 아무것도 비교하지 않고 통과합니다.
+`main` 자체에는 같은 측정과 메트릭에 [changepoint model][detect changepoints]을 설정하세요.
+병합 후에도 유지되는 단계 변화를 찾아내지만, 경고를 발생시키지 않고 실행을 실패시키지도 않습니다.
+
+### Throughput을 측정으로 보고하기
+
+처리량 자체에 대한 경고를 받으려면 Throughput을 Latency와 [별개의 측정][own measure]으로 보고하세요.
+하네스가 지연 시간만 보고한다면 확인하려는 메트릭(예: `median`)에서의 처리량을 계산하여
+`bencher run`이 결과를 보내기 전에 결과에 추가하세요. 다음은 `blake3`의 예입니다.
+
+<ThroughputResults />
+
+`main`에서도 보고한 다음, 그 메트릭에 하한 경계가 있는 임계값을 추가하세요.
+
+<ThroughputThresholdCode />
+
 그러면 경고는 파생 라인이 아니라 그 측정의 라인에서 발생합니다.
 수식은 처리량을 보고하기 전의 실행도 그리므로 플롯에 그대로 두세요.
 실행이 그 측정을 보고한 뒤에는 <code><a href="/ko/docs/reference/cli/plot/update/">bencher plot update</a></code>로 수식 옆에 그 측정을 그리세요.
@@ -153,6 +181,8 @@ Explore에서 수식을 편집하는 동안 옆에 `0 lines`가 표시되면 그
 [report]: /ko/docs/concepts/benchmarking/#report
 [threshold]: /ko/docs/concepts/thresholds/
 [changepoints]: /ko/docs/concepts/changepoints/
+[choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[detect changepoints]: /ko/docs/guides/detect-changepoints/
 [own measure]: /ko/docs/guides/track-custom-benchmarks/#여러-측정
 [jmh]: /ko/docs/harnesses/java/jmh/
 [mcp]: /ko/docs/agents/mcp-server/

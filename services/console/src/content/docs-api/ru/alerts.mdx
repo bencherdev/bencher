@@ -1,7 +1,7 @@
 ---
 title: "Оповещения"
 description: "REST API Bencher для оповещений проекта"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 Оповещение создается, когда новая метрика не проходит тест [порога](/ru/docs/concepts/thresholds/),
@@ -10,3 +10,4 @@ modified: "2026-12-22T14:00:00Z"
 
 Оповещение остается активным, пока пользователь не отклонит его или пока Bencher не заглушит его.
 Каждый день Bencher отправляет новые оповещения участникам организации по email в [сводке оповещений](/ru/docs/concepts/alert-digest/).
+Bencher Self-Hosted делает это, только если настроен [SMTP](/ru/docs/reference/server-config/#smtp).

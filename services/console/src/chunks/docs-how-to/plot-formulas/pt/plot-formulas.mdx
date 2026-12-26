@@ -4,6 +4,9 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import LatencyThresholdCode from "../latency-threshold-code.mdx";
+import ThroughputResults from "../throughput-results.mdx";
+import ThroughputThresholdCode from "../throughput-threshold-code.mdx";
 import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
@@ -136,9 +139,34 @@ então uma Fórmula sobre uma Medida de um arquivo e uma Medida de outro não de
 ## Receber um Alerta sobre o Throughput
 
 Nenhum [Limiar][threshold] ou [modelo de changepoint][changepoints] verifica uma Linha Derivada, então ela nunca gera um Alerta.
-Para ser alertado, informe Throughput como [uma Medida própria][own measure] ao lado de Latency
-e adicione um Limiar com um Limite Inferior a uma das suas Métricas, por exemplo com `--threshold-metric median`.
-Se o seu harness só informa a latência, calcule o throughput e adicione-o aos resultados antes que o `bencher run` os envie.
+Mas em cada Métrica, um throughput de `1e9 / latency` cai exatamente quando a latência sobe,
+então um Limiar em Latency encontra a mesma lentidão, sem nenhuma mudança nos seus resultados.
+Dê a ele um Limite Superior e a Métrica que o Plot desenha, aqui `median`.
+Para verificar um branch de funcionalidade ou um pull request contra o resultado mais recente do `main`:
+
+<LatencyThresholdCode />
+
+As porcentagens são diferentes: esta execução gera um Alerta quando o throughput cai mais de 20%,
+e o Limite Superior para isso é `0.25`, que é `0.20 / (1 - 0.20)`.
+Isso só é exato com um tamanho máximo de amostra de `1`, como aqui.
+Em Bare Metal, para [uma queda de 5%][choose a boundary], use `0.053`.
+
+O `main` precisa de um resultado anterior no mesmo Testbed: sem ele, a verificação passa sem ter comparado nada.
+No próprio `main`, coloque [um modelo de changepoint][detect changepoints] na mesma Medida e Métrica:
+ele encontra um salto que se mantém depois de um merge, mas não gera nenhum Alerta nem faz nenhuma execução falhar.
+
+### Informar Throughput como uma Medida
+
+Para um Alerta no próprio throughput, informe Throughput como [uma Medida própria][own measure] ao lado de Latency.
+Se o seu harness só informa a latência, calcule o throughput na Métrica que você quer verificar, como `median`,
+e adicione-o aos resultados antes que o `bencher run` os envie, aqui para `blake3`:
+
+<ThroughputResults />
+
+Informe-o também no `main` e depois adicione um Limiar com um Limite Inferior a essa Métrica:
+
+<ThroughputThresholdCode />
+
 O Alerta fica então na Linha dessa Medida, não na Linha Derivada.
 Mantenha a Fórmula no Plot, pois ela também desenha as execuções de antes de você informar o throughput.
 Depois que uma execução informar a Medida, desenhe-a ao lado da Fórmula com <code><a href="/pt/docs/reference/cli/plot/update/">bencher plot update</a></code>:
@@ -153,6 +181,8 @@ Depois que uma execução informar a Medida, desenhe-a ao lado da Fórmula com <
 [report]: /pt/docs/concepts/benchmarking/#report
 [threshold]: /pt/docs/concepts/thresholds/
 [changepoints]: /pt/docs/concepts/changepoints/
+[choose a boundary]: /pt/docs/concepts/thresholds/#escolher-um-limite
+[detect changepoints]: /pt/docs/guides/detect-changepoints/
 [own measure]: /pt/docs/guides/track-custom-benchmarks/#múltiplas-medidas
 [jmh]: /pt/docs/harnesses/java/jmh/
 [mcp]: /pt/docs/agents/mcp-server/

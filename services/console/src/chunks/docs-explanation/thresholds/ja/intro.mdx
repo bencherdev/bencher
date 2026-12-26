@@ -9,6 +9,7 @@ Thresholdsは、Bencherを使用してパフォーマンスの退行を検出す
 
 各BoundaryはBoundary Limitを計算するために使用されます。その後、Thresholdがチェックする新しい各メトリックは、同じ[バリアント][variant]におけるそのメトリックの履歴を使用して、各Boundary Limitと比較されます。新しいメトリックがLower Boundary Limitを下回ったりUpper Boundary Limitを上回ったりすると、Alertが生成されます。
 また、Bencherは毎日、組織の各メンバーに新しいアラートの[アラートダイジェスト](/ja/docs/concepts/alert-digest/)をメールで送ります。
+Bencher Self-Hostedは、[SMTP](/ja/docs/reference/server-config/#smtp)が設定されている場合にのみこのダイジェストを送信します。
 しきい値はチェンジポイントモデルも持つことができ、[チェンジポイント検出](/ja/docs/concepts/changepoints/)でライン全体を事後にチェックします。
 
 BMFバージョン1のプロジェクトでは、t検定、zスコア、または対数正規の境界は、チェックのファミリー全体をカバーします：

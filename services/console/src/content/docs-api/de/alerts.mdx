@@ -1,7 +1,7 @@
 ---
 title: "Alarme"
 description: "Die Bencher REST API für die Alarme eines Projekts"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-26T07:07:00Z"
 ---
 
 Ein Alarm wird erzeugt, wenn eine neue Metrik den Test eines [Schwellenwerts](/de/docs/concepts/thresholds/) nicht besteht,
@@ -10,3 +10,4 @@ Jeder Alarm verweist auf den Bericht, den Benchmark und die Metrik, die ihn ausg
 
 Ein Alarm bleibt aktiv, bis ein Benutzer ihn verwirft oder bis Bencher ihn stummschaltet.
 Jeden Tag sendet Bencher die neuen Alarme per E-Mail in einem [Alarm-Digest](/de/docs/concepts/alert-digest/) an die Mitglieder der Organisation.
+Bencher Self-Hosted sendet ihn nur, wenn [SMTP](/de/docs/reference/server-config/#smtp) konfiguriert ist.

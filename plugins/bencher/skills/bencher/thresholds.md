@@ -298,7 +298,7 @@ How it behaves:
 - After each report, Bencher scans the lines it wrote. A new step is held as a candidate
   that nobody sees until the confirmations are met, then it is `active`. It never fails
   the run, `--error-on-alert` ignores it, and no PR comment shows it; new changepoints
-  reach users in the daily alert digest.
+  reach users in the daily alert digest, which Self-Hosted sends only with SMTP configured.
 - A step that moves is withdrawn and confirmed again at its new version, still one
   changepoint. Statuses: `active`, `dismissed` (by a user), `silenced` (its branch head
   was replaced), `withdrawn` (its step moved or vanished). Only `active` and `dismissed`

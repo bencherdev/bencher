@@ -19,6 +19,7 @@ Then each new Metric that the Threshold checks is compared against each Boundary
 using the history of that Metric for the same [Variant][variant].
 An Alert is generated when a new Metric is below a Lower Boundary Limit or above an Upper Boundary Limit.
 Each day, Bencher also emails every member of the Organization an [alert digest](/docs/concepts/alert-digest/) of the new Alerts.
+Bencher Self-Hosted sends it only with [SMTP](/docs/reference/server-config/#smtp) configured.
 A Threshold can also hold a changepoint model, which checks a whole Line after the fact,
 with [changepoint detection](/docs/concepts/changepoints/).
 
