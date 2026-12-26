@@ -703,7 +703,7 @@ export interface JsonReportMetric {
 	 */
 	boundaries: JsonReportBoundary[];
 	/**
-	 * Every threshold whose changepoint model watches this metric's line, in UUID order,
+	 * The first 8 thresholds, in UUID order, whose changepoint models watch this metric's line,
 	 * omitted when none does.
 	 * Unlike `boundaries`, this is the state when the report is read, not when it was created.
 	 */

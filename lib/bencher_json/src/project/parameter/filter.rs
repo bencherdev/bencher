@@ -1,4 +1,4 @@
-use std::{fmt, str::FromStr};
+use std::{collections::HashMap, fmt, str::FromStr};
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 #[cfg(feature = "db")]
 use super::jsonb;
-use super::{ParameterSet, ParameterSetInput, ParametersError};
+use super::{ParameterKey, ParameterScalar, ParameterSet, ParameterSetInput, ParametersError};
 
 /// The most sets one parameters filter may name as input.
 ///
@@ -114,6 +114,58 @@ impl ParameterFilter {
             array.push(&set.to_jsonb()?);
         }
         array.into_blob()
+    }
+}
+
+/// Many filters, which a variant is matched against all at once.
+///
+/// Each key of the variant is looked up once, and not once for each set of each filter.
+#[derive(Debug, Clone, Default)]
+pub struct ParameterFilters {
+    filters: usize,
+    /// The filter that each set is of, and how many keys the set has.
+    sets: Vec<(usize, usize)>,
+    /// The sets that have a key at a value.
+    having: HashMap<(ParameterKey, ParameterScalar), Vec<usize>>,
+}
+
+impl ParameterFilters {
+    pub fn push(&mut self, filter: ParameterFilter) {
+        let ParameterFilter(mut sets) = filter;
+        // The empty set matches what the empty list does.
+        if sets.is_empty() {
+            sets.push(ParameterSet::default());
+        }
+        for ParameterSet(set) in sets {
+            let index = self.sets.len();
+            self.sets.push((self.filters, set.len()));
+            for entry in set {
+                self.having.entry(entry).or_default().push(index);
+            }
+        }
+        self.filters += 1;
+    }
+
+    /// Whether each filter, in the order they were pushed, matches a variant, as
+    /// [`ParameterFilter::matches`] says of 1.
+    #[must_use]
+    pub fn matches(&self, variant: &ParameterSet) -> Vec<bool> {
+        let mut missing: Vec<usize> = self.sets.iter().map(|(_, keys)| *keys).collect();
+        for (key, value) in &variant.0 {
+            let having = self.having.get(&(key.clone(), value.clone()));
+            for &index in having.into_iter().flatten() {
+                if let Some(missing) = missing.get_mut(index) {
+                    *missing -= 1;
+                }
+            }
+        }
+        let mut matches = vec![false; self.filters];
+        for ((filter, _), missing) in self.sets.iter().zip(missing) {
+            if let Some(matches) = matches.get_mut(*filter) {
+                *matches |= missing == 0;
+            }
+        }
+        matches
     }
 }
 
@@ -271,12 +323,15 @@ mod db {
 
 #[cfg(test)]
 mod tests {
-    use hegel::{TestCase, generators as gs};
+    use hegel::{Generator as _, TestCase, generators as gs};
 
-    use super::{MAX_FILTER_SETS, ParameterFilter, ParameterFilterInput};
+    use super::{MAX_FILTER_SETS, ParameterFilter, ParameterFilterInput, ParameterFilters};
     use crate::{
         MAX_PARAMETER_KEYS, ParameterSet,
-        project::parameter::tests::{small_set, spell},
+        project::{
+            parameter::tests::{small_set, spell},
+            threshold::MAX_ACTIVE_THRESHOLDS,
+        },
     };
 
     fn filter(filter: &str) -> ParameterFilter {
@@ -358,6 +413,55 @@ mod tests {
             if let [first, second] = pair {
                 assert!(first.canonical() < second.canonical(), "{filter}");
             }
+        }
+    }
+
+    /// Filters matched at once each match what they match alone.
+    #[hegel::test]
+    fn property_filters_match_at_once_as_each_does_alone(tc: TestCase) {
+        let filters = tc.draw(
+            gs::vecs(
+                gs::vecs(small_set())
+                    .max_size(MAX_FILTER_SETS)
+                    .map(ParameterFilter::new),
+            )
+            .max_size(4),
+        );
+        let variant = tc.draw(small_set());
+        let mut at_once = ParameterFilters::default();
+        for filter in filters.clone() {
+            at_once.push(filter);
+        }
+        let alone: Vec<_> = filters
+            .iter()
+            .map(|filter| filter.matches(&variant))
+            .collect();
+        assert_eq!(at_once.matches(&variant), alone, "{variant}");
+    }
+
+    /// So many that a variant compared with every set of the filters takes minutes.
+    const VARIANTS: usize = 1 << 15;
+
+    /// Kills a match that compares a variant with every set of every filter, when they share all
+    /// of their keys but the last.
+    #[test]
+    fn filters_look_up_each_key_of_a_variant_once() {
+        let keys = (1..MAX_PARAMETER_KEYS)
+            .map(|key| format!(r#""a{key}":0"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let set = |last: usize| format!(r#"{{{keys},"b":{last}}}"#);
+        let mut filters = ParameterFilters::default();
+        for sets in (1..=MAX_ACTIVE_THRESHOLDS * MAX_FILTER_SETS)
+            .map(set)
+            .collect::<Vec<_>>()
+            .chunks(MAX_FILTER_SETS)
+        {
+            filters.push(filter(&format!("[{}]", sets.join(","))));
+        }
+        let variant: ParameterSet = set(0).parse().expect("Invalid parameter set");
+        for _ in 0..VARIANTS {
+            assert!(!filters.matches(&variant).contains(&true));
         }
     }
 

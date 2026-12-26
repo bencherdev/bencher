@@ -27,9 +27,8 @@ use bencher_schema::{
         project::{
             QueryProject,
             branch::{head::HeadId, version::VersionId},
-            github_link::GitHubLink,
             report::{
-                DeleteResultsError, NewRunReport, QueryReport, ReportId, ReportMode,
+                DeleteResultsError, NewRunReport, QueryReport, ReportId, ReportMode, SharedReads,
                 delete_report_benchmarks,
             },
         },
@@ -206,22 +205,22 @@ async fn page_json(
     };
     let modes =
         iter::repeat_n(ReportMode::Expanded, expanded).chain(iter::repeat(ReportMode::Collapsed));
-    // Every report is the project's, so one read of its link serves them all.
-    let github_link = &actor_conn!(context, api_actor, |conn| {
+    let shared = &actor_conn!(context, api_actor, |conn| {
         let github = context.github_linking(conn)?;
-        GitHubLink::get(conn, github, query_project.id)?
+        SharedReads::new(
+            conn,
+            github,
+            query_project.id,
+            #[cfg(feature = "plus")]
+            reports.get(..expanded).unwrap_or_default(),
+        )?
     });
     // Drop connection lock before iterating
     let json_reports = reports
         .into_iter()
         .zip(modes)
         .map(|(report, mode)| async move {
-            report.into_json_with_github_link(
-                log,
-                actor_conn!(context, api_actor),
-                mode,
-                github_link,
-            )
+            report.into_json_with(log, actor_conn!(context, api_actor), mode, shared)
         })
         .collect::<FuturesOrdered<_>>()
         .collect::<Vec<_>>()

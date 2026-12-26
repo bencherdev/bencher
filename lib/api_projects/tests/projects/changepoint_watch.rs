@@ -59,19 +59,33 @@ impl Fixture {
         serde_json::from_str(&text).expect("Failed to parse the response")
     }
 
-    /// Report 1 benchmark with 2 variants, each with the 4 measures, on a day.
+    /// Report on the branch `main` and the testbed `localhost`, as [`Fixture::report_on`] does.
     async fn report(&self, server: &TestServer, day: u8, thresholds: Option<Value>) -> Value {
+        self.report_on(server, ["main", "localhost"], day, 1.0, thresholds)
+            .await
+    }
+
+    /// Report 1 benchmark with 2 variants, each with the 4 measures at a value, on a branch and a
+    /// testbed on a day.
+    async fn report_on(
+        &self,
+        server: &TestServer,
+        [branch, testbed]: [&str; 2],
+        day: u8,
+        value: f64,
+        thresholds: Option<Value>,
+    ) -> Value {
         let variant = |size: u8| {
             let measures = MEASURES
                 .iter()
-                .map(|measure| ((*measure).to_owned(), json!({ "value": 1.0 })))
+                .map(|measure| ((*measure).to_owned(), json!({ "value": value })))
                 .collect::<serde_json::Map<_, _>>();
             json!({ "parameters": { "size": size }, "measures": measures })
         };
         let results = json!({ "bench": [variant(1), variant(2)] });
         let body = json!({
-            "branch": "main",
-            "testbed": "localhost",
+            "branch": branch,
+            "testbed": testbed,
             "start_time": format!("2024-01-{day:02}T00:00:00Z"),
             "end_time": format!("2024-01-{day:02}T00:01:00Z"),
             "results": [results.to_string()],
@@ -90,7 +104,10 @@ impl Fixture {
     /// The UUIDs of the thresholds that hold a changepoint model, by measure.
     async fn watching(&self, server: &TestServer, measure: &str) -> Vec<Value> {
         let thresholds = self
-            .get(server, &format!("/v0/projects/{}/thresholds", self.slug))
+            .get(
+                server,
+                &format!("/v0/projects/{}/thresholds?per_page=64", self.slug),
+            )
             .await;
         thresholds
             .as_array()
@@ -308,4 +325,85 @@ async fn an_older_report_says_what_watches_its_lines_now() {
     let reset = json!({ "models": [], "reset": true });
     f.report(&server, 3, Some(reset)).await;
     assert_eq!(watchers(&f.get(&server, &path).await), None);
+}
+
+// Kills a metric that lists every threshold that watches its line, however many there are, and one
+// that lists other than the first in UUID order.
+#[tokio::test]
+async fn a_metric_lists_the_first_thresholds_that_watch_it() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "first").await;
+    let entries = (0..9)
+        .map(|n| {
+            json!({
+                "measure": "changepoint-only",
+                "metric": "value",
+                "parameters": [{ "size": 1 }, { "n": n }],
+                "model": {
+                    "test": "changepoint",
+                    "max_sample_size": 50,
+                    "upper_boundary": 0.05,
+                    "significance": 0.001,
+                },
+            })
+        })
+        .collect::<Vec<_>>();
+    let created = f
+        .report(&server, 1, Some(json!({ "models": entries })))
+        .await;
+    let mut watching = f.watching(&server, "changepoint-only").await;
+    assert_eq!(watching.len(), 9);
+    watching.sort_by_key(ToString::to_string);
+    watching.truncate(8);
+    assert_eq!(
+        metric(&created, 1, "changepoint-only").get("changepoint_thresholds"),
+        Some(&json!(watching))
+    );
+    let expanded = f
+        .get(
+            &server,
+            &format!("/v0/projects/{}/reports?expand=true", f.slug),
+        )
+        .await;
+    assert_eq!(expanded[0]["results"], created["results"]);
+}
+
+// Kills a page whose later reports lose the thresholds that watch their lines, one that gives them
+// those of another branch or testbed, and one that expands a report to other than what it is alone.
+#[tokio::test]
+async fn an_expanded_page_holds_each_report_as_it_is_alone() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "page").await;
+    let lines = [
+        ["main", "one"],
+        ["main", "two"],
+        ["feature", "one"],
+        ["feature", "two"],
+    ];
+    for day in 1..=2 {
+        for line in lines {
+            f.report_on(&server, line, day, f64::from(day), Some(thresholds()))
+                .await;
+        }
+    }
+    let path = format!("/v0/projects/{}/reports", f.slug);
+    let page = f.get(&server, &format!("{path}?expand=true")).await;
+    let page = page.as_array().expect("a page");
+    let mut watching = Vec::new();
+    for report in page {
+        let uuid = report["uuid"].as_str().expect("a UUID");
+        let alone = f.get(&server, &format!("{path}/{uuid}")).await;
+        for part in ["results", "alerts", "counts"] {
+            assert_eq!(report[part], alone[part], "{uuid} {part}");
+        }
+        watching.push(metric(report, 1, "changepoint-only")["changepoint_thresholds"].clone());
+    }
+    let alerts = |report: &Value| !report["alerts"].as_array().expect("alerts").is_empty();
+    assert_eq!(page.iter().filter(|report| alerts(report)).count(), 4);
+    // One of its own for each branch and testbed.
+    assert_eq!(watching.len(), 2 * lines.len());
+    watching.sort_by_key(ToString::to_string);
+    watching.dedup();
+    assert_eq!(watching.len(), lines.len());
+    assert!(watching.iter().all(|thresholds| thresholds[0].is_string()));
 }

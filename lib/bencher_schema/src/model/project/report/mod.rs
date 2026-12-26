@@ -4,7 +4,11 @@ use bencher_json::{
     runner::job::{JobUuid, JsonNewRunJob},
 };
 use std::collections::HashSet;
+#[cfg(feature = "plus")]
+use std::slice;
 
+#[cfg(feature = "plus")]
+use bencher_json::project::report::MAX_CHANGEPOINT_THRESHOLDS;
 use bencher_json::{
     BmfVersion, DateTime, JsonBenchmark, JsonBoundary, JsonMeasure, JsonMetricTriple,
     JsonNewReport, JsonReport, JsonReportAlertsCounts, JsonReportCounts, JsonReportIterationCounts,
@@ -590,17 +594,23 @@ impl QueryReport {
         mode: ReportMode,
         github: GitHubLinking,
     ) -> Result<JsonReport, HttpError> {
-        let github_link = GitHubLink::get(conn, github, self.project_id)?;
-        self.into_json_with_github_link(log, conn, mode, &github_link)
+        let shared = SharedReads::new(
+            conn,
+            github,
+            self.project_id,
+            #[cfg(feature = "plus")]
+            slice::from_ref(&self),
+        )?;
+        self.into_json_with(log, conn, mode, &shared)
     }
 
-    /// The report, with the link to GitHub that the caller has read for its project.
-    pub fn into_json_with_github_link(
+    /// The report, with what the caller has read for all of the reports of its answer.
+    pub fn into_json_with(
         self,
         log: &Logger,
         conn: &mut DbConnection,
         mode: ReportMode,
-        github_link: &GitHubLink,
+        shared: &SharedReads,
     ) -> Result<JsonReport, HttpError> {
         #[cfg(feature = "plus")]
         let profiled = ProfiledReport::from(&self);
@@ -641,8 +651,8 @@ impl QueryReport {
             ReportMode::Full | ReportMode::Expanded => {
                 let results = get_report_results(log, conn, &query_project, id)?;
                 #[cfg(feature = "plus")]
-                let results = with_changepoint_thresholds(conn, results, head_id, testbed_id)
-                    .map_err(resource_not_found_err!(Threshold, uuid))?;
+                let results =
+                    with_changepoint_thresholds(&shared.watchers, results, head_id, testbed_id);
                 let alerts = get_report_alerts(
                     conn,
                     &query_project,
@@ -674,6 +684,7 @@ impl QueryReport {
         };
 
         let query_organization = query_project.organization(conn)?;
+        let github_link = &shared.github_link;
         let project =
             query_project.into_json_with_github_link(conn, &query_organization, github_link);
         let adapter = adapter.normalize();
@@ -1040,6 +1051,31 @@ async fn post_series_usage(
     });
 }
 
+/// What the reports of one answer share, read once for all of them.
+pub struct SharedReads {
+    github_link: GitHubLink,
+    /// The changepoint models that watch the lines of the reports.
+    #[cfg(feature = "plus")]
+    watchers: ChangepointWatchers,
+}
+
+impl SharedReads {
+    /// For reports of the project, of which `expanded` are the ones whose results are read.
+    pub fn new(
+        conn: &mut DbConnection,
+        github: GitHubLinking,
+        project_id: ProjectId,
+        #[cfg(feature = "plus")] expanded: &[QueryReport],
+    ) -> Result<Self, HttpError> {
+        Ok(Self {
+            github_link: GitHubLink::get(conn, github, project_id)?,
+            #[cfg(feature = "plus")]
+            watchers: ChangepointWatchers::of_reports(conn, expanded)
+                .map_err(resource_not_found_err!(Threshold, project_id))?,
+        })
+    }
+}
+
 /// What one row of a report's results counts for as the report is expanded: 1, and 1 more for each
 /// 512 bytes of the 3 values it repeats that can be long.
 const EXPANDED_ROW_COST: &str = "1 + (octet_length(benchmark.name) \
@@ -1080,18 +1116,14 @@ fn get_report_results(
         .map_err(resource_not_found_err!(ReportBenchmark, project))
 }
 
-/// The results, each metric with the thresholds whose changepoint models watch its line now.
+/// The results, each metric with the first thresholds whose changepoint models watch its line now.
 #[cfg(feature = "plus")]
 fn with_changepoint_thresholds(
-    conn: &mut DbConnection,
+    watchers: &ChangepointWatchers,
     mut results: JsonReportResults,
     head_id: HeadId,
     testbed_id: TestbedId,
-) -> diesel::QueryResult<JsonReportResults> {
-    if results.is_empty() {
-        return Ok(results);
-    }
-    let watchers = ChangepointWatchers::load(conn, &[head_id], &[testbed_id], None)?;
+) -> JsonReportResults {
     for result in results.iter_mut().flatten() {
         let parameters = &result.variant.parameters;
         for report_measure in &mut result.measures {
@@ -1100,11 +1132,12 @@ fn with_changepoint_thresholds(
                 metric.changepoint_thresholds = watchers
                     .of_line(head_id, testbed_id, measure, parameters, &metric.name)
                     .map(|watcher| watcher.threshold_uuid)
+                    .take(MAX_CHANGEPOINT_THRESHOLDS)
                     .collect();
             }
         }
     }
-    Ok(results)
+    results
 }
 
 /// The results query for one report, one row per metric.

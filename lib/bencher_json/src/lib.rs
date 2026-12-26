@@ -124,8 +124,8 @@ pub use project::{
     },
     model::{JsonModel, ModelUuid},
     parameter::{
-        MAX_FILTER_SETS, MAX_PARAMETER_KEYS, ParameterFilter, ParameterFilterInput, ParameterSet,
-        ParameterSetInput,
+        MAX_FILTER_SETS, MAX_PARAMETER_KEYS, ParameterFilter, ParameterFilterInput,
+        ParameterFilters, ParameterSet, ParameterSetInput,
     },
     perf::{JsonPerf, JsonPerfQuery, ReportBenchmarkUuid},
     plot::{JsonNewPlot, JsonPlot, JsonPlots, PlotUuid},

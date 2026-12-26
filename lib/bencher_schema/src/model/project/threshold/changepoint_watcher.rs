@@ -3,24 +3,31 @@
 //! No row records that a changepoint model watched a report, since the detector reads each line
 //! whole, so an older report of a line watched now is watched too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use bencher_json::{MeasureUuid, MetricName, ParameterFilter, ParameterSet, ThresholdUuid};
+use bencher_json::{
+    MeasureUuid, MetricName, ParameterFilter, ParameterFilters, ParameterSet, ThresholdUuid,
+};
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
-    QueryResult, RunQueryDsl as _,
+    QueryResult, RunQueryDsl as _, connection::DefaultLoadingMode,
 };
 
-use super::{ThresholdId, changepoint_scan::ChangepointWatch, model::ModelId};
+use super::model::ModelId;
 use crate::{
     context::DbConnection,
     model::project::{
         branch::{BranchId, head::HeadId},
         measure::MeasureId,
+        report::QueryReport,
         testbed::TestbedId,
     },
     schema,
 };
+
+/// The most thresholds that are held at once, where each key that a threshold's filter names counts
+/// as one more. The thresholds past them watch no line here.
+const MAX_THRESHOLDS: usize = 1 << 17;
 
 /// The changepoint models that watch lines of some heads and testbeds, each line's in the order
 /// of their thresholds' UUIDs.
@@ -28,14 +35,24 @@ use crate::{
 pub struct ChangepointWatchers {
     /// The branch of each head that is not replaced.
     branches: HashMap<HeadId, BranchId>,
-    watchers: HashMap<(BranchId, TestbedId, MeasureUuid), Vec<ChangepointWatcher>>,
+    watchers: HashMap<(BranchId, TestbedId, MeasureUuid), MeasureWatchers>,
+    /// How much of [`MAX_THRESHOLDS`] they take.
+    thresholds: usize,
+}
+
+/// Those of one branch, testbed, and measure.
+#[derive(Debug, Default)]
+struct MeasureWatchers {
+    watchers: Vec<ChangepointWatcher>,
+    /// The filter of each of `watchers`.
+    filters: ParameterFilters,
 }
 
 #[derive(Debug)]
 pub struct ChangepointWatcher {
     pub threshold_uuid: ThresholdUuid,
     pub model_id: ModelId,
-    pub watch: ChangepointWatch,
+    pub metric: MetricName,
 }
 
 impl ChangepointWatchers {
@@ -47,6 +64,31 @@ impl ChangepointWatchers {
         testbeds: &[TestbedId],
         measures: Option<&[MeasureId]>,
     ) -> QueryResult<Self> {
+        let mut watchers = Self::default();
+        watchers.read(conn, heads, testbeds, measures)?;
+        Ok(watchers)
+    }
+
+    /// Every changepoint model on the branch and testbed of each report, where those that several
+    /// reports share are read once.
+    pub fn of_reports(conn: &mut DbConnection, reports: &[QueryReport]) -> QueryResult<Self> {
+        let mut watchers = Self::default();
+        let mut read = HashSet::new();
+        for report in reports {
+            if read.insert((report.head_id, report.testbed_id)) {
+                watchers.read(conn, &[report.head_id], &[report.testbed_id], None)?;
+            }
+        }
+        Ok(watchers)
+    }
+
+    fn read(
+        &mut self,
+        conn: &mut DbConnection,
+        heads: &[HeadId],
+        testbeds: &[TestbedId],
+        measures: Option<&[MeasureId]>,
+    ) -> QueryResult<()> {
         // Read apart from the thresholds: joined to several heads, SQLite reads every threshold on
         // the testbeds instead of seeking each branch's.
         let heads = schema::head::table
@@ -63,12 +105,10 @@ impl ChangepointWatchers {
             )
             .filter(schema::threshold::testbed_id.eq_any(testbeds))
             .filter(schema::threshold::changepoint_model_id.is_not_null())
-            .order(schema::threshold::uuid)
             .select((
                 schema::threshold::branch_id,
                 schema::threshold::testbed_id,
                 schema::measure::uuid,
-                schema::threshold::id,
                 schema::threshold::uuid,
                 schema::threshold::changepoint_model_id.assume_not_null(),
                 schema::threshold::parameters,
@@ -80,49 +120,47 @@ impl ChangepointWatchers {
             // threshold.
             query = query.filter((schema::threshold::measure_id + 0).eq_any(measures));
         }
-        let rows = query.load::<(
+        // Read a row at a time and in no order, so the read ends with the limit.
+        let mut thresholds = Vec::new();
+        for threshold in query.load_iter::<(
             BranchId,
             TestbedId,
             MeasureUuid,
-            ThresholdId,
             ThresholdUuid,
             ModelId,
             Option<ParameterFilter>,
             Option<MetricName>,
-        )>(conn)?;
-        let mut watchers: HashMap<_, Vec<ChangepointWatcher>> = HashMap::new();
-        for (
-            branch_id,
-            testbed_id,
-            measure,
-            threshold_id,
-            threshold_uuid,
-            model_id,
-            parameters,
-            metric,
-        ) in rows
+        ), DefaultLoadingMode>(conn)?
         {
+            let (branch_id, testbed_id, measure, threshold_uuid, model_id, parameters, metric) =
+                threshold?;
+            let filter = parameters.unwrap_or_default();
+            let keys = filter.sets().iter().flat_map(ParameterSet::keys).count();
+            self.thresholds += 1 + keys;
+            if self.thresholds > MAX_THRESHOLDS {
+                break;
+            }
             let watcher = ChangepointWatcher {
                 threshold_uuid,
                 model_id,
-                watch: ChangepointWatch {
-                    threshold_id,
-                    parameters,
-                    metric: metric.unwrap_or_else(MetricName::value),
-                },
+                metric: metric.unwrap_or_else(MetricName::value),
             };
-            watchers
-                .entry((branch_id, testbed_id, measure))
-                .or_default()
-                .push(watcher);
+            thresholds.push(((branch_id, testbed_id, measure), watcher, filter));
         }
-        Ok(Self {
-            branches: heads
+        thresholds.sort_unstable_by_key(|(_, watcher, _)| watcher.threshold_uuid);
+        let mut read: HashMap<_, MeasureWatchers> = HashMap::new();
+        for (line, watcher, filter) in thresholds {
+            let MeasureWatchers { watchers, filters } = read.entry(line).or_default();
+            watchers.push(watcher);
+            filters.push(filter);
+        }
+        self.watchers.extend(read);
+        self.branches.extend(
+            heads
                 .into_iter()
-                .map(|(branch_id, head_id)| (head_id, branch_id))
-                .collect(),
-            watchers,
-        })
+                .map(|(branch_id, head_id)| (head_id, branch_id)),
+        );
+        Ok(())
     }
 
     /// The changepoint models that watch one line, by the same rule as the detector.
@@ -131,15 +169,19 @@ impl ChangepointWatchers {
         head_id: HeadId,
         testbed_id: TestbedId,
         measure: MeasureUuid,
-        variant: &'a ParameterSet,
+        variant: &ParameterSet,
         metric: &'a MetricName,
-    ) -> impl Iterator<Item = &'a ChangepointWatcher> {
+    ) -> impl Iterator<Item = &'a ChangepointWatcher> + use<'a> {
         self.branches
             .get(&head_id)
             .and_then(|branch_id| self.watchers.get(&(*branch_id, testbed_id, measure)))
+            .map(|MeasureWatchers { watchers, filters }| {
+                watchers.iter().zip(filters.matches(variant))
+            })
             .into_iter()
             .flatten()
-            .filter(move |watcher| watcher.watch.watches_line(variant, metric))
+            .filter(|(watcher, matches)| *matches && watcher.metric == *metric)
+            .map(|(watcher, _)| watcher)
     }
 }
 
@@ -148,22 +190,24 @@ mod tests {
     use bencher_json::{
         DateTime, MeasureUuid, MetricName, ModelTest, ParameterFilter, ParameterSet, ThresholdUuid,
     };
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
     use pretty_assertions::assert_eq;
 
-    use super::ChangepointWatchers;
+    use super::{ChangepointWatchers, MAX_THRESHOLDS};
     use crate::{
         context::DbConnection,
         macros::sql::last_insert_rowid,
         model::project::{
             branch::head::HeadId,
+            report::{QueryReport, ReportId},
             testbed::TestbedId,
             threshold::{ThresholdId, model::ModelId},
         },
         schema,
         test_util::{
             BranchIds, ChangepointFixture, create_base_entities, create_branch_with_head,
-            create_changepoint_fixture, create_threshold_with_dimensions, setup_test_db,
+            create_changepoint_fixture, create_report, create_threshold_with_dimensions,
+            setup_test_db,
         },
     };
 
@@ -296,6 +340,140 @@ mod tests {
         assert_eq!(of_line(main.head_id, on_main, r#"{"size": 2}"#, &p99), []);
         assert_eq!(of_line(other.head_id, on_main, "{}", &value), []);
         assert_eq!(of_line(main.head_id, on_other, "{}", &value), []);
+    }
+
+    // Kills a read of every threshold however many keys their filters name, and a limit that is off
+    // by one.
+    #[test]
+    fn a_read_ends_with_the_limit() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let branch = create_branch_with_head(
+            &mut conn,
+            base.project_id,
+            &uuid(10),
+            "main",
+            "main",
+            &uuid(11),
+        );
+        let fixture = create_changepoint_fixture(&mut conn, base.project_id, branch, 0);
+        let report_id = create_report(
+            &mut conn,
+            &uuid(12),
+            base.project_id,
+            branch.head_id,
+            fixture.version_id,
+            fixture.line.testbed_id,
+        );
+        assert_eq!(held(&mut conn, &[report_id]), 1);
+        // With the threshold above, the limit.
+        for tail in [1, 2] {
+            let filter = keyed((MAX_THRESHOLDS >> 1) - usize::from(tail));
+            watch(&mut conn, branch, &fixture, Some(filter), None, tail);
+        }
+        assert_eq!(held(&mut conn, &[report_id]), 3);
+        // One past the limit, so whichever is read last is left out.
+        let p99 = "p99".parse().expect("a metric name");
+        watch(&mut conn, branch, &fixture, None, Some(p99), 3);
+        assert_eq!(held(&mut conn, &[report_id]), 3);
+    }
+
+    // Kills a second read of the thresholds that 2 reports share, which counts them twice.
+    #[test]
+    fn the_reports_of_one_branch_share_one_read() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let branch = create_branch_with_head(
+            &mut conn,
+            base.project_id,
+            &uuid(10),
+            "main",
+            "main",
+            &uuid(11),
+        );
+        let fixture = create_changepoint_fixture(&mut conn, base.project_id, branch, 0);
+        let report_ids = [12, 13].map(|tail| {
+            create_report(
+                &mut conn,
+                &uuid(tail),
+                base.project_id,
+                branch.head_id,
+                fixture.version_id,
+                fixture.line.testbed_id,
+            )
+        });
+        // Together over half of the limit, so a second read has room for some of them and never for
+        // all, in whatever order it reads them.
+        for tail in [1, 2] {
+            let filter = keyed((MAX_THRESHOLDS >> 2) + usize::from(tail));
+            watch(&mut conn, branch, &fixture, Some(filter), None, tail);
+        }
+        assert_eq!(held(&mut conn, &report_ids), 3);
+    }
+
+    // Kills a limit that each branch of the reports has to itself.
+    #[test]
+    fn the_reports_of_every_branch_share_one_limit() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let [main, feature, other] =
+            [("main", 1), ("feature", 2), ("other", 3)].map(|(name, tail)| {
+                create_branch_with_head(
+                    &mut conn,
+                    base.project_id,
+                    &uuid(10 * tail),
+                    name,
+                    name,
+                    &uuid(10 * tail + 1),
+                )
+            });
+        let fixture = create_changepoint_fixture(&mut conn, base.project_id, main, 0);
+        let report_ids = [(main, 1), (feature, 2), (other, 3)].map(|(branch, tail)| {
+            let filter = keyed(MAX_THRESHOLDS >> 1);
+            watch(&mut conn, branch, &fixture, Some(filter), None, tail);
+            create_report(
+                &mut conn,
+                &uuid(40 + tail),
+                base.project_id,
+                branch.head_id,
+                fixture.version_id,
+                fixture.line.testbed_id,
+            )
+        });
+        // `main` also has the fixture's own.
+        assert_eq!(
+            report_ids.map(|report_id| held(&mut conn, &[report_id])),
+            [2, 1, 1]
+        );
+        assert_eq!(held(&mut conn, &report_ids), 2);
+    }
+
+    /// A filter of 1 set that has so many keys.
+    fn keyed(keys: usize) -> ParameterFilter {
+        let set = (0..keys)
+            .map(|key| (key.to_string(), 0.into()))
+            .collect::<serde_json::Map<_, _>>();
+        ParameterFilter::new(vec![serde_json::from_value(set.into()).expect("a set")])
+    }
+
+    /// How many changepoint models the reports have together.
+    fn held(conn: &mut DbConnection, report_ids: &[ReportId]) -> usize {
+        let reports = report_ids
+            .iter()
+            .map(|report_id| {
+                schema::report::table
+                    .filter(schema::report::id.eq(report_id))
+                    .select(QueryReport::as_select())
+                    .first(conn)
+                    .expect("Failed to read the report")
+            })
+            .collect::<Vec<QueryReport>>();
+        ChangepointWatchers::of_reports(conn, &reports)
+            .expect("Failed to read the changepoint models")
+            .watchers
+            .values()
+            .map(|measure| measure.watchers.len())
+            .sum()
     }
 
     // Kills a line of a replaced head read as watched, since the detector scans none.

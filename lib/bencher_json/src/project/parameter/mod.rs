@@ -10,7 +10,7 @@ mod filter;
 #[cfg(feature = "db")]
 pub mod jsonb;
 
-pub use filter::{MAX_FILTER_SETS, ParameterFilter, ParameterFilterInput};
+pub use filter::{MAX_FILTER_SETS, ParameterFilter, ParameterFilterInput, ParameterFilters};
 
 /// The most keys one parameter set may carry as input, anchored to the number of
 /// metrics one measure may carry.
