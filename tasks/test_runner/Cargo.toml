@@ -24,7 +24,7 @@ libc.workspace = true
 anyhow.workspace = true
 bencher_api_tests = { workspace = true, optional = true }
 bencher_config = { workspace = true, optional = true, features = ["plus"] }
-bencher_json = { workspace = true, optional = true, features = ["plus", "server"] }
+bencher_json = { workspace = true, optional = true, features = ["plus", "server", "test-clock"] }
 bencher_output_protocol = { workspace = true, features = ["test-pprof"] }
 bencher_schema = { workspace = true, optional = true }
 camino.workspace = true

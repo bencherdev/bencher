@@ -1025,14 +1025,11 @@ fn missing_profile_scenarios() -> Vec<Scenario> {
             "profiled_job_out_of_time",
             "A job whose command outlasts its profile's time keeps its results, and says so",
             profile::remote::ENDLESS,
-            ProfiledJob {
-                timeout: 20,
-                ..ProfiledJob::giving(Outcome::Missing {
-                    reason: MissingProfileReason::ExecutionFailed,
-                    error: "the time ran out before the command ended",
-                    runs: 1,
-                })
-            },
+            ProfiledJob::outwaiting_its_profile(Outcome::Missing {
+                reason: MissingProfileReason::ExecutionFailed,
+                error: "the time ran out before the command ended",
+                runs: 1,
+            }),
         ),
         profiled_job(
             "profiled_job_no_time",
@@ -1078,9 +1075,8 @@ fn missing_profile_scenarios() -> Vec<Scenario> {
             "A slow upload of a profile ends within the profile's time, and the job keeps its results",
             profile::remote::STRIPPED,
             ProfiledJob {
-                timeout: 20,
                 event: Some(Event::SlowUpload),
-                ..ProfiledJob::giving(Outcome::Missing {
+                ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
                     reason: MissingProfileReason::UploadFailed,
                     error: "The execution's time ran out before the file was stored",
                     runs: 1,
@@ -1092,9 +1088,8 @@ fn missing_profile_scenarios() -> Vec<Scenario> {
             "A job whose runner is killed with its profile keeps its results, in time, and says so",
             profile::remote::C,
             ProfiledJob {
-                timeout: 20,
                 event: Some(Event::RunnerKilled),
-                ..ProfiledJob::giving(Outcome::Missing {
+                ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
                     reason: MissingProfileReason::ExecutionFailed,
                     error: "It ended with no result",
                     runs: 1,

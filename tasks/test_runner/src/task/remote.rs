@@ -30,8 +30,8 @@ const BIG: &str = "/out/big.bin";
 /// A file the image never writes.
 const MISSING: &str = "/out/missing.bin";
 const ITERATIONS: usize = 2;
-/// Far longer than the job's 2 runs, its pulls, and its uploads take.
-const JOB_WAIT: Duration = Duration::from_mins(5);
+/// Far longer than a job's runs, its pulls, and its uploads take.
+pub(super) const JOB_WAIT: Duration = Duration::from_mins(5);
 
 /// Far longer than a runner takes to kill 1 empty VM, and far shorter than a calibration.
 const STOP_WAIT: Duration = Duration::from_secs(10);
@@ -39,8 +39,9 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Where nothing listens, so a runner that asks for its update gets none.
 pub(super) const NO_UPDATES: &str = "http://127.0.0.1:9/";
 
-/// How long the server waits for a sign of life from a runner, less than most calibrations take.
-const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the server waits for a sign of life from a runner, less than most calibrations take. A runner
+/// gives one each second, so a machine that stalls for 3 seconds does not cost it its channel.
+pub(super) const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How many empty VMs a calibration boots.
 const CALIBRATION_RUNS: usize = 5;
