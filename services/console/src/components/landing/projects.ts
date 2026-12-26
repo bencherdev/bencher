@@ -27,7 +27,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.amazonaws.com/public.bencher.dev/case-study/microsoft.png",
 			slug: "snmalloc",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=dc041689-5eaf-4b70-b1c8-9da23594c030&heads=3caf3a2d-f6aa-4e58-b7de-92219e9b4616&testbeds=c7457113-7c66-42a7-ac72-ee4e74d9f300&benchmarks=e6fdc724-f1e4-477e-81eb-19185eaef02d%2Cf99f94fb-805f-4338-a5ce-13d261f91afc%2C24eb178e-d9d4-45d7-90ec-1c82dfb58ea2&measures=44c8d1f2-5a3e-4573-bc7d-79f80461103c&start_time=1781395200000&end_time=1789430400000&clear=true&tab=benchmarks&x_axis=version",
+				"branches=dc041689-5eaf-4b70-b1c8-9da23594c030&testbeds=c7457113-7c66-42a7-ac72-ee4e74d9f300&benchmarks=e6fdc724-f1e4-477e-81eb-19185eaef02d,f99f94fb-805f-4338-a5ce-13d261f91afc,ea4ae10d-4a4a-4d91-98bd-8ecc1e1b4019,84fe4262-37d8-4b28-a619-c1fdaab2ee75,32bb2365-d33d-44a9-adcd-83ced5986807&measures=44c8d1f2-5a3e-4573-bc7d-79f80461103c&window=92d",
 		},
 		{
 			name: "Google Sedpack",
@@ -35,7 +35,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/google.svg",
 			slug: "sedpack",
 			query:
-				"branches=e27f4617-5c19-4a91-a3f5-ca006bde2dd8&heads=e0f3701a-7886-4317-bf5c-ff04e2d0ccd1&testbeds=c83cc96a-a3b8-4c8e-88d3-d86c49caa12e&benchmarks=2fed029b-b64d-40ac-9d37-e4582ac6ad6b%2C7c8dfdfe-cc70-4928-8d09-841d7864984b&measures=37d645e6-8e9a-4731-8f16-28f12c22bd1c&upper_boundary=true&end_time=1754265600000&key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=3&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&start_time=1741996800000&lower_boundary=false&upper_value=false&lower_value=false&tab=branches&clear=true&branches_search=main",
+				"branches=e27f4617-5c19-4a91-a3f5-ca006bde2dd8&testbeds=c83cc96a-a3b8-4c8e-88d3-d86c49caa12e&benchmarks=2fed029b-b64d-40ac-9d37-e4582ac6ad6b,7c8dfdfe-cc70-4928-8d09-841d7864984b&measures=37d645e6-8e9a-4731-8f16-28f12c22bd1c&metrics=value&window=92d",
 		},
 		{
 			name: "GitLab Git",
@@ -43,7 +43,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/gitlab.svg",
 			slug: "git",
 			query:
-				"lower_value=false&upper_value=false&lower_boundary=false&upper_boundary=true&x_axis=date_time&branches=595859eb-071c-48e9-97cf-195e0a3d6ed1&testbeds=02dcb8ad-6873-494c-aabc-9a6237601308&benchmarks=5e5c6ae1-ec8e-4c25-b27d-dcf773d33a51%2C0eb509fd-c4a8-45f3-baca-2e7e4a89b0e8&measures=63dafffb-98c4-4c27-ba43-7112cae627fc&tab=plots&plots_search=0d7f6186-f80a-4fbe-9022-75b6caf5164e&key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&end_time=1745971200000&start_time=1740787200000&utm_medium=share&utm_source=bencher&utm_content=img&utm_campaign=perf%2Bimg&utm_term=git",
+				"branches=595859eb-071c-48e9-97cf-195e0a3d6ed1&testbeds=02dcb8ad-6873-494c-aabc-9a6237601308&benchmarks=196480c8-64d1-4768-a3e2-ac3c5f75a26e,b422ed57-2b09-474b-a85f-2d71ba7ca46b&measures=63dafffb-98c4-4c27-ba43-7112cae627fc&metrics=value&window=92d",
 		},
 	],
 	[
@@ -53,7 +53,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/conda.svg",
 			slug: "conda-tdj8rt90",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=67634f05-6858-4e0b-8c77-9222afaa78a3&heads=3075025a-cf38-4fbc-851c-fcbf223d35ee&testbeds=d32fdfd6-9631-4a16-b71c-da1e838eaf0f&benchmarks=fbbe288f-2b29-4395-977a-1254429d3ca5%2C08b608e7-8ebb-41ea-a579-9d812b05135c%2C0bad22f1-5340-45fd-9229-7f6cd114c48d&measures=d40e34c0-83a2-4f3e-926c-3f5870705694&start_time=1781395200000&end_time=1789430400000&upper_boundary=true&clear=true&tab=benchmarks",
+				"branches=67634f05-6858-4e0b-8c77-9222afaa78a3&testbeds=01a1e563-8c17-748a-8912-97748f982142&benchmarks=01a23216-0863-7028-8c4c-c86af6f1cabc&parameters={%22subcommand%22:%22update%22}&measures=d40e34c0-83a2-4f3e-926c-3f5870705694&metrics=median&window=92d",
 		},
 		{
 			name: "Firezone",
@@ -61,7 +61,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/firezone.svg",
 			slug: "firezone-1l75jv1z",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=455d0566-7315-404c-93e1-877e2732cc97&heads=455d0566-7315-404c-93e1-877e2732cc97&testbeds=258ac4fc-9cc9-4281-a45b-666cd8264371&benchmarks=f0008569-a7be-4f17-8f53-37abe7cbc31b%2Cb35d8c57-795d-4eac-9105-6911d81320a7%2Cdbebadcd-b0cf-4abd-a4f8-7274f064f6da&measures=a777fd3c-5f6c-4884-82e8-39cd8b2d30f1&start_time=1781395200000&end_time=1789430400000&clear=true&tab=benchmarks",
+				"branches=455d0566-7315-404c-93e1-877e2732cc97&testbeds=01a13d1e-48ae-7870-9912-8656d6d2b1fc&benchmarks=01a16165-7169-7b41-b848-4902327ec089,01a16165-7168-7d62-bc7a-488a0b617954,01a16165-7168-7d62-bc7a-485d561885e6,01a16165-7166-78b2-9f63-8e5e6daf098f,01a16165-7167-7b23-9d7f-61fee82b3f81,01a16165-7168-7d62-bc7a-48bbd7fc27ff,01a16165-7169-7b41-b848-493de28f1f45,01a16165-7165-7f70-b1df-4b721a451daf&measures=a777fd3c-5f6c-4884-82e8-39cd8b2d30f1&metrics=value&window=92d&x_axis=version",
 		},
 		{
 			name: "pnpm",
@@ -69,7 +69,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/pnpm.svg",
 			slug: "pnpm",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=b06c9054-8025-4f4d-973a-36e92a38ba01&heads=751ebac5-6f89-4ed7-889d-74b2b27c8bc8&testbeds=e76d4447-6105-4421-bd5f-092ab7013510&benchmarks=d9e5dbb5-fb8b-42b4-b5bd-6c3afc491616%2Ccbb1df50-ee25-4018-9aa3-9dd41b4d125f%2C94a7b145-0268-4341-904c-6caa15e85686&measures=d54343e2-b40b-4dec-a120-2fc6cb336362&start_time=1781395200000&end_time=1789430400000&clear=true&tab=benchmarks",
+				"branches=b06c9054-8025-4f4d-973a-36e92a38ba01&testbeds=b58edc2c-31ef-4847-8a0c-abedae7cf793&benchmarks=d9e5dbb5-fb8b-42b4-b5bd-6c3afc491616,5dea358b-796f-4493-a4c5-ad5b05cfda50,cbb1df50-ee25-4018-9aa3-9dd41b4d125f&measures=d54343e2-b40b-4dec-a120-2fc6cb336362&metrics=value&window=92d",
 		},
 	],
 	[
@@ -80,7 +80,7 @@ export const PROJECTS: Project[][] = [
 			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/servo-tlf.svg",
 			slug: "servo",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=52e1e9bb-959c-4171-a53d-e06bd694a6c1&heads=3dbe3681-11b1-4e30-b482-4ee72dc0960c&testbeds=d742c702-3842-4108-9d0c-2db74e57599a&measures=678e4118-c8a5-494d-8799-08abc3021cd5&start_time=1734048000000&end_time=1735236203000&lower_boundary=false&upper_boundary=false&clear=true&tab=benchmarks&benchmarks=c4da10d8-9539-4943-95ca-5e08df0cd6f9&benchmarks_search=servo",
+				"branches=52e1e9bb-959c-4171-a53d-e06bd694a6c1&testbeds=c3d5c9b3-4004-43fc-a0b2-48301886d64c,d5e49dbe-b866-453a-b6ac-1cc2c452b846&benchmarks=0df0380f-9809-45bc-b525-b6ad9d5fbe91,96786491-a97f-47f8-8b7b-2efaa45e0bd1,f7c6adb5-e702-42bc-902c-d2154b1e2428,6670b179-423d-4b8c-8881-9fe31efb5be2&measures=e71c685b-9ce9-4abc-a55d-a1de2ffe04fb&metrics=value&window=92d",
 		},
 		{
 			name: "Rustls",
@@ -93,12 +93,13 @@ export const PROJECTS: Project[][] = [
 			)}`,
 		},
 		{
-			name: "clap",
-			about: "A full featured, fast Command Line Argument Parser for Rust",
-			logo: "https://s3.us-east-1.amazonaws.com/public.bencher.dev/case-study/clap.png",
-			slug: "clap-rs-clap",
+			name: "Carbon",
+			about:
+				"Carbon Language's main repository: documents, design, implementation, and related tools",
+			logo: "https://avatars.githubusercontent.com/u/63681715?v=4",
+			slug: "carbon-lang",
 			query:
-				"key=true&reports_per_page=4&branches_per_page=8&testbeds_per_page=8&benchmarks_per_page=8&plots_per_page=8&reports_page=1&branches_page=1&testbeds_page=1&benchmarks_page=1&plots_page=1&branches=b920383c-b9ee-4bd6-94ea-8d101b55286a&heads=5eeccfee-4fdd-405a-8554-90cd945ee1c1&testbeds=551ebdbf-b50a-4813-9064-286d2e66888f&benchmarks=b0a8ca01-4418-485e-9446-81d2a9c62774&measures=04ff075b-dc09-4c77-909a-634352fd5b02&end_time=1767052800000&lower_boundary=false&upper_boundary=false&clear=true&start_time=1748908800000&tab=branches&branches_search=master",
+				"branches=01a1f1c1-5ac5-7237-800c-11f77869bd91&testbeds=01a1b486-d430-721d-8797-417f182de8d8&benchmarks=01a20b1e-377b-7565-9884-b68ef463c8b0&parameters={%22lang%22:%22carbon%22}&measures=01a1b486-c760-7143-a858-17658369f67c&window=92d",
 		},
 	],
 ];
