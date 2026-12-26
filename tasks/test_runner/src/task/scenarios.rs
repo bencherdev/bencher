@@ -2910,6 +2910,12 @@ fn profile_scenarios() -> Vec<Scenario> {
             profile::assert_rust,
         ),
         profiled(
+            "profile_in_step",
+            "A program that repeats its work in step with the sampler's mean period has the time of each of its parts",
+            profile::IN_STEP,
+            profile::assert_in_step,
+        ),
+        profiled(
             "profile_c",
             "A static glibc program's hot function is named with its direct caller, and the program is the profile's first mapping",
             profile::C,

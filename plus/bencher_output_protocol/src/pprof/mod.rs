@@ -53,8 +53,8 @@ pub fn encode(stacks: &Stacks, lines: &[Vec<Line>]) -> Vec<u8> {
     let cpu = profile.value_type("cpu", "nanoseconds");
     message.message(field::SAMPLE_TYPE, &samples);
     message.message(field::SAMPLE_TYPE, &cpu);
-    for (program, frames, samples) in merged(stacks, programs) {
-        let sample = profile.sample(program, frames, samples, *period);
+    for (program, frames, values) in merged(stacks, programs) {
+        let sample = profile.sample(program, frames, values);
         message.message(field::SAMPLE, &sample);
     }
     let mut comments = Vec::new();
@@ -163,22 +163,23 @@ mod field {
     }
 }
 
-/// The stacks with the names of their programs and their samples, in the order first seen, where those
-/// that differ only in what is not written count as 1.
+/// The stacks with the names of their programs, their samples, and the time that these stand for, in the
+/// order first seen, where those that differ only in what is not written count as 1.
 fn merged<'a>(
     stacks: &'a [Stack],
     programs: &'a [Program],
-) -> Vec<(Option<&'a str>, &'a [u32], u64)> {
+) -> Vec<(Option<&'a str>, &'a [u32], [u64; 2])> {
     let mut indexes = HashMap::new();
-    let mut merged: Vec<(Option<&str>, &[u32], u64)> = Vec::new();
+    let mut merged: Vec<(Option<&str>, &[u32], [u64; 2])> = Vec::new();
     for stack in stacks {
         let program = program(stack, programs).map(|program| program.name.as_str());
         let frames = stack.frames.as_slice();
         let index = *indexes.entry((program, frames)).or_insert(merged.len());
-        if let Some((_program, _frames, samples)) = merged.get_mut(index) {
+        if let Some((_program, _frames, [samples, time])) = merged.get_mut(index) {
             *samples = samples.saturating_add(stack.samples);
+            *time = time.saturating_add(stack.time);
         } else {
-            merged.push((program, frames, stack.samples));
+            merged.push((program, frames, [stack.samples, stack.time]));
         }
     }
     merged
@@ -240,23 +241,14 @@ impl Profile<'_> {
         message
     }
 
-    fn sample(
-        &mut self,
-        program: Option<&str>,
-        frames: &[u32],
-        samples: u64,
-        period: u64,
-    ) -> Message {
+    fn sample(&mut self, program: Option<&str>, frames: &[u32], values: [u64; 2]) -> Message {
         let locations: Vec<u64> = frames
             .iter()
             .filter_map(|frame| self.location(*frame))
             .collect();
         let mut message = Message::default();
         message.packed(field::sample::LOCATION_ID, locations);
-        message.packed(
-            field::sample::VALUE,
-            [samples, samples.saturating_mul(period)],
-        );
+        message.packed(field::sample::VALUE, values);
         if let Some(program) = program {
             let mut label = Message::default();
             label.integer(field::label::KEY, self.strings.index("comm"));
@@ -541,6 +533,7 @@ mod tests {
         Stack {
             program,
             samples,
+            time: 1_000 * samples + 1,
             frames: frames.to_vec(),
             callers: Vec::new(),
         }
@@ -603,8 +596,9 @@ mod tests {
         }
     }
 
-    // Kills a swapped field or value, a location that points at another's mapping or function, inlined
-    // lines in the wrong order, and a count that is left out.
+    // Kills a swapped field or value, a time that is the count of samples times the period, a location
+    // that points at another's mapping or function, inlined lines in the wrong order, and a count that
+    // is left out.
     #[test]
     fn another_reader_reads_back_every_part_of_a_profile() {
         let lines = vec![
@@ -649,9 +643,9 @@ mod tests {
         assert_eq!(
             samples,
             [
-                ("comm=bench".to_owned(), vec![3, 3 * 1_003_009]),
-                ("comm=bench".to_owned(), vec![2, 2 * 1_003_009]),
-                (String::new(), vec![1, 1_003_009]),
+                ("comm=bench".to_owned(), vec![3, 3_001]),
+                ("comm=bench".to_owned(), vec![2, 2_001]),
+                (String::new(), vec![1, 1_001]),
             ]
         );
         let kinds: Vec<_> = profile
@@ -713,7 +707,7 @@ mod tests {
         let [sample] = profile.samples.as_slice() else {
             panic!("1 sample");
         };
-        assert_eq!(sample.values[0], 12);
+        assert_eq!(sample.values, [12, 12_003]);
         assert_eq!(profile.addresses, [5000]);
     }
 

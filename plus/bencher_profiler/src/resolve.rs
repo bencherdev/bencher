@@ -426,6 +426,7 @@ mod tests {
             stacks: vec![Stack {
                 program: None,
                 samples: 1,
+                time: 1,
                 frames: vec![0, 1],
                 callers: Vec::new(),
             }],
@@ -447,6 +448,7 @@ mod tests {
             stacks: vec![Stack {
                 program: None,
                 samples: 1,
+                time: 1,
                 frames: vec![0],
                 callers: Vec::new(),
             }],
@@ -529,6 +531,7 @@ mod tests {
                 .map(|(frame, samples)| Stack {
                     program: None,
                     samples,
+                    time: samples,
                     frames: vec![frame],
                     callers: Vec::new(),
                 })

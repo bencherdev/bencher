@@ -53,7 +53,7 @@ pub(super) struct Folder<O> {
     /// By their pids, each with only its last one.
     runtimes: Table<u32, Runtime>,
     programs: Table<Program, Program>,
-    stacks: HashMap<Key, u64>,
+    stacks: HashMap<Key, Sampled>,
     counts: Counts,
 }
 
@@ -64,6 +64,13 @@ struct Key {
     program: Option<u32>,
     frames: Vec<u32>,
     callers: Vec<Caller>,
+}
+
+/// How often a stack was sampled.
+struct Sampled {
+    samples: u64,
+    /// The time that these samples stand for, in nanoseconds.
+    time: u64,
 }
 
 struct Process {
@@ -138,7 +145,8 @@ where
         }
     }
 
-    pub(super) fn add(&mut self, record: &Record<'_>) {
+    /// Takes 1 record, which if it is a sample stands for `each` nanoseconds.
+    pub(super) fn add(&mut self, record: &Record<'_>, each: u64) {
         self.forget_ended(record.time);
         match &record.event {
             Event::Fork { pid, parent } if pid == parent => {
@@ -150,7 +158,7 @@ where
             Event::Exec { pid, name } => self.exec(*pid, name, record.time),
             Event::Exit { pid } => self.exit(*pid, record.time),
             Event::Map(map) => self.map(map, record.time),
-            Event::Sample(sample) => self.sample(sample),
+            Event::Sample(sample) => self.sample(sample, each),
         }
     }
 
@@ -167,9 +175,10 @@ where
         } = self;
         let mut stacks: Vec<_> = stacks
             .into_iter()
-            .map(|(key, samples)| Stack {
+            .map(|(key, Sampled { samples, time })| Stack {
                 program: key.program,
                 samples,
+                time,
                 frames: key.frames,
                 callers: key.callers,
             })
@@ -350,7 +359,7 @@ where
         self.maps.index(&mut self.room, 0, map, || map)
     }
 
-    fn sample(&mut self, sample: &Sample<'_>) {
+    fn sample(&mut self, sample: &Sample<'_>, each: u64) {
         let pid = sample.pid;
         if let Some(process) = self.processes.get_mut(&pid)
             && process.is_starting
@@ -414,23 +423,28 @@ where
                     callers,
                 })
             });
-        if !key.is_some_and(|key| self.count(key)) {
+        if !key.is_some_and(|key| self.count(key, each)) {
             self.counts.overflowed += 1;
         }
     }
 
     /// Whether the table had the stack, or room for it.
-    fn count(&mut self, key: Key) -> bool {
-        if let Some(samples) = self.stacks.get_mut(&key) {
-            *samples += 1;
+    fn count(&mut self, key: Key, each: u64) -> bool {
+        if let Some(sampled) = self.stacks.get_mut(&key) {
+            sampled.samples += 1;
+            sampled.time = sampled.time.saturating_add(each);
             return true;
         }
-        let cost = size_of::<(Key, u64)>()
+        let cost = size_of::<(Key, Sampled)>()
             + key.frames.len() * size_of::<u32>()
             + key.callers.len() * size_of::<Caller>();
         let has_room = spend(&mut self.room, cost);
         if has_room {
-            self.stacks.insert(key, 1);
+            let sampled = Sampled {
+                samples: 1,
+                time: each,
+            };
+            self.stacks.insert(key, sampled);
         }
         has_room
     }
@@ -655,6 +669,7 @@ mod tests {
     /// Where the kernel's `execve` is.
     const EXECVE: Range<u64> = 200..300;
 
+    /// Each sample stands for its own time and 1000 ns more.
     fn folded(ring: &Ring) -> Stacks {
         folded_with(ring, vec![EXECVE], |_event, _time| None)
     }
@@ -668,7 +683,7 @@ mod tests {
         while let Some(length) = records::length(bytes) {
             let (record, rest) = bytes.split_at(length);
             if let Some(record) = records::read(record) {
-                folder.add(&record);
+                folder.add(&record, 1_000 + record.time);
             }
             bytes = rest;
         }
@@ -750,8 +765,8 @@ mod tests {
     }
 
     // Kills a leaf looked up 1 byte early, a caller looked up at its return address, kernel frames
-    // under the user's, stacks that are equal but stay apart, and a thread start's return to 0 that
-    // reads as a frame outside every mapping.
+    // under the user's, stacks that are equal but stay apart, a sample that counts for another's time,
+    // and a thread start's return to 0 that reads as a frame outside every mapping.
     #[test]
     fn equal_stacks_are_1_with_a_count() {
         let mut ring = started();
@@ -769,6 +784,9 @@ mod tests {
                 ("bench: k90 k80 /bin/bench+4100".to_owned(), 1),
             ]
         );
+        let mut times: Vec<_> = stacks.stacks.iter().map(|stack| stack.time).collect();
+        times.sort_unstable();
+        assert_eq!(times, [1_003, 1_001 + 1_002]);
         assert_eq!(stacks.counts, Counts::default());
     }
 

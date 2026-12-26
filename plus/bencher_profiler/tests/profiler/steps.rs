@@ -93,6 +93,7 @@ fn sampled(path: &Path) -> Stacks {
         stacks: vec![Stack {
             program: Some(0),
             samples: 5,
+            time: 7_000_000,
             frames: vec![0, 1],
             callers: vec![
                 Caller {
@@ -168,7 +169,7 @@ fn each_step_gives_a_whole_profile_better_than_the_last() {
     assert_eq!(*line, 7);
     for profile in &profiles {
         assert_eq!(profile.addresses.len(), 3, "an unused candidate is in it");
-        assert_eq!(profile.samples[0].values[0], 5);
+        assert_eq!(profile.samples[0].values, [5, 7_000_000]);
     }
 }
 
