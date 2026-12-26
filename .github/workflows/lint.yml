@@ -44,6 +44,12 @@ jobs:
         run: rustup component add clippy
       - name: Run clippy
         run: ./scripts/clippy.sh
+      # All features at once hide a feature that a crate uses and does not ask for.
+      - name: Check the API, the CLI, and the docs reference on their own
+        run: |
+          cargo check --locked -p gen_types
+          cargo check --locked -p bencher_cli
+          cargo check --locked -p gen_docs
 
   check_generated:
     name: Check Generated
@@ -55,33 +61,19 @@ jobs:
       - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         with:
           mold-version: ${{ inputs.mold-version }}
-      - name: Generate OpenAPI Spec
-        run: cargo gen-spec
-      - name: Check OpenAPI Spec for changes
-        run: git diff --exit-code
+      # Cargo Test checks the OpenAPI spec and the docs reference, which come from builds of the API and the CLI.
       - name: Install Typeshare CLI
         env:
           INPUTS_TYPESHARE_VERSION: ${{ inputs.typeshare-version }}
-        run: cargo install typeshare-cli --version "$INPUTS_TYPESHARE_VERSION" --locked
+        run: cargo install typeshare-cli --version "$INPUTS_TYPESHARE_VERSION" --locked --debug
       - name: Generate Typescript Types
-        run: cargo gen-ts
+        working-directory: ./services/console
+        run: npm run typeshare
       - name: Check Typescript Types for changes
         run: git diff --exit-code
-      - name: Generate Unix CLI install scripts
-        run: cargo gen-installer cli sh
-      - name: Check Unix CLI install script for changes
-        run: git diff --exit-code
-      - name: Generate Windows CLI install scripts
-        run: cargo gen-installer cli ps1
-      - name: Check Windows CLI install script for changes
-        run: git diff --exit-code
-      - name: Generate Runner install script
-        run: cargo gen-installer runner
-      - name: Check Runner install script for changes
-        run: git diff --exit-code
-      - name: Generate docs reference
-        run: cargo gen-docs
-      - name: Check docs reference for changes
+      - name: Generate install scripts
+        run: cargo gen-installer
+      - name: Check install scripts for changes
         run: git diff --exit-code
       - name: Check one integration test binary per crate
         run: cargo merge-tests --check
