@@ -10,6 +10,7 @@ use crate::{
     parser::TaskSeedTest,
     task::{
         session::{ApiLog, BrowserSession, Readers},
+        test::cli_read::CliRead,
         unwrap_url,
     },
 };
@@ -36,6 +37,10 @@ pub(crate) const ADMIN_NAME: &str = "Eustace Bagge";
 pub(crate) const USER_EMAIL: &str = "muriel.bagge@nowhere.com";
 pub(crate) const USER_NAME: &str = "Muriel Bagge";
 const INVITEE_EMAIL: &str = "katz@nowhere.com";
+
+const ACTIVE: &[&str] = &["--status", "active"];
+const SILENCED: &[&str] = &["--status", "silenced"];
+const SILENCED_AND_ARCHIVED: &[&str] = &["--status", "silenced", "--archived"];
 
 const REPO_NAME: &str = "bencher";
 const NO_GIT_NAME: &str = "Project";
@@ -122,33 +127,15 @@ impl SeedTest {
             .to_string_lossy()
             .to_string();
 
-        // cargo run -- org ls --host http://localhost:6610 --key $BENCHER_API_KEY
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["org", "ls", HOST_ARG, host, KEY_ARG, key])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let organizations: bencher_json::JsonOrganizations =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let organizations = self.read(Some(key), &["org", "ls"])?;
+        let as_admin = self.read(Some(admin_key), &["org", "view", ORG_SLUG])?;
+        let as_user = self.read(Some(key), &["org", "view", ORG_SLUG])?;
+        let organizations: bencher_json::JsonOrganizations = organizations.json()?;
         assert_eq!(organizations.0.len(), 1);
-
-        // cargo run -- org view --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["org", "view", HOST_ARG, host, KEY_ARG, admin_key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonOrganization =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        let admin_muriel_bagge_org_uuid = json.uuid;
-
-        // cargo run -- org view --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["org", "view", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonOrganization =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        let muriel_bagge_org_uuid = json.uuid;
-        assert_eq!(admin_muriel_bagge_org_uuid, muriel_bagge_org_uuid);
+        let as_admin: bencher_json::JsonOrganization = as_admin.json()?;
+        let as_user: bencher_json::JsonOrganization = as_user.json()?;
+        let muriel_bagge_org_uuid = as_user.uuid;
+        assert_eq!(as_admin.uuid, muriel_bagge_org_uuid);
 
         // An invitation needs a browser session signed in within the last 10 minutes, and the
         // invitee accepts it with a session of their own, signed in by the emailed code.
@@ -160,69 +147,31 @@ impl SeedTest {
             .accept_invite(&secret)?;
         assert_eq!(organization.slug.to_string(), ORG_SLUG);
 
-        // cargo run -- project ls --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["project", "ls", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let projects: bencher_json::JsonProjects =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(projects.0.len(), 0);
+        let projects = self.read(Some(key), &["project", "ls", ORG_SLUG])?;
+        assert_eq!(projects.json::<bencher_json::JsonProjects>()?.0.len(), 0);
 
         // cargo run -- project create --host http://localhost:6610 --key $BENCHER_API_KEY --name "The Computer" --slug the-computer muriel-bagge
         let json = self.create_project(&readers.user.key)?;
         assert_eq!(json.bmf_version, bencher_json::BmfVersion::V1);
 
-        // cargo run -- project ls --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["project", "ls", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let projects: bencher_json::JsonProjects =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(projects.0.len(), 1);
-
-        // cargo run -- project view --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["project", "view", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonProject =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- project view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "project",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonProject =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- branch ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["branch", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let branches: bencher_json::JsonBranches =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(branches.0.len(), 0);
-
-        // cargo run -- branch ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["branch", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let branches: bencher_json::JsonBranches =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(branches.0.len(), 0);
+        let projects = self.read(Some(key), &["project", "ls", ORG_SLUG])?;
+        let views = self.read_with_and_without(key, &["project", "view", PROJECT_SLUG])?;
+        let branches = self.read_with_and_without(key, &["branch", "ls", PROJECT_SLUG])?;
+        let testbeds = self.read_with_and_without(key, &["testbed", "ls", PROJECT_SLUG])?;
+        let measures = self.read_with_and_without(key, &["measure", "ls", PROJECT_SLUG])?;
+        assert_eq!(projects.json::<bencher_json::JsonProjects>()?.0.len(), 1);
+        for view in views {
+            view.json::<bencher_json::JsonProject>()?;
+        }
+        for branches in branches {
+            assert_eq!(branches.json::<bencher_json::JsonBranches>()?.0.len(), 0);
+        }
+        for testbeds in testbeds {
+            assert_eq!(testbeds.json::<bencher_json::JsonTestbeds>()?.0.len(), 0);
+        }
+        for measures in measures {
+            assert_eq!(measures.json::<bencher_json::JsonMeasures>()?.0.len(), 0);
+        }
 
         // cargo run -- branch create --host http://localhost:6610 --key $BENCHER_API_KEY --name master --slug master the-computer
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -244,67 +193,6 @@ impl SeedTest {
         let _json: bencher_json::JsonBranch =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- branch ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["branch", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let branches: bencher_json::JsonBranches =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(branches.0.len(), 1);
-
-        // cargo run -- branch ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["branch", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let branches: bencher_json::JsonBranches =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(branches.0.len(), 1);
-
-        // cargo run -- branch view --host http://localhost:6610 the-computer master
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["branch", "view", HOST_ARG, host, PROJECT_SLUG, BRANCH_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonBranch =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- branch view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer master
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "branch",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            BRANCH_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonBranch =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- testbed ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["testbed", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let testbeds: bencher_json::JsonTestbeds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(testbeds.0.len(), 0);
-
-        // cargo run -- testbed ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["testbed", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let testbeds: bencher_json::JsonTestbeds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(testbeds.0.len(), 0);
-
         // cargo run -- testbed create --host http://localhost:6610  --name Base --slug base the-computer
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
@@ -324,74 +212,6 @@ impl SeedTest {
         let assert = cmd.assert().success();
         let _json: bencher_json::JsonTestbed =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- testbed ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["testbed", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let testbeds: bencher_json::JsonTestbeds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(testbeds.0.len(), 1);
-
-        // cargo run -- testbed ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["testbed", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let testbeds: bencher_json::JsonTestbeds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(testbeds.0.len(), 1);
-
-        // cargo run -- testbed view --host http://localhost:6610 the-computer base
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "testbed",
-            "view",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            TESTBED_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonTestbed =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- testbed view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer base
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "testbed",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            TESTBED_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonTestbed =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- measure ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["measure", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let measures: bencher_json::JsonMeasures =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(measures.0.len(), 0);
-
-        // cargo run -- measure ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["measure", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let measures: bencher_json::JsonMeasures =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(measures.0.len(), 0);
 
         // cargo run -- measure create --host http://localhost:6610 --key $BENCHER_API_KEY --name Screams --slug screams --units "Decibels (dB)" the-computer
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -415,55 +235,33 @@ impl SeedTest {
         let _json: bencher_json::JsonMeasure =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- measure ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["measure", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let measures: bencher_json::JsonMeasures =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(measures.0.len(), 1);
-
-        // cargo run -- measure ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["measure", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let measures: bencher_json::JsonMeasures =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(measures.0.len(), 1);
-
-        // cargo run -- measure view --host http://localhost:6610 the-computer screams
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "measure",
-            "view",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            MEASURE_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonMeasure =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- measure view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer screams
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "measure",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            MEASURE_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonMeasure =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let branches = self.read_with_and_without(key, &["branch", "ls", PROJECT_SLUG])?;
+        let branch =
+            self.read_with_and_without(key, &["branch", "view", PROJECT_SLUG, BRANCH_SLUG])?;
+        let testbeds = self.read_with_and_without(key, &["testbed", "ls", PROJECT_SLUG])?;
+        let testbed =
+            self.read_with_and_without(key, &["testbed", "view", PROJECT_SLUG, TESTBED_SLUG])?;
+        let measures = self.read_with_and_without(key, &["measure", "ls", PROJECT_SLUG])?;
+        let measure =
+            self.read_with_and_without(key, &["measure", "view", PROJECT_SLUG, MEASURE_SLUG])?;
+        for branches in branches {
+            assert_eq!(branches.json::<bencher_json::JsonBranches>()?.0.len(), 1);
+        }
+        for view in branch {
+            view.json::<bencher_json::JsonBranch>()?;
+        }
+        for testbeds in testbeds {
+            assert_eq!(testbeds.json::<bencher_json::JsonTestbeds>()?.0.len(), 1);
+        }
+        for view in testbed {
+            view.json::<bencher_json::JsonTestbed>()?;
+        }
+        for measures in measures {
+            assert_eq!(measures.json::<bencher_json::JsonMeasures>()?.0.len(), 1);
+        }
+        for view in measure {
+            view.json::<bencher_json::JsonMeasure>()?;
+        }
 
         // A new key needs a browser session signed in within the last 10 minutes.
         let project_key_created = readers
@@ -535,31 +333,12 @@ impl SeedTest {
         );
         let _json: bencher_json::JsonReport = serde_json::from_slice(&output.stdout).unwrap();
 
-        // cargo run -- threshold ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["threshold", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let thresholds: bencher_json::JsonThresholds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(thresholds.0.len(), 0);
-
-        // cargo run -- threshold ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "threshold",
-            "ls",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let thresholds: bencher_json::JsonThresholds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(thresholds.0.len(), 0);
+        for thresholds in self.read_with_and_without(key, &["threshold", "ls", PROJECT_SLUG])? {
+            assert_eq!(
+                thresholds.json::<bencher_json::JsonThresholds>()?.0.len(),
+                0
+            );
+        }
 
         // cargo run -- threshold create --host http://localhost:6610 --key $BENCHER_API_KEY --branch master --testbed base --measure latency --test t --upper-boundary 0.99 the-computer
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -587,81 +366,23 @@ impl SeedTest {
         let threshold: bencher_json::JsonThreshold =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- threshold ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["threshold", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let thresholds: bencher_json::JsonThresholds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(thresholds.0.len(), 1);
-
-        // cargo run -- threshold ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "threshold",
-            "ls",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let thresholds: bencher_json::JsonThresholds =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(thresholds.0.len(), 1);
-
-        // cargo run -- threshold view --host http://localhost:6610 the-computer [threshold.uuid]
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "threshold",
-            "view",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            &threshold.uuid.to_string(),
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonThreshold =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- threshold view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer [threshold.uuid]
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "threshold",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            &threshold.uuid.to_string(),
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonThreshold =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // cargo run -- alert ls --host http://localhost:6610 --key $BENCHER_API_KEY the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, KEY_ARG, key, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
+        let threshold_uuid = threshold.uuid.to_string();
+        let thresholds = self.read_with_and_without(key, &["threshold", "ls", PROJECT_SLUG])?;
+        let threshold =
+            self.read_with_and_without(key, &["threshold", "view", PROJECT_SLUG, &threshold_uuid])?;
+        let alerts = self.read_with_and_without(key, &["alert", "ls", PROJECT_SLUG])?;
+        for thresholds in thresholds {
+            assert_eq!(
+                thresholds.json::<bencher_json::JsonThresholds>()?.0.len(),
+                1
+            );
+        }
+        for view in threshold {
+            view.json::<bencher_json::JsonThreshold>()?;
+        }
+        for alerts in alerts {
+            assert_eq!(alerts.json::<bencher_json::JsonAlerts>()?.0.len(), 0);
+        }
 
         let mut hash = Hash::new();
         for i in 0..30i32 {
@@ -767,16 +488,7 @@ impl SeedTest {
                 serde_json::from_slice(&assert.get_output().stdout).unwrap();
         }
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(self.alert_counts([&[]])?, [0]);
 
         // cargo run -- run --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch master --branch-reset --testbed base --quiet bencher mock
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -820,16 +532,7 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(self.alert_counts([&[]])?, [0]);
 
         // cargo run -- run --host http://localhost:6610 --key $PROJECT_KEY --project the-computer --branch feature-branch --branch-start-point master --testbed base --quiet bencher mock
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -869,16 +572,7 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(self.alert_counts([&[]])?, [0]);
 
         // This shouldn't generate any alerts because we reset the thresholds on the start point branch
         // cargo run -- run --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch feature-branch --branch-start-point master --testbed base --quiet bencher mock
@@ -917,15 +611,9 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
+        assert_eq!(self.alert_counts([&[]])?, [0]);
 
+        // The list of reports orders them by the second they start in, and this one must be the first.
         std::thread::sleep(std::time::Duration::from_secs(1));
 
         // This should generate alerts because we are using the measure that has a thresholds set for it on the start point branch
@@ -967,22 +655,11 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
+        assert_eq!(self.alert_counts([&[]])?, [5]);
 
-        // cargo run -- report ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["report", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let reports: bencher_json::JsonReports =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let reports = self.read(None, &["report", "ls", PROJECT_SLUG])?;
+        let expanded = self.read(None, &["report", "ls", "--expand", PROJECT_SLUG])?;
+        let reports: bencher_json::JsonReports = reports.json()?;
         // The reports list collapses the results and alerts by default
         for report in &reports.0 {
             assert!(
@@ -1004,13 +681,7 @@ impl SeedTest {
         assert_eq!(first_report.counts.alerts.total, 5);
         assert_eq!(first_report.counts.alerts.active, 5);
 
-        // cargo run -- report ls --host http://localhost:6610 --expand the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["report", "ls", HOST_ARG, host, "--expand", PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let reports: bencher_json::JsonReports =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let reports: bencher_json::JsonReports = expanded.json()?;
         // Expanded reports include the full results and alerts,
         // and the counts are consistent with them
         for report in &reports.0 {
@@ -1024,8 +695,6 @@ impl SeedTest {
         }
         let first_report = reports.0.first().unwrap();
         assert_eq!(first_report.counts.alerts.total, 5);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // Reset the feature branch
         // cargo run -- run --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch master --branch-reset --testbed base --quiet bencher mock
@@ -1059,49 +728,8 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
-
         // These alerts should be silenced
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status active
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "active",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
+        assert_eq!(self.alert_counts([&[], ACTIVE, SILENCED])?, [5, 0, 5]);
 
         // Archive the `feature-branch` branch
         // cargo run -- archive --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch feature-branch
@@ -1124,67 +752,10 @@ impl SeedTest {
             "Successfully archived the branch (feature-branch).\n"
         );
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // These alerts should be silenced
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status active
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "active",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-            "--archived",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
+        assert_eq!(
+            self.alert_counts([&[], ACTIVE, SILENCED, SILENCED_AND_ARCHIVED])?,
+            [0, 0, 0, 5]
+        );
 
         // Unarchive the `feature-branch` branch
         // cargo run -- archive --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch feature-branch
@@ -1207,81 +778,10 @@ impl SeedTest {
             "Successfully unarchived the branch (feature-branch).\n"
         );
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
-
-        // These alerts should be silenced
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status active
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "active",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-            "--archived",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 0);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["alert", "ls", HOST_ARG, host, PROJECT_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
+        assert_eq!(
+            self.alert_counts([&[], ACTIVE, SILENCED, SILENCED_AND_ARCHIVED])?,
+            [5, 0, 5, 0]
+        );
         // Generate alerts on the master branch using already defined Thresholds
         // cargo run -- run --host http://localhost:6610 --key $BENCHER_API_KEY --project the-computer --branch master --testbed base --quiet bencher mock --pow 10
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1316,76 +816,17 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            "--per-page",
-            "255",
-            PROJECT_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 10);
-
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status active
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "active",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        assert_eq!(self.alert_counts([&[], ACTIVE])?, [10, 5]);
+        let silenced = self.read(None, &["alert", "ls", PROJECT_SLUG, "--status", "silenced"])?;
+        let alerts: bencher_json::JsonAlerts = silenced.json()?;
         assert_eq!(alerts.0.len(), 5);
 
-        // cargo run -- alert ls --host http://localhost:6610 the-computer --status silenced
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "ls",
-            HOST_ARG,
-            host,
-            PROJECT_SLUG,
-            "--status",
-            "silenced",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let alerts: bencher_json::JsonAlerts =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(alerts.0.len(), 5);
-
-        // cargo run -- alert get --host http://localhost:6610 --key $BENCHER_API_KEY the-computer [alert.uuid]
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "alert",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            #[expect(clippy::indexing_slicing, reason = "test asserts alerts exist above")]
-            alerts.0[0].uuid.to_string().as_str(),
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _alert: bencher_json::JsonAlert =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        let alert = alerts.0.first().expect("test asserts alerts exist above");
+        self.read(
+            Some(key),
+            &["alert", "view", PROJECT_SLUG, &alert.uuid.to_string()],
+        )?
+        .json::<bencher_json::JsonAlert>()?;
 
         // If the start point hash is missing, fall back to the start point branch's latest version
         // https://github.com/bencherdev/bencher/issues/450
@@ -1424,8 +865,6 @@ impl SeedTest {
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
         // The hash doesn't exist, so it falls back to the start point branch's latest version
         assert!(json.branch.head.start_point.is_some(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
@@ -1470,8 +909,6 @@ impl SeedTest {
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
         // If the start point hash does not exist, fall back to the start point branch's latest version
         // https://github.com/bencherdev/bencher/issues/774
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1508,8 +945,6 @@ impl SeedTest {
         // The hash doesn't exist, so it falls back to the start point branch's latest version
         assert!(json.branch.head.start_point.is_some(), "{json:?}");
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
         // If the start point branch does not exist, fall back to no start point
         // https://github.com/bencherdev/bencher/issues/774
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1545,8 +980,6 @@ impl SeedTest {
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
         // The start point branch doesn't exist, so there is no start point
         assert!(json.branch.head.start_point.is_none(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // Anonymous report
         // It should use the same on-the-fly project across multiple runs
@@ -1604,8 +1037,6 @@ impl SeedTest {
             }
         }
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
         // Anonymous report with project slug
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
@@ -1632,8 +1063,6 @@ impl SeedTest {
         let organization_uuid = json.project.organization;
         let organization_uuid_str = organization_uuid.to_string();
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
         // Claim the organization
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
@@ -1653,8 +1082,6 @@ impl SeedTest {
         assert_eq!(json.name.as_ref(), self.project_name());
         assert_eq!(json.slug.to_string(), UNCLAIMED_SLUG);
         assert!(json.claimed.is_some(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // Claimed report with project slug
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1682,8 +1109,6 @@ impl SeedTest {
         assert_eq!(json.project.name.as_ref(), self.project_name());
         assert_eq!(json.project.slug.to_string(), UNCLAIMED_SLUG);
         assert!(json.project.claimed.is_some(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // On-the-fly project for user
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1713,8 +1138,6 @@ impl SeedTest {
         assert_eq!(json.project.slug, anonymous_project.slug);
         assert!(json.project.claimed.is_some(), "{json:?}");
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
         // On-the-fly project for user with project slug
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
@@ -1741,8 +1164,6 @@ impl SeedTest {
         assert_eq!(json.project.name.as_ref(), self.project_name());
         assert_eq!(json.project.slug.to_string(), CLAIMED_SLUG);
         assert!(json.project.claimed.is_some(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // Another on-the-fly project for user with project slug
         let bencher_one = "bencher-one";
@@ -1772,8 +1193,6 @@ impl SeedTest {
         assert_eq!(json.project.name.as_ref(), format!("{project_name} (1)"));
         assert_eq!(json.project.slug.to_string(), bencher_one);
         assert!(json.project.claimed.is_some(), "{json:?}");
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
 
         // Yet another on-the-fly project for user with project slug
         let bencher_two = "bencher-two";
@@ -2166,13 +1585,61 @@ impl SeedTest {
         println!("Setting up the runner test: {}", self.url);
 
         let readers = Readers::sign_in(&self.url, &self.api_log)?;
+        self.runner_setup(&readers)?;
+        Ok(readers)
+    }
+
+    /// Sign the readers in to Bencher Cloud, and check the caps on its sign-in emails.
+    #[cfg(feature = "plus")]
+    pub fn exec_cloud_sign_in(&self) -> anyhow::Result<Readers> {
+        println!("Signing in to Bencher Cloud: {}", self.url);
+
+        let readers = Readers::sign_in(&self.url, &self.api_log)?;
+        self.sign_in_email_caps()?;
+        Ok(readers)
+    }
+
+    /// Only what a deployed server can fail after a local one ran the whole seed: the limits and
+    /// the plans that Bencher Cloud's config turns on, and what the runner test needs.
+    #[cfg(feature = "plus")]
+    pub fn exec_deployed(&self, readers: &Readers) -> anyhow::Result<()> {
+        println!("Checking Bencher Cloud's limits and plans: {}", self.url);
+
+        self.runner_setup(readers)?;
+        self.unclaimed_limit()?;
+        self.sso_needs_a_plan(readers)?;
+        self.server_stats(readers)
+    }
+
+    #[cfg(feature = "plus")]
+    fn runner_setup(&self, readers: &Readers) -> anyhow::Result<()> {
         let admin_key = &readers.admin.key;
         self.create_project(&readers.user.key)?;
         self.create_spec(admin_key, "Test Spec", &["--sandbox", "firecracker"])?;
         self.create_runner(admin_key, "Test Runner")?;
         self.add_runner_spec(admin_key, "test-spec", "test-runner")?;
-        self.create_no_sandbox_runner(admin_key)?;
-        Ok(readers)
+        self.create_no_sandbox_runner(admin_key)
+    }
+
+    /// Start a CLI command that only reads, as the reader who holds `key` or as one with none.
+    fn read(&self, key: Option<&str>, args: &[&str]) -> anyhow::Result<CliRead> {
+        CliRead::start(&self.url, key, args)
+    }
+
+    /// Start a CLI command that only reads as 2 readers: one with no key, and one who holds `key`.
+    fn read_with_and_without(&self, key: &str, args: &[&str]) -> anyhow::Result<[CliRead; 2]> {
+        Ok([self.read(None, args)?, self.read(Some(key), args)?])
+    }
+
+    /// How many alerts of the project each of `filters` leaves, as a reader with no key sees them.
+    fn alert_counts<const N: usize>(&self, filters: [&[&str]; N]) -> anyhow::Result<[usize; N]> {
+        let list = ["alert", "ls", PROJECT_SLUG, "--per-page", "255"];
+        let reads = filters.map(|filter| self.read(None, &[&list[..], filter].concat()));
+        let mut counts = [0; N];
+        for (count, read) in counts.iter_mut().zip(reads) {
+            *count = read?.json::<bencher_json::JsonAlerts>()?.0.len();
+        }
+        Ok(counts)
     }
 
     fn create_project(&self, key: &UserKey) -> anyhow::Result<bencher_json::JsonProject> {
@@ -2288,21 +1755,11 @@ impl SeedTest {
     #[cfg(feature = "plus")]
     fn plus_exec(&self, readers: &Readers) -> anyhow::Result<()> {
         if self.is_bencher_cloud {
-            self.bencher_cloud_exec(readers)?;
-        } else {
-            self.bencher_self_hosted_exec(readers)?;
+            self.unclaimed_limit()?;
+            self.sign_in_email_caps()?;
         }
-
-        let host = self.url.as_ref();
-        let admin_key = readers.admin.key.as_ref();
-
-        // cargo run -- server stats --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["server", "stats", HOST_ARG, host, KEY_ARG, admin_key])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _json: bencher_json::JsonServerStats =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        self.sso_needs_a_plan(readers)?;
+        self.server_stats(readers)?;
 
         self.runner_spec_exec(readers)?;
 
@@ -2332,65 +1789,20 @@ impl SeedTest {
         assert_eq!(AsRef::<str>::as_ref(&spec.slug), "test-spec");
         let spec_uuid = spec.uuid;
 
-        // List specs
-        // cargo run -- spec list --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["spec", "list", HOST_ARG, host, KEY_ARG, admin_key])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let specs: bencher_json::JsonSpecs =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(specs.0.len(), 1);
-
-        // View spec
-        // cargo run -- spec view --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY test-spec
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "spec",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "test-spec",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let spec: bencher_json::JsonSpec =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(spec.uuid, spec_uuid);
+        let specs = self.read(Some(admin_key), &["spec", "list"])?;
+        let spec = self.read(Some(admin_key), &["spec", "view", "test-spec"])?;
+        assert_eq!(specs.json::<bencher_json::JsonSpecs>()?.0.len(), 1);
+        assert_eq!(spec.json::<bencher_json::JsonSpec>()?.uuid, spec_uuid);
 
         // Create a runner
         // cargo run -- runner create --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --name "Test Runner"
         let runner_key = self.create_runner(&readers.admin.key, "Test Runner")?;
         let runner_uuid = runner_key.uuid;
 
-        // List runners
-        // cargo run -- runner list --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["runner", "list", HOST_ARG, host, KEY_ARG, admin_key])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let runners: bencher_json::JsonRunners =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(runners.0.len(), 1);
-
-        // View runner (no specs assigned yet)
-        // cargo run -- runner view --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY test-runner
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "test-runner",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let runner: bencher_json::JsonRunner =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let runners = self.read(Some(admin_key), &["runner", "list"])?;
+        let runner = self.read(Some(admin_key), &["runner", "view", "test-runner"])?;
+        assert_eq!(runners.json::<bencher_json::JsonRunners>()?.0.len(), 1);
+        let runner: bencher_json::JsonRunner = runner.json()?;
         assert_eq!(runner.uuid, runner_uuid);
         assert_eq!(runner.name.as_ref(), "Test Runner");
         assert!(runner.specs.is_empty(), "Expected no specs for new runner");
@@ -2404,22 +1816,9 @@ impl SeedTest {
             "Expected spec to be assigned to runner"
         );
 
-        // View runner again (spec should now be assigned)
-        // cargo run -- runner view --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY test-runner
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "test-runner",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let runner: bencher_json::JsonRunner =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let runner: bencher_json::JsonRunner = self
+            .read(Some(admin_key), &["runner", "view", "test-runner"])?
+            .json()?;
         assert_eq!(runner.specs.len(), 1, "Expected one spec for runner");
         assert_eq!(
             runner.specs.first().copied(),
@@ -2541,23 +1940,9 @@ impl SeedTest {
         let _json: bencher_json::JsonReport =
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
 
-        // Verify testbed spec is cleared
-        // cargo run -- testbed view --host http://localhost:6610 --key $BENCHER_API_KEY the-computer base
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "testbed",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            PROJECT_SLUG,
-            "base",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let testbed: bencher_json::JsonTestbed =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let testbed: bencher_json::JsonTestbed = self
+            .read(Some(key), &["testbed", "view", PROJECT_SLUG, "base"])?
+            .json()?;
         assert!(
             testbed.spec.is_none(),
             "Expected spec to be cleared after --spec-reset"
@@ -2690,7 +2075,9 @@ impl SeedTest {
         // The detector scans the lines after the report returns.
         let started = std::time::Instant::now();
         let changepoints = loop {
-            let changepoints = self.changepoint_list(None, None)?;
+            let changepoints = self
+                .changepoint_list(None, None)?
+                .json::<bencher_json::JsonChangepoints>()?;
             anyhow::ensure!(
                 changepoints.0.len() <= 2,
                 "More than 2 changepoints: {changepoints:?}"
@@ -2709,9 +2096,6 @@ impl SeedTest {
             "The detector confirmed 2 changepoints in {:?}",
             started.elapsed()
         );
-        let changepoints_with_key = self.changepoint_list(Some(key), None)?;
-        assert_eq!(changepoints_with_key.0.len(), 2);
-
         let mut benchmarks = changepoints
             .0
             .iter()
@@ -2726,22 +2110,24 @@ impl SeedTest {
             .expect("a changepoint on bencher::mock_0")
             .uuid;
 
-        // cargo run -- changepoint view --host http://localhost:6610 --key $BENCHER_API_KEY changepoints [changepoint.uuid]
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "changepoint",
-            "view",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            CHANGEPOINT_PROJECT_SLUG,
-            &dismissed_uuid.to_string(),
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let changepoint: bencher_json::JsonChangepoint =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let changepoints_with_key = self.changepoint_list(Some(key), None)?;
+        let changepoint = self.read(
+            Some(key),
+            &[
+                "changepoint",
+                "view",
+                CHANGEPOINT_PROJECT_SLUG,
+                &dismissed_uuid.to_string(),
+            ],
+        )?;
+        assert_eq!(
+            changepoints_with_key
+                .json::<bencher_json::JsonChangepoints>()?
+                .0
+                .len(),
+            2
+        );
+        let changepoint: bencher_json::JsonChangepoint = changepoint.json()?;
         assert_eq!(changepoint.status, ChangepointStatus::Active);
         assert_eq!(
             changepoint
@@ -2784,8 +2170,10 @@ impl SeedTest {
             serde_json::from_slice(&assert.get_output().stdout).unwrap();
         assert_eq!(changepoint.status, ChangepointStatus::Dismissed);
 
-        for reader_key in [None, Some(key)] {
-            let active = self.changepoint_list(reader_key, Some("active"))?;
+        let active = [None, Some(key)].map(|key| self.changepoint_list(key, Some("active")));
+        let dismissed = [None, Some(key)].map(|key| self.changepoint_list(key, Some("dismissed")));
+        for active in active {
+            let active = active?.json::<bencher_json::JsonChangepoints>()?;
             assert_eq!(active.0.len(), 1, "{active:?}");
             assert!(
                 active
@@ -2794,7 +2182,9 @@ impl SeedTest {
                     .all(|changepoint| changepoint.uuid != dismissed_uuid),
                 "{active:?}"
             );
-            let dismissed = self.changepoint_list(reader_key, Some("dismissed"))?;
+        }
+        for dismissed in dismissed {
+            let dismissed = dismissed?.json::<bencher_json::JsonChangepoints>()?;
             assert_eq!(dismissed.0.len(), 1, "{dismissed:?}");
             assert!(
                 dismissed
@@ -2854,120 +2244,108 @@ impl SeedTest {
         Ok(serde_json::from_slice(&assert.get_output().stdout)?)
     }
 
-    /// The changepoints of the changepoint project, as a reader with `key` or with none sees them,
-    /// with `status` or the list's default.
+    /// Read the changepoints of the changepoint project, as a reader with `key` or with none sees
+    /// them, with `status` or the list's default.
     #[cfg(feature = "plus")]
-    fn changepoint_list(
-        &self,
-        key: Option<&str>,
-        status: Option<&str>,
-    ) -> anyhow::Result<bencher_json::JsonChangepoints> {
-        // cargo run -- changepoint list --host http://localhost:6610 [--key $BENCHER_API_KEY] [--status status] changepoints
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["changepoint", "list", HOST_ARG, self.url.as_ref()]);
-        if let Some(key) = key {
-            cmd.args([KEY_ARG, key]);
+    fn changepoint_list(&self, key: Option<&str>, status: Option<&str>) -> anyhow::Result<CliRead> {
+        let list = ["changepoint", "list", CHANGEPOINT_PROJECT_SLUG];
+        match status {
+            Some(status) => self.read(key, &[&list[..], &["--status", status]].concat()),
+            None => self.read(key, &list),
         }
-        if let Some(status) = status {
-            cmd.args(["--status", status]);
-        }
-        cmd.arg(CHANGEPOINT_PROJECT_SLUG).current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
     }
 
     #[cfg(feature = "plus")]
+    fn server_stats(&self, readers: &Readers) -> anyhow::Result<()> {
+        self.read(Some(readers.admin.key.as_ref()), &["server", "stats"])?
+            .json::<bencher_json::JsonServerStats>()?;
+        Ok(())
+    }
+
+    /// An unclaimed organization may have 255 metrics a day: a run that finds 250 is taken, and one
+    /// that finds 255 is refused.
+    #[cfg(feature = "plus")]
     #[expect(
         clippy::panic_in_result_fn,
-        reason = "integration test exercises full cloud workflow"
+        reason = "integration test exercises the limit of an unclaimed organization"
     )]
-    fn bencher_cloud_exec(&self, readers: &Readers) -> anyhow::Result<()> {
-        let host = self.url.as_ref();
-        let admin_key = readers.admin.key.as_ref();
-        let key = readers.user.key.as_ref();
+    fn unclaimed_limit(&self) -> anyhow::Result<()> {
+        const UNCLAIMED_MAX: &str = "unclaimed-max";
+        const MOCK: [&str; 3] = ["mock", "--seed", PERFECT_SEED];
+        const FIFTY_BY_FIVE: [&str; 12] = [
+            "--count",
+            "50",
+            "--measure",
+            "one",
+            "--measure",
+            "two",
+            "--measure",
+            "three",
+            "--measure",
+            "four",
+            "--measure",
+            "five",
+        ];
+
         let bencher_cmd = Command::cargo_bin(BENCHER_CMD)?
             .get_program()
             .to_string_lossy()
             .to_string();
-
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
-        // Another unclaimed project
-        // 5 metics x 51 runs = 255 metrics
-        let unclaimed_max = "unclaimed-max";
-        for _ in 0..51 {
+        let run = |mock_args: &[&str]| -> anyhow::Result<Command> {
             let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
             cmd.args([
                 "run",
                 HOST_ARG,
-                host,
+                self.url.as_ref(),
                 PROJECT_ARG,
-                unclaimed_max,
+                UNCLAIMED_MAX,
                 "--format",
                 "json",
                 "--quiet",
                 &bencher_cmd,
-                "mock",
-                "--seed",
-                PERFECT_SEED,
             ])
+            .args(MOCK)
+            .args(mock_args)
             .current_dir(CLI_DIR);
-            let assert = cmd.assert().success();
+            Ok(cmd)
+        };
+
+        for (mock_args, metrics) in [(&FIFTY_BY_FIVE[..], 250), (&[], 5)] {
+            let assert = run(mock_args)?.assert().success();
             let json: bencher_json::JsonReport =
-                serde_json::from_slice(&assert.get_output().stdout).unwrap();
-            assert_eq!(json.project.slug.to_string(), unclaimed_max);
+                serde_json::from_slice(&assert.get_output().stdout)?;
+            assert_eq!(json.project.slug.to_string(), UNCLAIMED_MAX);
             assert!(json.project.claimed.is_none(), "{json:?}");
+            let lines: u32 = json.counts.results.iter().map(|counts| counts.lines).sum();
+            assert_eq!(lines, metrics);
         }
 
-        std::thread::sleep(std::time::Duration::from_secs(1));
-
-        // This run should fail as we hit the unclaimed rate limit
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "run",
-            HOST_ARG,
-            host,
-            PROJECT_ARG,
-            unclaimed_max,
-            "--format",
-            "json",
-            "--quiet",
-            &bencher_cmd,
-            "mock",
-            "--seed",
-            PERFECT_SEED,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().failure();
+        let assert = run(&[])?.assert().failure();
         let output = assert.get_output();
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("Status: 429 Too Many Requests"),
             "{output:?}"
         );
+        Ok(())
+    }
 
-        // An address at its cap of sign-in emails still lands on Check your inbox, with the wait,
-        // and no email goes out.
-        self.sign_in_email_caps("courage@nowhere.com")?;
-
-        // cargo run -- sso list --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["sso", "list", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonSsos =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(json.0.len(), 0);
-
-        // This should error for the Bencher Cloud admin, since the organization doesn't have an active Enterprise plan
+    /// The admin cannot add SSO to an organization with no Enterprise plan on Bencher Cloud, or no
+    /// valid license on Bencher Self-Hosted.
+    #[cfg(feature = "plus")]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "integration test exercises SSO without a plan"
+    )]
+    fn sso_needs_a_plan(&self, readers: &Readers) -> anyhow::Result<()> {
         // cargo run -- sso create --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --domain nowhere.com muriel-bagge
         let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
         cmd.args([
             "sso",
             "create",
             HOST_ARG,
-            host,
+            self.url.as_ref(),
             KEY_ARG,
-            admin_key,
+            readers.admin.key.as_ref(),
             "--domain",
             "nowhere.com",
             ORG_SLUG,
@@ -2980,23 +2358,22 @@ impl SeedTest {
             "{output:?}"
         );
 
-        // cargo run -- sso list --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["sso", "list", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonSsos =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(json.0.len(), 0);
-
+        let ssos: bencher_json::JsonSsos = self
+            .read(Some(readers.user.key.as_ref()), &["sso", "list", ORG_SLUG])?
+            .json()?;
+        assert_eq!(ssos.0.len(), 0);
         Ok(())
     }
 
-    /// Start sign-ins for `email` back to back until the address is at its cap, which must be its
+    /// Start sign-ins for an address back to back until it is at its cap, which must be its
     /// cap for the minute, since that is the lowest: the start at the cap answers with the minute's
     /// wait, and only the starts before it email the address.
+    ///
+    /// On Fly.io, no other request may run beside this: each one logs a line, and `flyctl` gives only the
+    /// newest 100, so they could push an email out of the log before it is counted.
     #[cfg(feature = "plus")]
-    fn sign_in_email_caps(&self, email: &str) -> anyhow::Result<()> {
+    fn sign_in_email_caps(&self) -> anyhow::Result<()> {
+        const EMAIL: &str = "courage@nowhere.com";
         /// More sign-ins than the default daily cap of an address allows.
         const ATTEMPTS: usize = 13;
         /// The longest wait the cap for the minute gives, in seconds: an email counts for the
@@ -3010,11 +2387,11 @@ impl SeedTest {
         let wait = loop {
             anyhow::ensure!(
                 sent < ATTEMPTS,
-                "{email} never reached its cap of sign-in emails in {ATTEMPTS} sign-ins"
+                "{EMAIL} never reached its cap of sign-in emails in {ATTEMPTS} sign-ins"
             );
-            let started = BrowserSession::start_sign_in(&self.url, email).map_err(|e| {
+            let started = BrowserSession::start_sign_in(&self.url, EMAIL).map_err(|e| {
                 anyhow::anyhow!(
-                    "Sign-in {sent} for {email} was refused before the address reached its cap: \
+                    "Sign-in {sent} for {EMAIL} was refused before the address reached its cap: \
                      {e}"
                 )
             })?;
@@ -3023,69 +2400,16 @@ impl SeedTest {
                 None => sent += 1,
             }
         };
-        anyhow::ensure!(sent > 0, "{email} was at a cap before any email");
+        anyhow::ensure!(sent > 0, "{EMAIL} was at a cap before any email");
         anyhow::ensure!(
             (1..=MINUTE_CAP_WAIT).contains(&wait),
-            "{email} reached a cap other than the minute's after {sent} emails: it waits {wait} \
+            "{EMAIL} reached a cap other than the minute's after {sent} emails: it waits {wait} \
              seconds"
         );
         let after = BrowserSession::start_sign_in(&self.url, AFTER_THE_CAP)?;
         anyhow::ensure!(after.wait.is_none(), "{AFTER_THE_CAP} was at its cap");
         self.api_log
-            .check_sign_in_emails(&mark, email, sent, AFTER_THE_CAP)
-    }
-
-    #[cfg(feature = "plus")]
-    #[expect(
-        clippy::panic_in_result_fn,
-        reason = "integration test exercises full self-hosted workflow"
-    )]
-    fn bencher_self_hosted_exec(&self, readers: &Readers) -> anyhow::Result<()> {
-        let host = self.url.as_ref();
-        let admin_key = readers.admin.key.as_ref();
-        let key = readers.user.key.as_ref();
-
-        // cargo run -- sso list --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["sso", "list", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonSsos =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(json.0.len(), 0);
-
-        // This should error for the self-hosted admin, since the organization doesn't have a valid license
-        // cargo run -- sso create --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --domain nowhere.com muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "sso",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--domain",
-            "nowhere.com",
-            ORG_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().failure();
-        let output = assert.get_output();
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("Status: 402 Payment Required"),
-            "{output:?}"
-        );
-
-        // cargo run -- sso list --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args(["sso", "list", HOST_ARG, host, KEY_ARG, key, ORG_SLUG])
-            .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonSsos =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-        assert_eq!(json.0.len(), 0);
-
-        Ok(())
+            .check_sign_in_emails(&mark, EMAIL, sent, AFTER_THE_CAP)
     }
 }
 

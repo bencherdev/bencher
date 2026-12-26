@@ -6,9 +6,6 @@ on:
       mold-version:
         type: string
         required: true
-      go-version:
-        type: string
-        required: true
       deploy-dev:
         type: boolean
         required: true
@@ -76,23 +73,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-rust
+      # What `API Smoke Test (overlay2)` built and passed with earlier in this run.
+      - name: Download Smoke Test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          cache-key: deploy-dev
-          mold-version: ${{ inputs.mold-version }}
-      - name: Install musl toolchain (for runner daemon)
-        run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
-          rustup target add x86_64-unknown-linux-musl
+          name: bencher-smoke-test
+      - name: Unpack Smoke Test
+        run: tar -xzf bencher-smoke-test.tar.gz
       - name: Enable KVM (for runner daemon)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Setup Go (for OCI conformance tests)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ inputs.go-version }}
       - name: Setup flyctl (for the sign-in codes in the API's logs)
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
       - name: Run Smoke Test
@@ -100,7 +92,8 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           RUST_BACKTRACE: full
           BENCHER_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
-        run: cargo test-api smoke dev
+          CARGO_BIN_EXE_bencher: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/debug/bencher
+        run: ./target/debug/test_api smoke dev --skip-build
       - name: OCI Conformance Test Summary
         if: always()
         run: |

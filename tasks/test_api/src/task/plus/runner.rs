@@ -1,9 +1,11 @@
+use std::io::Read as _;
 use std::process::Command;
 
 use assert_cmd::cargo::CommandCargoExt as _;
 use bencher_json::{
-    DateTime, JobStatus, JobUuid, JsonJob, JsonProjectKeyCreated, Url, UserKey,
+    DateTime, JobStatus, JobUuid, JsonJob, JsonProjectKeyCreated, JsonRunnerKey, Url, UserKey,
     runner::{JobCallbackState, JsonJobCallback},
+    system::config::DEFAULT_CHUNK_SIZE,
 };
 use pretty_assertions::assert_eq;
 #[cfg(unix)]
@@ -14,11 +16,16 @@ use crate::task::session::{ApiLog, Reader, Readers};
 use crate::task::test::seed_test::{
     BENCHER_CMD, CLI_DIR, HOST_ARG, KEY_ARG, PROJECT_SLUG, USER_EMAIL, USER_SLUG,
 };
-use crate::task::unwrap_url;
+use crate::task::{build_cli, cargo, unwrap_url};
 
 const DOCKER_IMAGE: &str = "ghcr.io/bencherdev/bencher:latest";
 const IMAGE_TAG: &str = "runner-test";
 const MOCK_IMAGE_TAG: &str = "runner-test-mock";
+const UNCLAIMED_SLUG: &str = "unclaimed-smoke-test";
+
+/// The registry stores a layer this large as 2 full parts and a rest, and any smaller than 1 part
+/// whole.
+const LARGE_LAYER_SIZE: u64 = 2 * DEFAULT_CHUNK_SIZE + 1024 * 1024;
 
 const DISPATCH_URL: &str = "https://api.github.com/repos/bencherdev/bencher/dispatches";
 const DISPATCH_BODY: &str = r#"{"event_type":"bencher_run","client_payload":{}}"#;
@@ -45,15 +52,25 @@ const TOKENLESS_DISPATCH: [&str; 4] = [
     DISPATCH_BODY,
 ];
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RunnerTest {
     url: Url,
     username: String,
     /// The seed's admin, who manages runners, and its user, whom the tests run as.
     readers: Readers,
     with_daemon: bool,
-    /// Run only the tests that push an image with Docker.
-    docker_push: bool,
+    tests: Tests,
+}
+
+/// Which tests of the daemons to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tests {
+    All,
+    /// Those that push an image with Docker.
+    DockerPush,
+    /// Those that a deployed server can fail after a local one passed them all: its registry's
+    /// host, logins, and storage, and the path of a Job to each runner and back.
+    Deployed,
 }
 
 impl TryFrom<TaskRunner> for RunnerTest {
@@ -77,7 +94,7 @@ impl TryFrom<TaskRunner> for RunnerTest {
             username,
             readers,
             with_daemon,
-            docker_push: false,
+            tests: Tests::All,
         })
     }
 }
@@ -90,14 +107,22 @@ impl RunnerTest {
             username: USER_EMAIL.to_owned(),
             readers: readers.clone(),
             with_daemon: true,
-            docker_push: false,
+            tests: Tests::All,
         }
     }
 
     /// Only the tests of [`Self::new`] that push an image with Docker.
     pub fn docker_push(url: Url, readers: &Readers) -> Self {
         Self {
-            docker_push: true,
+            tests: Tests::DockerPush,
+            ..Self::new(url, readers)
+        }
+    }
+
+    /// Only the tests of [`Self::new`] that a deployed server can fail after a local one passed.
+    pub fn deployed(url: Url, readers: &Readers) -> Self {
+        Self {
+            tests: Tests::Deployed,
             ..Self::new(url, readers)
         }
     }
@@ -111,8 +136,20 @@ impl RunnerTest {
     }
 
     pub fn exec(&self) -> anyhow::Result<()> {
+        build_cli()?;
         if self.with_daemon {
-            self.exec_with_daemon()
+            build()?;
+        } else if cfg!(target_os = "linux") {
+            build_static_cli()?;
+        }
+        build_images(&self.url)?;
+        self.test()
+    }
+
+    /// Run the tests with the programs that [`build`] built and the images of [`build_images`].
+    pub fn test(&self) -> anyhow::Result<()> {
+        if self.with_daemon {
+            self.test_with_daemon()
         } else {
             if docker_available() {
                 // Only test the unauthenticated push (no `bencher run --image`)
@@ -126,18 +163,13 @@ impl RunnerTest {
             };
             run_runner_test(&self.url, &self.username, self.user(), spec)?;
             run_image_project_runner_test(&self.url, self.key(), spec)?;
-            run_user_key_runner_test(&self.url, &self.username, self.user(), spec)?;
             run_project_key_runner_test(&self.url, &self.readers.admin, spec)
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "integration test exercises full daemon workflow"
-    )]
-    fn exec_with_daemon(&self) -> anyhow::Result<()> {
+    fn test_with_daemon(&self) -> anyhow::Result<()> {
         if !docker_available() {
-            anyhow::ensure!(!self.docker_push, "Docker not available");
+            anyhow::ensure!(self.tests == Tests::All, "Docker not available");
             println!("Skipping runner test: Docker not available");
             return Ok(());
         }
@@ -146,107 +178,15 @@ impl RunnerTest {
 
         let host = self.url.as_ref();
 
-        // Rotate the runner key to get a fresh one we can use
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "key",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            self.readers.admin.key.as_ref(),
-            "test-runner",
-        ])
-        .current_dir(CLI_DIR);
-        let output = cmd.output()?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Failed to rotate runner key: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let runner_key: bencher_json::JsonRunnerKey = serde_json::from_slice(&output.stdout)?;
+        // Fresh keys, since the API shows a key only once
+        let runner_key = self.rotate_runner_key("test-runner")?;
+        let no_sandbox_runner_key = self.rotate_runner_key("test-runner-no-sandbox")?;
 
-        // Rotate the no-sandbox runner key
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "key",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            self.readers.admin.key.as_ref(),
-            "test-runner-no-sandbox",
-        ])
-        .current_dir(CLI_DIR);
-        let output = cmd.output()?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Failed to rotate no-sandbox runner key: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let no_sandbox_runner_key: bencher_json::JsonRunnerKey =
-            serde_json::from_slice(&output.stdout)?;
-
-        // On Linux with KVM, build bencher-init and bencher-profiler for the musl
-        // target so they can be bundled into the runner binary. On other platforms
-        // (e.g. macOS), the runner runs in debug mode without KVM and needs neither.
-        let is_linux = cfg!(target_os = "linux");
-        let has_kvm = is_linux && camino::Utf8Path::new("/dev/kvm").exists();
-
-        if has_kvm {
-            let workspace_root = camino::Utf8PathBuf::try_from(std::env::current_dir()?)
-                .expect("workspace root should be valid UTF-8");
-            let target_triple = musl_target_triple()?;
-
-            println!("Building bencher-init and bencher-profiler ({target_triple})...");
-            let build_status = Command::new("cargo")
-                .args(["build", "--target", target_triple])
-                .args(["-p", "bencher_init", "-p", "bencher_profiler"])
-                .status()?;
-            anyhow::ensure!(
-                build_status.success(),
-                "Failed to build bencher-init and bencher-profiler"
-            );
-
-            let guest_binary = |name: &str| {
-                let path = workspace_root
-                    .join("target")
-                    .join(target_triple)
-                    .join("debug")
-                    .join(name);
-                anyhow::ensure!(path.exists(), "{name} not found at {path}");
-                Ok(path)
-            };
-            let init_path = guest_binary("bencher-init")?;
-            let profiler_path = guest_binary("bencher-profiler")?;
-
-            println!("Building runner (BENCHER_INIT_PATH={init_path})...");
-            let build_status = Command::new("cargo")
-                .args(["build", "--bin", "runner"])
-                .env("BENCHER_INIT_PATH", &init_path)
-                .env("BENCHER_PROFILER_PATH", &profiler_path)
-                .status()?;
-            anyhow::ensure!(build_status.success(), "Failed to build runner binary");
-
-            // Before the daemon tunes the host, which leaves this build few CPUs.
-            build_static_cli()?;
-        } else {
-            println!("Building runner (debug mode, no KVM)...");
-            let build_status = Command::new("cargo")
-                .args(["build", "--bin", "runner"])
-                .status()?;
-            anyhow::ensure!(build_status.success(), "Failed to build runner binary");
-
-            println!("Building bencher CLI...");
-            let build_status = Command::new("cargo")
-                .args(["build", "--bin", "bencher"])
-                .status()?;
-            anyhow::ensure!(build_status.success(), "Failed to build bencher CLI");
-        }
+        let has_kvm = has_kvm();
 
         // Only the jailed runner is elevated, and the no-sandbox runner below
         // stays unprivileged, proving it needs no root in the same run.
-        let elevated_runner = if has_kvm {
+        let mut elevated_runner = if has_kvm {
             Some(ElevatedRunner::start(host, runner_key.key.as_ref())?)
         } else {
             println!("Skipping Firecracker runner daemon (no KVM)");
@@ -273,7 +213,7 @@ impl RunnerTest {
 
         let no_sandbox_reader_handle = wait_for_polling(
             &mut no_sandbox_child,
-            "no-sandbox-runner",
+            NO_SANDBOX_RUNNER,
             std::time::Duration::from_secs(30),
         );
 
@@ -283,15 +223,42 @@ impl RunnerTest {
         } else {
             "no-sandbox-spec"
         };
-        let result = self.run_daemon_tests(spec, elevated_runner.is_some());
+        // Not a scoped thread, which would be joined after a daemon died too.
+        let tests = {
+            let test = self.clone();
+            let elevated = elevated_runner.is_some();
+            std::thread::spawn(move || test.run_daemon_tests(spec, elevated))
+        };
+        let elevated_child = elevated_runner.as_mut().map(|runner| &mut runner.child);
+        let death = watch_daemons(
+            &tests,
+            std::iter::once((NO_SANDBOX_RUNNER, &mut no_sandbox_child))
+                .chain(elevated_child.map(|child| (ELEVATED_RUNNER, child)))
+                .collect(),
+        );
 
         // Always kill both daemons, even if the test failed.
         let _kill = no_sandbox_child.kill();
         let _wait = no_sandbox_child.wait();
-        let _join = no_sandbox_reader_handle.join();
+        let no_sandbox_log = no_sandbox_reader_handle.join().unwrap_or_default();
         let elevated_log = elevated_runner.map(ElevatedRunner::stop);
 
-        let build_time_job = result?;
+        if let Some((label, status)) = death? {
+            let log = if label == ELEVATED_RUNNER {
+                elevated_log.unwrap_or_default()
+            } else {
+                no_sandbox_log
+            };
+            let last = log.len().saturating_sub(LAST_LINES);
+            let last: Vec<_> = log.into_iter().skip(last).collect();
+            anyhow::bail!(
+                "[{label}] died while the tests ran ({status}):\n{}",
+                last.join("\n")
+            );
+        }
+        let build_time_job = tests
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
         if let Some(log) = elevated_log {
             let records: Vec<serde_json::Value> = log
                 .iter()
@@ -306,24 +273,53 @@ impl RunnerTest {
         Ok(())
     }
 
+    fn rotate_runner_key(&self, runner: &str) -> anyhow::Result<JsonRunnerKey> {
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "runner",
+            "key",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            self.readers.admin.key.as_ref(),
+            runner,
+        ])
+        .current_dir(CLI_DIR);
+        let output = cmd.output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "Failed to rotate the key of {runner}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    }
+
     /// Run each test of the daemons, and return the build time Job when the elevated daemon ran it,
     /// since only that daemon's log is kept to check the Job against.
     fn run_daemon_tests(&self, spec: &str, elevated: bool) -> anyhow::Result<Option<BuildTimeJob>> {
-        let Self { url, username, .. } = self;
+        let Self {
+            url,
+            username,
+            tests,
+            ..
+        } = self;
 
-        // Every test that runs `docker push`
-        run_unclaimed_test(url)?;
+        // Every test that runs `docker push`, one after another, since Docker keeps one login for
+        // the registry.
+        let unclaimed_runs = if *tests == Tests::Deployed { 1 } else { 2 };
+        run_unclaimed_test(url, unclaimed_runs)?;
         run_runner_test(url, username, self.user(), spec)?;
-        run_user_key_runner_test(url, username, self.user(), spec)?;
         run_project_key_runner_test(url, &self.readers.admin, spec)?;
+        if *tests == Tests::Deployed {
+            return Ok(None);
+        }
         run_image_only_runner_test(url, username, self.user(), spec)?;
-        if self.docker_push {
+        if *tests == Tests::DockerPush {
             return Ok(None);
         }
 
         // Every test that runs an image pushed above
         run_image_project_runner_test(url, self.key(), spec)?;
-        run_no_sandbox_runner_test(url, self.key())?;
         run_iterations_runner_test(url, self.key())?;
         run_detach_runner_test(url, self.key())?;
         run_detach_failed_attach_test(url, self.key())?;
@@ -332,6 +328,53 @@ impl RunnerTest {
             .then(|| run_build_time_runner_test(url, self.key(), spec))
             .transpose()
     }
+}
+
+/// Whether the sandboxed runner can run here.
+fn has_kvm() -> bool {
+    cfg!(target_os = "linux") && camino::Utf8Path::new("/dev/kvm").exists()
+}
+
+/// Build the runner, and on Linux the static CLI that the images hold.
+pub fn build() -> anyhow::Result<()> {
+    if has_kvm() {
+        let target_triple = musl_target_triple()?;
+        println!("Building bencher-init and bencher-profiler ({target_triple})...");
+        cargo(Command::new("cargo").args([
+            "build",
+            "--target",
+            target_triple,
+            "-p",
+            "bencher_init",
+            "-p",
+            "bencher_profiler",
+        ]))?;
+
+        // Bundled into the runner binary
+        let init_path = guest_binary(target_triple, "bencher-init")?;
+        let profiler_path = guest_binary(target_triple, "bencher-profiler")?;
+        println!("Building runner (BENCHER_INIT_PATH={init_path})...");
+        cargo(
+            Command::new("cargo")
+                .args(["build", "--bin", "runner"])
+                .env("BENCHER_INIT_PATH", &init_path)
+                .env("BENCHER_PROFILER_PATH", &profiler_path),
+        )?;
+    } else {
+        println!("Building runner (debug mode, no KVM)...");
+        cargo(Command::new("cargo").args(["build", "--bin", "runner"]))?;
+    }
+
+    if cfg!(target_os = "linux") {
+        build_static_cli()?;
+    }
+    Ok(())
+}
+
+fn guest_binary(target_triple: &str, name: &str) -> anyhow::Result<camino::Utf8PathBuf> {
+    let path = camino::Utf8PathBuf::try_from(static_dir(target_triple)?)?.join(name);
+    anyhow::ensure!(path.exists(), "{name} not found at {path}");
+    Ok(path)
 }
 
 /// Cleaned up on drop so a panic or early `?` cannot strand a root daemon, but a
@@ -344,6 +387,13 @@ struct ElevatedRunner {
     reader: Option<std::thread::JoinHandle<Vec<String>>>,
     state_dir: std::path::PathBuf,
 }
+
+/// The labels of the daemons' lines in the output
+const ELEVATED_RUNNER: &str = "runner";
+const NO_SANDBOX_RUNNER: &str = "no-sandbox-runner";
+
+/// How much of a dead daemon's log its error holds: a panic with its cause and its note
+const LAST_LINES: usize = 10;
 
 /// The daemon keeps image blobs across its Jobs, as a production runner does.
 const IMAGE_CACHE_SIZE: &str = "4294967296";
@@ -398,7 +448,7 @@ impl ElevatedRunner {
         };
         runner.reader = Some(wait_for_polling(
             &mut runner.child,
-            "runner",
+            ELEVATED_RUNNER,
             std::time::Duration::from_secs(30),
         ));
         Ok(runner)
@@ -628,50 +678,28 @@ pub fn docker_available() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Run the runner smoke test: pull a prebuilt image, push it to the API's OCI
-/// registry via Docker, then submit a job with `bencher run --image`.
+/// Run the runner smoke test: log in to the API's OCI registry with the user's email and a user
+/// key, push an image to it via Docker, then submit a job with `bencher run --image` as the holder
+/// of that key.
 #[expect(clippy::panic_in_result_fn, reason = "test harness")]
 pub fn run_runner_test(url: &Url, username: &str, user: &Reader, spec: &str) -> anyhow::Result<()> {
     let host = url.as_ref();
-    let key = &user.key;
 
     println!("Running runner smoke test against: {host}");
 
-    // On macOS, Docker Desktop runs the daemon in a VM where localhost is the
-    // VM's loopback, not the host. We need host.docker.internal for Docker
-    // commands, and the API server's registry_url must also use it so the auth
-    // realm URL is reachable from Docker's daemon.
-    // The runner daemon on the host also needs to resolve host.docker.internal,
-    // so we ensure it's in /etc/hosts.
-    let registry = if cfg!(target_os = "macos") {
-        let port = registry_host(host)?
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse::<u16>().ok())
-            .unwrap_or(bencher_json::BENCHER_API_PORT);
-        let docker_registry = format!("host.docker.internal:{port}");
-        println!("macOS detected, using Docker registry host: {docker_registry}");
-        ensure_hosts_entry()?;
-        ensure_insecure_registry(&docker_registry)?;
-        docker_registry
-    } else {
-        registry_for_api(host)?
-    };
-
-    let local_ref = format!("{registry}/{PROJECT_SLUG}:{IMAGE_TAG}");
-    println!("Step 1: Building local Docker image from the bencher CLI under test...");
-    docker_build_local_image(&local_ref)?;
-
-    // Step 2: Log in to the local OCI registry
-    println!("Step 2: Logging in to {registry}...");
-    let docker_key = user
+    println!("Step 1: Creating user key...");
+    let user_key = user
         .session
-        .create_user_key(USER_SLUG, "runner-test-login")?
+        .create_user_key(USER_SLUG, "runner-test-user-key")?
         .key;
-    docker_login(&registry, username, docker_key.as_ref())?;
+
+    let registry = docker_registry(url)?;
+    println!("Step 2: Logging in to {registry}...");
+    docker_login(&registry, username, user_key.as_ref())?;
 
     // Step 3: Push the image to the local registry
     println!("Step 3: Pushing image to {registry}...");
-    docker_push(&local_ref)?;
+    docker_push(&format!("{registry}/{PROJECT_SLUG}:{IMAGE_TAG}"))?;
 
     // Step 4: Submit a job via `bencher run --image`
     println!("Step 4: Submitting job via bencher run --image...");
@@ -682,7 +710,7 @@ pub fn run_runner_test(url: &Url, username: &str, user: &Reader, spec: &str) -> 
         HOST_ARG,
         host,
         KEY_ARG,
-        key.as_ref(),
+        user_key.as_ref(),
         "--project",
         PROJECT_SLUG,
         "--branch",
@@ -862,66 +890,6 @@ fn run_image_project_runner_test(url: &Url, key: &UserKey, spec: &str) -> anyhow
     assert!(json.job.is_some(), "Expected job UUID in report: {json:?}");
 
     println!("Image-derived project runner smoke test passed!");
-    Ok(())
-}
-
-/// Run the no-sandbox runner smoke test variant.
-///
-/// Similar to `run_runner_test` but submits to the `no-sandbox-spec` spec
-/// which does not use Firecracker sandboxing.
-#[expect(clippy::panic_in_result_fn, reason = "test harness")]
-fn run_no_sandbox_runner_test(url: &Url, key: &UserKey) -> anyhow::Result<()> {
-    let host = url.as_ref();
-
-    println!("Running no-sandbox runner smoke test against: {host}");
-
-    // The image should already be pushed from the first test
-    let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-    let image_ref = format!("{PROJECT_SLUG}:{IMAGE_TAG}");
-    let args = [
-        "run",
-        HOST_ARG,
-        host,
-        KEY_ARG,
-        key.as_ref(),
-        "--project",
-        PROJECT_SLUG,
-        "--branch",
-        "master",
-        "--testbed",
-        "base",
-        "--image",
-        &image_ref,
-        "--spec",
-        "no-sandbox-spec",
-        "--format",
-        "json",
-        "--quiet",
-        "--job-timeout",
-        "120",
-        "--job-poll-interval",
-        "1",
-        "--exec",
-        "mock",
-    ];
-    cmd.args(args).current_dir(CLI_DIR);
-    let output = cmd.output()?;
-    anyhow::ensure!(
-        output.status.success(),
-        "bencher run (no-sandbox) failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let json: bencher_json::JsonReport = serde_json::from_slice(&output.stdout)?;
-    assert_eq!(json.project.slug.to_string(), PROJECT_SLUG);
-    #[cfg(feature = "plus")]
-    assert!(
-        json.job.is_some(),
-        "Expected job UUID in no-sandbox report: {json:?}"
-    );
-
-    println!("No-sandbox runner smoke test passed!");
     Ok(())
 }
 
@@ -1226,100 +1194,6 @@ fn submit_callback_job(host: &str, key: &UserKey, callback: &[&str]) -> anyhow::
     Ok(job_uuid)
 }
 
-/// Run the runner smoke test with user key authentication.
-///
-/// Creates a `bencher_user_*` key, logs into Docker with the user's email as
-/// username and the key as password (the same `email:credential` shape as an
-/// API token login), pushes the image, and submits a job via `bencher run --key`.
-#[expect(clippy::panic_in_result_fn, reason = "test harness")]
-fn run_user_key_runner_test(
-    url: &Url,
-    email: &str,
-    user: &Reader,
-    spec: &str,
-) -> anyhow::Result<()> {
-    let host = url.as_ref();
-
-    println!("Running user key runner smoke test against: {host}");
-
-    // Step 1: Create a user key
-    println!("Step 1: Creating user key...");
-    let user_key = user
-        .session
-        .create_user_key(USER_SLUG, "runner-test-user-key")?
-        .key;
-
-    // Step 2: Docker login with the user's email as username and the user key as password
-    let registry = if cfg!(target_os = "macos") {
-        let port = registry_host(host)?
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse::<u16>().ok())
-            .unwrap_or(bencher_json::BENCHER_API_PORT);
-        format!("host.docker.internal:{port}")
-    } else {
-        registry_for_api(host)?
-    };
-    println!("Step 2: Docker login with user key to {registry}...");
-    docker_login(&registry, email, user_key.as_ref())?;
-
-    // Step 3: Push the image (already tagged from the previous test)
-    let local_ref = format!("{registry}/{PROJECT_SLUG}:{IMAGE_TAG}");
-    println!("Step 3: Pushing image with user key auth...");
-    docker_push(&local_ref)?;
-
-    // Step 4: Submit a job via `bencher run --key`
-    println!("Step 4: Submitting job via bencher run --key...");
-    let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-    let image_ref = format!("{PROJECT_SLUG}:{IMAGE_TAG}");
-    cmd.args([
-        "run",
-        HOST_ARG,
-        host,
-        KEY_ARG,
-        user_key.as_ref(),
-        "--project",
-        PROJECT_SLUG,
-        "--branch",
-        "master",
-        "--testbed",
-        "base",
-        "--image",
-        &image_ref,
-        "--spec",
-        spec,
-        "--format",
-        "json",
-        "--quiet",
-        "--job-timeout",
-        "120",
-        "--job-poll-interval",
-        "1",
-        "--exec",
-        "mock",
-    ])
-    .current_dir(CLI_DIR);
-    let output = cmd.output()?;
-    anyhow::ensure!(
-        output.status.success(),
-        "bencher run --key failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    // Step 5: Verify the results
-    println!("Step 5: Verifying results...");
-    let json: bencher_json::JsonReport = serde_json::from_slice(&output.stdout)?;
-    assert_eq!(json.project.slug.to_string(), PROJECT_SLUG);
-    #[cfg(feature = "plus")]
-    assert!(
-        json.job.is_some(),
-        "Expected job UUID in user key report: {json:?}"
-    );
-
-    println!("User key runner smoke test passed!");
-    Ok(())
-}
-
 /// Run the runner smoke test with project key authentication.
 ///
 /// Creates a project key, logs into Docker with the project slug as username
@@ -1343,15 +1217,7 @@ fn run_project_key_runner_test(url: &Url, admin: &Reader, spec: &str) -> anyhow:
     let project_key = project_key_created.key;
 
     // Step 2: Docker login with project slug as username and project key as password
-    let registry = if cfg!(target_os = "macos") {
-        let port = registry_host(host)?
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse::<u16>().ok())
-            .unwrap_or(bencher_json::BENCHER_API_PORT);
-        format!("host.docker.internal:{port}")
-    } else {
-        registry_for_api(host)?
-    };
+    let registry = docker_registry(url)?;
     println!("Step 2: Docker login with project key to {registry}...");
     docker_login(&registry, PROJECT_SLUG, project_key.as_ref())?;
 
@@ -1483,25 +1349,7 @@ fn run_image_only_runner_test(
 
     println!("Running image-only runner smoke test against: {host}");
 
-    let registry = if cfg!(target_os = "macos") {
-        let port = registry_host(host)?
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse::<u16>().ok())
-            .unwrap_or(bencher_json::BENCHER_API_PORT);
-        let docker_registry = format!("host.docker.internal:{port}");
-        println!("macOS detected, using Docker registry host: {docker_registry}");
-        ensure_hosts_entry()?;
-        ensure_insecure_registry(&docker_registry)?;
-        docker_registry
-    } else {
-        registry_for_api(host)?
-    };
-
-    let local_ref = format!("{registry}/{PROJECT_SLUG}:{MOCK_IMAGE_TAG}");
-
-    println!("Building mock image (ENTRYPOINT includes `mock`)...");
-    docker_build_mock_image(&local_ref)?;
-
+    let registry = docker_registry(url)?;
     println!("Logging in to {registry}...");
     let docker_key = user
         .session
@@ -1510,7 +1358,7 @@ fn run_image_only_runner_test(
     docker_login(&registry, username, docker_key.as_ref())?;
 
     println!("Pushing mock image to {registry}...");
-    docker_push(&local_ref)?;
+    docker_push(&format!("{registry}/{PROJECT_SLUG}:{MOCK_IMAGE_TAG}"))?;
 
     println!("Submitting job via bencher run --image (no --exec)...");
     let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
@@ -1648,6 +1496,24 @@ fn ensure_insecure_registry(registry: &str) -> anyhow::Result<()> {
     }
 }
 
+/// The API's registry as Docker reaches it.
+///
+/// On macOS, Docker Desktop runs the daemon in a VM where localhost is the VM's loopback, not the
+/// host's, so Docker reaches the API through `host.docker.internal`. The API server's
+/// `registry_url` must use it too, so the auth realm URL is reachable from Docker's daemon.
+fn docker_registry(url: &Url) -> anyhow::Result<String> {
+    let host = url.as_ref();
+    if cfg!(target_os = "macos") {
+        let port = registry_host(host)?
+            .rsplit_once(':')
+            .and_then(|(_, p)| p.parse::<u16>().ok())
+            .unwrap_or(bencher_json::BENCHER_API_PORT);
+        Ok(format!("host.docker.internal:{port}"))
+    } else {
+        registry_for_api(host)
+    }
+}
+
 /// Map an API URL to its corresponding registry host for Docker operations.
 ///
 /// For known Bencher environments, returns the dedicated registry hostname.
@@ -1678,6 +1544,8 @@ fn registry_host(url: &str) -> anyhow::Result<String> {
     Ok(authority.to_owned())
 }
 
+/// A login an earlier run left behind would sign the push, with a key the database may no longer
+/// have.
 fn docker_logout(registry: &str) -> anyhow::Result<()> {
     let output = Command::new("docker").args(["logout", registry]).output()?;
     anyhow::ensure!(
@@ -1716,51 +1584,18 @@ fn docker_push(image: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Prepare an OCI image for unclaimed project testing.
-///
-/// Resolves the registry for the given API URL, builds the Docker image,
-/// and tags it for the target registry under the given project slug.
-/// Returns `(host, local_ref)` for use by push-only or push+run tests.
-fn prepare_unclaimed_image(url: &Url, slug: &str) -> anyhow::Result<(String, String)> {
-    let host = url.as_ref().to_owned();
-
-    let registry = if cfg!(target_os = "macos") {
-        let port = registry_host(&host)?
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse::<u16>().ok())
-            .unwrap_or(bencher_json::BENCHER_API_PORT);
-        let docker_registry = format!("host.docker.internal:{port}");
-        ensure_hosts_entry()?;
-        ensure_insecure_registry(&docker_registry)?;
-        docker_registry
-    } else {
-        registry_for_api(&host)?
-    };
-    // A login an earlier run left behind would sign the push, with a key the database may no
-    // longer have.
-    docker_logout(&registry)?;
-
-    let local_ref = format!("{registry}/{slug}:latest");
-
-    println!("Building local Docker image from the bencher CLI under test...");
-    docker_build_local_image(&local_ref)?;
-
-    Ok((host, local_ref))
-}
-
 /// Push-only smoke test for unclaimed projects.
 ///
-/// Builds an image and pushes it without `docker login`.
-/// Does NOT run `bencher run --image` — use `run_unclaimed_test` for the full
-/// push + run test (requires a running runner daemon).
+/// Pushes an image without `docker login`.
+/// It does not run `bencher run --image`: `run_unclaimed_test` is the full push and run test, which
+/// needs a running runner daemon.
 fn run_unclaimed_push_test(url: &Url) -> anyhow::Result<()> {
     println!("=== Unclaimed Push Smoke Test ===");
 
-    let (_host, local_ref) = prepare_unclaimed_image(url, "unclaimed-push-test")?;
-
-    // Intentionally NO docker login
+    let registry = docker_registry(url)?;
+    docker_logout(&registry)?;
     println!("Pushing without auth...");
-    docker_push(&local_ref)?;
+    docker_push(&format!("{registry}/{UNCLAIMED_SLUG}:latest"))?;
 
     println!("=== Unclaimed Push Smoke Test Passed ===");
     Ok(())
@@ -1768,20 +1603,18 @@ fn run_unclaimed_push_test(url: &Url) -> anyhow::Result<()> {
 
 /// Run the unclaimed project smoke test.
 ///
-/// Builds an image, pushes it without `docker login`, then runs
-/// `bencher run --image` without a token. Repeats the push + run sequence
-/// twice to verify the project stays unclaimed.
-fn run_unclaimed_test(url: &Url) -> anyhow::Result<()> {
+/// Pushes an image without `docker login`, then runs `bencher run --image` without a token.
+/// More than one of the `runs` verifies that the project stays unclaimed.
+fn run_unclaimed_test(url: &Url, runs: u32) -> anyhow::Result<()> {
     println!("=== Unclaimed Project Smoke Test ===");
 
-    let slug = "unclaimed-smoke-test";
-    let (host, local_ref) = prepare_unclaimed_image(url, slug)?;
-
-    // Intentionally NO docker login
-
-    // Run the full push + run sequence twice to verify the project stays unclaimed
-    run_unclaimed_push_and_run(&host, &local_ref, slug, 1)?;
-    run_unclaimed_push_and_run(&host, &local_ref, slug, 2)?;
+    let registry = docker_registry(url)?;
+    docker_logout(&registry)?;
+    let local_ref = format!("{registry}/{UNCLAIMED_SLUG}:latest");
+    for run in 1..=runs {
+        println!("--- Run {run}/{runs} ---");
+        run_unclaimed_push_and_run(url.as_ref(), &local_ref, UNCLAIMED_SLUG, run)?;
+    }
 
     println!("=== Unclaimed Project Smoke Test Passed ===");
     Ok(())
@@ -1794,8 +1627,6 @@ fn run_unclaimed_push_and_run(
     slug: &str,
     run: u32,
 ) -> anyhow::Result<()> {
-    println!("--- Run {run}/2 ---");
-
     println!("Pushing without auth...");
     docker_push(local_ref)?;
 
@@ -1838,73 +1669,103 @@ fn run_unclaimed_push_and_run(
 
     let json: bencher_json::JsonReport = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json.project.slug.to_string(), slug);
-    println!("Run {run}/2 passed!");
+    println!("Run {run} passed!");
     Ok(())
 }
 
-fn docker_build_local_image(tag: &str) -> anyhow::Result<()> {
-    docker_build_cli_image(tag, r#"["/usr/bin/bencher"]"#)
-}
+/// Build the images that the tests push, which sends the API nothing. A Job runs this tree's CLI,
+/// and on Linux a static build so the host's glibc never matters.
+pub fn build_images(url: &Url) -> anyhow::Result<()> {
+    if !docker_available() {
+        println!("Skipping the images of the runner test: Docker not available");
+        return Ok(());
+    }
 
-fn docker_build_mock_image(tag: &str) -> anyhow::Result<()> {
-    docker_build_cli_image(tag, r#"["/usr/bin/bencher", "mock"]"#)
-}
-
-/// A Job runs this tree's CLI, and on Linux a static build so the host's glibc never matters.
-fn docker_build_cli_image(tag: &str, entrypoint: &str) -> anyhow::Result<()> {
+    let registry = docker_registry(url)?;
     let (base, bencher_bin) = if cfg!(target_os = "macos") {
+        println!("macOS detected, using Docker registry host: {registry}");
+        ensure_hosts_entry()?;
+        ensure_insecure_registry(&registry)?;
         ("scratch", assert_cmd::cargo::cargo_bin(BENCHER_CMD))
     } else {
-        (DOCKER_IMAGE, build_static_cli()?)
+        (
+            DOCKER_IMAGE,
+            static_dir(musl_target_triple()?)?.join(BENCHER_CMD),
+        )
     };
     // The binary alone, so the build never sends the rest of the target dir.
     let build_context = std::env::temp_dir().join("bencher-runner-test-image");
     drop(std::fs::remove_dir_all(&build_context));
     std::fs::create_dir_all(&build_context)?;
     std::fs::copy(&bencher_bin, build_context.join(BENCHER_CMD))?;
-    std::fs::write(
-        build_context.join("Dockerfile"),
-        format!("FROM {base}\nCOPY bencher /usr/bin/bencher\nENTRYPOINT {entrypoint}\n"),
+
+    // Random bytes, which Docker cannot compress
+    std::io::copy(
+        &mut std::fs::File::open("/dev/urandom")?.take(LARGE_LAYER_SIZE),
+        &mut std::fs::File::create(build_context.join("large"))?,
     )?;
 
-    let status = Command::new("docker")
-        .args(["build", "-t", tag])
-        .arg(&build_context)
-        .status()?;
+    for (tag, copy_large, entrypoint) in [
+        (
+            format!("{registry}/{UNCLAIMED_SLUG}:latest"),
+            "COPY large /large\n",
+            r#"["/usr/bin/bencher"]"#,
+        ),
+        (
+            format!("{registry}/{PROJECT_SLUG}:{IMAGE_TAG}"),
+            "",
+            r#"["/usr/bin/bencher"]"#,
+        ),
+        (
+            format!("{registry}/{PROJECT_SLUG}:{MOCK_IMAGE_TAG}"),
+            "",
+            r#"["/usr/bin/bencher", "mock"]"#,
+        ),
+    ] {
+        println!("Building {tag} from the bencher CLI under test...");
+        std::fs::write(
+            build_context.join("Dockerfile"),
+            format!(
+                "FROM {base}\nCOPY bencher /usr/bin/bencher\n{copy_large}ENTRYPOINT {entrypoint}\n"
+            ),
+        )?;
+        let status = Command::new("docker")
+            .args(["build", "-t", &tag])
+            .arg(&build_context)
+            .status()?;
+        anyhow::ensure!(status.success(), "docker build {tag} failed");
+    }
 
     drop(std::fs::remove_dir_all(&build_context));
-    anyhow::ensure!(status.success(), "docker build {tag} failed");
     Ok(())
 }
 
-fn build_static_cli() -> anyhow::Result<std::path::PathBuf> {
+/// Every push, pull, and unpack of an image carries the CLI, so it is stripped.
+fn build_static_cli() -> anyhow::Result<()> {
     let target_triple = musl_target_triple()?;
     println!("Building bencher CLI ({target_triple})...");
-    let status = Command::new("cargo")
-        .args([
-            "build",
-            "--target",
-            target_triple,
-            "-p",
-            "bencher_cli",
-            "--bin",
-            BENCHER_CMD,
-        ])
-        .status()?;
-    anyhow::ensure!(
-        status.success(),
-        "Failed to build the bencher CLI for {target_triple}"
-    );
+    cargo(Command::new("cargo").args([
+        "rustc",
+        "--target",
+        target_triple,
+        "-p",
+        "bencher_cli",
+        "--bin",
+        BENCHER_CMD,
+        "--",
+        "-C",
+        "strip=symbols",
+    ]))
+}
 
-    let host_bin = assert_cmd::cargo::cargo_bin(BENCHER_CMD);
-    let target_dir = host_bin
+/// Where Cargo puts the debug builds for `target_triple`, in the target dir of this program.
+fn static_dir(target_triple: &str) -> anyhow::Result<std::path::PathBuf> {
+    let current_exe = std::env::current_exe()?;
+    let target_dir = current_exe
         .parent()
         .and_then(std::path::Path::parent)
         .expect("binary should be in a profile dir of the target dir");
-    Ok(target_dir
-        .join(target_triple)
-        .join("debug")
-        .join(BENCHER_CMD))
+    Ok(target_dir.join(target_triple).join("debug"))
 }
 
 /// Map `std::env::consts::ARCH` to Rust target triples for musl builds.
@@ -1916,6 +1777,23 @@ fn musl_target_triple() -> anyhow::Result<&'static str> {
         "aarch64" => Ok("aarch64-unknown-linux-musl"),
         arch => anyhow::bail!("Unsupported architecture: {arch}"),
     }
+}
+
+/// Wait until the `tests` end, or return the daemon that died before, since the Job that it ran
+/// ends only at the server's timeout.
+fn watch_daemons<'d, T>(
+    tests: &std::thread::JoinHandle<T>,
+    mut daemons: Vec<(&'d str, &mut std::process::Child)>,
+) -> anyhow::Result<Option<(&'d str, std::process::ExitStatus)>> {
+    while !tests.is_finished() {
+        for (label, daemon) in &mut daemons {
+            if let Some(status) = daemon.try_wait()? {
+                return Ok(Some((*label, status)));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(None)
 }
 
 /// Waits for a daemon to log that it is polling for jobs.
@@ -1986,6 +1864,8 @@ fn polling(line: &str) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use pretty_assertions::assert_eq;
+
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
@@ -2016,6 +1896,22 @@ mod tests {
             "the cleanup reports nothing to complain about"
         );
         String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn a_daemon_that_dies_ends_the_wait_for_the_tests() {
+        let daemon = |script| Command::new("sh").args(["-c", script]).spawn().unwrap();
+        let mut alive = daemon("exec sleep 60");
+        let mut dead = daemon("exit 3");
+        // Still at work, as the CLI is while it waits for the Job of the dead daemon
+        let tests = std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_mins(1)));
+
+        let death = watch_daemons(&tests, vec![("alive", &mut alive), ("dead", &mut dead)]);
+
+        alive.kill().unwrap();
+        alive.wait().unwrap();
+        let (label, status) = death.unwrap().unwrap();
+        assert_eq!((label, status.code()), ("dead", Some(3)));
     }
 
     #[test]

@@ -11,16 +11,21 @@ use std::{
 
 use assert_cmd::{assert::OutputAssertExt as _, cargo::CommandCargoExt as _};
 use bencher_json::{
-    BENCHER_API_PORT, BmfVersion, DEV_BENCHER_API_URL, DEV_BENCHER_REGISTRY_URL, JsonApiVersion,
-    JsonProject, JsonReport, JsonReportIterationCounts, LOCALHOST_BENCHER_API_URL,
-    LOCALHOST_BENCHER_REGISTRY_URL, PROD_BENCHER_API_URL, PROD_BENCHER_REGISTRY_URL,
-    TEST_BENCHER_API_URL, TEST_BENCHER_REGISTRY_URL, Url, UserKey, project::report::ParseOutcome,
+    BENCHER_API_PORT, BmfVersion, DEV_BENCHER_API_URL, JsonApiVersion, JsonProject, JsonReport,
+    JsonReportIterationCounts, LOCALHOST_BENCHER_API_URL, PROD_BENCHER_API_URL,
+    TEST_BENCHER_API_URL, Url, UserKey, project::report::ParseOutcome,
+};
+#[cfg(feature = "plus")]
+use bencher_json::{
+    DEV_BENCHER_REGISTRY_URL, LOCALHOST_BENCHER_REGISTRY_URL, PROD_BENCHER_REGISTRY_URL,
+    TEST_BENCHER_REGISTRY_URL,
 };
 
 use crate::{
     API_VERSION,
     parser::{TaskExamples, TaskSeedTest, TaskSmokeTest, TaskTestEnvironment},
     task::{
+        build_cli, cargo,
         session::Readers,
         test::{
             examples::Examples,
@@ -34,9 +39,13 @@ use crate::{
 #[cfg(feature = "plus")]
 use crate::{
     parser::TaskOci,
-    task::plus::{oci::Oci, runner},
+    task::{
+        join,
+        plus::{oci::Oci, runner},
+    },
 };
 
+const API_DIR: &str = "./services/api";
 const SMOKE_PROJECT_NAME: &str = "The Smoke Test";
 const SMOKE_PROJECT_SLUG: &str = "the-smoke-test";
 
@@ -45,6 +54,8 @@ pub struct SmokeTest {
     pub environment: Environment,
     #[cfg(feature = "plus")]
     pub docker_push: bool,
+    #[cfg(feature = "plus")]
+    pub skip_build: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +75,8 @@ impl TryFrom<TaskSmokeTest> for SmokeTest {
             environment,
             #[cfg(feature = "plus")]
             docker_push,
+            #[cfg(feature = "plus")]
+            skip_build,
         } = test;
         let environment = environment.unwrap_or_default().into();
         #[cfg(feature = "plus")]
@@ -71,10 +84,17 @@ impl TryFrom<TaskSmokeTest> for SmokeTest {
             !docker_push || environment == Environment::Ci,
             "`--docker-push` runs with `ci` only"
         );
+        #[cfg(feature = "plus")]
+        anyhow::ensure!(
+            !skip_build || environment == Environment::Dev,
+            "`--skip-build` runs with `dev` only"
+        );
         Ok(Self {
             environment,
             #[cfg(feature = "plus")]
             docker_push,
+            #[cfg(feature = "plus")]
+            skip_build,
         })
     }
 }
@@ -93,54 +113,136 @@ impl From<TaskTestEnvironment> for Environment {
 
 impl SmokeTest {
     pub fn exec(&self) -> anyhow::Result<()> {
-        let (child, api_log) = match self.environment {
-            Environment::Ci | Environment::Localhost => {
-                let (api_log, file) = ApiLog::create()?;
-                (Some(api_run(file)?), Some(api_log))
-            },
-            Environment::Dev | Environment::Test | Environment::Prod => (None, None),
-        };
-        let api_log = api_log.as_ref().map(ApiLog::path);
-
-        let api_url = self.environment.as_url();
-        let registry_url = self.environment.as_registry_url();
-        test_api_version(&api_url)?;
-
         match self.environment {
+            Environment::Ci | Environment::Localhost => self.exec_local(),
             #[cfg(feature = "plus")]
-            Environment::Ci if self.docker_push => {
-                docker_push_test(&api_url, api_log)?;
-                kill_child(child)?;
+            Environment::Dev => self.exec_dev(),
+            #[cfg(not(feature = "plus"))]
+            Environment::Dev => {
+                anyhow::bail!("The smoke test of dev needs the `plus` feature")
             },
-            Environment::Ci => {
-                test(
-                    &api_url,
-                    &registry_url,
-                    MockSetup::SelfHosted {
-                        examples: false,
-                        runner: true,
-                    },
-                    api_log,
-                )?;
-                kill_child(child)?;
+            Environment::Test | Environment::Prod => {
+                build_cli()?;
+                test_api_version(&self.environment.as_url())
             },
-            Environment::Localhost => {
-                test(
-                    &api_url,
-                    &registry_url,
-                    MockSetup::SelfHosted {
-                        examples: true,
-                        runner: false,
-                    },
-                    api_log,
-                )?;
-                kill_child(child)?;
-            },
-            Environment::Dev => test(&api_url, &registry_url, MockSetup::BencherCloud, None)?,
-            Environment::Test | Environment::Prod => {},
+        }
+    }
+
+    /// Every test, against an API of its own.
+    fn exec_local(&self) -> anyhow::Result<()> {
+        let api_url = self.environment.as_url();
+        #[cfg(feature = "plus")]
+        self.build_local()?;
+        #[cfg(not(feature = "plus"))]
+        {
+            build_cli()?;
+            build_api()?;
         }
 
-        Ok(())
+        let (api_log, file) = ApiLog::create()?;
+        let _api = Api::run(file)?;
+        test_api_version(&api_url)?;
+
+        // Every step signs in through one log: the file the local API writes.
+        let seed_test = SeedTest::try_from(TaskSeedTest {
+            url: Some(api_url.clone()),
+            api_log: Some(api_log.path().to_path_buf()),
+            ..Default::default()
+        })?;
+        #[cfg(feature = "plus")]
+        if self.docker_push {
+            let readers = seed_test.exec_runner_setup()?;
+            return runner::RunnerTest::docker_push(api_url, &readers).test();
+        }
+
+        // The seed's readers sign in once, so no address gets more sign-in emails than its cap.
+        let readers = seed_test.exec()?;
+        #[cfg(feature = "plus")]
+        {
+            self.conformance(&readers)?.exec()?;
+            // Run runner smoke test (requires Docker + KVM for the runner daemon)
+            if self.environment == Environment::Ci {
+                runner::RunnerTest::new(api_url.clone(), &readers).test()?;
+            }
+        }
+        if self.environment == Environment::Localhost {
+            let examples = Examples::try_from(TaskExamples {
+                url: Some(api_url),
+                key: Some(readers.user.key.clone()),
+                ..Default::default()
+            })?;
+            examples.exec()?;
+        }
+        bmf_versions(&seed_test, &readers)
+    }
+
+    /// Build each program once, before the first request.
+    #[cfg(feature = "plus")]
+    fn build_local(&self) -> anyhow::Result<()> {
+        let runner = self.environment == Environment::Ci;
+        build_cli()?;
+        if runner {
+            runner::build()?;
+        }
+
+        // Neither the conformance tests nor the images wait for Cargo.
+        let api_url = self.environment.as_url();
+        thread::scope(|scope| {
+            let conformance = (!self.docker_push)
+                .then(|| scope.spawn(|| Oci::try_from(TaskOci::default())?.build()));
+            let images = runner.then(|| scope.spawn(|| runner::build_images(&api_url)));
+            build_api()?;
+            for build in [conformance, images].into_iter().flatten() {
+                join(build)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Only what a deployed server can fail after [`Environment::Ci`] passed on a local one.
+    #[cfg(feature = "plus")]
+    fn exec_dev(&self) -> anyhow::Result<()> {
+        let api_url = self.environment.as_url();
+        if !self.skip_build {
+            build_cli()?;
+            runner::build()?;
+            Oci::try_from(TaskOci::default())?.build()?;
+        }
+        test_api_version(&api_url)?;
+
+        // Dev writes its emails to its Fly.io logs.
+        let seed_test = SeedTest::try_from(TaskSeedTest {
+            url: Some(api_url.clone()),
+            is_bencher_cloud: true,
+            ..Default::default()
+        })?;
+        let readers = thread::scope(|scope| {
+            // The images send the API nothing, so they build while its sign-in emails are counted.
+            let images = scope.spawn(|| runner::build_images(&api_url));
+            let readers = seed_test.exec_cloud_sign_in()?;
+            join(images)?;
+            anyhow::Ok(readers)
+        })?;
+
+        thread::scope(|scope| {
+            let conformance = scope.spawn(|| self.conformance(&readers)?.exec());
+            let tests = seed_test
+                .exec_deployed(&readers)
+                .and_then(|()| runner::RunnerTest::deployed(api_url.clone(), &readers).test());
+            // The conformance tests print what failed, the others only return it.
+            let conformance = join(conformance);
+            tests.and(conformance)
+        })
+    }
+
+    /// The OCI conformance tests, as the admin with his key
+    #[cfg(feature = "plus")]
+    fn conformance(&self, readers: &Readers) -> anyhow::Result<Oci> {
+        Oci::try_from(TaskOci {
+            url: Some(self.environment.as_registry_url()),
+            password: Some(readers.admin.key.clone()),
+            ..Default::default()
+        })
     }
 }
 
@@ -155,6 +257,7 @@ impl Environment {
         .into()
     }
 
+    #[cfg(feature = "plus")]
     fn as_registry_url(self) -> Url {
         match self {
             Self::Ci | Self::Localhost => LOCALHOST_BENCHER_REGISTRY_URL.clone(),
@@ -198,33 +301,52 @@ impl Drop for ApiLog {
     }
 }
 
-fn api_run(log: File) -> anyhow::Result<Child> {
-    let mut child = Command::new("cargo")
-        .args(["run"])
-        .current_dir("./services/api")
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()?;
+/// The API this test runs, killed once the test ends, however it ends.
+struct Api(Child);
 
-    while TcpStream::connect(("localhost", BENCHER_API_PORT)).is_err() {
-        if let Some(status) = child.try_wait()? {
-            anyhow::bail!(
-                "API server process exited before it started listening. Exit status: {status}"
-            );
-        }
-        thread::sleep(Duration::from_secs(1));
+impl Api {
+    fn run(log: File) -> anyhow::Result<Self> {
+        let mut api = Self(
+            Command::new("cargo")
+                .args(["run"])
+                .current_dir(API_DIR)
+                .stdout(log.try_clone()?)
+                .stderr(log)
+                .spawn()?,
+        );
+
         println!("Waiting for API server to start...");
-    }
+        while TcpStream::connect(("localhost", BENCHER_API_PORT)).is_err() {
+            if let Some(status) = api.0.try_wait()? {
+                anyhow::bail!(
+                    "API server process exited before it started listening. Exit status: {status}"
+                );
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
 
-    Ok(child)
+        Ok(api)
+    }
+}
+
+impl Drop for Api {
+    fn drop(&mut self) {
+        let _kill = self.0.kill();
+        let _wait = self.0.wait();
+    }
+}
+
+fn build_api() -> anyhow::Result<()> {
+    println!("Building API server...");
+    cargo(Command::new("cargo").arg("build").current_dir(API_DIR))
 }
 
 fn test_api_version(api_url: &Url) -> anyhow::Result<()> {
     println!("Testing API deploy is version {API_VERSION} at {api_url}");
 
-    let output = Command::new("cargo")
-        .args(["run", "--", "server", "version", "--host", api_url.as_ref()])
-        .current_dir("./services/cli")
+    let output = Command::cargo_bin(BENCHER_CMD)?
+        .args(["server", "version", HOST_ARG, api_url.as_ref()])
+        .current_dir(CLI_DIR)
         .output()?;
 
     eprintln!("{}", String::from_utf8_lossy(&output.stderr));
@@ -245,74 +367,6 @@ fn test_api_version(api_url: &Url) -> anyhow::Result<()> {
     }
 
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum MockSetup {
-    BencherCloud,
-    SelfHosted { examples: bool, runner: bool },
-}
-
-fn test(
-    api_url: &Url,
-    registry_url: &Url,
-    mock_setup: MockSetup,
-    api_log: Option<&Path>,
-) -> anyhow::Result<()> {
-    let (is_bencher_cloud, examples, runner) = match mock_setup {
-        MockSetup::BencherCloud => (true, false, true),
-        MockSetup::SelfHosted { examples, runner } => (false, examples, runner),
-    };
-    // Every step signs in through one log: the file the local API writes, or dev's Fly.io logs.
-    let seed_test = SeedTest::try_from(TaskSeedTest {
-        url: Some(api_url.clone()),
-        is_bencher_cloud,
-        api_log: api_log.map(Path::to_path_buf),
-        ..Default::default()
-    })?;
-    // The seed's readers sign in once, so no address gets more sign-in emails than its cap.
-    let readers = seed_test.exec()?;
-
-    #[cfg(feature = "plus")]
-    {
-        // Run OCI conformance tests, as the admin with his key
-        let oci = Oci::try_from(TaskOci {
-            url: Some(registry_url.clone()),
-            password: Some(readers.admin.key.clone()),
-            api_log: api_log.map(Path::to_path_buf),
-            ..Default::default()
-        })?;
-        oci.exec()?;
-
-        // Run runner smoke test (requires Docker + KVM for the runner daemon)
-        if runner {
-            runner::RunnerTest::new(api_url.clone(), &readers).exec()?;
-        }
-    }
-    #[cfg(not(feature = "plus"))]
-    let _ = (registry_url, runner);
-
-    if examples {
-        let examples = Examples::try_from(TaskExamples {
-            url: Some(api_url.clone()),
-            key: Some(readers.user.key.clone()),
-            ..Default::default()
-        })?;
-        examples.exec()?;
-    }
-
-    bmf_versions(&seed_test, &readers)
-}
-
-#[cfg(feature = "plus")]
-fn docker_push_test(api_url: &Url, api_log: Option<&Path>) -> anyhow::Result<()> {
-    let seed_test = SeedTest::try_from(TaskSeedTest {
-        url: Some(api_url.clone()),
-        api_log: api_log.map(Path::to_path_buf),
-        ..Default::default()
-    })?;
-    let readers = seed_test.exec_runner_setup()?;
-    runner::RunnerTest::docker_push(api_url.clone(), &readers).exec()
 }
 
 // A project made at BMF version 1, which a server admin moves down to version 0 for the
@@ -609,34 +663,45 @@ const BMF_V1_METRICS: [&str; 12] = [
     r#"bmf_v1::sort {"length":1024,"order":"sorted"} latency std_dev 18.5"#,
 ];
 
-fn kill_child(child: Option<Child>) -> anyhow::Result<()> {
-    child
-        .expect("Child process is expected for `localhost`")
-        .kill()
-        .map_err(Into::into)
-}
-
 #[cfg(all(test, feature = "plus"))]
 mod tests {
     use super::*;
 
-    fn docker_push(environment: TaskTestEnvironment) -> anyhow::Result<SmokeTest> {
+    fn smoke_test(
+        environment: TaskTestEnvironment,
+        docker_push: bool,
+        skip_build: bool,
+    ) -> anyhow::Result<SmokeTest> {
         SmokeTest::try_from(TaskSmokeTest {
             environment: Some(environment),
-            docker_push: true,
+            docker_push,
+            skip_build,
         })
     }
 
     #[test]
     fn only_ci_runs_the_docker_push_tests_alone() {
-        docker_push(TaskTestEnvironment::Ci).unwrap();
+        smoke_test(TaskTestEnvironment::Ci, true, false).unwrap();
         for environment in [
             TaskTestEnvironment::Localhost,
             TaskTestEnvironment::Dev,
             TaskTestEnvironment::Test,
             TaskTestEnvironment::Prod,
         ] {
-            docker_push(environment).unwrap_err();
+            smoke_test(environment, true, false).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn only_dev_skips_the_build() {
+        smoke_test(TaskTestEnvironment::Dev, false, true).unwrap();
+        for environment in [
+            TaskTestEnvironment::Ci,
+            TaskTestEnvironment::Localhost,
+            TaskTestEnvironment::Test,
+            TaskTestEnvironment::Prod,
+        ] {
+            smoke_test(environment, false, true).unwrap_err();
         }
     }
 }

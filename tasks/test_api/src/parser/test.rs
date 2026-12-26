@@ -62,6 +62,11 @@ pub struct TaskSmokeTest {
     #[cfg(feature = "plus")]
     #[clap(long)]
     pub docker_push: bool,
+    /// Run the programs that an earlier `ci` run left in the target dir, and build none
+    /// (`dev` only).
+    #[cfg(feature = "plus")]
+    #[clap(long)]
+    pub skip_build: bool,
 }
 
 /// Template kind

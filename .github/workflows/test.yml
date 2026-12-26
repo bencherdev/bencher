@@ -16,6 +16,10 @@ on:
       is-draft:
         type: boolean
         required: true
+      # A run that deploys dev also tests it, with the programs that the API smoke test built.
+      upload-smoke-test:
+        type: boolean
+        required: true
     secrets:
       TEST_BILLING_KEY:
         required: true
@@ -106,7 +110,42 @@ jobs:
       - name: Run Smoke Test
         env:
           RUST_BACKTRACE: full
+          # The static CLI that the runner tests need, so that the CLI builds once.
+          CARGO_BIN_EXE_bencher: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/debug/bencher
         run: cargo test-api smoke ci ${{ matrix.image-store == 'containerd' && '--docker-push' || '' }}
+      # An archive keeps the programs executable. The runner is a debug build, which reads what a
+      # release build embeds from the paths where its build left them.
+      - name: Pack Smoke Test
+        if: ${{ inputs.upload-smoke-test && matrix.image-store == 'overlay2' }}
+        run: |
+          strip --strip-debug target/debug/test_api target/debug/runner
+          tar -czf bencher-smoke-test.tar.gz \
+            target/debug/test_api \
+            target/debug/runner \
+            target/debug/build/bencher_runner/*/out/{firecracker,jailer,vmlinux}-* \
+            target/x86_64-unknown-linux-musl/debug/{bencher,bencher-init,bencher-profiler} \
+            distribution-spec/conformance/go.mod \
+            distribution-spec/conformance/conformance.test
+      # The job that unpacks the archive has no build, so its runner runs a Job here without one.
+      - name: Test Packed Runner
+        if: ${{ inputs.upload-smoke-test && matrix.image-store == 'overlay2' }}
+        run: |
+          image="$(mktemp -d)"
+          docker save localhost:6610/the-computer:runner-test | tar -x -C "$image"
+          mv target target-built
+          tar -xzf bencher-smoke-test.tar.gz target
+          sudo target/debug/runner run --image "$image" --cmd mock --sandbox firecracker \
+            --profile --profile-output target/profile.pprof --state-dir "$PWD/target/runner-state"
+          sudo rm -rf target
+          mv target-built target
+      - name: Upload Smoke Test
+        if: ${{ inputs.upload-smoke-test && matrix.image-store == 'overlay2' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bencher-smoke-test
+          path: bencher-smoke-test.tar.gz
+          if-no-files-found: error
+          retention-days: 7
 
   foss_cargo_check:
     name: Cargo Check Workspace (not(plus))

@@ -1,3 +1,7 @@
+#[cfg(feature = "plus")]
+use std::thread::ScopedJoinHandle;
+use std::{env, process::Command};
+
 use bencher_json::{DEV_BENCHER_API_URL, DEV_BENCHER_REGISTRY_URL, LOCALHOST_BENCHER_API_URL, Url};
 use clap::Parser as _;
 
@@ -10,7 +14,11 @@ mod test;
 
 #[cfg(feature = "plus")]
 use plus::{oci::Oci, runner::RunnerTest};
-use test::{examples::Examples, seed_test::SeedTest, smoke_test::SmokeTest};
+use test::{
+    examples::Examples,
+    seed_test::{CLI_DIR, SeedTest},
+    smoke_test::SmokeTest,
+};
 
 #[derive(Debug)]
 pub struct Task {
@@ -84,6 +92,32 @@ fn is_dev(url: Option<&Url>) -> bool {
             parsed == *DEV_BENCHER_API_URL || parsed == *DEV_BENCHER_REGISTRY_URL
         })
     })
+}
+
+/// Build the CLI that the tests run, unless `CARGO_BIN_EXE_bencher` names it, as
+/// `Command::cargo_bin` reads it.
+fn build_cli() -> anyhow::Result<()> {
+    if let Some(cli) = env::var_os("CARGO_BIN_EXE_bencher") {
+        println!("Running bencher CLI at {}", cli.display());
+        return Ok(());
+    }
+    println!("Building bencher CLI...");
+    cargo(Command::new("cargo").arg("build").current_dir(CLI_DIR))
+}
+
+/// Run a Cargo build.
+fn cargo(build: &mut Command) -> anyhow::Result<()> {
+    let status = build.status()?;
+    anyhow::ensure!(status.success(), "{build:?} failed: {status}");
+    Ok(())
+}
+
+/// What a thread of a scope returned, or its panic.
+#[cfg(feature = "plus")]
+fn join<T>(thread: ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn unwrap_url(url: Option<Url>) -> Url {

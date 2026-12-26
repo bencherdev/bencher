@@ -8507,6 +8507,7 @@ dependencies = [
  "hegeltest",
  "pretty_assertions",
  "rustls",
+ "serde",
  "serde_json",
  "ureq",
  "url",
