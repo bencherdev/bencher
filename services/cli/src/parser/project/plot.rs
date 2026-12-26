@@ -106,17 +106,20 @@ pub struct CliPlotCreate {
     #[clap(long, value_name = "SECONDS")]
     pub window: Window,
 
-    /// The branches to include in the plot.
+    /// The UUID of a branch to include in the plot.
+    /// Repeat the option to include more than one branch.
     /// At least one branch must be specified.
     #[clap(long, required = true, value_name = "BRANCH")]
     pub branches: Vec<BranchUuid>,
 
-    /// The testbeds to include in the plot.
+    /// The UUID of a testbed to include in the plot.
+    /// Repeat the option to include more than one testbed.
     /// At least one testbed must be specified.
     #[clap(long, required = true, value_name = "TESTBED")]
     pub testbeds: Vec<TestbedUuid>,
 
-    /// The benchmarks to include in the plot.
+    /// The UUID of a benchmark to include in the plot.
+    /// Repeat the option to include more than one benchmark.
     /// At least one benchmark must be specified.
     #[clap(long, required = true, value_name = "BENCHMARK")]
     pub benchmarks: Vec<BenchmarkUuid>,
@@ -127,7 +130,8 @@ pub struct CliPlotCreate {
     #[clap(long, value_name = "JSON")]
     pub parameters: Vec<ParameterSet>,
 
-    /// The measures to include in the plot, before its formulas.
+    /// The UUID of a measure to include in the plot, before its formulas.
+    /// Repeat the option to include more than one measure.
     /// At least one measure or formula must be specified.
     #[clap(long, required_unless_present = "formula", value_name = "MEASURE")]
     pub measures: Vec<MeasureUuid>,
@@ -240,20 +244,23 @@ pub struct CliPlotUpdate {
     #[clap(long, value_name = "SECONDS")]
     pub window: Option<Window>,
 
-    /// The branches to include in the plot.
+    /// The UUID of a branch to include in the plot.
     /// Replaces the current branches for the plot.
+    /// Repeat the option to include more than one branch.
     /// At least one branch must be specified.
     #[clap(long, value_name = "BRANCH")]
     pub branches: Option<Vec<BranchUuid>>,
 
-    /// The testbeds to include in the plot.
+    /// The UUID of a testbed to include in the plot.
     /// Replaces the current testbeds for the plot.
+    /// Repeat the option to include more than one testbed.
     /// At least one testbed must be specified.
     #[clap(long, value_name = "TESTBED")]
     pub testbeds: Option<Vec<TestbedUuid>>,
 
-    /// The benchmarks to include in the plot.
+    /// The UUID of a benchmark to include in the plot.
     /// Replaces the current benchmarks for the plot.
+    /// Repeat the option to include more than one benchmark.
     /// At least one benchmark must be specified.
     #[clap(long, value_name = "BENCHMARK")]
     pub benchmarks: Option<Vec<BenchmarkUuid>>,
@@ -265,8 +272,9 @@ pub struct CliPlotUpdate {
     #[clap(long, value_name = "JSON")]
     pub parameters: Option<Vec<ParameterSet>>,
 
-    /// The measures to include in the plot, before its formulas.
+    /// The UUID of a measure to include in the plot, before its formulas.
     /// Replaces the current measures for the plot, and keeps its other formulas unless `--formula` is set.
+    /// Repeat the option to include more than one measure.
     #[clap(long, value_name = "MEASURE")]
     pub measures: Option<Vec<MeasureUuid>>,
 

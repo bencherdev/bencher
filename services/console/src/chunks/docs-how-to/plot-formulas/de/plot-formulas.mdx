@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ Eine Formel ist eine Berechnung in einem Plot, zum Beispiel `1e9 / latency` für
 Sie zeichnet abgeleitete Linien, die Bencher beim Zeichnen des Plots aus den [Metriken][metric] jedes [Berichts][report] berechnet.
 
 Die Beispiele in dieser Anleitung verwenden diese Ergebnisse.
-Darin hat der Benchmark `blake3` erst `1024` Bytes und dann `65536` Bytes gehasht, mit seiner Latenz in Nanosekunden:
+Darin haben die Benchmarks `blake3` und `sha512` jeweils erst `1024` Bytes und dann `65536` Bytes gehasht, mit ihrer Latenz in Nanosekunden:
 
 <Results />
 
@@ -61,6 +62,8 @@ um einen Plot zu speichern, der eine Formel zeichnet:
 <CreateCode />
 
 `--window` ist in Sekunden, `2419200` sind also 4 Wochen.
+Mit `--metric median` zeichnet der Plot 4 Linien: 1 für jede Variante jedes Benchmarks.
+Ohne diese Option zeichnet der Plot auch `p99`, also 8 Linien.
 Die UUIDs finden Sie, indem Sie jede Dimension nach Namen auflisten:
 
 <UuidCode />
@@ -69,7 +72,7 @@ Mit einem Parameter ändern sich nur der Ausdruck und die Einheiten:
 
 <CreateParameterCode />
 
-Der Plot, den der Befehl ausgibt, enthält die Formel und das, was jeder ihrer Namen liest:
+Der Plot, den `bencher plot create` ausgibt, enthält die Formel und das, was jeder ihrer Namen liest:
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ Eine Formel über eine Measure aus einer Datei und eine Measure aus einer andere
 
 Kein [Schwellenwert][threshold] und kein [Changepoint-Modell][changepoints] prüft eine abgeleitete Linie, also löst sie nie einen Alarm aus.
 Um alarmiert zu werden, melden Sie Throughput als [eigene Measure][own measure] neben Latency
-und fügen Sie ihr einen Schwellenwert mit einer unteren Grenze hinzu.
+und fügen Sie einer ihrer Metriken einen Schwellenwert mit einer unteren Grenze hinzu, etwa mit `--threshold-metric median`.
+Wenn Ihr Harness nur die Latenz meldet, berechnen Sie den Durchsatz und fügen Sie ihn den Ergebnissen hinzu, bevor `bencher run` sie sendet.
+Der Alarm liegt dann auf der Linie dieser Measure, nicht auf der abgeleiteten Linie.
+Behalten Sie die Formel im Plot, denn sie zeichnet auch die Läufe aus der Zeit, bevor Sie den Durchsatz gemeldet haben.
+Sobald ein Lauf die Measure gemeldet hat, zeichnen Sie sie mit <code><a href="/de/docs/reference/cli/plot/update/">bencher plot update</a></code> neben der Formel:
+
+<AddMeasureCode />
 
 [benchmark]: /de/docs/concepts/benchmarking/#benchmark
 [parameters]: /de/docs/concepts/benchmarking/#parameters

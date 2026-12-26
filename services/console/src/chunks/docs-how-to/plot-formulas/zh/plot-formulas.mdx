@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ import Variables from "../variables.mdx";
 公式绘制派生线。Bencher 在绘制图表时，根据每份[报告][report]的[指标][metric]计算派生线。
 
 本指南中的示例使用以下结果，
-其中 `blake3` 基准测试先后对 `1024` 字节和 `65536` 字节进行哈希，延迟以纳秒为单位：
+其中 `blake3` 和 `sha512` 基准测试各自先后对 `1024` 字节和 `65536` 字节进行哈希，延迟以纳秒为单位：
 
 <Results />
 
@@ -61,6 +62,8 @@ Bencher 不会推算公式的单位，所以每当你更改公式的计算内容
 <CreateCode />
 
 `--window` 以秒为单位，所以 `2419200` 是 4 周。
+使用 `--metric median` 时，图表会绘制 4 条线：每个基准测试的每个变体各 1 条。
+不使用 `--metric` 时，图表还会绘制 `p99`，共 8 条线。
 要查找 UUID，请按名称列出每个维度：
 
 <UuidCode />
@@ -69,7 +72,7 @@ Bencher 不会推算公式的单位，所以每当你更改公式的计算内容
 
 <CreateParameterCode />
 
-该命令输出的图表包含这个公式，以及其中每个名称读取的内容：
+`bencher plot create` 输出的图表包含这个公式，以及其中每个名称读取的内容：
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ Bencher 不会推算公式的单位，所以每当你更改公式的计算内容
 
 [阈值][threshold]和[变点模型][changepoints]都不检查派生线，所以派生线永远不会产生警报。
 要收到警报，请把 Throughput 作为 Latency 之外的[一个单独度量][own measure]来报告，
-并为它添加一个带有下边界的阈值。
+并为它的一个指标添加带有下边界的阈值，例如使用 `--threshold-metric median`。
+如果您的基准测试工具只报告延迟，请在 `bencher run` 发送结果之前计算吞吐量，并将其添加到结果中。
+这时警报位于该度量的线上，而不是派生线上。
+请在图表上保留该公式，因为它还会绘制您开始报告吞吐量之前的运行。
+某次运行报告了该度量后，请使用 <code><a href="/zh/docs/reference/cli/plot/update/">bencher plot update</a></code> 将它绘制在公式旁边：
+
+<AddMeasureCode />
 
 [benchmark]: /zh/docs/concepts/benchmarking/#benchmark
 [parameters]: /zh/docs/concepts/benchmarking/#parameters

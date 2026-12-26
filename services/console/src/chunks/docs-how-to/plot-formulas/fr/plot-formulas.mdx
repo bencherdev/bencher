@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ Une Formule est un calcul sur un Plot, comme `1e9 / latency` pour le débit d'un
 Elle dessine des Lignes Dérivées, que Bencher calcule à partir des [Métriques][metric] de chaque [Rapport][report] au moment de dessiner le Plot.
 
 Les exemples de ce guide utilisent ces résultats,
-où le Benchmark `blake3` a haché `1024` octets puis `65536` octets, avec sa latence en nanosecondes :
+où les Benchmarks `blake3` et `sha512` ont chacun haché `1024` octets puis `65536` octets, avec leur latence en nanosecondes :
 
 <Results />
 
@@ -61,6 +62,8 @@ pour enregistrer un Plot qui dessine une Formule :
 <CreateCode />
 
 `--window` est en secondes, donc `2419200` fait 4 semaines.
+Avec `--metric median`, le Plot dessine 4 Lignes : 1 pour chaque Variante de chaque Benchmark.
+Sans cette option, le Plot dessine aussi `p99`, soit 8 Lignes.
 Pour trouver les UUID, listez chaque dimension par son nom :
 
 <UuidCode />
@@ -69,7 +72,7 @@ Avec un Paramètre, seules l'expression et les unités changent :
 
 <CreateParameterCode />
 
-Le Plot que cette commande affiche contient la Formule, avec ce que lit chacun de ses noms :
+Le Plot que `bencher plot create` affiche contient la Formule, avec ce que lit chacun de ses noms :
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ donc une Formule sur une Mesure d'un fichier et une Mesure d'un autre ne dessine
 
 Aucun [Seuil][threshold] ni [modèle de changepoint][changepoints] ne vérifie une Ligne Dérivée, donc elle ne déclenche jamais d'Alerte.
 Pour être alerté, rapportez Throughput comme [une Mesure à part][own measure] à côté de Latency,
-et ajoutez-lui un Seuil avec une Limite Inférieure.
+et ajoutez un Seuil avec une Limite Inférieure à l'une de ses Métriques, par exemple avec `--threshold-metric median`.
+Si votre harnais ne rapporte que la latence, calculez le débit et ajoutez-le aux résultats avant que `bencher run` ne les envoie.
+L'Alerte porte alors sur la Ligne de cette Mesure, pas sur la Ligne Dérivée.
+Gardez la Formule sur le Plot, car elle dessine aussi les exécutions d'avant que vous ne rapportiez le débit.
+Dès qu'une exécution a rapporté la Mesure, dessinez-la à côté de la Formule avec <code><a href="/fr/docs/reference/cli/plot/update/">bencher plot update</a></code> :
+
+<AddMeasureCode />
 
 [benchmark]: /fr/docs/concepts/benchmarking/#benchmark
 [parameters]: /fr/docs/concepts/benchmarking/#parameters

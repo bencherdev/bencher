@@ -4582,7 +4582,7 @@
             "takes_value": true,
             "repeatable": true,
             "required": true,
-            "help": "Branch UUIDs"
+            "help": "The UUID of a branch to query. Repeat the option to query more than one branch"
           },
           {
             "id": "heads",
@@ -4592,7 +4592,7 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Optional branch head UUIDs in the same order as `branches`. Use an underscore (`_`) to specify the current branch head"
+            "help": "Optional UUID of a branch head. Repeat the option in the same order as `branches`. Use an underscore (`_`) to specify the current branch head"
           },
           {
             "id": "testbeds",
@@ -4603,7 +4603,7 @@
             "takes_value": true,
             "repeatable": true,
             "required": true,
-            "help": "Testbed UUIDs"
+            "help": "The UUID of a testbed to query. Repeat the option to query more than one testbed"
           },
           {
             "id": "specs",
@@ -4613,7 +4613,7 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Optional testbed spec UUIDs in the same order as `testbeds`. Use an underscore (`_`) to specify the current testbed spec"
+            "help": "Optional UUID of a testbed spec. Repeat the option in the same order as `testbeds`. Use an underscore (`_`) to specify the current testbed spec"
           },
           {
             "id": "benchmarks",
@@ -4624,7 +4624,7 @@
             "takes_value": true,
             "repeatable": true,
             "required": true,
-            "help": "Benchmark UUIDs"
+            "help": "The UUID of a benchmark to query. Repeat the option to query more than one benchmark"
           },
           {
             "id": "measures",
@@ -4635,7 +4635,7 @@
             "takes_value": true,
             "repeatable": true,
             "required": true,
-            "help": "Measure UUIDs"
+            "help": "The UUID of a measure to query. Repeat the option to query more than one measure"
           },
           {
             "id": "start_time",
@@ -4921,7 +4921,7 @@
                 "takes_value": true,
                 "repeatable": true,
                 "required": true,
-                "help": "The branches to include in the plot. At least one branch must be specified"
+                "help": "The UUID of a branch to include in the plot. Repeat the option to include more than one branch. At least one branch must be specified"
               },
               {
                 "id": "testbeds",
@@ -4932,7 +4932,7 @@
                 "takes_value": true,
                 "repeatable": true,
                 "required": true,
-                "help": "The testbeds to include in the plot. At least one testbed must be specified"
+                "help": "The UUID of a testbed to include in the plot. Repeat the option to include more than one testbed. At least one testbed must be specified"
               },
               {
                 "id": "benchmarks",
@@ -4943,7 +4943,7 @@
                 "takes_value": true,
                 "repeatable": true,
                 "required": true,
-                "help": "The benchmarks to include in the plot. At least one benchmark must be specified"
+                "help": "The UUID of a benchmark to include in the plot. Repeat the option to include more than one benchmark. At least one benchmark must be specified"
               },
               {
                 "id": "parameters",
@@ -4963,7 +4963,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The measures to include in the plot, before its formulas. At least one measure or formula must be specified"
+                "help": "The UUID of a measure to include in the plot, before its formulas. Repeat the option to include more than one measure. At least one measure or formula must be specified"
               },
               {
                 "id": "formula",
@@ -5226,7 +5226,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The branches to include in the plot. Replaces the current branches for the plot. At least one branch must be specified"
+                "help": "The UUID of a branch to include in the plot. Replaces the current branches for the plot. Repeat the option to include more than one branch. At least one branch must be specified"
               },
               {
                 "id": "testbeds",
@@ -5236,7 +5236,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The testbeds to include in the plot. Replaces the current testbeds for the plot. At least one testbed must be specified"
+                "help": "The UUID of a testbed to include in the plot. Replaces the current testbeds for the plot. Repeat the option to include more than one testbed. At least one testbed must be specified"
               },
               {
                 "id": "benchmarks",
@@ -5246,7 +5246,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The benchmarks to include in the plot. Replaces the current benchmarks for the plot. At least one benchmark must be specified"
+                "help": "The UUID of a benchmark to include in the plot. Replaces the current benchmarks for the plot. Repeat the option to include more than one benchmark. At least one benchmark must be specified"
               },
               {
                 "id": "parameters",
@@ -5266,7 +5266,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The measures to include in the plot, before its formulas. Replaces the current measures for the plot, and keeps its other formulas unless `--formula` is set"
+                "help": "The UUID of a measure to include in the plot, before its formulas. Replaces the current measures for the plot, and keeps its other formulas unless `--formula` is set. Repeat the option to include more than one measure"
               },
               {
                 "id": "formula",

@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ import Variables from "../variables.mdx";
 수식은 파생 라인을 그립니다. Bencher는 플롯을 그릴 때 각 [보고서][report]의 [메트릭][metric]으로 파생 라인을 계산합니다.
 
 이 가이드의 예제는 다음 결과를 사용합니다.
-`blake3` 벤치마크가 `1024`바이트와 `65536`바이트를 해시한 결과이며, 지연 시간의 단위는 나노초입니다.
+`blake3`와 `sha512` 벤치마크가 각각 `1024`바이트와 `65536`바이트를 해시한 결과이며, 지연 시간의 단위는 나노초입니다.
 
 <Results />
 
@@ -61,6 +62,8 @@ Bencher는 수식의 단위를 추론하지 않으므로, 수식이 계산하는
 <CreateCode />
 
 `--window`는 초 단위이므로 `2419200`은 4주입니다.
+`--metric median`을 지정하면 플롯은 각 벤치마크의 변형마다 1개씩, 모두 4개의 라인을 그립니다.
+지정하지 않으면 플롯은 `p99`도 그리므로 라인은 8개입니다.
 UUID를 찾으려면 각 차원을 이름으로 나열합니다.
 
 <UuidCode />
@@ -69,7 +72,7 @@ UUID를 찾으려면 각 차원을 이름으로 나열합니다.
 
 <CreateParameterCode />
 
-이 명령이 출력하는 플롯에는 수식과 그 각 이름이 읽는 대상이 들어 있습니다.
+`bencher plot create`가 출력하는 플롯에는 수식과 그 각 이름이 읽는 대상이 들어 있습니다.
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ Explore에서 수식을 편집하는 동안 옆에 `0 lines`가 표시되면 그
 
 [임계값][threshold]도 [changepoint model][changepoints]도 파생 라인을 확인하지 않으므로 파생 라인에서는 경고가 발생하지 않습니다.
 경고를 받으려면 Throughput을 Latency와 [별개의 측정][own measure]으로 보고하고,
-하한 경계가 있는 임계값을 추가하세요.
+그 메트릭 중 하나에 하한 경계가 있는 임계값을 추가하세요. 예를 들어 `--threshold-metric median`을 사용합니다.
+하네스가 지연 시간만 보고한다면 `bencher run`이 결과를 보내기 전에 처리량을 계산하여 결과에 추가하세요.
+그러면 경고는 파생 라인이 아니라 그 측정의 라인에서 발생합니다.
+수식은 처리량을 보고하기 전의 실행도 그리므로 플롯에 그대로 두세요.
+실행이 그 측정을 보고한 뒤에는 <code><a href="/ko/docs/reference/cli/plot/update/">bencher plot update</a></code>로 수식 옆에 그 측정을 그리세요.
+
+<AddMeasureCode />
 
 [benchmark]: /ko/docs/concepts/benchmarking/#benchmark
 [parameters]: /ko/docs/concepts/benchmarking/#parameters

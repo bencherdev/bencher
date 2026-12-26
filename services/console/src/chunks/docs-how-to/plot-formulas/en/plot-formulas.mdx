@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ A Formula is a calculation on a Plot, such as `1e9 / latency` for the throughput
 It draws Derived Lines, which Bencher calculates from the [Metrics][metric] of each [Report][report] when the Plot is drawn.
 
 The examples in this guide use these results,
-where the `blake3` Benchmark hashed `1024` bytes and then `65536` bytes, with its latency in nanoseconds:
+where the `blake3` and `sha512` Benchmarks each hashed `1024` bytes and then `65536` bytes, with their latency in nanoseconds:
 
 <Results />
 
@@ -61,6 +62,8 @@ to save a Plot that draws a Formula:
 <CreateCode />
 
 The `--window` is in seconds, so `2419200` is 4 weeks.
+With `--metric median`, the Plot draws 4 Lines: 1 for each Variant of each Benchmark.
+Without it, the Plot also draws `p99`, so 8 Lines.
 To find the UUIDs, list each dimension by name:
 
 <UuidCode />
@@ -69,7 +72,7 @@ With a Parameter, only the expression and the units change:
 
 <CreateParameterCode />
 
-The Plot that this prints holds the Formula, with what each of its names reads:
+The Plot that `bencher plot create` prints holds the Formula, with what each of its names reads:
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ so a Formula over a Measure from one file and a Measure from another draws no po
 
 No [Threshold][threshold] or [changepoint model][changepoints] checks a Derived Line, so it never raises an Alert.
 To be alerted, report Throughput as [its own Measure][own measure] beside Latency,
-and add a Threshold with a Lower Boundary to it.
+and add a Threshold with a Lower Boundary to one of its Metrics, such as `--threshold-metric median`.
+If your harness reports only latency, calculate the throughput and add it to the results before `bencher run` sends them.
+The Alert is then on the Line of that Measure, not on the Derived Line.
+Keep the Formula on the Plot, since it also draws the runs from before you reported the throughput.
+Once a run has reported the Measure, draw it beside the Formula with <code><a href="/docs/reference/cli/plot/update/">bencher plot update</a></code>:
+
+<AddMeasureCode />
 
 [benchmark]: /docs/concepts/benchmarking/#benchmark
 [parameters]: /docs/concepts/benchmarking/#parameters

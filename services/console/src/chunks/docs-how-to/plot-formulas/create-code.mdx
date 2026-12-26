@@ -5,7 +5,9 @@ bencher plot create project-abc4567-wxyz123456789 \
 --window 2419200 \
 --branches <BRANCH_UUID> \
 --testbeds <TESTBED_UUID> \
---benchmarks <BENCHMARK_UUID> \
+--benchmarks <BLAKE3_UUID> \
+--benchmarks <SHA512_UUID> \
+--metric median \
 --formula '{
   "name": "Throughput",
   "expression": "1e9 / latency",
