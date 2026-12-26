@@ -144,11 +144,13 @@ Para [Criterion][criterion], use este `Dockerfile`:
 
 <DockerfileCode />
 
-Una función que el compilador insertó en línea (inlining) sigue teniendo su propia caja, porque el `Dockerfile` conserva las tablas de líneas, así que no necesita `#[inline(never)]`.
+Una función que el compilador insertó en línea (inlining) sigue teniendo su propia caja, porque el `Dockerfile` conserva la información de depuración, así que no necesita `#[inline(never)]`.
+Use la información de depuración `1`, no `line-tables-only`: con tablas de líneas, una función insertada en línea en solo 1 de las 2 compilaciones tiene 2 nombres, y la comparación la muestra como 1 función eliminada y 1 nueva.
 
 Estas variables cambian el programa que mide, así que cambie primero la compilación en su Rama base.
 Si esa Rama todavía no tiene ningún perfil, el pull request que las añade dibuja solo su propio perfil, y sus tiempos se siguen comparando con la compilación anterior.
 Después de que `main` se haya ejecutado una vez con ellas, los pull requests posteriores comparan ambas cosas.
+Si su `Dockerfile` todavía tiene `line-tables-only`, cambie eso también primero en la Rama base: la primera comparación posterior muestra casi todo el perfil como nuevo.
 
 Para otros lenguajes:
 

@@ -169,7 +169,7 @@ A run with no profile keeps its results, exits as it would without the flag, and
 `No profile:` with the reason. If it prints `The command failed while it was profiled`, do not trust
 the comparison. With `--detach`, it prints neither: wait for the job with
 `bencher run --project my-project --job <uuid>`. Names need symbols, and whole stacks need frame pointers.
-For Rust, set `ENV CARGO_PROFILE_BENCH_DEBUG=line-tables-only`,
+For Rust, set `ENV CARGO_PROFILE_BENCH_DEBUG=1`,
 `ENV CARGO_PROFILE_BENCH_STRIP=none`, and `ENV RUSTFLAGS="-C force-frame-pointers=yes"` before the
 build in the `Dockerfile`. For Go, build the test binary with `go test -c` in the image and run it with `-test.bench .`: the one that
 `go test -bench` builds has no symbols.
