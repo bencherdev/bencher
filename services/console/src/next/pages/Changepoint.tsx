@@ -119,7 +119,12 @@ const Changepoint = () => {
 			profileViewSearch(profileView())
 		) {
 			// On Back the browser first scrolls to where the page was left.
-			requestAnimationFrame(() => isUsed || section.scrollIntoView());
+			requestAnimationFrame(() => {
+				if (!isUsed) {
+					// During a smooth scroll the browser drops a turn of the wheel, and can undo any other scroll.
+					section.scrollIntoView({ behavior: "instant" });
+				}
+			});
 		}
 	};
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));

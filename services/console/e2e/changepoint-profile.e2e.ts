@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { axeInBothThemes } from "./axe";
-import { consolePath, expect, seed, signedIn, test } from "./fixtures";
+import {
+	consolePath,
+	expect,
+	restingScroll,
+	seed,
+	signedIn,
+	test,
+} from "./fixtures";
 
 const { project, changepoints } = seed.profiles;
 
@@ -12,21 +19,6 @@ const graph = (page: Page) =>
 const readout = (page: Page) => section(page).getByRole("status");
 const heading = (page: Page) => section(page).locator(".dm-section-head");
 const WHOLE_RUN = "Profile of the whole run";
-/** How far the page is scrolled, once it has stopped. */
-const restingScroll = async (page: Page) => {
-	let at = Number.NaN;
-	await expect
-		.poll(
-			async () => {
-				const last = at;
-				at = await page.evaluate(() => window.scrollY);
-				return at === last;
-			},
-			{ intervals: [150] },
-		)
-		.toBe(true);
-	return at;
-};
 
 test.use({ storageState: signedIn(seed.member), timezoneId: "UTC" });
 

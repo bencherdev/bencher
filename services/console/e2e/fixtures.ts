@@ -642,6 +642,22 @@ export const approach = async (lines: Locator) => {
 	await mouse.move(box.x + box.width / 2, top + 16, { steps: 4 });
 };
 
+/** How far the page is scrolled, once it has stopped. */
+export const restingScroll = async (page: Page) => {
+	let at = Number.NaN;
+	await expect
+		.poll(
+			async () => {
+				const last = at;
+				at = await page.evaluate(() => window.scrollY);
+				return at === last;
+			},
+			{ intervals: [150] },
+		)
+		.toBe(true);
+	return at;
+};
+
 /** How many queries the signed in reader, the member unless named, has persisted. */
 export const persistedQueries = (page: Page, uuid = seed.member.user.uuid) =>
 	page.evaluate(
