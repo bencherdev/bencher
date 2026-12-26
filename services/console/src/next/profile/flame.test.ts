@@ -265,6 +265,73 @@ describe("a profile and its base", () => {
 		expect([flame.firstLine[1], flame.lastLine[1]]).toEqual([10, 10]);
 	});
 
+	const ownHash = "sums-e639bd88f495bc0e";
+	const baseHash = "sums-fc1339f9ce1d3e3c";
+	const binaries = (flame: Flame) =>
+		Array.from(flame.parent, (_, node) => textOf(flame, node, "binary"));
+
+	test("join a program that Cargo gave another hash, and show each its own name", () => {
+		const flame = flameOf(
+			{
+				[`${ownHash}!main;${ownHash}!sum`]: 5,
+				[`${ownHash}!main;libc.so!`]: 1,
+			},
+			{
+				[`${baseHash}!main;${baseHash}!sum`]: 4,
+				[`${baseHash}!main;${baseHash}!gone`]: 1,
+			},
+		);
+		expect(nodes(flame)).toEqual([
+			["", 6, 5],
+			["main", 6, 5],
+			["main;sum", 5, 4],
+			["main;", 1, 0],
+			["main;gone", 0, 1],
+		]);
+		expect(binaries(flame)).toEqual([
+			"",
+			ownHash,
+			ownHash,
+			"libc.so",
+			baseHash,
+		]);
+	});
+
+	test("join what no function names in a program that Cargo gave another hash", () => {
+		const flame = flameOf({ [`${ownHash}!`]: 3 }, { [`${baseHash}!`]: 2 });
+		expect(nodes(flame)).toEqual([
+			["", 3, 2],
+			["", 3, 2],
+		]);
+		expect(binaries(flame)).toEqual(["", ownHash]);
+	});
+
+	test("join a program with a hash from Cargo and the same one without", () => {
+		const flame = flameOf({ [`${ownHash}!f`]: 2 }, { "sums!f": 1 });
+		expect(nodes(flame)).toEqual([
+			["", 2, 1],
+			["f", 2, 1],
+		]);
+	});
+
+	test.each([
+		["15 digits", "sums-e639bd88f495bc0", "sums-fc1339f9ce1d3e3"],
+		["17 digits", "sums-e639bd88f495bc0e1", "sums-fc1339f9ce1d3e3c1"],
+		["upper case", "sums-E639BD88F495BC0E", "sums-FC1339F9CE1D3E3C"],
+		["no hyphen", "sumse639bd88f495bc0e", "sumsfc1339f9ce1d3e3c"],
+		["a letter past f", "sums-g639bd88f495bc0e", "sums-gc1339f9ce1d3e3c"],
+		["a hash in the middle", `${ownHash}-run`, `${baseHash}-run`],
+		["another program", ownHash, "means-e639bd88f495bc0e"],
+		["nothing before the hash", "-e639bd88f495bc0e", ""],
+	])("keep apart programs whose names have %s", (_, own, base) => {
+		const flame = flameOf({ [`${own}!f`]: 2 }, { [`${base}!f`]: 1 });
+		expect(nodes(flame)).toEqual([
+			["", 2, 1],
+			["f", 2, 0],
+			["f", 0, 1],
+		]);
+	});
+
 	test("take the lines of the base where only it ran", () => {
 		const flame = flameOf({ "a:1": 1 }, { "a:2": 1, "b:3": 1 });
 		expect(flame.firstLine[nodeAt(flame, "b")]).toBe(3);
