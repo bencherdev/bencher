@@ -307,7 +307,10 @@ const GENERATED = /^cl-\d+-/;
  * query, every filter shown outside a dialog, since the query is where they
  * live, and on a page of plots, every plot. A page with no query keeps
  * nothing a reload must restore, and a row opened elsewhere draws a plot no
- * query holds.
+ * query holds. A formula that is open in Explore closes on a reload, and with
+ * it goes a control of the layout that only held its place, hidden by its
+ * `visibility`. A filter that a phone does not display counts all the same: a
+ * menu shows the same choice there.
  */
 const signatureOf = (document: Document, window: Window) => {
 	const { pathname, search } = window.location;
@@ -331,7 +334,11 @@ const signatureOf = (document: Document, window: Window) => {
 							"input[type=radio]:not(dialog *, [role=dialog] *)",
 						),
 					]
-						.filter((radio) => radio.checked)
+						.filter(
+							(radio) =>
+								radio.checked &&
+								window.getComputedStyle(radio).visibility !== "hidden",
+						)
 						.map(
 							(radio) => `${radio.name.replace(GENERATED, "")}=${radio.value}`,
 						),
