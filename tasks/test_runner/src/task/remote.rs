@@ -27,6 +27,8 @@ use super::scenarios::{
 const SMALL: &str = "/out/small.txt";
 /// A file of several upload chunks.
 const BIG: &str = "/out/big.bin";
+/// The benchmark's results, which a job reads from this file and not from what the image prints.
+const RESULTS: &str = "/out/results.json";
 /// A file the image never writes.
 const MISSING: &str = "/out/missing.bin";
 const ITERATIONS: usize = 2;
@@ -64,9 +66,10 @@ pub(super) const CHECKED: &str = "REMOTE JOB CHECKED";
 pub(super) const COUNTERS_DOCKERFILE: &str = r#"FROM busybox
 CMD ["sh", "-c", "i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#;
 
-/// Writes the files the job declares, then prints its results.
+/// Writes the files the job declares, its results among them with 2 MB of spaces before the last brace, and
+/// prints nothing.
 pub(super) const ARTIFACTS_DOCKERFILE: &str = r#"FROM busybox
-CMD ["sh", "-c", "mkdir -p /out && printf small > /out/small.txt && yes abc | head -c 3000000 > /out/big.bin && echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#;
+CMD ["sh", "-c", "mkdir -p /out && printf small > /out/small.txt && yes abc | head -c 3000000 > /out/big.bin && printf '{\"bench\": {\"latency\": {\"value\": 1.0}}%2000000s' '}' > /out/results.json"]"#;
 
 /// The bytes the image writes at each declared path, or `None` for the one it never writes.
 fn expected(path: &str) -> Option<Vec<u8>> {
@@ -272,12 +275,14 @@ impl Lab {
             runner_bin,
             state,
         } = self;
-        let artifact_paths: &[&str] = match remote {
-            RemoteJob::Artifacts | RemoteJob::Profile => &[SMALL, BIG, MISSING],
+        let (file_paths, artifact_paths): (&[&str], &[&str]) = match remote {
+            RemoteJob::Artifacts | RemoteJob::Profile => {
+                (&[MISSING, RESULTS], &[SMALL, BIG, MISSING])
+            },
             RemoteJob::Counters { .. }
             | RemoteJob::Uncounted { .. }
             | RemoteJob::StoppedCalibration { .. }
-            | RemoteJob::KilledCalibration { .. } => &[],
+            | RemoteJob::KilledCalibration { .. } => (&[], &[]),
         };
         let (until_calibration, signal) = match remote {
             RemoteJob::Artifacts
@@ -290,6 +295,7 @@ impl Lab {
         let request = JobRequest {
             iterations: ITERATIONS,
             timeout: 120,
+            file_paths,
             artifact_paths,
             env: &[],
             allow_failure: false,
@@ -638,6 +644,16 @@ async fn check_artifacts(
             .map(|JsonFailedArtifact { path, .. }| path.as_ref())
             .collect();
         ensure!(failed == [MISSING], "failed artifacts: {failed:?}");
+        let files: Vec<_> = result
+            .output
+            .iter()
+            .flatten()
+            .map(|(path, file)| (path.as_str(), file.split_whitespace().collect::<String>()))
+            .collect();
+        ensure!(
+            matches!(files.as_slice(), [(RESULTS, results)] if results == r#"{"bench":{"latency":{"value":1.0}}}"#),
+            "output files: {files:?}"
+        );
     }
 
     // Each row records its execution, and its iteration is the execution's.
@@ -1088,6 +1104,8 @@ pub(super) async fn create_runner(
 pub(super) struct JobRequest<'a> {
     pub iterations: usize,
     pub timeout: u32,
+    /// Where the job's results are, or none for a job that prints them.
+    pub file_paths: &'a [&'a str],
     pub artifact_paths: &'a [&'a str],
     pub env: &'a [(&'a str, &'a str)],
     pub allow_failure: bool,
@@ -1108,6 +1126,7 @@ pub(super) async fn submit(
     let JobRequest {
         iterations,
         timeout,
+        file_paths,
         artifact_paths,
         env,
         allow_failure,
@@ -1135,6 +1154,7 @@ pub(super) async fn submit(
                 "spec": spec,
                 "iter": iterations,
                 "timeout": timeout,
+                "file_paths": (!file_paths.is_empty()).then_some(file_paths),
                 "artifact_paths": artifact_paths,
                 "env": env,
                 "allow_failure": allow_failure.then_some(true),

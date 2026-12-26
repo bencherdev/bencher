@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::process::Command;
-use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
-use camino::{Utf8Path, Utf8PathBuf};
+use anyhow::{Context as _, Result, bail, ensure};
+use camino::Utf8PathBuf;
 
 /// An image that a scenario's Dockerfile may name in a `FROM`, and the one that its build gets.
 ///
@@ -40,67 +40,145 @@ const BASE_IMAGES: &[BaseImage] = &[
         name: "gcr.io/distroless/cc-debian12",
         pinned: "gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa",
     },
-    BaseImage {
-        name: "ghcr.io/bencherdev/bencher",
-        pinned: "ghcr.io/bencherdev/bencher:v0.6.22@sha256:924c544d005ad5a7d03f346e57b8c11f66abe54f4c3df8fcb42608edd15d2204",
-    },
 ];
 
 /// The empty base that is part of Docker, so no registry has it.
 const EMPTY_BASE: &str = "scratch";
 
 impl BaseImage {
-    fn fetch(&self) -> Result<()> {
-        let dir = base_images_dir();
-        until_final(RETRY_AFTER, || {
-            build_layout(
-                &dir,
-                &self.dir_name(),
-                &format!("FROM {}\n", self.pinned),
-                &[],
-            )
-        })
-        .with_context(|| format!("Failed to fetch {}", self.pinned))?;
-        Ok(())
-    }
-
-    /// The value of a `--build-context` that puts the fetched copy in the place of the image.
-    ///
-    /// A layout, since a build may still ask the registry about an image in Docker's store.
-    fn build_context(&self) -> String {
-        let layout = layout_dir(&base_images_dir(), &self.dir_name());
-        format!("{}=oci-layout://{layout}", self.name)
-    }
-
-    fn dir_name(&self) -> String {
-        self.name.replace(['/', ':'], "-")
-    }
-}
-
-/// Apart from the scenarios' own images, which each scenario that passes clears.
-fn base_images_dir() -> Utf8PathBuf {
-    super::work_dir().join("base-images")
-}
-
-/// Fetch every image that `dockerfiles` build on, so that no later build asks a registry.
-pub(super) fn fetch_base_images<'d>(dockerfiles: impl IntoIterator<Item = &'d str>) -> Result<()> {
-    let mut images = BTreeSet::new();
-    for dockerfile in dockerfiles {
-        images.extend(base_images(dockerfile)?);
-    }
-    let (sender, results) = mpsc::sync_channel(images.len());
-    std::thread::scope(|scope| {
-        for image in images {
-            let sender = sender.clone();
-            scope.spawn(move || sender.send(image.fetch()));
+    /// Its layout is what a build gets in the place of the image, since a build may still ask the registry
+    /// about an image in Docker's store.
+    fn target(&self) -> Target {
+        Target {
+            name: format!("base-{}", self.name.replace(['/', ':', '.'], "-")),
+            dockerfile: format!("FROM {}\n", self.pinned),
+            bases: Vec::new(),
         }
-    });
-    drop(sender);
-    results.into_iter().collect()
+    }
 }
 
-pub(super) fn remove_base_images() {
-    drop(fs::remove_dir_all(base_images_dir()));
+/// An image to build.
+struct Target {
+    /// Of the image's layout too.
+    name: String,
+    dockerfile: String,
+    /// The images that it builds on, fetched already.
+    bases: Vec<&'static BaseImage>,
+}
+
+impl Target {
+    /// With its Dockerfile alone, which is not in the bake file, since that has a syntax of its own for `${`.
+    fn context_dir(&self) -> Utf8PathBuf {
+        images_dir().join(format!("build-{}", self.name))
+    }
+
+    /// Its part of a bake file. Docker writes an OCI Image Layout (with `oci-layout`, `index.json`, and
+    /// `blobs/sha256/`), since the runner's parser does not read what `docker save` writes.
+    fn definition(&self) -> serde_json::Value {
+        let contexts: serde_json::Map<_, _> = self
+            .bases
+            .iter()
+            .map(|base| {
+                let layout = layout_dir(&base.target().name);
+                (
+                    base.name.to_owned(),
+                    format!("oci-layout://{layout}").into(),
+                )
+            })
+            .collect();
+        serde_json::json!({
+            "context": self.context_dir(),
+            "contexts": contexts,
+            "output": [format!("type=oci,tar=false,dest={}", layout_dir(&self.name))],
+        })
+    }
+}
+
+/// Outside of the work directory, since every lane reads them.
+pub(super) fn images_dir() -> Utf8PathBuf {
+    super::output_dir().join("images")
+}
+
+fn layout_dir(name: &str) -> Utf8PathBuf {
+    images_dir().join(name)
+}
+
+/// Build the image of each of `dockerfiles`, all before the first scenario, so that no build takes CPU time
+/// from one. The images that they build on are fetched first, so that no build asks a registry.
+pub(super) fn build_images<'d>(dockerfiles: impl IntoIterator<Item = &'d str>) -> Result<()> {
+    drop(fs::remove_dir_all(images_dir()));
+    let dockerfiles: BTreeSet<_> = dockerfiles.into_iter().collect();
+    let mut bases = BTreeSet::new();
+    for dockerfile in &dockerfiles {
+        bases.extend(base_images(dockerfile)?);
+    }
+    println!("Fetching {} base images...", bases.len());
+    let bases: Vec<_> = bases.into_iter().map(BaseImage::target).collect();
+    until_final(RETRY_AFTER, || bake(&bases))?;
+    println!("Building {} images...", dockerfiles.len());
+    let images: Vec<_> = dockerfiles
+        .into_iter()
+        .map(|dockerfile| {
+            Ok(Target {
+                name: image_name(dockerfile),
+                dockerfile: dockerfile.to_owned(),
+                bases: base_images(dockerfile)?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    bake(&images)?;
+    // A runner flushes the whole file system before it boots a VM, and would wait for these too.
+    let synced = Command::new("sync").status()?;
+    ensure!(synced.success(), "sync failed: {synced}");
+    Ok(())
+}
+
+/// Builds all of `targets` with 1 command, which costs far less than a command for each.
+fn bake(targets: &[Target]) -> Result<()> {
+    for target in targets {
+        // What an earlier try left, which Docker would add to.
+        drop(fs::remove_dir_all(layout_dir(&target.name)));
+        let dir = target.context_dir();
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("Dockerfile"), &target.dockerfile)?;
+    }
+    let names: Vec<_> = targets.iter().map(|target| &target.name).collect();
+    let definitions: serde_json::Map<_, _> = targets
+        .iter()
+        .map(|target| (target.name.clone(), target.definition()))
+        .collect();
+    let file = images_dir().join("bake.json");
+    let bake = serde_json::json!({
+        "group": { "default": { "targets": names } },
+        "target": definitions,
+    });
+    fs::write(&file, bake.to_string())?;
+    let output = Command::new("docker")
+        .args(["buildx", "bake", "--file", file.as_str()])
+        .current_dir(images_dir())
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "docker buildx bake failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn remove_images() {
+    drop(fs::remove_dir_all(images_dir()));
+}
+
+/// Where [`build_images`] leaves the image of `dockerfile`.
+pub(super) fn image_of(dockerfile: &str) -> Utf8PathBuf {
+    layout_dir(&image_name(dockerfile))
+}
+
+fn image_name(dockerfile: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    dockerfile.hash(&mut hasher);
+    format!("image-{:016x}", hasher.finish())
 }
 
 /// The images that `dockerfile` builds on, without its own stages.
@@ -123,59 +201,6 @@ fn base_images(dockerfile: &str) -> Result<Vec<&'static BaseImage>> {
         stages.extend(words.nth(1));
     }
     Ok(images)
-}
-
-/// Build `dockerfile` on the fetched base images, as an OCI Image Layout in `dir`.
-pub(super) fn build_image(dir: &Utf8Path, name: &str, dockerfile: &str) -> Result<Utf8PathBuf> {
-    let contexts: Vec<_> = base_images(dockerfile)?
-        .into_iter()
-        .map(BaseImage::build_context)
-        .collect();
-    build_layout(dir, name, dockerfile, &contexts)
-}
-
-/// Uses `docker buildx build --output type=oci` to produce a proper OCI Image
-/// Layout directory (with `oci-layout`, `index.json`, and `blobs/sha256/`).
-/// Plain `docker save` produces a Docker archive format which is incompatible
-/// with the runner's OCI parser.
-fn build_layout(
-    dir: &Utf8Path,
-    name: &str,
-    dockerfile: &str,
-    contexts: &[String],
-) -> Result<Utf8PathBuf> {
-    let build_dir = dir.join(format!("build-{name}"));
-    drop(fs::remove_dir_all(&build_dir));
-    fs::create_dir_all(&build_dir)?;
-    fs::write(build_dir.join("Dockerfile"), dockerfile)?;
-
-    let oci_dir = layout_dir(dir, name);
-    drop(fs::remove_dir_all(&oci_dir));
-
-    let output = Command::new("docker")
-        .args(["buildx", "build", "--output"])
-        .arg(format!("type=oci,tar=false,dest={oci_dir}"))
-        .args(
-            contexts
-                .iter()
-                .flat_map(|context| ["--build-context", context]),
-        )
-        .arg(".")
-        .current_dir(&build_dir)
-        .output()?;
-    if !output.status.success() {
-        bail!(
-            "docker buildx build failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    drop(fs::remove_dir_all(&build_dir));
-    Ok(oci_dir)
-}
-
-fn layout_dir(dir: &Utf8Path, name: &str) -> Utf8PathBuf {
-    dir.join(format!("oci-{name}"))
 }
 
 /// Longer in all than a registry's short outage.

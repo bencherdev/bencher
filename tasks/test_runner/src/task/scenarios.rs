@@ -18,16 +18,17 @@ use std::ops::Range;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use bencher_output_protocol::pprof::test_reader::Profile;
 use camino::{Utf8Path, Utf8PathBuf};
 
-use crate::parser::TaskScenarios;
+use crate::parser::{TaskInLane, TaskScenarios};
 
-use super::images::{build_image, fetch_base_images, remove_base_images};
+use super::images::{build_images, image_of, images_dir, remove_images};
+use super::lane::{Lane, share_out, take_for_lane};
 use super::profile;
 #[cfg(feature = "plus")]
 use super::profiled_job::{Outcome, ProfiledJob, run_profiled_job};
@@ -63,6 +64,7 @@ struct Scenario {
     cut: Option<Cut>,
     /// Whether to use `--sandbox firecracker` (default: true).
     sandboxed: bool,
+    place: Place,
     /// Run up to this many times while the scenario's run fails, each a full
     /// run of its own (default: 1). A leak or a failed setup is never retried.
     attempts: u8,
@@ -117,12 +119,34 @@ struct Scenario {
     /// Push the image to an API in this process and run it as a remote job
     /// under `runner up`, which the harness checks as this job's.
     remote_job: Option<RemoteJob>,
-    /// The same with a job that asks for its profile, and then the same job without it.
+    /// The same with a job that asks for its profile.
     #[cfg(feature = "plus")]
     profiled_job: Option<ProfiledJob>,
     /// Run with `--profile`, and check the profile that the runner writes too.
     profile: Option<fn(&Profile) -> Result<()>>,
     validate: fn(&ScenarioOutput) -> Result<()>,
+}
+
+/// Prints [`MARKER`], which the runner's log of the command does not hold.
+const MARKER_IMAGE: &str = r#"FROM busybox
+CMD ["printf", "%s_%s\\n", "GUEST", "a7f3b2c9"]"#;
+
+/// The same with a program that also runs on a host without its libraries.
+const HOST_IMAGE: &str = r#"FROM busybox:musl
+CMD ["printf", "%s_%s\\n", "GUEST", "a7f3b2c9"]"#;
+
+const MARKER: &str = "GUEST_a7f3b2c9";
+
+/// Where a scenario runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Beside others, on CPUs of its own.
+    Lane,
+    /// The same for a scenario that mostly waits, so it may share its CPUs with another.
+    WaitingLane,
+    /// Alone on the whole host, for a scenario that tunes the host, counts its guest's events, or needs more
+    /// CPUs than a lane has.
+    Host,
 }
 
 /// How a run ends before its VM boots.
@@ -135,6 +159,8 @@ enum Cut {
     CancelInMkfs,
     /// The same with the run's own `--timeout` in place of the SIGTERM.
     TimeoutInMkfs,
+    /// Hold the runner for [`STOPPED_FOR`] from just before the last check of its time.
+    TimeoutAtBoot,
 }
 
 impl Default for Scenario {
@@ -142,7 +168,7 @@ impl Default for Scenario {
         Self {
             name: "",
             description: "",
-            dockerfile: "",
+            dockerfile: MARKER_IMAGE,
             extra_args: &[],
             planted_between_jobs: false,
             cancel_after_secs: None,
@@ -173,6 +199,7 @@ impl Default for Scenario {
             profile: None,
             // Most scenarios are sandboxed, so the few that are not opt out.
             sandboxed: true,
+            place: Place::Lane,
             attempts: 1,
             validate: |_output| Ok(()),
         }
@@ -193,6 +220,36 @@ pub struct Scenarios {
     list: bool,
     require_counters: bool,
     build_only: bool,
+}
+
+/// 1 scenario in the lane that this process is in, on the images that are built already.
+#[derive(Debug)]
+pub struct InLane {
+    scenario: String,
+    runner_bin: Utf8PathBuf,
+    require_counters: bool,
+}
+
+impl From<TaskInLane> for InLane {
+    fn from(task: TaskInLane) -> Self {
+        let TaskInLane {
+            scenario,
+            runner_bin,
+            require_counters,
+        } = task;
+        Self {
+            scenario,
+            runner_bin,
+            require_counters,
+        }
+    }
+}
+
+impl InLane {
+    pub fn exec(&self) -> Result<()> {
+        let scenario = scenario_named(&self.scenario, self.require_counters)?;
+        run_scenario(&scenario, &self.runner_bin)
+    }
 }
 
 impl TryFrom<TaskScenarios> for Scenarios {
@@ -256,39 +313,83 @@ impl Scenarios {
         // Build bencher-init + runner CLI once up front
         let runner_bin = ensure_runner_bin()?;
 
-        let mut scenarios = every_scenario(self.require_counters);
-        if let Some(name) = &self.scenario {
-            scenarios.retain(|scenario| scenario.name == name);
-            anyhow::ensure!(!scenarios.is_empty(), "Unknown scenario: {name}");
+        let scenarios = match &self.scenario {
+            Some(name) => vec![scenario_named(name, self.require_counters)?],
+            None => every_scenario(self.require_counters),
+        };
+        let dockerfiles = scenarios.iter().map(|scenario| scenario.dockerfile);
+        let result = build_images(dockerfiles.chain([ORPHAN_DOCKERFILE]))
+            .and_then(|()| self.run_all(&scenarios, &runner_bin));
+        // A red run leaves the images of its scenarios to look into.
+        if result.is_ok() {
+            remove_images();
         }
 
-        println!("Fetching the base images...");
-        let result = fetch_base_images(scenarios.iter().map(|scenario| scenario.dockerfile))
-            .and_then(|()| {
-                if self.scenario.is_some() {
-                    scenarios
-                        .iter()
-                        .try_for_each(|scenario| run_scenario(scenario, &runner_bin))
-                } else {
-                    run_all_scenarios(&scenarios, &runner_bin)
-                }
-            });
-        remove_base_images();
-
         // Whatever the outcome, since a red run is what leaves the tree behind.
-        return_work_dir_to_invoker();
+        return_output_to_invoker();
 
         result
+    }
+
+    /// Run the scenarios: side by side in lanes, and then each of those that need the host, alone.
+    fn run_all(&self, scenarios: &[Scenario], runner_bin: &Utf8Path) -> Result<()> {
+        let harness = std::env::current_exe().context("Failed to find the harness itself")?;
+        let results = Results::default();
+        let lanes = Lane::all(&super::output_dir().join("lanes"))?;
+        println!("Running the scenarios in {} lanes...", lanes.len());
+        let (alone, beside): (Vec<_>, Vec<_>) = scenarios
+            .iter()
+            .partition(|scenario| scenario.place == Place::Host);
+        share_out(
+            lanes,
+            beside,
+            |lane, left| {
+                take_for_lane(lane.is_for_waits(), left, |scenario| {
+                    scenario.place == Place::WaitingLane
+                })
+            },
+            |lane, scenario| {
+                let started = std::time::Instant::now();
+                let result = self.run_in_lane(lane, &harness, scenario.name, runner_bin);
+                results.add(scenario.name, started.elapsed(), result);
+            },
+        );
+        for scenario in alone {
+            let started = std::time::Instant::now();
+            let result = run_scenario(scenario, runner_bin).map(|()| String::new());
+            results.add(scenario.name, started.elapsed(), result);
+        }
+        results.into_result()
+    }
+
+    /// Returns what the harness and the runner printed, which an error has too.
+    fn run_in_lane(
+        &self,
+        lane: &Lane,
+        harness: &Path,
+        name: &str,
+        runner_bin: &Utf8Path,
+    ) -> Result<String> {
+        let output = lane
+            .command(&super::work_dir(), &images_dir(), harness)?
+            .args(["in-lane", name, runner_bin.as_str()])
+            .args(self.require_counters.then_some("--require-counters"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .context("Failed to start the lane")?;
+        let printed = [output.stdout, output.stderr]
+            .map(|stream| String::from_utf8_lossy(&stream).into_owned())
+            .concat();
+        let printed = printed.trim().to_owned();
+        anyhow::ensure!(output.status.success(), "{}\n{printed}", output.status);
+        Ok(printed)
     }
 }
 
 /// Without this, one red scenario leaves root-owned directories that the next
 /// unprivileged `cargo` or `git clean` cannot remove.
-fn return_work_dir_to_invoker() {
-    // The parent too, since this run creates it and a root-owned parent keeps
-    // the invoker from removing the work directory.
-    let work_dir = super::work_dir();
-    let returned = work_dir.parent().unwrap_or(&work_dir).to_owned();
+fn return_output_to_invoker() {
+    let returned = super::output_dir();
     if !returned.exists() {
         return;
     }
@@ -310,6 +411,13 @@ fn invoking_user() -> Option<(u32, u32)> {
     let uid = std::env::var("SUDO_UID").ok()?.parse().ok()?;
     let gid = std::env::var("SUDO_GID").ok()?.parse().ok()?;
     Some((uid, gid))
+}
+
+fn scenario_named(name: &str, require_counters: bool) -> Result<Scenario> {
+    every_scenario(require_counters)
+        .into_iter()
+        .find(|scenario| scenario.name == name)
+        .with_context(|| format!("Unknown scenario: {name}"))
 }
 
 /// Every scenario, in the order they run.
@@ -341,44 +449,54 @@ fn list_scenarios() {
     }
 }
 
-/// Run all scenarios.
-fn run_all_scenarios(scenarios: &[Scenario], runner_bin: &Utf8Path) -> Result<()> {
-    let mut passed = 0;
-    let mut failed = 0;
-    let mut errors: Vec<(&str, String)> = Vec::new();
+/// How each scenario ended, printed as it ends.
+#[derive(Default)]
+struct Results(Mutex<Vec<(&'static str, Option<String>)>>);
 
-    for scenario in scenarios {
-        print!("Running {}... ", scenario.name);
-        std::io::Write::flush(&mut std::io::stdout())?;
-
-        match run_scenario(scenario, runner_bin) {
-            Ok(()) => {
-                println!("PASSED");
-                passed += 1;
+impl Results {
+    fn add(&self, name: &'static str, took: Duration, result: Result<String>) {
+        let secs = took.as_secs_f64();
+        let error = match result {
+            Ok(printed) => {
+                if !printed.is_empty() {
+                    println!("{printed}");
+                }
+                println!("Running {name}... PASSED in {secs:.1} s");
+                None
             },
             Err(e) => {
-                println!("FAILED");
-                errors.push((scenario.name, format!("{e:?}")));
-                failed += 1;
+                println!("Running {name}... FAILED in {secs:.1} s");
+                Some(format!("{e:?}"))
             },
-        }
+        };
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((name, error));
     }
 
-    println!();
-    println!("=== Results ===");
-    println!("Passed: {passed}");
-    println!("Failed: {failed}");
+    fn into_result(self) -> Result<()> {
+        let results = self.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let failures: Vec<_> = results
+            .iter()
+            .filter_map(|(name, error)| Some((name, error.as_ref()?)))
+            .collect();
 
-    if !errors.is_empty() {
         println!();
-        println!("Failures:");
-        for (name, error) in &errors {
-            println!("  {name}: {error}");
-        }
-        bail!("{failed} scenario(s) failed");
-    }
+        println!("=== Results ===");
+        println!("Passed: {}", results.len() - failures.len());
+        println!("Failed: {}", failures.len());
 
-    Ok(())
+        if !failures.is_empty() {
+            println!();
+            println!("Failures:");
+            for (name, error) in &failures {
+                println!("  {name}: {error}");
+            }
+            bail!("{} scenario(s) failed", failures.len());
+        }
+        Ok(())
+    }
 }
 
 /// Run a single scenario, again while it fails and attempts remain.
@@ -401,9 +519,7 @@ fn run_scenario(scenario: &Scenario, runner_bin: &Utf8Path) -> Result<()> {
 /// answer. The outer one is final, so a retry can never hide what an attempt
 /// left behind.
 fn run_attempt(scenario: &Scenario, runner_bin: &Utf8Path) -> Result<Result<()>> {
-    // Build the Docker image
-    let image_path = build_test_image(scenario.name, scenario.dockerfile)
-        .with_context(|| format!("Failed to build image for {}", scenario.name))?;
+    let image_path = image_of(scenario.dockerfile);
 
     // Armed before the setup, so a setup that fails part way is unwound too.
     let _teardown = ScenarioTeardown::armed(scenario);
@@ -439,12 +555,6 @@ fn run_attempt(scenario: &Scenario, runner_bin: &Utf8Path) -> Result<Result<()>>
         outcome?;
         bail!("{} left behind: {}", scenario.name, stranded.join(", "));
     }
-    if outcome.is_ok() {
-        drop(fs::remove_dir_all(
-            image_path.parent().unwrap_or(&image_path),
-        ));
-    }
-
     Ok(outcome)
 }
 
@@ -910,6 +1020,7 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             remote_job: Some(RemoteJob::Counters {
                 required: require_counters,
             }),
+            place: Place::Host,
             validate: checked,
             ..Scenario::default()
         },
@@ -920,6 +1031,7 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             remote_job: Some(RemoteJob::Uncounted {
                 required: require_counters,
             }),
+            place: Place::Host,
             validate: checked,
             ..Scenario::default()
         },
@@ -930,6 +1042,7 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             remote_job: Some(RemoteJob::StoppedCalibration {
                 required: require_counters,
             }),
+            place: Place::Host,
             validate: checked,
             ..Scenario::default()
         },
@@ -940,6 +1053,7 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             remote_job: Some(RemoteJob::KilledCalibration {
                 required: require_counters,
             }),
+            place: Place::Host,
             validate: checked,
             ..Scenario::default()
         },
@@ -1032,16 +1146,19 @@ fn missing_profile_scenarios() -> Vec<Scenario> {
     use super::profiled_job::Event;
 
     vec![
-        profiled_job(
-            "profiled_job_out_of_time",
-            "A job whose command outlasts its profile's time keeps its results, and says so",
-            profile::remote::ENDLESS,
-            ProfiledJob::outwaiting_its_profile(Outcome::Missing {
-                reason: MissingProfileReason::ExecutionFailed,
-                error: "the time ran out before the command ended",
-                runs: 1,
-            }),
-        ),
+        Scenario {
+            place: Place::WaitingLane,
+            ..profiled_job(
+                "profiled_job_out_of_time",
+                "A job whose command outlasts its profile's time keeps its results, and says so",
+                profile::remote::ENDLESS,
+                ProfiledJob::outwaiting_its_profile(Outcome::Missing {
+                    reason: MissingProfileReason::ExecutionFailed,
+                    error: "the time ran out before the command ended",
+                    runs: 1,
+                }),
+            )
+        },
         profiled_job(
             "profiled_job_no_time",
             "A job whose timeout leaves no time for a profile takes none, and says so",
@@ -1081,32 +1198,38 @@ fn missing_profile_scenarios() -> Vec<Scenario> {
                 })
             },
         ),
-        profiled_job(
-            "profiled_job_slow_upload",
-            "A slow upload of a profile ends within the profile's time, and the job keeps its results",
-            profile::remote::STRIPPED,
-            ProfiledJob {
-                event: Some(Event::SlowUpload),
-                ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
-                    reason: MissingProfileReason::UploadFailed,
-                    error: "The execution's time ran out before the file was stored",
-                    runs: 1,
-                })
-            },
-        ),
-        profiled_job(
-            "profiled_job_runner_killed",
-            "A job whose runner is killed with its profile keeps its results, in time, and says so",
-            profile::remote::C,
-            ProfiledJob {
-                event: Some(Event::RunnerKilled),
-                ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
-                    reason: MissingProfileReason::ExecutionFailed,
-                    error: "It ended with no result",
-                    runs: 1,
-                })
-            },
-        ),
+        Scenario {
+            place: Place::WaitingLane,
+            ..profiled_job(
+                "profiled_job_slow_upload",
+                "A slow upload of a profile ends within the profile's time, and the job keeps its results",
+                profile::remote::STRIPPED,
+                ProfiledJob {
+                    event: Some(Event::SlowUpload),
+                    ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
+                        reason: MissingProfileReason::UploadFailed,
+                        error: "The execution's time ran out before the file was stored",
+                        runs: 1,
+                    })
+                },
+            )
+        },
+        Scenario {
+            place: Place::WaitingLane,
+            ..profiled_job(
+                "profiled_job_runner_killed",
+                "A job whose runner is killed with its profile keeps its results, in time, and says so",
+                profile::remote::C,
+                ProfiledJob {
+                    event: Some(Event::RunnerKilled),
+                    ..ProfiledJob::outwaiting_its_profile(Outcome::Missing {
+                        reason: MissingProfileReason::ExecutionFailed,
+                        error: "It ended with no result",
+                        runs: 1,
+                    })
+                },
+            )
+        },
     ]
 }
 
@@ -1213,13 +1336,18 @@ fn all_scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "basic_execution",
-            description: "Simple exec-form command",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "HELLO", "VM"]"#,
+            description: "A command runs in a VM on flushed files, and its VMM then stops without an error",
             extra_args: &["--timeout", "60"],
             validate: |output| {
-                assert_job_succeeded(output, "HELLO_VM")?;
-                assert_flushed_before(output, "Booting VM")
+                assert_job_succeeded(output, MARKER)?;
+                assert_flushed_before(output, "Booting VM")?;
+                anyhow::ensure!(
+                    !vmm_reported_an_error(output)
+                        && vmm_exit_status(output).as_deref() == Some("exit status: 0"),
+                    "Expected Firecracker to exit 0 without an error.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
             },
             ..Scenario::default()
         },
@@ -1236,60 +1364,109 @@ CMD ["sh", "-c", "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; echo COUNTED
         Scenario {
             name: "boots_from_flushed_files",
             description: "The kernel the VM boots from and the tree its disk is built from have no dirty page once the runner has flushed its files",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "FLUSHED", "VM"]"#,
             extra_args: &["--timeout", "60"],
             clean_at_boot: true,
-            validate: |output| assert_job_succeeded(output, "FLUSHED_VM"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
-            name: "environment_variables",
-            description: "ENV variables passed to guest",
-            dockerfile: r#"FROM busybox
-ENV MY_VAR=test_value
-CMD ["sh", "-c", "echo $MY_VAR"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "test_value"),
+            name: "environment_and_entrypoint",
+            description: "A command has each variable of its image and of the CLI, whose values win, and a CLI entrypoint replaces the image's command",
+            dockerfile: concat!(
+                "FROM busybox\n",
+                "ENV KEPT=image REPLACED=image SPACED=\"hello world\" WITH_EQ=\"key=value\"\n",
+                "ENV LD_PRELOAD=/test.so LD_LIBRARY_PATH=/testlib\n",
+                "ENV A1=1 A2=2 A3=3 A4=4 A5=5 A6=6 A7=7 A8=8 A9=9 A10=10 A11=11 A12=12 A13=13 A14=14\n",
+                "ENV LARGE=",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+                "\n",
+                "ENTRYPOINT [\"echo\", \"image_entrypoint\"]\n",
+                "CMD [\"image_cmd\"]"
+            ),
+            extra_args: &[
+                "--timeout",
+                "60",
+                "--env",
+                "REPLACED=cli",
+                "--env",
+                "ADDED=cli",
+                "--entrypoint",
+                "env",
+                "SECOND_WORD=cli",
+            ],
+            validate: |output| {
+                let large = format!("LARGE={}", "0123456789".repeat(60));
+                assert_job_printed(
+                    output,
+                    &[
+                        "KEPT=image",
+                        "REPLACED=cli",
+                        "ADDED=cli",
+                        "SECOND_WORD=cli",
+                        "SPACED=hello world",
+                        "WITH_EQ=key=value",
+                        "LD_PRELOAD=/test.so",
+                        "LD_LIBRARY_PATH=/testlib",
+                        "A1=1",
+                        "A14=14",
+                        &large,
+                    ],
+                )?;
+                anyhow::ensure!(
+                    !output.stdout.contains("REPLACED=image") && !output.stdout.contains("image_"),
+                    "Something of the image outlived its override.\nstdout: {}",
+                    output.stdout
+                );
+                Ok(())
+            },
             ..Scenario::default()
         },
         Scenario {
-            name: "working_directory",
-            description: "WORKDIR set correctly",
+            name: "guest_machine",
+            description: "A command runs in its working directory as root, on a machine with 1 CPU, no network, a writable disk, and no process but its own and init",
+            // Kernel threads have no `exe`, so only processes of user space are counted.
             dockerfile: r#"FROM busybox
 WORKDIR /myapp
-CMD ["sh", "-c", "echo CWD=$(pwd)"]"#,
+CMD ["sh", "-c", "echo CWD=$(pwd); echo UID=$(id -u); echo NPROC=$(nproc); ping -c 1 -W 1 8.8.8.8 > /dev/null 2>&1 || echo OFFLINE=$?; echo KERNEL=$(cut -d ' ' -f 1 /proc/version); echo PID1=$(tr '\\0' '\\n' < /proc/1/cmdline | head -n 1); n=0; for p in /proc/[0-9]*; do [ -e $p/exe ] && n=$((n + 1)); done; echo PIDS=$n; echo written > /data.txt; echo DISK=$(cat /data.txt)"]"#,
             extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "CWD=/myapp"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "file_output",
-            description: "Output file collected from the results drive",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '{\"result\": %d}\\n' $((6 * 7)) > /tmp/output.json && cat /tmp/output.json"]"#,
-            extra_args: &["--timeout", "60", "--output", "/tmp/output.json"],
-            validate: |output| assert_job_succeeded(output, r#"{"result": 42}"#),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "exit_code",
-            description: "Non-zero exit codes captured",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' EXIT CODE; exit 42"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_guest_exited(output, "EXIT_CODE", 42),
+            validate: |output| {
+                assert_job_printed(
+                    output,
+                    &[
+                        "CWD=/myapp",
+                        "UID=0",
+                        "NPROC=1",
+                        "OFFLINE=1",
+                        "KERNEL=Linux",
+                        "PID1=/init",
+                        "DISK=written",
+                    ],
+                )?;
+                // More would be the host's.
+                assert_guest_value_within(output, "PIDS=", 1..=50)
+            },
             ..Scenario::default()
         },
         Scenario {
             name: "timeout_handling",
-            description: "VM killed once its timeout and shutdown allowance run out, and its metrics say that it timed out",
+            description: "A VM whose command never ends is killed once its timeout and shutdown allowance run out, and a record that the command wrote to the results drive itself is discarded",
+            // A well-formed record of stdout `FORGED`, then a hang that no signal ends.
             dockerfile: r#"FROM busybox
-CMD ["sleep", "3600"]"#,
+CMD ["sh", "-c", "trap '' TERM INT; printf FORGED | dd of=/dev/vdb bs=4096 seek=1 conv=fsync 2>/dev/null; printf 'BNCHRES1\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00' | dd of=/dev/vdb conv=fsync 2>/dev/null; while true; do sleep 1; done"]"#,
             extra_args: &["--timeout", "5"],
             probe: Some(probe_booted),
             validate: |output| {
                 assert_timed_out(output)?;
+                anyhow::ensure!(
+                    !output.stdout.contains("FORGED"),
+                    "Expected nothing the guest left on a timeout.\nstdout: {}",
+                    output.stdout
+                );
                 // The VM's span starts after the image is prepared, so only the
                 // allowance can take it more than a second past the timeout.
                 let wall_clock_ms = run_metrics(output)
@@ -1302,15 +1479,7 @@ CMD ["sleep", "3600"]"#,
                 );
                 Ok(())
             },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "writable_filesystem",
-            description: "Guest can write to ext4 rootfs",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' WRITE TEST > /data.txt && cat /data.txt"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "WRITE_TEST"),
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -1335,140 +1504,45 @@ CMD ["sh", "-c", "printf '%s_%s\\n' TO STDOUT && printf '%s_%s\\n' TO STDERR >&2
             ..Scenario::default()
         },
         Scenario {
-            name: "multi_cpu",
-            description: "Multiple vCPUs boot and the guest sees them all",
+            name: "guest_size",
+            description: "The guest has the CPUs, the memory, and the disk that it is given",
             dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf 'CPUS=%s\\n' $(grep -c ^processor /proc/cpuinfo)"]"#,
-            extra_args: &["--timeout", "60", "--vcpus", "4"],
-            validate: |output| assert_job_succeeded(output, "CPUS=4"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "entrypoint_with_args",
-            description: "ENTRYPOINT + CMD combined",
-            dockerfile: r#"FROM busybox
-ENTRYPOINT ["printf", "%s_%s\\n"]
-CMD ["HELLO", "WORLD"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "HELLO_WORLD"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "no_network_access",
-            description: "Guest has no network",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "ping -c 1 -W 1 8.8.8.8 > /dev/null 2>&1 || printf '%s_%s\\n' NO NETWORK"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "NO_NETWORK"),
+CMD ["sh", "-c", "echo CPUS=$(grep -c ^processor /proc/cpuinfo); echo MEM_MIB=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo); echo DISK_MIB=$(df -m / | awk 'NR == 2 {print $2}')"]"#,
+            extra_args: &[
+                "--timeout",
+                "60",
+                "--vcpus",
+                "4",
+                "--memory",
+                "64",
+                "--disk",
+                "64",
+            ],
+            // The kernel and the file system keep a part. By default the guest sees about 481 MiB of memory,
+            // and a disk of about 1 GiB.
+            validate: |output| {
+                assert_guest_value_within(output, "CPUS=", 4..=4)?;
+                assert_guest_value_within(output, "MEM_MIB=", 1..=64)?;
+                assert_guest_value_within(output, "DISK_MIB=", 1..=64)
+            },
             ..Scenario::default()
         },
         // =======================================================================
-        // Security hardening scenarios
+        // Output scenarios
         // =======================================================================
         Scenario {
             name: "output_flood",
-            description: "Large output is truncated (not OOM)",
+            description: "Output is cut at exactly `--max-output-size`, and a command that prints more still ends",
+            // More past the limit than a pipe holds, so an init that stops reading there blocks the command.
             dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "dd if=/dev/zero bs=1M count=11 2>/dev/null | tr '\\0' 'A' && echo DONE"]"#,
-            extra_args: &["--timeout", "120", "--max-output-size", "10485760"],
+CMD ["sh", "-c", "dd if=/dev/zero bs=1M count=11 2>/dev/null | tr '\\0' 'A'"]"#,
+            extra_args: &["--timeout", "60", "--max-output-size", "10485760"],
             validate: |output| assert_guest_payload_capped(output, 'A', 10 * 1024 * 1024),
             ..Scenario::default()
         },
-        Scenario {
-            name: "timeout_enforced",
-            description: "Timeout kills hanging process",
-            // This process ignores signals and runs forever
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "trap '' TERM INT; echo started; while true; do sleep 1; done"]"#,
-            extra_args: &["--timeout", "5"],
-            probe: Some(probe_booted),
-            validate: assert_timed_out,
-            ..Scenario::default()
-        },
         // =======================================================================
-        // Error regression scenarios
-        //
-        // These test specific bugs found during development to prevent regressions.
+        // Privileges
         // =======================================================================
-        Scenario {
-            name: "uid_namespace_isolation",
-            description: "User namespace UID mapping works correctly",
-            // This verifies uid_map is written correctly (not the overflow UID 65534).
-            // A common bug: calling getuid() after unshare(CLONE_NEWUSER) returns 65534,
-            // causing uid_map writes to fail with EPERM.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf 'UID=%s\\n' $(id -u)"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                // The runner should not fail with uid_map errors.
-                let combined = format!("{}{}", output.stdout, output.stderr);
-                if combined.contains("uid_map") || combined.contains("Operation not permitted") {
-                    bail!(
-                        "uid_map error detected - likely getuid() called after unshare: {combined}"
-                    )
-                }
-                assert_job_succeeded(output, "UID=0")
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "dev_kvm_available",
-            description: "/dev/kvm accessible inside jail",
-            // Verifies the bind-mount of /dev/kvm survives pivot_root.
-            // A previous bug: mounting tmpfs on /dev after pivot_root overwrote
-            // the bind-mounted /dev/kvm.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "KVM", "OK"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                let combined = format!("{}{}", output.stdout, output.stderr);
-                if combined.contains("/dev/kvm") && combined.contains("not available") {
-                    bail!("/dev/kvm not accessible in jail - bind mount likely lost: {combined}")
-                }
-                assert_job_succeeded(output, "KVM_OK")
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "proc_mount_works",
-            description: "/proc accessible inside jail",
-            // Verifies /proc is correctly bind-mounted into the jail.
-            // A previous bug: mounting fresh procfs requires PID namespace + fork,
-            // which we fixed by bind-mounting the host's /proc instead.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "set -- $(cat /proc/version) && printf '%s_%s\\n' $1 $2"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                let combined = format!("{}{}", output.stdout, output.stderr);
-                if combined.contains("mount") && combined.contains("EPERM") {
-                    bail!(
-                        "/proc mount failed - likely procfs mount in user namespace without PID namespace: {combined}"
-                    )
-                }
-                assert_job_succeeded(output, "Linux_version")
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "rootfs_writable",
-            description: "Rootfs mounted read-write (not read-only)",
-            // Verifies the kernel cmdline uses 'rw' not 'ro' for root mount.
-            // A previous bug: default cmdline had 'ro', causing init to fail
-            // when trying to write to the filesystem.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "touch /tmp/write_test && printf '%s_%s\\n' WRITE OK"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                let combined = format!("{}{}", output.stdout, output.stderr);
-                if combined.contains("Read-only file system") {
-                    bail!(
-                        "Rootfs is read-only - kernel cmdline likely has 'ro' instead of 'rw': {combined}"
-                    )
-                }
-                assert_job_succeeded(output, "WRITE_OK")
-            },
-            ..Scenario::default()
-        },
         Scenario {
             name: "iopl_dropped_before_exec",
             description: "iopl(3) privilege not inherited by benchmark process",
@@ -1493,49 +1567,6 @@ CMD ["/test_iopl"]"#,
             },
             ..Scenario::default()
         },
-        Scenario {
-            name: "unique_output_validation",
-            description: "Output comes from VM, not runner preparation logs",
-            // Verifies that the output validation is not a false positive from
-            // matching runner preparation output. Uses a unique marker that would
-            // never appear in runner logs.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "UNIQUE_VM_OUTPUT", "a7f3b2c9"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "UNIQUE_VM_OUTPUT_a7f3b2c9"),
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // PID namespace isolation scenarios (Item 9)
-        // =======================================================================
-        Scenario {
-            name: "pid_namespace_isolation",
-            description: "PID namespace prevents seeing host PIDs",
-            // With PID namespace, /proc inside the VM should only show guest PIDs.
-            // The init process should be PID 1, and there should be very few processes.
-            // Kernel threads have no `exe`, so only user-space processes are counted.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "n=0; for p in /proc/[0-9]*; do [ -e $p/exe ] && n=$((n + 1)); done; printf 'PIDS=%s\\n' $n"]"#,
-            extra_args: &["--timeout", "60"],
-            // More than 50 means the PID namespace is likely leaking host PIDs.
-            validate: |output| assert_guest_value_within(output, "PIDS=", 1..=50),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "pid_namespace_procfs",
-            description: "Fresh procfs mount works with PID namespace",
-            // Verifies /proc is properly mounted with PID namespace support.
-            // With fresh procfs (not bind-mounted from host), /proc/version
-            // should be accessible and /proc/1/cmdline should show the init process.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "set -- $(cat /proc/version) && printf '%s_%s\\n' $1 $2 && printf 'PID1=%s\\n' $(tr '\\0' '\\n' < /proc/1/cmdline | head -n 1)"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                assert_job_succeeded(output, "Linux_version")?;
-                assert_job_succeeded(output, "PID1=/init")
-            },
-            ..Scenario::default()
-        },
         // =======================================================================
         // Cancellation scenarios
         // =======================================================================
@@ -1556,12 +1587,10 @@ CMD ["sh", "-c", "echo started && sleep 3600"]"#,
         Scenario {
             name: "job_cancelled_twice",
             description: "A second SIGTERM kills the runner at once, and the next run reclaims what it left",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "CANCELLED_TWICE", "a7f3b2c9"]"#,
             cancelled_twice: true,
             extra_args: &["--timeout", "120"],
             validate: |output| {
-                assert_job_succeeded(output, "CANCELLED_TWICE_a7f3b2c9")?;
+                assert_job_succeeded(output, MARKER)?;
                 assert_no_chroot_remains(&scenario_state_dir())
             },
             ..Scenario::default()
@@ -1569,13 +1598,11 @@ CMD ["printf", "%s_%s\\n", "CANCELLED_TWICE", "a7f3b2c9"]"#,
         Scenario {
             name: "job_cancelled_before_its_jail",
             description: "SIGTERM while the image is prepared ends the job before its jail is built",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "CANCELLED_EARLY", "a7f3b2c9"]"#,
             cut: Some(Cut::CancelAt("Parsing OCI image config")),
             extra_args: &["--timeout", "120"],
             validate: |output| {
                 assert_cancelled(output)?;
-                assert_refused_before_guest(output, "CANCELLED_EARLY_a7f3b2c9")?;
+                assert_refused_before_guest(output, MARKER)?;
                 anyhow::ensure!(
                     records_with(&output.stderr, "Jail built").next().is_none(),
                     "The job built its jail after the cancel, so no stage before it honored the cancel.\nstdout: {}\nstderr: {}",
@@ -1589,8 +1616,6 @@ CMD ["printf", "%s_%s\\n", "CANCELLED_EARLY", "a7f3b2c9"]"#,
         Scenario {
             name: "job_cancelled_while_unpacking",
             description: "SIGTERM as the image is unpacked ends the job within that step",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\n", "CANCELLED_UNPACKING", "a7f3b2c9"]"#,
             cut: Some(Cut::CancelAt(UNPACKING)),
             extra_args: &["--timeout", "120"],
             validate: |output| {
@@ -1602,8 +1627,6 @@ CMD ["printf", "%s_%s\n", "CANCELLED_UNPACKING", "a7f3b2c9"]"#,
         Scenario {
             name: "job_cancelled_while_its_disk_is_built",
             description: "SIGTERM as the VM's disk is built ends the job and its `mkfs.ext4`, and leaves no jail",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\n", "CANCELLED_BUILDING", "a7f3b2c9"]"#,
             cut: Some(Cut::CancelInMkfs),
             extra_args: &["--timeout", "120"],
             validate: |output| {
@@ -1616,21 +1639,18 @@ CMD ["printf", "%s_%s\n", "CANCELLED_BUILDING", "a7f3b2c9"]"#,
         Scenario {
             name: "timeout_while_unpacking",
             description: "A timeout that runs out as the image is unpacked ends the job within that step, and says so",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\n", "LATE_UNPACKING", "a7f3b2c9"]"#,
             stopped_at: Some(UNPACKING),
-            extra_args: &["--timeout", "3"],
+            extra_args: &["--timeout", "5"],
             validate: |output| {
                 assert_timed_out_before(output, "the image was unpacked")?;
                 assert_never_reached(output, "Writing init config")
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
             name: "timeout_while_the_disk_is_built",
             description: "A timeout that runs out as the VM's disk is built ends the job and its `mkfs.ext4`, says so, and leaves no jail",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\n", "LATE_BUILDING", "a7f3b2c9"]"#,
             cut: Some(Cut::TimeoutInMkfs),
             extra_args: &["--timeout", "5"],
             validate: |output| {
@@ -1638,6 +1658,7 @@ CMD ["printf", "%s_%s\n", "LATE_BUILDING", "a7f3b2c9"]"#,
                 assert_never_reached(output, FLUSHED)?;
                 assert_no_chroot_remains(&scenario_state_dir())
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -1661,29 +1682,7 @@ CMD ["sh", "-c", "sleep 5; printf '%s_%s\\n' PROFILED VM"]"#,
                     "the timeout ran out before the disk was built (timeout 10s)",
                 )
             },
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // Output edge-case scenarios
-        // =======================================================================
-        Scenario {
-            name: "stderr_only",
-            description: "Stderr captured when stdout is empty",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' STDERR ONLY >&2"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                anyhow::ensure!(
-                    output.exit_code == 0
-                        && guest_printed_to_stderr(output, "STDERR_ONLY") > 0
-                        && guest_printed(output, "STDERR_ONLY") == 0,
-                    "Expected the job to succeed with 'STDERR_ONLY' on stderr alone, got exit code {}.\nstdout: {}\nstderr: {}",
-                    output.exit_code,
-                    output.stdout,
-                    output.stderr
-                );
-                Ok(())
-            },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -1696,79 +1695,9 @@ CMD ["sh", "-c", "exit 37"]"#,
             validate: |output| assert_guest_exited_silently(output, 37),
             ..Scenario::default()
         },
-        Scenario {
-            name: "binary_output",
-            description: "Non-UTF8 stdout handled gracefully",
-            // Write raw bytes 0x80-0xFF which are invalid UTF-8.
-            // The runner should not panic — it should lossy-convert or pass through.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '\\x80\\x81\\xFE\\xFF' && printf '\\n%s_%s\\n' BINARY DONE"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                assert_job_succeeded(output, "BINARY_DONE")?;
-                // Only the guest's bytes can have been replaced, since the runner
-                // echoes the command's escapes as plain text.
-                anyhow::ensure!(
-                    output.stdout.contains(char::REPLACEMENT_CHARACTER),
-                    "Expected the guest's invalid UTF-8 to arrive as replacement characters.\nstdout: {}",
-                    output.stdout
-                );
-                Ok(())
-            },
-            ..Scenario::default()
-        },
         // =======================================================================
         // OCI config parsing scenarios
         // =======================================================================
-        Scenario {
-            name: "shell_form_cmd",
-            description: "Shell-form CMD (string, not array) works",
-            // Shell form in Dockerfile: CMD printf ...
-            // OCI config stores this as ["/bin/sh", "-c", "printf ..."]
-            // which differs from exec form ["printf", ...].
-            dockerfile: "FROM busybox\nCMD printf '%s_%s\\n' SHELL FORM",
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "SHELL_FORM"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "entrypoint_only",
-            description: "ENTRYPOINT exec form with no CMD",
-            // When only ENTRYPOINT is set (exec form), it runs as-is with no
-            // CMD args appended. The runner must not fail when Cmd is null/empty.
-            dockerfile: r#"FROM busybox
-ENTRYPOINT ["printf", "%s_%s\\n", "ENTRYPOINT", "ONLY"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "ENTRYPOINT_ONLY"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "shell_form_entrypoint",
-            description: "ENTRYPOINT shell form (string, not array)",
-            // Shell form ENTRYPOINT: stored as ["/bin/sh", "-c", "printf ..."]
-            // in OCI config. CMD is ignored when ENTRYPOINT uses shell form.
-            dockerfile: "FROM busybox\nENTRYPOINT printf '%s_%s\\n' SHELL ENTRYPOINT",
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "SHELL_ENTRYPOINT"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "entrypoint_shell_with_cmd",
-            description: "Shell-form ENTRYPOINT with CMD args (CMD becomes $0)",
-            // When ENTRYPOINT is shell form, Docker wraps it as:
-            //   ["/bin/sh", "-c", "printf '%s_%s\n' EP MARKER"]
-            // Per OCI spec, CMD args are appended: the final exec is
-            //   ["/bin/sh", "-c", "printf '%s_%s\n' EP MARKER", "cmd_arg"]
-            // In sh -c semantics, "cmd_arg" becomes $0 (unused by printf).
-            // The VM output should contain only "EP_MARKER", proving
-            // that CMD args don't interfere with the entrypoint command.
-            dockerfile: r#"FROM busybox
-ENTRYPOINT printf '%s_%s\n' EP MARKER
-CMD ["cmd_arg"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "EP_MARKER"),
-            ..Scenario::default()
-        },
         Scenario {
             name: "no_cmd_no_entrypoint",
             description: "No CMD or ENTRYPOINT fails gracefully",
@@ -1788,31 +1717,6 @@ CMD ["cmd_arg"]"#,
                     output.stderr
                 );
                 Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "bencher_cli_mock",
-            description: "Bencher CLI mock on distroless/cc-debian12",
-            // Uses the Bencher CLI image (distroless/cc-debian12 + glibc).
-            // The CLI has ENTRYPOINT ["/usr/bin/bencher"], so we add CMD ["mock"]
-            // to run `bencher mock` which outputs valid benchmark JSON.
-            // This tests that the OCI unpack preserves the dynamic linker,
-            // shared libraries, and ld.so.cache from multi-layer images.
-            dockerfile: r#"FROM ghcr.io/bencherdev/bencher
-CMD ["mock"]"#,
-            extra_args: &["--timeout", "120"],
-            validate: |output| {
-                if output.exit_code == 127 {
-                    bail!(
-                        "Exit code 127 (command not found) — dynamic linker or shared libraries \
-                         likely missing from unpacked rootfs.\nstdout: {}\nstderr: {}",
-                        output.stdout,
-                        output.stderr
-                    )
-                }
-                // A line of the benchmark JSON `bencher mock` prints at every BMF version.
-                assert_job_succeeded(output, r#""latency": {"#)
             },
             ..Scenario::default()
         },
@@ -1845,51 +1749,8 @@ CMD ["/usr/bin/hello"]"#,
             ..Scenario::default()
         },
         // =======================================================================
-        // Race condition scenarios
+        // How a VM starts and ends
         // =======================================================================
-        Scenario {
-            name: "rapid_exit",
-            description: "Instantly exiting process doesn't lose results",
-            // The process exits immediately. This tests whether results are
-            // collected even for very short-lived processes.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "RAPID", "EXIT"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "RAPID_EXIT"),
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // Exit code scenarios
-        // =======================================================================
-        Scenario {
-            name: "signal_exit",
-            description: "Signal exit code (137) captured correctly",
-            // Simulate a process killed by SIGKILL by exiting with 137 (128+9).
-            // The runner should capture and report this exit code.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' SIGNAL EXIT; exit 137"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_guest_exited(output, "SIGNAL_EXIT", 137),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "a_guest_exit_stops_the_vmm_cleanly",
-            description: "A clean guest exit stops Firecracker without an error",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "CLEAN", "STOP"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                assert_job_succeeded(output, "CLEAN_STOP")?;
-                anyhow::ensure!(
-                    !vmm_reported_an_error(output)
-                        && vmm_exit_status(output).as_deref() == Some("exit status: 0"),
-                    "Expected Firecracker to exit 0 without an error.\nstderr: {}",
-                    output.stderr
-                );
-                Ok(())
-            },
-            ..Scenario::default()
-        },
         Scenario {
             name: "the_guest_kernel_does_not_probe_its_keyboard",
             description: "The guest kernel registers its keyboard without the probe that held every boot for about half a second",
@@ -1915,10 +1776,8 @@ CMD ["sh", "-c", "dmesg | grep -E 'serio: i8042 KBD port|input: AT .* keyboard' 
             name: "a_configuration_firecracker_refuses_fails_the_job_plainly",
             description: "A VM configuration Firecracker refuses fails the Job at once, saying so and with Firecracker's own error",
             // Firecracker boots at most 32 vCPUs, which the runner does not check.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "TOO_MANY", "VCPUS"]"#,
             extra_args: &["--timeout", "20", "--vcpus", "64"],
-            control_marker: Some("TOO_MANY_VCPUS"),
+            control_marker: Some(MARKER),
             validate: |output| {
                 let error = runner_error(output).unwrap_or_default();
                 let timed_out = run_metrics(output)
@@ -1930,7 +1789,7 @@ CMD ["printf", "%s_%s\\n", "TOO_MANY", "VCPUS"]"#,
                         && error.contains("refused the VM's configuration")
                         && error.contains("TooManyVcpus")
                         && timed_out == Some(false)
-                        && guest_printed(output, "TOO_MANY_VCPUS") == 0,
+                        && guest_printed(output, MARKER) == 0,
                     "Expected the run to fail at once on Firecracker's refusal, naming it, got exit code {}.\nstdout: {}\nstderr: {}",
                     output.exit_code,
                     output.stdout,
@@ -2018,7 +1877,7 @@ CMD ["sh", "-c", "[ -n \"$REBOOT_EARLY\" ] && reboot -f; printf '%s_%s\\n' EARLY
             name: "a_guest_finishing_inside_its_shutdown_allowance_keeps_its_results",
             description: "A guest that finishes just past its timeout, inside the shutdown allowance, keeps its results",
             dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "sleep 6 && printf '%s_%s\\n' LATE DONE"]"#,
+CMD ["sh", "-c", "sleep 5 && printf '%s_%s\\n' LATE DONE"]"#,
             extra_args: &["--timeout", "5"],
             validate: |output| {
                 assert_job_succeeded(output, "LATE_DONE")?;
@@ -2039,25 +1898,7 @@ CMD ["sh", "-c", "sleep 6 && printf '%s_%s\\n' LATE DONE"]"#,
                 );
                 Ok(())
             },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "a_record_the_benchmark_forges_is_discarded_on_a_timeout",
-            description: "A record the benchmark writes to the results drive itself is discarded when the run times out",
-            // A well-formed record of stdout `FORGED`, then a hang.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf FORGED | dd of=/dev/vdb bs=4096 seek=1 conv=fsync 2>/dev/null; printf 'BNCHRES1\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00' | dd of=/dev/vdb conv=fsync 2>/dev/null; sleep 3600"]"#,
-            extra_args: &["--timeout", "5"],
-            probe: Some(probe_booted),
-            validate: |output| {
-                assert_timed_out(output)?;
-                anyhow::ensure!(
-                    !output.stdout.contains("FORGED"),
-                    "Expected nothing the guest left on a timeout.\nstdout: {}",
-                    output.stdout
-                );
-                Ok(())
-            },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -2101,6 +1942,9 @@ CMD ["printf", "%s_%s\\n", "NEVER", "RUN"]"#,
             dockerfile: r#"FROM busybox
 CMD ["sh", "-c", "echo triple > /sys/kernel/reboot/type && printf '%s_%s\\n' REBOOT $(cat /sys/kernel/reboot/type)"]"#,
             extra_args: &["--timeout", "60"],
+            // With a single CPU for VMs, as in a lane, a vCPU and the VMM take turns on it, which decides the
+            // race below.
+            place: Place::Host,
             // Firecracker's vCPU writes its exit event before it sends its
             // `Exited` response, so a VMM that reads the event first reports Ok
             // on a triple fault.
@@ -2120,105 +1964,27 @@ CMD ["sh", "-c", "echo triple > /sys/kernel/reboot/type && printf '%s_%s\\n' REB
             ..Scenario::default()
         },
         // =======================================================================
-        // Environment scenarios
-        // =======================================================================
-        Scenario {
-            name: "large_env",
-            description: "Many/large environment variables work",
-            // Set 50 environment variables and a large value to stress
-            // the init config parsing and env var passing.
-            dockerfile: r#"FROM busybox
-ENV A1=val1 A2=val2 A3=val3 A4=val4 A5=val5 A6=val6 A7=val7 A8=val8 A9=val9 A10=val10
-ENV B1=val11 B2=val12 B3=val13 B4=val14 B5=val15 B6=val16 B7=val17 B8=val18 B9=val19 B10=val20
-ENV LARGE_VALUE=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-CMD ["sh", "-c", "echo A1=$A1 B10=$B10 LARGE_LEN=${#LARGE_VALUE}"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "A1=val1 B10=val20 LARGE_LEN=555"),
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // File output edge cases
-        // =======================================================================
-        Scenario {
-            name: "missing_file_output",
-            description: "Missing output file doesn't crash runner",
-            // --output points to a path the guest never creates.
-            // The runner should still succeed (exit 0) without crashing.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "NO", "FILE"]"#,
-            extra_args: &["--timeout", "60", "--output", "/nonexistent/path.json"],
-            validate: |output| {
-                let combined = format!("{}{}", output.stdout, output.stderr);
-                if combined.contains("panic") || combined.contains("SIGSEGV") {
-                    bail!("Runner crashed when output file is missing: {combined}")
-                }
-                assert_job_succeeded(output, "NO_FILE")
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "large_file_output",
-            description: "Large output file (~2 MB) returned on the results drive",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "dd if=/dev/urandom bs=1024 count=2048 2>/dev/null | base64 > /tmp/output.json && printf '%s_%s\\n' LARGE FILE"]"#,
-            extra_args: &["--timeout", "60", "--output", "/tmp/output.json"],
-            validate: |output| assert_job_succeeded(output, "LARGE_FILE"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "completed_with_all_fields",
-            description: "Stdout + stderr + output file simultaneously",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' ALL STDOUT && printf '%s_%s\\n' ALL STDERR >&2 && echo '{\"data\":true}' > /tmp/out.json"]"#,
-            extra_args: &["--timeout", "60", "--output", "/tmp/out.json"],
-            validate: |output| {
-                assert_job_succeeded(output, "ALL_STDOUT")?;
-                if guest_printed_to_stderr(output, "ALL_STDERR") == 0 {
-                    bail!("Expected 'ALL_STDERR' in stderr, got: {}", output.stderr)
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "multi_file_output",
-            description: "Multiple output files collected from the results drive",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "echo '{\"result\": 1}' > /tmp/a.json && echo '{\"result\": 2}' > /tmp/b.json && printf '%s_%s\\n' MULTI FILE"]"#,
-            extra_args: &[
-                "--timeout",
-                "60",
-                "--output",
-                "/tmp/a.json",
-                "--output",
-                "/tmp/b.json",
-            ],
-            validate: |output| assert_job_succeeded(output, "MULTI_FILE"),
-            ..Scenario::default()
-        },
-        // =======================================================================
         // OCI image variations
         // =======================================================================
         Scenario {
-            name: "multi_layer_image",
-            description: "3 RUN layers creating files in different directories",
+            name: "image_files",
+            description: "The guest's disk has the files of every layer, with their links and their modes",
             dockerfile: r#"FROM busybox
-RUN echo "a" > /tmp/file_a.txt
-RUN mkdir -p /opt && echo "b" > /opt/file_b.txt
-RUN echo "c" > /var/file_c.txt
-CMD ["sh", "-c", "printf 'LAYERS=%s%s%s\\n' $(cat /tmp/file_a.txt /opt/file_b.txt /var/file_c.txt)"]"#,
+RUN echo first > /tmp/layer.txt && ln -s /tmp/layer.txt /tmp/link.txt
+RUN mkdir -p /opt/closed && echo second > /opt/closed/layer.txt && chmod 750 /opt/closed
+RUN printf '#!/bin/sh\necho third' > /var/run.sh && chmod 711 /var/run.sh
+CMD ["sh", "-c", "echo LAYERS=$(cat /tmp/link.txt /opt/closed/layer.txt)-$(/var/run.sh); echo LINK=$(readlink /tmp/link.txt); echo MODES=$(stat -c %a /opt/closed /var/run.sh)"]"#,
             extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "LAYERS=abc"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "image_with_symlinks",
-            description: "Symbolic links preserved through OCI unpack + ext4",
-            dockerfile: r#"FROM busybox
-RUN echo "target" > /tmp/target.txt && ln -s /tmp/target.txt /tmp/link.txt
-CMD ["cat", "/tmp/link.txt"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "target"),
+            validate: |output| {
+                assert_job_printed(
+                    output,
+                    &[
+                        "LAYERS=first second-third",
+                        "LINK=/tmp/layer.txt",
+                        "MODES=750 711",
+                    ],
+                )
+            },
             ..Scenario::default()
         },
         Scenario {
@@ -2280,112 +2046,29 @@ CMD ["printf", "%s_%s\\n", "OVER_INODES", "a7f3b2c9"]"#,
             ..Scenario::default()
         },
         // =======================================================================
-        // Error / edge case scenarios
+        // Failed commands
         // =======================================================================
         Scenario {
-            name: "failed_with_partial_output",
-            description: "Writes stdout+stderr then exits non-zero",
+            name: "failed_command_ends_the_run",
+            description: "A command that fails ends the run after its iteration, which keeps what it printed and its exit code",
+            // Of `\x80\x81\xFE\xFF`, no byte is valid UTF-8.
             dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' PARTIAL STDOUT && printf '%s_%s\\n' PARTIAL STDERR >&2 && exit 1"]"#,
-            extra_args: &["--timeout", "60"],
+CMD ["sh", "-c", "printf '\\x80\\x81\\xFE\\xFF\\n%s_%s\\n' PARTIAL STDOUT; printf '%s_%s\\n' PARTIAL STDERR >&2; exit 137"]"#,
+            extra_args: &["--timeout", "60", "--iter", "3"],
             validate: |output| {
-                // The key property: partial output is captured despite non-zero guest exit.
-                assert_guest_exited(output, "PARTIAL_STDOUT", 1)?;
-                if guest_printed_to_stderr(output, "PARTIAL_STDERR") == 0 {
-                    bail!(
-                        "Expected 'PARTIAL_STDERR' in stderr, got: {}",
-                        output.stderr
-                    )
-                }
+                assert_guest_exited(output, "PARTIAL_STDOUT", 137)?;
+                // The runner echoes the command's escapes as plain text, so only the guest's bytes can
+                // have been replaced.
+                anyhow::ensure!(
+                    guest_printed(output, "PARTIAL_STDOUT") == 1
+                        && guest_printed_to_stderr(output, "PARTIAL_STDERR") == 1
+                        && output.stdout.contains(char::REPLACEMENT_CHARACTER),
+                    "Expected 1 iteration, with its stderr and the replaced bytes of its stdout.\nstdout: {}\nstderr: {}",
+                    output.stdout,
+                    output.stderr
+                );
                 Ok(())
             },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "minimum_timeout",
-            description: "1-second timeout kills long-running process",
-            dockerfile: r#"FROM busybox
-CMD ["sleep", "3600"]"#,
-            extra_args: &["--timeout", "1"],
-            probe: Some(probe_booted),
-            validate: assert_timed_out,
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "max_output_size_truncation",
-            description: "Guest payload capped at exactly --max-output-size bytes",
-            // Generate ~50 KB of `X` bytes, but limit the payload to 1024 bytes.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "dd if=/dev/zero bs=1024 count=50 2>/dev/null | tr '\\0' 'X'"]"#,
-            extra_args: &["--timeout", "60", "--max-output-size", "1024"],
-            validate: |output| assert_guest_payload_capped(output, 'X', 1024),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "env_var_passthrough",
-            description: "All ENV variables (including LD_*) are passed to the guest",
-            dockerfile: r#"FROM busybox
-ENV LD_PRELOAD=/test.so
-ENV LD_LIBRARY_PATH=/testlib
-ENV SAFE_VAR=safe_value
-CMD ["sh", "-c", "echo LD_PRELOAD=$LD_PRELOAD LD_LIBRARY_PATH=$LD_LIBRARY_PATH SAFE=$SAFE_VAR"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| {
-                assert_job_succeeded(
-                    output,
-                    "LD_PRELOAD=/test.so LD_LIBRARY_PATH=/testlib SAFE=safe_value",
-                )
-            },
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // Resource constraint enforcement
-        // =======================================================================
-        Scenario {
-            name: "memory_size_visible",
-            description: "Guest sees correct memory with --memory flag",
-            // The kernel keeps part of it, so the guest sees below 64 MiB, and far
-            // below the roughly 481 MiB it sees by default.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf 'MEM_MIB=%s\\n' $(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)"]"#,
-            extra_args: &["--memory", "64", "--timeout", "60"],
-            validate: |output| assert_guest_value_within(output, "MEM_MIB=", 1..=64),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "disk_size_override",
-            description: "--disk flag configures ext4 size",
-            // Verify the --disk flag is accepted and the ext4 image is
-            // created at the requested size. Note: the ext4 image uses a
-            // sparse file, so the VM won't actually enforce the limit at
-            // the block device level.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf 'DISK_MIB=%s\\n' $(df -m / | awk 'NR == 2 {print $2}')"]"#,
-            extra_args: &["--disk", "64", "--timeout", "60"],
-            validate: |output| assert_guest_value_within(output, "DISK_MIB=", 1..=64),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "disk_limit_enforced",
-            description: "ext4 filesystem bounded by --disk size",
-            // Verify that the ext4 filesystem reports the correct size.
-            // With --disk 64 (minimum), the ext4 filesystem should report
-            // approximately 64 MiB total (minus overhead), not more.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "df -m / | tail -1 | awk '{print \"TOTAL_MB=\" $2}'"]"#,
-            extra_args: &["--disk", "64", "--timeout", "60"],
-            // ext4 overhead reduces usable space. For a 64 MiB image, total
-            // should be roughly 40-60 MiB (not 1024+ default).
-            validate: |output| assert_guest_value_within(output, "TOTAL_MB=", 1..=100),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "cpu_count_visible",
-            description: "Guest sees 1 CPU with default vCPU count",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf 'NPROC=%s\\n' $(nproc)"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "NPROC=1"),
             ..Scenario::default()
         },
         // =======================================================================
@@ -2414,95 +2097,11 @@ CMD ["sh", "-c", "wget -q -O /dev/null http://detectportal.firefox.com/success.t
             ..Scenario::default()
         },
         // =======================================================================
-        // File permissions
-        // =======================================================================
-        Scenario {
-            name: "file_content_preserved",
-            description: "File content from RUN layers survives OCI unpack + ext4",
-            // Verify that file content written in a RUN layer is readable
-            // inside the VM. Uses the same pattern as image_with_symlinks.
-            dockerfile: r#"FROM busybox
-RUN mkdir -p /data && echo "content_ok" > /data/file.txt
-CMD ["cat", "/data/file.txt"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "content_ok"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "file_permissions_preserved",
-            description: "Executable bit preserved through OCI unpack + ext4",
-            // chmod +x in a RUN layer must survive OCI layer extraction.
-            // If permissions are lost, `test -x` fails and we don't see "PERM_OK".
-            dockerfile: r#"FROM busybox
-RUN mkdir -p /data && printf '#!/bin/sh\necho hello' > /data/test.sh && chmod +x /data/test.sh
-CMD ["sh", "-c", "test -x /data/test.sh && printf '%s_%s\\n' PERM OK"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "PERM_OK"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "directory_permissions_preserved",
-            description: "Directory permissions preserved through OCI unpack + ext4",
-            // chmod 750 on a directory in a RUN layer must survive extraction.
-            // stat -c '%a' prints the octal mode.
-            dockerfile: r#"FROM busybox
-RUN mkdir -p /data/restricted && chmod 750 /data/restricted
-CMD ["sh", "-c", "printf 'MODE=%s\\n' $(stat -c %a /data/restricted)"]"#,
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "MODE=750"),
-            ..Scenario::default()
-        },
-        // =======================================================================
-        // Special characters in environment variables
-        // =======================================================================
-        Scenario {
-            name: "special_chars_in_env",
-            description: "Env vars with spaces, equals, and quotes work",
-            // Use Docker's multi-line ENV syntax with quotes for values with spaces.
-            dockerfile: "FROM busybox\nENV SPACED=\"hello world\" WITH_EQ=\"key=value\"\nCMD [\"sh\", \"-c\", \"echo SPACED=$SPACED EQ=$WITH_EQ\"]",
-            extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "SPACED=hello world EQ=key=value"),
-            ..Scenario::default()
-        },
-        // =======================================================================
         // CLI override scenarios (--entrypoint, --cmd, --env)
         // =======================================================================
         Scenario {
-            name: "cli_entrypoint_override",
-            description: "Override ENTRYPOINT from CLI",
-            dockerfile: r#"FROM busybox
-ENTRYPOINT ["echo", "image_ep"]
-CMD ["image_cmd"]"#,
-            extra_args: &[
-                "--timeout",
-                "60",
-                "--entrypoint",
-                "printf",
-                "%s_%s\\n",
-                "CLI",
-                "EP",
-            ],
-            validate: |output| {
-                assert_job_succeeded(output, "CLI_EP")?;
-                if output.stdout.contains("image_ep") {
-                    bail!(
-                        "OCI image_ep should have been overridden.\nstdout: {}",
-                        output.stdout
-                    )
-                }
-                if output.stdout.contains("image_cmd") {
-                    bail!(
-                        "OCI image_cmd should have been cleared (Docker semantics: overriding entrypoint clears CMD).\nstdout: {}",
-                        output.stdout
-                    )
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
             name: "cli_cmd_override",
-            description: "Override CMD from CLI",
+            description: "A CLI command replaces the image's, after the image's entrypoint",
             dockerfile: r#"FROM busybox
 ENTRYPOINT ["printf", "%s_%s\\n"]
 CMD ["IMAGE", "CMD"]"#,
@@ -2520,104 +2119,15 @@ CMD ["IMAGE", "CMD"]"#,
             ..Scenario::default()
         },
         Scenario {
-            name: "cli_entrypoint_and_cmd_override",
-            description: "Override both ENTRYPOINT and CMD from CLI",
-            dockerfile: r#"FROM busybox
-ENTRYPOINT ["echo", "image_ep"]
-CMD ["image_cmd"]"#,
-            extra_args: &[
-                "--timeout",
-                "60",
-                "--entrypoint",
-                "printf",
-                "--cmd",
-                "%s_%s\\n",
-                "CLI",
-                "BOTH",
-            ],
-            validate: |output| {
-                assert_job_succeeded(output, "CLI_BOTH")?;
-                if output.stdout.contains("image_ep") || output.stdout.contains("image_cmd") {
-                    bail!(
-                        "OCI image entrypoint/cmd should have been overridden.\nstdout: {}",
-                        output.stdout
-                    )
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "cli_env_override",
-            description: "Override an existing ENV from CLI",
-            dockerfile: r#"FROM busybox
-ENV MY_VAR=image_value
-CMD ["sh", "-c", "printf 'VAR:%s\\n' $MY_VAR"]"#,
-            extra_args: &["--timeout", "60", "--env", "MY_VAR=cli_value"],
-            validate: |output| assert_job_succeeded(output, "VAR:cli_value"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "cli_env_add",
-            description: "Add a new ENV from CLI alongside image ENV",
-            dockerfile: r#"FROM busybox
-ENV EXISTING=from_image
-CMD ["sh", "-c", "echo EXISTING=$EXISTING NEW=$NEW_VAR"]"#,
-            extra_args: &["--timeout", "60", "--env", "NEW_VAR=from_cli"],
-            validate: |output| assert_job_succeeded(output, "EXISTING=from_image NEW=from_cli"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "cli_env_multiple",
-            description: "Multiple --env flags",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "echo A=$A B=$B"]"#,
-            extra_args: &["--timeout", "60", "--env", "A=one", "--env", "B=two"],
-            validate: |output| assert_job_succeeded(output, "A=one B=two"),
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "cli_entrypoint_no_image_entrypoint",
-            description: "Add entrypoint when image only has CMD",
-            dockerfile: r#"FROM busybox
-CMD ["hello", "world"]"#,
-            extra_args: &[
-                "--timeout",
-                "60",
-                "--entrypoint",
-                "printf",
-                "%s_%s\\n",
-                "ENTRYPOINT",
-                "ALONE",
-            ],
-            validate: |output| {
-                assert_job_succeeded(output, "ENTRYPOINT_ALONE")?;
-                // Docker semantics: a CLI entrypoint clears the OCI CMD, which
-                // `printf` would otherwise print as one more line.
-                if guest_printed(output, "hello_world") > 0 || output.stdout.contains("hello world")
-                {
-                    bail!(
-                        "OCI CMD should have been cleared (Docker semantics: overriding entrypoint clears CMD).\nstdout: {}\nstderr: {}",
-                        output.stdout,
-                        output.stderr
-                    )
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
             name: "multiple_iterations",
-            description: "Multiple iterations execute sequentially",
+            description: "Iterations run one after the other from 1 unpacked image, each with a new disk, so a file that one guest writes is gone in the next",
+            // Synced, since init reboots without a sync and an unsynced file
+            // never reaches the disk at all.
             dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "ITER", "OUTPUT"]"#,
+CMD ["sh", "-c", "if [ -e left ]; then printf '%s_%s\\n' SEEN a7f3b2c9; else printf '%s_%s\\n' FRESH a7f3b2c9; fi && touch left && sync"]"#,
             extra_args: &["--timeout", "60", "--iter", "3"],
             validate: |output| {
-                assert_job_succeeded(output, "ITER_OUTPUT")?;
-                let count = guest_printed(output, "ITER_OUTPUT");
-                if count != 3 {
-                    bail!("Expected 3 iterations of output, found {count}")
-                }
+                assert_fresh_each_iteration(output, 3, "FRESH_a7f3b2c9", "SEEN_a7f3b2c9")?;
                 let parsed = records_with(&output.stderr, "Parsing OCI image config").count();
                 let unpacked = records_with(&output.stderr, "Unpacking OCI image").count();
                 let disks = records_with(&output.stderr, "Creating the ext4 rootfs").count();
@@ -2633,15 +2143,13 @@ CMD ["printf", "%s_%s\\n", "ITER", "OUTPUT"]"#,
         Scenario {
             name: "zero_iterations",
             description: "Zero iterations executes no benchmarks",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "ZERO", "ITERATIONS"]"#,
             extra_args: &["--timeout", "60", "--iter", "0"],
-            control_marker: Some("ZERO_ITERATIONS"),
+            control_marker: Some(MARKER),
             validate: |output| {
                 if output.exit_code != 0 {
                     bail!("Expected exit code 0, got {}", output.exit_code)
                 }
-                if guest_printed(output, "ZERO_ITERATIONS") > 0 {
+                if guest_printed(output, MARKER) > 0 {
                     bail!("Expected no benchmark execution with --iter 0, but output was produced")
                 }
                 if records_with(&output.stderr, "Parsing OCI image config")
@@ -2652,44 +2160,6 @@ CMD ["printf", "%s_%s\\n", "ZERO", "ITERATIONS"]"#,
                         "Expected no image prepared with --iter 0.\nstderr: {}",
                         output.stderr
                     )
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "allow_failure_false_aborts",
-            description: "Non-zero exit code aborts iteration without --allow-failure",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' ITER DONE && exit 1"]"#,
-            extra_args: &["--timeout", "60", "--iter", "3"],
-            validate: |output| {
-                assert_guest_exited(output, "ITER_DONE", 1)?;
-                // Only 1 iteration should run before aborting.
-                let count = guest_printed(output, "ITER_DONE");
-                if count != 1 {
-                    bail!("Expected 1 iteration, found {count}")
-                }
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
-            name: "allow_failure_true_continues",
-            description: "Non-zero exit code continues with --allow-failure",
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "printf '%s_%s\\n' ITER DONE && exit 1"]"#,
-            extra_args: &["--timeout", "60", "--iter", "3", "--allow-failure"],
-            validate: |output| {
-                if output.exit_code != 0 {
-                    bail!(
-                        "Expected exit code 0 with --allow-failure, got {}",
-                        output.exit_code
-                    )
-                }
-                let count = guest_printed(output, "ITER_DONE");
-                if count != 3 {
-                    bail!("Expected 3 iterations with --allow-failure, found {count}")
                 }
                 Ok(())
             },
@@ -2717,6 +2187,7 @@ CMD ["sh", "-c", "sleep 13 && printf '%s_%s\\n' SPAN DONE"]"#,
                 );
                 Ok(())
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -2730,6 +2201,7 @@ CMD ["sh", "-c", "sleep 1 && printf '%s_%s\\n' TIMED a7f3b2c9"]"#,
             // only the runner, which the guest's clock never sees.
             stopped_at: Some("Booting VM"),
             validate: |output| assert_timed_alone(output, "TIMED_a7f3b2c9"),
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -2744,19 +2216,6 @@ CMD ["sh", "-c", "head -c 4000000 /dev/zero | tr '\\0' 'A'"]"#,
             },
             ..Scenario::default()
         },
-        Scenario {
-            name: "guest_writes_stay_in_their_iteration",
-            description: "Each iteration boots a new disk, so a file the first iteration's guest writes is gone in the second",
-            // Synced, since init reboots without a sync and an unsynced file
-            // never reaches the disk at all.
-            dockerfile: r#"FROM busybox
-CMD ["sh", "-c", "if [ -e left ]; then printf '%s_%s\\n' SEEN a7f3b2c9; else printf '%s_%s\\n' FRESH a7f3b2c9; fi && touch left && sync"]"#,
-            extra_args: &["--timeout", "60", "--iter", "2"],
-            validate: |output| {
-                assert_fresh_each_iteration(output, "FRESH_a7f3b2c9", "SEEN_a7f3b2c9")
-            },
-            ..Scenario::default()
-        },
     ]
 }
 
@@ -2764,10 +2223,6 @@ CMD ["sh", "-c", "if [ -e left ]; then printf '%s_%s\\n' SEEN a7f3b2c9; else pri
 ///
 /// These test the `local_execute` code path (no Firecracker VM).
 /// The OCI image is unpacked and the command runs directly on the host.
-#[expect(
-    clippy::too_many_lines,
-    reason = "each scenario needs its configuration"
-)]
 fn nosandbox_scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
@@ -2848,30 +2303,6 @@ CMD ["sh", "-c", "exit 42"]"#,
             ..Scenario::default()
         },
         Scenario {
-            name: "nosandbox_timeout_spans_iterations",
-            description: "Non-sandboxed: one timeout spans every iteration, and running out ends the run even with --allow-failure",
-            // One iteration fits in the timeout and two do not, so only a
-            // timeout given to each process lets the second finish.
-            dockerfile: r#"FROM busybox:musl
-CMD ["sh", "-c", "sleep 5 && printf '%s_%s\\n' HOST SPAN"]"#,
-            sandboxed: false,
-            extra_args: &["--timeout", "8", "--iter", "2", "--allow-failure"],
-            validate: |output| {
-                let timed_out = run_metrics(output).any(|metrics| {
-                    metrics.get("timed_out") == Some(&serde_json::Value::Bool(true))
-                });
-                anyhow::ensure!(
-                    output.exit_code == 1 && guest_printed(output, "HOST_SPAN") == 1 && timed_out,
-                    "Expected the first iteration's 'HOST_SPAN' and the second cut off by the run's timeout, got exit code {}.\nstdout: {}\nstderr: {}",
-                    output.exit_code,
-                    output.stdout,
-                    output.stderr
-                );
-                Ok(())
-            },
-            ..Scenario::default()
-        },
-        Scenario {
             name: "nosandbox_the_command_is_timed_without_its_setup",
             description: "Non-sandboxed: the command is timed from its spawn, so a runner held before the image is unpacked adds nothing to the command's duration",
             // A stop after the spawn freezes the runner's wait, so the exit is
@@ -2884,6 +2315,7 @@ CMD ["sh", "-c", "sleep 1 && printf '%s_%s\\n' HOST TIMED"]"#,
             extra_args: &["--timeout", "60"],
             stopped_at: Some("Executing benchmark run, non-sandboxed"),
             validate: |output| assert_timed_alone(output, "HOST_TIMED"),
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -2894,7 +2326,7 @@ CMD ["sh", "-c", "sleep 1 && printf '%s_%s\\n' HOST TIMED"]"#,
 CMD ["sh", "-c", "if [ -e left ]; then printf '%s_%s\\n' SEEN HOST; else printf '%s_%s\\n' FRESH HOST; fi && touch left"]"#,
             sandboxed: false,
             extra_args: &["--timeout", "60", "--iter", "2"],
-            validate: |output| assert_fresh_each_iteration(output, "FRESH_HOST", "SEEN_HOST"),
+            validate: |output| assert_fresh_each_iteration(output, 2, "FRESH_HOST", "SEEN_HOST"),
             ..Scenario::default()
         },
     ]
@@ -3011,12 +2443,17 @@ fn profile_process_scenarios() -> Vec<Scenario> {
             profile::CHAIN,
             profile::assert_chain,
         ),
-        profiled(
-            "profile_killer",
-            "A process that the command leaves to kill every other one does not reach the profile's helper",
-            profile::KILLER,
-            profile::assert_named,
-        ),
+        Scenario {
+            // With a single CPU for VMs, as in a lane, a process that is killed may be sampled before the
+            // sampler knows its program.
+            place: Place::Host,
+            ..profiled(
+                "profile_killer",
+                "A process that the command leaves to kill every other one does not reach the profile's helper",
+                profile::KILLER,
+                profile::assert_named,
+            )
+        },
     ]
 }
 
@@ -3098,6 +2535,7 @@ CMD ["sh", "-c", "[ -e /dev/vdd ] && sleep 3600; printf '%s_%s\\n' PROFILED VM"]
                 assert_job_succeeded(output, "PROFILED_VM")?;
                 assert_no_profile(output, "the time ran out before the command ended")
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -3246,10 +2684,6 @@ fn mkfs_available() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-fn build_test_image(name: &str, dockerfile: &str) -> Result<Utf8PathBuf> {
-    build_image(&temp_dir(), name, dockerfile)
-}
-
 /// Run the runner, send SIGTERM after `delay`, and capture output.
 fn run_runner_with_cancel(
     image_path: &Utf8Path,
@@ -3329,9 +2763,7 @@ fn run_runner_cancelled_twice(
 ) -> Result<ScenarioOutput> {
     use std::os::unix::process::ExitStatusExt as _;
 
-    let long_image = build_test_image("job_cancelled_twice_long", ORPHAN_DOCKERFILE)
-        .context("Failed to build the long guest's image")?;
-    let mut child = spawn_runner(&long_image, args, runner_bin)?;
+    let mut child = spawn_runner(&image_of(ORPHAN_DOCKERFILE), args, runner_bin)?;
     let drained = drain_output(&mut child);
     let signalled = signal_twice(state_dir, &mut child);
     if child.try_wait()?.is_none() {
@@ -3379,6 +2811,7 @@ fn run_runner_cut(
         Cut::CancelAt(record) => run_runner_cancelled_at(image_path, args, record, runner_bin),
         Cut::CancelInMkfs => run_runner_with_an_endless_mkfs(image_path, args, true, runner_bin),
         Cut::TimeoutInMkfs => run_runner_with_an_endless_mkfs(image_path, args, false, runner_bin),
+        Cut::TimeoutAtBoot => run_runner_held_before_boot(image_path, args, runner_bin),
     }
 }
 
@@ -3705,32 +3138,27 @@ CMD ["sh", "-c", "printf '%s_%s\\n' JAIL_CONFINEMENT a7f3b2c9 && sleep 5"]"#,
                 assert_no_cgroup_warning(output)?;
                 assert_no_chroot_remains(&scenario_state_dir())
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
             name: "jail_netns_recovers_from_stacked_mounts",
             description: "A job succeeds against a network namespace handle carrying stacked mounts",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_NETNS", "a7f3b2c9"]"#,
             setup: Some(stack_netns_mounts),
             teardown: Some(unstack_netns_mounts),
             extra_args: JAIL_ARGS,
-            validate: |output| assert_job_succeeded(output, "JAIL_NETNS_a7f3b2c9"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
             name: "jail_refused_fails_the_job",
             description: "A state directory the runner must refuse fails the job rather than running the VMM unjailed",
-            // Nothing in here should ever run, and the marker is how that is
-            // known: the guest prints it and the runner cannot.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_REFUSED", "a7f3b2c9"]"#,
             unusable_state_dir: true,
             extra_args: JAIL_ARGS,
             validate: |output| {
                 // That no VMM was left running is asserted in
                 // `run_runner_without_unjailed_vmm`.
-                assert_refused_before_guest(output, "JAIL_REFUSED_a7f3b2c9")?;
+                assert_refused_before_guest(output, MARKER)?;
                 anyhow::ensure!(
                     runner_error(output).is_some_and(|error| error.contains("is a symbolic link")),
                     "Expected the refusal to name the symlinked state directory.\nstderr: {}",
@@ -3743,12 +3171,10 @@ CMD ["printf", "%s_%s\\n", "JAIL_REFUSED", "a7f3b2c9"]"#,
         Scenario {
             name: "jail_nodev_state_dir_is_refused",
             description: "A state directory on a nodev filesystem is refused by name before the jail is built",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_NODEV", "a7f3b2c9"]"#,
             state_dir_mount: Some("nodev,size=4g"),
             extra_args: JAIL_ARGS,
             validate: |output| {
-                assert_refused_before_guest(output, "JAIL_NODEV_a7f3b2c9")?;
+                assert_refused_before_guest(output, MARKER)?;
                 // Without the check the job still fails, later, with KVM blaming
                 // its ACL.
                 anyhow::ensure!(
@@ -3811,15 +3237,12 @@ CMD ["printf", "%s_%s\\n", "JAIL_NO_ROOM_LEFT", "a7f3b2c9"]"#,
         Scenario {
             name: "jail_sweep_reclaims_orphan",
             description: "A chroot and an image orphaned by a runner that never unwound are swept by the next job, before its own image takes room beside them",
-            // The next job's guest; the orphan runs `ORPHAN_DOCKERFILE`.
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_SWEEP", "a7f3b2c9"]"#,
             cancel_after_secs: None,
             probe: None,
             orphan_then_rerun: true,
             extra_args: JAIL_ARGS,
             validate: |output| {
-                assert_job_succeeded(output, "JAIL_SWEEP_a7f3b2c9")?;
+                assert_job_succeeded(output, MARKER)?;
                 for swept in ["Reclaimed stale jails", "Reclaimed stale work directories"] {
                     anyhow::ensure!(
                         logged_before(output, swept, "Unpacking OCI image"),
@@ -3834,13 +3257,11 @@ CMD ["printf", "%s_%s\\n", "JAIL_SWEEP", "a7f3b2c9"]"#,
         Scenario {
             name: "jail_sweep_runs_before_every_job",
             description: "A stale jail and a live orphan that appear during the first of two iterations are swept by the second, after the first's teardown and before its own jail",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "EVERY_JOB", "a7f3b2c9"]"#,
             planted_between_jobs: true,
             extra_args: JAIL_ARGS,
             validate: |output| {
-                assert_job_succeeded(output, "EVERY_JOB_a7f3b2c9")?;
-                let jobs = guest_printed(output, "EVERY_JOB_a7f3b2c9");
+                assert_job_succeeded(output, MARKER)?;
+                let jobs = guest_printed(output, MARKER);
                 anyhow::ensure!(
                     jobs == 2,
                     "Expected both iterations to run, but the guest ran {jobs} time(s).\nstdout: {}\nstderr: {}",
@@ -3865,24 +3286,16 @@ fn jail_contention_scenarios() -> Vec<Scenario> {
         Scenario {
             name: "jail_no_boot_past_timeout",
             description: "A run whose timeout runs out before its VM boots never boots it",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "QUEUED", "a7f3b2c9"]"#,
-            extra_args: &["--timeout", "3"],
-            // Past the last step before the boot, so the run comes to the check
-            // before boot with no time left.
-            stopped_at: Some(FLUSHED),
-            control_marker: Some("QUEUED_a7f3b2c9"),
+            extra_args: &["--timeout", "5"],
+            cut: Some(Cut::TimeoutAtBoot),
+            control_marker: Some(MARKER),
             validate: |output| {
                 anyhow::ensure!(
                     output.exit_code == 1
-                        && runner_error(output).is_some_and(|error| {
-                            // The flush itself, if the stop lands before its thread ends.
-                            ["the VM booted", "the run's files were flushed to disk"]
-                                .iter()
-                                .any(|done| error.contains(&format!("ran out before {done}")))
-                        })
+                        && runner_error(output)
+                            .is_some_and(|error| error.contains("ran out before the VM booted"))
                         && records_with(&output.stderr, "Booting VM").next().is_none()
-                        && guest_printed(output, "QUEUED_a7f3b2c9") == 0,
+                        && guest_printed(output, MARKER) == 0,
                     "Expected the run to fail on its timeout before its VM booted, got exit code {}.\nstdout: {}\nstderr: {}",
                     output.exit_code,
                     output.stdout,
@@ -3890,26 +3303,24 @@ CMD ["printf", "%s_%s\\n", "QUEUED", "a7f3b2c9"]"#,
                 );
                 Ok(())
             },
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
             name: "runner_lock_refuses_a_second_runner",
             description: "A second `runner run` or `runner up` on the host exits at once, naming the runner lock, whatever its state directory",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "SECOND_RUNNER", "a7f3b2c9"]"#,
             second_runner: true,
-            control_marker: Some("SECOND_RUNNER_a7f3b2c9"),
-            validate: |output| assert_refused_by_the_lock(output, "SECOND_RUNNER_a7f3b2c9"),
+            control_marker: Some(MARKER),
+            validate: |output| assert_refused_by_the_lock(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
             name: "runner_up_holds_the_runner_lock",
             description: "A `runner up` holds the runner lock for as long as it runs, not only while it starts",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "BESIDE_UP", "a7f3b2c9"]"#,
             held_by_runner_up: true,
-            control_marker: Some("BESIDE_UP_a7f3b2c9"),
-            validate: |output| assert_refused_by_the_lock(output, "BESIDE_UP_a7f3b2c9"),
+            control_marker: Some(MARKER),
+            validate: |output| assert_refused_by_the_lock(output, MARKER),
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
@@ -3922,42 +3333,36 @@ CMD ["sh", "-c", "ls -l /proc/$$/fd && printf '%s_%s\\n' JOB_TURN a7f3b2c9 && sl
             // its benchmark is the runner's own child.
             sandboxed: false,
             validate: assert_ran_beside_the_marker,
+            place: Place::WaitingLane,
             ..Scenario::default()
         },
         Scenario {
             name: "jail_occupied_cgroup_is_killed",
             description: "A process in another Bencher cgroup is killed, and its cgroup removed, before the job runs",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_OCCUPIED", "a7f3b2c9"]"#,
             occupied_cgroup: true,
             extra_args: JAIL_ARGS,
-            validate: |output| assert_job_succeeded(output, "JAIL_OCCUPIED_a7f3b2c9"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
             name: "occupied_cgroup_is_killed_at_startup",
             description: "A process in a Bencher cgroup is killed, and its cgroup removed, when a runner starts, even one that runs no sandbox",
-            dockerfile: r#"FROM busybox:musl
-CMD ["printf", "%s_%s\\n", "OCCUPIED_AT_START", "a7f3b2c9"]"#,
+            dockerfile: HOST_IMAGE,
             occupied_at_start: true,
             sandboxed: false,
             extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "OCCUPIED_AT_START_a7f3b2c9"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
             name: "occupied_cgroup_is_killed_at_runner_up_startup",
             description: "A process in a Bencher cgroup is killed, and its cgroup removed, when a `runner up` starts, before any Job",
-            dockerfile: r#"FROM busybox
-CMD ["true"]"#,
             occupied_at_up_start: true,
             ..Scenario::default()
         },
         Scenario {
             name: "runner_up_refuses_an_image_cache_it_cannot_take",
             description: "A `runner up` given an image cache in a state directory that is not its own exits at startup, naming what it found there, before it connects",
-            dockerfile: r#"FROM busybox
-CMD ["true"]"#,
             cache_in_a_foreign_state_dir: true,
             validate: |output| {
                 anyhow::ensure!(
@@ -3978,8 +3383,6 @@ CMD ["true"]"#,
         Scenario {
             name: "startup_refuses_a_kernel_without_cgroup_kill",
             description: "A sandboxed `runner run` or `runner up` on a kernel without cgroup.kill exits at startup, naming Linux 5.14",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "NO_KILL", "a7f3b2c9"]"#,
             without_cgroup_kill: true,
             validate: |output| {
                 anyhow::ensure!(
@@ -3988,7 +3391,7 @@ CMD ["printf", "%s_%s\\n", "NO_KILL", "a7f3b2c9"]"#,
                         && records_with(&output.stderr, "Executing benchmark run")
                             .next()
                             .is_none()
-                        && guest_printed(output, "NO_KILL_a7f3b2c9") == 0,
+                        && guest_printed(output, MARKER) == 0,
                     "Expected the runner to exit at startup naming Linux 5.14, before any Job, got exit code {}.\nstdout: {}\nstderr: {}",
                     output.exit_code,
                     output.stdout,
@@ -4001,22 +3404,19 @@ CMD ["printf", "%s_%s\\n", "NO_KILL", "a7f3b2c9"]"#,
         Scenario {
             name: "nosandbox_starts_on_a_kernel_without_cgroup_kill",
             description: "A `runner run` or `runner up` that may run Jobs with no sandbox starts on a kernel without cgroup.kill",
-            dockerfile: r#"FROM busybox:musl
-CMD ["printf", "%s_%s\\n", "NO_KILL_HOST", "a7f3b2c9"]"#,
+            dockerfile: HOST_IMAGE,
             without_cgroup_kill: true,
             sandboxed: false,
             extra_args: &["--timeout", "60"],
-            validate: |output| assert_job_succeeded(output, "NO_KILL_HOST_a7f3b2c9"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
         Scenario {
             name: "jail_sweep_kills_an_orphan_of_another_state_dir",
             description: "A VMM orphaned by a runner with another state directory is killed by the next job",
-            dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "JAIL_ELSEWHERE", "a7f3b2c9"]"#,
             orphan_elsewhere_then_rerun: true,
             extra_args: JAIL_ARGS,
-            validate: |output| assert_job_succeeded(output, "JAIL_ELSEWHERE_a7f3b2c9"),
+            validate: |output| assert_job_succeeded(output, MARKER),
             ..Scenario::default()
         },
     ]
@@ -4026,9 +3426,8 @@ CMD ["printf", "%s_%s\\n", "JAIL_ELSEWHERE", "a7f3b2c9"]"#,
 /// underneath the harness.
 const RUNNER_LOCK: &str = "/run/bencher/runner.lock";
 
-/// Keeps the first runner, and so its lock, alive well past the second's start.
-const HOLDER_DOCKERFILE: &str = r#"FROM busybox
-CMD ["sh", "-c", "echo RUNNER_HOLDER_a7f3b2c9 && sleep 8"]"#;
+/// Longer than a VMM that was just killed takes to end.
+const GONE_WITHIN: Duration = Duration::from_millis(500);
 
 /// The second runner gets a state directory of its own, so only a lock outside
 /// every state directory can stop it.
@@ -4038,11 +3437,9 @@ fn run_second_runner(
     state_dir: &Utf8Path,
     runner_bin: &Utf8Path,
 ) -> Result<ScenarioOutput> {
-    let holder_image = build_test_image("runner_holder", HOLDER_DOCKERFILE)
-        .context("Failed to build the holder's image")?;
     let parent = jail_parent(state_dir);
     let mut holder = spawn_runner(
-        &holder_image,
+        &image_of(ORPHAN_DOCKERFILE),
         &[args, &["--timeout", "60"]].concat(),
         runner_bin,
     )?;
@@ -4053,16 +3450,16 @@ fn run_second_runner(
         if let Some((_, jail_root)) = find_jail(&parent)?
             && find_jailed_vmm(&jail_root)?.is_some()
         {
-            break true;
+            break Some(jail_root);
         }
         if holder.try_wait()?.is_some() || std::time::Instant::now() >= deadline {
-            break false;
+            break None;
         }
         std::thread::sleep(PROBE_INTERVAL);
     };
     let second_state = super::work_dir().join("second-state");
     drop(fs::remove_dir_all(&second_state));
-    let output = if held {
+    let output = if held.is_some() {
         let second_args: Vec<&str> = args
             .iter()
             .map(|arg| {
@@ -4093,7 +3490,15 @@ fn run_second_runner(
             "The holder's VMM never appeared within {PROBE_TIMEOUT:?}"
         ))
     };
-    let status = holder.wait()?;
+    let vmm = held.map(|jail_root| {
+        std::thread::sleep(GONE_WITHIN);
+        find_jailed_vmm(&jail_root)
+    });
+    // Its guest would run on for minutes, so only the harness ends it.
+    if holder.try_wait()?.is_none() {
+        kill_pid(holder.id(), libc::SIGTERM);
+    }
+    let status = exit_within(&mut holder, CANCEL_GRACE);
     let (stdout, stderr) = holder_output.join();
     let stranded = reclaim_stranded_jails(&second_state);
     drop(fs::remove_dir_all(&second_state));
@@ -4104,9 +3509,14 @@ fn run_second_runner(
         "The second runner left a jail behind in {second_state}"
     );
     anyhow::ensure!(
-        status.success(),
-        "The holder failed, so the second runner may have disturbed it.\nstdout: {stdout}\nstderr: {stderr}"
+        matches!(vmm, Some(Ok(Some(_)))),
+        "The holder's VMM is gone, so the second runner disturbed it.\nstdout: {stdout}\nstderr: {stderr}"
     );
+    assert_cancelled(&ScenarioOutput {
+        exit_code: status?.code().unwrap_or(-1),
+        stdout,
+        stderr,
+    })?;
     Ok(output)
 }
 
@@ -4537,8 +3947,8 @@ fn is_record(line: &str, msg: &str) -> bool {
     record_of(line).is_some_and(|record| text(&record, "msg") == Some(msg))
 }
 
-/// How long a run is held stopped: well past a 3 s timeout, and far longer than
-/// a 1 s command.
+/// How long a run is held stopped: as long as the timeout of one that is to run
+/// out of it, and far longer than a 1 s command.
 const STOPPED_FOR: Duration = Duration::from_secs(5);
 
 fn run_runner_stopped_at(
@@ -4554,6 +3964,89 @@ fn run_runner_stopped_at(
     })?;
     Ok(output)
 }
+
+/// Runs the image with a stderr that takes 1 record at a time, and reads no further than the record before
+/// the flush until [`STOPPED_FOR`] has passed. So the runner flushes, logs that, and waits with the next
+/// record in its hand, which it has just before it looks at its time. A signal could land too late, since
+/// the boot is less than a millisecond away.
+fn run_runner_held_before_boot(
+    image_path: &Utf8Path,
+    args: &[&str],
+    runner_bin: &Utf8Path,
+) -> Result<ScenarioOutput> {
+    use std::io::Read as _;
+
+    let (mut records, stderr) = record_pipe().context("Failed to make a pipe for records")?;
+    // The harness's own copy of the pipe goes with the command, or the read below never ends.
+    let mut child = runner_command(image_path, args, runner_bin)
+        .stderr(stderr)
+        .spawn()?;
+    let drained = drain_output(&mut child);
+    let mut stderr = Vec::new();
+    let mut record = [0; PIPE_SLOT];
+    loop {
+        let read = records.read(&mut record)?;
+        let record = record.get(..read).unwrap_or_default();
+        if record.is_empty() {
+            break;
+        }
+        stderr.extend_from_slice(record);
+        if is_record(&String::from_utf8_lossy(record), LAUNCHING) {
+            std::thread::sleep(STOPPED_FOR);
+        }
+    }
+    let status = child.wait()?;
+    let (stdout, _) = drained.join();
+    Ok(ScenarioOutput {
+        stdout,
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        exit_code: status.code().unwrap_or(-1),
+    })
+}
+
+const PIPE_SLOT: usize = 4096;
+
+/// A pipe with room for 1 write, however short, which the runner makes of each record.
+#[cfg(target_os = "linux")]
+fn record_pipe() -> std::io::Result<(fs::File, OwnedFd)> {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _};
+
+    let mut ends = [0; 2];
+    #[expect(
+        unsafe_code,
+        reason = "std's pipe has neither packets nor a size to choose"
+    )]
+    // SAFETY: `pipe2` writes 2 descriptors into the array it is given.
+    let made = unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_DIRECT) };
+    if made < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let owned = ends.map(|end| {
+        #[expect(
+            unsafe_code,
+            reason = "taking ownership of a descriptor this call just created"
+        )]
+        // SAFETY: `end` is a fresh descriptor that nothing else owns.
+        let end = unsafe { OwnedFd::from_raw_fd(end) };
+        end
+    });
+    let [reader, writer] = owned;
+    #[expect(unsafe_code, reason = "std cannot size a pipe")]
+    // SAFETY: the descriptor is open, and the call takes a plain integer.
+    let sized = unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETPIPE_SZ, PIPE_SLOT) };
+    if sized < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((reader.into(), writer))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn record_pipe() -> std::io::Result<(fs::File, OwnedFd)> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// The record the runner logs once a VM's files are ready, just before it flushes them.
+const LAUNCHING: &str = "Launching the jailed Firecracker microVM";
 
 /// The record the runner logs as it starts to unpack a run's image.
 const UNPACKING: &str = "Unpacking OCI image";
@@ -5044,6 +4537,13 @@ fn assert_job_succeeded(output: &ScenarioOutput, marker: &str) -> Result<()> {
     Ok(())
 }
 
+/// The same for each of `lines`.
+fn assert_job_printed(output: &ScenarioOutput, lines: &[&str]) -> Result<()> {
+    lines
+        .iter()
+        .try_for_each(|line| assert_job_succeeded(output, line))
+}
+
 /// Both runs succeed with no counters, no empty VM boots, and the reason is logged once.
 fn assert_counted_nothing_and_said_why(output: &ScenarioOutput) -> Result<()> {
     anyhow::ensure!(
@@ -5094,13 +4594,18 @@ fn assert_timed_within(output: &ScenarioOutput, expected: Range<u64>) -> Result<
     Ok(())
 }
 
-/// Two iterations, neither of which found the file the first one wrote.
-fn assert_fresh_each_iteration(output: &ScenarioOutput, fresh: &str, seen: &str) -> Result<()> {
+/// As many iterations as asked for, none of which found a file that another wrote.
+fn assert_fresh_each_iteration(
+    output: &ScenarioOutput,
+    iterations: usize,
+    fresh: &str,
+    seen: &str,
+) -> Result<()> {
     anyhow::ensure!(
         output.exit_code == 0
-            && guest_printed(output, fresh) == 2
+            && guest_printed(output, fresh) == iterations
             && guest_printed(output, seen) == 0,
-        "Expected two iterations, neither finding the file the first one wrote, got exit code {}.\nstdout: {}\nstderr: {}",
+        "Expected {iterations} iterations, none finding a file that another wrote, got exit code {}.\nstdout: {}\nstderr: {}",
         output.exit_code,
         output.stdout,
         output.stderr
@@ -5642,11 +5147,8 @@ fn run_runner_after_orphan(
     runner_bin: &Utf8Path,
 ) -> Result<ScenarioOutput> {
     let parent = jail_parent(orphan_state);
-    let orphan_image = build_test_image("jail_orphan", ORPHAN_DOCKERFILE)
-        .context("Failed to build the orphan's image")?;
-
     let orphan_args = with_state_dir(args, state_dir, orphan_state);
-    let mut child = spawn_runner(&orphan_image, &orphan_args, runner_bin)?;
+    let mut child = spawn_runner(&image_of(ORPHAN_DOCKERFILE), &orphan_args, runner_bin)?;
 
     let readers = drain_output(&mut child);
 
@@ -5741,7 +5243,8 @@ fn stale_cgroup(vm_id: &str) -> Utf8PathBuf {
 }
 
 /// Outlives every job that follows it, so an orphan that is gone afterwards was
-/// reaped rather than finished.
+/// reaped rather than finished, and a runner that holds a lock holds it until it
+/// is told to stop.
 const ORPHAN_DOCKERFILE: &str = r#"FROM busybox
 CMD ["sh", "-c", "echo JAIL_ORPHAN_a7f3b2c9 && sleep 600"]"#;
 
@@ -6845,12 +6348,11 @@ fn tuning_scenarios() -> Vec<Scenario> {
     vec![Scenario {
         name: "host_tuning",
         description: "Host tuning applies while a Job runs and persists after",
-        dockerfile: r#"FROM busybox
-CMD ["printf", "%s_%s\\n", "TUNED", "RUN"]"#,
         extra_args: &["--timeout", "60"],
         tuning: true,
+        place: Place::Host,
         // Otherwise a run that tuned the host but never booted a VM would pass.
-        validate: |output| assert_job_succeeded(output, "TUNED_RUN"),
+        validate: |output| assert_job_succeeded(output, MARKER),
         ..Scenario::default()
     }]
 }

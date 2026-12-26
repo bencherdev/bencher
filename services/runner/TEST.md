@@ -73,7 +73,19 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
   --command="cd bencher && sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios 2>&1"
 ```
 
-The first builds `bencher-init` and `bencher-profiler` (musl, statically linked) and the runner CLI; the second runs all integration scenarios as root. Each scenario builds a Docker image, converts it to OCI format, and runs it inside a Firecracker microVM. Expect this to take several minutes.
+The first builds `bencher-init` and `bencher-profiler` (musl, statically linked) and the runner CLI; the second runs all integration scenarios as root. Before the first scenario, the harness builds every image with Docker, as an OCI layout. A scenario then runs its image inside a Firecracker microVM. Expect this to take several minutes.
+
+### Lanes
+
+A runner takes a whole host for itself, so 2 runners cannot share one. The harness gives each scenario a lane instead: 2 CPUs, and cgroups, processes, a `/run`, and a work directory of its own, in namespaces that end with the scenario. There is a lane for each 2 CPUs, up to 4. A lane's work directory is in memory, and it reads the images through an overlay, so a runner that flushes its files never waits for what another lane wrote. What a scenario prints is kept until it ends, so 2 lanes never mix their output, and the failures come once more at the end.
+
+`place` says where a scenario runs:
+
+- `Place::Lane`, the default: beside others, on CPUs that no other VM is on, so it may time or sample its guest.
+- `Place::WaitingLane`: in 1 more lane that shares its CPUs with 2 others, for a scenario that mostly waits, for a timeout or a runner that is held.
+- `Place::Host`: alone, after the lanes are done, for a scenario that changes a setting which every lane sees, counts events in hardware which the lanes share, or needs more than 1 CPU for its VMs.
+
+`--scenario <name>` runs any scenario alone, in the place that it has in a full run.
 
 ### The tuning scenario
 
@@ -132,7 +144,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
 - **"Path traversal detected"**: The OCI layer extraction in `bencher_oci/src/layer.rs` has defense-in-depth path checks. Docker-saved tars often start with a `./` root entry. If the canonicalization check rejects `./`, the fix is to skip the parent-directory check when `target_path == target_dir`.
 - **Compilation errors about private imports**: The `plus` feature gates most code. Check `pub use` re-exports if a type is accessible within a crate but not from outside its module.
 - **"KVM is not available"**: The scenarios require `/dev/kvm` on the host. This is why they must run on the GCP VM, not macOS.
-- **Timeout scenarios take wall-clock time**: Scenarios like `timeout_handling`, `timeout_enforced`, and `minimum_timeout` intentionally wait for the VM to time out (1-10 seconds each). This is expected.
+- **Timeout scenarios take wall-clock time**: Scenarios like `timeout_handling`, `timeout_spans_iterations`, and `profile_out_of_time` intentionally wait for the VM to time out (5-30 seconds each). This is expected.
 - **"The scenarios must run as root"**: `cargo test-runner scenarios` was run directly. Use the two-step invocation at the top of this file; the message itself repeats it.
 - **Only `Tuning` records with `action` `left`**: expected for every scenario except `host_tuning`. The rest pass `--no-tuning`, because they run as root and would otherwise apply real host tuning to the machine running them, including offlining SMT siblings mid-suite, so the runner only logs each setting's current value.
 - **`host_tuning` fails with "No tuning knob on this host can be exercised"**: the host offers nothing the runner can change, so the scenario refuses to pass vacuously. The usual cause is a runner that ran on this host since it booted, which left every knob at its target; reboot the host. The line above it lists what it considered and why each was skipped: absent, already at the target, or not writable.
