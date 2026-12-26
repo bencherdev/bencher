@@ -229,7 +229,7 @@ The redesign uses Bulma's breakpoints plus two custom ones. Keep to this set:
 | custom-small     | 600px     | 2-up grids (footer, enterprise bullets)  |
 | tablet           | 769px     | 2 to 3 column layouts, larger type       |
 | custom-mid       | 900px     | pricing 3-up, FAQ 2-up, stewardship 2-up |
-| desktop          | 1024px    | wider section padding, 5-up harness grid |
+| desktop          | 1024px    | wider section padding, 5 harness columns |
 | widescreen       | 1216px    | widest section padding                   |
 
 Note Bulma treats `max-width: 768px` as mobile and `min-width: 769px` as tablet.
@@ -464,10 +464,11 @@ Monochrome logos (color inherits via `currentColor`) at `opacity: 0.5`, going to
 `0.8` on hover, `2.5rem` gap. SVGs are inlined at build time. Reference:
 [`TrustedBy.astro`](./src/components/landing/TrustedBy.astro).
 
-#### Definition / metadata grid
+#### Definition / metadata columns
 
-Languages-to-harnesses style grid: an uppercase label per group, then a plain
-list. Responsive 2 to 5 columns. Reference:
+Groups packed into CSS columns, each read top to bottom: an uppercase label per
+group, then a plain list, whose names may be links that keep the text color. A
+group never splits across columns. Responsive 2 to 5 columns. Reference:
 [`Harnesses.astro`](./src/components/landing/Harnesses.astro).
 
 #### Callout
