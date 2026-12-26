@@ -27,9 +27,14 @@ on:
       BENCHER_DEV_RELAY_SECRET:
         required: false
 
+# These groups cancel no deploy under way: one that stops halfway leaves a server and its migrations unwatched.
+# A third deploy replaces the one that waits, and the group of ci.yml still cancels a run for a newer one of its ref.
+# A deploy to dev waits for the one under way and its smoke test, which needs an empty database.
+# A deploy to production has a group of its own, so it does not wait for dev.
+# The jobs of dev and test have a time limit, so that one that hangs does not hold the next deploy for hours.
 concurrency:
-  group: deploy
-  cancel-in-progress: true
+  group: ${{ inputs.deploy-prod && 'deploy-prod' || 'deploy-dev' }}
+  cancel-in-progress: false
 
 env:
   GITHUB_REGISTRY: ghcr.io
@@ -42,6 +47,7 @@ jobs:
     name: Deploy API to Fly.io Dev
     if: ${{ inputs.deploy-dev }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
@@ -69,6 +75,7 @@ jobs:
     if: ${{ inputs.deploy-dev }}
     needs: deploy_api_fly_dev
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,6 +123,7 @@ jobs:
     if: ${{ inputs.deploy-dev }}
     needs: deploy_api_fly_dev
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,7 +163,12 @@ jobs:
   deploy_api_fly_test:
     name: Deploy API to Fly.io Test
     if: ${{ inputs.deploy-test }}
+    # Devel and cloud share this target, so the newer deploy waits.
+    concurrency:
+      group: deploy-test
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
