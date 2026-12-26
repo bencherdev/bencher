@@ -68,7 +68,7 @@ Sonst vergleicht Bencher das Profil des einen mit dem eines anderen.
 Verwenden Sie das Flag für jeden Lauf eines Branches oder für keinen.
 Der Runner zählt, während Ihre Benchmarks laufen.
 Für eine Berechnung macht das keinen echten Unterschied, aber ein Job, der viele kurze Prozesse startet, kann einige Prozent langsamer laufen.
-Daher kann der erste Lauf mit dem Flag wie eine Regression aussehen.
+Daher kann der erste Lauf eines solchen Jobs mit dem Flag wie eine Regression aussehen.
 
 Um beide Befehle in CI auszuführen, fügen Sie das Flag `--profile` zu den Workflows für [Pull Requests auf Bare Metal][ci] hinzu,
 und verwenden Sie [das `Dockerfile` mit Symbolen und Frame-Pointern](#funktionsnamen-in-einem-profil-anzeigen) anstelle des dortigen.
@@ -144,8 +144,11 @@ Verwenden Sie für [Criterion][criterion] dieses `Dockerfile`:
 
 <DockerfileCode />
 
+Auch eine Funktion, die der Compiler inline eingesetzt hat, hat einen eigenen Kasten, weil das `Dockerfile` die Zeilentabellen behält. Sie brauchen also kein `#[inline(never)]`.
+
 Diese Variablen ändern das Programm, das Sie messen. Ändern Sie den Build daher zuerst auf Ihrem Basis-Branch.
-Sonst wird ein Pull Request mit ihnen mit einer Basis ohne sie verglichen.
+Wenn dieser Branch noch kein Profil hat, zeichnet der Pull Request, der sie hinzufügt, nur sein eigenes Profil, und seine Zeiten werden weiterhin mit dem alten Build verglichen.
+Sobald `main` einmal mit ihnen gelaufen ist, vergleichen spätere Pull Requests beides.
 
 Für andere Sprachen:
 
@@ -169,9 +172,9 @@ Laden Sie daher eines herunter, das Sie behalten möchten.
 ## Herausfinden, warum es kein Profil gibt
 
 Ein Lauf ohne Profil behält seine Ergebnisse und seinen Exit-Code.
-`bencher run` gibt eine Zeile aus, die mit `No profile:` und dem Grund beginnt.
-Mit `--detach` beendet es sich vorher. Um die Zeile zu erhalten, führen Sie `bencher run --project project-abc4567-wxyz123456789 --job <JOB>` aus,
-wobei `<JOB>` die UUID ist, die es nach `Remote job submitted successfully:` ausgegeben hat.
+In CI enthält das Log eines Laufs mit `--detach` nie den Grund. Um ihn zu sehen, führen Sie `bencher run --project project-abc4567-wxyz123456789 --job <JOB>` aus,
+wobei `<JOB>` die UUID ist, die in diesem Log nach `Remote job submitted successfully:` steht.
+Der Befehl gibt eine Zeile aus, die mit `No profile:` und dem Grund beginnt. Ohne `--detach` gibt `bencher run` diese Zeile selbst aus.
 
 | Grund | Was zu tun ist |
 | :---- | :------------- |

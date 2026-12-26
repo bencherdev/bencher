@@ -144,7 +144,7 @@ To find out which function made a benchmark slower, add `--profile` to a bare me
 bencher run --project my-project --branch main --image my-project:latest --adapter rust_criterion --profile
 ```
 Use it for every run of a branch or for none: the counts can slow a job that starts many short
-processes by a few percent, so the first run with it can look like a regression. The profile takes
+processes by a few percent, so the first run of such a job with it can look like a regression. The profile takes
 1 more run of the job, which is billed, and the counts are 4 to 10 more benchmark series for each
 command on each testbed. On a public project, everyone can see the profile, with function names, source
 files, and lines. The command and the image's repository become part of the results, so pass a secret

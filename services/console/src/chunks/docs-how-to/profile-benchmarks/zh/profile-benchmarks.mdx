@@ -67,7 +67,7 @@ Job 结束时，`bencher run` 会在 `Bencher Artifacts` 下列出 `profile.ppro
 请在一个分支的每次运行中都使用该标志，或者都不使用。
 Runner 会在您的基准测试运行时进行计数。
 这对计算任务没有实际影响，但启动许多短进程的 Job 可能会慢百分之几。
-因此，第一次使用该标志的运行可能看起来像性能回归。
+因此，此类 Job 第一次使用该标志的运行可能看起来像性能回归。
 
 要在 CI 中运行这两条命令，请在[裸机上的 Pull Requests][ci] 的工作流中添加 `--profile` 标志，并使用[带有符号和帧指针的 `Dockerfile`](#在性能剖析中显示函数名)代替那里的 `Dockerfile`。
 这样，拉取请求评论就会链接到性能剖析。
@@ -141,8 +141,11 @@ CPU 只有少量硬件计数器，因此 `branches`、`branch-misses` 和 `cache
 
 <DockerfileCode />
 
+被编译器内联的函数仍有自己的方框，因为该 `Dockerfile` 保留了行表，所以您不需要 `#[inline(never)]`。
+
 这些变量会改变您所测量的程序，因此请先在基础分支上更改构建。
-否则，带有这些变量的拉取请求会与没有这些变量的基础分支进行比较。
+如果该分支还没有性能剖析，添加这些变量的拉取请求只会绘制它自己的性能剖析，而其时间仍会与旧的构建进行比较。
+在 `main` 带着这些变量运行一次之后，后续的拉取请求会对两者都进行比较。
 
 对于其他语言：
 
@@ -166,8 +169,8 @@ CPU 只有少量硬件计数器，因此 `branches`、`branch-misses` 和 `cache
 ## 查明没有性能剖析的原因
 
 没有性能剖析的运行会保留其结果和退出码。
-`bencher run` 会打印一行以 `No profile:` 开头的内容，并给出原因。
-使用 `--detach` 时，它会在此之前退出。要获得这一行，请运行 `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`，其中 `<JOB>` 是它在 `Remote job submitted successfully:` 之后打印的 UUID。
+在 CI 中，使用 `--detach` 运行时，日志从不包含原因。要查看原因，请运行 `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`，其中 `<JOB>` 是该日志中 `Remote job submitted successfully:` 之后的 UUID。
+该命令会打印一行以 `No profile:` 开头的内容，并给出原因。不使用 `--detach` 时，`bencher run` 会自己打印这一行。
 
 | 原因 | 解决方法 |
 | :--- | :------- |

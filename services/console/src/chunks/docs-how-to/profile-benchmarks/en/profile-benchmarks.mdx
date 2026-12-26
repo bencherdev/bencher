@@ -68,7 +68,7 @@ Otherwise, Bencher compares the profile of one with that of another.
 Use the flag for every run of a Branch, or for none.
 The Runner counts while your benchmarks run.
 That makes no real difference to a calculation, but a Job that starts many short processes can run a few percent slower.
-So the first run with the flag can look like a regression.
+So the first run of such a Job with the flag can look like a regression.
 
 To run both commands in CI, add the `--profile` flag to the workflows for [Pull Requests on Bare Metal][ci],
 and use [the `Dockerfile` with symbols and frame pointers](#show-function-names-in-a-profile) in place of the one there.
@@ -144,8 +144,11 @@ For [Criterion][criterion], use this `Dockerfile`:
 
 <DockerfileCode />
 
+A function that the compiler inlined still has a box of its own, because the `Dockerfile` keeps the line tables, so you do not need `#[inline(never)]`.
+
 These variables change the program that you measure, so change the build on your base Branch first.
-Otherwise, a pull request with them is compared with a base without them.
+If that Branch has no profile yet, the pull request that adds them draws its profile alone, and its times are still compared with the old build.
+After `main` has run once with them, later pull requests compare both.
 
 For other languages:
 
@@ -169,9 +172,9 @@ So download one that you want to keep.
 ## Find Out Why There Is No Profile
 
 A run without a profile keeps its results and its exit code.
-`bencher run` prints a line that starts with `No profile:` and the reason.
-With `--detach`, it exits before that. To get the line, run `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
-where `<JOB>` is the UUID that it printed after `Remote job submitted successfully:`.
+In CI, the log of a run with `--detach` never has the reason. To see it, run `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
+where `<JOB>` is the UUID in that log after `Remote job submitted successfully:`.
+It prints a line that starts with `No profile:` and the reason. Without `--detach`, `bencher run` prints that line itself.
 
 | Reason | What to do |
 | :----- | :--------- |
