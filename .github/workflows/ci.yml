@@ -127,6 +127,19 @@ jobs:
               - 'plugins/bencher/skills/**'
               - 'tasks/test_console/**'
 
+  # A devel run has more jobs than GitHub runs at once, and GitHub starts the waiting ones in no fixed order.
+  # Jobs that Deploy does not wait for need this one, so on devel they join the queue after the jobs that it does wait for.
+  # Runner does not need it, since its scenarios take longest.
+  # Every other run skips this job. The jobs that need it start even if it fails.
+  deploy_first:
+    name: Deploy First
+    needs: changes
+    if: github.ref == 'refs/heads/devel'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Start the Other Jobs
+        run: echo "The jobs that Deploy waits for are in the queue"
+
   lint:
     name: Lint
     if: github.ref != 'refs/heads/cloud'
@@ -139,8 +152,8 @@ jobs:
   # Deploy ships no CLI, so it needs neither this job nor the macOS one. Release and CI Success need both.
   cli:
     name: CLI
-    needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
+    needs: [changes, deploy_first]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/cli.yml
     with:
       os: '["ubuntu-22.04", "windows-2022"]'
@@ -159,8 +172,8 @@ jobs:
   # macOS runners are scarce: a job can wait for one until GitHub gives up on it, so a pull request skips these jobs.
   cli_macos:
     name: CLI macOS
-    needs: changes
-    if: github.ref != 'refs/heads/cloud' && github.event_name != 'pull_request'
+    needs: [changes, deploy_first]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && github.event_name != 'pull_request' }}
     uses: ./.github/workflows/cli.yml
     with:
       os: '["macos-15"]'
@@ -381,8 +394,8 @@ jobs:
 
   benchmarks_macos:
     name: Benchmarks macOS
-    needs: changes
-    if: github.ref == 'refs/heads/devel'
+    needs: [changes, deploy_first]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.ref == 'refs/heads/devel' }}
     uses: ./.github/workflows/benchmarks.yml
     with:
       os: '["macos-15"]'
@@ -406,7 +419,7 @@ jobs:
     permissions:
       contents: read
     needs: benchmarks_macos
-    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks_macos.result == 'success' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks_macos.result == 'success' }}
     uses: ./.github/workflows/track_benchmarks.yml
     with:
       os: '["macos-15"]'
@@ -426,8 +439,8 @@ jobs:
   # Gates pull requests and CI Success, but not Deploy: a browser that dies need not hold a deploy.
   console_bombadil:
     name: Console Bombadil
-    needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !startsWith(github.ref, 'refs/tags/') && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
+    needs: [changes, deploy_first]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && !startsWith(github.ref, 'refs/tags/') && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
     uses: ./.github/workflows/console_bombadil.yml
     with:
       mold-version: "2.34.1"
@@ -469,7 +482,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'docker'))) }}
+    needs: deploy_first
+    if: ${{ !cancelled() && github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'docker'))) }}
     uses: ./.github/workflows/docker.yml
     with:
       mold-version: "2.34.1"
@@ -483,8 +497,8 @@ jobs:
 
   nix:
     name: Nix
-    needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
+    needs: [changes, deploy_first]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/nix.yml
     with:
       nix-lint: ${{ needs.changes.outputs.nix == 'true' }}
@@ -522,11 +536,11 @@ jobs:
     secrets:
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
-  # The release smoke needs nothing from the other jobs, so it starts with the run.
-  # It never runs on a pull request; on devel it is informational, and on a tag it gates the release.
+  # The release smoke never runs on a pull request; on devel it is informational, and on a tag it gates the release.
   release_smoke:
     name: Release Smoke
-    if: github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')
+    needs: deploy_first
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')) }}
     uses: ./.github/workflows/release_smoke.yml
     with:
       mold-version: "2.34.1"
@@ -566,7 +580,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
     # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
-    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
+    needs: [changes, deploy_first, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -576,6 +590,10 @@ jobs:
           # Every run detects changes, and a draft that skips the build passes only on that detection.
           if [[ "${{ needs.changes.result }}" != "success" ]]; then
             echo "Detect Changes failed"
+            exit 1
+          fi
+          if [[ "${{ needs.deploy_first.result }}" != "success" && "${{ needs.deploy_first.result }}" != "skipped" ]]; then
+            echo "Deploy First failed"
             exit 1
           fi
           if [[ "${{ needs.lint.result }}" != "success" && "${{ needs.lint.result }}" != "skipped" ]]; then
