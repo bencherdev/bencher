@@ -14,8 +14,8 @@ use bencher_api_tests::{
 use bencher_json::{
     JobUuid, JsonArtifact, JsonProject, JsonReport, JsonReports, OrganizationUuid, ReportUuid,
     runner::{
-        JsonFailedArtifact, JsonIterationOutput, JsonJobOutput, JsonMissingProfile,
-        MissingProfileReason,
+        CounterEvent, CounterRing, CounterValue, JsonCounter, JsonFailedArtifact,
+        JsonIterationOutput, JsonJobOutput, JsonMissingProfile, MissingProfileReason,
     },
 };
 use diesel::RunQueryDsl as _;
@@ -217,14 +217,19 @@ impl Fixture {
 
     /// A spec of the server's, whose UUID a job submits with.
     fn spec(&self) -> String {
+        self.spec_in(Some("firecracker"))
+    }
+
+    fn spec_in(&self, sandbox: Option<&str>) -> String {
         let spec = bencher_json::SpecUuid::new().to_string();
         diesel::sql_query(
-            "INSERT INTO spec (uuid, name, slug, os, architecture, cpu, memory, disk, network, created, modified)
-                VALUES (?, ?, ?, 'linux', 'x86_64', 1, 1073741824, 1073741824, 0, 0, 0)",
+            "INSERT INTO spec (uuid, name, slug, os, architecture, sandbox, cpu, memory, disk, network, created, modified)
+                VALUES (?, ?, ?, 'linux', 'x86_64', ?, 1, 1073741824, 1073741824, 0, 0, 0)",
         )
         .bind::<diesel::sql_types::Text, _>(&spec)
         .bind::<diesel::sql_types::Text, _>(format!("spec-{spec}"))
         .bind::<diesel::sql_types::Text, _>(format!("spec-{spec}"))
+        .bind::<diesel::sql_types::Nullable<diesel::sql_types::Text>, _>(sandbox)
         .execute(&mut self.db_writer())
         .expect("Failed to insert the spec");
         spec
@@ -368,17 +373,81 @@ impl Fixture {
             missing_profile,
             profile_exit_code,
         };
+        self.end_job_as(job, &output).await;
+    }
+
+    /// Ends the job with `output`.
+    async fn end_job_as(&self, job: &bencher_json::JsonJob, output: &JsonJobOutput) {
         self.server
             .context()
             .oci_storage()
             .job_output()
-            .put(self.project.uuid, job.uuid, &output)
+            .put(self.project.uuid, job.uuid, output)
             .await
             .expect("Failed to store the job's output");
         diesel::sql_query("UPDATE job SET status = 4 WHERE uuid = ?")
             .bind::<diesel::sql_types::Text, _>(job.uuid.to_string())
             .execute(&mut self.db_writer())
             .expect("Failed to end the job");
+    }
+
+    /// The outputs of a `--quiet` run that submits a job with `key` and waits for it, and of one of the
+    /// user's that then attaches to it.
+    /// The job ends with 2 clean iterations, of which only the second has counts.
+    async fn half_counted_job(
+        &self,
+        key: &str,
+        spec: &str,
+        profile: bool,
+        is_stored: bool,
+        missing: Option<MissingProfileReason>,
+    ) -> [Output; 2] {
+        let image = self.image();
+        let mut args = vec![
+            "--key",
+            key,
+            "--image",
+            &image,
+            "--spec",
+            spec,
+            "--job-poll-interval",
+            "1",
+            "--quiet",
+        ];
+        if profile {
+            args.push("--profile");
+        }
+        let waiting = self
+            .anonymous_command(&self.server.url, &args)
+            .spawn()
+            .expect("The CLI failed to start");
+        let job = self.pending_job().await;
+        if is_stored {
+            self.take_profile(&job).await;
+        }
+        let run = |counters| JsonIterationOutput {
+            exit_code: 0,
+            stdout: Some("{\"bench\": {\"latency\": {\"value\": 1.0}}}".to_owned()),
+            stderr: None,
+            output: None,
+            failed_artifacts: None,
+            counters,
+        };
+        let counter = JsonCounter {
+            event: CounterEvent::Instructions,
+            ring: CounterRing::User,
+            value: CounterValue(1),
+            raw: 2u64.into(),
+            baseline: 1u64.into(),
+        };
+        let output = JsonJobOutput {
+            results: vec![run(None), run(Some(vec![counter]))],
+            error: None,
+            missing_profile: missing.map(JsonMissingProfile::from),
+            profile_exit_code: None,
+        };
+        self.end_job_as(&job, &output).await;
+        [finish(waiting).await, self.attach(job.uuid).await]
     }
 
     /// Claims the project's organization as the user.
@@ -1127,6 +1196,67 @@ async fn what_the_profile_lacks_is_said_once_and_never_fails_the_command() {
                 is_stored,
                 "{text}"
             );
+        }
+    }
+}
+
+// Fails if an iteration with no counts fails a run that waits for its job or one that attaches to it,
+// goes unsaid, whether or not the job has a profile or the run is `--quiet`, or is said more than once
+// or on stdout, or if anything is said of the counts of a job that asked for none, or of one that no
+// sandbox can count.
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_counts_are_said_once_and_never_fail_the_command() {
+    const SAID: &str = "No instruction count for 1 of 2 iterations with results: the runner may not \
+        have measured an empty sandbox of this size yet, so run it again. A runner that you manage may \
+        have no CPU counters.";
+    let fixture = fixture("counts").await;
+    let sandboxed = fixture.spec();
+    let unsandboxed = fixture.spec_in(None);
+    let failed = Some(MissingProfileReason::ExecutionFailed);
+    for (spec, profile, is_stored, missing, waiting, attached) in [
+        (&sandboxed, true, true, None, Some(SAID), Some(SAID)),
+        (&sandboxed, true, false, failed, Some(SAID), Some(SAID)),
+        // Only the run that submitted the job knows what it asked for, if the server says nothing.
+        (&sandboxed, true, false, None, Some(SAID), None),
+        (&sandboxed, false, false, None, None, None),
+        (&unsandboxed, true, false, failed, None, None),
+    ] {
+        let outputs = fixture
+            .half_counted_job(&fixture.user.token, spec, profile, is_stored, missing)
+            .await;
+        for (output, expected) in outputs.iter().zip([waiting, attached]) {
+            assert_success(output);
+            let text = all(output);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let said: Vec<_> = stderr
+                .lines()
+                .filter(|line| line.contains("instruction count"))
+                .collect();
+            assert_eq!(said, Vec::from_iter(expected), "{text}");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(!stdout.contains("instruction count"), "{text}");
+        }
+    }
+}
+
+// Fails if anything is said of the counts of a job whose unclaimed project skips the profile, whether
+// or not the server says so too. A run with a user's key would claim the project.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unclaimed_projects_missing_counts_go_unsaid() {
+    let fixture = unclaimed_fixture("counts-unclaimed").await;
+    let key = fixture
+        .server
+        .create_project_key(&fixture.user, &fixture.project, "ci")
+        .await;
+    let spec = fixture.spec();
+    for missing in [Some(MissingProfileReason::Unclaimed), None] {
+        for output in fixture
+            .half_counted_job(key.key.as_ref(), &spec, true, false, missing)
+            .await
+        {
+            assert_success(&output);
+            let text = all(&output);
+            assert!(!text.contains("instruction count"), "{text}");
         }
     }
 }

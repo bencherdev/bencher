@@ -13,7 +13,9 @@ use bencher_json::{
 };
 #[cfg(feature = "plus")]
 use bencher_json::{
-    JobUuid, JsonJob, JsonNewCallback, runner::JsonNewJobGitHub, sanitize_json, unclaimed_artifacts,
+    JobUuid, JsonJob, JsonNewCallback,
+    runner::{CounterEvent, JsonIterationOutput, JsonNewJobGitHub, MissingProfileReason},
+    sanitize_json, unclaimed_artifacts,
 };
 use url::Url;
 
@@ -878,6 +880,7 @@ impl Run {
         let FinishedJob {
             report,
             outcome,
+            is_sandboxed,
             output,
         } = wait
             .until_finished(self.log, || self.get_job(project, job_uuid))
@@ -888,6 +891,10 @@ impl Run {
             .as_ref()
             .and_then(|output| output.missing_profile.clone());
         let profile_exit_code = output.as_ref().and_then(|output| output.profile_exit_code);
+        let missing_counts = output
+            .as_ref()
+            .filter(|_| is_sandboxed)
+            .and_then(|output| missing_counts(&output.results));
         let iterations = output.as_ref().map_or(0, |output| output.results.len());
         let error = |default: &str| {
             output
@@ -900,6 +907,19 @@ impl Run {
                     .fetch_report(project, report)
                     .await
                     .map_err(RunError::FetchReport)?;
+                // A job attached with `--job` was not submitted here, so only its profile, or why it has
+                // none, tells that it asked for one.
+                let asked_for_profile = if let Some(missing) = &missing_profile {
+                    missing.reason != MissingProfileReason::Unclaimed
+                } else {
+                    let submitted = self.submit_job().is_some_and(|job| job.profile);
+                    let is_stored = report
+                        .artifacts
+                        .iter()
+                        .flatten()
+                        .any(|artifact| artifact.profile.unwrap_or_default());
+                    (submitted && !skipped.profile) || is_stored
+                };
                 let uploaded = if skipped.artifacts {
                     artifact::Uploaded::default()
                 } else {
@@ -923,6 +943,11 @@ impl Run {
                 if let Some(exit_code) = profile_exit_code {
                     let ended = exit_code_text(exit_code);
                     cli_eprintln!("The command failed while it was profiled: {ended}");
+                }
+                if let Some(missing_counts) = missing_counts
+                    && asked_for_profile
+                {
+                    cli_eprintln!("{missing_counts}");
                 }
                 return artifacts.and(result);
             },
@@ -1211,6 +1236,38 @@ fn exit_code_text(exit_code: i32) -> String {
     } else {
         format!("exit code {exit_code}")
     }
+}
+
+/// Says which iterations of a processed job in a sandbox have results and no instruction count, if any.
+/// One that failed under `--allow-failure` has neither. The job does not say why, so both reasons are
+/// named.
+#[cfg(feature = "plus")]
+fn missing_counts(results: &[JsonIterationOutput]) -> Option<String> {
+    let (counted, uncounted): (Vec<_>, Vec<_>) = results
+        .iter()
+        .filter(|run| run.exit_code == 0)
+        .partition(|run| {
+            run.counters
+                .iter()
+                .flatten()
+                .any(|counter| counter.event == CounterEvent::Instructions)
+        });
+    if uncounted.is_empty() {
+        return None;
+    }
+    let which = if counted.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " for {} of {} iterations with results",
+            uncounted.len(),
+            counted.len() + uncounted.len()
+        )
+    };
+    Some(format!(
+        "No instruction count{which}: the runner may not have measured an empty sandbox of this size \
+         yet, so run it again. A runner that you manage may have no CPU counters."
+    ))
 }
 
 #[cfg(feature = "plus")]
@@ -1574,6 +1631,56 @@ mod tests {
                     },
                     Err(err) => panic!("{version}: {err}"),
                 }
+            }
+        }
+    }
+
+    #[cfg(feature = "plus")]
+    mod counts {
+        use bencher_json::runner::JsonIterationOutput;
+
+        use super::super::missing_counts;
+
+        /// Kills: a line for a run whose iterations with results all have counts, one that names an
+        /// iteration that failed, one that takes another count for the instructions, and one that does
+        /// not tell some iterations from all.
+        #[test]
+        fn missing_counts_name_only_iterations_with_results() {
+            let run = |exit_code: i32, counters: serde_json::Value| -> JsonIterationOutput {
+                serde_json::from_value(
+                    serde_json::json!({ "exit_code": exit_code, "counters": counters }),
+                )
+                .unwrap()
+            };
+            let count = |event: &str| {
+                serde_json::json!([
+                    { "event": event, "ring": "user", "value": 1, "raw": 2, "baseline": 1 },
+                ])
+            };
+            let counted = || run(0, count("instructions"));
+            let only_cycles = || run(0, count("cycles"));
+            let uncounted = || run(0, serde_json::Value::Null);
+            let failed = || run(1, serde_json::Value::Null);
+            for (results, which) in [
+                (vec![], None),
+                (vec![failed()], None),
+                (vec![failed(), counted()], None),
+                (vec![uncounted()], Some("")),
+                (vec![only_cycles()], Some("")),
+                (vec![uncounted(), uncounted(), failed()], Some("")),
+                (
+                    vec![uncounted(), counted(), failed(), counted()],
+                    Some(" for 1 of 3 iterations with results"),
+                ),
+            ] {
+                let said = missing_counts(&results);
+                let said = said.as_deref().map(|said| {
+                    said.strip_prefix("No instruction count")
+                        .and_then(|said| said.split_once(':'))
+                        .map(|(which, _why)| which)
+                        .unwrap()
+                });
+                assert_eq!(said, which, "{results:?}");
             }
         }
     }
