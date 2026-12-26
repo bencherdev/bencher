@@ -191,6 +191,7 @@ Defined in `.cargo/config.toml`:
 
 - PRs are opened against the `devel` branch
 - Deploy to Bencher Cloud: once devel CI has uploaded the commit's builds, reset `cloud` to `devel` and push
+  - Each deploy target has its own concurrency group (`deploy.yml`), so a deploy to dev does not cancel one to production, but a newer run on `cloud` does (`ci.yml`). Never rerun a deploy of `devel` during a deploy to Bencher Cloud: they share the Test server.
 - After successful deploy: CI resets `main` to `cloud`
 - Release tags (e.g., `v0.5.10`) are created off `devel`
 - Do **NOT** use auto-closing keywords (`Closes #N`, `Fixes #N`) in PR descriptions if there have been changes to the CLI
