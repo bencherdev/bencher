@@ -110,11 +110,7 @@ impl Oci {
             )?
         };
 
-        // Clone/update conformance tests if needed
-        self.ensure_spec_cloned()?;
-
-        // Build conformance tests if needed
-        self.build_conformance_tests()?;
+        self.build()?;
 
         // Create output directory
         fs::create_dir_all(&self.output_dir)?;
@@ -135,6 +131,12 @@ impl Oci {
         }
 
         result
+    }
+
+    /// Clone and build the conformance tests, if needed.
+    pub fn build(&self) -> anyhow::Result<()> {
+        self.ensure_spec_cloned()?;
+        self.build_conformance_tests()
     }
 
     fn check_api_connectivity(&self) -> anyhow::Result<()> {
