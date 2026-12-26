@@ -643,15 +643,24 @@ pub struct JsonJobConfig {
 impl JsonJobConfig {
     /// How many iterations the job measures: its `iter`, and at least 1, so a job is always sent.
     pub fn iterations(&self) -> usize {
-        self.iter.map_or(1, Iteration::as_usize).max(1)
+        iterations(self.iter)
     }
 
     /// The number of the execution that takes the job's profile, or `None` for a job that asks for
     /// no profile. Executions are numbered from 0 as the job's iterations are, so it is the number
     /// after the last iteration's: the job's iteration count.
     pub fn profile_iteration(&self) -> Option<usize> {
-        self.profile.unwrap_or_default().then(|| self.iterations())
+        profile_iteration(self.profile, self.iter)
     }
+}
+
+/// As [`JsonJobConfig::profile_iteration`], from the 2 fields of the config that decide it.
+pub fn profile_iteration(profile: Option<bool>, iter: Option<Iteration>) -> Option<usize> {
+    profile.unwrap_or_default().then(|| iterations(iter))
+}
+
+fn iterations(iter: Option<Iteration>) -> usize {
+    iter.map_or(1, Iteration::as_usize).max(1)
 }
 
 #[cfg(test)]
