@@ -1,5 +1,6 @@
 // Both memories are read by inline scripts before any module loads, so their
-// keys and shapes are a contract with `ShellPaint.astro` and `Landing.astro`.
+// keys and shapes are a contract with `ShellPaint.astro`, `Landing.astro`, and
+// the docs' `paint.ts`.
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -43,6 +44,8 @@ export interface ShellMemory {
 	organizationUuid: string;
 	name: string;
 	alerts: number;
+	/** Whether the reader is a member of the project, as the docs' samples ask before they name it. */
+	member: boolean;
 }
 
 type ShellRecord = {

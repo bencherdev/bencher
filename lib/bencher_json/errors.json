@@ -1616,7 +1616,7 @@
         "cli"
       ],
       "status": null,
-      "cause": "The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`."
+      "cause": "The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`."
     },
     {
       "code": "artifact_not_written",

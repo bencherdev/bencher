@@ -943,6 +943,7 @@ dependencies = [
  "bencher_google_client",
  "bencher_json",
  "bencher_license",
+ "bencher_logger",
  "bencher_oci_storage",
  "bencher_rbac",
  "bencher_schema",

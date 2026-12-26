@@ -10,6 +10,7 @@ const KEYS = {
 	tabs: "TABS",
 	reader: "READER",
 	versions: "VERSIONS",
+	shell: "SHELL",
 };
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
@@ -151,26 +152,59 @@ describe("the samples", () => {
 	const sample = () =>
 		document.querySelector('[data-sample="project"]')?.textContent;
 
+	const versions = JSON.stringify({ older: 1, "the-main-one": 0, public: 1 });
+	const member = { member: true };
+	const projects = { older: member, "the-main-one": member };
+	const shell = (reader: string, seen: Record<string, object>) =>
+		JSON.stringify({ reader, projects: seen });
+
 	// Kills a signed in reader who sees the placeholder, or another project than
 	// their main one, and a signed out reader who sees anything but the placeholder.
 	test("show a signed in reader's main project, and the placeholder to anyone else", () => {
-		const versions = JSON.stringify({ older: 1, "the-main-one": 0 });
-		paint(document, storage({ VERSIONS: versions }), MAC, KEYS);
+		const seen = { VERSIONS: versions, SHELL: shell("u", projects) };
+		paint(document, storage(seen), MAC, KEYS);
 		expect(sample()).toBe(SAMPLE_PROJECT);
 		paint(
 			document,
-			storage({ VERSIONS: versions, READER: JSON.stringify({ uuid: "u" }) }),
+			storage({ ...seen, READER: JSON.stringify({ uuid: "u" }) }),
 			MAC,
 			KEYS,
 		);
 		expect(sample()).toBe("the-main-one");
 	});
 
+	// Kills a sample that names a project the reader only opened: from a public
+	// plot, which only the versions remember, in the Console as no member of it,
+	// or before another reader signed in on this browser.
+	test.each([
+		["a public plot", { VERSIONS: versions }],
+		[
+			"a project the reader is no member of",
+			{ VERSIONS: versions, SHELL: shell("u", { public: { member: false } }) },
+		],
+		[
+			"a project remembered before the Console kept who is a member",
+			{ VERSIONS: versions, SHELL: shell("u", { public: {} }) },
+		],
+		[
+			"another reader's project",
+			{ VERSIONS: versions, SHELL: shell("v", projects) },
+		],
+	])("never show %s", (_, seen) => {
+		paint(
+			document,
+			storage({ ...seen, READER: JSON.stringify({ uuid: "u" }) }),
+			MAC,
+			KEYS,
+		);
+		expect(sample()).toBe(SAMPLE_PROJECT);
+	});
+
 	// Kills a page broken by a memory it cannot read.
 	test("survive a memory that is not JSON", () => {
 		paint(
 			document,
-			storage({ TABS: "{", READER: "nope", VERSIONS: "[" }),
+			storage({ TABS: "{", READER: "nope", VERSIONS: "[", SHELL: "{" }),
 			MAC,
 			KEYS,
 		);

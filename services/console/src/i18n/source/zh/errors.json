@@ -200,7 +200,7 @@
 	"An `--artifact` path is not valid.": "某个 `--artifact` 路径无效。",
 	"The CLI could not copy or store the run's artifacts.": "CLI 无法复制或存储此次运行的工件。",
 	"The API server is too old to store a report's artifacts.": "API 服务器版本太旧，无法存储报告的工件。",
-	"The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`.": "工件自身的文件名不是普通文件名，或者已存在同名文件，因此下载需要 `--output`。",
+	"The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`.": "工件自身的文件名不是普通文件名或以点开头，或者已存在同名文件，因此下载需要 `--output`。",
 	"The CLI could not write the artifact to the file or to standard output.": "CLI 无法将工件写入文件或标准输出。",
 	"The connection dropped before the end of the artifact.": "连接在工件传输完成之前中断。",
 	"The downloaded bytes do not have the size or the digest that the report states for the artifact.": "下载的字节的大小或摘要与报告为该工件声明的不一致。",

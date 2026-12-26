@@ -7,7 +7,7 @@
 //! Integration tests for turning the alert digest off by the token its email carries, from a mail
 //! client's one-click unsubscribe and from the console's page.
 
-use bencher_api_tests::{TestServer, TestUser};
+use bencher_api_tests::{LogCapture, TestServer, TestUser};
 use bencher_json::{AlertDigest, DateTime, Jwt, ProjectUuid};
 use bencher_schema::{model::user::QueryUser, schema};
 use bencher_token::TokenKey;
@@ -167,6 +167,34 @@ async fn refuses_every_bad_token_alike_and_names_nobody() {
         "{refusals:?}"
     );
     assert_eq!(format!("{:?}", user_row(&server, &ada)), before);
+}
+
+// The server logs each request, one that turns the digest off and one it refuses, and never the
+// token in its query.
+// Kills a log that holds a request's whole URI.
+#[tokio::test]
+async fn the_log_holds_each_request_and_no_token() {
+    let capture = LogCapture::default();
+    let server = TestServer::new_with_log(capture.logger()).await;
+    let ada = server.signup("Ada", "ada@example.com").await;
+    let token = unsubscribe_token(&server, &ada);
+
+    let (status, json) = post(&server, token.as_ref(), Sent::OneClick).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    delete_user(&server, &ada);
+    let (status, json) = post(&server, token.as_ref(), Sent::OneClick).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+
+    let lines = capture.lines();
+    let completed = lines
+        .iter()
+        .filter(|line| line.contains("request completed") && line.contains(UNSUBSCRIBE))
+        .count();
+    assert_eq!(completed, 2, "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.contains(token.as_ref())),
+        "{lines:?}"
+    );
 }
 
 // A link scanner fetches every link in an email, so a GET turns nothing off.

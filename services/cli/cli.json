@@ -4371,7 +4371,7 @@
                   "PATH"
                 ],
                 "takes_value": true,
-                "help": "File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)"
+                "help": "File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name, unless it starts with a dot)"
               }
             ],
             "backend": [

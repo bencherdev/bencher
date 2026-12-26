@@ -23,7 +23,7 @@ pub struct CliArtifactDownload {
     /// Artifact UUID
     pub artifact: ArtifactUuid,
 
-    /// File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)
+    /// File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name, unless it starts with a dot)
     #[clap(long, value_name = "PATH")]
     pub output: Option<Utf8PathBuf>,
 

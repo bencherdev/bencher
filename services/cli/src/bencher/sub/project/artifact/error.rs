@@ -14,7 +14,7 @@ pub enum ArtifactError {
     },
 
     #[error(
-        "The artifact's path (`{0}`) does not end in a plain file name. Name the file to write with `--output`."
+        "The artifact's path (`{0}`) does not end in a plain file name, or the name starts with a dot. Name the file to write with `--output`."
     )]
     FileName(ArtifactPath),
     #[error(

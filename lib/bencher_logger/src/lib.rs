@@ -7,6 +7,10 @@ use std::{
 use slog::{Drain, Level, LevelFilter, Logger};
 use slog_json::Json;
 
+mod uri;
+
+pub use uri::without_queries;
+
 /// journald's default `LineMax`, newline included: a longer line splits into
 /// records, and a leading `<N>` in the tail sets that record's priority.
 const LINE_MAX: usize = 48 * 1024;
@@ -175,6 +179,44 @@ mod tests {
 
         info!(log, "After the hangup");
         info!(log, "Still shutting down");
+    }
+
+    #[test]
+    fn a_request_is_logged_without_its_query() {
+        // Fails if the query of a request's URI reaches the log, on the request's own lines or on
+        // those of a logger made from its, or if any other value changes, a number into text among
+        // them.
+        let sink = Sink::default();
+        let drain = Mutex::new(server_drain(sink.clone(), Level::Info)).fuse();
+        let log = without_queries(Logger::root(drain, slog::o!()));
+        let request = log.new(slog::o!(
+            "uri" => "/v0/auth/unsubscribe?token=a.b.c?d".to_owned(),
+            "method" => "POST",
+            "referer" => "/docs/?a=b",
+            "job" => 7,
+        ));
+
+        info!(request, "request completed"; "response_code" => 200);
+        info!(request.new(slog::o!("upgrade" => "websocket")), "upgraded");
+        info!(log.new(slog::o!("uri" => "/v0/server/version")), "no query");
+
+        let written = sink.writes().concat();
+        let records: Vec<serde_json::Value> = written
+            .split_inclusive(|byte| *byte == b'\n')
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect();
+        let [completed, upgraded, plain] = records.as_slice() else {
+            panic!("{records:?}");
+        };
+        for record in [completed, upgraded] {
+            assert_eq!(record["uri"], "/v0/auth/unsubscribe");
+            assert_eq!(record["method"], "POST");
+            assert_eq!(record["referer"], "/docs/?a=b");
+            assert_eq!(record["job"], 7);
+        }
+        assert_eq!(completed["response_code"], 200);
+        assert_eq!(upgraded["upgrade"], "websocket");
+        assert_eq!(plain["uri"], "/v0/server/version");
     }
 
     #[test]

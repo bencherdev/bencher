@@ -25,6 +25,9 @@ pub struct JsonConsoleProject {
     pub organization: JsonConsoleOrganization,
     /// What the signed in reader may do with the project.
     pub permissions: JsonConsolePermissions,
+    /// Whether the signed in reader has a role in the project or its organization. A server admin
+    /// has every permission without one.
+    pub member: bool,
     /// The active alerts the Alerts list shows by default.
     pub active_alerts: u32,
     /// The active changepoints the Changepoints list shows by default.

@@ -31,6 +31,7 @@ const bootstrap = (alerts: number, changepoints = 0) =>
 			delete: true,
 			manage: true,
 		},
+		member: true,
 		active_alerts: alerts,
 		active_changepoints: changepoints,
 	}) as JsonConsoleProject;
@@ -255,6 +256,22 @@ describe("the layout", () => {
 			await expect
 				.poll(() => localStorage.getItem(VERSION_KEY))
 				.toBe(JSON.stringify({ crinkle: 1, hashbrown: version }));
+		},
+	);
+
+	// Kills a memory that takes every project the reader opens for their own,
+	// which the docs' samples would then name.
+	test.each([true, false])(
+		"a project is remembered with whether the reader is its member: %s",
+		async (member) => {
+			const { api, answers } = heldApi();
+			mount(new QueryClient(), api);
+			await expect.poll(() => answers.length).toBe(1);
+			answers[0]?.({ ...bootstrap(0), member });
+
+			await expect
+				.poll(() => readShell(localStorage, reader.uuid, "hashbrown")?.member)
+				.toBe(member);
 		},
 	);
 

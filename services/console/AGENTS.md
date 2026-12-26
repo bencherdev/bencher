@@ -397,6 +397,8 @@ Architecture and schema diagrams are defined as Mermaid `.mmd` files in `diagram
 
 `npm run diagrams` is **not** run automatically by `npm run dev` or `npm run setup` because `mmdc` output is not deterministic and would produce noisy diffs on every dev startup. When modifying `.mmd` files, run `npm run diagrams` manually and commit the updated SVGs.
 
+`mmdc` draws in Puppeteer's own browser. No package's install script runs here (`.npmrc`), so install that browser once with `npx puppeteer browsers install chrome-headless-shell`.
+
 `schema.svg` is drawn with Mermaid 11.4.1 (`@mermaid-js/mermaid-cli` 11.12.0): the installed version draws an ER diagram with other classes, whose lines `docs.css` does not color, so they vanish in the dark theme, in a file 4 times the size.
 
 ## Documentation
@@ -434,8 +436,12 @@ file (`/_search/<lang>.json`), not into the server bundle, so a server only
 parses it. The server reads a locale's when it first searches it, from the
 Worker's assets on Bencher Cloud and from disk on Node
 (`src/next/docs/search/searchRuntime*.ts`, which the integration picks by
-adapter), and holds it from then on: each is some 2.5 MB of heap. A dev server
-has no index, so its search answers 503; build to search.
+adapter), and holds it from then on: each is 5 to 8 MB of heap. The searches
+that arrive before it is parsed share one read of the file. On a Worker, only
+the request that made a promise can settle it, so a promise that requests share
+must outlive its own (`waitUntil`), and a request that waits for one needs a
+time limit. A dev server has no index, so its search answers 503; build to
+search.
 
 A page about a command names it in `data-search-command`, which each of its
 sections keeps: a harness's page gives the program and the subcommand of its own

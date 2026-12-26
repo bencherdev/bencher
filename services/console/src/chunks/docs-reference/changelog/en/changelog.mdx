@@ -2,6 +2,7 @@
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
 - The help of [`bencher plot`](/docs/reference/cli/plot/) and [`bencher perf`](/docs/reference/cli/perf/) now says that `--branches`, `--testbeds`, `--benchmarks`, and `--measures` each take 1 UUID, and to repeat the option for more than one
 - Fix a menu that opened past the edge of the screen, such as Share in Explore on a phone, where no scroll could reach Copy link, and a docs page's menu left off the screen when the window got narrower while it was open
+- [`bencher artifact download`](/docs/reference/cli/artifact/download/) without `--output` no longer writes an artifact whose file name starts with a dot: it asks for `--output`, so a hidden file is written only where you name it
 
 ## `v0.6.23` (2026-12-26)
 - `bencher run` without a project now always makes a Project with a free name and a slug of its own. Before, a run could fail when other Projects already had the name of its repository, or when that name was long and not in Latin letters, and 2 repositories with such a long name, or 1 on 2 machines, could share 1 Project. A repository whose long name cut the commit hash or the machine out of the slug now starts a new Project: to stay on the old one, set `--project` to its slug

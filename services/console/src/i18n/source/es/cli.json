@@ -316,7 +316,7 @@
 	"Manage artifacts": "Gestionar artefactos",
 	"Download an artifact": "Descargar un artefacto",
 	"Artifact UUID": "UUID del artefacto",
-	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)": "Archivo que se escribe, que reemplaza un archivo existente, o `-` para la salida estándar (por defecto: un archivo nuevo en el directorio actual con el nombre de archivo del artefacto)",
+	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name, unless it starts with a dot)": "Archivo que se escribe, que reemplaza un archivo existente, o `-` para la salida estándar (por defecto: un archivo nuevo en el directorio actual con el nombre de archivo del artefacto, salvo que empiece por un punto)",
 	"Manage jobs": "Gestionar jobs",
 	"List jobs": "Listar jobs",
 	"Filter by job status": "Filtrar por estado del job",

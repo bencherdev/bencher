@@ -844,10 +844,10 @@ fn into_config_dropshot(server: JsonServer) -> ConfigDropshot {
 
 fn into_log(logging: JsonLogging) -> Result<Logger, ConfigTxError> {
     let JsonLogging { name, log } = logging;
-    match log {
-        ServerLog::StderrTerminal { level } => Ok(bencher_logger::server_logger(
-            slog::Level::from(&into_level(&level)),
-        )),
+    let log = match log {
+        ServerLog::StderrTerminal { level } => {
+            bencher_logger::server_logger(slog::Level::from(&into_level(&level)))
+        },
         ServerLog::File {
             level,
             path,
@@ -858,8 +858,9 @@ fn into_log(logging: JsonLogging) -> Result<Logger, ConfigTxError> {
             if_exists: into_if_exists(&if_exists),
         }
         .to_logger(name)
-        .map_err(ConfigTxError::CreateLogger),
-    }
+        .map_err(ConfigTxError::CreateLogger)?,
+    };
+    Ok(bencher_logger::without_queries(log))
 }
 
 fn into_level(log_level: &LogLevel) -> ConfigLoggingLevel {
@@ -995,8 +996,8 @@ mod tests {
     use bencher_json::{
         DateTime, Entitlements, JsonConfig, OrganizationUuid, Secret,
         system::config::{
-            JsonConsole, JsonDatabase, JsonDisasterRecovery, JsonLogging, JsonPlus, JsonReplica,
-            JsonSecurity, JsonServer, LogLevel, ServerLog,
+            IfExists, JsonConsole, JsonDatabase, JsonDisasterRecovery, JsonLogging, JsonPlus,
+            JsonReplica, JsonSecurity, JsonServer, LogLevel, ServerLog,
         },
     };
     use bencher_license::Licensor;
@@ -1016,7 +1017,7 @@ mod tests {
 
     use super::{
         ConfigTx, ConfigTxError, PlusSetup, check_disaster_recovery, disaster_recovery_gate,
-        internal_console_url, into_context,
+        internal_console_url, into_context, into_log,
     };
     #[cfg(feature = "test-stub")]
     use crate::plus::PlusError;
@@ -1080,6 +1081,34 @@ mod tests {
         assert!(
             matches!(refused, Err(ConfigTxError::DisasterRecoveryCheck(_))),
             "{refused:?}"
+        );
+    }
+
+    // Fails if the log that the server's configuration names holds the query of a request's URI,
+    // or not its path.
+    #[test]
+    fn a_configured_log_holds_no_query() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        let log = into_log(JsonLogging {
+            name: "bencher_config_test".to_owned(),
+            log: ServerLog::File {
+                level: LogLevel::Info,
+                path: path.to_str().unwrap().to_owned(),
+                if_exists: IfExists::Fail,
+            },
+        })
+        .unwrap();
+
+        let request = log.new(slog::o!("uri" => "/v0/auth/unsubscribe?token=a.b.c"));
+        slog::info!(request, "request completed");
+        // The last logger writes what waits as it drops.
+        drop((request, log));
+
+        let written = std::fs::read_to_string(path).unwrap();
+        assert!(
+            written.contains(r#""uri":"/v0/auth/unsubscribe""#),
+            "{written}"
         );
     }
 

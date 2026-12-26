@@ -1,7 +1,7 @@
 //! Where a download goes: stdout, or a file that appears only once its bytes are checked.
 //!
 //! The artifact's path is text that whoever stored it chose, so no more than its last part ever
-//! names a file, and only a new one in the current directory.
+//! names a file, and only a new one in the current directory that a listing shows.
 
 use std::{
     future::ready,
@@ -128,11 +128,13 @@ fn new_file(artifact_path: &ArtifactPath) -> Result<Utf8PathBuf, ArtifactError> 
     }
 }
 
-/// Whether the name is that of a file in the current directory, and nothing else, on this system.
+/// Whether the name is that of a file in the current directory, and nothing else, on this system. A
+/// hidden file needs its user to name it.
 fn is_plain_file_name(name: &str) -> bool {
     let mut components = Utf8Path::new(name).components();
     components.next() == Some(Utf8Component::Normal(name))
         && components.next().is_none()
+        && !name.starts_with('.')
         && (cfg!(not(windows)) || is_windows_file_name(name))
 }
 
@@ -238,13 +240,16 @@ mod tests {
 
     use super::{ArtifactError, SizeAndDigest, Target, is_plain_file_name, is_windows_file_name};
 
-    // Fails if a name that leads out of the current directory, or to no file in it, is taken.
+    // Fails if a name that leads out of the current directory, to no file in it, or to a hidden file,
+    // which its user did not ask for, is taken.
     #[test]
-    fn a_plain_file_name_stays_in_the_directory() {
-        for name in ["a.bin", ".hidden", "-", "...", "a b"] {
+    fn a_plain_file_name_shows_in_the_directory() {
+        for name in ["a.bin", "a.tar.gz", "-", "a b"] {
             assert!(is_plain_file_name(name), "{name}");
         }
-        for name in ["", ".", "..", "/", "/a", "a/b", "a/", "./a", "a/.."] {
+        for name in [
+            "", ".", "..", "...", ".hidden", "/", "/a", "a/b", "a/", "./a", "a/..",
+        ] {
             assert!(!is_plain_file_name(name), "{name}");
         }
     }

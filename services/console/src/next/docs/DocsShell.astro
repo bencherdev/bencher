@@ -25,7 +25,7 @@ import { docsHome, type SectionId, SECTIONS } from "./sections";
 import { currentLink, type NavGroup, sidebarOf, tabHref } from "./sidebar";
 import { tocOf } from "./toc";
 import { cloudLinks, uniqueHeadings, wholeFlags } from "./html";
-import { VERSION_KEY } from "../memory";
+import { SHELL_KEY, VERSION_KEY } from "../memory";
 import { READER_KEY } from "../reader";
 import { centerSection, paint, TABS_KEY } from "./paint";
 import sheet from "./docs.css?url";
@@ -128,6 +128,7 @@ const painter = await inlineScript(
 		tabs: TABS_KEY,
 		reader: READER_KEY,
 		versions: VERSION_KEY,
+		shell: SHELL_KEY,
 	})}`,
 );
 ---

@@ -200,7 +200,7 @@
 	"An `--artifact` path is not valid.": "Un chemin `--artifact` n'est pas valide.",
 	"The CLI could not copy or store the run's artifacts.": "Le CLI n'a pas pu copier ou stocker les artefacts de l'exécution.",
 	"The API server is too old to store a report's artifacts.": "Le serveur d'API est trop ancien pour stocker les artefacts d'un rapport.",
-	"The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`.": "Le nom de fichier propre à l'artefact n'est pas un simple nom de fichier, ou un fichier de ce nom existe déjà, le téléchargement nécessite donc `--output`.",
+	"The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`.": "Le nom de fichier propre à l'artefact n'est pas un simple nom de fichier ou commence par un point, ou un fichier de ce nom existe déjà, le téléchargement nécessite donc `--output`.",
 	"The CLI could not write the artifact to the file or to standard output.": "Le CLI n'a pas pu écrire l'artefact dans le fichier ou sur la sortie standard.",
 	"The connection dropped before the end of the artifact.": "La connexion a été coupée avant la fin de l'artefact.",
 	"The downloaded bytes do not have the size or the digest that the report states for the artifact.": "Les octets téléchargés n'ont pas la taille ou le digest que le rapport indique pour l'artefact.",

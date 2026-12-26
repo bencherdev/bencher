@@ -47,6 +47,7 @@ export const bootstrapOf = (
 		manage: true,
 		...permissions,
 	},
+	member: true,
 	active_alerts: 1,
 	active_changepoints: 0,
 	plots: 0,

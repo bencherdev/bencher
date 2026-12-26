@@ -316,7 +316,7 @@
 	"Manage artifacts": "アーティファクトを管理する",
 	"Download an artifact": "アーティファクトをダウンロードする",
 	"Artifact UUID": "アーティファクトのUUID",
-	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)": "書き込むファイル。既存のファイルは置き換えられます。`-`は標準出力を表します (デフォルト: アーティファクトのファイル名で現在のディレクトリに作成する新しいファイル)",
+	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name, unless it starts with a dot)": "書き込むファイル。既存のファイルは置き換えられます。`-`は標準出力を表します (デフォルト: アーティファクトのファイル名で現在のディレクトリに作成する新しいファイル。ファイル名がドットで始まる場合を除く)",
 	"Manage jobs": "ジョブを管理する",
 	"List jobs": "ジョブを一覧表示する",
 	"Filter by job status": "ジョブのステータスで絞り込みます",

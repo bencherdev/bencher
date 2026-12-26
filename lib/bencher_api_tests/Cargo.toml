@@ -41,6 +41,7 @@ bencher_github_client = { workspace = true, optional = true, features = ["test-b
 bencher_google_client = { workspace = true, optional = true, features = ["test-base-url"] }
 bencher_json = { workspace = true, features = ["server", "schema", "db", "test-clock"] }
 bencher_license = { workspace = true, optional = true }
+bencher_logger.workspace = true
 bencher_oci_storage = { workspace = true, optional = true, features = ["test-chunk-size", "test-clock"] }
 bencher_rbac.workspace = true
 bencher_schema = { workspace = true, features = ["test-db"] }

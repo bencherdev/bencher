@@ -51,6 +51,7 @@ const bootstrap: JsonConsoleProject = {
 		delete: true,
 		manage: true,
 	},
+	member: true,
 	active_alerts: 1,
 	active_changepoints: 0,
 	plots: 0,
@@ -135,6 +136,7 @@ describe("forgetSlug", () => {
 			organizationUuid: "o",
 			name: "Hashbrown",
 			alerts: 1,
+			member: true,
 		};
 		rememberShell(store, "reader", "hashbrown", shellMemory);
 		rememberShell(store, "reader", "tater-tot", shellMemory);

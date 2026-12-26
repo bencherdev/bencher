@@ -6,11 +6,15 @@
 //! `GET /v0/console/projects/{project}`: what the console's shell shows for a
 //! project, in one request.
 
-use bencher_api_tests::{TestServer, TestUser, helpers::get_project_id};
+use bencher_api_tests::{
+    TestServer, TestUser,
+    helpers::{get_project_id, grant_organization_role},
+};
 use bencher_json::{
     ProjectSlug,
     project::console_project::{JsonConsolePermissions, JsonConsoleProject},
 };
+use bencher_rbac::organization::Role as OrganizationRole;
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -94,6 +98,7 @@ async fn console_project_for_a_member() {
         json.permissions,
         granted(&["view", "create", "edit", "delete", "manage"])
     );
+    assert!(json.member);
     assert_eq!(json.active_alerts, 0);
 }
 
@@ -114,6 +119,54 @@ async fn console_project_for_a_reader_of_a_public_project() {
     assert_eq!(json.project.uuid, project.uuid);
     assert_eq!(json.organization.name, org.name);
     assert_eq!(json.permissions, granted(&["view"]));
+    assert!(!json.member);
+}
+
+// A project is a teammate's too, who has a role in its organization and none in the project itself.
+//
+// Kills a membership read from the project's own roles alone, which only the project's creator and
+// the users added to it have.
+#[tokio::test]
+async fn console_project_for_a_member_of_its_organization_alone() {
+    let server = TestServer::new().await;
+    let owner = server.signup("Owner", "consoleprojteam@example.com").await;
+    let org = server.create_org(&owner, "Team Org").await;
+    let project = server.create_project(&owner, &org, "Team Project").await;
+
+    for role in [OrganizationRole::Member, OrganizationRole::Leader] {
+        let teammate = server
+            .signup("Teammate", &format!("consoleprojteam{role}@example.com"))
+            .await;
+        assert!(!console(&server, &project.slug, &teammate).await.member);
+        grant_organization_role(&server, &teammate, &org, role);
+        assert!(
+            console(&server, &project.slug, &teammate).await.member,
+            "{role}"
+        );
+    }
+}
+
+// A server admin may change any project, but only one of their own organizations is theirs.
+//
+// Kills a membership read from the permissions, which gives an admin every project.
+#[tokio::test]
+async fn console_project_of_another_organization_for_a_server_admin() {
+    let server = TestServer::new().await;
+    let admin = server.signup("Admin", "consoleprojadmin@example.com").await;
+    let owner = server
+        .signup("Owner", "consoleprojnotadmin@example.com")
+        .await;
+    let org = server.create_org(&owner, "Others Org").await;
+    let project = server.create_project(&owner, &org, "Others Project").await;
+    let admin_org = server.create_org(&admin, "Admin Org").await;
+    let own = server
+        .create_project(&admin, &admin_org, "Admin Project")
+        .await;
+
+    let json = console(&server, &project.slug, &admin).await;
+    assert!(json.permissions.manage, "the first user is a server admin");
+    assert!(!json.member);
+    assert!(console(&server, &own.slug, &admin).await.member);
 }
 
 // Each project role grants exactly its own permissions.
@@ -136,11 +189,9 @@ async fn console_project_permissions_follow_the_role() {
             .signup(role, &format!("consoleproj{role}@example.com"))
             .await;
         grant(&server, &user, &project.slug, role);
-        assert_eq!(
-            console(&server, &project.slug, &user).await.permissions,
-            expected,
-            "{role}"
-        );
+        let json = console(&server, &project.slug, &user).await;
+        assert_eq!(json.permissions, expected, "{role}");
+        assert!(json.member, "{role}");
     }
 }
 

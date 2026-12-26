@@ -3,12 +3,14 @@ import {
 	THEME_KEY,
 	VERSION_KEY,
 	blockStorage,
+	consolePath,
 	expect,
 	seed,
 	signedIn,
 	signedOut,
 	test,
 } from "./fixtures";
+import { publicPath } from "./public";
 
 const CONCEPT = "/docs/concepts/thresholds/";
 const GUIDE = "/docs/guides/github-actions/";
@@ -293,10 +295,39 @@ test.describe("signed out", () => {
 });
 
 test.describe("signed in", () => {
-	test.use({
-		storageState: signedIn(seed.member, {
-			[VERSION_KEY]: JSON.stringify({ [hashbrown.slug]: 1 }),
-		}),
+	test.use({ storageState: signedIn(seed.member) });
+
+	const opened = async (page: Page, path: string, slug: string) => {
+		await page.goto(path);
+		await expect
+			.poll(() =>
+				page.evaluate(
+					(key) =>
+						Object.keys(JSON.parse(localStorage.getItem(key) ?? "{}")).at(-1),
+					VERSION_KEY,
+				),
+			)
+			.toBe(slug);
+	};
+
+	// Kills a sample that names a project the reader only opened, by its public
+	// plot or in the console, in place of the placeholder or of their own project.
+	test("a signed in reader's samples name no project of another organization", async ({
+		page,
+	}) => {
+		const { slug } = seed.admin_newest;
+		const sample = prose(page).locator('[data-sample="project"]').first();
+		await opened(page, publicPath(slug), slug);
+		await page.goto(GUIDE);
+		await expect(sample).toHaveText(SAMPLE);
+		await opened(page, consolePath(slug), slug);
+		await page.goto(GUIDE);
+		await expect(sample).toHaveText(SAMPLE);
+
+		await opened(page, consolePath(hashbrown.slug), hashbrown.slug);
+		await opened(page, publicPath(slug), slug);
+		await page.goto(GUIDE);
+		await expect(sample).toHaveText(hashbrown.slug);
 	});
 
 	// Kills a signed in reader shown the placeholder, a copy that copies the
@@ -306,6 +337,7 @@ test.describe("signed in", () => {
 		context,
 	}) => {
 		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+		await opened(page, consolePath(hashbrown.slug), hashbrown.slug);
 		await page.goto(GUIDE);
 		const samples = prose(page).locator('[data-sample="project"]');
 		expect(await samples.count()).toBeGreaterThan(1);

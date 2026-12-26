@@ -316,7 +316,7 @@
 	"Manage artifacts": "Управление артефактами",
 	"Download an artifact": "Скачать артефакт",
 	"Artifact UUID": "UUID артефакта",
-	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)": "Файл для записи, который заменяет существующий файл, или `-` для стандартного вывода (по умолчанию: новый файл в текущем каталоге с именем файла артефакта)",
+	"File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name, unless it starts with a dot)": "Файл для записи, который заменяет существующий файл, или `-` для стандартного вывода (по умолчанию: новый файл в текущем каталоге с именем файла артефакта, если оно не начинается с точки)",
 	"Manage jobs": "Управление Job",
 	"List jobs": "Список Job",
 	"Filter by job status": "Фильтр по статусу Job",
