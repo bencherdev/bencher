@@ -80,7 +80,7 @@ fn levels(header: &str) -> Option<Vec<Option<String>>> {
 }
 
 /// A row's entry, or `None` when it is not a row Locust writes under the header.
-fn entry<'a>(row: &'a [Cow<'a, str>], levels: &[Option<String>]) -> Option<Entry<'a>> {
+fn entry<'a>(row: &'a [Cow<'a, str>], levels: &'a [Option<String>]) -> Option<Entry<'a>> {
     let [
         kind,
         name,
@@ -133,7 +133,7 @@ fn entry<'a>(row: &'a [Cow<'a, str>], levels: &[Option<String>]) -> Option<Entry
         }
         let value = digits(cell).then(|| nanos(cell)).flatten()?;
         if let Some(metric) = level {
-            latency.push((Cow::Owned(metric.clone()), value));
+            latency.push((Cow::Borrowed(metric.as_str()), value));
         }
     }
     let request = (kind.as_ref(), name.as_ref());

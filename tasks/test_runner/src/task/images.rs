@@ -46,6 +46,9 @@ const BASE_IMAGES: &[BaseImage] = &[
     },
 ];
 
+/// The empty base that is part of Docker, so no registry has it.
+const EMPTY_BASE: &str = "scratch";
+
 impl BaseImage {
     fn fetch(&self) -> Result<()> {
         let dir = base_images_dir();
@@ -110,7 +113,7 @@ fn base_images(dockerfile: &str) -> Result<Vec<&'static BaseImage>> {
     {
         let mut words = from.split_whitespace();
         let name = words.next().context("A `FROM` names no image")?;
-        if !stages.contains(&name) {
+        if name != EMPTY_BASE && !stages.contains(&name) {
             let image = BASE_IMAGES
                 .iter()
                 .find(|image| image.name == name)
@@ -248,6 +251,16 @@ mod tests {
         .unwrap();
         let names: Vec<_> = images.iter().map(|image| image.name).collect();
         assert_eq!(names, ["rust:alpine", "busybox:musl"]);
+    }
+
+    #[test]
+    fn the_empty_base_is_not_fetched() {
+        let images = base_images(
+            "FROM busybox:musl AS layout\nRUN true\nFROM scratch\nCOPY --from=layout /a /a",
+        )
+        .unwrap();
+        let names: Vec<_> = images.iter().map(|image| image.name).collect();
+        assert_eq!(names, ["busybox:musl"]);
     }
 
     #[test]

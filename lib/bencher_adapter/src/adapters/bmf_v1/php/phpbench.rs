@@ -10,6 +10,7 @@ use bencher_json::{
         report::Adapter,
     },
 };
+use bencher_valid::ParameterValue;
 use quick_xml::{
     events::{BytesStart, Event},
     reader::Reader,
@@ -17,10 +18,13 @@ use quick_xml::{
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::{
-        cpp::catch2_xml::attribute,
-        finite::Finite,
-        leaf::{LeafResults, Variant, parameter_set},
+    adapters::{
+        bmf_v1::{
+            cpp::catch2_xml::attribute,
+            finite::Finite,
+            leaf::{LeafResults, Variant, parameter_set},
+        },
+        util::join_benchmark_name,
     },
     results::adapter_results::AdapterResults,
 };
@@ -105,7 +109,7 @@ impl Dump {
                     .zip(attribute(element, "name"))
                     .and_then(|(class, subject)| {
                         let class = class.strip_prefix('\\').unwrap_or(class);
-                        format!("{class}::{subject}").parse().ok()
+                        join_benchmark_name([class, &subject], "::")
                     });
                 Element::Subject
             },
@@ -398,10 +402,19 @@ impl Default for Parameters {
     }
 }
 
+/// How deep collections nest in a parameter: each writes its two brackets at least, so the text of
+/// any deeper one is longer than a value may be.
+const MAX_COLLECTION_DEPTH: usize = ParameterValue::MAX_LEN.div_euclid(2);
+
 impl Parameters {
     fn open(&mut self, element: &BytesStart<'_>) {
         let name = attribute(element, "name").unwrap_or_default();
-        self.open.push((name, Value::new(element)));
+        let value = if self.open.len() < MAX_COLLECTION_DEPTH {
+            Value::new(element)
+        } else {
+            Value::Unreadable
+        };
+        self.open.push((name, value));
     }
 
     /// A nil value leaves its key out, and a collection is its compact JSON text.
@@ -441,7 +454,8 @@ enum Value {
     Nil,
     Collection(Vec<(String, serde_json::Value)>),
     /// A `binary` or `serialized` value, written base64, which `PHPBench` writes as nil unless
-    /// `storage.store_binary` is set (`StorageExtension.php:50`), or a double that is not finite.
+    /// `storage.store_binary` is set (`StorageExtension.php:50`), a double that is not finite, or
+    /// any value past [`MAX_COLLECTION_DEPTH`].
     Unreadable,
 }
 
@@ -487,7 +501,7 @@ fn collection(entries: Vec<(String, serde_json::Value)>) -> serde_json::Value {
 }
 
 #[cfg(test)]
-mod test_php_phpbench {
+pub(crate) mod test_php_phpbench {
     use bencher_json::{
         BmfVersion,
         project::{
@@ -504,8 +518,8 @@ mod test_php_phpbench {
     use crate::{
         Adaptable as _, Settings,
         adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
-            convert_v1, value, variants,
+            DEEP, Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
+            convert_v1, on_small_stack, value, variants,
         },
         results::adapter_results::Skipped,
     };
@@ -727,6 +741,58 @@ mod test_php_phpbench {
             (Latency::SLUG_STR, "mean"),
             280.0,
         );
+    }
+
+    /// Kills a limit on how deep a list nests that refuses the deepest list a parameter holds, and
+    /// a leaf that makes a call for each level of a deeper one, rather than skips and counts it.
+    #[test]
+    fn adapter_php_phpbench_nested_lists() {
+        let convert = |depth| {
+            let input = nested_lists(depth);
+            on_small_stack(|| {
+                Adapter::PhpPhpbench
+                    .convert(&input, Settings::new(None, BmfVersion::V1))
+                    .expect("Failed to parse the edited dump")
+            })
+        };
+        let [empty, deepest, deeper, deep] = [1, 32, 33, DEEP].map(convert);
+        assert_eq!(
+            empty,
+            convert_v1(Adapter::PhpPhpbench, "php/phpbench/shapes.xml")
+        );
+        assert_eq!(deepest.skipped, empty.skipped);
+        assert_value(
+            &deepest,
+            (
+                SHAPES,
+                &format!(
+                    r#"{{"empty":"{}{}","map":"{{\"a\":[true,null,\"x\",1.5,-0.25],\"b\":1}}","n":3,"sparse":"{{\"2\":\"two\",\"5\":\"five\"}}"}}"#,
+                    "[".repeat(32),
+                    "]".repeat(32)
+                ),
+            ),
+            (Latency::SLUG_STR, "mean"),
+            1_850.0,
+        );
+        for skips in [deeper, deep] {
+            assert_eq!(skips.skipped.variants, empty.skipped.variants + 1);
+            assert_eq!(variants(&skips), variants(&empty) - 1);
+        }
+    }
+
+    /// A real capture whose empty list is `depth` lists, each in the one before it.
+    pub(crate) fn nested_lists(depth: usize) -> String {
+        std::fs::read_to_string("./tool_output/php/phpbench/shapes.xml")
+            .expect("Failed to read a fixture")
+            .replace(
+                r#"<parameter name="empty" type="collection"/>"#,
+                &[
+                    r#"<parameter name="empty" type="collection">"#,
+                    &r#"<parameter name="0" type="collection">"#.repeat(depth - 1),
+                    &"</parameter>".repeat(depth),
+                ]
+                .concat(),
+            )
     }
 
     /// Kills a leaf that writes `peak-memory`, or counts a skip, for an executor that measures no

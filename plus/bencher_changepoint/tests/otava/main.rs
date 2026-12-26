@@ -89,7 +89,7 @@
 )]
 mod vectors;
 
-use bencher_changepoint::{Changepoint, ChangepointError, Parameters, detect};
+use bencher_changepoint::{Changepoint, ChangepointError, Parameters, detect, detect_with_stop};
 use vectors::{
     CASES, CONSTANT, CSV_METRIC_1, CSV_METRIC_2, DIV_BY_ZERO, Expected, MERGE_NEIGHBORS,
     MERGE_NEIGHBORS_TAIL, ONE_OUTLIER, PLATEAUS, SERIES_1, SERIES_2, SINGLE, STEP_AT_LAST_POINT,
@@ -371,6 +371,68 @@ fn window_shorter_than_two() {
             "{error}"
         );
     }
+}
+
+// Kills an analysis that goes on after its caller stops it, at any of its steps, or that gives what
+// it found so far.
+#[test]
+fn an_analysis_ends_with_none_at_the_step_that_its_caller_stops() {
+    let parameters = Parameters {
+        window_len: 30,
+        max_pvalue: 0.2,
+        min_magnitude: 0.05,
+    };
+    let run = |stop_at: usize| {
+        let mut steps = 0;
+        let found = detect_with_stop(TIGERBEETLE, parameters, |_| {
+            steps += 1;
+            steps >= stop_at
+        })
+        .unwrap();
+        (found, steps)
+    };
+    let (found, steps) = run(usize::MAX);
+    assert_eq!(found, Some(detect(TIGERBEETLE, parameters).unwrap()));
+    for stop_at in 1..=steps {
+        assert_eq!(run(stop_at), (None, stop_at));
+    }
+}
+
+// Kills a step that is not counted, or that is counted after it ran.
+#[test]
+fn the_work_of_each_step_is_what_it_reads() {
+    let series = [1.0, 1.0, 1.0, 9.0, 9.0, 9.0];
+    let parameters = Parameters {
+        window_len: 6,
+        max_pvalue: 0.001,
+        min_magnitude: 0.0,
+    };
+    let mut work = Vec::new();
+    let found = detect_with_stop(&series, parameters, |step| {
+        work.push(step);
+        false
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(found.iter().map(|cp| cp.index).collect::<Vec<_>>(), [3]);
+    assert_eq!(
+        work,
+        [
+            // The first window: its distances, the candidate of 0..6, the candidates of 0..3 and
+            // 3..6, and no changepoint before its own.
+            6 * 6,
+            6 * 6,
+            3 * 3 + 3 * 6,
+            0,
+            // The window from the changepoint on.
+            3 * 3,
+            3 * 3,
+            0,
+            // The 2 sides of the changepoint, and the changepoints in the merge.
+            6,
+            1,
+        ]
+    );
 }
 
 fn defaults(series: &[f64], min_magnitude: f64) -> Vec<usize> {

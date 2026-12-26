@@ -108,7 +108,7 @@ fn parse_value(input: &str) -> IResult<&str, Value<'_>> {
             alt((
                 tag("cpb (decimal)"),
                 tag("cycles per bit"),
-                take_till1(|c| c == ' ' || c == ']'),
+                take_till1(|c| c == ' ' || c == '\t' || c == ']'),
             )),
         ),
         |(number, _, unit)| (number, unit),
@@ -198,7 +198,23 @@ mod test_rust_criterion_text {
         },
     };
 
-    use super::AdapterRustCriterionText;
+    use super::{AdapterRustCriterionText, parse_value};
+
+    /// Kills a unit that goes past a tab, which on a line of tabs is the rest of the line.
+    #[test]
+    fn parse_value_ends_a_unit_at_a_blank() {
+        for (input, remainder) in [
+            ("1.0 ns 2.0 ns]", " 2.0 ns]"),
+            ("1.0 ns\t2.0 ns]", "\t2.0 ns]"),
+            ("1.0 ns]", "]"),
+        ] {
+            assert_eq!(
+                parse_value(input),
+                Ok((remainder, (1.0, "ns"))),
+                "{input:?}"
+            );
+        }
+    }
 
     /// Kills a leaf that reads `time:` as anything but the typical estimate, drops
     /// `thrpt:`, folds bytes and elements into one measure, scales a binary,

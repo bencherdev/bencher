@@ -343,10 +343,9 @@ pub enum ConfigError {
         source: std::io::Error,
     },
 
-    #[error("Failed to copy init binary from {src} to {dest}: {source}")]
+    #[error("Failed to copy init binary from {src} into the image: {source}")]
     CopyInit {
         src: Utf8PathBuf,
-        dest: Utf8PathBuf,
         source: std::io::Error,
     },
 
@@ -371,9 +370,6 @@ pub enum ExecutionError {
 
     #[error("Benchmark canceled: {0}")]
     Canceled(String),
-
-    #[error("Benchmark setup: {0}")]
-    Setup(String),
 
     #[cfg(target_os = "linux")]
     #[error("Failed to flush the filesystem holding {path} to disk before the run: {source}")]

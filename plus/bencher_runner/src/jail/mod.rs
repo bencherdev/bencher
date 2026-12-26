@@ -68,6 +68,7 @@
 //! | `run_firecracker`: the host cannot open the guest-only counters of an empty VM | warns: the shape gets no baseline, and none of its empty VMs boots |
 //! | `calibrate`: an empty VM fails, hangs, ends as no VM with no command does, or has no count of instructions or cycles | warns: the shape keeps what baseline it has; a runner tries a shape with no baseline twice in its lifetime, and one whose baseline only lacks a count once |
 //! | `calibrate`: the new baseline lacks a count that the shape's cached one holds | warns: the shape keeps the cached baseline, and that was its 1 try for the missing count |
+//! | `BaselineStore`: `counters` is not a real directory owned by the runner's user and closed to its group and others | warns, and nothing below it is read or written, nor an empty VM booted for it: a shape there has no baseline, since anybody could have planted one, or a link where the next one is written |
 //! | `ResultsDrive::read`: the drive holds no record | fails the job at once: the guest stopped without results |
 //! | `ResultsDrive::read`: a field over its cap, or a drive cut short inside its record | fails the job |
 //! | `ArtifactsDrive::create`: the artifacts drive cannot be sized, made, given to the jail user, or opened | fails the job, as the results drive does |

@@ -167,8 +167,7 @@ fn split_before_names<'a>(text: &'a str, separator: &str) -> impl Iterator<Item 
             .map(|(index, _)| index)
             .find(|index| {
                 text.get(index + separator.len()..)
-                    .and_then(|next| next.split_once('='))
-                    .is_some_and(|(name, _)| is_identifier(name))
+                    .is_some_and(|next| starts_with_name(next.chars()))
             });
         if let Some(end) = end {
             rest = text.get(end + separator.len()..);
@@ -180,15 +179,17 @@ fn split_before_names<'a>(text: &'a str, separator: &str) -> impl Iterator<Item 
     })
 }
 
-/// Whether `text` can be a C# identifier, as the name of an argument, a parameter, or a
-/// characteristic is. Any non-ASCII character may follow the first, where C# also accepts
-/// connectors, combining marks, and format characters.
-fn is_identifier(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
+/// Whether `text` starts with what can be a C# identifier, as the name of an argument, a
+/// parameter, or a characteristic is, and `=`. Any non-ASCII character may follow the first, where
+/// C# also accepts connectors, combining marks, and format characters.
+///
+/// It reads no further than the identifier, which holds no separator, so that text with many
+/// separators and no name is read once.
+fn starts_with_name<I: Iterator<Item = char>>(mut text: I) -> bool {
+    text.next()
         .is_some_and(|first| first.is_alphabetic() || first == '_')
-        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_' || !next.is_ascii())
+        && text.find(|next| next.is_ascii() && !next.is_ascii_alphanumeric() && *next != '_')
+            == Some('=')
 }
 
 #[derive(Deserialize)]
@@ -439,6 +440,28 @@ mod test_c_sharp_dot_net_v1 {
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
+
+    use super::starts_with_name;
+
+    /// Kills a search for `=` that goes past the end of the identifier, which each separator in
+    /// text with no name would repeat.
+    #[test]
+    fn adapter_c_sharp_dot_net_v1_name_is_read_to_its_end() {
+        for (text, expected, read) in [
+            ("a=1", true, 2),
+            ("_b2\u{e9}=", true, 5),
+            ("ab&c=1", false, 3),
+            ("a b=1", false, 2),
+            ("2a=1", false, 1),
+            ("=1", false, 1),
+            ("ab", false, 2),
+            ("", false, 0),
+        ] {
+            let mut chars = 0;
+            let starts = starts_with_name(text.chars().inspect(|_| chars += 1));
+            assert_eq!((starts, chars), (expected, read), "{text}");
+        }
+    }
 
     /// The statistics `BenchmarkDotNet` writes in nanoseconds, in the order min, the 25th, 50th,
     /// 67th, 80th, 85th, 90th, and 95th percentiles, max, mean, the 75th percentile, standard

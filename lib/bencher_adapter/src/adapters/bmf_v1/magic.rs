@@ -116,9 +116,16 @@ mod test_magic_v1 {
     use bencher_json::{BmfVersion, project::report::Adapter};
     use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
+    use serde::de::IgnoredAny;
 
     use crate::{
-        Adaptable as _, Settings, adapters::bmf_v1::generated,
+        Adaptable as _, Settings,
+        adapters::bmf_v1::{
+            generated,
+            php::phpbench::test_php_phpbench::nested_lists,
+            test_util::{DEEP, on_small_stack},
+        },
+        harness::tests::every_adapter,
         results::adapter_results::AdapterResults,
     };
 
@@ -570,6 +577,111 @@ mod test_magic_v1 {
         for leaf in LEAVES {
             leaf.convert(&text, Settings::new(None, BmfVersion::V1));
         }
+    }
+
+    /// Kills a parser that makes a call for each level or for each line of its input, and one that
+    /// builds a value as deep as its input, whose drop makes those calls: every adapter reads a
+    /// deep input of each leaf's format on a small stack.
+    #[test]
+    fn deep_input_fits_a_small_stack() {
+        let convert = |adapter: Adapter, input: &str| {
+            for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
+                adapter.convert(input, Settings::new(None, bmf_version));
+            }
+        };
+        let adapters = every_adapter();
+        std::thread::scope(|scope| {
+            for leaf in LEAVES {
+                let adapters = &adapters;
+                scope.spawn(move || {
+                    let inputs = deep_inputs(leaf);
+                    on_small_stack(|| {
+                        for input in &inputs {
+                            convert(leaf, input);
+                        }
+                        if let Some(input) = inputs.last() {
+                            for adapter in adapters {
+                                convert(*adapter, input);
+                            }
+                        }
+                    });
+                });
+            }
+        });
+    }
+
+    /// A fixture of the leaf's, made deep wherever its format nests: with a deep value after each
+    /// key in JSON, and with each element deep in itself in XML. Text nests by its lines, so its
+    /// lines come over and over, and fewer times in the last input, which every adapter reads.
+    fn deep_inputs(leaf: Adapter) -> Vec<String> {
+        if leaf == Adapter::PhpPhpbench {
+            return vec![nested_lists(DEEP)];
+        }
+        // A fixture of about 4 KiB has many places to nest, and is still cheap to nest at each.
+        let fixture = fixtures(Path::new(FIXTURES))
+            .into_iter()
+            .filter(|(fixture, _)| owner(fixture) == Some(leaf))
+            .map(|(_, path)| std::fs::read_to_string(path).expect("Failed to read a fixture"))
+            .min_by_key(|fixture| fixture.len().abs_diff(1 << 12))
+            .unwrap_or_else(|| panic!("no fixture for {leaf}"));
+        let deep = match fixture.trim_start().chars().next() {
+            Some('{' | '[') => fixture
+                .match_indices(':')
+                .filter(|(at, _)| fixture.split_at(*at).0.trim_end().ends_with('"'))
+                .map(|(at, colon)| deep_value(&fixture, at + colon.len()))
+                .collect(),
+            Some('<') => fixture
+                .match_indices('<')
+                .filter_map(|(at, _)| deep_element(&fixture, at))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if deep.is_empty() {
+            [DEEP, DEEP.div_euclid(8)]
+                .map(|lines| fixture.repeat(lines.div_ceil(fixture.lines().count())))
+                .into()
+        } else {
+            deep
+        }
+    }
+
+    /// The JSON with a deep value in place of the one at `at`.
+    fn deep_value(json: &str, at: usize) -> String {
+        let (before, value) = json.split_at(at);
+        let mut values = serde_json::Deserializer::from_str(value).into_iter::<IgnoredAny>();
+        values.next();
+        let after = value
+            .get(values.byte_offset()..)
+            .expect("no end of a value");
+        let levels = DEEP.div_euclid(2);
+        [
+            before,
+            &r#"[{"":"#.repeat(levels),
+            "1",
+            &"}]".repeat(levels),
+            after,
+        ]
+        .concat()
+    }
+
+    /// The XML with the element at `at`, if one starts there, deep in itself before it.
+    fn deep_element(xml: &str, at: usize) -> Option<String> {
+        let (before, element) = xml.split_at(at);
+        let tag = element
+            .strip_prefix('<')?
+            .split('>')
+            .next()?
+            .trim_end_matches('/');
+        let name = tag.split([' ', '/']).next()?;
+        name.starts_with(char::is_alphabetic).then(|| {
+            [
+                before,
+                &format!("<{tag}>").repeat(DEEP),
+                &format!("</{name}>").repeat(DEEP),
+                element,
+            ]
+            .concat()
+        })
     }
 
     /// The fixture cut at a character, with a line deleted or written twice, or with text written

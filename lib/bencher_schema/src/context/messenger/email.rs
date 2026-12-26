@@ -12,7 +12,7 @@ use mail_send::{
 use slog::Logger;
 use tokio::sync::Mutex;
 
-use super::body::FmtBody as _;
+use super::body::{FmtBody as _, one_line};
 use super::{Message, message::LIST_UNSUBSCRIBE_POST};
 
 pub const DEFAULT_SMTP_PORT: u16 = 587;
@@ -120,23 +120,26 @@ impl Email {
         sent
     }
 
+    /// The builder writes ASCII text as it is, line breaks included, so each text in a header goes
+    /// through [`header_text`]. It writes the addresses and the link as they are too, but neither
+    /// an email address nor a URL can hold a carriage return or a line feed.
     fn message_builder(&self, log: &Logger, message: Message) -> MessageBuilder<'static> {
         let mut message_builder = MessageBuilder::new();
 
-        message_builder = if let Some(name) = self.from_name.clone() {
-            message_builder.from((name, self.from_email.clone()))
+        message_builder = if let Some(name) = &self.from_name {
+            message_builder.from((header_text(name), self.from_email.clone()))
         } else {
             message_builder.from(self.from_email.clone())
         };
 
-        message_builder = if let Some(name) = message.to_name {
-            message_builder.to((name, message.to_email))
+        message_builder = if let Some(name) = &message.to_name {
+            message_builder.to((header_text(name), message.to_email))
         } else {
             message_builder.to(message.to_email)
         };
 
-        if let Some(subject) = message.subject {
-            message_builder = message_builder.subject(subject);
+        if let Some(subject) = &message.subject {
+            message_builder = message_builder.subject(header_text(subject));
         }
 
         if let Some(url) = message.list_unsubscribe {
@@ -153,6 +156,12 @@ impl Email {
 
         message_builder
     }
+}
+
+/// The text as a header holds it: 1 line, with every `=?` split, since a mail client decodes the
+/// encoded word that it starts, line breaks included.
+fn header_text(text: &str) -> String {
+    one_line(text).replace("=?", "= ?")
 }
 
 #[derive(Debug, Clone)]
@@ -242,8 +251,19 @@ impl Client {
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use bencher_json::system::config::JsonSmtp;
+    use bencher_json::{
+        DateTime, Email as Address, MetricName, ParameterSet, ResourceName, Scale,
+        project::{boundary::BoundaryLimit, head::VersionNumber},
+        runner::{
+            HealthFindingKind, HealthState, JsonHealthFinding, JsonRunnerHealth, MdSyncAction,
+            PauseReason,
+        },
+        system::config::JsonSmtp,
+    };
     use futures_concurrency::future::{Join as _, Race as _};
+    use hegel::{TestCase, generators as gs};
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
     use tokio::{
         io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
         net::{TcpListener, TcpStream},
@@ -260,7 +280,16 @@ mod tests {
     };
 
     use super::{CONNECTION_WAIT, ClientBuilder, Email, SEND_TIMEOUT};
-    use crate::context::{Body, Button, ButtonBody, Message, Messenger};
+    use crate::{
+        context::{
+            AlertDigestBody, Body, Button, ButtonBody, Clipboard, Message, Messenger, NewUserBody,
+            RunnerStatusBody, ServerStatsBody,
+        },
+        model::{
+            runner::RunnerNotice,
+            user::digest::{DigestAlert, DigestChange, DigestProject, DigestVersion},
+        },
+    };
 
     /// A self-signed certificate for 127.0.0.1, for these tests alone, made with
     /// `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500
@@ -277,6 +306,7 @@ mod tests {
     const SLOW: &str = "ada@slow.example";
     const SLOW_REPLY: Duration = Duration::from_millis(800);
     const DELIVERED: &str = "grace@example.com";
+    const CONSOLE: &str = "https://bencher.example/";
 
     // A refused recipient leaves its connection inside an open transaction, so the next email
     // gets through only on a new connection.
@@ -726,16 +756,7 @@ mod tests {
     #[test]
     fn list_unsubscribe_reaches_the_mail_as_both_headers() {
         const URL: &str = "https://bencher.example/api/v0/auth/unsubscribe?token=a.b.c";
-        let email = Email::from(JsonSmtp {
-            hostname: "127.0.0.1".parse().unwrap(),
-            port: None,
-            insecure_host: None,
-            starttls: None,
-            username: "bencher".parse().unwrap(),
-            secret: "an-smtp-secret".parse().unwrap(),
-            from_name: "Bencher".parse().unwrap(),
-            from_email: "bencher@example.com".parse().unwrap(),
-        });
+        let email = sender("Bencher");
         let written = |list_unsubscribe: Option<&str>| {
             let mut message = message(DELIVERED);
             message.list_unsubscribe = list_unsubscribe.map(|url| url.parse().unwrap());
@@ -756,6 +777,393 @@ mod tests {
         );
         let plain = written(None);
         assert!(!plain.contains("List-Unsubscribe"), "{plain}");
+    }
+
+    // A name with line breaks stays inside the headers that show it: it adds none, and it does not
+    // end them.
+    // Kills a sender, a recipient, or a subject that goes out as it was chosen.
+    #[test]
+    fn a_name_with_line_breaks_adds_no_header() {
+        const NAME: &str = "Acme\r\nX-Name: Grace\r\n\r\nHi";
+        assert_eq!(
+            wire(&sender(NAME), invitation(NAME)).headers,
+            [
+                "From: \"Acme X-Name: Grace Hi\" <bencher@example.com>",
+                "To: \"Acme X-Name: Grace Hi\" <grace@example.com>",
+                "Subject: Invitation to join Acme X-Name: Grace Hi",
+            ]
+        );
+    }
+
+    // A name that holds only control characters is empty, in headers that are still whole.
+    // Kills a header whose ends are not trimmed.
+    #[test]
+    fn a_name_of_control_characters_is_empty() {
+        const NAME: &str = "\u{1}\n\u{1}";
+        let email = sender(NAME);
+        assert_eq!(
+            wire(&email, invitation(NAME)).headers,
+            [
+                "From: \"\" <bencher@example.com>",
+                "To: \"\" <grace@example.com>",
+                "Subject: Invitation to join",
+            ]
+        );
+        for (_, message) in emails(NAME) {
+            wire(&email, message);
+        }
+    }
+
+    // Every kind of email shows a name of 64 bytes that holds line breaks, of each kind that a mail
+    // client may know, or other control characters, as it shows the same name with 1 space in place
+    // of each run of them.
+    // Kills a header, a line of a text body, or a value in the HTML that shows a name as it was
+    // chosen.
+    #[test]
+    fn every_email_shows_a_name_as_one_line() {
+        let email = sender("Bencher");
+        for run in [
+            "\r\n", "\n", "\r", "\r\n\n", "\0", "\u{1}", "\t", "\u{b}", "\u{c}", "\u{1c}",
+            "\u{7f}", "\u{85}", "\u{2028}", "\u{2029}",
+        ] {
+            let mut name = format!("Acme{run}X-Name: {run}{run}.Settings: ");
+            let rest = "x".repeat(ResourceName::MAX_LEN - name.len());
+            name.push_str(&rest);
+            let spaced = format!("Acme X-Name:  .Settings: {rest}");
+            for ((kind, chosen), (_, spaced)) in emails(&name).into_iter().zip(emails(&spaced)) {
+                assert_eq!(
+                    wire(&email, chosen),
+                    wire(&email, spaced),
+                    "{kind}, {run:?}"
+                );
+            }
+            wire(&email, server_stats(&name).1);
+        }
+    }
+
+    // A name that reads as an encoded word is not one in a header, where a mail client would decode
+    // it, line breaks included.
+    // Kills a header that leaves an encoded word whole.
+    #[test]
+    fn a_name_is_no_encoded_word_in_a_header() {
+        const NAME: &str = "=?utf-8?Q?Acme=0D=0AX-Name:_Grace?=";
+        assert_eq!(
+            wire(&sender(NAME), invitation(NAME)).headers,
+            [
+                "From: \"= ?utf-8?Q?Acme=0D=0AX-Name:_Grace?=\" <bencher@example.com>",
+                "To: \"= ?utf-8?Q?Acme=0D=0AX-Name:_Grace?=\" <grace@example.com>",
+                "Subject: Invitation to join = ?utf-8?Q?Acme=0D=0AX-Name:_Grace?=",
+            ]
+        );
+    }
+
+    // Whatever a name holds, each email has its own headers and no more, no control character in
+    // its text or in its HTML, and as many lines of text as with a plain name.
+    #[hegel::test]
+    fn property_a_name_adds_no_header_and_no_line(tc: TestCase) {
+        let drawn = tc.draw(hegel::one_of!(
+            gs::text().max_size(16),
+            gs::text()
+                .alphabet("\r\n\t\0\u{1}\u{b}\u{c}\u{1c}\u{85}\u{2028}\u{2029} :.=?a")
+                .max_size(16)
+        ));
+        // No name starts or ends in white space.
+        let name = drawn.trim();
+        tc.assume(!name.is_empty());
+        let email = sender("Bencher");
+        let every = |name| emails(name).into_iter().chain([server_stats(name)]);
+        for ((kind, chosen), (_, plain)) in every(name).zip(every("Acme")) {
+            assert_eq!(
+                lines(&chosen.to_string()).len(),
+                lines(&plain.to_string()).len(),
+                "{kind}\n{chosen}"
+            );
+            wire(&email, chosen);
+        }
+    }
+
+    // The address of a sender and of a recipient goes into its header as it is, so it can hold
+    // neither a carriage return nor a line feed.
+    #[test]
+    fn an_address_holds_no_line_break() {
+        for address in [
+            "ada\r\nX-Name: a@b.example",
+            "\"ada\r\nX-Name: \"@b.example",
+            "\"ada\nX-Name: \"@b.example",
+            "\"ada\\\nX-Name: \"@b.example",
+            "\"ada\\\rX-Name: \"@b.example",
+            "ada@b.example\r\nX-Name: a@b.example",
+            "ada@[b\r\nX-Name: a]",
+        ] {
+            assert!(address.parse::<Address>().is_err(), "{address:?}");
+        }
+    }
+
+    /// An email as it is on the wire.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Wire {
+        /// The sender, the recipient, and the subject, each with its folds undone.
+        headers: Vec<String>,
+        text: String,
+        html: String,
+    }
+
+    /// The email has the headers that every email has and no more, its body starts right after
+    /// them, and no part of the body holds a control character but the line breaks of the encoding.
+    fn wire(email: &Email, message: Message) -> Wire {
+        let mut names = vec!["From", "To", "Subject"];
+        if message.list_unsubscribe.is_some() {
+            names.extend(["List-Unsubscribe", "List-Unsubscribe-Post"]);
+        }
+        names.extend(["Message-ID", "Date", "MIME-Version", "Content-Type"]);
+
+        let wire = email
+            .message_builder(&discard(), message)
+            .write_to_string()
+            .unwrap();
+        let (head, body) = wire.split_once("\r\n\r\n").unwrap();
+        let head = head.replace("\r\n\t", "\t");
+        let mut headers = lines(&head);
+        assert_eq!(
+            headers
+                .iter()
+                .map(|header| header.split(": ").next().unwrap())
+                .collect::<Vec<_>>(),
+            names,
+            "{wire}"
+        );
+        let (_, boundary) = headers.last().unwrap().split_once("boundary=").unwrap();
+        let delimiter = format!("\r\n--{}", boundary.trim_matches('"'));
+        let parts = body.split(&delimiter).collect::<Vec<_>>();
+        let ["", text, html, "--\r\n"] = parts.as_slice() else {
+            panic!("{wire}");
+        };
+        for part in [text, html] {
+            let line = part.replace("\r\n", "");
+            assert!(!line.contains(char::is_control), "{part:?}");
+        }
+        headers.truncate(3);
+        Wire {
+            headers: headers.into_iter().map(ToOwned::to_owned).collect(),
+            text: (*text).to_owned(),
+            html: (*html).to_owned(),
+        }
+    }
+
+    /// The lines of the text for a reader that takes every character that ends a line in Unicode
+    /// or in ASCII to end one.
+    fn lines(text: &str) -> Vec<&str> {
+        text.split("\r\n")
+            .flat_map(|line| {
+                line.split([
+                    '\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}',
+                    '\u{2028}', '\u{2029}',
+                ])
+            })
+            .collect()
+    }
+
+    /// An email of each kind that shows a name, with `name` in every place where it shows one,
+    /// except [`server_stats`], where JSON escapes some control characters itself.
+    fn emails(name: &str) -> Vec<(&'static str, Message)> {
+        let runner = |notice| {
+            let body = RunnerStatusBody {
+                admin: name.to_owned(),
+                runner: name.to_owned(),
+                notice,
+            };
+            named(name, body.subject(), Body::RunnerStatus(body))
+        };
+        let finding = JsonHealthFinding {
+            device: name.to_owned(),
+            kind: HealthFindingKind::Other(name.to_owned()),
+            state: HealthState::Other(name.to_owned()),
+        };
+        let digest = digest(name);
+        vec![
+            ("invitation", invitation(name)),
+            (
+                "new user",
+                named(
+                    name,
+                    "New Bencher User".to_owned(),
+                    Body::NewUser(NewUserBody {
+                        admin: name.to_owned(),
+                        console_url: CONSOLE.parse().unwrap(),
+                        name: name.to_owned(),
+                        email: name.to_owned(),
+                        invited: true,
+                        method: "GitHub".to_owned(),
+                        github: Some(CONSOLE.parse().unwrap()),
+                    }),
+                ),
+            ),
+            (
+                "runner health",
+                runner(RunnerNotice::Health {
+                    was: Some(HealthState::Other(name.to_owned())),
+                    health: JsonRunnerHealth {
+                        state: HealthState::Other(name.to_owned()),
+                        findings: vec![finding.clone()],
+                        arrays: Vec::new(),
+                        nvme: Vec::new(),
+                    },
+                    new: vec![finding],
+                }),
+            ),
+            (
+                "runner paused",
+                runner(RunnerNotice::LongPause {
+                    since: DateTime::TEST,
+                    reasons: vec![PauseReason::Raid {
+                        array: name.to_owned(),
+                        action: MdSyncAction::Other(name.to_owned()),
+                        done: None,
+                        total: None,
+                        speed: None,
+                    }],
+                }),
+            ),
+            (
+                "runner ready",
+                runner(RunnerNotice::PauseEnded {
+                    since: DateTime::TEST,
+                }),
+            ),
+            (
+                "alert digest",
+                Message {
+                    list_unsubscribe: Some(CONSOLE.parse().unwrap()),
+                    ..named(name, digest.subject(), Body::AlertDigest(digest))
+                },
+            ),
+        ]
+    }
+
+    fn server_stats(name: &str) -> (&'static str, Message) {
+        let body = ServerStatsBody {
+            server_stats: serde_json::to_string_pretty(&json!({ "organizations": [name] }))
+                .unwrap(),
+        };
+        let subject = "Bencher Cloud Server Stats".to_owned();
+        (
+            "server stats",
+            named(name, subject, Body::ServerStats(body)),
+        )
+    }
+
+    fn invitation(name: &str) -> Message {
+        named(
+            name,
+            format!("Invitation to join {name}"),
+            Body::Button(Box::new(ButtonBody {
+                title: format!("Invitation to join {name}"),
+                preheader: name.to_owned(),
+                greeting: format!("Ahoy {name}!"),
+                pre_body: format!("Accept the invitation from {name} to join {name}."),
+                button: Some(Button {
+                    text: format!("Join {name}"),
+                    url: CONSOLE.to_owned(),
+                }),
+                clipboard: Some(Clipboard {
+                    text: name.to_owned(),
+                    target: name.to_owned(),
+                }),
+                post_body: name.to_owned(),
+                closing: name.to_owned(),
+                signature: name.to_owned(),
+                settings_url: CONSOLE.to_owned(),
+            })),
+        )
+    }
+
+    /// A digest of 1 alert and 1 changepoint.
+    fn digest(name: &str) -> AlertDigestBody {
+        const UUID: &str = "00000000-0000-0000-0000-00000000000a";
+        let resource = || name.parse::<ResourceName>().unwrap();
+        // A branch's name takes only some of the line breaks.
+        let branch = name.parse().unwrap_or_else(|_| "main".parse().unwrap());
+        let parameters = serde_json::from_value::<ParameterSet>(json!({ name: name })).unwrap();
+        let alert = DigestAlert {
+            uuid: UUID.parse().unwrap(),
+            benchmark: name.parse().unwrap(),
+            parameters,
+            measure: resource(),
+            metric: name.parse().unwrap(),
+            units: resource(),
+            scale: Scale::for_units(&resource()),
+            branch,
+            testbed: resource(),
+            value: 2.0,
+            lower_limit: None,
+            upper_limit: Some(1.0),
+            side: BoundaryLimit::Upper,
+            created: DateTime::TEST,
+        };
+        let change = DigestChange {
+            benchmark: alert.benchmark.clone(),
+            parameters: alert.parameters.clone(),
+            measure: resource(),
+            metric: MetricName::value(),
+            units: resource(),
+            // The means print in the units of this step.
+            scale: serde_json::from_value(json!([{ "factor": 0.5, "units": name }])).unwrap(),
+            branch: alert.branch.clone(),
+            testbed: resource(),
+            mean_before: 0.5,
+            mean_after: 0.75,
+            supersedes: None,
+        };
+        let project = DigestProject {
+            uuid: UUID.parse().unwrap(),
+            slug: "acme".parse().unwrap(),
+            name: resource(),
+            alerts: vec![alert],
+            more: 0,
+            outstanding: 0,
+            versions: vec![DigestVersion {
+                uuid: UUID.parse().unwrap(),
+                number: VersionNumber(1),
+                hash: None,
+                up: 1,
+                down: 0,
+                measures: vec![resource()],
+                changes: vec![change],
+                first_measured: None,
+            }],
+            more_versions: 0,
+            changepoints: 1,
+        };
+        AlertDigestBody::new(
+            &CONSOLE.parse().unwrap(),
+            &"ada".parse().unwrap(),
+            vec![project],
+            &"aaaa.bbbb.cccc".parse().unwrap(),
+            DateTime::TEST,
+        )
+    }
+
+    fn named(name: &str, subject: String, body: Body) -> Message {
+        Message {
+            to_name: Some(name.to_owned()),
+            to_email: DELIVERED.to_owned(),
+            subject: Some(subject),
+            list_unsubscribe: None,
+            body: Some(body),
+        }
+    }
+
+    fn sender(from_name: &str) -> Email {
+        Email::from(JsonSmtp {
+            hostname: "127.0.0.1".parse().unwrap(),
+            port: None,
+            insecure_host: None,
+            starttls: None,
+            username: "bencher".parse().unwrap(),
+            secret: "an-smtp-secret".parse().unwrap(),
+            from_name: from_name.parse().unwrap(),
+            from_email: "bencher@example.com".parse().unwrap(),
+        })
     }
 
     fn message(to_email: &str) -> Message {

@@ -3,17 +3,16 @@ use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 use nom::{
     IResult, Parser as _,
     bytes::complete::tag,
-    character::complete::{anychar, space1},
+    character::complete::space1,
     combinator::{eof, map, map_res},
-    multi::many_till,
     sequence::delimited,
 };
 
 use crate::{
     Adaptable, Settings,
     adapters::util::{
-        NomError, Units, nom_error, parse_benchmark_name_chars, parse_f64, parse_number_as_f64,
-        parse_u64, throughput_as_secs,
+        NomError, Units, parse_benchmark_name, parse_f64, parse_number_as_f64, parse_u64,
+        parse_until_spaced, throughput_as_secs,
     },
     results::adapter_results::AdapterResults,
 };
@@ -44,12 +43,9 @@ impl Adaptable for AdapterJsBenchmark {
 
 fn parse_benchmark(input: &str) -> IResult<&str, (BenchmarkName, JsonNewMetric)> {
     map_res(
-        many_till(anychar, parse_benchmark_time),
-        |(name_chars, json_metric)| -> Result<(BenchmarkName, JsonNewMetric), NomError> {
-            if name_chars.is_empty() {
-                return Err(nom_error(String::new()));
-            }
-            let benchmark_name = parse_benchmark_name_chars(&name_chars)?;
+        parse_until_spaced(parse_benchmark_time),
+        |(name, json_metric)| -> Result<(BenchmarkName, JsonNewMetric), NomError> {
+            let benchmark_name = parse_benchmark_name(name)?;
             Ok((benchmark_name, json_metric))
         },
     )
@@ -94,7 +90,7 @@ pub(crate) mod test_js_benchmark {
     use pretty_assertions::assert_eq;
 
     use crate::{
-        AdapterResults, Settings,
+        Adaptable as _, AdapterResults, Settings,
         adapters::test_util::{convert_file_path, opt_convert_file_path, validate_throughput},
     };
 
@@ -149,6 +145,19 @@ pub(crate) mod test_js_benchmark {
 
         let metrics = results.get("createObjectBuffer with 200 comments").unwrap();
         validate_throughput(metrics, 81.61, Some(80.222_63), Some(82.997_37));
+    }
+
+    /// Kills a name cut at its first run of blanks, or with a run of them shortened.
+    #[test]
+    fn adapter_js_benchmark_name_with_runs_of_blanks() {
+        let results = AdapterJsBenchmark::parse(
+            "a  b \t c   x x  50 ops/sec \u{b1}0.10% (69 runs sampled)\n",
+            Settings::default(),
+        )
+        .unwrap();
+        assert_eq!(results.inner.len(), 1);
+        let metrics = results.get("a  b \t c   x").unwrap();
+        validate_throughput(metrics, 50.0, Some(49.95), Some(50.05));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::{
             CHECK, Check, Contains, DROPPED_ITERATIONS, GROUP, Kind, Metric, Values, insert_check,
             insert_no_drops,
         },
-        leaf::LeafResults,
+        leaf::{LeafResults, shared_text},
     },
     results::adapter_results::AdapterResults,
 };
@@ -207,7 +207,7 @@ fn samples(passes: Finite, fails: Finite) -> Finite {
 fn insert_group_check(results: &mut LeafResults, check: &Check, group: &str) {
     let keys = Map::from_iter([
         (CHECK.to_owned(), check.name.clone().into()),
-        (GROUP.to_owned(), group.into()),
+        (GROUP.to_owned(), shared_text(group)),
     ]);
     insert_check(results, keys, check.passes, check.fails);
 }

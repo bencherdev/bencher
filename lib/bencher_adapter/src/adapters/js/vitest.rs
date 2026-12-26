@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use crate::{
     Adaptable, Settings,
-    adapters::util::{Units, latency_as_nanos, throughput_as_secs},
+    adapters::util::{Units, join_benchmark_name, latency_as_nanos, throughput_as_secs},
     results::adapter_results::{AdapterMeasure, AdapterResults},
 };
 
@@ -134,9 +134,7 @@ fn combine_name(full_name: &str, name: BenchmarkName) -> BenchmarkName {
         // the bare leaf `name`. Two benchmarks that share a leaf name across
         // different groups could then collide in the results map; this is only
         // reachable for pathologically long suite names.
-        format!("{full_name} > {name}")
-            .parse::<BenchmarkName>()
-            .unwrap_or(name)
+        join_benchmark_name([full_name, name.as_ref()], " > ").unwrap_or(name)
     }
 }
 

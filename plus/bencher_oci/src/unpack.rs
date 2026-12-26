@@ -5,9 +5,10 @@ use camino::Utf8Path;
 use crate::error::OciError;
 use crate::image::{detect_layer_media_type, get_manifest, parse_index, parse_oci_layout};
 use crate::layer::extract_layer;
+use crate::rootfs::Rootfs;
 use crate::store::BlobStore;
 
-/// Unpack an OCI image to a directory.
+/// Unpack an OCI image to a directory, whose tree it returns.
 ///
 /// This function:
 /// 1. Validates the OCI layout
@@ -30,7 +31,7 @@ use crate::store::BlobStore;
 ///     Utf8Path::new("/path/to/rootfs"),
 /// )?;
 /// ```
-pub fn unpack(image_dir: &Utf8Path, target_dir: &Utf8Path) -> Result<(), OciError> {
+pub fn unpack(image_dir: &Utf8Path, target_dir: &Utf8Path) -> Result<Rootfs, OciError> {
     unpack_with_store(
         image_dir,
         &BlobStore::of_layout(image_dir),
@@ -49,7 +50,7 @@ pub fn unpack_with_store(
     store: &BlobStore,
     target_dir: &Utf8Path,
     should_stop: &dyn Fn() -> bool,
-) -> Result<(), OciError> {
+) -> Result<Rootfs, OciError> {
     // Validate OCI layout
     parse_oci_layout(image_dir)?;
 
@@ -69,18 +70,19 @@ pub fn unpack_with_store(
 
     // Create target directory
     std::fs::create_dir_all(target_dir)?;
+    let rootfs = Rootfs::open(target_dir.as_std_path())?;
 
     // Extract layers in order
     for (layer, blob_path) in layers {
         let compression = detect_layer_media_type(layer.media_type())?;
 
-        extract_layer(&blob_path, target_dir, compression, should_stop).map_err(|e| {
+        extract_layer(&blob_path, &rootfs, compression, should_stop).map_err(|e| {
             // A stop fails a read, which `tar` reports as an error of its own.
             if should_stop() { OciError::Stopped } else { e }
         })?;
     }
 
-    Ok(())
+    Ok(rootfs)
 }
 
 /// Verify a blob's digest.
@@ -219,28 +221,62 @@ mod tests {
 
     #[test]
     fn a_stop_ends_the_unpacking_between_2_hard_links() {
-        // Kills a stop that is seen only while a layer is read, since its links
-        // are all made after that.
+        // Kills a stop that is seen only while a layer is read, since the links
+        // that come before their file are all made after that.
+        for is_file_first in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let mut layer = tar::Builder::new(Vec::new());
+            if is_file_first {
+                append(&mut layer, "file", 1);
+            }
+            for link in ["first", "second"] {
+                append_hard_link(&mut layer, link, "file");
+            }
+            if !is_file_first {
+                append(&mut layer, "file", 1);
+            }
+            let image = image_of(dir, TAR, &[&layer.into_inner().unwrap()]);
+            let tree = dir.join("tree");
+
+            let result = unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| {
+                tree.join("first").exists()
+            });
+
+            assert!(
+                matches!(result, Err(OciError::Stopped)),
+                "file first: {is_file_first}: {result:?}"
+            );
+            assert!(!tree.join("second").exists(), "file first: {is_file_first}");
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_the_look_for_hard_links_whose_names_are_taken() {
+        // Kills a stop that is not seen once a layer is read and before the first
+        // of its links is made, since each link's name is looked up in between.
+        const LINKS: usize = 64;
+        // More than the last file and the end of the layer ask for.
+        const ASKED: usize = 32;
         let dir = tempfile::tempdir().unwrap();
         let dir = Utf8Path::from_path(dir.path()).unwrap();
         let mut layer = tar::Builder::new(Vec::new());
-        append(&mut layer, "file", 1);
-        for link in ["first", "second"] {
-            let mut header = tar::Header::new_gnu();
-            header.set_entry_type(tar::EntryType::Link);
-            header.set_size(0);
-            layer.append_link(&mut header, link, "file").unwrap();
+        for n in 0..LINKS {
+            append_hard_link(&mut layer, &n.to_string(), "file");
         }
-        let layer = layer.into_inner().unwrap();
-        let image = image_of(dir, TAR, &[&layer]);
+        for n in 0..LINKS {
+            append(&mut layer, &n.to_string(), 1);
+        }
+        append(&mut layer, "file", 1);
+        let image = image_of(dir, TAR, &[&layer.into_inner().unwrap()]);
         let tree = dir.join("tree");
+        let asked_since = Cell::new(0);
 
         let result = unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| {
-            tree.join("first").exists()
+            tree.join("file").exists() && asked_since.replace(asked_since.get() + 1) >= ASKED
         });
 
         assert!(matches!(result, Err(OciError::Stopped)), "{result:?}");
-        assert!(!tree.join("second").exists());
     }
 
     #[test]
@@ -275,15 +311,13 @@ mod tests {
 
     #[test]
     fn a_stop_ends_the_modes_of_a_layers_directories_between_2_of_them() {
-        // Kills a stop that is seen only while a layer is read, since the modes of
-        // its directories are all set again after that, and modes set from the
-        // root down, the first of which can take away the way to the next.
+        // Kills a stop that is not seen between 2 directories, and modes that are
+        // set later than their directories come.
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
         let dir = Utf8Path::from_path(dir.path()).unwrap();
         let mut layer = tar::Builder::new(Vec::new());
-        // Each has its last mode once the layer is read, and then both in turn.
         for mode in [0o700, 0o750] {
             for path in ["a", "a/b"] {
                 append_dir(&mut layer, path, mode);
@@ -310,12 +344,12 @@ mod tests {
 
         modes.dedup();
         assert_eq!(
-            modes[modes.len() - 5..],
+            modes,
             [
-                [0o750, 0o750],
+                [0, 0],
+                [0o700, 0],
+                [0o700, 0o700],
                 [0o750, 0o700],
-                [0o750, 0o750],
-                [0o700, 0o750],
                 [0o750, 0o750],
             ]
         );
@@ -469,6 +503,13 @@ mod tests {
         layer
             .append_data(&mut header, path, std::io::empty())
             .unwrap();
+    }
+
+    fn append_hard_link(layer: &mut tar::Builder<Vec<u8>>, path: &str, target: &str) {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Link);
+        header.set_size(0);
+        layer.append_link(&mut header, path, target).unwrap();
     }
 
     /// Appends an extension of the next file's header with `len` bytes.

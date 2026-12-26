@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bencher_json::{
     MeasureNameId,
     project::{
@@ -60,7 +62,7 @@ impl Adaptable for AdapterStorageFioText {
         if jobs.is_empty() {
             return None;
         }
-        let (pids, jobs): (Vec<u32>, Vec<Job>) = jobs.into_iter().unzip();
+        let (pids, jobs): (HashSet<u32>, Vec<Job>) = jobs.into_iter().unzip();
         let unwritten = failed.iter().filter(|pid| !pids.contains(pid)).count();
         results(&jobs, unwritten, Adapter::StorageFioText)
     }

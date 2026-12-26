@@ -68,6 +68,14 @@ impl Adaptable for AdapterJavaJmhV1 {
                     results.skip_variant();
                 }
             }
+            let mut parameters = params
+                .into_iter()
+                .map(|(key, value)| (key, value.into()))
+                .collect::<Parameters>();
+            parameters.insert(MODE.to_owned(), mode.as_str().into());
+            // Checked once, so that parameters no variant holds are not copied for each label.
+            let parameters =
+                Some(parameters).filter(|parameters| parameter_set(parameters.clone()).is_some());
             let mut labelled = Vec::new();
             let mut others = Vec::new();
             for (label, metric) in secondary_metrics {
@@ -86,7 +94,7 @@ impl Adaptable for AdapterJavaJmhV1 {
                 }
             }
             if let Some(mut variant) =
-                jmh_variant(&mut results, &benchmark_name, &params, &mode, None)
+                jmh_variant(&mut results, &benchmark_name, parameters.as_ref(), None)
             {
                 primary_metric.insert(&mut variant, &measure, factor);
                 for (label, metric) in others {
@@ -98,9 +106,12 @@ impl Adaptable for AdapterJavaJmhV1 {
                 }
             }
             for (label, metric, (measure, factor)) in labelled {
-                if let Some(mut variant) =
-                    jmh_variant(&mut results, &benchmark_name, &params, &mode, Some(&label))
-                {
+                if let Some(mut variant) = jmh_variant(
+                    &mut results,
+                    &benchmark_name,
+                    parameters.as_ref(),
+                    Some(&label),
+                ) {
                     metric.insert(&mut variant, &measure, factor);
                 }
             }
@@ -213,24 +224,24 @@ fn is_sample_percentile(label: &str) -> bool {
     })
 }
 
-/// The variant of a benchmark's parameters, its mode, and the label of the secondary result it
-/// reports, if any, or `None`, counted as skipped, if they are not a valid parameter set.
+type Parameters = serde_json::Map<String, serde_json::Value>;
+
+/// The variant of a benchmark's parameters, its mode among them, and the label of the secondary
+/// result it reports, if any, or `None`, counted as skipped, if they are not a valid parameter
+/// set.
 fn jmh_variant<'r>(
     results: &'r mut LeafResults,
     benchmark_name: &BenchmarkName,
-    params: &BTreeMap<String, String>,
-    mode: &str,
+    parameters: Option<&Parameters>,
     label: Option<&str>,
 ) -> Option<Variant<'r>> {
-    let mut parameters = params
-        .iter()
-        .map(|(key, value)| (key.clone(), value.as_str().into()))
-        .collect::<serde_json::Map<_, _>>();
-    parameters.insert(MODE.to_owned(), mode.into());
-    if let Some(label) = label {
-        parameters.insert(LABEL.to_owned(), label.into());
-    }
-    let Some(parameters) = parameter_set(parameters) else {
+    let parameters = parameters.cloned().and_then(|mut parameters| {
+        if let Some(label) = label {
+            parameters.insert(LABEL.to_owned(), label.into());
+        }
+        parameter_set(parameters)
+    });
+    let Some(parameters) = parameters else {
         results.skip_variant();
         return None;
     };

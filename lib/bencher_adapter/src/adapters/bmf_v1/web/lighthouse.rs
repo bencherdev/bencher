@@ -24,7 +24,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::leaf::{LeafResults, parameter_set},
+    adapters::bmf_v1::leaf::{LeafResults, parameter_set, shared_text, shared_value},
     results::adapter_results::AdapterResults,
 };
 
@@ -308,10 +308,10 @@ impl ConfigSettings {
     /// none though every value is still written, and the screen, or `disabled`.
     fn parameters(&self) -> Map<String, Value> {
         let mut parameters = Map::new();
-        parameters.insert("@formFactor".to_owned(), self.form_factor.clone().into());
+        parameters.insert("@formFactor".to_owned(), shared_text(&self.form_factor));
         parameters.insert(
             "@throttlingMethod".to_owned(),
-            self.throttling_method.clone().into(),
+            shared_text(&self.throttling_method),
         );
         let throttling: &[&str] = match self.throttling_method.as_str() {
             "simulate" => &["rttMs", "throughputKbps", "cpuSlowdownMultiplier"],
@@ -335,7 +335,7 @@ impl ConfigSettings {
         ] {
             for key in keys {
                 if let Some(value) = settings.get(*key) {
-                    parameters.insert(format!("@{key}"), value.clone());
+                    parameters.insert(format!("@{key}"), shared_value(value));
                 }
             }
         }

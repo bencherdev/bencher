@@ -19,7 +19,7 @@ use super::{CALIBRATION_RUNS, CalibrationError, GuestCounts, NoCounters};
 
 use crate::RunnerError;
 use crate::firecracker::FirecrackerError;
-use crate::jail::COUNTERS_DIR;
+use crate::jail::{COUNTERS_DIR, current_euid};
 use crate::run::RunOutput;
 
 const CACHE_FILE: &str = "baseline.json";
@@ -202,7 +202,8 @@ impl BaselineStore {
     /// Cache the median of [`CALIBRATION_RUNS`] empty VMs that `boot` runs as the baseline for
     /// `key`, once every one has. The first that fails, that ends as no empty VM does, or that
     /// lacks a count every baseline needs leaves the cache as it was, and so does a median that
-    /// lacks a count the baseline cached for `key` holds.
+    /// lacks a count the baseline cached for `key` holds. None runs for a cache that would not be
+    /// written.
     pub(crate) fn calibrate<B>(
         &self,
         log: &Logger,
@@ -212,6 +213,10 @@ impl BaselineStore {
     where
         B: FnMut() -> Result<(RunOutput, Result<GuestCounts, NoCounters>), RunnerError>,
     {
+        match self.check_private() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            Ok(()) | Err(_) => {},
+        }
         let runs = std::iter::repeat_with(|| {
             let (output, counted) = boot()?;
             empty_vm_counts(output, counted)
@@ -241,6 +246,7 @@ impl BaselineStore {
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
+        self.check_private()?;
         let temp = self.dir.join(format!("{CACHE_FILE}.tmp"));
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(&json)?;
@@ -249,11 +255,23 @@ impl BaselineStore {
         std::fs::File::open(&self.dir)?.sync_all()
     }
 
+    /// Refuses a directory where anybody but the runner could have put the cache, which is trusted
+    /// when read, or a link at a name that the runner writes.
+    fn check_private(&self) -> std::io::Result<()> {
+        if bencher_oci::private_to(self.dir.as_std_path(), current_euid())? {
+            return Ok(());
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} is not a directory private to the runner", self.dir),
+        ))
+    }
+
     /// The cache, or an empty one where there is none or it does not read, which a calibration
     /// then writes over whole.
     fn load(&self, log: &Logger) -> Cache {
         let path = self.path();
-        let bytes = match std::fs::read(&path) {
+        let bytes = match self.check_private().and_then(|()| std::fs::read(&path)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Cache::default(),
             Err(e) => {
@@ -272,7 +290,7 @@ impl BaselineStore {
 mod tests {
     use bencher_json::runner::{CounterEvent, CounterRing};
     use bencher_json::{Cpu, Disk, Memory, Sha256};
-    use camino::Utf8PathBuf;
+    use camino::{Utf8Path, Utf8PathBuf};
 
     use super::{BaselineStore, CacheKey, CpuIdentity, DiskDigests, HostIdentity, VmShape};
     use crate::RunnerError;
@@ -556,6 +574,73 @@ mod tests {
             "the last cache is whole until the new one is"
         );
         assert_eq!(store.get(&discard(), &key()), Some(required(200)));
+    }
+
+    // Kills a cache read or written through a link at its directory, one read from or written into a
+    // directory where somebody else could have put a baseline, or a link at its name, and empty VMs
+    // that boot for a cache that is not written.
+    #[test]
+    fn only_a_directory_private_to_the_runner_holds_the_cache() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let (_beside, linked) = store();
+        calibrate(&linked, &key(), 200);
+        let (_dir, link) = store();
+        symlink(&linked.dir, &link.dir).unwrap();
+        let (_shared, shared) = store();
+        calibrate(&shared, &key(), 200);
+        let open_to = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&shared.dir, mode).unwrap();
+        };
+        open_to(0o770);
+
+        for refused in [&link, &shared] {
+            assert_eq!(refused.get(&discard(), &key()), None, "{refused:?}");
+            refused
+                .calibrate(&discard(), key(), || panic!("an empty VM booted"))
+                .unwrap_err();
+        }
+
+        open_to(0o700);
+        for untouched in [&linked, &shared] {
+            assert_eq!(untouched.get(&discard(), &key()), Some(required(200)));
+            assert_eq!(std::fs::read_dir(&untouched.dir).unwrap().count(), 1);
+        }
+    }
+
+    // Kills a cache written into a directory that somebody else made while the empty VMs ran, or
+    // through a link that came then.
+    #[test]
+    fn a_directory_that_comes_during_a_calibration_holds_no_cache() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        type Come<'a> = &'a dyn Fn(&Utf8Path);
+        let (_beside, linked) = store();
+        calibrate(&linked, &key(), 200);
+        let link: Come<'_> = &|dir| symlink(&linked.dir, dir).unwrap();
+        let shared: Come<'_> = &|dir| {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o770)).unwrap();
+        };
+
+        for (come, held) in [(link, 1), (shared, 0)] {
+            let (_dir, late) = store();
+
+            let error = late
+                .calibrate(&discard(), key(), || {
+                    if late.dir.symlink_metadata().is_err() {
+                        come(&late.dir);
+                    }
+                    Ok(empty_vm())
+                })
+                .unwrap_err()
+                .to_string();
+
+            assert!(error.contains("not a directory private to"), "{error}");
+            assert_eq!(std::fs::read_dir(&late.dir).unwrap().count(), held);
+        }
+        assert_eq!(linked.get(&discard(), &key()), Some(required(200)));
     }
 
     // Kills a startup that recalibrates nothing after a canary of the same version, or every

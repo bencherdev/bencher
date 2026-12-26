@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use bencher_json::{
     BenchmarkNameId, JsonNewMetric, MeasureNameId, ParameterSet,
@@ -33,45 +33,39 @@ impl From<FoldableMap> for FoldableResults {
 }
 
 impl FoldableResults {
-    fn combined(self, mut other: Self, kind: CombinedKind) -> Self {
-        let mut fold_map = FoldableMap::new();
-        for (variant, metrics) in self.inner {
-            let other_metrics = other.inner.remove(&variant);
-            let combined_metrics = if let Some(other_metrics) = other_metrics {
-                combine_metrics(metrics, other_metrics, kind)
-            } else {
-                metrics
-            };
-            fold_map.insert(variant, combined_metrics);
+    /// These results with each metric of `other` combined into its own, which costs the size of
+    /// `other` alone, so a fold of many payloads costs their size together.
+    fn combined(mut self, other: Self, kind: CombinedKind) -> Self {
+        for (variant, other_metrics) in other.inner {
+            match self.inner.entry(variant) {
+                Entry::Occupied(mut metrics) => {
+                    combine_metrics(metrics.get_mut(), other_metrics, kind);
+                },
+                Entry::Vacant(metrics) => {
+                    metrics.insert(other_metrics);
+                },
+            }
         }
-        fold_map.extend(other.inner);
-        fold_map.into()
+        self
     }
 }
 
-fn combine_metrics(
-    metrics: FoldableMetrics,
-    mut other: FoldableMetrics,
-    kind: CombinedKind,
-) -> FoldableMetrics {
-    let mut metric_map = FoldableMetrics::new();
-    for (measure, metric) in metrics {
-        let other_metric = other.remove(&measure);
-        let combined_metric = if let Some(other_metric) = other_metric {
-            match kind {
-                CombinedKind::Ord(ord_kind) => match ord_kind {
-                    OrdKind::Min => metric.min(other_metric),
-                    OrdKind::Max => metric.max(other_metric),
-                },
-                CombinedKind::Add => metric + other_metric,
-            }
-        } else {
-            metric
-        };
-        metric_map.insert(measure, combined_metric);
+fn combine_metrics(metrics: &mut FoldableMetrics, other: FoldableMetrics, kind: CombinedKind) {
+    for (measure, other_metric) in other {
+        match metrics.entry(measure) {
+            Entry::Occupied(mut entry) => {
+                let metric = *entry.get();
+                entry.insert(match kind {
+                    CombinedKind::Ord(OrdKind::Min) => metric.min(other_metric),
+                    CombinedKind::Ord(OrdKind::Max) => metric.max(other_metric),
+                    CombinedKind::Add => metric + other_metric,
+                });
+            },
+            Entry::Vacant(entry) => {
+                entry.insert(other_metric);
+            },
+        }
     }
-    metric_map.extend(other);
-    metric_map
 }
 
 impl std::ops::Add for FoldableResults {
@@ -200,6 +194,10 @@ mod test_foldable {
     }
 
     fn latency(results: &FoldableResults) -> OrderedFloat<f64> {
+        value_of("latency", results)
+    }
+
+    fn value_of(measure: &str, results: &FoldableResults) -> OrderedFloat<f64> {
         results
             .inner
             .get(&(
@@ -207,7 +205,7 @@ mod test_foldable {
                 ParameterSet::default(),
             ))
             .expect("Missing benchmark")
-            .get(&"latency".parse().expect("Failed to parse measure name"))
+            .get(&measure.parse().expect("Failed to parse measure name"))
             .expect("Missing measure")
             .value
     }
@@ -245,6 +243,38 @@ mod test_foldable {
             assert_eq!(
                 latency(&foldable.fold(fold)),
                 OrderedFloat::from(expected),
+                "{fold:?}"
+            );
+        }
+    }
+
+    /// A measure that only a later iteration holds folds as in a payload of its
+    /// own, beside one that every iteration holds. The mean still divides by the
+    /// length of the array.
+    ///
+    /// Kills: a fold that drops a measure that its first iteration lacks.
+    #[test]
+    fn fold_v0_with_a_measure_of_a_later_iteration() {
+        const V0_BOTH: &str =
+            r#"{"bench": {"latency": {"value": 20.0}, "throughput": {"value": 8.0}}}"#;
+        for (fold, expected_latency, expected_throughput) in [
+            (JsonFold::Min, 10.0, 8.0),
+            (JsonFold::Max, 20.0, 8.0),
+            (JsonFold::Mean, 15.0, 4.0),
+            (JsonFold::Median, 15.0, 8.0),
+        ] {
+            let folded = results_array(&[V0_TEN, V0_BOTH])
+                .foldable()
+                .expect("BMF v0 results are foldable")
+                .fold(fold);
+            assert_eq!(
+                latency(&folded),
+                OrderedFloat::from(expected_latency),
+                "{fold:?}"
+            );
+            assert_eq!(
+                value_of("throughput", &folded),
+                OrderedFloat::from(expected_throughput),
                 "{fold:?}"
             );
         }

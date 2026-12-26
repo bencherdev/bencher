@@ -1,19 +1,14 @@
 use bencher_json::{BenchmarkName, ParameterSet, project::report::Adapter};
 use nom::{
-    IResult, Parser as _,
-    branch::alt,
-    bytes::complete::tag,
-    character::complete::{anychar, space1},
-    combinator::eof,
-    multi::many_till,
-    sequence::delimited,
+    IResult, Parser as _, branch::alt, bytes::complete::tag, character::complete::space1,
+    combinator::eof, sequence::delimited,
 };
 
 use crate::{
     Adaptable, Settings,
     adapters::{
         bmf_v1::{finite::Finite, js::rate::insert_rate, leaf::LeafResults},
-        util::{parse_f64, parse_number_as_f64, parse_u64},
+        util::{parse_f64, parse_number_as_f64, parse_u64, parse_until_spaced},
     },
     results::adapter_results::AdapterResults,
 };
@@ -46,12 +41,12 @@ impl Adaptable for AdapterJsBenchmarkV1 {
 }
 
 /// A line's name, the shortest that the rest of the line follows as its rate, and its rate.
-fn parse_line(line: &str) -> Option<(String, Rate)> {
+fn parse_line(line: &str) -> Option<(&str, Rate)> {
     if !line.contains("ops/sec") {
         return None;
     }
-    let (_, (name, rate)) = many_till(anychar, parse_rate).parse(line).ok()?;
-    Some((name.into_iter().collect(), rate))
+    let (_, named_rate) = parse_until_spaced(parse_rate)(line).ok()?;
+    Some(named_rate)
 }
 
 /// The rate of operations per second, its margin as a percentage, and the number of runs.
@@ -93,7 +88,12 @@ mod test_js_benchmark_v1 {
     };
     use pretty_assertions::assert_eq;
 
-    use crate::adapters::bmf_v1::test_util::{assert_ignores_average, assert_variant, convert_v1};
+    use crate::{
+        Adaptable as _, Settings,
+        adapters::bmf_v1::test_util::{assert_ignores_average, assert_variant, convert_v1},
+    };
+
+    use super::AdapterJsBenchmarkV1;
 
     /// Kills the rate stored as `value` or any name but `mean`, an interval not taken from `rme`
     /// at its level, a name cut at the first ` x `, a single run's margin of 0 kept as an
@@ -142,6 +142,22 @@ mod test_js_benchmark_v1 {
         ] {
             assert_variant(&results, name, "{}", &[expected]);
         }
+    }
+
+    /// Kills a name cut at its first run of blanks, or with a run of them shortened.
+    #[test]
+    fn adapter_js_benchmark_v1_name_with_runs_of_blanks() {
+        let results = AdapterJsBenchmarkV1::parse(
+            "a  b \t c   x x  50 ops/sec \u{b1}0.00% (1 run sampled)\n",
+            Settings::default(),
+        )
+        .unwrap();
+        assert_variant(
+            &results,
+            "a  b \t c   x",
+            "{}",
+            &[(Throughput::SLUG_STR, vec![("mean", 50.0)])],
+        );
     }
 
     /// Kills a leaf that reads the average setting.

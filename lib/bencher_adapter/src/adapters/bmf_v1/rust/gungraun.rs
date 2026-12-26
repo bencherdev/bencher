@@ -3,7 +3,7 @@ use bencher_json::BenchmarkName;
 use crate::{
     Adaptable, Settings,
     adapters::bmf_v1::{
-        leaf::{LeafResults, Variant, parameter_set},
+        leaf::{LeafResults, Variant, parameter_set, shared_text},
         rust::{
             gungraun_json::AdapterRustGungraunJsonV1, gungraun_stdout::AdapterRustGungraunStdoutV1,
         },
@@ -32,7 +32,7 @@ pub(super) fn tool_variant<'r>(
 ) -> Option<Variant<'r>> {
     let mut parameters = serde_json::Map::new();
     if let Some(id) = id {
-        parameters.insert("@id".to_owned(), id.into());
+        parameters.insert("@id".to_owned(), shared_text(id));
     }
     parameters.insert("@tool".to_owned(), tool.as_str().into());
     let Some(parameters) = parameter_set(parameters) else {

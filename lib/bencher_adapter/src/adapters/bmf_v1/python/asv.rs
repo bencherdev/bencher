@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, iter::Peekable};
 
 use bencher_json::{
-    BenchmarkName, MeasureNameId, ParameterSet,
+    BenchmarkName, MAX_PARAMETER_KEYS, MeasureNameId, ParameterSet,
     project::{
         measure::built_in::{
             BuiltInMeasure as _,
@@ -18,7 +18,7 @@ use crate::{
     adapters::{
         bmf_v1::{
             finite::{Finite, finite_json},
-            leaf::{LeafResults, Variant, parameter_set},
+            leaf::{LeafResults, Variant, parameter_set, shared_text},
         },
         util::Units,
     },
@@ -48,24 +48,28 @@ impl Adaptable for AdapterPythonAsvJson {
             result_columns,
             results: rows,
         } = serde_json::from_str(&finite_json(input)).ok()?;
+        // Every row holds its columns in the order of `result_columns`.
+        let [result, params, q_25, q_75, ci_99_a, ci_99_b] = [
+            "result",
+            "params",
+            "stats_q_25",
+            "stats_q_75",
+            "stats_ci_99_a",
+            "stats_ci_99_b",
+        ]
+        .map(|key| result_columns.iter().position(|column| column == key));
         let mut results = LeafResults::default();
         for (name, row) in rows {
-            let column = |key: &str| {
-                result_columns
-                    .iter()
-                    .position(|column| column == key)
-                    .and_then(|index| row.get(index))
-            };
-            let read = |key: &str| {
-                column(key)
+            let column = |index: Option<usize>| index.and_then(|index| row.get(index));
+            let read = |index: Option<usize>| {
+                column(index)
                     .and_then(|values| Vec::<Finite>::deserialize(values).ok())
                     .unwrap_or_default()
             };
             let kind = Kind::of(&name).filter(|kind| !matches!(kind, Kind::Track));
-            let values =
-                column("result").and_then(|values| Vec::<Finite>::deserialize(values).ok());
+            let values = column(result).and_then(|values| Vec::<Finite>::deserialize(values).ok());
             let params =
-                column("params").and_then(|params| Vec::<Vec<String>>::deserialize(params).ok());
+                column(params).and_then(|params| Vec::<Vec<String>>::deserialize(params).ok());
             let (Some(kind), Ok(benchmark_name), Some(values), Some(params)) =
                 (kind, name.parse::<BenchmarkName>(), values, params)
             else {
@@ -73,20 +77,15 @@ impl Adaptable for AdapterPythonAsvJson {
                 continue;
             };
             let stats = Stats {
-                q_25: read("stats_q_25"),
-                q_75: read("stats_q_75"),
-                ci_99_a: read("stats_ci_99_a"),
-                ci_99_b: read("stats_ci_99_b"),
+                q_25: read(q_25),
+                q_75: read(q_75),
+                ci_99_a: read(ci_99_a),
+                ci_99_b: read(ci_99_b),
             };
-            for (index, (value, combination)) in
-                values.into_iter().zip(combinations(&params)).enumerate()
-            {
-                let parameters = combination
-                    .iter()
-                    .enumerate()
-                    .map(|(position, repr)| (format!("@param{position}"), parameter(shown(repr))))
-                    .collect();
-                let (Some(_), Some(parameters)) = (value.get(), parameter_set(parameters)) else {
+            let combinations = Combinations::new(&params);
+            for (index, value) in values.into_iter().enumerate().take(combinations.count()) {
+                let parameters = combinations.get(index).and_then(parameter_set);
+                let (Some(_), Some(parameters)) = (value.get(), parameters) else {
                     results.skip_variant();
                     continue;
                 };
@@ -114,22 +113,46 @@ struct Stats {
     ci_99_b: Vec<Finite>,
 }
 
-/// Every combination of the values of `params`, in the order asv stores their results.
-fn combinations(params: &[Vec<String>]) -> Vec<Vec<&str>> {
-    params
-        .iter()
-        .fold(vec![Vec::new()], |combinations, values| {
-            combinations
+/// Every combination of the values of a benchmark's parameters, in the order asv stores their
+/// results, where the last parameter's value changes first.
+///
+/// There are as many as the product of the counts of values, which can be far more than the file
+/// holds results for, so each is made only for the result it belongs to.
+struct Combinations {
+    params: Vec<Vec<serde_json::Value>>,
+}
+
+impl Combinations {
+    fn new(params: &[Vec<String>]) -> Self {
+        Self {
+            params: params
                 .iter()
-                .flat_map(|combination| {
-                    values.iter().map(move |value| {
-                        let mut combination = combination.clone();
-                        combination.push(value.as_str());
-                        combination
-                    })
-                })
-                .collect()
-        })
+                .map(|values| values.iter().map(|repr| parameter(shown(repr))).collect())
+                .collect(),
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.params
+            .iter()
+            .map(Vec::len)
+            .fold(1, usize::saturating_mul)
+    }
+
+    /// The parameters of the combination at `index`, each under its position, or `None` when they
+    /// are more than a variant holds.
+    fn get(&self, mut index: usize) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if self.params.len() > MAX_PARAMETER_KEYS {
+            return None;
+        }
+        let mut parameters = serde_json::Map::new();
+        for (position, values) in self.params.iter().enumerate().rev() {
+            let value = values.get(index.checked_rem(values.len())?)?;
+            index = index.checked_div(values.len())?;
+            parameters.insert(format!("@param{position}"), value.clone());
+        }
+        Some(parameters)
+    }
 }
 
 /// A parameter's value as asv prints it from the representation its results file holds: a
@@ -378,11 +401,16 @@ impl Table {
             }
             rows.push(cells(line, spans));
         }
+        let header_cells = |line| {
+            let mut cells = cells(line, spans);
+            cells.resize(spans.len(), String::new());
+            cells
+        };
         let (names, row_parameters, columns) = match header.as_slice() {
             [top, rule, header] if is_rule(rule, '-') => {
                 let space = rule.find(' ')?;
                 let row_parameters = spans.iter().take_while(|(_, end)| *end <= space).count();
-                let mut names = cells(header, spans);
+                let mut names = header_cells(header);
                 let values = names.split_off(row_parameters);
                 let column_names = top
                     .strip_prefix("--")?
@@ -404,7 +432,7 @@ impl Table {
                 (names, row_parameters, columns)
             },
             [header, rule] if is_rule(rule, '-') => {
-                let mut names = cells(header, spans);
+                let mut names = header_cells(header);
                 names.pop();
                 let row_parameters = names.len();
                 (names, row_parameters, vec![Some(Vec::new())])
@@ -425,10 +453,27 @@ impl Table {
             names,
             row_parameters,
             columns,
-            mut rows,
+            rows,
         } = self;
-        for row in &mut rows {
-            let cells = row.split_off(row_parameters);
+        // Names that no variant holds, or that repeat, skip every result.
+        let keys = names
+            .iter()
+            .map(|name| (name.clone(), true.into()))
+            .collect::<serde_json::Map<_, _>>();
+        if keys.len() != names.len() || parameter_set(keys).is_none() {
+            results.skip_variants(rows.len().saturating_mul(columns.len()));
+            return;
+        }
+        let shared = |values: &[String]| values.iter().map(|value| parameter(value)).collect();
+        let columns = columns
+            .iter()
+            .map(|values| values.as_deref().map(shared))
+            .collect::<Vec<Option<Vec<_>>>>();
+        for row in &rows {
+            let (row, cells) = row.split_at_checked(row_parameters).unwrap_or((row, &[]));
+            // A row that ends early has no result in the columns past its end.
+            results.skip_variants(columns.len().saturating_sub(cells.len()));
+            let row: Vec<_> = shared(row);
             for (cell, column) in cells.iter().zip(&columns) {
                 let Some(column) = column else {
                     results.skip_variant();
@@ -436,13 +481,12 @@ impl Table {
                 };
                 let parameters = names
                     .iter()
-                    .zip(row.iter().chain(column))
-                    .map(|(name, value)| (name.clone(), parameter(value)))
-                    .collect::<serde_json::Map<_, _>>();
-                let parameters = (parameters.len() == names.len())
-                    .then(|| parameter_set(parameters))
-                    .flatten();
-                let (Some(parameters), Some(values)) = (parameters, kind.values(cell)) else {
+                    .cloned()
+                    .zip(row.iter().chain(column).cloned())
+                    .collect();
+                let (Some(parameters), Some(values)) =
+                    (parameter_set(parameters), kind.values(cell))
+                else {
                     results.skip_variant();
                     continue;
                 };
@@ -457,7 +501,7 @@ impl Table {
 /// A parameter's value as asv prints it: a number, or else the text, which is a string's
 /// value without its quotes or the representation of any other value.
 fn parameter(value: &str) -> serde_json::Value {
-    finite(value).map_or_else(|| value.into(), Into::into)
+    finite(value).map_or_else(|| shared_text(value), Into::into)
 }
 
 /// The indent and the columns of a table's first rule, printed on its benchmark's progress line.
@@ -496,11 +540,12 @@ fn body(line: &str, indent: usize) -> Option<&str> {
         .then(|| line.get(index..))?
 }
 
-/// The text of each column, without the padding that centers it.
+/// The text of each column that starts within the line, without the padding that centers it.
 fn cells(line: &str, spans: &[(usize, usize)]) -> Vec<String> {
     let characters = line.chars().collect::<Vec<_>>();
     spans
         .iter()
+        .take_while(|(start, _)| *start < characters.len())
         .map(|(start, end)| {
             characters
                 .get(*start..(*end).min(characters.len()))
@@ -527,6 +572,7 @@ mod test_python_asv_v1 {
     };
     use std::collections::BTreeSet;
 
+    use hegel::{Generator as _, TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
     use crate::{
@@ -536,6 +582,50 @@ mod test_python_asv_v1 {
         },
         results::adapter_results::AdapterResults,
     };
+
+    use super::{Combinations, parameter};
+
+    /// Every combination made at once, each from those of the parameters before, as the model.
+    fn all_combinations(params: &[Vec<String>]) -> Vec<Vec<&str>> {
+        params
+            .iter()
+            .fold(vec![Vec::new()], |combinations, values| {
+                combinations
+                    .iter()
+                    .flat_map(|combination| {
+                        values
+                            .iter()
+                            .map(|value| [combination.as_slice(), &[value.as_str()]].concat())
+                    })
+                    .collect()
+            })
+    }
+
+    /// Up to 4 parameters, each of up to 4 values, which may repeat.
+    fn params() -> impl gs::PrintableGenerator<Vec<Vec<String>>> {
+        gs::vecs(
+            gs::vecs(gs::sampled_from(vec!["1", "2", "a", "b"]).map(ToOwned::to_owned)).max_size(4),
+        )
+        .max_size(4)
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(params = Vec::<Vec<String>>::new())]
+    #[hegel::explicit_test_case(params = vec![vec!["1".to_owned()], Vec::new()])]
+    fn property_combinations_are_in_the_order_asv_stores(tc: TestCase) {
+        let params = tc.draw(params());
+        let expected = all_combinations(&params);
+        let combinations = Combinations::new(&params);
+        assert_eq!(combinations.count(), expected.len());
+        for (index, combination) in expected.iter().enumerate() {
+            let expected = combination
+                .iter()
+                .enumerate()
+                .map(|(position, value)| (format!("@param{position}"), parameter(value)))
+                .collect::<serde_json::Map<_, _>>();
+            assert_eq!(combinations.get(index), Some(expected), "{index}");
+        }
+    }
 
     const RESULTS: &str = "python/asv/results.json";
     const SHAPES: &str = "python/asv/shapes.json";
@@ -813,6 +903,41 @@ mod test_python_asv_v1 {
         assert!(results.skipped.is_empty());
     }
 
+    /// The results of a benchmark whose results file holds `values` for the combinations of `params`.
+    fn json_results(values: &[f64], params: &[Vec<&str>]) -> AdapterResults {
+        let input = serde_json::json!({
+            "result_columns": ["result", "params"],
+            "results": { "b.time_b": [values, params] },
+        });
+        Adapter::PythonAsvJson
+            .convert(&input.to_string(), Settings::new(None, BmfVersion::V1))
+            .expect("Failed to convert the results file")
+    }
+
+    /// Kills a result past the last combination stored under an earlier one's parameters, or counted
+    /// as a variant that was skipped.
+    #[test]
+    fn adapter_python_asv_json_v1_results_past_the_combinations() {
+        let results = json_results(&[1.0, 2.0, 3.0], &[vec!["1", "2"]]);
+        assert_eq!((variants(&results), results.skipped.variants), (2, 0));
+    }
+
+    /// Kills a cap on the parameters that refuses as many as a variant holds.
+    #[test]
+    fn adapter_python_asv_json_v1_parameters_up_to_the_key_cap() {
+        for (parameters, expected) in [
+            (MAX_PARAMETER_KEYS, (1, 0)),
+            (MAX_PARAMETER_KEYS + 1, (0, 1)),
+        ] {
+            let results = json_results(&[1.0], &vec![vec!["1"]; parameters]);
+            assert_eq!(
+                (variants(&results), results.skipped.variants),
+                expected,
+                "{parameters}"
+            );
+        }
+    }
+
     /// Kills a function asv times for its CamelCase name, `Time_x`, read as no kind and skipped,
     /// as a leaf does that refuses a `_` after the kind's name or a tail of more than one
     /// character, beside a class's `time_x`.
@@ -1021,6 +1146,79 @@ mod test_python_asv_v1 {
         assert_eq!(variants(&results), 4);
         assert_eq!(results.skipped.variants, 4);
         assert_eq!(results.skipped.benchmarks, 0);
+    }
+
+    /// The results of a benchmark over the table that `lines` make.
+    fn table_results(lines: &[&str]) -> AdapterResults {
+        let progress = "[50.00%] \u{b7}\u{b7}\u{b7} ";
+        let indent = " ".repeat(progress.chars().count());
+        let lines = lines.join(&format!("\n{indent}"));
+        Adapter::PythonAsvText
+            .convert(
+                &format!("{progress}b.time_b  ok\n{progress}{lines}\n"),
+                Settings::new(None, BmfVersion::V1),
+            )
+            .expect("Failed to convert the table")
+    }
+
+    /// Kills a header that ends before the last column, as one without the blanks at its end does,
+    /// read as fewer columns than the table has.
+    #[test]
+    fn adapter_python_asv_text_v1_short_header() {
+        let results = table_results(&["=== =====", " n", "--- -----", " 1   1ns", "=== ====="]);
+        assert!(results.skipped.is_empty(), "{:?}", results.skipped);
+        assert_eq!(variants(&results), 1);
+        assert_variant(
+            &results,
+            "b.time_b",
+            r#"{"n":1}"#,
+            &[(Latency::SLUG_STR, vec![("median", 1.0)])],
+        );
+
+        // The second row parameter has no name, so no variant holds either result.
+        let results = table_results(&[
+            "=== === ===== =====",
+            "--          k",
+            "------- -----------",
+            " n",
+            "=== === ===== =====",
+            " 1   2   1ns   2ns",
+            "=== === ===== =====",
+        ]);
+        assert_eq!((variants(&results), results.skipped.variants), (0, 2));
+    }
+
+    /// Kills the results that a row ends before left uncounted.
+    #[test]
+    fn adapter_python_asv_text_v1_short_row() {
+        let results = table_results(&[
+            "=== ===== ===== =====",
+            "--          k",
+            "--- -----------------",
+            " n    a     b     c",
+            "=== ===== ===== =====",
+            " 1   1ns",
+            " 2   1ns   2ns   3ns",
+            "=== ===== ===== =====",
+        ]);
+        assert_eq!((variants(&results), results.skipped.variants), (4, 2));
+    }
+
+    /// Kills a table whose parameters share a name stored under the last of them, or skipped without
+    /// a count of each result.
+    #[test]
+    fn adapter_python_asv_text_v1_repeated_name() {
+        let results = table_results(&[
+            "=== ===== ===== =====",
+            "--          n",
+            "--- -----------------",
+            " n    a     b     c",
+            "=== ===== ===== =====",
+            " 1   1ns   2ns   3ns",
+            " 2   1ns   2ns   3ns",
+            "=== ===== ===== =====",
+        ]);
+        assert_eq!((variants(&results), results.skipped.variants), (0, 6));
     }
 
     /// Kills memory dropped, as version 0 drops it, and a failed benchmark left uncounted, in an

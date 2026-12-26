@@ -7,7 +7,7 @@ use bencher_json::{
 };
 use diesel::{
     Connection as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
-    RunQueryDsl as _, SelectableHelper as _, SqliteExpressionMethods as _,
+    RunQueryDsl as _, SelectableHelper as _, SqliteExpressionMethods as _, sqlite::Sqlite,
 };
 use dropshot::HttpError;
 
@@ -93,6 +93,29 @@ impl QueryChangepoint {
         conn: &mut DbConnection,
         line: &ChangepointLine,
     ) -> diesel::QueryResult<Vec<Self>> {
+        Self::of_line(line)
+            .order(schema::changepoint::id)
+            .select(Self::as_select())
+            .load(conn)
+    }
+
+    /// The changepoints of the threshold on the line that a scan reconciles, oldest first. A
+    /// withdrawn one is history, which grows with each scan, so a step that returns to its version
+    /// is a new candidate.
+    pub fn standing_on_line(
+        conn: &mut DbConnection,
+        line: &ChangepointLine,
+        threshold_id: ThresholdId,
+    ) -> diesel::QueryResult<Vec<Self>> {
+        Self::of_line(line)
+            .filter(schema::changepoint::threshold_id.eq(threshold_id))
+            .filter(schema::changepoint::status.ne(ChangepointState::Withdrawn))
+            .order(schema::changepoint::id)
+            .select(Self::as_select())
+            .load(conn)
+    }
+
+    fn of_line(line: &ChangepointLine) -> schema::changepoint::BoxedQuery<'_, Sqlite> {
         let ChangepointLine {
             project_id: _,
             head_id,
@@ -111,9 +134,7 @@ impl QueryChangepoint {
             .filter(schema::changepoint::variant_id.eq(variant_id))
             .filter(schema::changepoint::measure_id.eq(measure_id))
             .filter(schema::changepoint::metric.eq(metric))
-            .order(schema::changepoint::id)
-            .select(Self::as_select())
-            .load(conn)
+            .into_boxed()
     }
 
     /// Silence the active changepoints of a replaced head and delete its candidates,
@@ -472,7 +493,7 @@ fn percent_change(mean_before: f64, mean_after: f64) -> f64 {
 }
 
 /// The line a changepoint is on: one series of one threshold on one head, read under one spec.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChangepointLine {
     pub project_id: ProjectId,
     pub head_id: HeadId,
@@ -1136,6 +1157,31 @@ mod tests {
             .map(|changepoint| changepoint.id)
             .collect::<Vec<_>>();
         assert_eq!(found, ids);
+    }
+
+    // Kills a scan that reads the withdrawn changepoints of its line, which each scan can add to,
+    // or that leaves out another status.
+    #[test]
+    fn the_standing_changepoints_of_a_line_are_all_but_the_withdrawn_oldest_first() {
+        let mut conn = setup_test_db();
+        let fixture = fixture(&mut conn);
+        let [_, candidate, active, _, silenced, dismissed] = [
+            ChangepointState::Withdrawn,
+            ChangepointState::Candidate,
+            ChangepointState::Active,
+            ChangepointState::Withdrawn,
+            ChangepointState::Silenced,
+            ChangepointState::Dismissed,
+        ]
+        .map(|state| create_changepoint(&mut conn, &fixture, state, earlier()));
+
+        let standing =
+            QueryChangepoint::standing_on_line(&mut conn, &fixture.line, fixture.threshold_id)
+                .expect("Failed to read the line")
+                .into_iter()
+                .map(|changepoint| changepoint.id)
+                .collect::<Vec<_>>();
+        assert_eq!(standing, [candidate, active, silenced, dismissed]);
     }
 
     #[test]

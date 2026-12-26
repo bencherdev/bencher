@@ -221,6 +221,8 @@ impl QueryJob {
     /// Write the job's results to its report. Each iteration commits on its own, and the parse,
     /// the warnings, the report's times, the job's duration, and the report's place in the
     /// changepoint queue commit together after the last.
+    ///
+    /// A backdated report whose end is out of range ends at its start.
     async fn write_results(
         &self,
         log: &Logger,
@@ -250,7 +252,11 @@ impl QueryJob {
         let (started, ended, duration_secs) = self.clock(context, now).await?;
         let (start_time, end_time) = if let Some(backdate) = self.config.backdate {
             let elapsed = ended.into_inner() - started.into_inner();
-            (backdate, DateTime::from(backdate.into_inner() + elapsed))
+            let end_time = backdate
+                .into_inner()
+                .checked_add_signed(elapsed)
+                .map_or(backdate, DateTime::from);
+            (backdate, end_time)
         } else {
             (started, ended)
         };
@@ -265,7 +271,7 @@ impl QueryJob {
         let parser = OutputParser::new(self, &query_report);
         let iterations: Vec<Vec<&str>> = results.iter().map(|run| parser.payloads(run)).collect();
         let counters =
-            RunnerCounters::new(log, &self.config, parser.report_version.version, results);
+            RunnerCounters::new(log, &self.config, parser.report_version.version, results).await;
 
         // Process results (adapter parsing, metrics, alerts, usage), then update the report's
         // times and record the job's duration in the transaction that makes the report whole.
@@ -438,7 +444,7 @@ impl OutputParser {
 
     /// Parse the runs of 1 execution, numbered from `iteration`, as the job's results parse, and
     /// keep nothing. The error names the first run whose output Bencher cannot read.
-    pub fn parse_execution(
+    pub async fn parse_execution(
         &self,
         iteration: i32,
         runs: &[JsonIterationOutput],
@@ -452,6 +458,7 @@ impl OutputParser {
                 self.report_version,
                 &mut ReportWarnings::default(),
             )
+            .await
             .map_err(|e| {
                 format!(
                     "Failed to parse the output of iteration {iteration}: {}",

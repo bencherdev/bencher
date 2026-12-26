@@ -45,6 +45,15 @@ pub enum OciError {
     #[error("A file in a layer has over {0} bytes of headers")]
     HeadersTooLong(u64),
 
+    #[error("Too many symbolic links: {}", .0.display())]
+    TooManySymlinks(std::path::PathBuf),
+
+    #[error("The image nests more than {max} levels deep: {}", path.display())]
+    TooDeep {
+        path: std::path::PathBuf,
+        max: usize,
+    },
+
     #[error("Unsupported digest algorithm: {0}")]
     UnsupportedDigestAlgorithm(String),
 

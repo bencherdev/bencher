@@ -29,10 +29,11 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::DbConnection,
-    model::project::report::{ReportId, upsert_metric_count},
+    model::project::report::{ReportId, delete_report_benchmarks, upsert_metric_count},
     schema,
 };
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
+use futures::FutureExt as _;
 use http::StatusCode;
 
 /// Insert the benchmark, measure, threshold, and model rows needed for
@@ -315,6 +316,65 @@ async fn reports_delete_with_results() {
 async fn reports_delete_chunked() {
     let count = i32::try_from(2 * api_projects::DELETE_CHUNK_SIZE).expect("count fits in i32");
     delete_report_and_assert_empty(count).await;
+}
+
+// A result of another report can take the row ID of a deleted result while a delete that read
+// that ID waits for the writer. The delete keeps it.
+#[tokio::test]
+async fn reports_delete_keeps_the_results_of_another_report() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "reportdelanother@example.com")
+        .await;
+    let org = server.create_org(&user, "Report Del Another Org").await;
+    let project = server
+        .create_project(&user, &org, "Report Del Another Project")
+        .await;
+    let other_project = server
+        .create_project(&user, &org, "Report Del Another Other Project")
+        .await;
+
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let report_id = create_test_report(&server, project_id);
+    seed_report_results(&server, project_id, report_id, 1);
+    let row_id = report_benchmark_id(&server, report_id);
+
+    let context = server.context();
+    let writer = context.database.connection.lock().await;
+    let mut delete = std::pin::pin!(delete_report_benchmarks(
+        context,
+        ReportId::try_from_raw(report_id).expect("valid report ID"),
+    ));
+    assert!(
+        delete.as_mut().now_or_never().is_none(),
+        "the delete waits for the writer"
+    );
+
+    diesel::delete(schema::report_benchmark::table.filter(schema::report_benchmark::id.eq(row_id)))
+        .execute(&mut server.db_conn())
+        .expect("Failed to delete the result");
+    let other_project_id = get_project_id(&server, other_project.slug.as_ref());
+    let other_report_id = create_test_report(&server, other_project_id);
+    seed_report_results(&server, other_project_id, other_report_id, 1);
+    assert_eq!(
+        report_benchmark_id(&server, other_report_id),
+        row_id,
+        "the other report's result takes the row ID"
+    );
+
+    drop(writer);
+    delete.await.expect("Failed to delete the report's results");
+    assert_eq!(report_row_counts(&server, other_report_id), (1, 1, 1, 1));
+}
+
+/// The row ID of the one result of a report.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn report_benchmark_id(server: &TestServer, report_id: i32) -> i32 {
+    schema::report_benchmark::table
+        .filter(schema::report_benchmark::report_id.eq(report_id))
+        .select(schema::report_benchmark::id)
+        .get_result(&mut server.db_conn())
+        .expect("Failed to get the report benchmark ID")
 }
 
 /// A report whose version (number 1) is shared by two heads, which also share

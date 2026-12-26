@@ -1,32 +1,32 @@
 use std::collections::{BTreeMap, HashSet};
 
-use bencher_json::{
-    BenchmarkName,
-    project::measure::built_in::{
-        BuiltInMeasure,
-        default::{Allocations, CpuTime, Latency, PeakMemory, SystemTime, Throughput, UserTime},
-        divan::Deallocations,
-        dotnet::Allocated,
-        gungraun::SysCount,
-        iai::Instructions,
-        swift::{
-            AllocatedResidentMemory, LargeAllocations, LeakedResidentMemory, LogicalIo,
-            ObjectAllocations, PeakMemoryDelta, PeakThreads, PeakVirtualMemory, PhysicalIo,
-            Releases, Retains, RunningThreads, SmallAllocations, UnfreedAllocations, UnfreedBytes,
-            UnreleasedReferences,
-        },
-        systems::ContextSwitches,
+use bencher_json::project::measure::built_in::{
+    BuiltInMeasure,
+    default::{Allocations, CpuTime, Latency, PeakMemory, SystemTime, Throughput, UserTime},
+    divan::Deallocations,
+    dotnet::Allocated,
+    gungraun::SysCount,
+    iai::Instructions,
+    swift::{
+        AllocatedResidentMemory, LargeAllocations, LeakedResidentMemory, LogicalIo,
+        ObjectAllocations, PeakMemoryDelta, PeakThreads, PeakVirtualMemory, PhysicalIo, Releases,
+        Retains, RunningThreads, SmallAllocations, UnfreedAllocations, UnfreedBytes,
+        UnreleasedReferences,
     },
+    systems::ContextSwitches,
 };
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::{
-        leaf::{LeafResults, parameter_set},
-        swift::{
-            benchmark_influx::AdapterSwiftBenchmarkInflux,
-            benchmark_text::AdapterSwiftBenchmarkText,
+    adapters::{
+        bmf_v1::{
+            leaf::{LeafResults, parameter_set},
+            swift::{
+                benchmark_influx::AdapterSwiftBenchmarkInflux,
+                benchmark_text::AdapterSwiftBenchmarkText,
+            },
         },
+        util::join_benchmark_name,
     },
     results::adapter_results::AdapterResults,
 };
@@ -64,7 +64,7 @@ pub(super) fn insert(
     release: Release,
 ) {
     let (base, tags) = tags(name);
-    let Ok(benchmark) = format!("{target}:{base}").parse::<BenchmarkName>() else {
+    let Some(benchmark) = join_benchmark_name([target, base], ":") else {
         results.skip_benchmark();
         return;
     };

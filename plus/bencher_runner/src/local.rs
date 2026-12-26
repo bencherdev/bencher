@@ -11,10 +11,12 @@
 //! The `--danger-allow-no-sandbox` flag on `runner up` (or omitting `--sandbox`
 //! on `runner run`) gates this mode to prevent accidental use.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use bencher_oci::Rootfs;
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info, warn};
 
@@ -78,7 +80,7 @@ fn execute_in(
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
     let cutoff = Cutoff::local(cancel_flag, deadline);
-    image.unpack(log, unpack_dir, cutoff)?;
+    let rootfs = image.unpack(log, unpack_dir, cutoff)?;
     // A cancel during the unpack ends the job here rather than after a spawn.
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(crate::error::ExecutionError::Canceled("job was canceled".to_owned()).into());
@@ -94,12 +96,6 @@ fn execute_in(
     )?;
     let oci_config = image.oci_config();
 
-    // Canonicalize unpack_dir *after* unpacking so all symlinks within the
-    // rootfs are materialized and we have a stable base for containment checks.
-    let canonical_unpack_dir = unpack_dir.canonicalize_utf8().map_err(|e| {
-        crate::error::ExecutionError::Setup(format!("Failed to canonicalize unpack dir: {e}"))
-    })?;
-
     // Execute command from the unpacked rootfs
     info!(log, "Running the command on the host");
 
@@ -111,14 +107,9 @@ fn execute_in(
     // Resolve program path within the unpacked rootfs.
     // Absolute paths are resolved directly; relative/bare names are searched
     // in PATH directories (mirroring how a container runtime resolves commands).
-    let canonical_program = resolve_program(
-        program,
-        &oci_config.env,
-        &canonical_unpack_dir,
-        config.max_symlinks,
-    )?;
+    let resolved_program = resolve_program(program, &oci_config.env, &rootfs, config.max_symlinks)?;
 
-    let mut cmd = Command::new(canonical_program.as_str());
+    let mut cmd = Command::new(resolved_program);
     cmd.args(args);
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
@@ -131,15 +122,14 @@ fn execute_in(
 
     // Set working directory inside the unpacked rootfs.
     // Resolve symlinks within the rootfs context to avoid escaping.
-    let cwd = canonical_unpack_dir.join(oci_config.working_dir.trim_start_matches('/'));
-    match canonicalize_within_rootfs(&cwd, &canonical_unpack_dir, config.max_symlinks) {
-        Ok(resolved_cwd) => cmd.current_dir(resolved_cwd.as_std_path()),
+    match rootfs.resolve(Path::new(&oci_config.working_dir), config.max_symlinks) {
+        Ok(resolved_cwd) => cmd.current_dir(resolved_cwd),
         Err(err) => {
             warn!(log, "Working directory unresolved, running from the rootfs";
-                "work_dir" => bencher_logger::capped(&cwd),
+                "work_dir" => bencher_logger::capped(&oci_config.working_dir),
                 "error" => bencher_logger::capped(&err),
             );
-            cmd.current_dir(canonical_unpack_dir.as_std_path())
+            cmd.current_dir(rootfs.path())
         },
     };
 
@@ -175,16 +165,12 @@ fn execute_in(
     let output_files = collect_output_files(
         log,
         config.file_paths.as_deref(),
-        &canonical_unpack_dir,
+        &rootfs,
         config.max_symlinks,
     );
 
     // Opened before the tree goes, so each stays readable for its upload.
-    let artifacts = collect_artifacts(
-        &config.artifact_paths,
-        &canonical_unpack_dir,
-        config.max_symlinks,
-    );
+    let artifacts = collect_artifacts(&config.artifact_paths, &rootfs, config.max_symlinks);
 
     Ok(RunOutput {
         exit_code: output.exit_code,
@@ -433,177 +419,67 @@ impl Drop for ChildHandle {
 /// Default PATH used when the OCI image does not specify one.
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// Resolve a program name to a canonical path within the unpacked rootfs.
+/// Resolve a program name to a path within the unpacked rootfs.
 ///
 /// - Absolute paths (e.g. `/bin/sh`) are resolved directly within the rootfs.
 /// - Bare names (e.g. `echo`) are searched in each PATH directory within the
 ///   rootfs, mirroring how a container runtime resolves commands.
-///
-/// The resolved path is canonicalized and validated to stay within `unpack_dir`
-/// to prevent path traversal.
 fn resolve_program(
     program: &str,
     env: &[(String, String)],
-    unpack_dir: &Utf8Path,
+    rootfs: &Rootfs,
     max_symlinks: u32,
-) -> Result<Utf8PathBuf, RunnerError> {
-    if program.starts_with('/') || program.contains('/') {
-        // Absolute or relative path — resolve directly
-        let program_path = unpack_dir.join(program.trim_start_matches('/'));
-        return canonicalize_and_check(program, &program_path, unpack_dir, max_symlinks);
+) -> Result<PathBuf, RunnerError> {
+    if program.contains('/') {
+        // Absolute or relative path, resolved directly
+        return rootfs
+            .resolve(Path::new(program), max_symlinks)
+            .map_err(|e| {
+                crate::error::ConfigError::BinaryNotFound {
+                    name: program.to_owned(),
+                    hint: e.to_string(),
+                }
+                .into()
+            });
     }
 
-    // Bare command name — search PATH directories within the rootfs
+    // Bare command name, searched in the PATH directories within the rootfs
     let path_val = env
         .iter()
         .find(|(k, _)| k == "PATH")
         .map_or(DEFAULT_PATH, |(_, v)| v.as_str());
 
-    for dir in path_val.split(':') {
-        let candidate = unpack_dir.join(dir.trim_start_matches('/')).join(program);
-        if candidate.exists() {
-            return canonicalize_and_check(program, &candidate, unpack_dir, max_symlinks);
-        }
-    }
-
-    Err(crate::error::ConfigError::BinaryNotFound {
-        name: program.to_owned(),
-        hint: format!("not found in PATH directories within rootfs (PATH={path_val})"),
-    }
-    .into())
-}
-
-/// Resolve a candidate path within the rootfs, following symlinks without
-/// escaping.
-///
-/// Unlike [`Utf8Path::canonicalize_utf8`], this function re-roots absolute
-/// symlink targets within the rootfs and clamps `..` traversal at the rootfs
-/// boundary. This prevents OCI images with absolute symlinks (common in
-/// Alpine: `/bin` → `/usr/bin`) from resolving to host-system paths.
-fn canonicalize_and_check(
-    program: &str,
-    candidate: &Utf8Path,
-    unpack_dir: &Utf8Path,
-    max_symlinks: u32,
-) -> Result<Utf8PathBuf, RunnerError> {
-    canonicalize_within_rootfs(candidate, unpack_dir, max_symlinks).map_err(|e| {
-        crate::error::ConfigError::BinaryNotFound {
-            name: program.to_owned(),
-            hint: format!("{e}"),
-        }
-        .into()
-    })
-}
-
-/// Chroot-aware path canonicalization.
-///
-/// Walks `path` component-by-component, resolving symlinks along the way.
-/// Absolute symlink targets are re-interpreted as relative to `rootfs`
-/// (identical to how a chroot/container resolves them). `..` components
-/// are clamped so they cannot escape `rootfs`.
-fn canonicalize_within_rootfs(
-    path: &Utf8Path,
-    rootfs: &Utf8Path,
-    max_symlinks: u32,
-) -> Result<Utf8PathBuf, std::io::Error> {
-    let relative = path
-        .strip_prefix(rootfs)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
-
-    let components = relative.components().map(|c| c.as_str().to_owned());
-
-    let mut resolved = rootfs.to_path_buf();
-    // Stack of components still to process (LIFO — push reversed segments).
-    let mut stack: Vec<String> = components.rev().collect();
-    let mut symlink_count = 0u32;
-
-    while let Some(component) = stack.pop() {
-        match component.as_str() {
-            "" | "." => {},
-            ".." => {
-                // Clamp at rootfs boundary
-                if resolved != *rootfs
-                    && let Some(parent) = resolved.parent()
-                {
-                    resolved = parent.to_path_buf();
-                }
-            },
-            name => {
-                resolved.push(name);
-
-                match std::fs::symlink_metadata(resolved.as_std_path()) {
-                    Ok(meta) if meta.is_symlink() => {
-                        symlink_count += 1;
-                        if symlink_count > max_symlinks {
-                            return Err(std::io::Error::other(
-                                "too many symlinks in path resolution",
-                            ));
-                        }
-
-                        let target = std::fs::read_link(resolved.as_std_path())?;
-                        let target_str = target.to_str().ok_or_else(|| {
-                            std::io::Error::new(
-                                std::io::ErrorKind::InvalidData,
-                                "non-UTF-8 symlink target",
-                            )
-                        })?;
-
-                        if target_str.starts_with('/') {
-                            // Absolute symlink — re-root within rootfs
-                            resolved = rootfs.to_path_buf();
-                        } else {
-                            // Relative symlink — resolve from the symlink's parent
-                            resolved.pop();
-                        }
-
-                        // Push target components onto the stack (reversed for LIFO)
-                        for comp in target_str.split('/').rev() {
-                            if !comp.is_empty() {
-                                stack.push(comp.to_owned());
-                            }
-                        }
-                    },
-                    Ok(_) => {
-                        // Regular file or directory — keep going
-                    },
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        return Err(e);
-                    },
-                    Err(e) => return Err(e),
-                }
-            },
-        }
-    }
-
-    // Final existence check
-    if !resolved.exists() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("resolved path does not exist: {resolved}"),
-        ));
-    }
-
-    Ok(resolved)
+    path_val
+        .split(':')
+        .find_map(|dir| {
+            rootfs
+                .resolve(&Path::new(dir).join(program), max_symlinks)
+                .ok()
+        })
+        .ok_or_else(|| {
+            crate::error::ConfigError::BinaryNotFound {
+                name: program.to_owned(),
+                hint: format!("not found in PATH directories within rootfs (PATH={path_val})"),
+            }
+            .into()
+        })
 }
 
 /// Collect output files from the unpacked rootfs.
 ///
-/// OCI file paths are specified relative to the container root. We resolve them
-/// relative to `unpack_dir` and validate they don't escape the rootfs.
+/// OCI file paths are specified relative to the container root, which is how
+/// they are resolved.
 fn collect_output_files(
     log: &Logger,
     file_paths: Option<&[Utf8PathBuf]>,
-    unpack_dir: &Utf8Path,
+    rootfs: &Rootfs,
     max_symlinks: u32,
 ) -> Option<Vec<(Utf8PathBuf, Vec<u8>)>> {
     let paths = file_paths?;
 
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
-        // Resolve the OCI-relative path within the unpacked rootfs
-        let host_path = unpack_dir.join(path.as_str().trim_start_matches('/'));
-        // Validate the resolved path stays within unpack_dir (rootfs-aware resolution)
-        let resolved = match canonicalize_within_rootfs(&host_path, unpack_dir, max_symlinks) {
+        let resolved = match rootfs.resolve(path.as_std_path(), max_symlinks) {
             Ok(p) => p,
             Err(e) => {
                 warn!(log, "Output file unresolved";
@@ -613,7 +489,7 @@ fn collect_output_files(
                 continue;
             },
         };
-        match std::fs::read(resolved.as_std_path()) {
+        match std::fs::read(resolved) {
             Ok(contents) => {
                 files.push((path.clone(), contents));
             },
@@ -633,17 +509,17 @@ fn collect_output_files(
 /// file is, or names why it cannot.
 fn collect_artifacts(
     artifact_paths: &[Utf8PathBuf],
-    unpack_dir: &Utf8Path,
+    rootfs: &Rootfs,
     max_symlinks: u32,
 ) -> Vec<ArtifactFile> {
     artifact_paths
         .iter()
         .map(|path| {
-            let host_path = unpack_dir.join(path.as_str().trim_start_matches('/'));
-            let contents = canonicalize_within_rootfs(&host_path, unpack_dir, max_symlinks)
+            let contents = rootfs
+                .resolve(path.as_std_path(), max_symlinks)
                 .map_err(|e| format!("Failed to resolve the file: {e}"))
                 .and_then(|resolved| {
-                    std::fs::File::open(resolved.as_std_path())
+                    std::fs::File::open(resolved)
                         .and_then(FileRegion::whole)
                         .map_err(|e| format!("Failed to open the file: {e}"))
                 });
@@ -666,6 +542,7 @@ mod tests {
     use crate::error::ExecutionError;
     #[cfg(target_os = "linux")]
     use crate::run::tests::local_image;
+    use crate::run::tests::local_image_of;
 
     // Kills a run that waits past its cutoff until its tree is removed.
     #[cfg(target_os = "linux")]
@@ -771,14 +648,15 @@ mod tests {
     #[test]
     fn output_files_are_collected_in_the_declared_order() {
         let dir = tempfile::tempdir().unwrap();
-        let rootfs = Utf8PathBuf::try_from(dir.path().canonicalize().unwrap()).unwrap();
+        let rootfs = Rootfs::open(dir.path()).unwrap();
         // Descending, and enough files that neither a sorted nor a hashed order matches.
         let declared: Vec<Utf8PathBuf> = (0..32)
             .rev()
             .map(|n| Utf8PathBuf::from(format!("/{n}.out")))
             .collect();
         for path in &declared {
-            std::fs::write(rootfs.join(path.as_str().trim_start_matches('/')), b"x").unwrap();
+            let name = path.as_str().trim_start_matches('/');
+            std::fs::write(rootfs.path().join(name), b"x").unwrap();
         }
 
         let collected =
@@ -786,5 +664,85 @@ mod tests {
 
         let paths: Vec<Utf8PathBuf> = collected.into_iter().map(|(path, _)| path).collect();
         assert_eq!(paths, declared);
+    }
+
+    #[test]
+    fn a_run_uses_the_files_of_its_image_and_none_of_the_host() {
+        // Kills a program, a working directory, an output file, or an artifact
+        // taken from where a link of the image leads on the host.
+        use std::io::Read as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().canonicalize().unwrap().join("host");
+        std::fs::create_dir(&host).unwrap();
+        let mut layer = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        layer.append_link(&mut header, "link", &host).unwrap();
+        // The same names on both sides of the link, so only the contents tell.
+        for (name, contents) in [
+            ("bench", "#!/bin/sh\nread -r here < here\necho \"$here\"\n"),
+            ("here", "image\n"),
+            ("out", "image\n"),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(contents.len() as u64);
+            header.set_mode(0o755);
+            layer
+                .append_data(&mut header, format!("link/{name}"), contents.as_bytes())
+                .unwrap();
+            std::fs::write(host.join(name), "host\n").unwrap();
+        }
+        let layer = layer.into_inner().unwrap();
+        let config = local_image_of(dir.path(), &layer, "/link/bench", "/link")
+            .with_file_paths(vec!["/link/out".into()])
+            .with_artifact_paths(vec!["/link/out".into()]);
+        let deadline = JobDeadline::start(Duration::from_mins(10));
+        let image = PulledImage::pull(&crate::log::discard(), &config, deadline).unwrap();
+
+        let output = local_execute(
+            &crate::log::discard(),
+            &config,
+            &image,
+            &mut HostPreparation::new(),
+            None,
+            deadline,
+        )
+        .unwrap();
+
+        assert_eq!(output.stdout, "image\n", "{}", output.stderr);
+        assert_eq!(
+            output.output_files,
+            Some(vec![("/link/out".into(), b"image\n".to_vec())])
+        );
+        let mut artifact = String::new();
+        let region = output.artifacts[0].contents.as_ref().unwrap();
+        region.reader(0, 16).read_to_string(&mut artifact).unwrap();
+        assert_eq!(artifact, "image\n");
+    }
+
+    #[test]
+    fn a_program_is_searched_for_in_the_image_alone() {
+        // Kills a search that looks for the program where a link of the image
+        // leads on the host, which misses one that only the image has and stops
+        // at one that only the host has.
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let host_only = dir.path().join("host");
+        std::fs::create_dir(&host_only).unwrap();
+        std::fs::write(host_only.join("tool"), "host").unwrap();
+        let root = dir.path().join("rootfs");
+        std::fs::create_dir_all(root.join("opt/image")).unwrap();
+        std::fs::write(root.join("opt/image/tool"), "image").unwrap();
+        symlink(&host_only, root.join("first")).unwrap();
+        symlink("/opt/image", root.join("second")).unwrap();
+        let rootfs = Rootfs::open(&root).unwrap();
+        let env = [("PATH".to_owned(), "/first::/second".to_owned())];
+
+        let program = resolve_program("tool", &env, &rootfs, 40).unwrap();
+
+        assert_eq!(program, rootfs.path().join("opt/image/tool"));
     }
 }

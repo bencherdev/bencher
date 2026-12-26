@@ -1,4 +1,7 @@
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+};
 
 use bencher_json::{
     BenchmarkName, MeasureNameId,
@@ -220,24 +223,20 @@ fn run_name<'a>(
         return command;
     };
     let mut rest = name;
-    let mut variables = environment.iter().collect::<Vec<_>>();
+    let mut variables = environment
+        .iter()
+        .map(|(variable, value)| (variable.as_str(), value.as_str()))
+        .collect::<HashMap<_, _>>();
     while !variables.is_empty() {
-        let Some((index, after)) =
-            variables
-                .iter()
-                .enumerate()
-                .find_map(|(index, (variable, value))| {
-                    let after = rest
-                        .strip_prefix(variable.as_str())?
-                        .strip_prefix('=')?
-                        .strip_prefix(quote(value).as_ref())?
-                        .strip_prefix(' ')?;
-                    Some((index, after))
-                })
-        else {
+        // The name of an environment variable holds no `=`, so it ends at the first.
+        let Some(after) = rest.split_once('=').and_then(|(variable, assigned)| {
+            let value = variables.remove(variable)?;
+            assigned
+                .strip_prefix(quote(value).as_ref())?
+                .strip_prefix(' ')
+        }) else {
             return name;
         };
-        variables.swap_remove(index);
         rest = after;
     }
     if rest == command { command } else { name }

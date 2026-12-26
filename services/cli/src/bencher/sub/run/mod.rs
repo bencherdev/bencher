@@ -666,10 +666,15 @@ impl Run {
         }
 
         let end_time = DateTime::now();
-        // If a backdate is set then use it as the start time and calculate the end time from there
+        // If a backdate is set then use it as the start time and calculate the end time from there,
+        // or end at the start time when the end time is out of range
         let (start_time, end_time) = if let Some(backdate) = self.backdate {
             let elapsed = end_time.into_inner() - start_time.into_inner();
-            (backdate, DateTime::from(backdate.into_inner() + elapsed))
+            let end_time = backdate
+                .into_inner()
+                .checked_add_signed(elapsed)
+                .map_or(backdate, DateTime::from);
+            (backdate, end_time)
         } else {
             (start_time, end_time)
         };
@@ -1729,6 +1734,32 @@ mod tests {
             )
             .unwrap();
             assert_eq!(callback, expected);
+        }
+    }
+
+    mod backdate {
+        use bencher_json::BmfVersion;
+        use clap::Parser as _;
+
+        use super::super::{DeclaredBmfVersion, Run};
+        use crate::parser::run::CliRun;
+
+        /// Kills: an end time that is not checked against the range of a time.
+        #[tokio::test]
+        async fn local_run_backdated_to_the_last_time_ends_at_its_start() {
+            let args = ["run", "--project", "my-project", "--file", "Cargo.toml"];
+            let mut run = Run::try_from(CliRun::try_parse_from(args).unwrap()).unwrap();
+            let backdate = chrono::DateTime::<chrono::Utc>::MAX_UTC;
+            run.backdate = Some(backdate.into());
+            let json_new_run = run
+                .generate_report_at(DeclaredBmfVersion::Project(BmfVersion::V0))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (json_new_run.start_time, json_new_run.end_time),
+                (backdate, backdate)
+            );
         }
     }
 

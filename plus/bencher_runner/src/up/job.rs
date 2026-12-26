@@ -775,6 +775,7 @@ pub(crate) mod tests {
     use crate::units::mib_to_bytes;
     use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
+    use bencher_oci::OciError;
 
     /// Construct a `JsonClaimedJob` for testing by building the JSON
     /// with the proper nested structure and deserializing.
@@ -1366,7 +1367,7 @@ pub(crate) mod tests {
             true,
             JobDeadline::start(Duration::from_mins(1)),
             &AtomicBool::new(false),
-            |_deadline| Err(ExecutionError::Setup("the image would not unpack".to_owned()).into()),
+            |_deadline| Err(OciError::LayerExtraction("not an archive".to_owned()).into()),
         );
 
         let outcome = run.finish(false);

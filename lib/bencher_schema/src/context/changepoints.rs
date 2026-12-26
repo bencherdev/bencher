@@ -1,5 +1,7 @@
 use std::{
-    collections::{HashMap, VecDeque, hash_map::Entry},
+    collections::{BTreeMap, HashMap},
+    mem,
+    pin::pin,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicUsize, Ordering},
@@ -15,16 +17,29 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Database, DbConnection};
 use crate::model::project::{
+    ProjectId,
     report::ReportId,
     threshold::{
-        changepoint_pending::{PendingReport, QueuePosition},
+        changepoint_pending::{LinesPage, PendingProjects, PendingReport, QueuePosition},
         changepoint_scan::{Scan, ScanError, WatchedLine},
     },
 };
 
-/// The most reports the task reads from its queue at once. A line that several of them queued is
-/// scanned once.
+/// The most reports of a project the task reads from its queue at once. A line that several of them
+/// queued is scanned once.
 const BATCH: i64 = 64;
+
+/// The most metrics in a batch of more than 1 report. Each page reads all that are left of its
+/// reports.
+const BATCH_METRICS: i64 = 1 << 20;
+
+/// The most lines of a project the task scans in a turn, and so the most in a page. The task holds
+/// 1 page at a time, and 1 page of a report as it adds it.
+const TURN_LINES: usize = 256;
+
+/// How long a project starts pages in a turn, and how long it starts scans of a page once the page
+/// is read. The last of each can end later.
+const TURN: Duration = Duration::from_secs(1);
 
 /// Owns the task that scans each line a changepoint model watches after a report touches it.
 #[derive(Clone)]
@@ -53,15 +68,6 @@ impl HandedOver {
     fn elapsed(self) -> Duration {
         self.waited.saturating_add(self.at.elapsed())
     }
-
-    /// The earlier of the two.
-    fn earlier(self, other: Self) -> Self {
-        if other.elapsed() > self.elapsed() {
-            other
-        } else {
-            self
-        }
-    }
 }
 
 impl Changepoints {
@@ -77,6 +83,7 @@ impl Changepoints {
             connection: Arc::clone(&database.connection),
             reader: database.auth_pool.clone(),
             clock,
+            batch_metrics: BATCH_METRICS,
             read_lines: Arc::new(PendingReport::lines),
             read_line: Arc::new(Scan::read),
         };
@@ -128,23 +135,32 @@ impl Changepoints {
 
 /// What the task's loop drives, apart from the loop so its queue can be tested alone.
 trait Scans {
-    /// Up to `limit` reports in the queue, oldest first, from its start or after `after`, and the
-    /// number of reports it holds, or none if the read fails, which ends the pass.
+    /// The projects with reports in the queue, or none if the read fails, which leaves them to the
+    /// next wake.
+    fn projects(&mut self, log: &Logger) -> impl Future<Output = Option<PendingProjects>> + Send;
+
+    /// The next batch of the project's reports, each with how long it has waited, oldest first, from
+    /// its first or after `after`, up to and with `newest`, or none if the read fails, which leaves
+    /// them to the next wake.
     fn reports(
         &mut self,
         log: &Logger,
+        project: ProjectId,
         after: Option<QueuePosition>,
-        limit: i64,
-    ) -> impl Future<Output = Option<QueueRead>> + Send;
+        newest: QueuePosition,
+    ) -> impl Future<Output = Option<Vec<(PendingReport, Duration)>>> + Send;
 
-    /// The lines of the report that a changepoint model watches now, or none for a report that is
-    /// gone or whose read fails on the database, which keeps its row. A read that panics would
-    /// panic again, so its report has no line, and its row goes.
+    /// Up to `limit` lines of the report that a changepoint model watches now, from its first or
+    /// after `after`, or none for a report that is gone or whose read fails on the database, which
+    /// keeps its row. A read that panics would panic again, so its report has no line left, and its
+    /// row goes.
     fn lines(
         &mut self,
         log: &Logger,
-        report: ReportId,
-    ) -> impl Future<Output = Option<Vec<WatchedLine>>> + Send;
+        report: PendingReport,
+        after: Option<WatchedLine>,
+        limit: usize,
+    ) -> impl Future<Output = Option<LinesPage>> + Send;
 
     /// Scan the line. Once `shutdown` is cancelled, the scan ends at its next step.
     fn scan(
@@ -164,30 +180,23 @@ trait Scans {
     ) -> impl Future<Output = ()> + Send;
 }
 
-/// A read of the queue.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct QueueRead {
-    /// A batch of its reports, each with how long it has waited.
-    reports: Vec<(PendingReport, Duration)>,
-    /// The number of reports it holds.
-    rows: usize,
-}
-
 /// How the scan of a line ended, for the reports that queued it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScanEnd {
     /// Scanned, or failed in a way that a scan again would repeat, as an analysis error or a panic:
     /// its reports are done with it.
     Done,
-    /// Failed on the database, as a busy database fails: its reports keep their rows, so a later
-    /// pass scans it again.
+    /// Failed on the database, as a busy database fails: its reports keep their rows, so it is
+    /// scanned again after the next wake.
     Retry,
 }
 
-/// Scan the lines of the reports in the queue, a pass over it at the start and at each wake, until
-/// `shutdown`. A pass reads the queue oldest first a batch at a time, and scans each line of a
-/// batch once however many of its reports queued it. A report's row goes once every line of it is
-/// scanned, so a report that a pass keeps is scanned again by the next.
+/// Scan the lines of the reports in the queue, at the start and at each wake, until `shutdown`.
+/// Each project with reports left takes 1 turn in each round, however much it has to scan. It reads
+/// its reports oldest first a batch at a time, and the lines of a batch a page at a time, so what
+/// the task holds does not grow with a report. A report's row goes once every line of it is
+/// scanned, and the project reads a row that stays again once it is past its newest report and the
+/// task was woken.
 async fn run<S: Scans>(
     mut scanner: S,
     wake: Arc<Notify>,
@@ -195,183 +204,328 @@ async fn run<S: Scans>(
     log: Logger,
     backlog: Backlog,
 ) {
-    let mut pending = Pending::default();
+    let mut places = HashMap::new();
     loop {
-        let mut after = None;
-        loop {
-            let Some(read) = shutdown
-                .run_until_cancelled(scanner.reports(&log, after, BATCH))
+        let Some(is_over) = round(&mut scanner, &mut places, &shutdown, &log, &backlog).await
+        else {
+            return;
+        };
+        let is_awake = if is_over {
+            if shutdown
+                .run_until_cancelled(wake.notified())
                 .await
-            else {
-                return;
-            };
-            let Some(QueueRead { reports, rows }) = read else {
-                break;
-            };
-            backlog.pending.store(rows, Ordering::Relaxed);
-            let Some((last, _)) = reports.last() else {
-                break;
-            };
-            after = Some(last.position());
-            if !scan_batch(
-                &mut scanner,
-                &mut pending,
-                reports,
-                &shutdown,
-                &log,
-                &backlog,
-            )
-            .await
+                .is_none()
             {
                 return;
             }
-        }
-        if shutdown
-            .run_until_cancelled(wake.notified())
-            .await
-            .is_none()
-        {
-            return;
+            true
+        } else {
+            pin!(wake.notified()).enable()
+        };
+        if is_awake {
+            for place in places.values_mut() {
+                place.is_woken = true;
+            }
         }
     }
 }
 
-/// Scan every line of a batch of reports, each line once, in the order each first arrived, and
-/// delete the row of each report whose lines are all done. Returns false once `shutdown` is
-/// cancelled.
-async fn scan_batch<S: Scans>(
+/// Give a turn to each project with reports left, in the order of their oldest reports, and keep
+/// the places of those alone. Returns whether no project had any left, or none if `shutdown` cuts a
+/// read or a scan.
+async fn round<S: Scans>(
     scanner: &mut S,
-    pending: &mut Pending,
-    reports: Vec<(PendingReport, Duration)>,
+    places: &mut HashMap<ProjectId, Place>,
     shutdown: &CancellationToken,
     log: &Logger,
     backlog: &Backlog,
-) -> bool {
-    for (report, waited) in reports {
-        let Some(lines) = shutdown
-            .run_until_cancelled(scanner.lines(log, report.report_id))
-            .await
-        else {
-            return false;
-        };
-        let Some(lines) = lines else {
-            continue;
-        };
-        if lines.is_empty() {
-            scanner.scanned(log, report, shutdown).await;
-        } else {
-            pending.extend(report, lines, HandedOver::waited(waited));
+) -> Option<bool> {
+    let read = shutdown.run_until_cancelled(scanner.projects(log)).await?;
+    let Some(PendingProjects { projects, reports }) = read else {
+        return Some(true);
+    };
+    backlog.pending.store(reports, Ordering::Relaxed);
+    let mut is_over = true;
+    let mut last_places = mem::take(places);
+    for (project, newest) in projects {
+        let mut place = last_places.remove(&project).unwrap_or_default();
+        if !place.has_left(newest) && mem::take(&mut place.is_woken) {
+            place.after = None;
         }
+        if place.has_left(newest) {
+            is_over = false;
+            place
+                .turn(scanner, project, newest, shutdown, log, backlog)
+                .await?;
+        }
+        places.insert(project, place);
     }
-    while let Some(next) = pending.next() {
-        let end = scanner.scan(log, next.line, shutdown).await;
-        if shutdown.is_cancelled() {
-            return false;
-        }
-        if end == ScanEnd::Done {
-            (backlog.lag)(next.at.elapsed());
-        }
-        for report in pending.scanned(next.reports, end) {
-            scanner.scanned(log, report, shutdown).await;
-        }
-    }
-    !shutdown.is_cancelled()
+    Some(is_over)
 }
 
-/// The lines of a batch waiting for a scan, in the order each arrived, each held once with the
-/// hand-over of the oldest report that queued it and every report waiting on it.
+/// The place of a project in its reports.
 #[derive(Default)]
-struct Pending {
-    order: VecDeque<WatchedLine>,
-    held: HashMap<WatchedLine, Waiting>,
-    /// Each report of the batch with lines waiting or in their scan.
-    reports: HashMap<ReportId, Queued>,
+struct Place {
+    /// The last report read.
+    after: Option<QueuePosition>,
+    /// Whether the task was woken since the project last started from its oldest report.
+    is_woken: bool,
+    /// The walk over the last batch read.
+    walk: Walk,
 }
 
-/// A line that waits for its scan.
-struct Waiting {
-    at: HandedOver,
-    reports: Vec<ReportId>,
+impl Place {
+    /// Whether the project, whose newest report stands at `newest`, has reports left.
+    fn has_left(&self, newest: QueuePosition) -> bool {
+        !self.walk.reports.is_empty() || self.after.is_none_or(|after| after < newest)
+    }
+
+    /// Scan the next lines of the project's batch, or of its next batch, until the end of the batch
+    /// or of the turn. Returns none if `shutdown` cuts a read or a scan.
+    async fn turn<S: Scans>(
+        &mut self,
+        scanner: &mut S,
+        project: ProjectId,
+        newest: QueuePosition,
+        shutdown: &CancellationToken,
+        log: &Logger,
+        backlog: &Backlog,
+    ) -> Option<()> {
+        if self.walk.reports.is_empty() {
+            let reports = shutdown
+                .run_until_cancelled(scanner.reports(log, project, self.after, newest))
+                .await?
+                .unwrap_or_default();
+            self.after = Some(
+                reports
+                    .last()
+                    .map_or(newest, |(report, _)| report.position()),
+            );
+            self.walk = Walk::new(reports);
+        }
+        let ends = Instant::now() + TURN;
+        let mut left = TURN_LINES;
+        while !self.walk.reports.is_empty() && left > 0 && Instant::now() < ends {
+            let lines = self
+                .walk
+                .scan_page(scanner, left, TURN, shutdown, log, backlog)
+                .await?;
+            left = left.saturating_sub(lines);
+        }
+        Some(())
+    }
 }
 
-/// A report of the batch, as the task read its row.
+/// A walk over the lines of a batch of reports, in the order of [`WatchedLine`], so a line that
+/// several of them queued is scanned once, and the last line passed stands for every line before
+/// it.
+#[derive(Default)]
+struct Walk {
+    /// The reports with lines left, in the order of their scopes, and oldest first within one.
+    reports: Vec<Queued>,
+    /// The last line passed.
+    after: Option<WatchedLine>,
+}
+
+/// A report of a batch, as the task read its row.
 struct Queued {
     row: PendingReport,
-    /// The number of its lines waiting or in their scan.
-    lines: usize,
+    at: HandedOver,
     /// Whether the scan of one of its lines failed on the database, so its row stays.
     kept: bool,
 }
 
-/// A line taken for its scan.
-struct Next {
-    line: WatchedLine,
-    at: HandedOver,
-    reports: Vec<ReportId>,
-}
-
-impl Pending {
-    fn extend(&mut self, row: PendingReport, lines: Vec<WatchedLine>, at: HandedOver) {
-        let report = row.report_id;
-        let queued = self.reports.entry(report).or_insert(Queued {
-            row,
-            lines: 0,
-            kept: false,
-        });
-        for line in lines {
-            let waiting = match self.held.entry(line) {
-                Entry::Occupied(held) => {
-                    let waiting = held.into_mut();
-                    waiting.at = waiting.at.earlier(at);
-                    waiting
-                },
-                Entry::Vacant(held) => {
-                    self.order.push_back(held.key().clone());
-                    held.insert(Waiting {
-                        at,
-                        reports: Vec::new(),
-                    })
-                },
-            };
-            if !waiting.reports.contains(&report) {
-                waiting.reports.push(report);
-                queued.lines = queued.lines.saturating_add(1);
-            }
+impl Walk {
+    fn new(reports: Vec<(PendingReport, Duration)>) -> Self {
+        let mut reports = reports
+            .into_iter()
+            .map(|(row, waited)| Queued {
+                row,
+                at: HandedOver::waited(waited),
+                kept: false,
+            })
+            .collect::<Vec<_>>();
+        reports.sort_by_key(|queued| queued.row.scope);
+        Self {
+            reports,
+            after: None,
         }
     }
 
-    fn next(&mut self) -> Option<Next> {
-        let line = self.order.pop_front()?;
-        let Waiting { at, reports } = self.held.remove(&line)?;
-        Some(Next { line, at, reports })
+    /// Read up to `limit` of the next lines, scan the first of them and those that start in less
+    /// than `time` from the end of the read, and delete the row of each report whose lines are all
+    /// done. Returns the number of lines scanned, or none if `shutdown` cuts the read or a scan.
+    async fn scan_page<S: Scans>(
+        &mut self,
+        scanner: &mut S,
+        limit: usize,
+        time: Duration,
+        shutdown: &CancellationToken,
+        log: &Logger,
+        backlog: &Backlog,
+    ) -> Option<usize> {
+        let Page { lines, next } = self.read_page(scanner, limit, shutdown, log).await?;
+        // From the end of the read: a page whose read used up this time would be read again for each
+        // of its lines.
+        let ends = Instant::now() + time;
+        let mut count: usize = 0;
+        for (line, waiting) in lines {
+            if count > 0 && Instant::now() >= ends {
+                return Some(count);
+            }
+            let end = scanner.scan(log, line.clone(), shutdown).await;
+            if shutdown.is_cancelled() {
+                return None;
+            }
+            if end == ScanEnd::Done {
+                (backlog.lag)(waiting.at.elapsed());
+            }
+            for report in waiting.reports {
+                self.line_ended(report, end, scanner, shutdown, log).await;
+            }
+            self.after = Some(line);
+            count = count.saturating_add(1);
+        }
+        if next.is_some() {
+            self.after = next;
+        }
+        Some(count)
     }
 
-    /// The rows to delete, of the reports that waited on a line whose scan ended so: each report
-    /// whose lines are now all done, unless the scan of one of them failed on the database.
-    fn scanned(&mut self, reports: Vec<ReportId>, end: ScanEnd) -> Vec<PendingReport> {
-        reports
-            .into_iter()
-            .filter_map(|report| {
-                let Entry::Occupied(mut queued) = self.reports.entry(report) else {
-                    return None;
-                };
-                let waiting = queued.get_mut();
-                waiting.lines = waiting.lines.saturating_sub(1);
-                waiting.kept |= end == ScanEnd::Retry;
-                if waiting.lines > 0 {
-                    return None;
-                }
-                let Queued { row, kept, .. } = queued.remove();
-                (!kept).then_some(row)
-            })
-            .collect()
+    /// Read the next lines of the reports with the first scope. A report with none left is done.
+    async fn read_page<S: Scans>(
+        &mut self,
+        scanner: &mut S,
+        limit: usize,
+        shutdown: &CancellationToken,
+        log: &Logger,
+    ) -> Option<Page> {
+        let mut page = Page::default();
+        let Some(scope) = self.reports.first().map(|queued| queued.row.scope) else {
+            return Some(page);
+        };
+        let after = self.after.take();
+        for queued in mem::take(&mut self.reports) {
+            if queued.row.scope != scope {
+                self.reports.push(queued);
+                continue;
+            }
+            let lines = shutdown
+                .run_until_cancelled(scanner.lines(log, queued.row, after.clone(), limit))
+                .await?;
+            // A report that is gone, or whose read fails, leaves the walk with its row as it is.
+            let Some(lines) = lines else {
+                continue;
+            };
+            if lines.lines.is_empty() && lines.next.is_none() {
+                queued.done(scanner, shutdown, log).await;
+            } else {
+                page.add(&queued, lines, limit);
+                self.reports.push(queued);
+            }
+        }
+        Some(page)
+    }
+
+    /// Record how the scan of a line ended for a report that waited on it.
+    async fn line_ended<S: Scans>(
+        &mut self,
+        Waits { report, is_last }: Waits,
+        end: ScanEnd,
+        scanner: &mut S,
+        shutdown: &CancellationToken,
+        log: &Logger,
+    ) {
+        let Some(index) = self
+            .reports
+            .iter()
+            .position(|queued| queued.row.report_id == report)
+        else {
+            return;
+        };
+        if let Some(queued) = self.reports.get_mut(index) {
+            queued.kept |= end == ScanEnd::Retry;
+        }
+        if is_last {
+            self.reports
+                .remove(index)
+                .done(scanner, shutdown, log)
+                .await;
+        }
+    }
+}
+
+impl Queued {
+    /// Every line of the report is done, so its row goes, unless one of them failed.
+    async fn done<S: Scans>(self, scanner: &mut S, shutdown: &CancellationToken, log: &Logger) {
+        let Self { row, at: _, kept } = self;
+        if !kept {
+            scanner.scanned(log, row, shutdown).await;
+        }
+    }
+}
+
+/// The next lines of a walk, each once with the reports that wait on it.
+#[derive(Default)]
+struct Page {
+    lines: BTreeMap<WatchedLine, Waiting>,
+    /// The line the next page starts after, or none if no report has a line past the page.
+    next: Option<WatchedLine>,
+}
+
+/// The reports that wait on a line.
+struct Waiting {
+    /// The hand-over of the first, which is the oldest.
+    at: HandedOver,
+    reports: Vec<Waits>,
+}
+
+struct Waits {
+    report: ReportId,
+    /// Whether the line is the last of the report.
+    is_last: bool,
+}
+
+impl Page {
+    /// Add the next lines of a report, and keep the first `limit` lines of the page.
+    fn add(&mut self, queued: &Queued, LinesPage { lines, next }: LinesPage, limit: usize) {
+        let Queued { row, at, kept: _ } = queued;
+        let mut lines = lines.into_iter().peekable();
+        while let Some(line) = lines.next() {
+            let waits = Waits {
+                report: row.report_id,
+                is_last: next.is_none() && lines.peek().is_none(),
+            };
+            self.lines
+                .entry(line)
+                .or_insert_with(|| Waiting {
+                    at: *at,
+                    reports: Vec::new(),
+                })
+                .reports
+                .push(waits);
+        }
+        // Past where the read of any report ends, that report may hold a line the page leaves out.
+        self.next = match (self.next.take(), next) {
+            (Some(end), Some(next)) => Some(end.min(next)),
+            (end, next) => end.or(next),
+        };
+        if let Some(next) = &self.next {
+            self.lines.retain(|line, _| line <= next);
+        }
+        if self.lines.len() > limit {
+            while self.lines.len() > limit {
+                self.lines.pop_last();
+            }
+            self.next = self.lines.last_key_value().map(|(line, _)| line.clone());
+        }
     }
 }
 
 /// What the task measures of its backlog.
 #[derive(Clone)]
 struct Backlog {
-    /// The number of reports in the queue, as of its latest read.
+    /// The number of reports in the queue, as of the start of the round.
     pending: Arc<AtomicUsize>,
     /// Takes each scan's lag: the time from the hand-over of the oldest report that queued its line
     /// to the end of the scan. A scan cut short by shutdown, or that failed on the database, has
@@ -413,6 +567,8 @@ struct Scanner {
     connection: Arc<tokio::sync::Mutex<DbConnection>>,
     reader: Pool<ConnectionManager<DbConnection>>,
     clock: Clock,
+    /// [`BATCH_METRICS`], apart from the scanner so a test can reach it.
+    batch_metrics: i64,
     read_lines: ReadLines,
     read_line: ReadLine,
 }
@@ -420,7 +576,12 @@ struct Scanner {
 /// How the task reads a report's lines: [`PendingReport::lines`], apart from the scanner so a test
 /// can fail it.
 type ReadLines = Arc<
-    dyn Fn(&mut DbConnection, ReportId) -> diesel::QueryResult<Option<Vec<WatchedLine>>>
+    dyn Fn(
+            &PendingReport,
+            &mut DbConnection,
+            Option<&WatchedLine>,
+            usize,
+        ) -> diesel::QueryResult<Option<LinesPage>>
         + Send
         + Sync,
 >;
@@ -439,45 +600,54 @@ type ReadLine = Arc<
 >;
 
 impl Scans for Scanner {
+    async fn projects(&mut self, log: &Logger) -> Option<PendingProjects> {
+        self.read_blocking(log, PendingReport::projects).await.ok()
+    }
+
     async fn reports(
         &mut self,
         log: &Logger,
+        project: ProjectId,
         after: Option<QueuePosition>,
-        limit: i64,
-    ) -> Option<QueueRead> {
-        let (reports, rows) = self
+        newest: QueuePosition,
+    ) -> Option<Vec<(PendingReport, Duration)>> {
+        let metrics = self.batch_metrics;
+        let reports = self
             .read_blocking(log, move |conn| {
-                Ok((
-                    PendingReport::oldest(conn, after, limit)?,
-                    PendingReport::count(conn)?,
-                ))
+                PendingReport::oldest(conn, project, after, newest, BATCH, metrics)
             })
             .await
             .ok()?;
         let now = self.clock.now();
-        let reports = reports
-            .into_iter()
-            .map(|report| {
-                let waited = Duration::try_from_secs_f64(report.created.elapsed_secs(now))
-                    .unwrap_or(Duration::ZERO);
-                (report, waited)
-            })
-            .collect();
-        Some(QueueRead {
-            reports,
-            rows: usize::try_from(rows).unwrap_or_default(),
-        })
+        Some(
+            reports
+                .into_iter()
+                .map(|report| {
+                    let waited = Duration::try_from_secs_f64(report.created.elapsed_secs(now))
+                        .unwrap_or(Duration::ZERO);
+                    (report, waited)
+                })
+                .collect(),
+        )
     }
 
-    async fn lines(&mut self, log: &Logger, report: ReportId) -> Option<Vec<WatchedLine>> {
+    async fn lines(
+        &mut self,
+        log: &Logger,
+        report: PendingReport,
+        after: Option<WatchedLine>,
+        limit: usize,
+    ) -> Option<LinesPage> {
         let read_lines = Arc::clone(&self.read_lines);
         match self
-            .read_blocking(log, move |conn| read_lines(conn, report))
+            .read_blocking(log, move |conn| {
+                read_lines(&report, conn, after.as_ref(), limit)
+            })
             .await
         {
             Ok(lines) => lines,
             Err(ReadFailed::Database) => None,
-            Err(ReadFailed::Panicked) => Some(Vec::new()),
+            Err(ReadFailed::Panicked) => Some(LinesPage::default()),
         }
     }
 
@@ -582,7 +752,8 @@ enum ReadFailed {
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::{HashMap, HashSet},
+        collections::{BTreeSet, HashMap, HashSet},
+        ops::RangeInclusive,
         sync::{
             Arc, Mutex,
             atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -597,6 +768,7 @@ mod tests {
         connection::SimpleConnection as _,
         r2d2::{ConnectionManager, Pool},
     };
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
     use slog::{Drain as _, Logger};
     use tokio::sync::{
@@ -606,7 +778,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::{
-        BATCH, Backlog, Changepoints, QueueRead, ReadLine, ReadLines, ScanEnd, Scanner, Scans,
+        BATCH, BATCH_METRICS, Backlog, Changepoints, ReadLine, ReadLines, ScanEnd, Scanner, Scans,
+        TURN, TURN_LINES, Walk,
     };
     use crate::{
         context::DbConnection,
@@ -620,7 +793,9 @@ mod tests {
             threshold::{
                 ThresholdId,
                 changepoint::{ChangepointId, ChangepointLine, ChangepointState, QueryChangepoint},
-                changepoint_pending::{PendingReport, PendingReportId, QueuePosition},
+                changepoint_pending::{
+                    LinesPage, PendingProjects, PendingReport, PendingReportId, QueuePosition,
+                },
                 changepoint_scan::{
                     Scan, ScanError, WatchedLine,
                     tests::{Capture, Line},
@@ -645,6 +820,18 @@ mod tests {
             },
             threshold_id: ThresholdId::from_raw(1),
         }
+    }
+
+    fn of_project(project: i32, benchmark: i32) -> WatchedLine {
+        let mut line = line(benchmark);
+        line.line.project_id = ProjectId::from_raw(project);
+        line
+    }
+
+    fn on_head(head: i32, benchmark: i32) -> WatchedLine {
+        let mut line = line(benchmark);
+        line.line.head_id = HeadId::from_raw(head);
+        line
     }
 
     fn report(number: i32) -> ReportId {
@@ -679,10 +866,22 @@ mod tests {
         /// The queue's rows, each with how long it has waited.
         rows: Arc<Mutex<Vec<(PendingReport, Duration)>>>,
         deleted: Arc<Mutex<Vec<ReportId>>>,
+        /// The number of lines scanned when each row was deleted.
+        scanned_at_delete: Arc<Mutex<Vec<usize>>>,
         /// The lines whose scans fail on the database.
         failing: Arc<Mutex<HashSet<WatchedLine>>>,
-        /// The number of the next reads of the queue that fail.
+        /// The number of the next reads of the queue's projects that fail.
         failing_reads: Arc<AtomicUsize>,
+        /// The number of the next reads of a project's reports that fail.
+        failing_projects: Arc<Mutex<HashMap<ProjectId, usize>>>,
+        /// The lines of the reports that no model watches, which a page passes and leaves out.
+        unwatched: Arc<Mutex<HashSet<WatchedLine>>>,
+        /// The report of each page read.
+        pages: Arc<Mutex<Vec<ReportId>>>,
+        /// How long the read of a page takes.
+        page_takes: Duration,
+        /// How long a scan takes, apart from its permit.
+        scan_takes: Duration,
     }
 
     impl Held {
@@ -693,8 +892,14 @@ mod tests {
                 lines: Arc::new(Mutex::new(HashMap::new())),
                 rows: Arc::new(Mutex::new(Vec::new())),
                 deleted: Arc::new(Mutex::new(Vec::new())),
+                scanned_at_delete: Arc::new(Mutex::new(Vec::new())),
                 failing: Arc::new(Mutex::new(HashSet::new())),
                 failing_reads: Arc::new(AtomicUsize::new(0)),
+                failing_projects: Arc::new(Mutex::new(HashMap::new())),
+                unwatched: Arc::new(Mutex::new(HashSet::new())),
+                pages: Arc::new(Mutex::new(Vec::new())),
+                page_takes: Duration::ZERO,
+                scan_takes: Duration::ZERO,
             }
         }
 
@@ -703,6 +908,7 @@ mod tests {
         /// again.
         fn queue_waited(&self, number: i32, lines: Vec<WatchedLine>, waited: Duration) -> ReportId {
             let report_id = report(number);
+            let scope = lines.first().unwrap_or(&line(1)).scope();
             self.lines
                 .lock()
                 .expect("a record")
@@ -719,6 +925,7 @@ mod tests {
                         report_id,
                         stamp: 0,
                         created,
+                        scope,
                     },
                     waited,
                 ));
@@ -750,12 +957,10 @@ mod tests {
     }
 
     impl Scans for Held {
-        fn reports(
+        fn projects(
             &mut self,
             _log: &Logger,
-            after: Option<QueuePosition>,
-            limit: i64,
-        ) -> impl Future<Output = Option<QueueRead>> + Send {
+        ) -> impl Future<Output = Option<PendingProjects>> + Send {
             if self
                 .failing_reads
                 .try_update(Ordering::SeqCst, Ordering::SeqCst, |reads| {
@@ -765,26 +970,89 @@ mod tests {
             {
                 return std::future::ready(None);
             }
-            let rows = self.rows.lock().expect("a record");
-            let mut reports = rows
+            let mut rows = self.rows.lock().expect("a record").clone();
+            rows.sort_by_key(|(row, _)| row.position());
+            let mut projects: Vec<(ProjectId, QueuePosition)> = Vec::new();
+            for (row, _) in &rows {
+                let project_id = row.scope.project_id;
+                if let Some((_, newest)) = projects.iter_mut().find(|(id, _)| *id == project_id) {
+                    *newest = row.position();
+                } else {
+                    projects.push((project_id, row.position()));
+                }
+            }
+            std::future::ready(Some(PendingProjects {
+                projects,
+                reports: rows.len(),
+            }))
+        }
+
+        fn reports(
+            &mut self,
+            _log: &Logger,
+            project: ProjectId,
+            after: Option<QueuePosition>,
+            newest: QueuePosition,
+        ) -> impl Future<Output = Option<Vec<(PendingReport, Duration)>>> + Send {
+            if let Some(reads) = self
+                .failing_projects
+                .lock()
+                .expect("a record")
+                .get_mut(&project)
+                && *reads > 0
+            {
+                *reads -= 1;
+                return std::future::ready(None);
+            }
+            let mut reports = self
+                .rows
+                .lock()
+                .expect("a record")
                 .iter()
-                .filter(|(row, _)| after.is_none_or(|after| row.position().key() > after.key()))
+                .filter(|(row, _)| {
+                    row.scope.project_id == project
+                        && row.position() <= newest
+                        && after.is_none_or(|after| row.position() > after)
+                })
                 .copied()
                 .collect::<Vec<_>>();
-            reports.sort_by_key(|(row, _)| row.position().key());
-            reports.truncate(usize::try_from(limit).expect("a limit"));
-            std::future::ready(Some(QueueRead {
-                reports,
-                rows: rows.len(),
-            }))
+            reports.sort_by_key(|(row, _)| row.position());
+            reports.truncate(usize::try_from(BATCH).expect("a batch"));
+            std::future::ready(Some(reports))
         }
 
         fn lines(
             &mut self,
             _log: &Logger,
-            report: ReportId,
-        ) -> impl Future<Output = Option<Vec<WatchedLine>>> + Send {
-            std::future::ready(self.lines.lock().expect("a record").get(&report).cloned())
+            report: PendingReport,
+            after: Option<WatchedLine>,
+            limit: usize,
+        ) -> impl Future<Output = Option<LinesPage>> + Send {
+            let lines = self.lines.lock().expect("a record");
+            let unwatched = self.unwatched.lock().expect("a record");
+            self.pages.lock().expect("a record").push(report.report_id);
+            let page = lines.get(&report.report_id).map(|lines| {
+                let mut lines = lines
+                    .iter()
+                    .filter(|line| after.as_ref().is_none_or(|after| *line > after))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                lines.sort();
+                let is_last = lines.len() <= limit;
+                lines.truncate(limit);
+                LinesPage {
+                    next: lines.last().filter(|_| !is_last).cloned(),
+                    lines: lines
+                        .into_iter()
+                        .filter(|line| !unwatched.contains(line))
+                        .collect(),
+                }
+            });
+            let takes = self.page_takes;
+            async move {
+                pass_time(takes).await;
+                page
+            }
         }
 
         async fn scan(
@@ -794,6 +1062,7 @@ mod tests {
             shutdown: &CancellationToken,
         ) -> ScanEnd {
             self.scanned.lock().expect("a record").push(line.clone());
+            pass_time(self.scan_takes).await;
             if let Some(permit) = shutdown.run_until_cancelled(self.permits.acquire()).await {
                 permit.expect("an open semaphore").forget();
             }
@@ -819,9 +1088,20 @@ mod tests {
                         .lock()
                         .expect("a record")
                         .push(report.report_id);
+                    self.scanned_at_delete
+                        .lock()
+                        .expect("a record")
+                        .push(self.scans().len());
                 }
             }
             std::future::ready(())
+        }
+    }
+
+    /// Wait `time`, or not at all for none, so a queue that takes no time needs no clock.
+    async fn pass_time(time: Duration) {
+        if !time.is_zero() {
+            tokio::time::sleep(time).await;
         }
     }
 
@@ -888,6 +1168,122 @@ mod tests {
 
         shutdown.cancel();
         changepoints.drain(&log()).await;
+    }
+
+    // Kills a report cut at its first page, a page that starts again at its first line, which scans
+    // a line twice or never ends, a row deleted at the end of a page before its report's last, and
+    // a line of 2 long reports scanned once for each.
+    #[tokio::test(start_paused = true)]
+    async fn a_report_longer_than_a_page_keeps_its_row_until_its_last_line_is_scanned() {
+        let count = i32::try_from(TURN_LINES).expect("a turn");
+        let lines = |range: RangeInclusive<i32>| range.map(line).collect::<Vec<_>>();
+        let held = Held::new(TURN_LINES);
+        let long = held.queue(1, lines(1..=2 * count + 1));
+        let shorter = held.queue(2, lines(2..=count + 1));
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        settle().await;
+        assert_eq!(held.scans(), lines(1..=count + 1));
+        assert_eq!(held.deleted(), []);
+        held.permits.add_permits(1);
+        settle().await;
+        assert_eq!(held.deleted(), [shorter]);
+        held.permits.add_permits(TURN_LINES - 1);
+        settle().await;
+        assert_eq!(held.scans(), lines(1..=2 * count + 1));
+        assert_eq!(held.deleted(), [shorter], "the last line is in its scan");
+        held.permits.add_permits(1);
+        settle().await;
+        assert_eq!(held.deleted(), [shorter, long]);
+        assert_eq!(held.scans(), lines(1..=2 * count + 1));
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    #[hegel::composite]
+    fn queued_lines(tc: &TestCase) -> Vec<WatchedLine> {
+        let head = tc.draw_named("head", gs::integers::<i32>().min_value(1).max_value(2));
+        let lines = tc.draw_named(
+            "lines",
+            gs::vecs(gs::integers::<i32>().min_value(1).max_value(8)).max_size(8),
+        );
+        lines
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|number| on_head(head, number))
+            .collect()
+    }
+
+    // Kills a page past its limit, a walk that scans a line twice, out of order, or never, that
+    // mixes the lines of 2 heads, that passes the lines of a report whose page ends before those of
+    // another, or that never ends, and a row deleted before its report's last line, later than it,
+    // or never.
+    //
+    // The first report's page ends at a line that no model watches, before the lines of the second.
+    #[hegel::test]
+    #[hegel::explicit_test_case(reports = vec![vec![line(1), line(2), line(3)], vec![line(4), line(5), line(6)]], unwatched_of = vec![vec![line(1), line(2)]], limit = 2_usize, is_late = false)]
+    fn property_a_walk_scans_each_line_once_and_deletes_each_row_at_its_last_line(tc: TestCase) {
+        let reports = tc.draw(gs::vecs(queued_lines()).min_size(1).max_size(6));
+        let unwatched_of = tc.draw(gs::vecs(queued_lines()).max_size(2));
+        let unwatched = unwatched_of.concat();
+        let limit = tc.draw(gs::integers::<usize>().min_value(1).max_value(9));
+        let is_late = tc.draw(gs::booleans());
+        let mut held = Held::new(usize::MAX >> 4);
+        held.unwatched
+            .lock()
+            .expect("a record")
+            .extend(unwatched.clone());
+        for (number, lines) in (1..).zip(&reports) {
+            held.queue(number, lines.clone());
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let (log, shutdown) = (log(), CancellationToken::new());
+            // Each page with no time for its scans scans 1 line.
+            let time = if is_late { Duration::ZERO } else { TURN * 64 };
+            let mut walk = Walk::new(held.rows.lock().expect("a record").clone());
+            while !walk.reports.is_empty() {
+                let before = held.scans().len();
+                let scanned = walk
+                    .scan_page(&mut held, limit, time, &shutdown, &log, &backlog().0)
+                    .await
+                    .expect("no shutdown");
+                assert_eq!(held.scans().len() - before, scanned);
+                assert!(scanned <= limit, "a page past its limit");
+            }
+        });
+
+        let scans = held.scans();
+        let lines = reports
+            .iter()
+            .flatten()
+            .filter(|line| !unwatched.contains(line))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        assert_eq!(scans, lines.into_iter().collect::<Vec<_>>());
+        assert_eq!(held.queued(), []);
+        let deleted = held.deleted();
+        let at = held.scanned_at_delete.lock().expect("a record").clone();
+        for (number, lines) in (1..).zip(&reports) {
+            let index = deleted
+                .iter()
+                .position(|deleted| *deleted == report(number))
+                .expect("a deleted row");
+            let through = lines
+                .iter()
+                .filter_map(|line| scans.iter().position(|scanned| scanned == line))
+                .max()
+                .map_or(0, |last| last + 1);
+            assert!(at[index] >= through, "a row deleted before its last line");
+            if lines.last().is_some_and(|line| !unwatched.contains(line)) {
+                assert_eq!(at[index], through);
+            }
+        }
     }
 
     // Kills a row deleted before every line of its report is scanned, or never deleted: one
@@ -1092,6 +1488,291 @@ mod tests {
         changepoints.drain(&log()).await;
     }
 
+    // Kills a project that scans every line of a report before another project scans any, a turn past
+    // its share of lines, a place that a turn loses, which starts the report again, and a turn that
+    // starts with the next batch of a project in place of the next project.
+    #[tokio::test(start_paused = true)]
+    async fn a_project_scans_a_share_of_its_lines_and_then_the_next_project_takes_its_turn() {
+        let share = i32::try_from(TURN_LINES).expect("a turn");
+        let of = |project: i32, range: RangeInclusive<i32>| {
+            range
+                .map(|number| of_project(project, number))
+                .collect::<Vec<_>>()
+        };
+        let held = Held::new(usize::MAX >> 4);
+        let large = held.queue(1, of(1, 1..=2 * share + 1));
+        let next = held.queue(2, of(1, 1..=1));
+        let small = held.queue(3, of(2, 1..=2));
+        let other = held.queue(4, of(3, 1..=1));
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        settle().await;
+        assert_eq!(
+            held.scans(),
+            [
+                of(1, 1..=share),
+                of(2, 1..=2),
+                of(3, 1..=1),
+                of(1, share + 1..=2 * share + 1),
+            ]
+            .concat()
+        );
+        assert_eq!(held.deleted(), [next, small, other, large]);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a turn measured by its lines alone, so a few slow lines of a project hold up every
+    // other, one that ends before its first scan, which never gets past it, and one that scans a
+    // line again after its end.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_ends_at_the_first_scan_that_ends_after_its_time() {
+        let held = Held::new(0);
+        held.queue(
+            1,
+            vec![of_project(1, 1), of_project(1, 2), of_project(1, 3)],
+        );
+        held.queue(2, vec![of_project(2, 1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        settle().await;
+        // The first scan ends within the turn, and the second at its end.
+        for wait in [TURN / 2, TURN / 2, TURN, TURN] {
+            tokio::time::advance(wait).await;
+            held.permits.add_permits(1);
+            settle().await;
+        }
+        assert_eq!(
+            held.scans(),
+            [
+                of_project(1, 1),
+                of_project(1, 2),
+                of_project(2, 1),
+                of_project(1, 3)
+            ]
+        );
+        assert_eq!(held.queued(), []);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a page whose read uses up the time of its scans, so a turn scans 1 line of it and the
+    // next reads the rest of it again.
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_is_slow_to_read_still_has_a_turn_of_time_for_its_scans() {
+        let mut held = Held::new(usize::MAX >> 4);
+        held.page_takes = TURN;
+        held.scan_takes = TURN / 4;
+        let of = |range: RangeInclusive<i32>| range.map(|number| of_project(1, number));
+        let slow = held.queue(1, of(1..=8).collect());
+        let other = held.queue(2, vec![of_project(2, 1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        while !held.queued().is_empty() {
+            tokio::time::sleep(TURN).await;
+        }
+        assert_eq!(
+            held.scans(),
+            of(1..=4)
+                .chain([of_project(2, 1)])
+                .chain(of(5..=8))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(*held.pages.lock().expect("a record"), [slow, other, slow]);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a turn that goes on for as long as its pages have no line to scan, which holds up every
+    // other project for the reads of a whole report.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_starts_no_page_after_its_time() {
+        let mut held = Held::new(usize::MAX >> 4);
+        held.page_takes = TURN / 2;
+        let lines = (1..=4 * i32::try_from(TURN_LINES).expect("a turn") + 1)
+            .map(|number| of_project(1, number))
+            .collect::<Vec<_>>();
+        held.unwatched
+            .lock()
+            .expect("a record")
+            .extend(lines.clone());
+        let unwatched = held.queue(1, lines);
+        let other = held.queue(2, vec![of_project(2, 1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        while !held.queued().is_empty() {
+            tokio::time::sleep(TURN).await;
+        }
+        assert_eq!(held.scans(), [of_project(2, 1)]);
+        assert_eq!(
+            *held.pages.lock().expect("a record"),
+            [unwatched, unwatched, other, unwatched, unwatched, unwatched]
+        );
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a wake that is not used up, after which a line that stays busy on the database is
+    // scanned again and again with no wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_row_that_keeps_failing_is_scanned_once_more_for_each_wake() {
+        let held = Held::new(8);
+        held.failing.lock().expect("a record").insert(line(1));
+        let failing = held.queue(1, vec![line(1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        settle().await;
+        assert_eq!(held.scans(), [line(1)]);
+        for scans in 2..=3 {
+            changepoints.wake();
+            settle().await;
+            assert_eq!(held.scans(), vec![line(1); scans]);
+        }
+        assert_eq!(held.queued(), [failing]);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a row that its report wrote again, or whose line failed on the database, that waits for
+    // the end of another project's lines after a wake, and one read again before the wake.
+    #[tokio::test(start_paused = true)]
+    async fn a_row_that_stays_is_read_again_after_a_wake_while_another_project_has_lines_left() {
+        let share = i32::try_from(TURN_LINES).expect("a turn");
+        let held = Held::new(0);
+        held.failing
+            .lock()
+            .expect("a record")
+            .insert(of_project(3, 1));
+        held.queue(
+            1,
+            (1..=5 * share)
+                .map(|number| of_project(1, number))
+                .collect(),
+        );
+        held.queue(2, vec![of_project(2, 1)]);
+        held.queue(3, vec![of_project(3, 1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+        let others = |held: &Held| {
+            held.scans()
+                .into_iter()
+                .filter(|line| line.line.project_id != ProjectId::from_raw(1))
+                .collect::<Vec<_>>()
+        };
+
+        held.permits.add_permits(TURN_LINES);
+        settle().await;
+        assert_eq!(others(&held), [of_project(2, 1)]);
+        // The report writes its row again during its scan, and its wake is still to come.
+        held.queue(2, vec![of_project(2, 1)]);
+        held.permits.add_permits(2 + TURN_LINES);
+        settle().await;
+        assert_eq!(others(&held), [of_project(2, 1), of_project(3, 1)]);
+        // The first project ends its turn, and takes the first turn of the next round.
+        changepoints.wake();
+        held.permits.add_permits(2 * TURN_LINES + 2);
+        settle().await;
+        assert_eq!(
+            others(&held),
+            [
+                of_project(2, 1),
+                of_project(3, 1),
+                of_project(2, 1),
+                of_project(3, 1)
+            ],
+            "the first project still has a turn of lines left"
+        );
+        assert_eq!(held.queued(), [report(1), report(3)]);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a wake that takes a project back to its oldest report before its newest, so with a wake
+    // in each round, the rows that stay hold up the reports after them.
+    #[tokio::test(start_paused = true)]
+    async fn a_batch_that_stays_does_not_hold_up_the_next_batch_at_each_wake() {
+        let held = Held::new(0);
+        held.failing.lock().expect("a record").insert(line(1));
+        let count = i32::try_from(BATCH).expect("a batch");
+        for number in 1..=count {
+            held.queue(number, vec![line(1)]);
+        }
+        let next = held.queue(count + 1, vec![line(2)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        for _ in 0..3 {
+            settle().await;
+            changepoints.wake();
+            held.permits.add_permits(1);
+        }
+        settle().await;
+        assert_eq!(held.scans(), [line(1), line(2), line(1), line(1)]);
+        assert_eq!(held.deleted(), [next]);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
+    // Kills a failed read of the reports of a project that ends the turns of the others, that is
+    // tried again with no wake, which spins on a database that stays busy, or that loses the
+    // reports.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_read_of_a_projects_reports_leaves_them_to_the_next_wake() {
+        let held = Held::new(0);
+        let count = i32::try_from(BATCH).expect("a batch");
+        for number in 1..=count {
+            held.queue(number, vec![of_project(1, 1)]);
+        }
+        let failed = held.queue(count + 1, vec![of_project(1, 2)]);
+        let read = held.queue(count + 2, vec![of_project(2, 1)]);
+        let shutdown = CancellationToken::new();
+        let changepoints = Changepoints::start(log(), held.clone(), shutdown.clone(), backlog().0);
+
+        settle().await;
+        // The read of the second batch of project 1 fails.
+        let project = ProjectId::from_raw(1);
+        held.failing_projects
+            .lock()
+            .expect("a record")
+            .insert(project, 8);
+        held.permits.add_permits(3);
+        settle().await;
+        assert_eq!(held.scans(), [of_project(1, 1), of_project(2, 1)]);
+        assert_eq!(held.deleted().last(), Some(&read));
+        assert_eq!(held.queued(), [failed]);
+        assert_eq!(
+            held.failing_projects
+                .lock()
+                .expect("a record")
+                .remove(&project),
+            Some(7),
+            "1 read failed"
+        );
+
+        changepoints.wake();
+        settle().await;
+        assert_eq!(
+            held.scans(),
+            [of_project(1, 1), of_project(2, 1), of_project(1, 2)]
+        );
+        assert_eq!(held.queued(), []);
+
+        shutdown.cancel();
+        changepoints.drain(&log()).await;
+    }
+
     // Kills a lag measured from the newest report that queued a line, from when the task read the
     // report rather than its hand-over, or to the start of the scan.
     #[tokio::test(start_paused = true)]
@@ -1186,9 +1867,9 @@ mod tests {
         }
 
         fn queued(&self) -> usize {
-            PendingReport::oldest(&mut connect(&self.path), None, i64::MAX)
+            PendingReport::projects(&mut connect(&self.path))
                 .unwrap()
-                .len()
+                .reports
         }
 
         fn scanner(&self, read_line: ReadLine) -> Scanner {
@@ -1244,6 +1925,7 @@ mod tests {
                 .build(ConnectionManager::<DbConnection>::new(path))
                 .unwrap(),
             clock: Clock::Custom(Arc::new(|| DateTime::TEST)),
+            batch_metrics: BATCH_METRICS,
             read_lines: Arc::new(PendingReport::lines),
             read_line,
         }
@@ -1458,7 +2140,7 @@ mod tests {
         );
     }
 
-    /// 3 lines of one threshold with a step from 100 to 110 at version 20, written by the same
+    /// Lines of one threshold with a step from 100 to 110 at version 20, written by the same
     /// reports, each report queued as its request queues it.
     struct Batch {
         _dir: tempfile::TempDir,
@@ -1484,13 +2166,18 @@ mod tests {
     );
 
     impl Batch {
-        /// The 3 lines, each with a candidate found by the scans of 2 reports, and a third report
-        /// queued and not yet scanned.
+        /// 3 lines, each with a candidate found by the scans of 2 reports, and a third report queued
+        /// and not yet scanned.
         async fn new() -> Self {
+            Self::with_lines(3).await
+        }
+
+        async fn with_lines(lines: usize) -> Self {
             let (dir, path, conn) = database();
             let mut line = Line::on(conn, log());
-            line.add_line();
-            line.add_line();
+            for _ in 1..lines {
+                line.add_line();
+            }
             line.level(100.0, 20);
             line.level(110.0, 5);
             let mut batch = Self {
@@ -1566,6 +2253,7 @@ mod tests {
             let ended = Arc::new(Notify::new());
             let passing = Passing {
                 scans,
+                read: false,
                 ended: Arc::clone(&ended),
             };
             let changepoints = Changepoints::start(log(), passing, shutdown.clone(), backlog().0);
@@ -1627,7 +2315,7 @@ mod tests {
                     (id, changepoint, mean_after.to_bits(), points_hash, created)
                 })
                 .collect();
-            let queued = PendingReport::oldest(&mut conn, None, i64::MAX).unwrap();
+            let queued = PendingReport::queued(&mut conn);
             (changepoints, scans, queued)
         }
 
@@ -1667,17 +2355,28 @@ mod tests {
     }
 
     impl Scans for Stopping {
+        async fn projects(&mut self, log: &Logger) -> Option<PendingProjects> {
+            self.scanner.projects(log).await
+        }
+
         async fn reports(
             &mut self,
             log: &Logger,
+            project: ProjectId,
             after: Option<QueuePosition>,
-            limit: i64,
-        ) -> Option<QueueRead> {
-            self.scanner.reports(log, after, limit).await
+            newest: QueuePosition,
+        ) -> Option<Vec<(PendingReport, Duration)>> {
+            self.scanner.reports(log, project, after, newest).await
         }
 
-        async fn lines(&mut self, log: &Logger, report: ReportId) -> Option<Vec<WatchedLine>> {
-            self.scanner.lines(log, report).await
+        async fn lines(
+            &mut self,
+            log: &Logger,
+            report: PendingReport,
+            after: Option<WatchedLine>,
+            limit: usize,
+        ) -> Option<LinesPage> {
+            self.scanner.lines(log, report, after, limit).await
         }
 
         async fn scan(
@@ -1704,29 +2403,43 @@ mod tests {
         }
     }
 
-    /// A scanner that signals the end of each pass over the queue: a read of it that finds no
-    /// report.
+    /// A scanner that signals the end of each pass over a queue of 1 batch: the read of its projects
+    /// after the turn of the batch.
     struct Passing<S> {
         scans: S,
+        /// Whether the batch is read.
+        read: bool,
         ended: Arc<Notify>,
     }
 
     impl<S: Scans + Send> Scans for Passing<S> {
+        async fn projects(&mut self, log: &Logger) -> Option<PendingProjects> {
+            let projects = self.scans.projects(log).await;
+            if std::mem::take(&mut self.read) {
+                self.ended.notify_one();
+            }
+            projects
+        }
+
         async fn reports(
             &mut self,
             log: &Logger,
+            project: ProjectId,
             after: Option<QueuePosition>,
-            limit: i64,
-        ) -> Option<QueueRead> {
-            let read = self.scans.reports(log, after, limit).await;
-            if read.as_ref().is_none_or(|read| read.reports.is_empty()) {
-                self.ended.notify_one();
-            }
-            read
+            newest: QueuePosition,
+        ) -> Option<Vec<(PendingReport, Duration)>> {
+            self.read = true;
+            self.scans.reports(log, project, after, newest).await
         }
 
-        async fn lines(&mut self, log: &Logger, report: ReportId) -> Option<Vec<WatchedLine>> {
-            self.scans.lines(log, report).await
+        async fn lines(
+            &mut self,
+            log: &Logger,
+            report: PendingReport,
+            after: Option<WatchedLine>,
+            limit: usize,
+        ) -> Option<LinesPage> {
+            self.scans.lines(log, report, after, limit).await
         }
 
         async fn scan(
@@ -1811,7 +2524,9 @@ mod tests {
     /// Where a test stops the task as a killed process stops, with no shutdown and no drain.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum KillAt {
-        /// During a read of the queue.
+        /// During a read of the queue's projects.
+        Projects,
+        /// During a read of a project's reports.
         Reports,
         /// During the read of a report's lines.
         Lines,
@@ -1844,19 +2559,31 @@ mod tests {
     }
 
     impl Scans for Killing {
+        async fn projects(&mut self, log: &Logger) -> Option<PendingProjects> {
+            self.step(KillAt::Projects).await;
+            self.scanner.projects(log).await
+        }
+
         async fn reports(
             &mut self,
             log: &Logger,
+            project: ProjectId,
             after: Option<QueuePosition>,
-            limit: i64,
-        ) -> Option<QueueRead> {
+            newest: QueuePosition,
+        ) -> Option<Vec<(PendingReport, Duration)>> {
             self.step(KillAt::Reports).await;
-            self.scanner.reports(log, after, limit).await
+            self.scanner.reports(log, project, after, newest).await
         }
 
-        async fn lines(&mut self, log: &Logger, report: ReportId) -> Option<Vec<WatchedLine>> {
+        async fn lines(
+            &mut self,
+            log: &Logger,
+            report: PendingReport,
+            after: Option<WatchedLine>,
+            limit: usize,
+        ) -> Option<LinesPage> {
             self.step(KillAt::Lines).await;
-            self.scanner.lines(log, report).await
+            self.scanner.lines(log, report, after, limit).await
         }
 
         async fn scan(
@@ -1883,8 +2610,13 @@ mod tests {
     /// Kill a task at the step `at`, once it has passed it `skip` times, with `reports` reports
     /// queued, and assert that a new task on the same database ends as a run with no kill.
     async fn kill_at(reports: usize, skip: usize, at: KillAt) {
-        let mut unbroken = Batch::new().await;
-        let mut killed = Batch::new().await;
+        kill_with_lines_at(3, reports, skip, at).await;
+    }
+
+    /// As [`kill_at`], with `lines` lines in each report.
+    async fn kill_with_lines_at(lines: usize, reports: usize, skip: usize, at: KillAt) {
+        let mut unbroken = Batch::with_lines(lines).await;
+        let mut killed = Batch::with_lines(lines).await;
         for batch in [&mut unbroken, &mut killed] {
             for _ in 1..reports {
                 batch.line.level(110.0, 1);
@@ -1923,6 +2655,7 @@ mod tests {
     // next start scans into another state than a run with no kill.
     #[tokio::test]
     async fn a_kill_during_a_read_of_the_queue_ends_as_a_run_with_no_kill() {
+        kill_at(1, 0, KillAt::Projects).await;
         kill_at(1, 0, KillAt::Reports).await;
     }
 
@@ -1937,6 +2670,43 @@ mod tests {
     #[tokio::test]
     async fn a_kill_during_the_read_of_a_later_reports_lines_ends_as_a_run_with_no_kill() {
         kill_at(2, 1, KillAt::Lines).await;
+    }
+
+    // Kills a kill between the pages of a report after which the next start loses the lines of a
+    // page, or counts the scans of the first page twice.
+    #[tokio::test]
+    async fn a_kill_during_the_read_of_a_later_page_ends_as_a_run_with_no_kill() {
+        kill_with_lines_at(TURN_LINES + 1, 1, 1, KillAt::Lines).await;
+    }
+
+    // Kills a read of a report's lines that holds more of them than a page.
+    #[tokio::test(start_paused = true)]
+    async fn the_lines_of_a_report_are_read_a_page_at_a_time() {
+        let batch = Batch::with_lines(TURN_LINES + 1).await;
+        let pages = Arc::new(Mutex::new(Vec::new()));
+        let read_lines: ReadLines = Arc::new({
+            let pages = Arc::clone(&pages);
+            move |report, conn, after, limit| {
+                let page = report.lines(conn, after, limit)?;
+                pages
+                    .lock()
+                    .expect("a record")
+                    .extend(page.as_ref().map(|page| page.lines.len()));
+                Ok(page)
+            }
+        });
+        batch
+            .drain(Scanner {
+                read_lines,
+                ..batch.scanner()
+            })
+            .await;
+        assert_eq!(*pages.lock().expect("a record"), [TURN_LINES, 1]);
+        assert_eq!(
+            batch.counted(),
+            vec![(20, ChangepointState::Candidate, 3); TURN_LINES + 1]
+        );
+        assert_eq!(batch.state().2, []);
     }
 
     // Kills a kill during the scan of the first line after which the next start loses the line's
@@ -1990,7 +2760,7 @@ mod tests {
 
     // Kills a row deleted at the stamp of an earlier read, after an iteration of its report that
     // commits during the scan, whose new data then waits for its next report or is lost.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_iteration_that_commits_between_the_read_and_the_delete_keeps_the_row() {
         let unbroken = Batch::new().await;
         unbroken.drain(unbroken.scanner()).await;
@@ -2030,7 +2800,7 @@ mod tests {
 
     // Kills a scan whose read fails on the database and deletes its report's row, so the line
     // loses a confirmation that no later pass or restart recovers.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_scan_whose_read_fails_on_the_database_keeps_its_row_for_a_later_pass() {
         let unbroken = Batch::new().await;
         unbroken.drain(unbroken.scanner()).await;
@@ -2070,7 +2840,7 @@ mod tests {
     }
 
     // Kills a scan whose write fails on the database and deletes its report's row.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_scan_whose_write_fails_on_the_database_keeps_its_row_for_a_later_pass() {
         let unbroken = Batch::new().await;
         unbroken.drain(unbroken.scanner()).await;
@@ -2126,30 +2896,51 @@ mod tests {
                 ..stepped.scanner(Arc::new(Scan::read))
             }
         };
-        let [(row, _)] = at(0)
-            .reports(&log(), None, BATCH)
-            .await
-            .expect("a read")
-            .reports
+        let [row] = PendingReport::queued(&mut connect(&stepped.path))
             .try_into()
             .expect("1 row");
         assert_eq!(
             (row.report_id, row.stamp, row.created),
             (stepped.report, 0, DateTime::TEST)
         );
-        let read = |waited| QueueRead {
-            reports: vec![(row, waited)],
-            rows: 1,
-        };
+        for (offset, waited) in [(30, Duration::from_secs(30)), (-60, Duration::ZERO)] {
+            assert_eq!(
+                at(offset)
+                    .reports(&log(), row.scope.project_id, None, row.position())
+                    .await,
+                Some(vec![(row, waited)])
+            );
+        }
+    }
 
-        assert_eq!(
-            at(30).reports(&log(), None, BATCH).await,
-            Some(read(Duration::from_secs(30)))
-        );
-        assert_eq!(
-            at(-60).reports(&log(), None, BATCH).await,
-            Some(read(Duration::ZERO))
-        );
+    // Kills a batch of the scanner past its reports, or past its metrics.
+    #[tokio::test]
+    async fn the_scanner_reads_a_batch_within_its_reports_and_its_metrics() {
+        // Each report has 1 metric.
+        let mut batch = Batch::with_lines(1).await;
+        for _ in 0..BATCH {
+            batch.line.level(110.0, 1);
+            batch.queue();
+        }
+        let rows = PendingReport::queued(&mut connect(&batch.path));
+        let count = usize::try_from(BATCH).expect("a batch");
+        assert_eq!(rows.len(), count + 1);
+        let newest = rows[count].position();
+        for (batch_metrics, reports) in [(BATCH_METRICS, count), (3, 3), (0, 1)] {
+            let mut scanner = Scanner {
+                batch_metrics,
+                ..batch.scanner()
+            };
+            let read = scanner
+                .reports(&log(), rows[0].scope.project_id, None, newest)
+                .await
+                .expect("a batch");
+            assert_eq!(
+                read.into_iter().map(|(row, _)| row).collect::<Vec<_>>(),
+                rows[..reports],
+                "{batch_metrics} metrics"
+            );
+        }
     }
 
     // Kills a delete that names a row by its report, which takes the row of a later report that
@@ -2198,7 +2989,7 @@ mod tests {
     #[tokio::test]
     async fn a_read_of_a_reports_lines_that_panics_is_done_with_its_row() {
         let stepped = Stepped::new();
-        let read_lines: ReadLines = Arc::new(|_, _| panic!("a read that panics"));
+        let read_lines: ReadLines = Arc::new(|_, _, _, _| panic!("a read that panics"));
         let scanner = Scanner {
             read_lines,
             ..stepped.scanner(Arc::new(Scan::read))
@@ -2225,14 +3016,14 @@ mod tests {
         let failed_once = Arc::new(AtomicBool::new(false));
         let read_lines: ReadLines = Arc::new({
             let failed_once = Arc::clone(&failed_once);
-            move |conn, report| {
+            move |report, conn, after, limit| {
                 if !failed_once.swap(true, Ordering::SeqCst) {
                     return Err(diesel::result::Error::DatabaseError(
                         diesel::result::DatabaseErrorKind::Unknown,
                         Box::new("database is locked".to_owned()),
                     ));
                 }
-                PendingReport::lines(conn, report)
+                report.lines(conn, after, limit)
             }
         });
         let scanner = Scanner {

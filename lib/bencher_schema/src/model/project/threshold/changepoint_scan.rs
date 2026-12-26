@@ -11,10 +11,12 @@ use bencher_json::{
     project::head::VersionNumber,
 };
 use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
-    QueryDsl as _, QueryResult, RunQueryDsl, SelectableHelper as _,
+    BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
+    NullableExpressionMethods as _, OptionalExtension as _, QueryDsl as _, QueryResult,
+    RunQueryDsl, SelectableHelper as _,
+    connection::DefaultLoadingMode,
     query_builder::{AstPass, Query, QueryFragment, QueryId},
-    sql_types::{Double, Integer, Text},
+    sql_types::{BigInt, Double, Integer, Text},
     sqlite::Sqlite,
 };
 use sha2::{Digest as _, Sha256};
@@ -26,6 +28,7 @@ use super::{
         ChangepointId, ChangepointLine, ChangepointState, InsertChangepoint, QueryChangepoint,
         Scanned,
     },
+    changepoint_pending::ReportScope,
     model::{ModelId, QueryModel},
 };
 use crate::{
@@ -39,11 +42,45 @@ use crate::{
     schema,
 };
 
+/// What a scan does for 1 line. A line that needs more is not scanned.
+#[derive(Debug, Clone, Copy)]
+struct ScanLimits {
+    /// The most metrics of the line it reads.
+    metrics: usize,
+    /// The most work of its analysis, as [`bencher_changepoint::detect_with_stop`] counts it.
+    work: u64,
+}
+
+impl ScanLimits {
+    const MAX: Self = Self {
+        metrics: 1 << 20,
+        work: 1 << 30,
+    };
+}
+
 /// A line that a threshold's changepoint model watches, as a report hands it to the detector.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WatchedLine {
     pub line: ChangepointLine,
     pub threshold_id: ThresholdId,
+}
+
+impl WatchedLine {
+    pub fn scope(&self) -> ReportScope {
+        let ChangepointLine {
+            project_id,
+            head_id,
+            testbed_id,
+            spec_id,
+            ..
+        } = self.line;
+        ReportScope {
+            project_id,
+            head_id,
+            testbed_id,
+            spec_id,
+        }
+    }
 }
 
 /// One point of a line: a version on its head, valued at the median of the line's metrics on
@@ -56,7 +93,12 @@ pub struct LinePoint {
 
 /// Read the points of a line, in version order: one for each version native to the head (above
 /// its start point) that has a metric on the line from a whole report under the line's spec.
-pub fn line_points(conn: &mut DbConnection, line: &ChangepointLine) -> QueryResult<Vec<LinePoint>> {
+/// There are none for a line of more than `max_metrics` metrics.
+fn line_points(
+    conn: &mut DbConnection,
+    line: &ChangepointLine,
+    max_metrics: usize,
+) -> QueryResult<Option<Vec<LinePoint>>> {
     let start_point = start_point_of(conn, line.head_id)?;
     // A head with a start point, as a pull request's is, holds few rows of its own, so its read
     // starts from the head. A head with no start point holds the line's whole history, so its read
@@ -66,7 +108,7 @@ pub fn line_points(conn: &mut DbConnection, line: &ChangepointLine) -> QueryResu
     } else {
         LineOrder::VariantFirst
     };
-    line_points_in_order(conn, line, start_point, order)
+    line_points_in_order(conn, line, start_point, order, max_metrics)
 }
 
 /// The number of the head's start point, if it has one.
@@ -91,30 +133,42 @@ fn line_points_in_order(
     line: &ChangepointLine,
     start_point: Option<VersionNumber>,
     order: LineOrder,
-) -> QueryResult<Vec<LinePoint>> {
-    let metrics = LineQuery {
+    max_metrics: usize,
+) -> QueryResult<Option<Vec<LinePoint>>> {
+    let query = LineQuery {
         line,
         start_point,
         order,
-    }
-    .load::<(VersionId, f64)>(conn)?;
-
-    let mut points = Vec::new();
+        limit: i64::try_from(max_metrics.saturating_add(1)).unwrap_or(i64::MAX),
+    };
+    let mut points: Vec<LinePoint> = Vec::new();
+    let mut version = None;
+    // The values of `version`.
     let mut values = Vec::new();
-    let mut metrics = metrics.into_iter().peekable();
-    while let Some((version_id, value)) = metrics.next() {
-        values.push(value);
-        if metrics
-            .peek()
-            .is_none_or(|(next_version_id, _)| *next_version_id != version_id)
-        {
-            if let Some(value) = median(&mut values) {
-                points.push(LinePoint { version_id, value });
-            }
+    for (read, metric) in query
+        .load_iter::<(VersionId, f64), DefaultLoadingMode>(conn)?
+        .enumerate()
+    {
+        if read >= max_metrics {
+            return Ok(None);
+        }
+        let (version_id, value) = metric?;
+        if version != Some(version_id) {
+            points.extend(line_point(version, &mut values));
+            version = Some(version_id);
             values.clear();
         }
+        values.push(value);
     }
-    Ok(points)
+    points.extend(line_point(version, &mut values));
+    Ok(Some(points))
+}
+
+fn line_point(version_id: Option<VersionId>, values: &mut [f64]) -> Option<LinePoint> {
+    Some(LinePoint {
+        version_id: version_id?,
+        value: median(values)?,
+    })
 }
 
 /// A hash of the points, the same for the same points in every process.
@@ -147,12 +201,14 @@ fn median(values: &mut [f64]) -> Option<f64> {
     }
 }
 
-/// Every metric of a line on a version native to its head, by version number and then version.
+/// The metrics of a line on a version native to its head, by version number and then version.
 struct LineQuery<'a> {
     line: &'a ChangepointLine,
     /// The number of the head's start point, at or below which every version is a clone.
     start_point: Option<VersionNumber>,
     order: LineOrder,
+    /// The most metrics to read, which are any of the line's.
+    limit: i64,
 }
 
 /// The table a line's read starts from. Both orders read the same rows.
@@ -178,11 +234,18 @@ impl QueryId for LineQuery<'_> {
 impl<Conn> RunQueryDsl<Conn> for LineQuery<'_> {}
 
 impl QueryFragment<Sqlite> for LineQuery<'_> {
-    fn walk_ast<'b>(&'b self, pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
+    // The limit is inside the sort, and the offset keeps the planner from moving it out, so a line
+    // past the limit is not read to its end.
+    fn walk_ast<'b>(&'b self, mut pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
+        pass.push_sql("SELECT version_id, value FROM (");
         match self.order {
-            LineOrder::HeadFirst => self.head_first(pass),
-            LineOrder::VariantFirst => self.variant_first(pass),
-        }
+            LineOrder::HeadFirst => self.head_first(pass.reborrow()),
+            LineOrder::VariantFirst => self.variant_first(pass.reborrow()),
+        }?;
+        pass.push_sql(" LIMIT ");
+        pass.push_bind_param::<BigInt, _>(&self.limit)?;
+        pass.push_sql(" OFFSET 0) ORDER BY number, version_id");
+        Ok(())
     }
 }
 
@@ -193,6 +256,7 @@ impl LineQuery<'_> {
             line,
             start_point,
             order: _,
+            limit: _,
         } = self;
         let ChangepointLine {
             project_id: _,
@@ -205,7 +269,8 @@ impl LineQuery<'_> {
             metric,
         } = line;
         pass.push_sql(
-            "SELECT version.id, metric.value FROM head_version \
+            "SELECT version.id AS version_id, version.number AS number, metric.value AS value \
+             FROM head_version \
              CROSS JOIN version \
              CROSS JOIN report \
              CROSS JOIN report_benchmark INDEXED BY index_report_benchmark_variant_report \
@@ -240,7 +305,6 @@ impl LineQuery<'_> {
              AND metric.report_benchmark_id = report_benchmark.id AND ",
         );
         pass.push_sql(&whole_report("report.id"));
-        pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
 
@@ -251,6 +315,7 @@ impl LineQuery<'_> {
             line,
             start_point,
             order: _,
+            limit: _,
         } = self;
         let ChangepointLine {
             project_id: _,
@@ -263,7 +328,7 @@ impl LineQuery<'_> {
             metric,
         } = line;
         pass.push_sql(
-            "SELECT version.id, metric.value \
+            "SELECT version.id AS version_id, version.number AS number, metric.value AS value \
              FROM report_benchmark INDEXED BY index_report_benchmark_variant_report \
              CROSS JOIN report \
              CROSS JOIN version \
@@ -299,7 +364,6 @@ impl LineQuery<'_> {
              AND metric.report_benchmark_id = report_benchmark.id AND ",
         );
         pass.push_sql(&whole_report("report.id"));
-        pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
 }
@@ -330,12 +394,24 @@ pub enum ScanError {
 impl Scan {
     /// Read the line and analyse it with its threshold's changepoint model as it stands now.
     /// There is no scan of a line whose head was replaced, whose threshold holds no changepoint
-    /// model, or that has fewer points than the model's minimum, nor once `stopped` returns true
-    /// before a pass.
+    /// model, that has fewer points than the model's minimum, or that needs more than a scan does
+    /// for 1 line, nor once `stopped` returns true before a step of the analysis.
     pub fn read(
         log: &Logger,
         conn: &mut DbConnection,
         watched: &WatchedLine,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Option<Self>, ScanError> {
+        Self::read_within(log, conn, watched, ScanLimits::MAX, stopped)
+    }
+
+    /// A line past a limit is left whole, with its changepoints as they are: its newest points
+    /// alone would withdraw changepoints that users saw.
+    fn read_within(
+        log: &Logger,
+        conn: &mut DbConnection,
+        watched: &WatchedLine,
+        limits: ScanLimits,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Option<Self>, ScanError> {
         if is_replaced(conn, watched.line.head_id).map_err(ScanError::Read)? {
@@ -346,7 +422,22 @@ impl Scan {
         else {
             return Ok(None);
         };
-        let points = line_points(conn, &watched.line).map_err(ScanError::Read)?;
+        let skip = |reason: &str| {
+            slog::warn!(log, "Skipped the changepoint scan of a line {reason}";
+                "line" => ?watched,
+                "limits" => ?limits,
+            );
+        };
+        let Some(points) =
+            line_points(conn, &watched.line, limits.metrics).map_err(ScanError::Read)?
+        else {
+            skip("with too many metrics");
+            #[cfg(feature = "otel")]
+            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ChangepointScanSkip(
+                bencher_otel::ChangepointSkipReason::Metrics,
+            ));
+            return Ok(None);
+        };
         if model
             .min_points
             .is_some_and(|min_points| points.len() < min_points)
@@ -355,20 +446,33 @@ impl Scan {
         }
         let series = points.iter().map(|point| point.value).collect::<Vec<_>>();
         let mut found = Vec::new();
+        let mut work: u64 = 0;
         for (side, boundary) in [(Side::Upper, model.upper), (Side::Lower, model.lower)] {
             let Some(min_magnitude) = boundary else {
                 continue;
             };
-            if stopped() {
-                return Ok(None);
-            }
             let parameters = Parameters {
                 window_len: model.window,
                 max_pvalue: model.significance,
                 min_magnitude,
             };
-            let changepoints =
-                bencher_changepoint::detect(&series, parameters).map_err(ScanError::Analyse)?;
+            let changepoints = bencher_changepoint::detect_with_stop(&series, parameters, |step| {
+                work = work.saturating_add(step);
+                work > limits.work || stopped()
+            })
+            .map_err(ScanError::Analyse)?;
+            let Some(changepoints) = changepoints else {
+                if work > limits.work {
+                    skip("whose analysis takes too much work");
+                    #[cfg(feature = "otel")]
+                    bencher_otel::ApiMeter::increment(
+                        bencher_otel::ApiCounter::ChangepointScanSkip(
+                            bencher_otel::ChangepointSkipReason::Work,
+                        ),
+                    );
+                }
+                return Ok(None);
+            };
             found.extend(kept_on_side(
                 log,
                 &watched.line,
@@ -377,11 +481,8 @@ impl Scan {
                 changepoints,
             ));
         }
-        let on_line = QueryChangepoint::on_line(conn, &watched.line)
-            .map_err(ScanError::Read)?
-            .into_iter()
-            .filter(|changepoint| changepoint.threshold_id == watched.threshold_id)
-            .collect();
+        let on_line = QueryChangepoint::standing_on_line(conn, &watched.line, watched.threshold_id)
+            .map_err(ScanError::Read)?;
         Ok(Some(Self {
             watched: watched.clone(),
             model_id: model.id,
@@ -420,11 +521,6 @@ impl Scan {
         let mut claims = Claims::default();
         let mut kept = Vec::new();
         for changepoint in on_line {
-            // A withdrawn changepoint is history, so a step that returns to its version is a new
-            // candidate.
-            if changepoint.status == ChangepointState::Withdrawn {
-                continue;
-            }
             // Confirmation starts again under the threshold's current model.
             if changepoint.status == ChangepointState::Candidate && changepoint.model_id != model_id
             {
@@ -821,6 +917,40 @@ impl ChangepointWatch {
         Ok(by_measure)
     }
 
+    /// The thresholds that watch the line's measure and metric name, on its variant or on others,
+    /// oldest first: at most [`MAX_ACTIVE_THRESHOLDS`](bencher_json::project::threshold::MAX_ACTIVE_THRESHOLDS).
+    pub fn of_line(
+        conn: &mut DbConnection,
+        branch_id: BranchId,
+        line: &ChangepointLine,
+    ) -> QueryResult<Vec<Self>> {
+        let metric = schema::threshold::metric.eq(&line.metric);
+        let mut query = schema::threshold::table
+            .filter(schema::threshold::branch_id.eq(branch_id))
+            .filter(schema::threshold::testbed_id.eq(line.testbed_id))
+            .filter(schema::threshold::measure_id.eq(line.measure_id))
+            .filter(schema::threshold::changepoint_model_id.is_not_null())
+            .select((schema::threshold::id, schema::threshold::parameters))
+            .into_boxed();
+        // A threshold that names no metric watches `value`.
+        query = if line.metric == MetricName::value() {
+            query.filter(metric.or(schema::threshold::metric.is_null()))
+        } else {
+            query.filter(metric)
+        };
+        let mut thresholds = query.load::<(ThresholdId, Option<ParameterFilter>)>(conn)?;
+        // An order in the query would read the thresholds of every branch on the testbed.
+        thresholds.sort_by_key(|(threshold_id, _)| *threshold_id);
+        Ok(thresholds
+            .into_iter()
+            .map(|(threshold_id, parameters)| Self {
+                threshold_id,
+                parameters,
+                metric: line.metric.clone(),
+            })
+            .collect())
+    }
+
     pub fn watches(&self, variant: &ParameterSet) -> bool {
         self.parameters
             .as_ref()
@@ -865,8 +995,8 @@ pub(crate) mod tests {
     use slog::{Drain, KV as _, Logger, OwnedKVList, Record};
 
     use super::{
-        ChangepointWatch, LineOrder, LinePoint, Scan, Side, WatchedLine, is_storable, kept_on_side,
-        line_points, line_points_in_order, start_point_of,
+        ChangepointWatch, LineOrder, LinePoint, Scan, ScanLimits, Side, WatchedLine, is_storable,
+        kept_on_side, line_points, line_points_in_order, start_point_of,
     };
     use crate::{
         context::DbConnection,
@@ -1263,6 +1393,13 @@ pub(crate) mod tests {
             .into_iter()
             .rfind(|row| row.version_id == version_id)
             .expect("a changepoint at the version")
+    }
+
+    /// The points of a line with no limit on its metrics.
+    fn read_points(conn: &mut DbConnection, line: &ChangepointLine) -> Vec<LinePoint> {
+        line_points(conn, line, usize::MAX)
+            .expect("Failed to read the line")
+            .expect("a line within the limit")
     }
 
     /// A step confirmed active at version 20, from 100 to 110, after 5 scans with a new point
@@ -2296,9 +2433,22 @@ pub(crate) mod tests {
 
             let points = if whole { 31 } else { 21 };
             for order in [LineOrder::HeadFirst, LineOrder::VariantFirst] {
-                let read = line_points_in_order(&mut line.conn, &line.fixture.line, None, order)
-                    .expect("Failed to read the line");
-                assert_eq!(read.len(), points, "{order:?}, whole: {whole}");
+                let read = |line: &mut Line, max_metrics| {
+                    line_points_in_order(
+                        &mut line.conn,
+                        &line.fixture.line,
+                        None,
+                        order,
+                        max_metrics,
+                    )
+                    .expect("Failed to read the line")
+                    .map(|points| points.len())
+                };
+                assert_eq!(
+                    [points, points - 1].map(|max_metrics| read(&mut line, max_metrics)),
+                    [Some(points), None],
+                    "{order:?}, whole: {whole}"
+                );
             }
             assert!(line.scan());
             if whole {
@@ -2414,7 +2564,7 @@ pub(crate) mod tests {
         let v3 = line.version(3);
         under(&mut line, Some(spec_a), v3, &[99.0, 103.0]);
 
-        let points = line_points(&mut line.conn, &line.fixture.line).expect("Failed to read");
+        let points = read_points(&mut line.conn, &line.fixture.line);
         assert_eq!(
             points,
             [
@@ -2448,7 +2598,7 @@ pub(crate) mod tests {
         let only_under_a = line.report(v1, &[800.0]);
         set_report_spec(&mut line.conn, only_under_a, spec_a);
 
-        let points = line_points(&mut line.conn, &line.fixture.line).expect("Failed to read");
+        let points = read_points(&mut line.conn, &line.fixture.line);
         assert_eq!(
             points,
             [LinePoint {
@@ -2495,7 +2645,7 @@ pub(crate) mod tests {
         line.report(pr_2, &[20.0]);
         line.report(pr_3, &[30.0]);
 
-        let points = line_points(&mut line.conn, &line.fixture.line).expect("Failed to read");
+        let points = read_points(&mut line.conn, &line.fixture.line);
         assert_eq!(
             points,
             [
@@ -2509,7 +2659,7 @@ pub(crate) mod tests {
                 },
             ]
         );
-        let points = line_points(&mut line.conn, &main_line).expect("Failed to read");
+        let points = read_points(&mut line.conn, &main_line);
         assert_eq!(
             points,
             [
@@ -2701,9 +2851,15 @@ pub(crate) mod tests {
             let start_point = start_point_of(&mut line.conn, changepoint_line.head_id)
                 .expect("Failed to read the start point");
             for order in [LineOrder::HeadFirst, LineOrder::VariantFirst] {
-                let order_points =
-                    line_points_in_order(&mut line.conn, &changepoint_line, start_point, order)
-                        .expect("Failed to read");
+                let order_points = line_points_in_order(
+                    &mut line.conn,
+                    &changepoint_line,
+                    start_point,
+                    order,
+                    usize::MAX,
+                )
+                .expect("Failed to read")
+                .expect("a line within the limit");
                 read.push((name, format!("{order:?}"), order_points));
                 expected.push((name, format!("{order:?}"), points.clone()));
             }
@@ -2800,12 +2956,12 @@ pub(crate) mod tests {
         );
     }
 
-    // Kills a scan that goes on to a pass once stopped, that never checks, that checks only before
-    // one of its passes, or that checks after its last pass.
+    // Kills a scan that goes on to another step of its analysis once stopped, that never checks in
+    // one of its passes, or that logs its line as one past a limit.
     #[test]
-    fn a_scan_stops_before_each_pass_once_stopped() {
-        let mut line = Line::new();
-        line.set_model(Some(0.05), Some(0.05), None);
+    fn a_scan_ends_at_the_next_step_of_its_analysis_once_stopped() {
+        let capture = Capture::default();
+        let mut line = Line::with_log(Logger::root(capture.clone().fuse(), slog::o!()));
         line.level(100.0, 20);
         line.level(110.0, 10);
         let watched = line.watched();
@@ -2821,13 +2977,93 @@ pub(crate) mod tests {
                 Scan::read(&line.log, &mut line.conn, &watched, &stopped).expect("Failed to scan");
             (scan.is_some(), checks.get())
         };
-        assert_eq!(
-            [1, 2, usize::MAX].map(|stop_at| read(&mut line, stop_at)),
-            [(false, 1), (false, 2), (true, 2)]
-        );
-
         line.set_model(None, Some(0.05), None);
-        assert_eq!(read(&mut line, usize::MAX), (true, 1));
+        let (scanned, steps) = read(&mut line, usize::MAX);
+        assert!(scanned);
+        line.set_model(Some(0.05), Some(0.05), None);
+        assert_eq!(read(&mut line, usize::MAX), (true, 2 * steps));
+        for stop_at in 1..=2 * steps {
+            assert_eq!(read(&mut line, stop_at), (false, stop_at));
+        }
+        assert_eq!(capture.lines(), Vec::<String>::new());
+    }
+
+    // Kills a line past the most metrics a scan reads that is scanned, whole or cut to some of its
+    // metrics, which withdraws its changepoint, that counts its points in place of its metrics, or
+    // that is not logged, and a line at the limit that is skipped.
+    #[test]
+    fn a_line_past_the_most_metrics_a_scan_reads_is_skipped_whole_and_logged() {
+        let capture = Capture::default();
+        let mut line = confirmed_step();
+        // 29 versions, and a second run of one of them.
+        line.rerun(5..6, &[100.2]);
+        let watched = line.watched();
+        let log = Logger::root(capture.clone().fuse(), slog::o!());
+        let read = |line: &mut Line, metrics| {
+            let limits = ScanLimits {
+                metrics,
+                ..ScanLimits::MAX
+            };
+            Scan::read_within(&log, &mut line.conn, &watched, limits, &|| false)
+                .expect("Failed to scan")
+                .is_some()
+        };
+        assert!(read(&mut line, 30));
+        assert_eq!(capture.lines(), Vec::<String>::new());
+        assert!(!read(&mut line, 29));
+        assert_eq!(line.rows(), [(20, Active, 5)]);
+        let lines = capture.lines();
+        assert!(
+            lines.iter().any(|line| line.starts_with("Skipped")
+                && line.contains(&format!("line={watched:?}"))
+                && line.contains("metrics: 29")),
+            "{lines:?}"
+        );
+    }
+
+    // Kills an analysis past the most work of a scan that goes on, or that writes what it found so
+    // far, which withdraws its changepoint, a count that starts again at the second side, a skip
+    // that is not logged, and a line at the limit that is skipped.
+    #[test]
+    fn a_line_whose_analysis_takes_too_much_work_is_skipped_whole_and_logged() {
+        let capture = Capture::default();
+        let mut line = confirmed_step();
+        let watched = line.watched();
+        let log = Logger::root(capture.clone().fuse(), slog::o!());
+        let read = |line: &mut Line, work| {
+            let limits = ScanLimits {
+                work,
+                ..ScanLimits::MAX
+            };
+            Scan::read_within(&log, &mut line.conn, &watched, limits, &|| false)
+                .expect("Failed to scan")
+                .is_some()
+        };
+        // The least work that scans the line with 1 guarded side.
+        let (mut below, mut work) = (0, ScanLimits::MAX.work);
+        while work - below > 1 {
+            let middle = below.midpoint(work);
+            if read(&mut line, middle) {
+                work = middle;
+            } else {
+                below = middle;
+            }
+        }
+        let skipped = capture.lines().len();
+        line.set_model(Some(0.05), Some(0.05), None);
+        assert!(read(&mut line, 2 * work));
+        assert_eq!(capture.lines().len(), skipped);
+
+        assert!(!read(&mut line, 2 * work - 1));
+        assert_eq!(line.rows(), [(20, Active, 5)]);
+        let lines = capture.lines();
+        assert_eq!(lines.len(), skipped + 1);
+        assert!(
+            lines.last().is_some_and(|line| line.starts_with("Skipped")
+                && line.contains(&format!("line={watched:?}"))
+                && line.contains(&format!("work: {}", 2 * work - 1))),
+            "{lines:?}"
+        );
     }
 
     // Kills a minimum that is not checked, or checked against the window or the metrics.

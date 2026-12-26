@@ -4,6 +4,7 @@ use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, MeasureNameId, MetricName, ParameterSet,
     ParameterSetInput, project::report::Adapter,
 };
+use bencher_valid::ParameterValue;
 
 use crate::results::{
     adapter_metrics::AdapterMetrics,
@@ -88,7 +89,11 @@ impl LeafResults {
     }
 
     pub(crate) fn skip_variant(&mut self) {
-        self.skipped.variants += 1;
+        self.skip_variants(1);
+    }
+
+    pub(crate) fn skip_variants(&mut self, count: usize) {
+        self.skipped.variants += count;
     }
 
     pub(crate) fn skip_measure(&mut self) {
@@ -138,7 +143,11 @@ pub(crate) struct Variant<'a> {
 
 impl Variant<'_> {
     pub(crate) fn insert(&mut self, measure: MeasureNameId, metric: &str, value: f64) {
-        let Ok(metric) = metric.parse::<MetricName>() else {
+        // The parse copies the name, so one too long that many metrics share is refused first.
+        let Some(metric) = Some(metric)
+            .filter(|metric| metric.len() <= MetricName::MAX_LEN)
+            .and_then(|metric| metric.parse::<MetricName>().ok())
+        else {
             self.skipped.metrics += 1;
             return;
         };
@@ -170,6 +179,25 @@ impl Variant<'_> {
     }
 }
 
+/// `value` as the value of a parameter that many variants share, or null, which a parameter set
+/// refuses too, when it is not one that a parameter holds, so that each variant's copy is short.
+pub(crate) fn shared_value(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(text) => shared_text(text),
+        serde_json::Value::Bool(_) | serde_json::Value::Number(_) => value.clone(),
+        serde_json::Value::Null | serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+            serde_json::Value::Null
+        },
+    }
+}
+
+/// [`shared_value`] of a string.
+pub(crate) fn shared_text(text: &str) -> serde_json::Value {
+    (text.len() <= ParameterValue::MAX_LEN)
+        .then_some(text)
+        .into()
+}
+
 /// A leaf's parameters, which are input and so refused past the key cap.
 pub(crate) fn parameter_set(
     parameters: serde_json::Map<String, serde_json::Value>,
@@ -177,4 +205,52 @@ pub(crate) fn parameter_set(
     serde_json::from_value::<ParameterSetInput>(serde_json::Value::Object(parameters))
         .ok()
         .map(Into::into)
+}
+
+#[cfg(test)]
+mod test_leaf {
+    use bencher_json::{MetricName, ParameterSet, project::report::Adapter};
+    use bencher_valid::ParameterValue;
+    use pretty_assertions::assert_eq;
+    use serde_json::{Value, json};
+
+    use super::{LeafResults, shared_value};
+
+    /// Kills a limit on a metric's name that is off by one or missing.
+    #[test]
+    fn variant_keeps_a_metric_up_to_the_longest_name() {
+        let mut results = LeafResults::default();
+        let mut variant = results.variant("b".parse().unwrap(), ParameterSet::default());
+        let longest = "m".repeat(MetricName::MAX_LEN);
+        variant.insert("latency".parse().unwrap(), &longest, 1.0);
+        variant.insert("latency".parse().unwrap(), &format!("{longest}m"), 1.0);
+        let results = results.finish(Adapter::JsonV1).unwrap();
+        assert_eq!(results.skipped.metrics, 1);
+        let names: Vec<_> = results
+            .inner
+            .values()
+            .flat_map(|variants| variants.values())
+            .flat_map(|metrics| metrics.inner.values())
+            .flat_map(|metrics| metrics.inner.keys().map(ToString::to_string))
+            .collect();
+        assert_eq!(names, [longest]);
+    }
+
+    /// Kills a limit on a shared value that is off by one, and a copy of a value that no parameter
+    /// holds.
+    #[test]
+    fn shared_value_copies_only_what_a_parameter_holds() {
+        let longest = "v".repeat(ParameterValue::MAX_LEN);
+        for value in [json!(longest), json!(""), json!(1), json!(0.5), json!(true)] {
+            assert_eq!(shared_value(&value), value);
+        }
+        for value in [
+            json!(format!("{longest}v")),
+            json!(null),
+            json!([1]),
+            json!({ "a": 1 }),
+        ] {
+            assert_eq!(shared_value(&value), Value::Null, "{value}");
+        }
+    }
 }

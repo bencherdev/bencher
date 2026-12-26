@@ -674,7 +674,7 @@ pub const HARNESSES: &[Harness] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use bencher_json::{
         BmfVersion,
         project::{measure::built_in, report::Adapter},
@@ -684,7 +684,7 @@ mod tests {
     use crate::{AdapterError, AdapterResultsArray, Settings};
 
     /// Every adapter, from the JSON schema its derive writes, so a new variant is in it.
-    fn every_adapter() -> Vec<Adapter> {
+    pub(crate) fn every_adapter() -> Vec<Adapter> {
         fn names(value: &serde_json::Value, out: &mut Vec<String>) {
             match value {
                 serde_json::Value::Object(map) => {

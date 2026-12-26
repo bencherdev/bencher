@@ -172,6 +172,11 @@ impl Table {
     /// a `complexityN` cell that is not a count, is a row that does not line up with these columns.
     fn columns(&self, cells: &[&str]) -> Option<Vec<&(Column, usize)>> {
         let count = cells.len();
+        // `complexityN` is the one column a row can hold more or less than the header, so any
+        // other row is refused before the header's columns are gone through.
+        if count.abs_diff(self.columns.len()) > 1 {
+            return None;
+        }
         let mut columns = self.columns.iter().collect::<Vec<_>>();
         let complexity_n = columns
             .iter()

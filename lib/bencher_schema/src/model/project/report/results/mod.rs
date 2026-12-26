@@ -1,4 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    future::pending,
+    panic::resume_unwind,
+};
 
 use bencher_adapter::{
     AdapterError, AdapterResults, AdapterResultsArray, Settings as AdapterSettings,
@@ -161,6 +165,7 @@ impl ReportResults {
         let payloads: Vec<&str> = iterations.iter().flatten().copied().collect();
         let mut results_array =
             parse_payloads(&payloads, adapter, &settings, report_version, warnings)
+                .await
                 .inspect_err(|_| self.parse = Some(ParseRecord::FAILED))?;
         self.parse = Some(ParseRecord::parsed(&results_array, warnings));
         // Each payload names its benchmarks before the merge, so a value merges by the name it is
@@ -734,7 +739,10 @@ impl ReportResults {
 
 /// Parse each payload on its own with `adapter`, at the report's BMF version and settings, or
 /// refuse them as a report refuses results it cannot read.
-pub fn parse_payloads(
+///
+/// The parse runs on the blocking pool, so that a long one never holds a thread that serves other
+/// requests.
+pub async fn parse_payloads(
     payloads: &[&str],
     adapter: Adapter,
     settings: &JsonReportSettings,
@@ -742,8 +750,18 @@ pub fn parse_payloads(
     warnings: &mut ReportWarnings,
 ) -> Result<AdapterResultsArray, HttpError> {
     let adapter_settings = adapter_settings_at(settings.average, report_version.version, warnings);
-    let results_array =
-        AdapterResultsArray::new(payloads, adapter, adapter_settings).map_err(|e| match e {
+    let payloads: Vec<String> = payloads.iter().copied().map(ToOwned::to_owned).collect();
+    let (results_array, reserved_key) = on_blocking_pool(move || {
+        let payloads: Vec<&str> = payloads.iter().map(String::as_str).collect();
+        AdapterResultsArray::new(&payloads, adapter, adapter_settings).map(|results_array| {
+            let reserved_key = results_array
+                .reserved_parameter_key()
+                .map(ToOwned::to_owned);
+            (results_array, reserved_key)
+        })
+    })
+    .await
+    .map_err(|e| match e {
         // The adapter is right and the version is wrong, so no adapter hint.
         AdapterError::BmfVersion { parsed, .. } => report_version.refusal(parsed),
         AdapterError::V1Only(adapter) => report_version.v1_only(adapter),
@@ -758,8 +776,8 @@ pub fn parse_payloads(
             ))
         },
     })?;
-    if let Some(key) = results_array.reserved_parameter_key() {
-        return Err(reserved_parameter_key_error(key));
+    if let Some(key) = reserved_key {
+        return Err(reserved_parameter_key_error(&key));
     }
     Ok(results_array)
 }
@@ -775,6 +793,25 @@ pub fn reserved_parameter_key_error(key: &str) -> HttpError {
             prefix = ParameterKey::RESERVED_PREFIX,
         ),
     )
+}
+
+/// What `work` returns, run on the blocking pool. A panic in `work` goes on in the caller, as if
+/// the caller had run it.
+///
+/// Only the end of the runtime cancels `work`, and it ends the caller too, so the caller then waits
+/// for that. An error would be recorded as results that do not parse, which nothing found out.
+async fn on_blocking_pool<T, F>(work: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    match tokio::task::spawn_blocking(work).await {
+        Ok(output) => output,
+        Err(error) => match error.try_into_panic() {
+            Ok(panic) => resume_unwind(panic),
+            Err(_cancelled) => pending().await,
+        },
+    }
 }
 
 /// The settings a report reads its results with: no average at version 1, where every average
@@ -1116,13 +1153,23 @@ mod tests {
     use bencher_json::{
         BenchmarkNameId, BmfVersion,
         project::report::{
-            Adapter, JsonAverage, JsonReportWarning, ParseOutcome, ReportWarningAction,
-            ReportWarningResource,
+            Adapter, JsonAverage, JsonReportSettings, JsonReportWarning, ParseOutcome,
+            ReportWarningAction, ReportWarningResource,
         },
+        runner::{JsonIterationOutput, JsonJobConfig},
     };
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+    use std::{
+        future::poll_fn,
+        pin::pin,
+        sync::mpsc,
+        task::{Context, Poll, Waker},
+    };
 
-    use super::{ParseRecord, adapter_settings_at, strip_ignore_suffix};
+    use super::{
+        ParseRecord, ReportBmfVersion, adapter_settings_at, counters::RunnerCounters,
+        on_blocking_pool, parse_payloads, strip_ignore_suffix,
+    };
     use crate::{
         model::project::report::warning::{ReportWarnings, get_report_warnings},
         schema,
@@ -1131,6 +1178,110 @@ mod tests {
             create_testbed, create_version, setup_test_db,
         },
     };
+
+    fn one_blocking_thread() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()
+            .expect("Failed to build the runtime")
+    }
+
+    /// What `work` returns, which has to wait for the blocking pool while the pool's only thread is
+    /// held, however often the runtime's own thread is free.
+    fn on_a_held_pool<F: Future>(work: F) -> F::Output {
+        one_blocking_thread().block_on(async {
+            let (release, released) = mpsc::sync_channel::<()>(1);
+            let hold = tokio::task::spawn_blocking(move || released.recv());
+            let mut work = pin!(work);
+            for turn in 0..8 {
+                let waits = poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx).is_pending())).await;
+                assert!(waits, "the work did not wait for the pool at turn {turn}");
+                tokio::task::yield_now().await;
+            }
+
+            release.send(()).expect("Failed to release the thread");
+            hold.await
+                .expect("Failed to join the held thread")
+                .expect("Failed to hold the thread");
+            work.await
+        })
+    }
+
+    /// Kills: a parse on the thread that polls it, in the caller or in a task of its own.
+    #[test]
+    fn parse_payloads_runs_on_the_blocking_pool() {
+        let results = on_a_held_pool(parse_payloads(
+            &[r#"{"bench":{"latency":{"value":1.0}}}"#, "{}"],
+            Adapter::JsonV0,
+            &JsonReportSettings::default(),
+            ReportBmfVersion::new(Some(BmfVersion::V0), BmfVersion::V0),
+            &mut ReportWarnings::default(),
+        ))
+        .expect("Failed to parse the payloads");
+        assert_eq!(results.inner.len(), 2);
+    }
+
+    /// Kills: a runner's counts put together on the thread that polls it, in the caller or in a
+    /// task of its own.
+    #[test]
+    fn runner_counters_are_made_on_the_blocking_pool() {
+        let config: JsonJobConfig = serde_json::from_value(serde_json::json!({
+            "registry": "https://registry.bencher.dev",
+            "project": bencher_json::ProjectUuid::new(),
+            "image": "registry.bencher.dev/my-project/client:v1",
+            "digest": format!("sha256:{}", "0".repeat(64)),
+            "timeout": 60,
+            "profile": true,
+        }))
+        .expect("Failed to read the job's config");
+        let runs: Vec<JsonIterationOutput> = serde_json::from_value(serde_json::json!([{
+            "exit_code": 0,
+            "counters": [{
+                "event": "instructions",
+                "ring": "user",
+                "value": 1,
+                "raw": 2,
+                "baseline": 1,
+            }],
+        }]))
+        .expect("Failed to read the runs");
+        let counters = on_a_held_pool(RunnerCounters::new(
+            &slog::Logger::root(slog::Discard, slog::o!()),
+            &config,
+            BmfVersion::V1,
+            &runs,
+        ));
+        assert_eq!(counters.results.inner.len(), 1);
+    }
+
+    /// Kills: a panic on the pool that becomes an error, which a caller would record as results
+    /// that it cannot read, or that is lost.
+    #[tokio::test]
+    async fn on_blocking_pool_goes_on_with_a_panic() {
+        let error = tokio::spawn(on_blocking_pool(|| panic!("the parse panicked")))
+            .await
+            .map(|()| "no panic")
+            .expect_err("the caller panics");
+        assert_eq!(
+            error.into_panic().downcast_ref::<&str>(),
+            Some(&"the parse panicked")
+        );
+    }
+
+    /// Work that a runtime which is shutting down cancels gives its caller nothing.
+    ///
+    /// Kills: a cancelled parse that becomes an error, which a caller would record as results that
+    /// it cannot read.
+    #[test]
+    fn on_blocking_pool_ends_with_its_runtime() {
+        let runtime = one_blocking_thread();
+        let handle = runtime.handle().clone();
+        runtime.shutdown_background();
+        let _guard = handle.enter();
+        let mut work = pin!(on_blocking_pool(|| ()));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(work.as_mut().poll(&mut cx).is_pending());
+    }
 
     /// A report whose iterations resolve to different leaves records the first,
     /// and warns once for each iteration whose leaf it set aside.

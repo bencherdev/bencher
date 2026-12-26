@@ -1712,6 +1712,8 @@ pub async fn clear_results(context: &ApiContext, report_id: ReportId) -> Result<
 ///
 /// Each chunk of [`DELETE_CHUNK_SIZE`] is its own write statement, so a large report never holds
 /// the single writer connection for its whole cascade. A report with no results takes only a read.
+/// Each write deletes only this report's rows, even if another report's row has since taken an ID
+/// that the chunk read.
 pub async fn delete_report_benchmarks(
     context: &ApiContext,
     report_id: ReportId,
@@ -1728,6 +1730,8 @@ pub async fn delete_report_benchmarks(
         }
         diesel::delete(
             schema::report_benchmark::table
+                // SQLite would otherwise read every remaining row of the report for each chunk.
+                .filter((schema::report_benchmark::report_id + 0).eq(report_id))
                 .filter(schema::report_benchmark::id.eq_any(report_benchmark_ids)),
         )
         .execute(write_conn!(context))

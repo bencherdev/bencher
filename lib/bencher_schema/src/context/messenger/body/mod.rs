@@ -99,6 +99,18 @@ fn inline_css(log: &Logger, html: String) -> String {
     }
 }
 
+/// The text as 1 line, for a name that a person or a runner chose: each run of control characters
+/// becomes 1 space, and the ends are trimmed. The line and paragraph separators of Unicode count as
+/// control characters here, since they end a line too.
+pub(super) fn one_line(text: &str) -> String {
+    text.split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_owned()
+}
+
 /// The text with every character that HTML gives a meaning escaped.
 fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -113,4 +125,28 @@ fn escape(text: &str) -> String {
         }
     }
     escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_line;
+
+    // Kills a run that becomes more than 1 space, an end that is not trimmed, a character that ends
+    // a line for some readers and stays, and a space of the text itself that goes.
+    #[test]
+    fn one_line_is_one_space_for_each_run_of_control_characters() {
+        for (text, line) in [
+            ("Acme", "Acme"),
+            ("Acme\r\n\n\t\0Hi", "Acme Hi"),
+            ("Acme\u{b}\u{c}\u{7f}\u{85}\u{2028}\u{2029}Hi", "Acme Hi"),
+            ("Acme  Hi", "Acme  Hi"),
+            ("Acme \n Hi", "Acme   Hi"),
+            ("\u{1}Acme\n", "Acme"),
+            (" \nAcme\u{2028} ", "Acme"),
+            ("\u{1}\r\n", ""),
+            ("", ""),
+        ] {
+            assert_eq!(one_line(text), line, "{text:?}");
+        }
+    }
 }

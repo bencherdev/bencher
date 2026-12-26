@@ -23,13 +23,16 @@
 // tester. Its tests translate `test_ttest` and, at the bounds 7 and 21 only,
 // `test_detector_limits_analysis_to_requested_window` of
 // `tests/change_point_divisive_test.py`. Changes: the caller passes the window
-// itself in place of its bounds, and the indices it returns are relative to the
-// window.
+// itself in place of its bounds, the indices it returns are relative to the
+// window, and each split is a step that the caller can stop.
+
+use std::ops::Range;
 
 use crate::{
-    Changepoint, ChangepointError,
+    Changepoint,
     calculator::Calculator,
     tester::{change_point, intervals},
+    work::{Halt, Work},
 };
 
 /// E-divisive on one window: split the interval with the best candidate while
@@ -37,12 +40,17 @@ use crate::{
 pub fn change_points(
     window: &[f64],
     max_pvalue: f64,
-) -> Result<Vec<Changepoint>, ChangepointError> {
+    work: &mut Work<'_>,
+) -> Result<Vec<Changepoint>, Halt> {
+    work.step(window.len().saturating_mul(window.len()))?;
     let calculator = Calculator::new(window);
     let mut change_points: Vec<Changepoint> = Vec::new();
-    while let Some((interval, candidate)) =
-        calculator.next_candidate(&intervals(&change_points, window.len()))
-    {
+    loop {
+        let intervals = intervals(&change_points, window.len());
+        work.step(candidate_work(&intervals))?;
+        let Some((interval, candidate)) = calculator.next_candidate(&intervals) else {
+            break;
+        };
         let cp = change_point(
             window,
             interval.start..candidate.index,
@@ -58,15 +66,29 @@ pub fn change_points(
     Ok(change_points)
 }
 
+/// The distances that the search for the next candidate reads: for each interval, those of its
+/// points from each other and from the points before it.
+fn candidate_work(intervals: &[Range<usize>]) -> usize {
+    intervals.iter().fold(0, |work: usize, interval| {
+        work.saturating_add(interval.len().saturating_mul(interval.end))
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::change_points;
-    use crate::tests::{SEQUENCE, assert_relative_eq};
+    use crate::{
+        Changepoint,
+        tests::{SEQUENCE, assert_relative_eq},
+        work::Work,
+    };
+
+    fn change_points(window: &[f64], max_pvalue: f64) -> Vec<Changepoint> {
+        super::change_points(window, max_pvalue, &mut Work::new(&mut |_| false)).unwrap()
+    }
 
     #[test]
     fn ttest() {
         let indices: Vec<usize> = change_points(&SEQUENCE, 0.01)
-            .unwrap()
             .iter()
             .map(|cp| cp.index)
             .collect();
@@ -81,7 +103,7 @@ mod tests {
             .chain([-500.0; 7])
             .collect();
         let (start, end) = (7, 21);
-        let points = change_points(&sequence[start..end], 0.01).unwrap();
+        let points = change_points(&sequence[start..end], 0.01);
         let indices: Vec<usize> = points.iter().map(|cp| cp.index + start).collect();
         assert_eq!(indices, [12, 15]);
         assert_relative_eq(points[0].mean_before, 0.56);

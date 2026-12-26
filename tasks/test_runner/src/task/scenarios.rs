@@ -2210,6 +2210,22 @@ CMD ["cat", "/tmp/link.txt"]"#,
             validate: |output| assert_job_succeeded(output, "target"),
             ..Scenario::default()
         },
+        Scenario {
+            name: "image_with_links_where_init_goes",
+            description: "An image whose /etc and /init are links boots with the runner's init and its config, and with the settings of a profile",
+            // Laid out in a stage of its own, since a build holds files of /etc
+            // in place while it runs a command. Neither link's target exists on
+            // the host.
+            dockerfile: r#"FROM busybox:musl AS layout
+RUN mkdir -p /image/image-etc && cp -a /bin /image/bin && ln -s /image-etc /image/etc && ln -s /image-missing/init /image/init
+FROM scratch
+COPY --from=layout /image/ /
+CMD ["sh", "-c", "[ -L /etc ] && [ -f /image-etc/bencher/config.json ] && [ ! -L /init ] && printf '%s_%s\\n' LINKS KEPT"]"#,
+            extra_args: &["--timeout", "60"],
+            profile: Some(profile::assert_ended_at_once),
+            validate: |output| assert_job_succeeded(output, "LINKS_KEPT"),
+            ..Scenario::default()
+        },
         // =======================================================================
         // Error / edge case scenarios
         // =======================================================================

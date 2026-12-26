@@ -6,7 +6,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info, warn};
 
 use bencher_json::Iteration;
-use bencher_oci::BlobStore;
+use bencher_oci::{BlobStore, Rootfs};
 
 use crate::JobDeadline;
 use crate::artifact::FileRegion;
@@ -587,7 +587,7 @@ impl PulledImage {
         log: &Logger,
         tree: &Utf8Path,
         cutoff: Cutoff<'_>,
-    ) -> Result<(), RunnerError> {
+    ) -> Result<Rootfs, RunnerError> {
         info!(log, "Unpacking OCI image"; "unpack_dir" => tree.as_str());
         bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, &|| cutoff.is_reached())
             .map_err(|e| {
@@ -849,6 +849,23 @@ pub(crate) mod tests {
     /// For the image that this lays out in `dir`, with 1 file.
     #[cfg(target_os = "linux")]
     pub(crate) fn local_image(dir: &std::path::Path) -> crate::Config {
+        let mut layer = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o755);
+        layer
+            .append_data(&mut header, "bench", io::empty())
+            .unwrap();
+        local_image_of(dir, &layer.into_inner().unwrap(), "/bench", "/")
+    }
+
+    /// For the image of 1 `layer` that this lays out in `dir`, which runs `command` in `work_dir`.
+    pub(crate) fn local_image_of(
+        dir: &std::path::Path,
+        layer: &[u8],
+        command: &str,
+        work_dir: &str,
+    ) -> crate::Config {
         let dir = Utf8Path::from_path(dir).unwrap();
         let blobs = dir.join("blobs/sha256");
         std::fs::create_dir_all(&blobs).unwrap();
@@ -861,17 +878,10 @@ pub(crate) mod tests {
                 "size": bytes.len(),
             })
         };
-        let mut layer = tar::Builder::new(Vec::new());
-        let mut header = tar::Header::new_gnu();
-        header.set_size(0);
-        header.set_mode(0o755);
-        layer
-            .append_data(&mut header, "bench", io::empty())
-            .unwrap();
         let config = serde_json::json!({
             "architecture": "amd64",
             "os": "linux",
-            "config": { "Cmd": ["/bench"] },
+            "config": { "Cmd": [command], "WorkingDir": work_dir },
             "rootfs": { "type": "layers", "diff_ids": [] },
         });
         let media_type = |kind| format!("application/vnd.oci.image.{kind}");
@@ -879,7 +889,7 @@ pub(crate) mod tests {
             "schemaVersion": 2,
             "mediaType": media_type("manifest.v1+json"),
             "config": put(&media_type("config.v1+json"), config.to_string().as_bytes()),
-            "layers": [put(&media_type("layer.v1.tar"), &layer.into_inner().unwrap())],
+            "layers": [put(&media_type("layer.v1.tar"), layer)],
         });
         let index = serde_json::json!({
             "schemaVersion": 2,

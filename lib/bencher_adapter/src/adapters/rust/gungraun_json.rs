@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 
 use crate::{
@@ -39,17 +41,19 @@ impl Adaptable for AdapterRustGungraunJson {
 /// --message-format=json`.
 pub(crate) fn parse_blocks<T>(input: &str, parse: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
     let lines = input.lines().collect::<Vec<_>>();
+    let block_ends = block_ends(&lines);
 
     let mut parsed = vec![];
     let mut index = 0;
     while let Some(line) = lines.get(index) {
         let trimmed = line.trim();
         if trimmed == "{" {
-            let indent = line.len() - line.trim_start().len();
             // A block that is never closed is not a benchmark, so resume on the line after the
             // opening brace instead of consuming the rest of the input.
-            if let Some((end, block)) = pretty_block(&lines, index, indent) {
-                if let Some(one) = parse(&block) {
+            if let Some(end) = block_ends.get(index).copied().flatten()
+                && let Some(block) = lines.get(index..=end)
+            {
+                if let Some(one) = parse(&block.join("\n")) {
                     parsed.push(one);
                 }
                 index = end.saturating_add(1);
@@ -67,18 +71,30 @@ pub(crate) fn parse_blocks<T>(input: &str, parse: impl Fn(&str) -> Option<T>) ->
     (!parsed.is_empty()).then_some(parsed)
 }
 
-/// Find the pretty printed block opened at `start`, returning the index of its closing line and
-/// the block itself. Returns `None` if the block is never closed at the opening indent.
-fn pretty_block(lines: &[&str], start: usize, indent: usize) -> Option<(usize, String)> {
-    let end = lines
+/// For each line that opens a pretty printed block, the index of the next line that closes one at
+/// the same indent, and `None` for a block that is never closed and for every other line.
+///
+/// The lines are read once, from the last to the first, however many blocks are never closed.
+fn block_ends(lines: &[&str]) -> Vec<Option<usize>> {
+    let mut next_ends = HashMap::new();
+    let mut block_ends = lines
         .iter()
         .enumerate()
-        .skip(start.saturating_add(1))
-        .find_map(|(index, line)| {
-            (line.trim() == "}" && line.len() - line.trim_start().len() == indent).then_some(index)
-        })?;
-
-    Some((end, lines.get(start..=end)?.join("\n")))
+        .rev()
+        .map(|(index, line)| {
+            let indent = line.len() - line.trim_start().len();
+            match line.trim() {
+                "{" => next_ends.get(&indent).copied(),
+                "}" => {
+                    next_ends.insert(indent, index);
+                    None
+                },
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    block_ends.reverse();
+    block_ends
 }
 
 fn parse_benchmark(input: &str) -> Option<(BenchmarkName, Vec<GungraunMeasure>)> {
@@ -348,8 +364,41 @@ pub(crate) mod test_rust_gungraun_json {
     use ordered_float::OrderedFloat;
     use pretty_assertions::assert_eq;
 
-    use super::AdapterRustGungraunJson;
+    use super::{AdapterRustGungraunJson, block_ends};
     use std::collections::HashMap;
+
+    /// Kills a block that ends at the brace of another indent, at one before it, or at a later
+    /// one of its own indent, and a block that is never closed but ends.
+    #[test]
+    fn block_ends_at_the_next_brace_of_its_indent() {
+        let lines = [
+            "}",
+            "{",
+            "  {",
+            "  }",
+            "  \"a\": 1",
+            "  }",
+            "}",
+            "}",
+            "  {",
+            "{",
+        ];
+        assert_eq!(
+            block_ends(&lines),
+            [
+                None,
+                Some(6),
+                Some(3),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ]
+        );
+    }
 
     #[test]
     fn not_v6() {

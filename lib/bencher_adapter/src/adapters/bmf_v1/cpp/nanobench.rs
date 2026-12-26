@@ -11,7 +11,7 @@ use crate::{
     adapters::bmf_v1::{
         cpp::{nanobench_json::AdapterCppNanobenchJson, nanobench_text::AdapterCppNanobenchText},
         finite::Finite,
-        leaf::{LeafResults, Variant, parameter_set},
+        leaf::{LeafResults, Variant, parameter_set, shared_text},
     },
     results::adapter_results::AdapterResults,
 };
@@ -53,7 +53,7 @@ pub(super) fn variant_with_context<'r>(
     };
     let mut parameters = serde_json::Map::new();
     if title != DEFAULT_TITLE {
-        parameters.insert(TITLE.to_owned(), title.into());
+        parameters.insert(TITLE.to_owned(), shared_text(title));
     }
     if let Some(complexity_n) = complexity_n.filter(|n| *n > 0.0) {
         parameters.insert(COMPLEXITY_N.to_owned(), complexity_n.into());
