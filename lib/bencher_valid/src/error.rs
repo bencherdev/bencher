@@ -53,6 +53,8 @@ pub enum ValidError {
     GitHash(String),
     #[error("Failed to validate commit title: {0}")]
     CommitTitle(String),
+    #[error("Invalid pull request number: {0}")]
+    PullRequestNumber(u64),
     #[cfg(feature = "plus")]
     #[error("Failed to validate OCI image digest: {0}")]
     ImageDigest(String),
@@ -151,6 +153,9 @@ pub enum ValidError {
     #[cfg(feature = "plus")]
     #[error("Invalid GitHub App slug: {0}")]
     GitHubAppSlug(String),
+    #[cfg(feature = "plus")]
+    #[error("Invalid GitHub Actions issuer: {0}")]
+    GitHubActionsIssuer(String),
 
     // A git remote can hold a credential in its URL, and in a name that is a URL. So these errors
     // leave the value out.
@@ -234,6 +239,12 @@ pub enum ValidError {
     #[cfg(feature = "plus")]
     #[error("Failed to validate runner key hash: {0}")]
     RunnerKeyHash(String),
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate CI token ({0} characters)")]
+    CiToken(usize),
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate CI token hash: {0}")]
+    CiTokenHash(String),
     #[cfg(feature = "plus")]
     #[error("Failed to validate OAuth access token")]
     OAuthAccessToken(usize),

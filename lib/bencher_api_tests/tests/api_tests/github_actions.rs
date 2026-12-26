@@ -29,7 +29,7 @@ async fn takes(server: &TestServer, issuer: &Issuer) -> bool {
     let context = server.context();
     let console_url: &Url = &context.console_url;
     let token = issuer.token(&job_claims(
-        &context.github_actions.host().actions_issuer(),
+        context.github_actions.issuer(),
         &console_url.origin().ascii_serialization(),
         DateTime::TEST,
     ));

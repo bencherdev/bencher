@@ -69,8 +69,12 @@ pub struct GitHubActions {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to create a reqwest client: {0}")]
-pub struct GitHubActionsSetupError(reqwest::Error);
+pub enum GitHubActionsSetupError {
+    #[error("Failed to create a reqwest client: {0}")]
+    Reqwest(reqwest::Error),
+    #[error("Failed to name the issuer of the tokens: {0}")]
+    Issuer(ValidError),
+}
 
 /// The check that a token failed. No message holds the token.
 #[derive(Debug, thiserror::Error)]
@@ -160,12 +164,14 @@ impl GitHubActions {
         client: fn() -> ClientBuilder,
     ) -> Result<Self, GitHubActionsSetupError> {
         Ok(Self {
-            issuer: host.actions_issuer(),
+            issuer: host
+                .actions_issuer()
+                .map_err(GitHubActionsSetupError::Issuer)?,
             http: key_set_client(client(), KEY_SET_TIMEOUT)?,
             key_set_url: host.actions_key_set(),
             keys: Mutex::default(),
             asking: tokio::sync::Mutex::default(),
-            api: GitHubApi::for_host(client(), &host).map_err(GitHubActionsSetupError)?,
+            api: GitHubApi::for_host(client(), &host).map_err(GitHubActionsSetupError::Reqwest)?,
             client: None,
             repositories: Mutex::default(),
             host,
@@ -206,7 +212,7 @@ impl GitHubActions {
             api: self
                 .api
                 .with_timeout(timeout)
-                .map_err(GitHubActionsSetupError)?,
+                .map_err(GitHubActionsSetupError::Reqwest)?,
             ..self
         })
     }
@@ -214,6 +220,11 @@ impl GitHubActions {
     /// The GitHub instance whose jobs and repositories these are.
     pub fn host(&self) -> &GitHubHost {
         &self.host
+    }
+
+    /// Who issues the tokens that the server takes.
+    pub fn issuer(&self) -> &GitHubActionsIssuer {
+        &self.issuer
     }
 
     /// The claims of a job's OIDC token, once it passes every check. The token must be meant for the
@@ -424,7 +435,7 @@ fn key_set_client(
         .connect_timeout(KEY_SET_CONNECT_TIMEOUT)
         .timeout(timeout)
         .build()
-        .map_err(GitHubActionsSetupError)
+        .map_err(GitHubActionsSetupError::Reqwest)
 }
 
 /// The `max-age` in seconds, or none at all as 0.
@@ -867,7 +878,11 @@ mod tests {
     /// A token's claims at `now`, with each of `changes` in place of its own claim, or without the
     /// claim for a null.
     fn claims(now: DateTime, changes: &[(&str, Value)]) -> Value {
-        let mut claims = job_claims(&GitHubHost::default().actions_issuer(), AUDIENCE, now);
+        let mut claims = job_claims(
+            &GitHubHost::default().actions_issuer().unwrap(),
+            AUDIENCE,
+            now,
+        );
         for (claim, value) in changes {
             if value.is_null() {
                 claims.as_object_mut().unwrap().remove(*claim);

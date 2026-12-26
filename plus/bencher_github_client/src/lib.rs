@@ -31,9 +31,9 @@ use api::join_path;
 use api::{CONNECT_TIMEOUT, TIMEOUT};
 pub use api::{GitHubApi, GitHubApiError, GitHubRepository};
 pub use app::{GitHubApp, GitHubAppError, GitHubInstallationToken, GitHubReadToken};
-pub use bencher_valid::GitHubInstallationPermission;
+pub use bencher_valid::{GitHubActionsIssuer, GitHubInstallationPermission};
 pub use graphql::GitHubCommitsError;
-pub use host::{GitHubActionsIssuer, GitHubHost};
+pub use host::GitHubHost;
 pub use webhook::{GitHubInstallationChange, GitHubWebhookError};
 
 #[derive(Debug, Clone)]

@@ -51,6 +51,9 @@ export type CardNumber = string;
  */
 export type CiId = string;
 
+/** The short-lived token that a job in CI gets for its project. */
+export type CiToken = string;
+
 /** The first line of a commit's message. */
 export type CommitTitle = string;
 
@@ -1175,6 +1178,46 @@ export interface JsonChangepointsFilter {
 export interface JsonCheckout {
 	session: string;
 	url: string;
+}
+
+export interface JsonPubUser {
+	uuid: Uuid;
+	name: UserName;
+	slug: Slug;
+}
+
+/** Why a CI access ended. */
+export enum CiAccessEnd {
+	/** A person removed it. */
+	Removed = "removed",
+	/** A person gave another access in its place. */
+	Replaced = "replaced",
+	/** The GitHub App was uninstalled, or the repository was removed from its installation. */
+	Uninstalled = "uninstalled",
+	/** The repository belongs to another owner now. */
+	OwnerChanged = "owner_changed",
+}
+
+/** The access of a repository's GitHub Actions jobs to a project, with no key. */
+export interface JsonCiAccess {
+	uuid: Uuid;
+	repository: string;
+	/** The repository's page on GitHub. */
+	url: Url;
+	/** When the project's linked repository proved that the name is this repository's. */
+	proven?: string;
+	/** Whether the access waits for a suspended GitHub App. */
+	suspended: boolean;
+	/** The user who gave the access. */
+	user: JsonPubUser;
+	created: string;
+	/** When a job last got a token. */
+	last_used?: string;
+	/** When the access stops working, if no job uses it before. */
+	expiration?: string;
+	ended?: string;
+	/** Why the access ended, if it did. */
+	end_reason?: CiAccessEnd;
 }
 
 /** Request to claim a job (runner agent endpoint) */
@@ -2762,12 +2805,6 @@ export interface JsonInvitation {
 	for_you?: boolean;
 }
 
-export interface JsonPubUser {
-	uuid: Uuid;
-	name: UserName;
-	slug: Slug;
-}
-
 /** An invitation to an organization that waits to be accepted, or has expired unaccepted. */
 export interface JsonInvite {
 	/** The invitation UUID. */
@@ -2930,6 +2967,23 @@ export interface JsonNewCallback {
 export interface JsonNewCheckout {
 	/** The organization a Pro checkout is for. */
 	organization: OrganizationResourceId;
+}
+
+/** The repository that a person gives CI access. */
+export interface JsonNewCiAccess {
+	repository: string;
+	/**
+	 * The repository's ID on GitHub, for a repository that the server cannot read. It counts only
+	 * together with the owner's ID.
+	 */
+	repository_id?: number;
+	/**
+	 * The ID of the repository's owner on GitHub. It counts only together with the repository's
+	 * ID.
+	 */
+	owner_id?: number;
+	/** Whether to end the project's link to another repository, and that repository's access. */
+	replace?: boolean;
 }
 
 export interface JsonNewClaim {
@@ -3651,6 +3705,12 @@ export interface JsonPlanSubscription {
 	self_hosted?: Uuid;
 }
 
+/** A project's CI access. */
+export interface JsonProjectCi {
+	/** The access that a person gave a repository's CI, if the project has one. */
+	access?: JsonCiAccess;
+}
+
 /** A project's link to GitHub. */
 export interface JsonProjectGitHub {
 	/** The project's linked repository, if it has one. */
@@ -3919,6 +3979,51 @@ export interface JsonSetupChoice {
 	visibility?: Visibility;
 	/** Buy Pro for the organization first. */
 	pro?: boolean;
+}
+
+export enum SetupCiAccess {
+	/** A job of the repository gets a token with no key. */
+	Granted = "granted",
+	/** CI needs a key. */
+	Key = "key",
+	/** A person must act before a job of the repository gets a token. */
+	None = "none",
+}
+
+/** Why a job of the repository gets no token. */
+export enum SetupCiReason {
+	/** The project's CI access or its link names another repository. */
+	OtherRepository = "other_repository",
+	/** The GitHub App is suspended. */
+	Suspended = "suspended",
+	/** No job used the access in time. */
+	Unused = "unused",
+	/** A person removed the access. */
+	Removed = "removed",
+	/** The GitHub App was uninstalled, or the repository was removed from its installation. */
+	Uninstalled = "uninstalled",
+	/** The repository belongs to another owner now. */
+	OwnerChanged = "owner_changed",
+}
+
+/** How a CI job gets its results to the pull request. */
+export enum SetupCiJob {
+	/** The job waits for the results and posts them itself. */
+	Wait = "wait",
+	/** The job exits once it has submitted the benchmark, and Bencher posts the results. */
+	Detach = "detach",
+}
+
+/** How a repository's CI reaches a project. */
+export interface JsonSetupCi {
+	access: SetupCiAccess;
+	/** Why no job gets a token, if a person must act first. */
+	reason?: SetupCiReason;
+	/** The repository of the project's CI access, or else its linked repository. */
+	repository?: string;
+	/** Whether the project's linked repository proved the access. */
+	proven: boolean;
+	job: SetupCiJob;
 }
 
 /** What the GitHub CLI said about a repository. */

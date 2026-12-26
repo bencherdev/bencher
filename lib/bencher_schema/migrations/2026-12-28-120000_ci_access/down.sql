@@ -1,0 +1,9 @@
+DROP INDEX IF EXISTS index_ci_token_access;
+DROP INDEX IF EXISTS index_ci_token_hash;
+DROP TABLE IF EXISTS ci_token;
+DROP INDEX IF EXISTS index_ci_access_full_name;
+DROP INDEX IF EXISTS index_ci_access_repository;
+DROP INDEX IF EXISTS index_ci_access_user;
+DROP INDEX IF EXISTS index_ci_access_project;
+DROP INDEX IF EXISTS index_ci_access_live;
+DROP TABLE IF EXISTS ci_access;

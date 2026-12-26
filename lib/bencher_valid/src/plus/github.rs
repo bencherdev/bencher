@@ -4,11 +4,16 @@ use derive_more::Display;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::ValidError;
 
 /// GitHub's IDs are positive 64-bit signed integers.
 const MAX_GITHUB_ID: u64 = i64::MAX as u64;
+
+const GITHUB_COM_ACTIONS_ISSUER: &str = "https://token.actions.githubusercontent.com";
+/// What a GitHub Enterprise Server adds to its root to name itself as an issuer.
+const ENTERPRISE_ACTIONS_ISSUER_PATH: &str = "/_services/token";
 
 macro_rules! github_id {
     ($name:ident) => {
@@ -148,6 +153,34 @@ impl JsonSchema for GitHubRepositoryName {
     }
 }
 
+/// Who issues the OIDC tokens of a GitHub's Actions jobs, exactly as their `iss` claim names it:
+/// github.com, or a GitHub Enterprise Server by its root, which can have a path.
+#[derive(Debug, Display, Clone, Eq, PartialEq, Hash)]
+#[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
+#[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Text))]
+pub struct GitHubActionsIssuer(String);
+
+#[cfg(feature = "db")]
+crate::typed_string!(GitHubActionsIssuer);
+
+impl FromStr for GitHubActionsIssuer {
+    type Err = ValidError;
+
+    fn from_str(issuer: &str) -> Result<Self, Self::Err> {
+        if is_valid_github_actions_issuer(issuer) {
+            Ok(Self(issuer.to_owned()))
+        } else {
+            Err(ValidError::GitHubActionsIssuer(issuer.to_owned()))
+        }
+    }
+}
+
+impl AsRef<str> for GitHubActionsIssuer {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The app's name in its GitHub URLs, safe to use as one URL path segment.
 #[derive(Debug, Display, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -196,6 +229,20 @@ fn is_valid_github_id(id: u64) -> bool {
     (1..=MAX_GITHUB_ID).contains(&id)
 }
 
+fn is_valid_github_actions_issuer(issuer: &str) -> bool {
+    issuer == GITHUB_COM_ACTIONS_ISSUER
+        || Url::from_str(issuer).is_ok_and(|url| {
+            // An issuer is compared as text, so it has one spelling.
+            url.as_str() == issuer
+                && matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && url.path().ends_with(ENTERPRISE_ACTIONS_ISSUER_PATH)
+        })
+}
+
 fn is_valid_github_path_segment(segment: &str) -> bool {
     // A dot segment would drop out of, or move up, a URL built from it.
     !segment.is_empty()
@@ -210,7 +257,7 @@ fn is_valid_github_path_segment(segment: &str) -> bool {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::GitHubRepositoryName;
+    use super::{GitHubActionsIssuer, GitHubRepositoryName};
 
     // Kills widening the character set, narrowing it for either half, and dropping the refusal of
     // a dot segment or of an empty half.
@@ -259,6 +306,49 @@ mod tests {
         assert_eq!(full_name.to_string(), "octo-cat/hello.world");
         for full_name in ["octocat", "octocat/hello/world", "/hello"] {
             full_name.parse::<GitHubRepositoryName>().unwrap_err();
+        }
+    }
+
+    // Kills an issuer that no GitHub names itself by, and a second spelling of one that does, which
+    // would never equal the first.
+    #[test]
+    fn an_issuer_is_github_com_or_a_github_enterprise_server() {
+        for issuer in [
+            "https://token.actions.githubusercontent.com",
+            "https://github.example.com/_services/token",
+            "https://github.example.com/enterprise/_services/token",
+            "http://github.example.com:8080/enterprise/_services/token",
+        ] {
+            let parsed: GitHubActionsIssuer = issuer.parse().unwrap();
+            assert_eq!(parsed.as_ref(), issuer);
+        }
+        for issuer in [
+            "",
+            "https://token.actions.githubusercontent.com/",
+            "http://token.actions.githubusercontent.com",
+            "https://token.actions.githubusercontent.com/octo-enterprise",
+            "https://github.example.com",
+            "https://github.example.com/enterprise",
+            "https://github.example.com/_services/token/",
+            "https://github.example.com/_services/tokens",
+            "https://github.example.com/_services/token/octo-enterprise",
+            "https://github.example.com/enterprise_services/token",
+            "https://_services/token",
+            "https://muriel@github.example.com/_services/token",
+            "https://:hunter2@github.example.com/_services/token",
+            "https://github.example.com/_services/token?tab=1",
+            "https://github.example.com/_services/token?",
+            "https://github.example.com/?tab=/_services/token",
+            "https://github.example.com/_services/token#top",
+            "https://github.example.com/#/_services/token",
+            "ssh://github.example.com/_services/token",
+            "github.example.com/_services/token",
+            "https://GitHub.example.com/_services/token",
+            "https://github.example.com:443/_services/token",
+            "https://github.example.com/other/../_services/token",
+            " https://github.example.com/_services/token",
+        ] {
+            assert!(issuer.parse::<GitHubActionsIssuer>().is_err(), "{issuer}");
         }
     }
 }

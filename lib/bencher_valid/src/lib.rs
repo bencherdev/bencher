@@ -29,6 +29,7 @@ mod name_id;
 mod non_empty;
 mod parameter;
 mod plus;
+mod pull_request_number;
 mod resource_id;
 mod resource_name;
 mod scale;
@@ -81,17 +82,19 @@ pub use parameter::{ParameterKey, ParameterValue};
 #[cfg(feature = "plus")]
 pub use plus::{
     Architecture, ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, CardBrand, CardCvc,
-    CardNumber, CiId, Cpu, Disk, Entitlements, ExpirationMonth, ExpirationYear, GitHubAppSlug,
-    GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission, GitHubIssueNumber,
-    GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, GracePeriod, HeartbeatTimeout,
-    ImageReference, LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken,
-    OAuthClientId, OAuthCode, OAuthCodeChallenge, OAuthCodeHash, OAuthCodeVerifier, OAuthDevice,
-    OAuthIssuer, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState,
-    OAuthResource, OAuthScope, OAuthScopes, OAuthTokenHash, OperatingSystem, PkceVerifier,
-    PlanLevel, PlanStatus, PollTimeout, ProviderAccountId, ProviderNonce, ProviderState,
-    ProviderStateHash, RepositoryKey, RepositoryUrl, RunnerKey, RunnerKeyHash, Sandbox, SetupAgent,
-    SetupDirectory, SetupRemoteName, Sha256, Timeout, UpdateChannel,
+    CardNumber, CiId, CiToken, CiTokenHash, Cpu, Disk, Entitlements, ExpirationMonth,
+    ExpirationYear, GitHubActionsIssuer, GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId,
+    GitHubInstallationPermission, GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId,
+    GitHubRepositoryName, GracePeriod, HeartbeatTimeout, ImageReference, LastFour, LicensedPlanId,
+    Memory, MeteredPlanId, OAuthAccessToken, OAuthClientId, OAuthCode, OAuthCodeChallenge,
+    OAuthCodeHash, OAuthCodeVerifier, OAuthDevice, OAuthIssuer, OAuthMaxAge, OAuthNonce,
+    OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState, OAuthResource, OAuthScope, OAuthScopes,
+    OAuthTokenHash, OperatingSystem, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
+    ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
+    RepositoryUrl, RunnerKey, RunnerKeyHash, Sandbox, SetupAgent, SetupDirectory, SetupRemoteName,
+    Sha256, Timeout, UpdateChannel,
 };
+pub use pull_request_number::PullRequestNumber;
 pub use resource_id::{IntoResourceId, ResourceId};
 pub use resource_name::ResourceName;
 pub use scale::{Extent, Scale, ScaleError, ScaleStep};

@@ -28,6 +28,7 @@
 "OAuthGrantUuid" = "Uuid"
 "OAuthAuthorizationUuid" = "Uuid"
 "ArtifactUuid" = "Uuid"
+"CiAccessUuid" = "Uuid"
 # Typed Slugs
 "Slug" = "string"
 "OrganizationSlug" = "Slug"

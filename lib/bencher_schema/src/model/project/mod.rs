@@ -43,6 +43,7 @@ use github_link::{GitHubLink, GitHubLinking};
 pub mod artifact;
 pub mod benchmark;
 pub mod branch;
+pub mod ci_access;
 pub mod commit;
 pub mod github_link;
 pub mod key;

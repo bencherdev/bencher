@@ -167,8 +167,10 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use diesel::{
-        Connection as _, RunQueryDsl as _, SqliteConnection, connection::SimpleConnection as _,
-        migration::MigrationSource, sqlite::Sqlite,
+        Connection as _, RunQueryDsl as _, SqliteConnection,
+        connection::SimpleConnection as _,
+        migration::{Migration, MigrationSource},
+        sqlite::Sqlite,
     };
     use diesel_migrations::MigrationHarness as _;
     use pretty_assertions::assert_eq;
@@ -336,6 +338,13 @@ mod tests {
         assert_eq!(newest(&mut conn), ["5"], "on the way up again");
     }
 
+    // Kills a migration that leaves a table or an index of its own behind on the way down, or that
+    // takes one of another migration.
+    #[test]
+    fn ci_access_migration_reverts_to_the_schema_of_before() {
+        assert_reverts_to_the_schema_of_before("ci_access");
+    }
+
     // Kills a rebuild that runs while foreign keys are on, where a drop deletes the table's rows and
     // every row that cascades from them.
     #[test]
@@ -388,24 +397,7 @@ mod tests {
     /// again. Every row and all of the schema stay, once `without_new` takes from the SQL what the
     /// migration adds.
     fn assert_rebuild_keeps_all(version: &str, without_new: impl Fn(&str) -> String) {
-        let mut conn = SqliteConnection::establish(":memory:")
-            .expect("Failed to create an in-memory database");
-        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
-        conn.batch_execute("PRAGMA foreign_keys = OFF")
-            .expect("Failed to turn foreign keys off");
-        let pending = conn
-            .pending_migrations(MIGRATIONS)
-            .expect("Failed to list the migrations");
-        let rebuild = pending
-            .iter()
-            .position(|migration| migration.name().version().to_string() == version)
-            .expect("the migration");
-        let (earlier, later) = pending.split_at(rebuild);
-        let migration = later.first().expect("the migration");
-        for migration in earlier {
-            conn.run_migration(migration)
-                .expect("Failed to run a migration");
-        }
+        let (mut conn, migration) = before_migration(version);
         let tables = texts(
             &mut conn,
             "SELECT name AS text FROM sqlite_master WHERE type = 'table'
@@ -431,7 +423,7 @@ mod tests {
             "every table is filled"
         );
 
-        conn.run_migration(migration)
+        conn.run_migration(&migration)
             .expect("Failed to run the migration");
         let up = schema(&mut conn);
         let old = |schema: &[String]| -> Vec<String> {
@@ -440,12 +432,12 @@ mod tests {
         assert_eq!(old(&up), old(&schema_before));
         assert_eq!(rows(&mut conn), rows_before);
 
-        conn.revert_migration(migration)
+        conn.revert_migration(&migration)
             .expect("Failed to revert the migration");
         assert_eq!(schema(&mut conn), schema_before);
         assert_eq!(rows(&mut conn), rows_before);
 
-        conn.run_migration(migration)
+        conn.run_migration(&migration)
             .expect("Failed to run the migration again");
         assert_eq!(schema(&mut conn), up);
         assert_eq!(rows(&mut conn), rows_before);
@@ -513,6 +505,59 @@ mod tests {
                 .expect("Failed to run a migration again");
             give_the_next_id(&mut conn, &format!("{name} up again"));
         }
+    }
+
+    /// Run the migration with this name, revert it, and run it again: the way down gives back the
+    /// schema of before, and the way up again the one of the first way up.
+    fn assert_reverts_to_the_schema_of_before(name: &str) {
+        let (mut conn, migration) = before_migration(&version_of(name));
+        let before = schema(&mut conn);
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration");
+        let up = schema(&mut conn);
+        assert_ne!(up, before);
+
+        conn.revert_migration(&migration)
+            .expect("Failed to revert the migration");
+        assert_eq!(schema(&mut conn), before);
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration again");
+        assert_eq!(schema(&mut conn), up);
+    }
+
+    /// A database as the migration of `version` finds it, with foreign keys off, and the migration.
+    fn before_migration(version: &str) -> (SqliteConnection, Box<dyn Migration<Sqlite>>) {
+        let mut conn = SqliteConnection::establish(":memory:")
+            .expect("Failed to create an in-memory database");
+        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
+        conn.batch_execute("PRAGMA foreign_keys = OFF")
+            .expect("Failed to turn foreign keys off");
+        for migration in conn
+            .pending_migrations(MIGRATIONS)
+            .expect("Failed to list the migrations")
+        {
+            if migration.name().version().to_string() == version {
+                return (conn, migration);
+            }
+            conn.run_migration(&migration)
+                .expect("Failed to run a migration");
+        }
+        panic!("No migration has the version {version}");
+    }
+
+    /// The version of the migration with this name, whatever its date.
+    fn version_of(name: &str) -> String {
+        MigrationSource::<Sqlite>::migrations(&MIGRATIONS)
+            .expect("Failed to read the migrations")
+            .into_iter()
+            .find_map(|migration| {
+                let full = migration.name().to_string();
+                let (_date, rest) = full.split_once('_')?;
+                (rest == name).then(|| migration.name().version().to_string())
+            })
+            .expect("the migration")
     }
 
     /// A database whose newest migration is `version`'s, with foreign keys off.

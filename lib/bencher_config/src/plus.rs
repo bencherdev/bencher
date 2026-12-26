@@ -622,7 +622,7 @@ mod tests {
         let console_url = "https://bencher.example".parse().unwrap();
         let repository = "octo-cat/hello-world".parse().unwrap();
         let token = Issuer::new("key").token(&job_claims(
-            &actions.host().actions_issuer(),
+            actions.issuer(),
             "https://bencher.example",
             now,
         ));
