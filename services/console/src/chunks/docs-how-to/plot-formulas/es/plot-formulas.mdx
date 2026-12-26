@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ Una Fórmula es un cálculo en un Gráfico, como `1e9 / latency` para el rendimi
 Dibuja Líneas Derivadas, que Bencher calcula a partir de las [Métricas][metric] de cada [Informe][report] cuando se dibuja el Gráfico.
 
 Los ejemplos de esta guía usan estos resultados,
-en los que el Benchmark `blake3` calculó el hash de `1024` bytes y luego de `65536` bytes, con su latencia en nanosegundos:
+en los que los Benchmarks `blake3` y `sha512` calcularon cada uno el hash de `1024` bytes y luego de `65536` bytes, con su latencia en nanosegundos:
 
 <Results />
 
@@ -61,6 +62,8 @@ para guardar un Gráfico que dibuja una Fórmula:
 <CreateCode />
 
 `--window` está en segundos, así que `2419200` son 4 semanas.
+Con `--metric median`, el Gráfico dibuja 4 Líneas: 1 por cada Variante de cada Benchmark.
+Sin esta opción, el Gráfico también dibuja `p99`, es decir, 8 Líneas.
 Para encontrar los UUID, liste cada dimensión por su nombre:
 
 <UuidCode />
@@ -69,7 +72,7 @@ Con un Parámetro, solo cambian la expresión y las unidades:
 
 <CreateParameterCode />
 
-El Gráfico que imprime este comando contiene la Fórmula, con lo que lee cada uno de sus nombres:
+El Gráfico que imprime `bencher plot create` contiene la Fórmula, con lo que lee cada uno de sus nombres:
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ así que una Fórmula sobre una Medida de un archivo y una Medida de otro no dib
 
 Ningún [Umbral][threshold] ni [modelo de changepoint][changepoints] comprueba una Línea Derivada, así que nunca genera una Alerta.
 Para recibir alertas, informe Throughput como [una Medida propia][own measure] junto a Latency
-y añádale un Umbral con un Límite Inferior.
+y añada un Umbral con un Límite Inferior a una de sus Métricas, por ejemplo con `--threshold-metric median`.
+Si su arnés solo informa la latencia, calcule el throughput y añádalo a los resultados antes de que `bencher run` los envíe.
+La Alerta está entonces en la Línea de esa Medida, no en la Línea Derivada.
+Mantenga la Fórmula en el Gráfico, ya que también dibuja las ejecuciones anteriores a que usted informara el throughput.
+Cuando una ejecución haya informado la Medida, dibújela junto a la Fórmula con <code><a href="/es/docs/reference/cli/plot/update/">bencher plot update</a></code>:
+
+<AddMeasureCode />
 
 [benchmark]: /es/docs/concepts/benchmarking/#benchmark
 [parameters]: /es/docs/concepts/benchmarking/#parameters

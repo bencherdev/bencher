@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ import Variables from "../variables.mdx";
 Она рисует Производные Линии, которые Bencher вычисляет из [Метрик][metric] каждого [Отчёта][report], когда рисует График.
 
 Примеры в этом руководстве используют следующие результаты,
-где Бенчмарк `blake3` хешировал `1024` байта, а затем `65536` байт, с задержкой в наносекундах:
+где каждый из Бенчмарков `blake3` и `sha512` хешировал `1024` байта, а затем `65536` байт, с задержкой в наносекундах:
 
 <Results />
 
@@ -61,6 +62,8 @@ Bencher не выводит единицы Формулы сам, поэтому
 <CreateCode />
 
 Значение `--window` задано в секундах, поэтому `2419200` означает 4 недели.
+С `--metric median` График рисует 4 Линии: по 1 для каждого Варианта каждого Бенчмарка.
+Без этой опции График рисует и `p99`, то есть 8 Линий.
 Чтобы найти UUID, найдите ветку, тестовый стенд и бенчмарк по имени:
 
 <UuidCode />
@@ -69,7 +72,7 @@ Bencher не выводит единицы Формулы сам, поэтому
 
 <CreateParameterCode />
 
-График, который выводит эта команда, содержит Формулу и то, что читает каждое из её имён:
+График, который выводит `bencher plot create`, содержит Формулу и то, что читает каждое из её имён:
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ Bencher не выводит единицы Формулы сам, поэтому
 
 Ни [Порог][threshold], ни [модель точек изменения][changepoints] не проверяет Производную Линию, поэтому она никогда не создаёт Оповещение.
 Чтобы получать оповещения, сообщайте Throughput как [отдельное Измерение][own measure] рядом с Latency
-и добавьте к нему Порог с Нижней Границей.
+и добавьте Порог с Нижней Границей к одной из его Метрик, например с `--threshold-metric median`.
+Если ваша оболочка бенчмаркинга сообщает только задержку, вычислите пропускную способность и добавьте её в результаты до того, как `bencher run` их отправит.
+Тогда Оповещение относится к Линии этого Измерения, а не к Производной Линии.
+Оставьте Формулу на Графике: она рисует и те запуски, которые были до того, как вы начали сообщать пропускную способность.
+Когда запуск сообщит это Измерение, нарисуйте его рядом с Формулой с помощью <code><a href="/ru/docs/reference/cli/plot/update/">bencher plot update</a></code>:
+
+<AddMeasureCode />
 
 [benchmark]: /ru/docs/concepts/benchmarking/#benchmark
 [parameters]: /ru/docs/concepts/benchmarking/#parameters

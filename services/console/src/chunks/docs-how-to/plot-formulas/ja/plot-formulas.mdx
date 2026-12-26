@@ -4,6 +4,7 @@ import CreateCode from "../create-code.mdx";
 import CreateParameterCode from "../create-parameter-code.mdx";
 import SavedFormulas from "../saved-formulas.mdx";
 import UuidCode from "../uuid-code.mdx";
+import AddMeasureCode from "../add-measure-code.mdx";
 import QueryPerf from "../query-perf.mdx";
 import CreatePlot from "../create-plot.mdx";
 import Variables from "../variables.mdx";
@@ -12,7 +13,7 @@ import Variables from "../variables.mdx";
 数式は派生ラインを描画します。Bencher は、プロットを描画するときに各[レポート][report]の[メトリック][metric]から派生ラインを計算します。
 
 このガイドの例では、次の結果を使います。
-`blake3` ベンチマークが `1024` バイトと `65536` バイトをハッシュ化した結果で、レイテンシの単位はナノ秒です。
+`blake3` と `sha512` の各ベンチマークが `1024` バイトと `65536` バイトをハッシュ化した結果で、レイテンシの単位はナノ秒です。
 
 <Results />
 
@@ -61,6 +62,8 @@ Bencher は数式の単位を導き出しません。数式の計算内容を変
 <CreateCode />
 
 `--window` は秒単位なので、`2419200` は4週間です。
+`--metric median` を指定すると、プロットは各ベンチマークのバリアントごとに1本、合計4本のラインを描画します。
+指定しない場合は `p99` も描画するので、ラインは8本になります。
 UUID を調べるには、各ディメンションを名前で一覧表示します。
 
 <UuidCode />
@@ -69,7 +72,7 @@ UUID を調べるには、各ディメンションを名前で一覧表示しま
 
 <CreateParameterCode />
 
-このコマンドが出力するプロットには、数式と、その各名前が読み取るものが含まれます。
+`bencher plot create` が出力するプロットには、数式と、その各名前が読み取るものが含まれます。
 
 <SavedFormulas />
 
@@ -134,7 +137,13 @@ Explore で数式を編集しているとき、横に `0 lines` と表示され�
 
 [しきい値][threshold]も[チェンジポイントモデル][changepoints]も派生ラインをチェックしないため、派生ラインからアラートが出ることはありません。
 アラートを受け取るには、Throughput を Latency とは[別のメジャー][own measure]として報告し、
-下限境界を持つしきい値を追加します。
+下限境界を持つしきい値をそのメトリックの1つに追加します。たとえば `--threshold-metric median` を指定します。
+ハーネスがレイテンシしか報告しない場合は、`bencher run` が結果を送信する前に、スループットを計算して結果に追加してください。
+その場合、アラートは派生ラインではなく、そのメジャーのラインに出ます。
+数式はプロットに残しておきます。スループットを報告する前の実行も描画するためです。
+実行がそのメジャーを報告したら、<code><a href="/ja/docs/reference/cli/plot/update/">bencher plot update</a></code> で数式の横に描画します。
+
+<AddMeasureCode />
 
 [benchmark]: /ja/docs/concepts/benchmarking/#benchmark
 [parameters]: /ja/docs/concepts/benchmarking/#parameters

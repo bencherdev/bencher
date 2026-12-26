@@ -146,7 +146,14 @@ Notes:
   `{"t": {"measure": "<uuid>", "metric": "p99"}}` or `{"n": {"parameter": "Input Size"}}`.
   A formula draws a line for each metric name that every measure it reads reported,
   and none for a variant where a parameter it reads is missing or is not a number.
-  No threshold checks its lines, so report a rate as a measure of its own to get alerts on it.
+  No threshold checks its lines. To get alerts on a rate, report it as a measure of its own,
+  and give one of its metrics a threshold with a lower boundary, such as
+  `--threshold-metric median`: at BMF version 1, a run without that flag creates no threshold.
+  If the harness reports only latency, add the rate to the results before `bencher run`
+  sends them. The alert is on that measure's line, not on the formula's.
+  Keep the formula on the plot, since it also draws the runs from before the rate was reported.
+  Once a run has reported the measure, draw it beside the formula: call `update_plot` with
+  both in `formulas`, where `{"expression": "throughput"}` is the measure.
   `create_plot` and `update_plot` take the same `formulas`, and a plot that has them
   needs no `measures`. On `update_plot`, `formulas` replaces everything the plot draws,
   and `measures` alone, which is deprecated, replaces only its measures.

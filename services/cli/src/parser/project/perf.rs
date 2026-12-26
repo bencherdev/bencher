@@ -12,30 +12,36 @@ pub struct CliPerf {
     /// Project slug or UUID
     pub project: ProjectResourceId,
 
-    /// Branch UUIDs
+    /// The UUID of a branch to query.
+    /// Repeat the option to query more than one branch.
     #[clap(long, required = true, value_name = "BRANCH")]
     pub branches: Vec<BranchUuid>,
 
-    /// Optional branch head UUIDs in the same order as `branches`.
+    /// Optional UUID of a branch head.
+    /// Repeat the option in the same order as `branches`.
     /// Use an underscore (`_`) to specify the current branch head.
     #[clap(long, required = false, value_name = "HEAD")]
     pub heads: Vec<ElidedOption<HeadUuid>>,
 
-    /// Testbed UUIDs
+    /// The UUID of a testbed to query.
+    /// Repeat the option to query more than one testbed.
     #[clap(long, required = true, value_name = "TESTBED")]
     pub testbeds: Vec<TestbedUuid>,
 
-    /// Optional testbed spec UUIDs in the same order as `testbeds`.
+    /// Optional UUID of a testbed spec.
+    /// Repeat the option in the same order as `testbeds`.
     /// Use an underscore (`_`) to specify the current testbed spec.
     #[cfg(feature = "plus")]
     #[clap(long, required = false, value_name = "SPEC")]
     pub specs: Vec<ElidedOption<SpecUuid>>,
 
-    /// Benchmark UUIDs
+    /// The UUID of a benchmark to query.
+    /// Repeat the option to query more than one benchmark.
     #[clap(long, required = true, value_name = "BENCHMARK")]
     pub benchmarks: Vec<BenchmarkUuid>,
 
-    /// Measure UUIDs
+    /// The UUID of a measure to query.
+    /// Repeat the option to query more than one measure.
     #[clap(long, required = true, value_name = "MEASURE")]
     pub measures: Vec<MeasureUuid>,
 
