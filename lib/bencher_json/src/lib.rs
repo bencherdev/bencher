@@ -329,6 +329,9 @@ pub const MAX_CMD_LEN: usize = 64;
 pub const MAX_FILE_PATHS_LEN: usize = 255;
 /// Maximum number of environment variables in a job config.
 pub const MAX_ENV_LEN: usize = 255;
+/// Maximum number of bytes in a new job's image, entrypoint, cmd, file paths, and environment
+/// variables, with their names, together.
+pub const MAX_NEW_JOB_BYTES: usize = 1 << 18;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
