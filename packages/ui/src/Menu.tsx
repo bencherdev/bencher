@@ -1,6 +1,8 @@
 import type { JSX } from "solid-js";
 import { onCleanup, onMount, Show, splitProps } from "solid-js";
 import Icon from "./Icon";
+import { onScreen } from "./place";
+import { watchSize } from "./resize";
 import { TruncateChild } from "./Truncate";
 
 export interface MenuProps extends JSX.HTMLAttributes<HTMLDivElement> {
@@ -23,8 +25,10 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 /**
  * A menu anchored under the control that opened it; place both in an element
- * with `position: relative`. It takes the focus when it opens (the search box,
- * else the checked item, else the first) and scrolls itself into view, the
+ * with `position: relative`. Where the screen has no room for it there, it
+ * moves along its control until it is wholly on it, also as its size or the
+ * window's changes. It takes the focus when it opens (the search box, else the
+ * checked item, else the first) and scrolls itself into view, the
  * arrow keys, Home, and End move through its items, and Escape, Tab, or a press
  * outside close it. In a Sheet it opens in the flow, below its control.
  */
@@ -76,6 +80,9 @@ const Menu = (props: MenuProps) => {
 			panel?.querySelector<HTMLElement>("input") ??
 			list?.querySelector<HTMLElement>('[aria-checked="true"]') ??
 			items()[0];
+		if (panel) {
+			onCleanup(keepOnScreen(panel));
+		}
 		first?.focus();
 		panel?.scrollIntoView({ block: "nearest" });
 		const outside = (event: PointerEvent) => {
@@ -115,6 +122,54 @@ const Menu = (props: MenuProps) => {
 };
 
 export default Menu;
+
+/** Moves a menu along its control to where the screen has room for it, until the cleanup it returns. */
+const keepOnScreen = (menu: HTMLElement) => {
+	/** How far it stands from the place its control gives it. */
+	let shift = 0;
+	const place = () => {
+		const { left, width } = menu.getBoundingClientRect();
+		const at = left - shift;
+		const to = onScreen(at, width, document.documentElement.clientWidth);
+		return () => {
+			shift = to - at;
+			menu.style.translate = `${shift}px`;
+		};
+	};
+	/** How much of its height is on the screen, and whether a resize brings it back into view. */
+	let shown = Number.NEGATIVE_INFINITY;
+	let kept = true;
+	// Not once the reader scrolls it away; the scroll that brings it into view only shows more of it.
+	const look = () => {
+		const { top, bottom, height } = menu.getBoundingClientRect();
+		const now = Math.min(bottom, innerHeight) - Math.max(top, 0);
+		kept = now > Math.min(height, innerHeight) - 1 || (kept && now >= shown);
+		shown = now;
+	};
+	const onResize = () => {
+		const keep = kept;
+		// Once the page has drawn itself for the new width, which can move the control.
+		requestAnimationFrame(() => {
+			place()();
+			if (keep) {
+				// At once: a list that holds its rows in place ends a smooth scroll.
+				menu.scrollIntoView({ block: "nearest", behavior: "instant" });
+			}
+			look();
+		});
+	};
+	place()();
+	look();
+	const unwatch = watchSize(menu, place);
+	// A Sheet scrolls in itself, and its scroll does not bubble.
+	addEventListener("scroll", look, true);
+	addEventListener("resize", onResize);
+	return () => {
+		unwatch();
+		removeEventListener("scroll", look, true);
+		removeEventListener("resize", onResize);
+	};
+};
 
 /** One action in a Menu. */
 export const MenuItem = (
