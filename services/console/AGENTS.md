@@ -142,8 +142,12 @@ reader not signed in, a member, and a server admin, one after another, checking
 the properties in `bombadil/spec.ts` on every state it reaches: no page error or
 console error; no 4xx or 5xx on the page's own document (not on an API response,
 which only the Playwright fixture above checks); axe in both themes on each page
-drawn on the design system; no sideways scroll; Back, Forward, and a reload
-bring a page back. Its route list comes from the seed
+drawn on the design system; no sideways scroll; no dialog, menu, or popover with
+a part off the screen that no scroll reaches, or only one sideways; no
+`undefined`, `null`, `NaN`, `Infinity`, `Invalid Date`, or `[object Object]` in
+the console's text and names, and no `{name}` of a template in the docs', where
+those words are prose and code; Back, Forward, and a reload bring a page back.
+Its route list comes from the seed
 (`tasks/test_console/src/task/e2e/seed.rs`). Each reader first covers its
 routes, visiting one after another and nothing else, and its run ends once it
 has. Then the readers share what is left of `--time-limit` to wander: 20 seconds
