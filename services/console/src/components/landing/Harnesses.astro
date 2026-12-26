@@ -1,22 +1,8 @@
 ---
-const groups = [
-	{
-		language: "Rust",
-		harnesses: ["Criterion", "libtest bench", "Iai", "Gungraun"],
-	},
-	{ language: "C++", harnesses: ["Google Benchmark", "Catch2"] },
-	{ language: "Python", harnesses: ["pytest-benchmark", "airspeed velocity"] },
-	{ language: "Java", harnesses: ["JMH"] },
-	{ language: "C#", harnesses: ["BenchmarkDotNet"] },
-	{
-		language: "JavaScript",
-		harnesses: ["Benchmark.js", "console.time", "Vitest"],
-	},
-	{ language: "Go", harnesses: ["go test -bench"] },
-	{ language: "Ruby", harnesses: ["Benchmark"] },
-	{ language: "Dart", harnesses: ["benchmark_harness"] },
-	{ language: "Shell", harnesses: ["Hyperfine"] },
-];
+import {
+	harnessGroups,
+	harnessHref,
+} from "../../next/docs/harnesses/harnesses";
 ---
 
 <section class="landing-section">
@@ -25,13 +11,15 @@ const groups = [
     Bring your own benchmark harness
   </h2>
 
-  <div class="harness-grid">
-    {groups.map((g) => (
+  <div class="harness-groups">
+    {harnessGroups().map((group) => (
       <div class="harness-group">
-        <p class="harness-lang">{g.language}</p>
+        <p class="harness-lang">{group.name}</p>
         <ul class="harness-list">
-          {g.harnesses.map((h) => (
-            <li class="harness-item">{h}</li>
+          {group.harnesses.map((harness) => (
+            <li class="harness-item">
+              <a class="harness-link" href={harnessHref(harness)}>{harness.name}</a>
+            </li>
           ))}
         </ul>
       </div>
@@ -56,26 +44,29 @@ const groups = [
     margin-bottom: 2.5rem !important;
   }
 
-  .harness-grid {
-    display: grid;
-    gap: 1.5rem 2rem;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .harness-groups {
+    columns: 2;
+    column-gap: 2rem;
   }
 
   @media screen and (min-width: 769px) {
-    .harness-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+    .harness-groups {
+      columns: 3;
     }
   }
 
   @media screen and (min-width: 1024px) {
-    .harness-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+    .harness-groups {
+      columns: 5;
     }
   }
 
   .harness-group {
-    min-width: 0;
+    break-inside: avoid;
+  }
+
+  .harness-group:not(:last-child) {
+    margin-bottom: 1.5rem;
   }
 
   .harness-lang {
@@ -97,7 +88,14 @@ const groups = [
   .harness-item {
     font-size: 0.95rem;
     line-height: 1.6;
+  }
+
+  .harness-link {
     color: inherit;
+  }
+
+  .harness-link:hover {
+    text-decoration: underline;
   }
 
   .harness-cta-wrap {
