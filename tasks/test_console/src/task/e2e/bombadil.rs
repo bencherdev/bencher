@@ -43,6 +43,8 @@ const COVERED: [(&str, u16); 2] = [("desktop", 1280), ("phone", 390)];
 /// The seconds each reader wanders before its part of the rest: even the few pages of some
 /// readers hold much to click.
 const FLOOR: u64 = 20;
+/// The clicks and scrolls in a row, none of which the page got, that a run has to say.
+const LOST: usize = 25;
 /// Bombadil's exit code for an error that is not a violation, such as a browser that dies.
 const ERRORED: i32 = 1;
 /// Bombadil's exit code for a property it found violated, which its argument parser also uses for a refused argument.
@@ -231,9 +233,19 @@ impl Bombadil {
                 .current_dir(console_dir)
                 .kill_on_drop(true);
             let status = command.status().await.context("Failed to run Bombadil")?;
-            let (scanned, missed) = if status.success() && matches!(pass, Pass::Cover) {
-                let Coverage { visited, scanned } = coverage(&bombadil, &trace)?;
-                (scanned, missing(&visited, &exploration.routes()))
+            let (scanned, missed) = if status.success() {
+                let Coverage {
+                    visited,
+                    scanned,
+                    lost,
+                } = coverage(&bombadil, &trace)?;
+                if let Some(warning) = lost.warning() {
+                    println!("::warning::Bombadil as {name}: {warning}");
+                }
+                match pass {
+                    Pass::Cover => (scanned, missing(&visited, &exploration.routes())),
+                    Pass::Wander { .. } => (BTreeSet::new(), Vec::new()),
+                }
             } else {
                 (BTreeSet::new(), Vec::new())
             };
@@ -320,13 +332,70 @@ fn outcome(code: Option<i32>, first_try: bool, missed: Vec<String>) -> Outcome {
     }
 }
 
-/// What the trace of a pass that covers its routes shows.
+/// What the trace of a pass shows.
 #[derive(Debug, Default)]
 struct Coverage {
     /// Every `<layout> <route index>` counted as scanned on arrival.
     visited: BTreeSet<String>,
     /// The key of every state scanned.
     scanned: BTreeSet<String>,
+    lost: Lost,
+}
+
+/// The clicks and scrolls that no page got, as when the browser asks something in a dialog of its
+/// own. Such a run only looks as if it wandered: that is said and not failed, since every route is
+/// covered by then and the fault is in no page.
+#[derive(Debug, Default)]
+struct Lost {
+    /// What the page had got at the last state.
+    received: serde_json::Value,
+    /// The last click a page got.
+    click: Option<String>,
+    in_a_row: usize,
+    /// The most in a row, and the last click a page got before them.
+    most: (usize, Option<String>),
+}
+
+impl Lost {
+    fn add(&mut self, action: &serde_json::Value, received: &serde_json::Value, url: &str) {
+        let got = *received != self.received;
+        self.received = received.clone();
+        let click = action.get("Click").or_else(|| action.get("DoubleClick"));
+        let scroll = action.get("ScrollDown").or_else(|| action.get("ScrollUp"));
+        if click.or(scroll).is_none() {
+            return;
+        }
+        if !got {
+            self.in_a_row += 1;
+            if self.in_a_row > self.most.0 {
+                self.most = (self.in_a_row, self.click.clone());
+            }
+            return;
+        }
+        self.in_a_row = 0;
+        if let Some(click) = click {
+            // A click that led to another page left what it was on behind.
+            let on = received
+                .get("pressed")
+                .filter(|pressed| !pressed.is_null())
+                .or_else(|| click.get("fingerprint"));
+            self.click = Some(format!(
+                "{} at {} of {url}",
+                on.unwrap_or(&serde_json::Value::Null),
+                click.get("point").unwrap_or(&serde_json::Value::Null)
+            ));
+        }
+    }
+
+    fn warning(&self) -> Option<String> {
+        let (count, click) = &self.most;
+        (*count >= LOST).then(|| {
+            format!(
+                "{count} clicks and scrolls in a row reached no page, after a click on {}",
+                click.as_deref().unwrap_or("nothing yet")
+            )
+        })
+    }
 }
 
 fn coverage(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<Coverage> {
@@ -346,6 +415,7 @@ fn coverage(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<Coverage> {
         let snapshots = state
             .pointer("/metadata/snapshots")
             .and_then(serde_json::Value::as_array);
+        let field = |path| state.pointer(path).unwrap_or(&serde_json::Value::Null);
         for snapshot in snapshots.into_iter().flatten() {
             let value = snapshot.get("value");
             match snapshot.get("name").and_then(serde_json::Value::as_str) {
@@ -363,10 +433,19 @@ fn coverage(bombadil: &Utf8Path, trace: &Utf8Path) -> anyhow::Result<Coverage> {
                         .and_then(serde_json::Value::as_str)
                         .map(str::to_owned),
                 ),
+                Some("received") => coverage.lost.add(
+                    field("/metadata/action"),
+                    value.unwrap_or(&serde_json::Value::Null),
+                    field("/metadata/state/url").as_str().unwrap_or_default(),
+                ),
                 _ => {},
             }
         }
     }
+    anyhow::ensure!(
+        !coverage.lost.received.is_null(),
+        "Bombadil's trace {trace} does not say which clicks the pages got"
+    );
     Ok(coverage)
 }
 
@@ -421,7 +500,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use super::{FLOOR, Outcome, limits, missing, outcome, seconds, time_limit};
+    use super::{FLOOR, LOST, Lost, Outcome, limits, missing, outcome, seconds, time_limit};
 
     // Kills a limit read in the wrong unit, and one that takes a unit Bombadil refuses.
     #[test]
@@ -492,6 +571,51 @@ mod tests {
             ["/b at 390 px", "/c at 1280 px", "/c at 390 px"]
         );
         assert_eq!(missing(&visited, &routes(&["/a"])), Vec::<String>::new());
+    }
+
+    // Kills a count that a visit starts over, since the page it opens gets no click either, one
+    // that a click a page got adds to or leaves as it was, one that passes over a kind of click or
+    // scroll, a shorter streak that takes the longest one's place, and a warning that names a lost
+    // click as the cause, or nothing for a click that led to another page.
+    #[test]
+    fn clicks_no_page_gets_are_counted_across_pages() {
+        let page = |document: u32, count: usize, pressed: Option<&str>| serde_json::json!({ "document": document, "count": count, "pressed": pressed });
+        let input = |kind: &str| serde_json::json!({ (kind): { "fingerprint": { "tag": "a" }, "point": { "x": 1, "y": 2 } } });
+        let inputs = ["Click", "ScrollDown", "DoubleClick", "ScrollUp"].map(input);
+        let [click, scroll, ..] = &inputs;
+        let visit = serde_json::json!({ "Custom": { "name": "visit", "arguments": [1] } });
+        let warning = |count: usize, on: &str| {
+            Some(format!(
+                "{count} clicks and scrolls in a row reached no page, after a click on {on} at {{\"x\":1,\"y\":2}} of /a"
+            ))
+        };
+        let mut lost = Lost::default();
+        let send = |lost: &mut Lost, count: usize, received: &serde_json::Value| {
+            for input in inputs.iter().cycle().take(count) {
+                lost.add(input, received, "/b");
+            }
+        };
+        lost.add(&serde_json::Value::Null, &page(1, 0, None), "/a");
+        for count in 1..=LOST {
+            lost.add(click, &page(1, count, Some("Cursor")), "/a");
+        }
+        assert_eq!(lost.warning(), None);
+
+        send(&mut lost, LOST - 1, &page(1, LOST, Some("Cursor")));
+        lost.add(scroll, &page(1, LOST + 1, Some("Cursor")), "/b");
+        send(&mut lost, LOST - 1, &page(1, LOST + 1, Some("Cursor")));
+        lost.add(&visit, &page(2, 0, None), "/b");
+        assert_eq!(lost.warning(), None);
+
+        send(&mut lost, 1, &page(2, 0, None));
+        assert_eq!(lost.warning(), warning(LOST, "\"Cursor\""));
+
+        lost.add(click, &page(3, 0, None), "/a");
+        send(&mut lost, LOST - 1, &page(3, 0, None));
+        assert_eq!(lost.warning(), warning(LOST, "\"Cursor\""));
+
+        send(&mut lost, 2, &page(3, 0, None));
+        assert_eq!(lost.warning(), warning(LOST + 1, "{\"tag\":\"a\"}"));
     }
 
     fn routes(paths: &[&str]) -> Vec<String> {

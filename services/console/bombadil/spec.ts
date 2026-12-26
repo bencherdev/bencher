@@ -5,13 +5,20 @@
  * `axe.txt` beside this file, and runs it twice for each reader: once to
  * cover its routes, which ends when it has, and once to wander.
  */
-import { Always, always, type Formula, next } from "@antithesishq/bombadil";
+import {
+	Always,
+	always,
+	extract as record,
+	type Formula,
+	next,
+} from "@antithesishq/bombadil";
 import {
 	type ActionTemplate,
 	actions,
 	extract,
 	getFingerprint,
 	registerCustomAction,
+	type State,
 	weighted,
 } from "@antithesishq/bombadil/browser";
 import * as defaults from "@antithesishq/bombadil/browser/defaults";
@@ -144,7 +151,13 @@ const RELOAD = "bombadil:reload";
 
 /** The page's requests still in flight, which the specification counts in every page. */
 const IN_FLIGHT = Symbol.for("bombadil:in-flight");
-type Counted = typeof globalThis & { [IN_FLIGHT]?: number };
+/** How many presses and wheel turns the page got, and what the last press was on. */
+const RECEIVED = Symbol.for("bombadil:received");
+type Received = { count: number; pressed: string | null };
+type Counted = typeof globalThis & {
+	[IN_FLIGHT]?: number;
+	[RECEIVED]?: Received;
+};
 
 // The specification runs in every new document before the page's own scripts,
 // and also outside any page, where there is no document to change.
@@ -170,6 +183,44 @@ if (typeof document !== "undefined") {
 		this.addEventListener("loadend", end, { once: true });
 		return realSend.apply(this, args);
 	};
+
+	// A press or a wheel turn is counted as it reaches the page, so the harness
+	// can tell a click on nothing from one the browser kept from the page.
+	const got: Received = { count: 0, pressed: null };
+	counted[RECEIVED] = got;
+	addEventListener("wheel", () => void got.count++, {
+		capture: true,
+		passive: true,
+	});
+	addEventListener(
+		"pointerdown",
+		({ target }) => {
+			got.count++;
+			const pressed = target instanceof Element ? target : null;
+			got.pressed =
+				(pressed?.closest("a, button") ?? pressed)?.textContent
+					?.replace(/\s+/g, " ")
+					.trim()
+					.slice(0, 60) || null;
+		},
+		{ capture: true },
+	);
+
+	// For a link to another app, such as an editor, Chrome asks the reader first,
+	// in a dialog no page can close: every click and scroll after it is lost, on
+	// every later page too. The link stays on the page for each check, and a
+	// press on it leads nowhere.
+	addEventListener(
+		"click",
+		(event) => {
+			const link =
+				event.target instanceof Element ? event.target.closest("a") : null;
+			if (link?.href && !/^https?:$/.test(link.protocol)) {
+				event.preventDefault();
+			}
+		},
+		{ capture: true },
+	);
 
 	// The seed's reports carry fixed dates, so each page's clock stands at the
 	// seed's, as in the end-to-end suite.
@@ -390,6 +441,12 @@ const signOut = extract((state) =>
 const ownProfile = extract(
 	(state) => state.window.location.pathname === OWN_PROFILE,
 );
+
+// What the page got of the presses and wheel turns, for the harness alone: each document counts its own.
+record(({ window }: State) => ({
+	document: window.performance.timeOrigin,
+	...((window as unknown as Counted)[RECEIVED] ?? { count: 0, pressed: null }),
+})).named("received");
 
 /** Whether a click left the pages drawn on the design system, which the harness keeps Bombadil to. */
 const outside = extract((state) => !designed(state.window.location.pathname));
