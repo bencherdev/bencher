@@ -1,6 +1,6 @@
 import { THEME_ATTRIBUTE } from "@bencherdev/ui/ThemeToggle";
 import axe from "axe-core";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { page } from "vitest/browser";
 import { AXE_OPTIONS, misnamed } from "./checks";
 
@@ -34,8 +34,8 @@ export const axeInBothThemes = async (
 				await page.viewport(width, 844);
 				root.setAttribute(THEME_ATTRIBUTE, theme);
 				const close = await open(width);
-				await vi.waitFor(() =>
-					expect(
+				await expect
+					.poll(() =>
 						document
 							.getAnimations()
 							.every(
@@ -43,8 +43,8 @@ export const axeInBothThemes = async (
 									animation.playState !== "running" ||
 									!(animation.timeline instanceof DocumentTimeline),
 							),
-					).toBe(true),
-				);
+					)
+					.toBe(true);
 				// The body, not the document: a page's own rules, such as its title and
 				// its one main landmark, belong to the e2e scans of whole pages.
 				const { violations } = await axe.run(document.body, AXE_OPTIONS);

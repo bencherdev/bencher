@@ -72,4 +72,4 @@ test("an unticked session link uploads no buffered replay", async () => {
 		[],
 	);
 	expect(Sentry.getReplay()?.getRecordingMode()).toBe("buffer");
-}, 20_000);
+});

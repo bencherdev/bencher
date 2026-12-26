@@ -65,10 +65,8 @@ test("the built page draws in Inter under the default CSP, and not before Inter 
 
 	const view = () => frame.contentWindow as Probed | null;
 	await expect
-		.poll(
-			() =>
-				view()?.document.querySelector("figure")?.getAttribute("aria-label"),
-			{ timeout: 10_000 },
+		.poll(() =>
+			view()?.document.querySelector("figure")?.getAttribute("aria-label"),
 		)
 		.toBe("2 lines");
 	expect(view()?.interAtFirstDraw).toBe(true);

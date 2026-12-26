@@ -307,10 +307,12 @@ test("a long focused line keeps the dialog's width and its benchmark's end", asy
 	const focused = dialog
 		.getByRole("definition")
 		.filter({ hasText: /^my_crate::/ });
-	await expect.element(focused).toBeVisible();
 	await expect
-		.element(focused.element().querySelector(".ui-trunc") as HTMLElement)
-		.toHaveAttribute("data-tail", "bench_fn size=1");
+		.poll(
+			() =>
+				focused.element().querySelector<HTMLElement>(".ui-trunc")?.dataset.tail,
+		)
+		.toBe("bench_fn size=1");
 	const body = dialog.element().querySelector(".ui-dialog-body") as HTMLElement;
 	expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
 });

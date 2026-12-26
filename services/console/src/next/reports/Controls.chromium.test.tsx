@@ -326,10 +326,9 @@ test("the adapter filter narrows as you type, asks nothing, and picks from the k
 	mount(api);
 
 	await page.getByRole("button", { name: "adapter any" }).click();
-	await expect
-		.element(page.getByRole("searchbox", { name: "Search adapters" }))
-		.toHaveFocus();
-	await userEvent.keyboard("GUNG");
+	const search = page.getByRole("searchbox", { name: "Search adapters" });
+	await expect.element(search).toHaveFocus();
+	await search.fill("GUNG");
 	await expect
 		.poll(() =>
 			[...document.querySelectorAll('[role="menuitemradio"]')].map(

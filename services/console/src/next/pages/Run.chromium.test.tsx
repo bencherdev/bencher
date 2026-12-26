@@ -63,6 +63,7 @@ import {
 	expectNameStartsWithText,
 	expectRowOpens,
 	nameFloor,
+	toTop,
 } from "../ui/testing";
 import RunReports from "../runs/RunReports";
 import { POLL } from "../runs/status";
@@ -393,8 +394,7 @@ test("another run starts again from its first page", async () => {
 			return requests.length;
 		})
 		.toBe(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
-	await wait(100);
+	await toTop();
 
 	history.set({ value: `/hashbrown/runs/${other}` });
 	await expect

@@ -158,7 +158,7 @@ export const readLinesTopToBottom = async (
 
 /** Waits for the line rows on screen to be drawn by polling, since instant scrolls chained to animation frames can stop a headless Chromium page's frames for good on a starved CPU. */
 export const linesDrawn = (root: ParentNode) =>
-	expect.poll(() => spacerOnScreen(root), { timeout: 5_000 }).toBe(false);
+	expect.poll(() => spacerOnScreen(root)).toBe(false);
 
 /** Whether the window shows any room a line table holds for rows it has not drawn. */
 const spacerOnScreen = (root: ParentNode) =>

@@ -78,11 +78,9 @@ const redirect = async (
 	const container = document.createElement("div");
 	document.body.append(container);
 	dispose = render(() => <ConsoleRedirect />, container);
-	await vi.waitFor(() =>
-		expect(navigate.mock.calls.length + hiddenRedirect.mock.calls.length).toBe(
-			1,
-		),
-	);
+	await expect
+		.poll(() => navigate.mock.calls.length + hiddenRedirect.mock.calls.length)
+		.toBe(1);
 	expect(httpGet).toHaveBeenCalledTimes(1);
 	return (
 		(navigate.mock.calls[0]?.[0] as string | undefined) ??

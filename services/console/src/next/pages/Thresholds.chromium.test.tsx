@@ -26,6 +26,7 @@ import {
 	expectNameStartsWithText,
 	expectRowOpens,
 	nameFloor,
+	toTop,
 } from "../ui/testing";
 import Thresholds from "./Thresholds";
 
@@ -348,13 +349,10 @@ test("a later batch the API refused offers Retry, which loads it", async () => {
 
 	const failed = table().getByRole("alert");
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return failed.query() !== null;
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return failed.query() !== null;
+		})
 		.toBe(true);
 	await wait(300);
 	expect(asked(requests, 2)).toBe(1);
@@ -362,13 +360,10 @@ test("a later batch the API refused offers Retry, which loads it", async () => {
 	refuse = false;
 	await failed.getByRole("button", { name: "Retry" }).click();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return drawn().at(-1);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return drawn().at(-1);
+		})
 		.toBe(2 * perPage + 1);
 	expect(asked(requests, 2)).toBe(2);
 });
@@ -382,16 +377,13 @@ test("a new search starts again from one batch", async () => {
 	mount(api, client());
 	await expect.element(table()).toBeVisible();
 	await expect
-		.poll(
-			() => {
-				toBottom();
-				return asked(requests, 3);
-			},
-			{ timeout: 5_000 },
-		)
+		.poll(() => {
+			toBottom();
+			return asked(requests, 3);
+		})
 		.toBe(1);
 
-	window.scrollTo({ top: 0, behavior: "instant" });
+	await toTop();
 	const before = requests.length;
 	await page.getByRole("radio", { name: "Archived" }).click();
 	await expect.poll(() => requests.length).toBeGreaterThan(before);
@@ -530,17 +522,16 @@ test("a row says its testbed was archived, on a phone too", async () => {
 
 	await page.viewport(390, 844);
 	mount(api, client());
-	await expect.element(table()).toBeVisible();
-	const line = document.querySelector<HTMLElement>(
-		'tbody tr.th-row > td[data-fold="l2"]',
-	);
-	const note = [
-		...(line?.querySelectorAll<HTMLElement>(".th-from") ?? []),
-	].find((span) =>
-		/^testbed archived Sep 8(, 2026)? · $/.test(span.textContent ?? ""),
-	);
-	expect(note?.getBoundingClientRect().right).toBeLessThanOrEqual(
-		line?.getBoundingClientRect().right ?? 0,
+	const line = () =>
+		document.querySelector<HTMLElement>('tbody tr.th-row > td[data-fold="l2"]');
+	const note = () =>
+		[...(line()?.querySelectorAll<HTMLElement>(".th-from") ?? [])].find(
+			(span) =>
+				/^testbed archived Sep 8(, 2026)? · $/.test(span.textContent ?? ""),
+		);
+	await expect.poll(note).toBeDefined();
+	expect(note()?.getBoundingClientRect().right).toBeLessThanOrEqual(
+		line()?.getBoundingClientRect().right ?? 0,
 	);
 });
 
@@ -555,11 +546,14 @@ test("a row's link is named by the text it shows first, on a phone too", async (
 		await page.viewport(width, height);
 		mount(api, client());
 		await expect
-			.poll(() => document.querySelectorAll("a.th-link").length)
+			.poll(() => {
+				const links = document.querySelectorAll("a.th-link");
+				for (const link of links) {
+					expectNameStartsWithText(link);
+				}
+				return links.length;
+			})
 			.toBe(2);
-		for (const link of document.querySelectorAll("a.th-link")) {
-			expectNameStartsWithText(link);
-		}
 		dispose?.();
 		document.body.replaceChildren();
 	}

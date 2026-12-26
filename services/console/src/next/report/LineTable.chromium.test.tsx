@@ -509,7 +509,6 @@ test("where the browser has no idle callback, the links still arrive", async () 
 				page.getByRole("link", {
 					name: "Open in Explore: bench-0 n=0",
 				}),
-				{ timeout: 3_000 },
 			)
 			.toBeVisible();
 	} finally {
@@ -704,9 +703,7 @@ test.each([
 			box,
 		);
 		await nameAt(box, width, layout);
-		await expect
-			.poll(() => box.querySelectorAll(".lr-go").length, { timeout: 5_000 })
-			.toBe(2);
+		await expect.poll(() => box.querySelectorAll(".lr-go").length).toBe(2);
 		const links = [...box.querySelectorAll<HTMLElement>(".lrn-num .lnk")];
 		expect(links.map((link) => link.textContent)).toEqual([
 			"changepoint model",

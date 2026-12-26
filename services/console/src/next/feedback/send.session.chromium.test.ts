@@ -69,13 +69,10 @@ test("an unticked session link leaves the report out of the recording", async ()
 	expect(at).toBeGreaterThanOrEqual(0);
 	// The first upload after the report may hold only what came before it.
 	await expect
-		.poll(
-			() => {
-				document.body.append(document.createElement("div"));
-				return sent.slice(at + 1).filter(isReplay).length;
-			},
-			{ timeout: 10_000 },
-		)
+		.poll(() => {
+			document.body.append(document.createElement("div"));
+			return sent.slice(at + 1).filter(isReplay).length;
+		})
 		.toBeGreaterThan(1);
 
 	const report = sent[at];
@@ -85,4 +82,4 @@ test("an unticked session link leaves the report out of the recording", async ()
 		sent.filter((body) => body !== report && body.includes(id ?? "")),
 	).toEqual([]);
 	expect(Sentry.getReplay()?.getRecordingMode()).toBe("session");
-}, 20_000);
+});

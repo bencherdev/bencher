@@ -78,10 +78,13 @@ beforeEach(() => {
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
 const box = () => page.getByRole("combobox");
+/** Longer than the search waits for the reader to stop typing. */
+const PAUSE = 400;
 
 // Kills a search box that is not where the reader types, asks the endpoint
 // on every key, asks in another locale, or draws its results out of their
@@ -90,8 +93,11 @@ test("searches the reader's locale as they type, grouped by section", async () =
 	document.documentElement.lang = "de";
 	mount();
 	await expect.element(box()).toHaveFocus();
-	// Set at once: a stall between 2 keys on a busy machine asks for both.
-	await userEvent.fill(box().element(), "threshold");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	await userEvent.type(box(), "thresh");
+	await vi.advanceTimersByTimeAsync(PAUSE / 4);
+	await userEvent.type(box(), "old");
+	await vi.advanceTimersByTimeAsync(PAUSE);
 	await expect.element(page.getByRole("option").first()).toBeVisible();
 	expect(asked).toHaveLength(1);
 	expect(asked[0]?.searchParams.get("q")).toBe("threshold");
@@ -135,7 +141,7 @@ test("the arrow keys move through the results, and Enter opens one", async () =>
 	};
 	document.addEventListener("click", follow);
 	mount();
-	await userEvent.type(box().element(), "threshold");
+	await userEvent.fill(box().element(), "threshold");
 	await expect.element(page.getByRole("option").first()).toBeVisible();
 	await userEvent.keyboard("{ArrowDown}");
 	await expect
@@ -149,7 +155,7 @@ test("the arrow keys move through the results, and Enter opens one", async () =>
 // Kills a section chip that narrows nothing, and a search with no results that says nothing.
 test("a chip narrows the search, and a query with no results says so", async () => {
 	mount();
-	await userEvent.type(box().element(), "threshold");
+	await userEvent.fill(box().element(), "threshold");
 	await page.getByRole("button", { name: "Reference" }).click();
 	await expect
 		.element(page.getByRole("button", { name: "Reference" }))
@@ -157,7 +163,7 @@ test("a chip narrows the search, and a query with no results says so", async () 
 	await expect.poll(() => page.getByRole("option").elements().length).toBe(1);
 	expect(asked.at(-1)?.searchParams.get("section")).toBe("reference");
 	await userEvent.clear(box().element());
-	await userEvent.type(box().element(), "nothing");
+	await userEvent.fill(box().element(), "nothing");
 	await expect
 		.element(page.getByRole("status"))
 		.toHaveTextContent('No results found for "nothing"');
@@ -184,7 +190,7 @@ test("marked marks each word the query starts", () => {
 test("passes axe in both themes", async () => {
 	await axeInBothThemes(async () => {
 		const close = mount();
-		await userEvent.type(box().element(), "threshold");
+		await userEvent.fill(box().element(), "threshold");
 		await expect.element(page.getByRole("option").first()).toBeVisible();
 		return close;
 	});

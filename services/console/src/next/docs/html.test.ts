@@ -6,19 +6,18 @@ import { cloudLinks, uniqueHeadings, wholeFlags } from "./html";
 const SRC = new URL("../../", import.meta.url);
 
 /** Each source of a docs page: its text, its chunks, and the shell around it. */
-const sources = () =>
-	readdirSync(fileURLToPath(SRC), { recursive: true })
-		.map(String)
-		.filter(
-			(file) =>
-				/^(?:content|chunks)\/(?:docs-|general\/)|^(?:next|components|layouts|pages)\/docs\/|^pages\/\[lang\]\/docs\//.test(
-					file,
-				) &&
-				/\.(?:mdx|astro)$/.test(file) &&
-				// A learn post's own frame.
-				!/\/(?:CloudPost|InnerLayout|LearnLayout)\.astro$/.test(file),
-		)
-		.map((file) => ({ file, text: readFileSync(new URL(file, SRC), "utf8") }));
+const sources = readdirSync(fileURLToPath(SRC), { recursive: true })
+	.map(String)
+	.filter(
+		(file) =>
+			/^(?:content|chunks)\/(?:docs-|general\/)|^(?:next|components|layouts|pages)\/docs\/|^pages\/\[lang\]\/docs\//.test(
+				file,
+			) &&
+			/\.(?:mdx|astro)$/.test(file) &&
+			// A learn post's own frame.
+			!/\/(?:CloudPost|InnerLayout|LearnLayout)\.astro$/.test(file),
+	)
+	.map((file) => ({ file, text: readFileSync(new URL(file, SRC), "utf8") }));
 
 describe("wholeFlags", () => {
 	// Kills a flag that breaks after its hyphens, and a command or a block that can no longer wrap.
@@ -60,7 +59,7 @@ describe("cloudLinks", () => {
 	test("covers every page outside the docs that a docs page's text links", () => {
 		const served =
 			/^\/(?:[a-z]{2}\/)?(?:docs|console|auth|download|brand|legal)(?:[/?#]|$)/;
-		const lacking = sources().flatMap(({ file, text }) =>
+		const lacking = sources.flatMap(({ file, text }) =>
 			[...text.matchAll(/(?:\]\(|\]: |href=")(\/[a-z][^\s")]*)/g)]
 				.map(([, href = ""]) => href)
 				.filter(
@@ -75,9 +74,9 @@ describe("cloudLinks", () => {
 
 	// Kills a docs page that sends a self-hosted reader away, as the docs once did.
 	test("no docs page redirects a self-hosted reader", () => {
-		expect(sources().length).toBeGreaterThan(100);
+		expect(sources.length).toBeGreaterThan(100);
 		expect(
-			sources()
+			sources
 				.filter(({ text }) => /SelfHostedRedir|http-equiv="refresh"/.test(text))
 				.map(({ file }) => file),
 		).toEqual([]);
