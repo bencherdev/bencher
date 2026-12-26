@@ -24,7 +24,8 @@ use diesel::OptionalExtension as _;
 use diesel::{
     AggregateExpressionMethods as _, BoolExpressionMethods as _, ExpressionMethods as _,
     JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    SelectableHelper as _, query_dsl::LoadQuery,
+    SelectableHelper as _, connection::DefaultLoadingMode, dsl::sql, query_dsl::LoadQuery,
+    sql_types::BigInt,
 };
 
 use dropshot::HttpError;
@@ -548,6 +549,40 @@ impl QueryReport {
         Ok(json_report)
     }
 
+    /// How many of a page's `reports` to expand, from its first: the first always, and each later
+    /// one as long as the rows of the results of all of them so far, by [`EXPANDED_ROW_COST`], stay
+    /// within `limit`. No more rows than that are read.
+    pub fn expanded_len(
+        conn: &mut DbConnection,
+        reports: &[Self],
+        limit: i64,
+    ) -> diesel::QueryResult<usize> {
+        let mut left = limit;
+        for (index, report) in reports.iter().enumerate() {
+            let costs = schema::report_benchmark::table
+                .filter(schema::report_benchmark::report_id.eq(report.id))
+                .inner_join(schema::benchmark::table)
+                .inner_join(schema::variant::table)
+                .inner_join(schema::metric::table)
+                .left_join(
+                    schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)),
+                )
+                .left_join(
+                    schema::threshold::table
+                        .on(schema::threshold::id.eq(schema::boundary::threshold_id)),
+                )
+                .select(sql::<BigInt>(EXPANDED_ROW_COST))
+                .load_iter::<i64, DefaultLoadingMode>(conn)?;
+            for cost in costs {
+                left -= cost?;
+                if left < 0 {
+                    return Ok(index.max(1));
+                }
+            }
+        }
+        Ok(reports.len())
+    }
+
     pub fn into_json(
         self,
         log: &Logger,
@@ -1004,6 +1039,11 @@ async fn post_series_usage(
         }
     });
 }
+
+/// What one row of a report's results counts for as the report is expanded: 1, and 1 more for each
+/// 512 bytes of the 3 values it repeats that can be long.
+const EXPANDED_ROW_COST: &str = "1 + (octet_length(benchmark.name) \
+    + octet_length(variant.parameters) + coalesce(octet_length(threshold.parameters), 0)) / 512";
 
 /// Whether to materialize the full results and alerts when converting a report to JSON.
 #[derive(Debug, Clone, Copy)]
@@ -1775,7 +1815,7 @@ mod tests {
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
 
     use bencher_json::{
-        DateTime, JsonReportAlertsCounts, JsonReportIterationCounts,
+        DateTime, JsonReportAlertsCounts, JsonReportIterationCounts, ParameterFilter, ParameterSet,
         project::{alert::AlertStatus, boundary::BoundaryLimit},
     };
 
@@ -1786,7 +1826,9 @@ mod tests {
             BranchIds, create_alert, create_base_entities, create_benchmark, create_boundary,
             create_branch_with_head, create_head_version, create_measure, create_metric,
             create_model, create_named_metric, create_report, create_report_benchmark,
-            create_testbed, create_threshold, create_version, setup_test_db,
+            create_report_benchmark_for_variant, create_testbed, create_threshold,
+            create_threshold_with_dimensions, create_variant, create_version, get_empty_variant,
+            setup_test_db,
         },
     };
 
@@ -2726,5 +2768,103 @@ mod tests {
                 ("bench_2".to_owned(), None),
             ]
         );
+    }
+
+    // Kills a page that expands no report when its first is over the limit, one that expands a
+    // report that passes it, one that counts a metric once however many thresholds checked it, and
+    // one that leaves out what makes a metric large.
+    #[test]
+    fn a_page_expands_its_reports_up_to_a_limit() {
+        let mut conn = setup_test_db();
+        let fixture = create_report_fixture(&mut conn);
+        let uuid = |kind: u8, n: usize| format!("00000000-0000-0000-00{kind:02x}-{n:012}");
+        let reports = |conn: &mut DbConnection| {
+            schema::report::table
+                .order(schema::report::id)
+                .select(QueryReport::as_select())
+                .load::<QueryReport>(conn)
+                .unwrap()
+        };
+        let first = reports(&mut conn).remove(0);
+        let mut report_ids = vec![fixture.report_id];
+        for n in 1..3 {
+            report_ids.push(create_report(
+                &mut conn,
+                &uuid(1, n),
+                fixture.project_id,
+                first.head_id,
+                first.version_id,
+                fixture.testbed_id,
+            ));
+        }
+        let measure_id = create_measure(&mut conn, fixture.project_id, &uuid(2, 0), "Time", "time");
+        // 4 keys of 64 characters at values as long take more than 512 bytes, and less than twice.
+        let parameters = (0..4)
+            .map(|n| (n.to_string().repeat(64), "x".repeat(64).into()))
+            .collect::<serde_json::Map<_, _>>();
+        let parameters: ParameterSet = serde_json::from_value(parameters.into()).unwrap();
+        let [short, long] = [
+            ("short", ParameterSet::default()),
+            (&"x".repeat(1024), parameters.clone()),
+        ]
+        .map(|(name, parameters)| {
+            let slug = name.get(..1).unwrap();
+            let uuid = uuid(3, name.len());
+            let benchmark_id = create_benchmark(&mut conn, fixture.project_id, &uuid, name, slug);
+            let variant_id = if parameters.is_empty() {
+                get_empty_variant(&mut conn, benchmark_id)
+            } else {
+                create_variant(&mut conn, benchmark_id, &parameters)
+            };
+            (benchmark_id, variant_id)
+        });
+        let mut metrics = Vec::new();
+        for (n, (report, (benchmark_id, variant_id))) in
+            [(0, short), (0, short), (1, short), (2, long)]
+                .into_iter()
+                .enumerate()
+        {
+            let report_benchmark = create_report_benchmark_for_variant(
+                &mut conn,
+                &uuid(4, n),
+                report_ids[report],
+                i32::try_from(n).unwrap(),
+                benchmark_id,
+                variant_id,
+            );
+            metrics.push(create_metric(
+                &mut conn,
+                &uuid(5, n),
+                report_benchmark,
+                measure_id,
+                1.0,
+            ));
+        }
+        // The second report's metric, which 2 thresholds checked.
+        for (n, parameters) in [None, Some(ParameterFilter::new(vec![parameters]))]
+            .into_iter()
+            .enumerate()
+        {
+            let threshold_id = create_threshold_with_dimensions(
+                &mut conn,
+                fixture.project_id,
+                fixture.branch.branch_id,
+                fixture.testbed_id,
+                parameters,
+                measure_id,
+                None,
+                &uuid(6, n),
+            );
+            let model_id = create_model(&mut conn, threshold_id, &uuid(7, n), 0);
+            create_boundary(&mut conn, &uuid(8, n), metrics[2], threshold_id, model_id);
+        }
+
+        let reports = reports(&mut conn);
+        let expanded = (0..10)
+            .map(|limit| QueryReport::expanded_len(&mut conn, &reports, limit).unwrap())
+            .collect::<Vec<_>>();
+        // The reports count for 2, 3, and 4.
+        assert_eq!(expanded, [1, 1, 1, 1, 1, 2, 2, 2, 2, 3]);
+        assert_eq!(QueryReport::expanded_len(&mut conn, &[], 0).unwrap(), 0);
     }
 }

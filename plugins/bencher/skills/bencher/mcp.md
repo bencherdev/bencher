@@ -132,6 +132,9 @@ Notes:
 - Most tools take a `project` argument that accepts a project slug or UUID.
 - List tools return `{ "data": [...], "total_count": N }` and accept the same
   pagination arguments as the REST API (`per_page`, `page`).
+- `list_reports` returns counts, without results or alerts, unless `expand` is `true`.
+  Then it returns the first report whole, and each next one as long as they all fit in
+  65,536 metrics. Read a report that comes back without `results` with `view_report`.
 - `query_perf` takes comma-separated UUID lists for `branches`, `testbeds`,
   `benchmarks`, and `measures`; use the list tools to find UUIDs first.
   An optional comma-separated `metrics` list names the metric names to draw;

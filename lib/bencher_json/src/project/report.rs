@@ -1690,7 +1690,7 @@ pub struct JsonReportQueryParams {
     /// If set to `true`, only return reports with an archived branch or testbed.
     /// If not set or set to `false`, only returns reports with non-archived branches and testbeds.
     pub archived: Option<bool>,
-    /// If set to `true`, include the full results and alerts for each report.
+    /// If set to `true`, include the full results and alerts for each report, until the page reaches its limit.
     /// If not set or set to `false`, the results and alerts are omitted and only the counts are included.
     pub expand: Option<bool>,
 }

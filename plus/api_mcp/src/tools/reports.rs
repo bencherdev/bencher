@@ -48,7 +48,9 @@ pub fn list_tool(name: &'static str) -> Tool {
     Tool::new(
         name,
         "List reports for a project, sorted by date time in reverse chronological order by default. \
-         Results and alerts are collapsed to counts unless `expand` is set to true.",
+         Results and alerts are collapsed to counts unless `expand` is set to true, which expands \
+         the first report and as many of the next ones as fit in 65,536 metrics. Use `view_report` \
+         for one that is not expanded.",
         json_schema::<ListReportsInput>(),
     )
     .with_raw_output_schema(json_schema::<ListOutput<JsonReports>>())

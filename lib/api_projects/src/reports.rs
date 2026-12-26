@@ -1,3 +1,5 @@
+use std::iter;
+
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, ResponseCreated, ResponseDeleted, ResponseOk,
     TotalCount,
@@ -58,6 +60,10 @@ pub struct ProjReportsParams {
 
 pub type ProjReportsPagination = JsonPagination<ProjReportsSort>;
 
+/// The most metrics of the reports that one page expands, as [`QueryReport::expanded_len`] counts
+/// them.
+const MAX_EXPANDED_METRICS: i64 = 1 << 16;
+
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjReportsSort {
@@ -89,6 +95,12 @@ pub async fn proj_reports_options(
 /// By default, the reports are sorted by date time in reverse chronological order.
 /// By default, the results and alerts for each report are omitted and only their counts are included.
 /// Set the `expand` query param to `true` to include the full results and alerts.
+/// An expanded page holds at most 65,536 metrics.
+/// A metric counts once for each threshold that checked it, or once when none did,
+/// and each time once more for each 512 bytes of its benchmark's name, its parameters, and the threshold's parameters together.
+/// The first report is always expanded, even when it holds more.
+/// The results and alerts of the first later report that does not fit, and of each report after it, are omitted.
+/// View such a report by its UUID to get them.
 /// The HTTP response header `X-Total-Count` contains the total number of reports.
 #[endpoint {
     method = GET,
@@ -151,25 +163,64 @@ pub async fn get_ls_inner(
             (&query_project, &pagination_params, &query_params)
         ))?;
 
-    let mode = if query_params.expand.unwrap_or_default() {
-        ReportMode::Expanded
+    let json_reports = page_json(
+        log,
+        context,
+        &query_project,
+        reports,
+        query_params.expand.unwrap_or_default(),
+        api_actor,
+    )
+    .await?;
+
+    let total_count = get_ls_query(&query_project, &pagination_params, &query_params)
+        .count()
+        .get_result::<i64>(actor_conn!(context, api_actor))
+        .map_err(resource_not_found_err!(
+            Report,
+            (&query_project, &pagination_params, &query_params)
+        ))?
+        .try_into()?;
+
+    Ok((json_reports.into(), total_count))
+}
+
+/// The reports of a page, collapsed, or with `expand` as many of them whole as fit in 1 page.
+async fn page_json(
+    log: &Logger,
+    context: &ApiContext,
+    query_project: &QueryProject,
+    reports: Vec<QueryReport>,
+    expand: bool,
+    api_actor: &ApiActor,
+) -> Result<Vec<JsonReport>, HttpError> {
+    let expanded = if expand {
+        QueryReport::expanded_len(
+            actor_conn!(context, api_actor),
+            &reports,
+            MAX_EXPANDED_METRICS,
+        )
+        .map_err(resource_not_found_err!(Report, query_project))?
     } else {
-        ReportMode::Collapsed
+        0
     };
+    let modes =
+        iter::repeat_n(ReportMode::Expanded, expanded).chain(iter::repeat(ReportMode::Collapsed));
     // Every report is the project's, so one read of its link serves them all.
-    let github_link = actor_conn!(context, api_actor, |conn| {
+    let github_link = &actor_conn!(context, api_actor, |conn| {
         let github = context.github_linking(conn)?;
         GitHubLink::get(conn, github, query_project.id)?
     });
     // Drop connection lock before iterating
     let json_reports = reports
         .into_iter()
-        .map(|report| async {
+        .zip(modes)
+        .map(|(report, mode)| async move {
             report.into_json_with_github_link(
                 log,
                 actor_conn!(context, api_actor),
                 mode,
-                &github_link,
+                github_link,
             )
         })
         .collect::<FuturesOrdered<_>>()
@@ -185,18 +236,8 @@ pub async fn get_ls_inner(
                 None
             },
         })
-        .collect::<Vec<_>>();
-
-    let total_count = get_ls_query(&query_project, &pagination_params, &query_params)
-        .count()
-        .get_result::<i64>(actor_conn!(context, api_actor))
-        .map_err(resource_not_found_err!(
-            Report,
-            (&query_project, &pagination_params, &query_params)
-        ))?
-        .try_into()?;
-
-    Ok((json_reports.into(), total_count))
+        .collect();
+    Ok(json_reports)
 }
 
 fn get_ls_query<'q>(
