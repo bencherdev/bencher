@@ -30,23 +30,7 @@ impl Spec {
         println!("🐰 Bencher OpenAPI Spec v{API_VERSION}");
 
         println!("Generating OpenAPI Spec JSON file at: {SPEC_PATH}");
-        // The tag config comes first, so that registering checks each operation's tag.
-        let mut api_description = ApiDescription::new().tag_config(bencher_endpoint::tag_config());
-        // TODO add an argument to toggle whether to include the plus endpoints
-        Api::register(
-            &mut api_description,
-            false,
-            #[cfg(feature = "plus")]
-            true,
-        )
-        .map_err(|e| anyhow::anyhow!("Failed to register API: {e}"))?;
-        let api_version = API_VERSION.parse()?;
-        let mut spec_file = fs::File::create(SPEC_PATH)?;
-
-        api_description
-            .openapi(bencher_config::API_NAME, api_version)
-            .write(&mut spec_file)?;
-
+        fs::write(SPEC_PATH, openapi_json()?)?;
         println!("Saved OpenAPI JSON file to: {SPEC_PATH}");
 
         test_spec()?;
@@ -55,6 +39,26 @@ impl Spec {
 
         Ok(())
     }
+}
+
+/// The checked-in form of the `OpenAPI` spec.
+fn openapi_json() -> anyhow::Result<Vec<u8>> {
+    // The tag config comes first, so that registering checks each operation's tag.
+    let mut api_description = ApiDescription::new().tag_config(bencher_endpoint::tag_config());
+    // TODO add an argument to toggle whether to include the plus endpoints
+    Api::register(
+        &mut api_description,
+        false,
+        #[cfg(feature = "plus")]
+        true,
+    )
+    .map_err(|e| anyhow::anyhow!("Failed to register API: {e}"))?;
+    let api_version = API_VERSION.parse()?;
+    let mut json = Vec::new();
+    api_description
+        .openapi(bencher_config::API_NAME, api_version)
+        .write(&mut json)?;
+    Ok(json)
 }
 
 pub fn test_spec() -> anyhow::Result<()> {
@@ -68,4 +72,20 @@ pub fn test_spec() -> anyhow::Result<()> {
         "OpenAPI Spec version {version} does not match current version {API_VERSION}"
     );
     Ok(())
+}
+
+#[cfg(all(test, feature = "plus"))]
+mod tests {
+    use super::{SPEC_PATH, openapi_json};
+
+    // Kills a stale checked-in file: an endpoint, a type, or a doc comment lands with its spec.
+    #[test]
+    fn openapi_json_is_current() {
+        let checked_in =
+            std::fs::read(format!("{}/../../{SPEC_PATH}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(
+            checked_in == openapi_json().unwrap(),
+            "{SPEC_PATH} is stale: run `cargo gen-spec`"
+        );
+    }
 }
