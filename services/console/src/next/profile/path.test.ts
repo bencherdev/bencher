@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { Flame } from "./flame";
 import { nodeOf, pathOf } from "./path";
 import { flameOf, nodeAt } from "./testing";
 
@@ -19,6 +20,14 @@ test("names a node the same in another graph that holds it", () => {
 	expect(pathOf(other, nodeAt(other, "main;g;f"))).toBe(
 		pathOf(flame, nodeAt(flame, "main;g;f")),
 	);
+});
+
+// So a link outlives the build it was made for.
+test("names a node the same once Cargo gave its program another hash", () => {
+	const [is, was] = ["sums-e639bd88f495bc0e", "sums-fc1339f9ce1d3e3c"].map(
+		(program) => flameOf({ [`${program}!main;${program}!`]: 1 }),
+	) as [Flame, Flame];
+	expect(nodeOf(was, pathOf(is, 2))).toBe(2);
 });
 
 test("finds no node for a path the graph does not hold", () => {

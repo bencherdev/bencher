@@ -13,9 +13,9 @@ export interface Flame {
 	clock: string;
 	/** What the profile counted, such as `samples`. */
 	counted: string;
-	/** Every name, once, that `functions` points into, as it may be shown. */
+	/** Every name, once, as it may be shown: those that `functions` points into, and each program's. */
 	strings: readonly string[];
-	/** The functions, one for each name in each binary. */
+	/** The functions, one for each name in each program. */
 	functions: Readonly<Record<Text, Uint32Array>>;
 	/** Each node's function; -1 for the root. */
 	frame: Int32Array;
@@ -31,10 +31,10 @@ export interface Flame {
 	base: Side | undefined;
 }
 
-/** What a function is known by: its name, its binary's file name, and its source file. */
+/** What a function is shown by: its name, its binary's file name, and its source file. */
 export type Text = "name" | "binary" | "file";
 
-/** What a node's function is known by; empty for the root, and for what the file leaves out. */
+/** What a node's function is shown by; empty for the root, and for what the file leaves out. */
 export const textOf = (flame: Flame, node: number, text: Text): string =>
 	flame.strings[
 		flame.functions[text][flame.frame[node] as number] ?? EMPTY
@@ -279,7 +279,7 @@ const readLines = (profile: Profile, frames: Frames) => {
 	return { starts, frames: found, numbers };
 };
 
-/** The functions of both profiles, one for each name in each binary. */
+/** The functions of both profiles, one for each name in each program. */
 class Frames {
 	readonly strings: string[] = [""];
 	readonly functions: Record<Text, number[]> = {
@@ -287,22 +287,26 @@ class Frames {
 		binary: [],
 		file: [],
 	};
+	/** Each function's program, which its binary is a build of. */
+	readonly programs: number[] = [];
 	private readonly texts = new Map<string, number>([["", EMPTY]]);
 	private readonly rows = new Map<number, number>();
 
 	row(name: string, binary: string, file: string): number {
 		const { functions } = this;
 		// Two builds of a binary rarely share a directory, so its file name stands for it.
-		const inBinary = this.text(binary.slice(binary.lastIndexOf("/") + 1));
+		const fileName = binary.slice(binary.lastIndexOf("/") + 1);
+		const program = this.text(programOf(fileName));
 		const named = this.text(name);
-		const key = named * 2 ** 26 + inBinary;
+		const key = named * 2 ** 26 + program;
 		const known = this.rows.get(key);
 		if (known !== undefined) {
 			return known;
 		}
 		this.rows.set(key, functions.name.length);
 		functions.name.push(named);
-		functions.binary.push(inBinary);
+		functions.binary.push(this.text(fileName));
+		this.programs.push(program);
 		return functions.file.push(this.text(file)) - 1;
 	}
 
@@ -320,6 +324,13 @@ class Frames {
 		return this.strings.push(text) - 1;
 	}
 }
+
+/** A binary's file name less the hash that Cargo ends a benchmark's with, which changes with a dependency's version. */
+const programOf = (fileName: string): string =>
+	CARGO_HASH.test(fileName.slice(-18)) ? fileName.slice(0, -17) : fileName;
+
+/** The hash at the end of a name, and the character before it, since a hash alone names no program. */
+const CARGO_HASH = /^.-[0-9a-f]{16}$/s;
 
 /** The tree while samples are added, its nodes in the order they were first seen. */
 class Tree {
@@ -533,7 +544,7 @@ const walk = (
 			flame.path[to] = mix(
 				mix(
 					flame.path[under] as number,
-					hashes[functions.binary[row] as number] as number,
+					hashes[frames.programs[row] as number] as number,
 				),
 				hashes[functions.name[row] as number] as number,
 			);
