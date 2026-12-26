@@ -392,7 +392,6 @@ jobs:
     name: Track Benchmarks
     permissions:
       contents: read
-      checks: write
     needs: benchmarks
     if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks.result == 'success' }}
     uses: ./.github/workflows/track_benchmarks.yml
@@ -406,7 +405,6 @@ jobs:
     name: Track Benchmarks macOS
     permissions:
       contents: read
-      checks: write
     needs: benchmarks_macos
     if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks_macos.result == 'success' }}
     uses: ./.github/workflows/track_benchmarks.yml

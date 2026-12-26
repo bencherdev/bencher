@@ -41,7 +41,7 @@ jobs:
         if: steps.download_bench.outputs.found_artifact == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          # GitHub says which repository, branch, and commit the run came from; the event file is the run's own.
+          # GitHub says which repository, branch, and commit the run came from; the event file only gives the number.
           IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -53,7 +53,7 @@ jobs:
             const { HEAD_REPOSITORY, HEAD_BRANCH, HEAD_SHA } = process.env;
             // The results go to the pull request from this run's branch, at this run's commit, and to no other.
             const number = Number(prEvent.number);
-            const { data: { head } } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            const { data: { head, base } } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (head.repo?.full_name !== HEAD_REPOSITORY || head.ref !== HEAD_BRANCH) {
               core.setFailed(`Pull request #${number} is from ${head.repo?.full_name}:${head.ref}, but this run is for ${HEAD_REPOSITORY}:${HEAD_BRANCH}. Nothing is tracked.`);
               return;
@@ -65,8 +65,8 @@ jobs:
             // A fork's branch has a name of its own in Bencher, apart from this repository's branches.
             const prefix = process.env.IS_FORK === 'false' ? '' : 'fork/';
             core.exportVariable('PR_HEAD', `${prefix}${head.ref}`);
-            core.exportVariable('PR_BASE', prEvent.pull_request.base.ref);
-            core.exportVariable('PR_BASE_SHA', prEvent.pull_request.base.sha);
+            core.exportVariable('PR_BASE', base.ref);
+            core.exportVariable('PR_BASE_SHA', base.sha);
             core.exportVariable('PR_NUMBER', number);
             core.setOutput('current', true);
       - name: Load and push image
@@ -94,10 +94,14 @@ jobs:
           --hash "$GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA" \
           --start-point "$PR_BASE" \
           --start-point-hash "$PR_BASE_SHA" \
-          --start-point-clone-thresholds \
           --start-point-reset \
           --testbed intel-v1 \
           --spec intel-v1 \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.05 \
           --adapter rust_criterion \
           --detach \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
