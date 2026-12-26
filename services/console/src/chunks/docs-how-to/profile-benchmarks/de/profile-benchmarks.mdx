@@ -144,11 +144,13 @@ Verwenden Sie für [Criterion][criterion] dieses `Dockerfile`:
 
 <DockerfileCode />
 
-Auch eine Funktion, die der Compiler inline eingesetzt hat, hat einen eigenen Kasten, weil das `Dockerfile` die Zeilentabellen behält. Sie brauchen also kein `#[inline(never)]`.
+Auch eine Funktion, die der Compiler inline eingesetzt hat, hat einen eigenen Kasten, weil das `Dockerfile` die Debug-Informationen behält. Sie brauchen also kein `#[inline(never)]`.
+Verwenden Sie für die Debug-Informationen `1`, nicht `line-tables-only`: Mit Zeilentabellen hat eine Funktion, die nur in 1 der 2 Builds inline eingesetzt ist, 2 Namen, und der Vergleich zeigt sie als 1 entfernte und 1 neue Funktion.
 
 Diese Variablen ändern das Programm, das Sie messen. Ändern Sie den Build daher zuerst auf Ihrem Basis-Branch.
 Wenn dieser Branch noch kein Profil hat, zeichnet der Pull Request, der sie hinzufügt, nur sein eigenes Profil, und seine Zeiten werden weiterhin mit dem alten Build verglichen.
 Sobald `main` einmal mit ihnen gelaufen ist, vergleichen spätere Pull Requests beides.
+Wenn in Ihrem `Dockerfile` noch `line-tables-only` steht, ändern Sie auch das zuerst auf dem Basis-Branch: Der erste Vergleich danach zeigt fast das ganze Profil als neu.
 
 Für andere Sprachen:
 

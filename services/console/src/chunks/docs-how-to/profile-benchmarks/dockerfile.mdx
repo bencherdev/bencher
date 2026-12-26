@@ -1,7 +1,7 @@
 ```dockerfile title="Dockerfile"
 FROM rust:1-bookworm
-# Function names with their files and lines
-ENV CARGO_PROFILE_BENCH_DEBUG=line-tables-only
+# Full function names with their files and lines
+ENV CARGO_PROFILE_BENCH_DEBUG=1
 # Keeps the names if your `Cargo.toml` has `strip = true`
 ENV CARGO_PROFILE_BENCH_STRIP=none
 # Whole call stacks
