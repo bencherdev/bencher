@@ -219,6 +219,8 @@ test("Back opens a zoomed profile again, and out of the zoom leaves the page", a
 	);
 	await page.goBack();
 	await expect(page).toHaveURL(/[?&]frame=/);
+	// The link changes at once, and the report left draws a graph too.
+	await expect(readout(page)).toContainText("from_slice");
 	await expect(graph(page)).toBeInViewport();
 	await still(page);
 	await expect(

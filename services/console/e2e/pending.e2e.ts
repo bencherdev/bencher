@@ -87,10 +87,11 @@ test("a running report says so in its heading and names its spec", async ({
 		.getByRole("table", { name: "Reports in this run, by start" })
 		.getByRole("link", { name: /report 2, .*Running 48s$/ })
 		.click();
-	await expect(page.locator(".rp-titlerow")).toContainText("Running 48s");
+	// Its run's heading says the same, so the spec, which only the report names, comes first.
 	await expect(page.locator(".rp-sub")).toContainText(
 		/Standard x86 \(\w+, x86_64, \d+, 16 GiB\)/,
 	);
+	await expect(page.locator(".rp-titlerow")).toContainText("Running 48s");
 	await expect(page.getByRole("heading", { name: "No lines" })).toHaveCount(0);
 });
 
