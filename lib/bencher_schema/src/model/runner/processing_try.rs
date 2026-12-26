@@ -109,11 +109,16 @@ where
         Some(Ok(())) => Ok(()),
         Some(Err(_panic)) => panicked(log, context, job_id, earlier_tries).await,
         None => {
-            slog::info!(log, "The server stopped during the recovery of a job"; "job_id" => ?job_id);
-            set_tries(log, context, job_id, earlier_tries).await;
+            stopped(log, context, job_id, earlier_tries).await;
             Ok(())
         },
     }
+}
+
+/// Take back the try that a stop of the server cut short.
+pub async fn stopped(log: &Logger, context: &ApiContext, job_id: JobId, earlier_tries: i32) {
+    slog::info!(log, "The server stopped during the work on a job"; "job_id" => ?job_id);
+    set_tries(log, context, job_id, earlier_tries).await;
 }
 
 /// Run `work` on a job apart from the work on the other jobs. A panic ends only that, uses up a try

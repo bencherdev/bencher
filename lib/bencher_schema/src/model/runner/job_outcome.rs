@@ -10,22 +10,26 @@ use bencher_json::{
 use bencher_oci_storage::OciStorageError;
 use diesel::result::QueryResult;
 use dropshot::HttpError;
+use futures_util::{
+    FutureExt as _,
+    stream::{self, Stream, StreamExt as _, TryStreamExt as _},
+};
 use slog::Logger;
 
 use crate::{
     auth_conn,
-    context::{ApiContext, DbConnection},
+    context::{ApiContext, DbConnection, with_grace},
     error::issue_error,
     model::runner::{
         JobId, ProcessResultsError, QueryJob, RecoveryError, UpdateJob,
-        job::{finish_processing, reprocess_interrupted_jobs},
+        job::{finish_processing, interrupted_jobs, reprocess_completed_job},
         job_execution::{
             ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, cancel_overdue_profile_now,
             end_job_failed_now, is_in_progress, jobs_between_executions, overdue_profiles,
         },
         job_profile::{ProfileOutcome, profile_outcome},
         processing_try::{
-            claim, claim_and_read, contain, count_try, given_up, isolate, tries_used_up,
+            claim, claim_and_read, contain, count_try, given_up, isolate, stopped, tries_used_up,
         },
     },
     write_conn,
@@ -74,48 +78,65 @@ pub async fn settle_job_at_startup(
 /// How often the server looks at its jobs in progress.
 const SETTLE_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Run [`settle_between_executions`] every [`SETTLE_INTERVAL`] until the server's shutdown.
+/// How many jobs the server works on at the same time from its own looks, each with its whole output
+/// in memory. This is the fewest with which 1 slow job holds up no other: [`max_output_bytes`] bounds
+/// only the stored bytes of an output, and its parsed results take many times more.
+const JOBS_AT_ONCE: usize = 2;
+
+/// Look at the server's jobs every [`SETTLE_INTERVAL`] until its shutdown, and work on those found.
+///
+/// It works on [`JOBS_AT_ONCE`] jobs at a time and looks again beside that, so 1 job that takes long
+/// holds up no other.
 ///
 /// This is for a job that no runner's message or claim settles: one whose wait for its profile ended
 /// with no runner to claim it, whose runner was lost with its profile, whose outputs the store could
 /// not read, whose processing a panic ended, or whose result came while another task held it.
 ///
-/// It reads the jobs anew each time, so a restart leaves nothing to arm again, and at the shutdown it
-/// begins no other job. It runs once the recovery at startup is over, which fails the jobs that ended
-/// the processes before this one.
+/// It reads the jobs anew each time, so a restart leaves nothing to arm again. At the shutdown it
+/// begins no other job, and it leaves a job in hand to the next start after
+/// [`SHUTDOWN_GRACE`](crate::context::SHUTDOWN_GRACE) at most. It runs once the recovery at startup
+/// is over, which fails the jobs that ended the processes before this one.
 pub async fn settle_until_shutdown(
     log: &Logger,
     context: &ApiContext,
 ) -> Result<(), RecoveryError> {
-    while context
-        .shutdown
-        .run_until_cancelled(tokio::time::sleep(SETTLE_INTERVAL))
-        .await
-        .is_some()
-    {
-        settle_between_executions(log, context).await?;
-    }
-    Ok(())
+    let looks = stream::unfold((), |()| async {
+        context
+            .shutdown
+            .run_until_cancelled(tokio::time::sleep(SETTLE_INTERVAL))
+            .await?;
+        Some((look(log, context).await, ()))
+    });
+    settle_found(log, context, looks).boxed().await
 }
 
-/// End each profile in flight that the server gives up on, process the results of each completed job
-/// that a panic left without its outcome, then [`settle_job`] each job in progress with nothing in
-/// flight.
-///
-/// It ends no iteration, however long past its deadline, since the iteration's runner may be on its
-/// way back with the result. Only what watches an iteration ends it: its runner's channel, or once
-/// that is gone, the [`JobTimeout`](super::JobTimeout) armed at its end or at the server's start.
-///
-/// A panic ends only the work on its own job. Wherever in that it comes, it uses up a try, and a job
-/// whose tries are used up is given up.
+/// 1 look of [`settle_until_shutdown`], and the work on each job that it finds.
 pub async fn settle_between_executions(
     log: &Logger,
     context: &ApiContext,
 ) -> Result<(), RecoveryError> {
+    settle_found(log, context, stream::once(look(log, context))).await
+}
+
+/// A job that a look found work on.
+enum Found {
+    /// A completed job that a panic left without its outcome.
+    Interrupted(JobId),
+    /// A job in progress with nothing in flight.
+    BetweenExecutions(JobId),
+}
+
+/// End each profile in flight that the server gives up on, then find each completed job that a panic
+/// left without its outcome and each job in progress with nothing in flight.
+///
+/// It ends no iteration, however long past its deadline, since the iteration's runner may be on its
+/// way back with the result. Only what watches an iteration ends it: its runner's channel, or once
+/// that is gone, the [`JobTimeout`](super::JobTimeout) armed at its end or at the server's start.
+async fn look(log: &Logger, context: &ApiContext) -> Result<Vec<Found>, RecoveryError> {
     end_overdue_profiles(log, context).await?;
-    // Before the jobs in progress, so a job whose processing panics below waits for the next look.
-    reprocess_interrupted_jobs(log, context).await?;
-    let jobs = async {
+    // Read before the jobs in progress, so a job that completes in between is not found twice.
+    let interrupted = interrupted_jobs(log, context).await;
+    let between_executions = async {
         jobs_between_executions(auth_conn!(context)).map_err(|e| {
             issue_error(
                 "Failed to read the jobs between executions",
@@ -124,27 +145,49 @@ pub async fn settle_between_executions(
             )
         })
     };
-    let jobs = match jobs.await {
-        Ok(jobs) => jobs,
-        Err(e) => {
-            slog::error!(log, "Failed to read the jobs between executions"; "error" => %e);
-            return Ok(());
-        },
-    };
-    for job_id in jobs {
-        if context.shutdown.is_cancelled() {
-            break;
-        }
-        let settling = Box::pin(settle_claimed_job(log, context, job_id, Settle::Live));
-        if let Some(Err(e)) = look_at(log, context, job_id, settling).await? {
-            slog::error!(log, "Failed to settle a job between its executions"; "job_id" => ?job_id, "error" => %e);
-        }
-    }
-    Ok(())
+    let between_executions = between_executions.await.unwrap_or_else(|e| {
+        slog::error!(log, "Failed to read the jobs between executions"; "error" => %e);
+        Vec::new()
+    });
+    Ok(interrupted
+        .into_iter()
+        .map(Found::Interrupted)
+        .chain(between_executions.into_iter().map(Found::BetweenExecutions))
+        .collect())
+}
+
+/// Work on each job that the looks find, on [`JOBS_AT_ONCE`] at a time.
+///
+/// A panic ends only the work on its own job. Wherever in that it comes, it uses up a try, and a job
+/// whose tries are used up is given up.
+async fn settle_found<L>(log: &Logger, context: &ApiContext, looks: L) -> Result<(), RecoveryError>
+where
+    L: Stream<Item = Result<Vec<Found>, RecoveryError>>,
+{
+    looks
+        .map_ok(|found| stream::iter(found).map(Ok))
+        .try_flatten()
+        .try_for_each_concurrent(JOBS_AT_ONCE, |found| async move {
+            if context.shutdown.is_cancelled() {
+                return Ok(());
+            }
+            match found {
+                Found::Interrupted(job_id) => reprocess_completed_job(log, context, job_id).await,
+                Found::BetweenExecutions(job_id) => {
+                    let settling = Box::pin(settle_claimed_job(log, context, job_id, Settle::Live));
+                    if let Some(Err(e)) = look_at(log, context, job_id, settling).await? {
+                        slog::error!(log, "Failed to settle a job between its executions"; "job_id" => ?job_id, "error" => %e);
+                    }
+                    Ok(())
+                },
+            }
+        })
+        .await
 }
 
 /// [`contain`] the server's own `work` on a job, and what a panic in it leaves to do. A job that
-/// another task holds waits for the next look.
+/// another task holds waits for the next look, and one whose work a stop of the server cuts short
+/// waits for the next start.
 async fn look_at<F>(
     log: &Logger,
     context: &ApiContext,
@@ -157,7 +200,12 @@ where
     let Some((_claim, job)) = claim_and_read(log, context, job_id).await else {
         return Ok(None);
     };
-    let done = contain(log, context, job_id, job.processing_tries, work).await?;
+    let work = contain(log, context, job_id, job.processing_tries, work);
+    let Some(done) = with_grace(&context.shutdown, work).await else {
+        stopped(log, context, job_id, job.processing_tries).await;
+        return Ok(None);
+    };
+    let done = done?;
     if done.is_none() {
         let finishing = finish_panicked(log, context, job_id);
         if let Some(Err(e)) = contain(log, context, job_id, job.processing_tries, finishing).await?
@@ -318,7 +366,7 @@ async fn try_to_complete_job(
         log,
         context,
         job.id,
-        Box::pin(complete_job(log, context, job_executions, now, from)),
+        complete_job(log, context, job_executions, now, from).boxed(),
     )
     .await
     .map_err(|e| {

@@ -19,6 +19,7 @@ use diesel::{
     result::QueryResult,
 };
 use dropshot::{ClientErrorStatusCode, HttpError};
+use futures_util::FutureExt as _;
 use tokio::sync::Mutex;
 
 use slog::Logger;
@@ -2089,31 +2090,32 @@ async fn mark_orphaned_completed_unknown(log: &Logger, context: &ApiContext, job
 /// executions' outputs. Reads each job's output, or rebuilds it from its executions, runs
 /// `process_results`, and transitions to `Processed` on success. A stop of the server ends it after
 /// the job it is at.
+///
+/// It works on 1 job at a time, so a job that ends the process uses up a try of no other.
 pub async fn reprocess_completed_jobs(
     log: &Logger,
     context: &ApiContext,
 ) -> Result<(), RecoveryError> {
-    reprocess_with_tries(log, context, 0).await
+    for job_id in completed_jobs(log, context, 0).await {
+        if context.shutdown.is_cancelled() {
+            break;
+        }
+        reprocess_completed_job(log, context, job_id).await?;
+    }
+    Ok(())
 }
 
-/// [`reprocess_completed_jobs`] for the jobs whose last try has not returned: a panic ended it, or
-/// another task is still at it.
+/// The `Completed` jobs whose last try has not returned: a panic ended it, or another task is still
+/// at it.
 ///
 /// A job left `Completed` by a store or a database that could not be read has no such try, so it
 /// waits for the next start.
-pub async fn reprocess_interrupted_jobs(
-    log: &Logger,
-    context: &ApiContext,
-) -> Result<(), RecoveryError> {
-    reprocess_with_tries(log, context, 1).await
+pub async fn interrupted_jobs(log: &Logger, context: &ApiContext) -> Vec<JobId> {
+    completed_jobs(log, context, 1).await
 }
 
-/// [`reprocess_completed_jobs`] for the jobs that count `min_tries` or more.
-async fn reprocess_with_tries(
-    log: &Logger,
-    context: &ApiContext,
-    min_tries: i32,
-) -> Result<(), RecoveryError> {
+/// The `Completed` jobs that count `min_tries` or more, or none when they cannot be read.
+async fn completed_jobs(log: &Logger, context: &ApiContext, min_tries: i32) -> Vec<JobId> {
     let loaded = async {
         schema::job::table
             .filter(schema::job::status.eq(JobStatus::Completed))
@@ -2128,32 +2130,30 @@ async fn reprocess_with_tries(
                 )
             })
     };
-    let completed_jobs: Vec<JobId> = match loaded.await {
-        Ok(jobs) => jobs,
-        Err(e) => {
-            slog::error!(log, "Failed to query completed jobs for reprocessing"; "error" => %e);
-            return Ok(());
-        },
-    };
+    loaded.await.unwrap_or_else(|e| {
+        slog::error!(log, "Failed to query completed jobs for reprocessing"; "error" => %e);
+        Vec::new()
+    })
+}
 
-    for job_id in completed_jobs {
-        if context.shutdown.is_cancelled() {
-            break;
-        }
-        let Some((_claim, job)) = claim_completed(log, context, job_id).await else {
-            continue;
-        };
-        slog::info!(log, "Reprocessing a completed job"; "job_id" => ?job_id);
-        Box::pin(isolate(
-            log,
-            context,
-            job_id,
-            job.processing_tries,
-            reprocess_single_completed_job(log, context, &job),
-        ))
-        .await?;
-    }
-    Ok(())
+/// Reprocess a job, unless another task holds it or it is no longer `Completed`.
+pub async fn reprocess_completed_job(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+) -> Result<(), RecoveryError> {
+    let Some((_claim, job)) = claim_completed(log, context, job_id).await else {
+        return Ok(());
+    };
+    slog::info!(log, "Reprocessing a completed job"; "job_id" => ?job_id);
+    Box::pin(isolate(
+        log,
+        context,
+        job_id,
+        job.processing_tries,
+        reprocess_single_completed_job(log, context, &job),
+    ))
+    .await
 }
 
 /// Attempt to reprocess a single Completed job.
@@ -2189,7 +2189,7 @@ async fn reprocess_single_completed_job(log: &Logger, context: &ApiContext, job:
         log,
         context,
         job.id,
-        process_completed_job(log, context, job, now),
+        process_completed_job(log, context, job, now).boxed(),
     )
     .await
     {

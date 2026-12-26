@@ -1059,6 +1059,163 @@ async fn a_stop_lets_the_servers_task_finish_its_job() {
     assert_eq!(lab.processing_tries(job), 0);
 }
 
+/// A job whose output the store is slow to give holds up no other: the server's task works on the jobs
+/// beside it, and goes on to look for more, as for one that is ready only later.
+///
+/// Kills: a task that works on 1 job at a time, and one that looks again only once the last of the jobs
+/// it found is done.
+#[tokio::test]
+async fn a_slow_job_holds_up_no_other() {
+    let lab = Lab::new("profile-task-slow").await;
+    let (slow, execution) = lab.job_with_its_profile_left(1.0).await;
+    let (beside, _) = lab.job_with_its_profile_left(2.0).await;
+    lab.advance(LONGEST_WAIT);
+    let (later, _) = lab.job_with_its_profile_left(3.0).await;
+    let store = lab.slow_down_reads(execution);
+
+    let context = lab.server.context();
+    let watching = async {
+        let processed = |job| get_status(&lab.server, job) == JobStatus::Processed;
+        pass_time_until(|| processed(beside)).await;
+        lab.advance(LONGEST_WAIT);
+        pass_time_until(|| processed(later)).await;
+        let statuses = [slow, beside, later].map(|job| get_status(&lab.server, job));
+        drop(store);
+        context.shutdown.cancel();
+        statuses
+    };
+    tokio::time::pause();
+    let (settled, statuses) =
+        futures::future::join(settle_until_shutdown(&discard(), context), watching).await;
+    tokio::time::resume();
+
+    settled.expect("the server goes on");
+    assert_eq!(
+        statuses,
+        [
+            JobStatus::Running,
+            JobStatus::Processed,
+            JobStatus::Processed
+        ]
+    );
+}
+
+/// The server's task works on 2 jobs at the same time and begins the next one once it is done with one
+/// of them.
+///
+/// Kills: the outputs of every job in progress in memory at once.
+#[tokio::test]
+async fn the_servers_task_works_on_2_jobs_at_once() {
+    let lab = Lab::new("profile-task-many").await;
+    let mut jobs = Vec::new();
+    let mut stores = Vec::new();
+    for value in [1.0, 2.0, 3.0] {
+        let (job, execution) = lab.job_with_its_profile_left(value).await;
+        jobs.push(job);
+        stores.push((job, lab.slow_down_reads(execution)));
+    }
+    lab.advance(LONGEST_WAIT);
+
+    let context = lab.server.context();
+    let in_hand = || -> Vec<JobUuid> {
+        let tried = |job: &JobUuid| lab.processing_tries(*job) == 1;
+        jobs.iter().copied().filter(tried).collect()
+    };
+    let watching = async {
+        pass_time_until(|| in_hand().len() == 2).await;
+        // Time for more looks.
+        pass_time(16).await;
+        let first = in_hand();
+        let (done, waiting): (Vec<_>, Vec<_>) = stores
+            .into_iter()
+            .partition(|(job, _)| Some(job) == first.first());
+        drop(done);
+        pass_time_until(|| in_hand().len() == 2 && in_hand() != first).await;
+        let second = in_hand();
+        drop(waiting);
+        context.shutdown.cancel();
+        (first, second)
+    };
+    tokio::time::pause();
+    let (settled, (first, second)) =
+        futures::future::join(settle_until_shutdown(&discard(), context), watching).await;
+    tokio::time::resume();
+
+    settled.expect("the server goes on");
+    assert_eq!(first.len(), 2);
+    assert_eq!(second.len(), 2);
+    assert_ne!(first, second);
+}
+
+/// A stop of the server waits 3 seconds for the jobs whose outputs the store is slow to give, begins no
+/// other, and leaves each to the next start with its tries as they were.
+///
+/// Kills: a stop that waits as long as the store takes, so the platform kills the server, one that
+/// waits for each job in turn, and one that counts as a try that never returned.
+#[tokio::test]
+async fn a_stop_waits_only_so_long_for_slow_jobs() {
+    let lab = Lab::new("profile-task-slow-stop").await;
+    let mut jobs = Vec::new();
+    let mut stores = Vec::new();
+    for value in [1.0, 2.0, 3.0] {
+        let (job, execution) = lab.job_with_its_profile_left(value).await;
+        lab.set_processing_tries(job, 1);
+        jobs.push(job);
+        stores.push(lab.slow_down_reads(execution));
+    }
+    lab.advance(LONGEST_WAIT);
+
+    let context = lab.server.context();
+    let tries = || -> i32 { jobs.iter().map(|job| lab.processing_tries(*job)).sum() };
+    let ended = std::cell::Cell::new(false);
+    let settling = async {
+        let settled = settle_until_shutdown(&discard(), context).await;
+        ended.set(true);
+        settled
+    };
+    let stopping = async {
+        pass_time_until(|| tries() == 5).await;
+        context.shutdown.cancel();
+        let stopped = tokio::time::Instant::now();
+        pass_time_until(|| ended.get()).await;
+        let waited = stopped.elapsed();
+        drop(stores);
+        waited
+    };
+    tokio::time::pause();
+    let (settled, waited) = futures::future::join(settling, stopping).await;
+    tokio::time::resume();
+
+    settled.expect("the server goes on");
+    assert!((3..=4).contains(&waited.as_secs()), "{waited:?}");
+    for job in &jobs {
+        assert_eq!(get_status(&lab.server, *job), JobStatus::Running);
+        assert_eq!(lab.processing_tries(*job), 1);
+    }
+}
+
+/// Let the paused clock run in steps of 1 second until `done`.
+async fn pass_time_until(done: impl Fn() -> bool) {
+    let mut secs = 0;
+    while !done() {
+        assert!(secs < 1000, "not done after {secs} seconds");
+        secs += 1;
+        pass_time(1).await;
+    }
+}
+
+/// Let the paused clock run for so many seconds. A wait for a thread that reads or parses keeps the
+/// clock from running on its own, and in each second that thread has some real time.
+#[expect(clippy::expect_used, reason = "test helper")]
+async fn pass_time(secs: u32) {
+    for _ in 0..secs {
+        tokio::task::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_millis(5)))
+            .await
+            .expect("the sleep ends");
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    }
+}
+
 /// With `allow_failure`, the profile is taken as long as 1 iteration did not fail. Without it, the
 /// failed iteration fails the job, which takes none and gives no reason.
 ///
