@@ -100,8 +100,8 @@ struct Scenario {
     /// root is an empty tmpfs, as on a kernel without `cgroup.kill`.
     without_cgroup_kill: bool,
     unusable_state_dir: bool,
-    /// Point the runner at a state directory on a `nodev` tmpfs.
-    nodev_state_dir: bool,
+    /// Point the runner at a state directory on a tmpfs with these mount options.
+    state_dir_mount: Option<&'static str>,
     /// Stop the runner for [`STOPPED_FOR`] once it logs this record, then let it
     /// go on.
     stopped_at: Option<&'static str>,
@@ -162,7 +162,7 @@ impl Default for Scenario {
             cache_in_a_foreign_state_dir: false,
             without_cgroup_kill: false,
             unusable_state_dir: false,
-            nodev_state_dir: false,
+            state_dir_mount: None,
             stopped_at: None,
             clean_at_boot: false,
             control_marker: None,
@@ -464,8 +464,8 @@ fn scenario_state_arg(
         })?;
         return Ok((planted, None));
     }
-    if scenario.nodev_state_dir {
-        let mount = Tmpfs::mount(&super::work_dir().join("nodev-state"), "nodev,size=4g")?;
+    if let Some(options) = scenario.state_dir_mount {
+        let mount = Tmpfs::mount(&super::work_dir().join("mounted-state"), options)?;
         return Ok((mount.0.join("state"), Some(mount)));
     }
     Ok((state_dir.to_owned(), None))
@@ -924,9 +924,19 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
         },
         Scenario {
             name: "stopped_calibration",
-            description: "A `runner up` stopped while it calibrates exits at once and caches no baseline",
+            description: "A `runner up` stopped while it calibrates exits at once, caches no baseline, and leaves nothing of its empty VMs",
             dockerfile: super::remote::COUNTERS_DOCKERFILE,
             remote_job: Some(RemoteJob::StoppedCalibration {
+                required: require_counters,
+            }),
+            validate: checked,
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "killed_calibration",
+            description: "What a `runner up` killed while it calibrates leaves of its empty VMs is swept by the next one's first job",
+            dockerfile: super::remote::COUNTERS_DOCKERFILE,
+            remote_job: Some(RemoteJob::KilledCalibration {
                 required: require_counters,
             }),
             validate: checked,
@@ -1139,6 +1149,8 @@ pub(super) enum RemoteJob {
     Uncounted { required: bool },
     /// A runner stopped while it calibrates.
     StoppedCalibration { required: bool },
+    /// A runner killed while it calibrates, and the next one.
+    KilledCalibration { required: bool },
 }
 
 #[cfg(feature = "plus")]
@@ -1571,7 +1583,7 @@ CMD ["printf", "%s_%s\\n", "CANCELLED_EARLY", "a7f3b2c9"]"#,
                     output.stdout,
                     output.stderr
                 );
-                Ok(())
+                assert_no_chroot_remains(&scenario_state_dir())
             },
             ..Scenario::default()
         },
@@ -2224,6 +2236,48 @@ CMD ["sh", "-c", "[ -L /etc ] && [ -f /image-etc/bencher/config.json ] && [ ! -L
             extra_args: &["--timeout", "60"],
             profile: Some(profile::assert_ended_at_once),
             validate: |output| assert_job_succeeded(output, "LINKS_KEPT"),
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "image_over_its_disk_is_cut_off",
+            description: "An image whose layers hold several times its disk fails while it is unpacked, naming the limit",
+            dockerfile: r#"FROM busybox
+RUN dd if=/dev/zero of=/zeros bs=1M count=300
+CMD ["printf", "%s_%s\\n", "OVER_DISK", "a7f3b2c9"]"#,
+            extra_args: &["--timeout", "60", "--disk", "64"],
+            // The disk itself would take this tree, since `mkfs.ext4` leaves its
+            // zeros out, so only the limit on the layers refuses it.
+            validate: |output| {
+                assert_refused_before_guest(output, "OVER_DISK_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| error.contains(
+                        "The layers of the image hold more than 268435456 bytes uncompressed"
+                    )),
+                    "Expected the refusal to name the limit on the layers.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "image_over_the_inodes_of_its_disk_is_cut_off",
+            description: "An image whose layers hold several times the files that its disk can fails while it is unpacked, naming the limit",
+            dockerfile: r#"FROM busybox
+RUN mkdir /many && cd /many && seq 40000 | xargs touch
+CMD ["printf", "%s_%s\\n", "OVER_INODES", "a7f3b2c9"]"#,
+            extra_args: &["--timeout", "60", "--disk", "64"],
+            validate: |output| {
+                assert_refused_before_guest(output, "OVER_INODES_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| error.contains(
+                        "The layers of the image hold more than 32768 files and directories"
+                    )),
+                    "Expected the refusal to name the limit on the files.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
             ..Scenario::default()
         },
         // =======================================================================
@@ -3674,7 +3728,7 @@ CMD ["printf", "%s_%s\\n", "JAIL_REFUSED", "a7f3b2c9"]"#,
             description: "A state directory on a nodev filesystem is refused by name before the jail is built",
             dockerfile: r#"FROM busybox
 CMD ["printf", "%s_%s\\n", "JAIL_NODEV", "a7f3b2c9"]"#,
-            nodev_state_dir: true,
+            state_dir_mount: Some("nodev,size=4g"),
             extra_args: JAIL_ARGS,
             validate: |output| {
                 assert_refused_before_guest(output, "JAIL_NODEV_a7f3b2c9")?;
@@ -3690,8 +3744,56 @@ CMD ["printf", "%s_%s\\n", "JAIL_NODEV", "a7f3b2c9"]"#,
             ..Scenario::default()
         },
         Scenario {
+            name: "jail_state_dir_without_room_is_refused",
+            description: "A state directory with no room for the guest's disk is refused by name before the image is unpacked",
+            dockerfile: r#"FROM busybox
+CMD ["printf", "%s_%s\\n", "JAIL_NO_ROOM", "a7f3b2c9"]"#,
+            state_dir_mount: Some("size=512m"),
+            extra_args: JAIL_ARGS,
+            validate: |output| {
+                assert_refused_before_guest(output, "JAIL_NO_ROOM_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| {
+                        error.contains("mounted-state/state has")
+                            && error.contains("takes 1024 MiB there")
+                    }) && records_with(&output.stderr, "Unpacking OCI image")
+                        .next()
+                        .is_none(),
+                    "Expected the refusal to name the state directory, before the unpack.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "jail_state_dir_without_room_beside_the_image_is_refused",
+            description: "A state directory with room for the guest's disk, but not beside the unpacked image, is refused by name before the jail is built",
+            dockerfile: r#"FROM busybox
+RUN dd if=/dev/zero of=/zeros bs=1M count=200
+CMD ["printf", "%s_%s\\n", "JAIL_NO_ROOM_LEFT", "a7f3b2c9"]"#,
+            state_dir_mount: Some("size=400m"),
+            extra_args: &["--timeout", "120", "--disk", "256"],
+            validate: |output| {
+                assert_refused_before_guest(output, "JAIL_NO_ROOM_LEFT_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| {
+                        error.contains("mounted-state/state has")
+                            && error.contains("takes 256 MiB there")
+                    }) && records_with(&output.stderr, "Installing init binary")
+                        .next()
+                        .is_some()
+                        && records_with(&output.stderr, "Jail built").next().is_none(),
+                    "Expected the refusal to name the state directory, once the image was unpacked and before the jail was built.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
             name: "jail_sweep_reclaims_orphan",
-            description: "A chroot orphaned by a runner that never unwound is swept by the next job",
+            description: "A chroot and an image orphaned by a runner that never unwound are swept by the next job, before its own image takes room beside them",
             // The next job's guest; the orphan runs `ORPHAN_DOCKERFILE`.
             dockerfile: r#"FROM busybox
 CMD ["printf", "%s_%s\\n", "JAIL_SWEEP", "a7f3b2c9"]"#,
@@ -3701,6 +3803,13 @@ CMD ["printf", "%s_%s\\n", "JAIL_SWEEP", "a7f3b2c9"]"#,
             extra_args: JAIL_ARGS,
             validate: |output| {
                 assert_job_succeeded(output, "JAIL_SWEEP_a7f3b2c9")?;
+                for swept in ["Reclaimed stale jails", "Reclaimed stale work directories"] {
+                    anyhow::ensure!(
+                        logged_before(output, swept, "Unpacking OCI image"),
+                        "Expected {swept:?} before the job unpacked its image.\nstderr: {}",
+                        output.stderr
+                    );
+                }
                 assert_no_chroot_remains(&scenario_state_dir())
             },
             ..Scenario::default()
@@ -4437,9 +4546,9 @@ const UNPACKING: &str = "Unpacking OCI image";
 const FLUSHED: &str = "Flushed the run's files to disk";
 
 /// Stopped at its flush, so its files are still there to read and nothing the
-/// boot writes is counted. Its temporary directory, which holds the tree, is a
-/// filesystem of its own, so a flush of the jail's filesystem alone leaves the
-/// tree dirty.
+/// boot writes is counted. The directory that holds the tree, the state
+/// directory's own or else the temporary one, is a filesystem of its own, so a
+/// flush of the jail's filesystem alone leaves the tree dirty.
 fn run_runner_clean_at_boot(
     image_path: &Utf8Path,
     args: &[&str],
@@ -4447,7 +4556,12 @@ fn run_runner_clean_at_boot(
     sandboxed: bool,
     runner_bin: &Utf8Path,
 ) -> Result<ScenarioOutput> {
-    let tree_fs = LoopExt4::mount(&super::work_dir().join("tree-fs"))?;
+    let at = if sandboxed {
+        state_dir.join("work")
+    } else {
+        super::work_dir().join("tree-fs")
+    };
+    let tree_fs = LoopExt4::mount(&at, super::work_dir().join("tree-fs.img"))?;
     let child = runner_command(image_path, args, runner_bin)
         .env("TMPDIR", tree_fs.at.as_str())
         .spawn()?;
@@ -4479,16 +4593,15 @@ fn run_runner_clean_at_boot(
     Ok(output)
 }
 
-/// An ext4 filesystem of its own, on a loop device over a sparse file beside
-/// the directory it is mounted over, unmounted and removed on drop.
+/// An ext4 filesystem of its own, on a loop device over a sparse file,
+/// unmounted and removed on drop.
 struct LoopExt4 {
     at: Utf8PathBuf,
     image: Utf8PathBuf,
 }
 
 impl LoopExt4 {
-    fn mount(at: &Utf8Path) -> Result<Self> {
-        let image = at.with_extension("img");
+    fn mount(at: &Utf8Path, image: Utf8PathBuf) -> Result<Self> {
         fs::File::create(&image)
             .and_then(|file| file.set_len(1 << 30))
             .with_context(|| format!("Failed to create {image}"))?;
@@ -5009,6 +5122,15 @@ pub(super) fn records_with<'a>(stderr: &'a str, msg: &'a str) -> impl Iterator<I
     records(stderr).filter(move |record| text(record, "msg") == Some(msg))
 }
 
+/// Whether the runner logged `first`, and only then `then`.
+fn logged_before(output: &ScenarioOutput, first: &str, then: &str) -> bool {
+    let at =
+        |msg: &str| records(&output.stderr).position(|record| text(&record, "msg") == Some(msg));
+    at(first)
+        .zip(at(then))
+        .is_some_and(|(first, then)| first < then)
+}
+
 pub(super) fn text<'a>(record: &'a Record, key: &str) -> Option<&'a str> {
     record.get(key)?.as_str()
 }
@@ -5219,15 +5341,22 @@ fn assert_guest_payload_capped(output: &ScenarioOutput, byte: char, cap: usize) 
 
 /// The jailer cleans up nothing by design, so a leftover means the runner's
 /// teardown did not run.
-fn assert_no_chroot_remains(state_dir: &Utf8Path) -> Result<()> {
-    let parent = jail_parent(state_dir);
+pub(super) fn assert_no_chroot_remains(state_dir: &Utf8Path) -> Result<()> {
+    // A job's image is as large as its chroot, and goes the same way.
+    for parent in [jail_parent(state_dir), state_dir.join("work")] {
+        assert_nothing_remains(&parent)?;
+    }
+    Ok(())
+}
+
+fn assert_nothing_remains(parent: &Utf8Path) -> Result<()> {
     // Only absence reads as clean, since the runner creates this tree on demand.
-    let entries = match fs::read_dir(&parent) {
+    let entries = match fs::read_dir(parent) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => {
             return Err(e).with_context(|| {
-                format!("Failed to read {parent}, so whether a chroot was left behind is unknown")
+                format!("Failed to read {parent}, so whether anything was left behind is unknown")
             });
         },
     };
@@ -5235,14 +5364,14 @@ fn assert_no_chroot_remains(state_dir: &Utf8Path) -> Result<()> {
     let mut leftovers = Vec::new();
     for entry in entries {
         let entry = entry.with_context(|| {
-            format!("Failed to read an entry under {parent}, so whether a chroot was left behind is unknown")
+            format!("Failed to read an entry under {parent}, so whether anything was left behind is unknown")
         })?;
         leftovers.push(entry.file_name().to_string_lossy().into_owned());
     }
 
     anyhow::ensure!(
         leftovers.is_empty(),
-        "Chroots left behind under {parent}: {leftovers:?}"
+        "Left behind under {parent}: {leftovers:?}"
     );
     Ok(())
 }

@@ -11,7 +11,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_not_found_err, resource_write_err, touched, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -431,7 +431,8 @@ async fn delete_inner(
 
     diesel::delete(schema::measure::table.filter(schema::measure::id.eq(query_measure.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Measure, query_measure))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Measure, query_measure))?;
 
     Ok(())
 }

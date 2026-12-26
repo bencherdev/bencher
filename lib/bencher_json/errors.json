@@ -506,6 +506,14 @@
       "cause": "The server could not read the history a threshold checks."
     },
     {
+      "code": "resource_deleted",
+      "raised_by": [
+        "api"
+      ],
+      "status": 404,
+      "cause": "A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be."
+    },
+    {
       "code": "already_revoked",
       "raised_by": [
         "api"

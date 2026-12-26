@@ -739,7 +739,6 @@ fn ended_on_a_taken_row<F>(
 where
     F: FnOnce() -> SessionToken,
 {
-    // The newest session, so its row is the one a new session takes once it is freed.
     let ended = server.session(user);
     let row = session_row(server, &ended).id;
     server.keep_session_for_the_readers(&ended);
@@ -747,7 +746,7 @@ where
         .execute(&mut server.db_conn())
         .expect("Failed to end the session");
     let next = next();
-    assert_eq!(session_row(server, &next).id, row);
+    server.move_session_onto(&next, row.into());
     (ended, next)
 }
 

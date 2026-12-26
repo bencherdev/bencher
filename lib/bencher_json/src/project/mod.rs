@@ -70,6 +70,7 @@ pub struct JsonNewProject {
     pub slug: Option<ProjectSlug>,
     /// The URL for the project. It must use http or https.
     /// If the project is public, the URL will be accessible listed on its Perf Page.
+    /// Maximum length is 2048 bytes.
     pub url: Option<Url>,
     /// ➕ Bencher Plus: Set the visibility of the project.
     /// Creating a `private` project requires a valid Bencher Plus subscription.
@@ -142,6 +143,7 @@ pub struct JsonProjectPatch {
     pub slug: Option<ProjectSlug>,
     /// The new URL of the project. It must use http or https.
     /// Set to `null` to remove the current URL.
+    /// Maximum length is 2048 bytes.
     pub url: Option<Url>,
     /// ➕ Bencher Plus: Set the new visibility of the project.
     /// Moving to a `private` project requires a valid Bencher Plus subscription.

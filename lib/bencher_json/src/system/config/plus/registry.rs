@@ -39,7 +39,7 @@ pub struct JsonRegistry {
     /// Defaults to local filesystem storage if not provided.
     pub storage: Option<RegistryStorage>,
     /// Upload session timeout in seconds.
-    /// Uploads older than this are cleaned up when new uploads start.
+    /// Uploads older than this that no request uses are cleaned up when new uploads start.
     /// Defaults to 3600 (1 hour).
     #[serde(default = "default_upload_timeout")]
     pub upload_timeout: u64,
@@ -50,7 +50,13 @@ pub struct JsonRegistry {
     pub max_body_size: u64,
     /// Memory in bytes for upload part buffers, shared by all requests.
     /// An upload that finds no free buffer waits for one.
-    /// A value below one part is raised to one part.
+    /// An organization has a share of a quarter of this memory, or one part when that is more,
+    /// and so have all unclaimed projects together.
+    /// It can hold more than its share until other uploads wait.
+    /// A slow upload can then lose its buffer to one that waits:
+    /// its bytes go to storage, and it goes on from them once it finds a buffer again.
+    /// A value below one part is raised to one part,
+    /// and it takes at least two parts to keep one organization from holding all of the memory.
     /// A request whose part does not fill within 5 minutes of taking its buffer fails,
     /// and its client resends it.
     /// Defaults to 512 MiB (536,870,912 bytes). See [`DEFAULT_MAX_UPLOAD_MEMORY`].

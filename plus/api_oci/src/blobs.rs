@@ -37,8 +37,8 @@ use serde::Deserialize;
 pub const UPLOADS_REF: &str = "uploads";
 
 use crate::auth::{
-    check_oci_bandwidth, record_oci_bandwidth, require_push_access, resolve_project,
-    validate_pull_access, validate_push_access,
+    check_oci_bandwidth, check_upload_bandwidth, record_oci_bandwidth, require_push_access,
+    resolve_project, validate_pull_access, validate_push_access,
 };
 use crate::error::storage_error;
 use crate::response::{
@@ -391,7 +391,7 @@ async fn put_blob(
     let project_uuid = push_access.project.uuid;
 
     // Check bandwidth limit before transfer
-    let org_uuid = check_oci_bandwidth(context, &push_access.project).await?;
+    let (org_uuid, owner) = check_upload_bandwidth(context, &push_access.project).await?;
 
     // Get storage
     let storage = context.oci_storage();
@@ -411,7 +411,7 @@ async fn put_blob(
 
     // Stream body to storage (storage enforces max_body_size incrementally)
     let completed = match storage
-        .complete_upload_body(session, &expected_digest, body.into_stream())
+        .complete_upload_body(session, owner, &expected_digest, body.into_stream())
         .await
     {
         Ok(completed) => completed,

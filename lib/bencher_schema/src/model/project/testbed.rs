@@ -13,7 +13,9 @@ use crate::model::spec::SpecId;
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, assert_parentage, resource_conflict_err},
+    error::{
+        BencherResource, assert_parentage, resource_conflict_err, resource_write_err, touched,
+    },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         name_id::{fn_eq_name_id, fn_from_name_id},
@@ -135,7 +137,8 @@ impl QueryTestbed {
             diesel::update(schema::testbed::table.filter(schema::testbed::id.eq(query_testbed.id)))
                 .set(&update_testbed)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Testbed, &query_testbed))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Testbed, &query_testbed))?;
             query_testbed.archived = None;
         }
 
@@ -145,7 +148,8 @@ impl QueryTestbed {
             diesel::update(schema::testbed::table.filter(schema::testbed::id.eq(query_testbed.id)))
                 .set(&update_testbed)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Testbed, &query_testbed))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Testbed, &query_testbed))?;
             query_testbed.spec_id = None;
         }
 
@@ -187,7 +191,8 @@ impl QueryTestbed {
                 )
                 .set(&update_testbed)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Testbed, &query_testbed))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Testbed, &query_testbed))?;
             }
             return Ok(ResolvedTestbed {
                 testbed_id: query_testbed.id,
@@ -247,7 +252,8 @@ impl QueryTestbed {
             diesel::update(schema::testbed::table.filter(schema::testbed::id.eq(query_testbed.id)))
                 .set(&update_testbed)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Testbed, query_testbed.id))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Testbed, query_testbed.id))?;
         }
 
         Ok(ResolvedTestbed {

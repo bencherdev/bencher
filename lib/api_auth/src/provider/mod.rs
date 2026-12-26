@@ -33,7 +33,7 @@ use serde::Deserialize;
 use slog::Logger;
 use url::Url;
 
-use crate::sign_in::{admit, email::sign_in_context, ended, fresh::session_of};
+use crate::sign_in::{admit, email::sign_in_context, ended, fresh::session_of, start_error};
 
 mod link;
 
@@ -156,13 +156,7 @@ async fn start(
         }
         insert.insert(conn, now).map(|()| true)
     })
-    .map_err(|e| {
-        issue_error(
-            "Failed to start a sign-in",
-            "Failed to start a provider's sign-in:",
-            e,
-        )
-    })?;
+    .map_err(|e| start_error("Failed to start a provider's sign-in:", e))?;
     if !started {
         return Err(ended());
     }
@@ -233,7 +227,7 @@ pub async fn auth_provider_finish_post(
             return Ok(None);
         };
         // A fresh sign-in's session, read while its state still ends with it, so the proof finds
-        // it by its UUID too and never takes a session that its row's ID went to since.
+        // it by its UUID too.
         let fresh = started
             .session_id
             .map(|session_id| QuerySession::find(conn, session_id))

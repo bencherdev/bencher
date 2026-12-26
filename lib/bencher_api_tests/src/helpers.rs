@@ -22,7 +22,10 @@ use bencher_schema::{
     },
     schema,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    connection::{InstrumentationEvent, SimpleConnection as _},
+};
 use http::StatusCode;
 
 use crate::{
@@ -57,6 +60,28 @@ pub async fn assert_database_locked(resp: reqwest::Response) {
         Some("Service temporarily unavailable, please retry."),
         "{body}"
     );
+}
+
+/// Panic once, as `conn` starts its next statement that holds `sql`.
+#[expect(clippy::panic, reason = "test helper that injects a panic")]
+pub fn panic_at_the_next(conn: &mut DbConnection, sql: &'static str) {
+    let mut armed = true;
+    conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        if armed
+            && let InstrumentationEvent::StartQuery { query, .. } = event
+            && query.to_string().contains(sql)
+        {
+            armed = false;
+            panic!("injected panic");
+        }
+    });
+}
+
+/// Assert that no transaction is open on `conn`, which every later write would join and none commit.
+#[expect(clippy::expect_used, reason = "test helper checking a connection")]
+pub fn assert_no_open_transaction(conn: &mut DbConnection) {
+    conn.batch_execute("BEGIN IMMEDIATE; ROLLBACK")
+        .expect("a transaction is open on the connection");
 }
 
 /// Fixed base timestamp for deterministic tests (Unix epoch + 1 billion seconds).

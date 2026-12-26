@@ -1,22 +1,15 @@
-use bencher_json::{BranchUuid, GitHash, HeadUuid, JsonStartPoint};
-use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
-};
+use bencher_json::GitHash;
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
 use dropshot::HttpError;
 
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::resource_not_found_err,
-    macros::fn_get::fn_get,
     schema::{self, head_version as head_version_table},
 };
 
-use super::{
-    ProjectId, QueryBranch,
-    head::HeadId,
-    version::{QueryVersion, VersionId},
-};
+use super::{ProjectId, QueryBranch, head::HeadId, version::VersionId};
 
 crate::macros::typed_id::typed_id!(HeadVersionId);
 
@@ -29,8 +22,6 @@ pub struct QueryHeadVersion {
 }
 
 impl QueryHeadVersion {
-    fn_get!(head_version, HeadVersionId);
-
     pub async fn get_latest_for_branch(
         context: &ApiContext,
         project_id: ProjectId,
@@ -60,24 +51,6 @@ impl QueryHeadVersion {
                 HeadVersion,
                 (query_branch, hash)
             ))
-    }
-
-    pub fn into_start_point_json(
-        self,
-        conn: &mut DbConnection,
-    ) -> Result<JsonStartPoint, HttpError> {
-        let (branch, head) = schema::branch::table
-            .inner_join(schema::head::table.on(schema::head::branch_id.eq(schema::branch::id)))
-            .filter(schema::head::id.eq(self.head_id))
-            .select((schema::branch::uuid, schema::head::uuid))
-            .first::<(BranchUuid, HeadUuid)>(conn)
-            .map_err(resource_not_found_err!(Head, self.head_id))?;
-        let version = QueryVersion::get(conn, self.version_id)?.into_json();
-        Ok(JsonStartPoint {
-            branch,
-            head,
-            version,
-        })
     }
 }
 

@@ -62,6 +62,35 @@ async fn org_claim_again_by_its_leader() {
     );
 }
 
+// POST /v0/organizations/{organization}/claim - a claim of an organization that another request
+// deleted for good after the claim read it finds it gone
+#[tokio::test]
+async fn org_claim_organization_deleted_since_its_read() {
+    let server = TestServer::new().await;
+    // First signup is admin
+    let admin = server.signup("Admin", "admin@example.com").await;
+    let user = server.signup("Claim User", "claim@example.com").await;
+    let organization = insert_unclaimed_organization(&server);
+    let delete = server
+        .client
+        .delete(server.api_url(&format!("/v0/organizations/{organization}?hard=true")))
+        .headers(server.fresh_session(&admin));
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![delete],
+            vec![claim_request(&server, &user, organization)],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+        "{responses:?}"
+    );
+}
+
 #[expect(clippy::expect_used, reason = "test helper inserting an organization")]
 fn insert_unclaimed_organization(server: &TestServer) -> OrganizationUuid {
     let timestamp = base_timestamp();
@@ -85,7 +114,20 @@ async fn post_claim(
     user: &TestUser,
     organization: OrganizationUuid,
 ) -> (StatusCode, String) {
-    let resp = server
+    let resp = claim_request(server, user, organization)
+        .send()
+        .await
+        .expect("Request failed");
+    let status = resp.status();
+    (status, resp.text().await.expect("Failed to read response"))
+}
+
+fn claim_request(
+    server: &TestServer,
+    user: &TestUser,
+    organization: OrganizationUuid,
+) -> reqwest::RequestBuilder {
+    server
         .client
         .post(server.api_url(&format!("/v0/organizations/{organization}/claim")))
         .header(
@@ -93,9 +135,4 @@ async fn post_claim(
             bencher_json::bearer_header(&user.token),
         )
         .json(&JsonNewClaim { empty: None })
-        .send()
-        .await
-        .expect("Request failed");
-    let status = resp.status();
-    (status, resp.text().await.expect("Failed to read response"))
 }

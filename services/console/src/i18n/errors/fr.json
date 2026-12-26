@@ -62,6 +62,7 @@
 	"stats_interrupted": "Relancez la requête.",
 	"threshold_boundary_failed": "Mettez à jour le modèle du seuil avec [`bencher threshold update`](/fr/docs/reference/cli/threshold/update/), par exemple avec un autre `--test` ou une autre limite adaptée à son historique.",
 	"history_unavailable": "Relancez l'exécution. Si elle échoue de nouveau, signalez le problème avec le message.",
+	"resource_deleted": "Si une exécution a échoué, relancez-la : une exécution crée chaque branche, banc d'essai, benchmark et mesure qu'elle désigne par son nom ou son slug et qui n'existe plus. Sinon, vérifiez que la branche, le banc d'essai et la mesure que nomme la requête existent encore, puis relancez la requête.",
 	"already_revoked": "Laissez-la révoquée. Créez une nouvelle [clé API d'utilisateur](/fr/docs/guides/claim/#créer-une-clé-api) ou [clé API de projet](/fr/docs/guides/claim/#project-api-key) dans la Console Bencher.",
 	"empty_variant": "Archivez la variante dans la Console Bencher, ou supprimez son benchmark avec [`bencher benchmark delete`](/fr/docs/reference/cli/benchmark/delete/).",
 	"newer_license_held": "Gardez la licence que détient l'organisation, ou définissez une licence dont la durée se termine après la sienne.",

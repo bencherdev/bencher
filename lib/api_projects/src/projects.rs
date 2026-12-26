@@ -11,7 +11,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_not_found_err, resource_write_err, touched, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -184,7 +184,8 @@ async fn patch_inner(
     diesel::update(schema::project::table.filter(schema::project::id.eq(query_project.id)))
         .set(&update_project)
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(
+        .and_then(touched)
+        .map_err(resource_write_err!(
             Project,
             (&query_project, &json_project)
         ))?;
@@ -267,7 +268,8 @@ async fn delete_inner(
             .map_err(resource_not_found_err!(Project, &path_params.project))?;
         diesel::delete(schema::project::table.filter(schema::project::id.eq(query_project.id)))
             .execute(write_conn!(context))
-            .map_err(resource_conflict_err!(Project, query_project))?;
+            .and_then(touched)
+            .map_err(resource_write_err!(Project, query_project))?;
 
         #[cfg(feature = "plus")]
         release_projects(log, context, &[query_project.uuid]).await;

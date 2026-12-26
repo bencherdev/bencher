@@ -20,7 +20,10 @@ use std::sync::{
 };
 
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{LogCapture, TestServer};
+use bencher_api_tests::{
+    LogCapture, TestServer,
+    helpers::{assert_no_open_transaction, panic_at_the_next},
+};
 use bencher_json::{
     BmfVersion, DateTime, JobStatus, JsonJob, JsonReport, PollTimeout, Priority, ReportUuid,
     project::report::{
@@ -2498,6 +2501,58 @@ async fn spawn_heartbeat_timeout_cancels_unknown_job_at_deadline_from_claimed() 
     tokio::task::yield_now().await;
     tokio::time::resume();
     assert_eq!(get_status(&server, job_uuid), JobStatus::Canceled);
+}
+
+/// A timeout task that panics between the 2 writes that end its job rolls the first back.
+///
+/// Kills: an end of a job that leaves its transaction open on the writer connection.
+#[tokio::test]
+async fn heartbeat_timeout_that_panics_is_rolled_back() {
+    let server = TestServer::new().await;
+    let admin = server.signup("Admin", "hb-panics@example.com").await;
+    let org = server.create_org(&admin, "Hb Panics").await;
+    let project = server.create_project(&admin, &org, "Hb Panics proj").await;
+
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let report_id = create_test_report(&server, project_id);
+    let (_, spec_id) = insert_test_spec(&server);
+    let job_uuid = insert_test_job_with_timeout(&server, report_id, spec_id, 10);
+    set_job_status(&server, job_uuid, JobStatus::Running);
+    set_job_times(
+        &server,
+        job_uuid,
+        Some(base_timestamp()),
+        Some(base_timestamp()),
+    );
+    let execution_id = insert_whole_job_execution(&server, job_uuid);
+
+    // Past the 10 seconds plus the 60 of grace.
+    let (clock, _mock_time) = mock_clock(71);
+    let mut conn = server.db_conn();
+    panic_at_the_next(&mut conn, dispatch::END_OF_EXECUTIONS);
+    let connection = Arc::new(Mutex::new(conn));
+    let heartbeat_tasks = HeartbeatTasks::new();
+
+    tokio::time::pause();
+    JobTimeout {
+        heartbeat: std::time::Duration::from_secs(5),
+        grace_period: std::time::Duration::from_mins(1),
+    }
+    .spawn(
+        slog::Logger::root(slog::Discard, slog::o!()),
+        Arc::clone(&connection),
+        execution_id,
+        &heartbeat_tasks,
+        clock,
+        server.context().callbacks.clone(),
+    );
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(6)).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+
+    assert_no_open_transaction(&mut *connection.lock().await);
+    assert_eq!(get_status(&server, job_uuid), JobStatus::Running);
 }
 
 /// The query startup recovery arms heartbeat timeouts from returns every execution

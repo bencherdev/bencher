@@ -47,9 +47,7 @@ pub struct QuerySession {
 }
 
 impl QuerySession {
-    /// The session with the row `id`, unless it has been deleted. A deleted session's row ID goes
-    /// to the next session, so `id` must come, in the same transaction, from a row that ends with
-    /// its session.
+    /// The session with the row `id`, unless it has been deleted.
     pub fn find(conn: &mut DbConnection, id: SessionId) -> diesel::QueryResult<Option<Self>> {
         schema::session::table
             .filter(schema::session::id.eq(id))
@@ -57,8 +55,7 @@ impl QuerySession {
             .optional()
     }
 
-    /// The session with the row `id` and `uuid`, unless it has ended: a session that took its
-    /// row's ID since has another UUID.
+    /// The session with the row `id` and `uuid`, unless it has ended.
     pub fn find_live(
         conn: &mut DbConnection,
         id: SessionId,
@@ -137,7 +134,7 @@ impl QuerySession {
             .execute(conn)
     }
 
-    /// End the session with the row `id` and `uuid`, and no session that took its row's ID since.
+    /// End the session with the row `id` and `uuid`.
     pub fn delete(
         conn: &mut DbConnection,
         id: SessionId,

@@ -6,13 +6,13 @@
 //! the specified digest via their `subject` field.
 
 use bencher_json::oci::{OCI_IMAGE_INDEX_MEDIA_TYPE, OciImageIndex, OciManifestDescriptor};
-use bencher_oci_storage::Digest;
+use bencher_oci_storage::{Digest, ListReferrersResult};
 use bencher_schema::context::ApiContext;
 use dropshot::{Body, HttpError, RequestContext};
 use http::Response;
 use serde::Deserialize;
 
-use crate::auth::validate_pull_access;
+use crate::auth::{check_oci_bandwidth, record_oci_bandwidth, validate_pull_access};
 use crate::error::storage_error;
 use crate::response::{OCI_FILTERS_APPLIED, oci_cors_headers};
 use crate::route::RepositoryPath;
@@ -23,13 +23,17 @@ pub struct ReferrersQuery {
     /// Filter by artifact type
     #[serde(rename = "artifactType")]
     pub artifact_type: Option<String>,
+    /// Last referrer the previous page read (for pagination)
+    pub last: Option<String>,
 }
 
 /// List referrers to a manifest
 ///
-/// Returns an image index containing descriptors of all manifests that
+/// Returns an image index containing descriptors of a page of the manifests that
 /// reference the specified digest via their `subject` field. Referrers
 /// belong to the project, so every repository of it lists the same ones.
+/// When more follow, a `Link` header is included with a URL to fetch
+/// the next page of results per the OCI Distribution Spec.
 pub(crate) async fn referrers_list(
     rqctx: RequestContext<ApiContext>,
     repository: RepositoryPath,
@@ -42,17 +46,40 @@ pub(crate) async fn referrers_list(
     let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
-    // Parse digest
+    // Check bandwidth limit before transfer
+    let org_uuid = check_oci_bandwidth(context, &project).await?;
+
+    // Parse digest and the `last` cursor if provided
     let digest: Digest = crate::error::parse_digest(digest)?;
+    let ReferrersQuery {
+        artifact_type,
+        last,
+    } = query;
+    let last = last
+        .as_deref()
+        .map(crate::error::parse_digest)
+        .transpose()?;
 
     // Get storage
     let storage = context.oci_storage();
 
-    // Get referrers from storage
-    let referrers = storage
-        .list_referrers(&project_uuid, &digest, query.artifact_type.as_deref())
+    // Get a page of referrers from storage
+    let ListReferrersResult {
+        referrers,
+        next,
+        size,
+    } = storage
+        .list_referrers(
+            &project_uuid,
+            &digest,
+            artifact_type.as_deref(),
+            last.as_ref(),
+        )
         .await
         .map_err(storage_error)?;
+
+    // Record bandwidth usage: the stored bytes, since the filter drops referrers once they are read
+    record_oci_bandwidth(context, org_uuid, size);
 
     // Build an OCI image index response
     // Per spec: returns application/vnd.oci.image.index.v1+json
@@ -81,8 +108,21 @@ pub(crate) async fn referrers_list(
     );
 
     // Only add OCI-Filters-Applied header when a filter was actually applied
-    if query.artifact_type.is_some() {
+    if artifact_type.is_some() {
         builder = builder.header(OCI_FILTERS_APPLIED, "artifactType");
+    }
+
+    // Add Link header for pagination if there are more results
+    if let Some(next) = next {
+        let filter = artifact_type.map_or_default(|artifact_type| {
+            format!("artifactType={}&", urlencoding::encode(&artifact_type))
+        });
+        let link = format!(
+            "</v2/{repository}/referrers/{digest}?{filter}last={}>; rel=\"next\"",
+            urlencoding::encode(next.as_str())
+        );
+        builder = builder.header(http::header::LINK, link);
+        builder = builder.header(http::header::ACCESS_CONTROL_EXPOSE_HEADERS, "Link");
     }
 
     let response = builder

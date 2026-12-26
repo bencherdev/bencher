@@ -15,7 +15,7 @@ use crate::{
     context::{DbConnection, RateLimitingError},
     error::{
         BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
-        resource_not_found_err,
+        resource_not_found_err, resource_write_err,
     },
     model::{
         organization::{OrganizationId, QueryOrganization, license::OrganizationLicense},
@@ -183,7 +183,7 @@ impl QueryPlan {
                 .execute(conn)?;
             diesel::QueryResult::Ok(renewed)
         })
-        .map_err(resource_conflict_err!(Plan, self))
+        .map_err(resource_write_err!(Plan, self))
     }
 
     fn license_error(&self, title: &str, error: LicenseError) -> HttpError {

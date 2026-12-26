@@ -220,6 +220,7 @@ diesel::table! {
         runner_id -> Integer,
         timeout -> Integer,
         status -> Integer,
+        output_size -> Nullable<BigInt>,
         sent -> BigInt,
         started -> Nullable<BigInt>,
         ended -> Nullable<BigInt>,

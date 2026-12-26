@@ -20,6 +20,7 @@ mod console_project;
 mod console_report;
 mod console_runs;
 mod console_thresholds;
+mod deleted_rows;
 mod error_codes;
 mod github;
 mod jobs;

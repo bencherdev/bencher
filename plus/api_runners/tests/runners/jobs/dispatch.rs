@@ -14,7 +14,10 @@ use std::sync::{
 };
 
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{
+    LogCapture, TestServer, TestServerOptions, TestUser,
+    helpers::{assert_no_open_transaction, panic_at_the_next},
+};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
     AlertDigest, AlertUuid, BigInt, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob,
@@ -160,6 +163,80 @@ async fn a_resent_result_lands_on_its_own_execution() {
 
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
     assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
+}
+
+/// A runner still on a job whose report was deleted changes nothing of the job sent next: not its
+/// status, its results, or its bill. Its heartbeat is answered with a cancel, its result ends the
+/// channel, and the result it sends again is acknowledged and dropped.
+///
+/// Kills: a job that takes the ID of a deleted one, which the open channel holds.
+#[tokio::test]
+async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
+    let completed = |job| RunnerMessage::Completed {
+        job,
+        results: vec![bmf(1.0)],
+    };
+    let failed = |job| RunnerMessage::Failed {
+        job,
+        results: Vec::new(),
+        error: "The deleted job's error".to_owned(),
+    };
+    for label in ["deleted-heartbeat", "deleted-completed", "deleted-failed"] {
+        let lab = Lab::without_heartbeat_timeout(label).await;
+        let deleted = lab.job(Job::plus());
+        let mut first = lab.runner("First").await;
+        let mut second = lab.runner("Second").await;
+        let execution = first.claim().await;
+        first.running().await;
+        lab.delete_report(deleted);
+        let next = lab.job(Job::plus());
+        let next_execution = second.claim().await;
+        second.running().await;
+        lab.advance(61);
+
+        let message = match label {
+            "deleted-completed" => completed(execution.uuid),
+            "deleted-failed" => failed(execution.uuid),
+            _ => RunnerMessage::Heartbeat,
+        };
+        first.send_only(message.clone()).await;
+        // The server is done with the message once it answers or closes the channel.
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(10), first.ws.next())
+            .await
+            .unwrap_or_else(|_elapsed| panic!("{label}: no answer"));
+
+        assert_eq!(
+            get_status(&lab.server, next),
+            JobStatus::Running,
+            "{label}: the next job runs on"
+        );
+        assert_eq!(
+            lab.execution_status(next_execution.uuid),
+            Some(ExecutionState::RUNNING),
+            "{label}"
+        );
+        assert_eq!(lab.stored(next), Vec::new(), "{label}");
+        assert_eq!(lab.billed_minutes(next), None, "{label}: no bill");
+        let expected = match (&message, &answer) {
+            (RunnerMessage::Heartbeat, Some(Ok(Message::Text(text)))) => {
+                matches!(serde_json::from_str(text), Ok(ServerMessage::Cancel))
+            },
+            (RunnerMessage::Heartbeat, _) => false,
+            (_, answer) => matches!(answer, None | Some(Ok(Message::Close(_)) | Err(_))),
+        };
+        assert!(expected, "{label}: {answer:?}");
+
+        let mut first = first.reconnect(&lab).await;
+        first.resend(completed(execution.uuid)).await;
+        second.complete(next_execution.uuid, 2.0).await;
+        assert_eq!(
+            get_status(&lab.server, next),
+            JobStatus::Processed,
+            "{label}"
+        );
+        assert_eq!(lab.stored(next), vec![(0, 2.0)], "{label}: its own result");
+        assert_eq!(lab.billed_minutes(next), Some(2), "{label}");
+    }
 }
 
 /// Between jobs of one tier, the job whose last execution went out longest ago goes next, and a
@@ -445,6 +522,125 @@ async fn a_failed_execution_fails_the_job() {
     let output = lab.output(job).await.expect("the job's output is stored");
     assert_eq!(output.results.len(), 2, "both runs' outputs");
     assert!(output.error.is_some());
+}
+
+/// A job fails at the iteration whose output brings what it stored past 64 MiB, whatever
+/// `allow_failure` says, and its next iteration is never sent.
+///
+/// Kills: a job that runs, and is billed for, every iteration before its output is found too large.
+#[tokio::test]
+async fn a_job_fails_at_the_iteration_that_passes_the_output_limit() {
+    let lab = Lab::new("output-limit").await;
+    let mut runner = lab.runner("Runner").await;
+    let job = lab.job(Job::plus().iterations(3).allow_failure());
+
+    lab.run_twice(&mut runner, MAX_JOB_OUTPUT_BYTES + 1).await;
+
+    lab.assert_failed_for(job, "at iteration 2").await;
+    assert!(runner.poll().await.is_none(), "no third execution");
+    assert_eq!(lab.stored(job), Vec::new(), "a failed job is not processed");
+}
+
+/// A job whose outputs reach 64 MiB in total and do not pass it goes on, and is processed.
+///
+/// Kills: a total that counts an output twice, or that fails a job at the limit.
+#[tokio::test]
+async fn a_job_at_the_output_limit_is_processed() {
+    let lab = Lab::new("output-at-limit").await;
+    let mut runner = lab.runner("Runner").await;
+    let job = lab.job(Job::plus().iterations(2));
+
+    lab.run_twice(&mut runner, MAX_JOB_OUTPUT_BYTES).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 1.0)]);
+}
+
+/// A run that fails with an output that brings its job's past 64 MiB fails the job for its own error.
+///
+/// Kills: a limit that hides from the job's reader why its run failed.
+#[tokio::test]
+async fn a_failed_run_past_the_output_limit_keeps_its_own_error() {
+    let lab = Lab::new("output-limit-failed").await;
+    let mut runner = lab.runner("Runner").await;
+    let job = lab.job(Job::plus().iterations(2));
+    let first = runner.claim().await.uuid;
+    runner.run(first, 1.0).await;
+    lab.set_output_size(first, Some(MAX_JOB_OUTPUT_BYTES));
+
+    let second = runner.claim().await.uuid;
+    runner.running().await;
+    runner
+        .resend(RunnerMessage::Failed {
+            job: second,
+            results: vec![exit(1)],
+            error: "Benchmark exited with non-zero exit code: 1".to_owned(),
+        })
+        .await;
+
+    lab.assert_failed_for(job, "non-zero exit code: 1").await;
+}
+
+/// The counts that a job asked for take up what it may store, as the rest of its output does, and
+/// those that it never asked for take up nothing.
+///
+/// Kills: counts left out of an output's size, of which a runner can send as many as a message
+/// holds, and a job that fails for counts it does not store.
+#[tokio::test]
+async fn counts_that_a_job_stores_are_held_to_the_output_limit() {
+    for (label, profile) in [("asked", true), ("refused", false)] {
+        let lab = Lab::new(&format!("output-limit-{label}")).await;
+        let mut runner = lab.runner("Runner").await;
+        let job = lab.job(Job::plus().iterations(2).profile(profile));
+        let first = runner.claim().await.uuid;
+        runner.run(first, 1.0).await;
+        let size = lab.output_size(first).expect("the output has a size");
+        // The same output again brings the total to the limit, with nothing left for its counts.
+        lab.set_output_size(first, Some(MAX_JOB_OUTPUT_BYTES - size));
+
+        let second = runner.claim().await.uuid;
+        runner.running().await;
+        let mut counted = bmf(1.0);
+        counted.counters = Some(vec![counter(30)]);
+        runner
+            .resend(RunnerMessage::Completed {
+                job: second,
+                results: vec![counted],
+            })
+            .await;
+
+        if profile {
+            lab.assert_failed_for(job, "at iteration 2").await;
+        } else {
+            assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+        }
+    }
+}
+
+/// A start fails a job whose stored outputs pass 64 MiB in total and not one by one, though no
+/// execution has a size because an older server stored them, and the next start leaves it `Failed`.
+///
+/// Kills: a job of an older server whose whole output is read into memory, a limit that each output
+/// is held to by itself, and an output found too large that defers the job to every start.
+#[tokio::test]
+async fn a_start_fails_a_job_whose_outputs_without_a_size_pass_the_limit() {
+    let lab = Lab::new("output-limit-older").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.remove_stored(JOB_OUTPUTS);
+    for execution in lab.execution_uuids(job) {
+        lab.set_output_size(execution, None);
+        lab.store_a_third_of_the_limit(execution).await;
+    }
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(job, "at iteration 3").await;
+    assert_eq!(lab.results(job).values, Vec::new());
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
 }
 
 /// With `allow_failure`, a failed second execution leaves iteration 1 a gap, and the third runs.
@@ -818,6 +1014,66 @@ async fn a_job_ends_with_its_execution_in_flight() {
         lab.executions(job),
         vec![(0, runner.id, ExecutionState::RUNNING)]
     );
+}
+
+/// An end of a job that panics between its 2 writes is rolled back, whatever ends the job: a
+/// heartbeat, a heartbeat timeout, or a late result that finds the job out of time, or a result that
+/// leaves no time for the next iteration.
+///
+/// Kills: an end of a job that leaves its transaction open on the writer connection, which every
+/// later write joins and none commits.
+#[tokio::test]
+async fn an_end_of_a_job_that_panics_is_rolled_back() {
+    let (lab, job, mut runner, _execution) = Lab::running("panic-heartbeat").await;
+    // Past 100 plus the 60 of grace.
+    lab.advance(161);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(RunnerMessage::Heartbeat).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+
+    let (lab, job, mut runner, _execution) = Lab::running("panic-silent").await;
+    lab.advance(161);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.go_silent().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+
+    let completed = |execution| RunnerMessage::Completed {
+        job: execution,
+        results: vec![bmf(1.0)],
+    };
+    let (lab, job, mut runner, execution) = Lab::running("panic-late").await;
+    runner.go_silent().await;
+    lab.advance(161);
+    let mut runner = runner.reconnect(&lab).await;
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(completed(execution)).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Unknown).await;
+
+    let (lab, job, mut runner, execution) = Lab::running("panic-budget").await;
+    lab.advance(101);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(completed(execution)).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+}
+
+/// A claim that panics between its 2 writes is rolled back, so the job waits for the next claim.
+///
+/// Kills: a claim that leaves its transaction open on the writer connection.
+#[tokio::test]
+async fn a_claim_that_panics_is_rolled_back() {
+    let lab = Lab::new("panic-claim").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+
+    lab.panic_at_the_next("UPDATE `job`").await;
+    runner.ready(1).await;
+    runner.closed().await;
+
+    lab.assert_rolled_back(job, JobStatus::Pending).await;
+    assert_eq!(lab.executions(job), Vec::new());
 }
 
 /// Each execution runs with what is left of the job's timeout, and a job whose time runs out
@@ -2777,6 +3033,13 @@ const DIGEST_SUBMIT: i64 = -3 * 3600;
 /// next 2 days'.
 const DIGEST_SENDS: [i64; 3] = [0, 86_400, 2 * 86_400];
 
+/// The most bytes that a job's executions store in total.
+const MAX_JOB_OUTPUT_BYTES: i64 = 1 << 26;
+
+/// What only the statement that ends a job's executions holds, which runs once the job has its
+/// outcome.
+pub(super) const END_OF_EXECUTIONS: &str = "`ended` = ? WHERE ((`job_execution`.`job_id`";
+
 /// The server's heartbeat timeout, plus a margin.
 const HEARTBEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7);
 
@@ -2977,6 +3240,33 @@ impl Lab {
             spec_id,
             report_id,
         }
+    }
+
+    /// A lab with a job of 2 iterations and 100 seconds, whose runner runs its first execution.
+    async fn running(label: &str) -> (Self, JobUuid, FakeRunner, JobUuid) {
+        let lab = Self::new(label).await;
+        let job = lab.job(Job::plus().iterations(2).timeout(100));
+        let mut runner = lab.runner("Runner").await;
+        let execution = runner.claim().await.uuid;
+        runner.running().await;
+        (lab, job, runner, execution)
+    }
+
+    /// Panic as the server's writer starts its next statement that holds `sql`.
+    async fn panic_at_the_next(&self, sql: &'static str) {
+        panic_at_the_next(
+            &mut *self.server.context().database.connection.lock().await,
+            sql,
+        );
+    }
+
+    async fn assert_rolled_back(&self, job: JobUuid, status: JobStatus) {
+        assert_no_open_transaction(&mut *self.server.context().database.connection.lock().await);
+        assert_eq!(
+            get_status(&self.server, job),
+            status,
+            "the write is rolled back"
+        );
     }
 
     fn advance(&self, secs: i64) {
@@ -3240,6 +3530,14 @@ impl Lab {
             .expect("Failed to load the job's alerts")
     }
 
+    /// Delete the job's report, and its job with it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn delete_report(&self, job: JobUuid) {
+        diesel::delete(schema::report::table.filter(schema::report::id.eq(self.job_report(job))))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to delete the job's report");
+    }
+
     #[expect(clippy::expect_used, reason = "test helper")]
     fn job_report(&self, job: JobUuid) -> i32 {
         schema::job::table
@@ -3315,7 +3613,7 @@ impl Lab {
                 .context()
                 .oci_storage()
                 .job_output()
-                .get_execution(self.project_uuid, execution)
+                .get_execution(self.project_uuid, execution, u64::MAX)
                 .await
                 .ok()
                 .flatten();
@@ -3942,6 +4240,90 @@ impl Lab {
             .await
             .expect("Failed to store the job's output");
         job
+    }
+
+    /// Run the next job's first 2 iterations, each with the same output, as if the first had stored
+    /// so many bytes that the 2 hold `total`.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn run_twice(&self, runner: &mut FakeRunner, total: i64) {
+        let first = runner.claim().await.uuid;
+        runner.run(first, 1.0).await;
+        let size = self.output_size(first).expect("the output has a size");
+        let [stored] = self
+            .stored_files(&first.to_string())
+            .try_into()
+            .expect("1 file");
+        let len = stored
+            .metadata()
+            .expect("Failed to read a file's size")
+            .len();
+        assert_eq!(
+            u64::try_from(size),
+            Ok(len),
+            "the size of the stored output"
+        );
+        self.set_output_size(first, Some(total - size));
+
+        let second = runner.claim().await.uuid;
+        runner.run(second, 1.0).await;
+        assert_eq!(
+            self.output_size(second),
+            Some(size),
+            "the size of the same output"
+        );
+    }
+
+    /// Replace the execution's stored output with one of just over a third of what a job may store.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn store_a_third_of_the_limit(&self, execution: JobUuid) {
+        let len = usize::try_from(MAX_JOB_OUTPUT_BYTES)
+            .expect("the limit fits")
+            .div_ceil(3);
+        let output = JsonJobOutput {
+            results: vec![JsonIterationOutput {
+                stdout: Some("a".repeat(len)),
+                ..bmf(1.0)
+            }],
+            error: None,
+            missing_profile: None,
+            profile_exit_code: None,
+        };
+        self.server
+            .context()
+            .oci_storage()
+            .job_output()
+            .put_execution(self.project_uuid, execution, &output)
+            .await
+            .expect("Failed to store the execution's output");
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn execution_uuids(&self, job: JobUuid) -> Vec<JobUuid> {
+        schema::job_execution::table
+            .filter(schema::job_execution::job_id.eq(self.job_id(job)))
+            .order(schema::job_execution::iteration.asc())
+            .select(schema::job_execution::uuid)
+            .load(&mut self.server.db_conn())
+            .expect("Failed to load the executions")
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn output_size(&self, execution: JobUuid) -> Option<i64> {
+        schema::job_execution::table
+            .filter(schema::job_execution::uuid.eq(execution))
+            .select(schema::job_execution::output_size)
+            .first(&mut self.server.db_conn())
+            .expect("Failed to read the execution's output size")
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn set_output_size(&self, execution: JobUuid, size: Option<i64>) {
+        diesel::update(
+            schema::job_execution::table.filter(schema::job_execution::uuid.eq(execution)),
+        )
+        .set(schema::job_execution::output_size.eq(size))
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to set the execution's output size");
     }
 
     /// Fail whichever of the 2 jobs is still `Completed` once the other is `Processed`.

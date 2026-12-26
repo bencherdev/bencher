@@ -15,6 +15,7 @@ use bencher_api_tests::TestServer;
 #[cfg(feature = "plus")]
 use bencher_api_tests::{
     TestOrg, TestUser,
+    helpers::insert_metered_plan,
     stripe_stub::{StripeStub, StubObjects},
 };
 use http::StatusCode;
@@ -195,6 +196,35 @@ async fn plan_post_requires_session() {
         .await
         .expect("Request failed");
     assert_eq!(resp.status(), StatusCode::LOCKED);
+}
+
+// Fails if a plan delete by the ID of a plan that another request deleted answers a success.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn plan_deleted_since_its_read_is_not_found() {
+    let stub = StripeStub::new(StubObjects::default()).await;
+    let server = TestServer::new_with_stripe(&stub).await;
+    // First signup is admin
+    let admin = server.signup("Admin User", "plangone@example.com").await;
+    let org = server.create_org(&admin, "Plan Gone Org").await;
+    insert_metered_plan(&server, &org, "sub_gone");
+    let delete = || {
+        server
+            .client
+            .delete(server.api_url(&format!("/v0/organizations/{}/plan?remote=false", org.uuid)))
+            .headers(server.fresh_session(&admin))
+    };
+
+    let responses = server
+        .send_behind_the_writer(vec![vec![delete()], vec![delete()]])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+        "{responses:?}"
+    );
 }
 
 #[cfg(feature = "plus")]
@@ -1229,6 +1259,36 @@ mod self_hosted {
         assert_eq!(
             plan_row(&server, &other).2,
             Some(other_license.as_ref().to_owned())
+        );
+    }
+
+    // Fails if a read that signs a renewal for a plan that another request deleted answers a
+    // conflict.
+    #[tokio::test]
+    async fn licensed_plan_deleted_since_its_read_is_not_found() {
+        let held = license(OrganizationUuid::new(), 500, PERIOD);
+        let renewed = (NOW + DAY, NOW + 366 * DAY);
+        let stub = stripe(vec![deal("sub_gone", "active", renewed, json!({}))]).await;
+        let (server, admin, org) = licensed_server(&stub, "gone", "sub_gone", &held).await;
+        let mut subscription = stub.subscription("sub_gone");
+        subscription["metadata"] = json!({ "series": "500", "organization": org.uuid.to_string() });
+        stub.set_subscription(subscription);
+        let url = server.api_url(&format!("/v0/organizations/{}/plan", org.uuid));
+        let delete = server
+            .client
+            .delete(format!("{url}?remote=false"))
+            .headers(server.fresh_session(&admin));
+        let read = server.client.get(url).headers(server.fresh_session(&admin));
+
+        let responses = server
+            .send_behind_the_writer(vec![vec![delete], vec![read]])
+            .await;
+
+        let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+        assert_eq!(
+            statuses,
+            [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+            "{responses:?}"
         );
     }
 

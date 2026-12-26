@@ -11,7 +11,10 @@ use dropshot::HttpError;
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, assert_parentage, issue_error, resource_conflict_err},
+    error::{
+        BencherResource, assert_parentage, issue_error, resource_conflict_err, resource_write_err,
+        touched,
+    },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         sql::last_insert_rowid,
@@ -99,7 +102,8 @@ impl QueryVariant {
             diesel::update(schema::variant::table.filter(schema::variant::id.eq(query_variant.id)))
                 .set(&update_variant)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Variant, &query_variant))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Variant, &query_variant))?;
         }
 
         Ok(query_variant.id)

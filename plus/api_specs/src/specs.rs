@@ -9,7 +9,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{resource_conflict_err, resource_not_found_err},
+    error::{resource_conflict_err, resource_not_found_err, resource_write_err, touched},
     model::{
         spec::{InsertSpec, QuerySpec, SpecId, UpdateSpec},
         user::{admin::AdminUser, auth::BearerToken},
@@ -269,7 +269,8 @@ async fn patch_inner(
 
         diesel::update(schema::spec::table.filter(schema::spec::id.eq(spec_id)))
             .set(&update_spec)
-            .execute(conn)?;
+            .execute(conn)
+            .and_then(touched)?;
 
         // Clear stale testbed spec references when archiving a spec
         if is_archiving {
@@ -283,7 +284,7 @@ async fn patch_inner(
 
         Ok::<_, diesel::result::Error>(())
     })
-    .map_err(resource_conflict_err!(Spec, (&query_spec, &json_spec)))?;
+    .map_err(resource_write_err!(Spec, (&query_spec, &json_spec)))?;
 
     let spec = QuerySpec::get(auth_conn!(context), query_spec.id)?;
     Ok(spec.into_json())
@@ -314,7 +315,8 @@ async fn delete_inner(context: &ApiContext, path_params: SpecParams) -> Result<(
 
     diesel::delete(schema::spec::table.filter(schema::spec::id.eq(query_spec.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Spec, query_spec))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Spec, query_spec))?;
 
     Ok(())
 }

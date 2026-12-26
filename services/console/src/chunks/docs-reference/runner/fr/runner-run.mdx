@@ -42,6 +42,8 @@ et les prisons laissées par un arrêt brutal en sont supprimées avant chaque J
 Chaque prison contient un système de fichiers racine invité complet et une copie du binaire de la microVM,
 et un Runner exécute ses Jobs un par un,
 ce répertoire a donc besoin d'une capacité réelle pour une prison.
+Il contient aussi l'Image décompressée d'un Job avec bac à sable tant que le Job s'exécute, il lui faut donc de la place pour cette Image en plus de la prison.
+Un Job dont le disque n'y trouve pas de place échoue avec une erreur qui nomme ce répertoire.
 Un hôte n'exécute qu'un Runner à la fois, quel que soit son répertoire d'état :
 un Runner démarré en tant que `root` détient le verrou `/run/bencher/runner.lock` tant qu'il s'exécute,
 et un second démarré en tant que `root` se termine immédiatement avec une erreur qui nomme ce verrou ; un Runner qui n'est pas `root` ne peut pas ouvrir le verrou et s'exécute sans lui.

@@ -373,7 +373,7 @@ impl LineQuery<'_> {
 pub struct Scan {
     watched: WatchedLine,
     model_id: ModelId,
-    /// The model's UUID, which, unlike its id, no later model is given.
+    /// The model's UUID, which the threshold must still hold at the write.
     model_uuid: ModelUuid,
     /// The scans with new data that confirm a candidate, the model's `confirmations`.
     confirmations: u32,
@@ -702,7 +702,7 @@ fn is_replaced(conn: &mut DbConnection, head_id: HeadId) -> QueryResult<bool> {
 }
 
 /// Whether the threshold still holds the changepoint model in its slot. A deleted threshold holds
-/// none, and a threshold made again with its ids holds another model.
+/// none.
 fn holds_model(
     conn: &mut DbConnection,
     threshold_id: ThresholdId,
@@ -1680,8 +1680,8 @@ pub(crate) mod tests {
     }
 
     // Kills a link to a changepoint the scan read as active but that a user dismissed, or a delete
-    // took, before its write: the first names a changepoint that was never withdrawn, and in the
-    // second the new row can take the deleted row's id and name itself.
+    // took, before its write: the first names a changepoint that was never withdrawn, and the second
+    // fails the write on its key.
     #[test]
     fn a_changepoint_dismissed_or_deleted_after_the_read_is_not_superseded() {
         for dismissed in [true, false] {
@@ -1967,8 +1967,7 @@ pub(crate) mod tests {
 
     // Kills a claim that the scan read but a delete took before its write, as a version delete takes
     // the withdrawn changepoint with its version. Written to a candidate that confirms, it fails the
-    // write on its key. Given back by a candidate the reconcile deletes, it names a row that is gone,
-    // or the new candidate itself once that takes the deleted row's id.
+    // write on its key. Given back by a candidate the reconcile deletes, it names a row that is gone.
     #[test]
     fn a_claim_deleted_after_the_read_fails_no_write() {
         for confirms in [true, false] {
@@ -2191,9 +2190,8 @@ pub(crate) mod tests {
     // Kills a scan that writes under a model the threshold no longer holds. A threshold update that
     // empties the changepoint slot during the analysis would leave a candidate, or at 1
     // confirmation an active changepoint, that no scan reaches and that refuses the threshold's
-    // delete; one that replaces the slot would leave a row under the old model; a threshold
-    // deleted during the analysis would fail the write; and a threshold deleted and made again
-    // with the same ids would take a row under a model the scan never read.
+    // delete; one that replaces the slot would leave a row under the old model; and a threshold
+    // deleted during the analysis, whether or not it is made again, would fail the write.
     #[test]
     fn a_scan_writes_nothing_under_a_model_its_threshold_no_longer_holds() {
         let outcomes = [
@@ -2300,9 +2298,7 @@ pub(crate) mod tests {
     }
 
     /// Delete the threshold, which takes its model, then make a threshold on the same dimensions
-    /// with a changepoint model of the same settings. SQLite gives a new row the id after the
-    /// highest, and the deleted threshold and model held the highest ids, so the new ones get
-    /// theirs.
+    /// with a changepoint model of the same settings.
     fn make_the_threshold_again(
         threshold: &QueryThreshold,
         conn: &mut DbConnection,
@@ -2329,17 +2325,7 @@ pub(crate) mod tests {
         let again = schema::threshold::table
             .filter(schema::threshold::id.eq(threshold_id))
             .first::<QueryThreshold>(conn)?;
-        again.update_slot_inner(conn, ModelSlot::ChangepointModel, model)?;
-        let again_model_id = schema::threshold::table
-            .filter(schema::threshold::id.eq(threshold_id))
-            .select(schema::threshold::changepoint_model_id)
-            .first::<Option<ModelId>>(conn)?;
-        assert_eq!(
-            (threshold_id, again_model_id),
-            (threshold.id, Some(model_id)),
-            "the threshold and model made again have the deleted ones' ids"
-        );
-        Ok(())
+        again.update_slot_inner(conn, ModelSlot::ChangepointModel, model)
     }
 
     /// The side of the line's changepoint at `number`: whether its mean went up.

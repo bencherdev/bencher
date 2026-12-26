@@ -19,7 +19,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bencher_api_tests::{
-    LogCapture, TestServer, TestServerOptions, TestUser,
+    LogCapture, TestOrg, TestServer, TestServerOptions, TestUser,
     github::{GitHubServer, HOLD, Received, Unscripted, run_out},
     helpers::{
         github_client, google_client, insert_sso, oauth_server, seed_oauth_authorization,
@@ -855,6 +855,42 @@ async fn pinned_sign_in_skips_an_invite_for_the_users_unverified_address() {
     github.received().await;
 }
 
+// A sign-in whose invitation ends between its read and the sign-in's write is refused as one whose
+// invitation had ended before, by email and by a provider.
+// Kills a start of a sign-in that names an invitation that is gone and answers a server error.
+#[tokio::test]
+async fn a_start_with_an_invitation_ended_since_its_read_is_refused() {
+    let github = Unscripted::bind().await;
+    let google = Unscripted::bind().await;
+    let Harness { server, admin, .. } = harness(&github.base(), &google.base()).await;
+    let org = server.create_org(&admin, "Invited").await;
+    let invite = server.invite(&admin, &org, "grace@example.com");
+    let start = |path, body| request(&server, path, &[SAME_ORIGIN], &body);
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![revoke_request(&server, &admin, &org)],
+            vec![
+                start(
+                    "/v0/auth/email",
+                    json!({"email": "grace@example.com", "invite": invite.as_ref()}),
+                ),
+                start(
+                    "/v0/auth/providers/github/start",
+                    json!({"invite": invite.as_ref()}),
+                ),
+            ],
+        ])
+        .await;
+
+    let (revoke, starts) = responses.split_first().expect("No answer");
+    assert_eq!(revoke.0, StatusCode::NO_CONTENT, "{revoke:?}");
+    for (status, body) in starts {
+        assert_eq!(*status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body.contains("\"invalid_invite\""), "{body}");
+    }
+}
+
 // A revoke during a provider sign-in drops the invite it carries and keeps the sign-in, which then
 // signs the reader in with an organization of their own.
 // Kills a revoke that ends the provider sign-ins carrying the invite.
@@ -874,17 +910,7 @@ async fn revoke_during_a_provider_sign_in_drops_only_the_invite() {
     .await;
     let started = Started::read(resp).await;
 
-    let uuid: String = schema::invite::table
-        .select(schema::invite::uuid)
-        .first(&mut server.db_conn())
-        .expect("No invitation");
-    let resp = server
-        .client
-        .delete(server.api_url(&format!("/v0/organizations/{}/invites/{uuid}", org.slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
+    let resp = revoke_request(&server, &admin, &org)
         .send()
         .await
         .expect("Request failed");
@@ -1942,6 +1968,21 @@ async fn harness_with(github: &Url, google: &Url, options: TestServerOptions) ->
         clock,
         admin,
     }
+}
+
+/// The revoke of the only invitation, which is to `org`.
+fn revoke_request(server: &TestServer, admin: &TestUser, org: &TestOrg) -> reqwest::RequestBuilder {
+    let uuid: String = schema::invite::table
+        .select(schema::invite::uuid)
+        .first(&mut server.db_conn())
+        .expect("No invitation");
+    server
+        .client
+        .delete(server.api_url(&format!("/v0/organizations/{}/invites/{uuid}", org.slug)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&admin.token),
+        )
 }
 
 /// A started sign-in: the provider's URL, and the binding secret its cookie holds.

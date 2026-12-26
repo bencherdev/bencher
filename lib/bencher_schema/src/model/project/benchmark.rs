@@ -9,7 +9,9 @@ use super::{ProjectId, QueryProject, variant::InsertVariant};
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, assert_parentage, resource_conflict_err},
+    error::{
+        BencherResource, assert_parentage, resource_conflict_err, resource_write_err, touched,
+    },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         name_id::{fn_eq_name_id, fn_from_name_id},
@@ -71,7 +73,8 @@ impl QueryBenchmark {
             )
             .set(&update_benchmark)
             .execute(write_conn!(context))
-            .map_err(resource_conflict_err!(Benchmark, &query_benchmark))?;
+            .and_then(touched)
+            .map_err(resource_write_err!(Benchmark, &query_benchmark))?;
             query_benchmark.archived = None;
         }
 

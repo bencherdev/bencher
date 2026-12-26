@@ -12,7 +12,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_not_found_err, resource_write_err, touched, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -416,7 +416,8 @@ pub async fn patch_inner(
     diesel::update(schema::variant::table.filter(schema::variant::id.eq(query_variant.id)))
         .set(&update_variant)
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(
+        .and_then(touched)
+        .map_err(resource_write_err!(
             Variant,
             (&query_variant, &json_variant)
         ))?;
@@ -491,7 +492,8 @@ async fn delete_inner(
 
     diesel::delete(schema::variant::table.filter(schema::variant::id.eq(query_variant.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Variant, &query_variant))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Variant, &query_variant))?;
 
     Ok(())
 }

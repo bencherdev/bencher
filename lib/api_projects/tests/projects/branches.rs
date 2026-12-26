@@ -7,11 +7,21 @@
 )]
 //! Integration tests for project branch endpoints.
 
+use std::sync::{Arc, Mutex};
+
 use bencher_api_tests::{TestServer, TestUser};
 use bencher_json::{HeadIdempotencyKey, HeadUuid, JsonBranch, JsonBranches, VersionUuid};
-use bencher_schema::{context::DbConnection, schema};
-use diesel::{ExpressionMethods as _, JoinOnDsl as _, QueryDsl as _, RunQueryDsl as _};
+use bencher_schema::{context::DbConnection, macros::sql::last_insert_rowid, schema};
+use diesel::{
+    Connection as _, ExpressionMethods as _, JoinOnDsl as _, QueryDsl as _, RunQueryDsl as _,
+    connection::{InstrumentationEvent, SimpleConnection as _},
+};
 use http::StatusCode;
+
+const HASHES: [&str; 2] = [
+    "1111111111111111111111111111111111111111",
+    "2222222222222222222222222222222222222222",
+];
 
 // GET, POST, and DELETE /v0/projects/{project}/branches - list, create with a slug and without
 // one, get, and delete, on one project
@@ -304,6 +314,31 @@ async fn send_branch_json(
     path: &str,
     body: &serde_json::Value,
 ) -> StatusCode {
+    send_branch(server, user, method, path, body).await.status()
+}
+
+/// The JSON of the branch that a create or an update answers.
+async fn branch_json(
+    server: &TestServer,
+    user: &TestUser,
+    method: http::Method,
+    path: &str,
+    body: &serde_json::Value,
+) -> serde_json::Value {
+    let resp = send_branch(server, user, method, path, body).await;
+    let status = resp.status();
+    let branch = resp.json().await.expect("Failed to parse the branch");
+    assert!(status.is_success(), "{status}: {branch}");
+    branch
+}
+
+async fn send_branch(
+    server: &TestServer,
+    user: &TestUser,
+    method: http::Method,
+    path: &str,
+    body: &serde_json::Value,
+) -> reqwest::Response {
     server
         .client
         .request(method, server.api_url(path))
@@ -315,7 +350,6 @@ async fn send_branch_json(
         .send()
         .await
         .expect("Request failed")
-        .status()
 }
 
 fn branch_head_id(conn: &mut DbConnection, slug: &str) -> Option<i32> {
@@ -336,36 +370,76 @@ fn head_version_ids(conn: &mut DbConnection, head_id: i32) -> Vec<i32> {
 }
 
 fn seed_versions(conn: &mut DbConnection, slug: &str, count: i32) -> Vec<i32> {
+    for number in 1..=count {
+        seed_version(conn, slug, number, None);
+    }
+    let head_id = branch_head_id(conn, slug).expect("Branch has no head");
+    head_version_ids(conn, head_id)
+}
+
+/// Add a version to the branch's head, and return the ID of its row in `head_version`.
+fn seed_version(conn: &mut DbConnection, slug: &str, number: i32, hash: Option<&str>) -> i32 {
     let (project_id, head_id): (i32, Option<i32>) = schema::branch::table
         .filter(schema::branch::slug.eq(slug))
         .select((schema::branch::project_id, schema::branch::head_id))
         .first(conn)
         .expect("Failed to get branch");
     let head_id = head_id.expect("Branch has no head");
-    for number in 1..=count {
-        let version_uuid = VersionUuid::new();
-        diesel::insert_into(schema::version::table)
-            .values((
-                schema::version::uuid.eq(&version_uuid),
-                schema::version::project_id.eq(project_id),
-                schema::version::number.eq(number),
-            ))
-            .execute(conn)
-            .expect("Failed to insert version");
-        let version_id: i32 = schema::version::table
-            .filter(schema::version::uuid.eq(&version_uuid))
-            .select(schema::version::id)
-            .first(conn)
-            .expect("Failed to get version ID");
-        diesel::insert_into(schema::head_version::table)
-            .values((
-                schema::head_version::head_id.eq(head_id),
-                schema::head_version::version_id.eq(version_id),
-            ))
-            .execute(conn)
-            .expect("Failed to insert head version");
+    diesel::insert_into(schema::version::table)
+        .values((
+            schema::version::uuid.eq(VersionUuid::new()),
+            schema::version::project_id.eq(project_id),
+            schema::version::number.eq(number),
+            schema::version::hash.eq(hash),
+        ))
+        .execute(conn)
+        .expect("Failed to insert version");
+    let version_id = inserted_id(conn);
+    diesel::insert_into(schema::head_version::table)
+        .values((
+            schema::head_version::head_id.eq(head_id),
+            schema::head_version::version_id.eq(version_id),
+        ))
+        .execute(conn)
+        .expect("Failed to insert head version");
+    inserted_id(conn)
+}
+
+fn inserted_id(conn: &mut DbConnection) -> i32 {
+    diesel::select(last_insert_rowid())
+        .get_result(conn)
+        .expect("Failed to get the inserted ID")
+}
+
+/// Run `change` once, right before one of the server's readers starts its next statement that names
+/// `table`.
+fn before_the_next_read(
+    server: &TestServer,
+    table: &'static str,
+    change: impl FnOnce() + Send + 'static,
+) {
+    let change = Arc::new(Mutex::new(Some(change)));
+    let database = &server.context().database;
+    // Held until the last is set, since a pool gives a returned one again.
+    let mut readers = Vec::new();
+    for pool in [&database.public_pool, &database.auth_pool] {
+        for _ in 0..pool.max_size() {
+            readers.push(pool.get().expect("Failed to get a reader"));
+        }
     }
-    head_version_ids(conn, head_id)
+    for reader in &mut readers {
+        let change = Arc::clone(&change);
+        reader.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+            if let InstrumentationEvent::StartQuery { query, .. } = event
+                && query.to_string().contains(table)
+            {
+                let change = change.lock().expect("Failed to take the change").take();
+                if let Some(change) = change {
+                    change();
+                }
+            }
+        });
+    }
 }
 
 fn fail_head_version_inserts(conn: &mut DbConnection, fail: bool) {
@@ -603,6 +677,117 @@ async fn branches_update_start_point_by_its_slug_shaped_name() {
     assert_eq!(status, StatusCode::OK);
     let head_id = branch_head_id(&mut conn, "feature").expect("Branch has no head");
     assert_eq!(head_version_ids(&mut conn, head_id), source_versions);
+}
+
+// PATCH /v0/projects/{project}/branches/{branch} - a start point the branch already has keeps its
+// head, and the same start point at a new hash gets a new head
+// Kills an update that finds no current start point, and a start point that is given as the branch
+// or the head that starts from it.
+#[tokio::test]
+async fn branches_update_to_an_unchanged_start_point_keeps_the_head() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "branchsamestart@example.com")
+        .await;
+    let org = server.create_org(&user, "Branch Same Start Org").await;
+    let project = server
+        .create_project(&user, &org, "Branch Same Start Project")
+        .await;
+    let path = format!("/v0/projects/{}/branches", project.slug);
+    let feature_path = format!("{path}/feature");
+    let mut conn = server.db_conn();
+    let [hash, new_hash] = HASHES;
+
+    let source = serde_json::json!({ "name": "source", "slug": "source" });
+    let source = branch_json(&server, &user, http::Method::POST, &path, &source).await;
+    let source_at = |number: i32, hash: &str| {
+        serde_json::json!({
+            "branch": source.get("uuid"),
+            "head": source.pointer("/head/uuid"),
+            "version": { "number": number, "hash": hash },
+        })
+    };
+    seed_version(&mut conn, "source", 1, Some(hash));
+    let start_point = serde_json::json!({ "branch": "source" });
+    let feature =
+        serde_json::json!({ "name": "feature", "slug": "feature", "start_point": start_point });
+    let created = branch_json(&server, &user, http::Method::POST, &path, &feature).await;
+    assert_eq!(
+        created.pointer("/head/start_point"),
+        Some(&source_at(1, hash))
+    );
+
+    let update = serde_json::json!({ "start_point": start_point });
+    let same = branch_json(&server, &user, http::Method::PATCH, &feature_path, &update).await;
+    assert_eq!(same.get("head"), created.get("head"));
+
+    seed_version(&mut conn, "source", 2, Some(new_hash));
+    let moved = branch_json(&server, &user, http::Method::PATCH, &feature_path, &update).await;
+    assert_ne!(moved.pointer("/head/uuid"), created.pointer("/head/uuid"));
+    assert_eq!(
+        moved.pointer("/head/start_point"),
+        Some(&source_at(2, new_hash))
+    );
+}
+
+// PATCH /v0/projects/{project}/branches/{branch} - a start point deleted while the update reads it
+// is no longer the branch's, so the branch gets a new head
+// Kills an update that reads the start point's ID in one statement and its row in a later one,
+// where the ID can name a later version of the same head.
+#[tokio::test]
+async fn branches_update_from_a_start_point_deleted_while_it_is_read_gets_a_new_head() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "branchdeletedstart@example.com")
+        .await;
+    let org = server.create_org(&user, "Branch Deleted Start Org").await;
+    let project = server
+        .create_project(&user, &org, "Branch Deleted Start Project")
+        .await;
+    let path = format!("/v0/projects/{}/branches", project.slug);
+    let mut conn = server.db_conn();
+    let [hash, later_hash] = HASHES;
+
+    let source = serde_json::json!({ "name": "source", "slug": "source" });
+    let source = branch_json(&server, &user, http::Method::POST, &path, &source).await;
+    let held = seed_version(&mut conn, "source", 1, Some(hash));
+    let start_point = serde_json::json!({ "branch": "source" });
+    let feature =
+        serde_json::json!({ "name": "feature", "slug": "feature", "start_point": start_point });
+    let created = branch_json(&server, &user, http::Method::POST, &path, &feature).await;
+
+    // The start point and the feature's copy of it, the 2 newest rows, go with their version.
+    before_the_next_read(&server, "head_version", move || {
+        conn.batch_execute("PRAGMA foreign_keys = ON")
+            .expect("Failed to turn foreign keys on");
+        diesel::delete(schema::version::table.filter(schema::version::hash.eq(hash)))
+            .execute(&mut conn)
+            .expect("Failed to delete the version");
+        let later = seed_version(&mut conn, "source", 1, Some(later_hash));
+        assert_eq!(later, held, "the later row has the ID");
+    });
+    let updated = branch_json(
+        &server,
+        &user,
+        http::Method::PATCH,
+        &format!("{path}/feature"),
+        &serde_json::json!({ "start_point": start_point }),
+    )
+    .await;
+
+    assert_ne!(
+        updated.pointer("/head/uuid"),
+        created.pointer("/head/uuid"),
+        "{updated}"
+    );
+    assert_eq!(
+        updated.pointer("/head/start_point"),
+        Some(&serde_json::json!({
+            "branch": source.get("uuid"),
+            "head": source.pointer("/head/uuid"),
+            "version": { "number": 1, "hash": later_hash },
+        }))
+    );
 }
 
 /// A branch name that is also a valid slug, and the other slug its branch is created with.

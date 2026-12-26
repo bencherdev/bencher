@@ -5,6 +5,7 @@ use camino::Utf8Path;
 use crate::error::OciError;
 use crate::image::{detect_layer_media_type, get_manifest, parse_index, parse_oci_layout};
 use crate::layer::extract_layer;
+use crate::limits::{LayersLimit, Meter};
 use crate::rootfs::Rootfs;
 use crate::store::BlobStore;
 
@@ -36,12 +37,13 @@ pub fn unpack(image_dir: &Utf8Path, target_dir: &Utf8Path) -> Result<Rootfs, Oci
         image_dir,
         &BlobStore::of_layout(image_dir),
         target_dir,
+        None,
         &|| false,
     )
 }
 
 /// Like [`unpack`], but the layers come from `store`, while the index and
-/// manifests stay in `image_dir`.
+/// manifests stay in `image_dir`, and all layers together hold at most `limit`.
 ///
 /// Ends with [`OciError::Stopped`] soon after `should_stop` first says so, from
 /// when on it must say so for good, and leaves what it unpacked to the caller.
@@ -49,6 +51,7 @@ pub fn unpack_with_store(
     image_dir: &Utf8Path,
     store: &BlobStore,
     target_dir: &Utf8Path,
+    limit: Option<LayersLimit>,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<Rootfs, OciError> {
     // Validate OCI layout
@@ -73,12 +76,17 @@ pub fn unpack_with_store(
     let rootfs = Rootfs::open(target_dir.as_std_path())?;
 
     // Extract layers in order
+    let meter = Meter::new(limit);
     for (layer, blob_path) in layers {
         let compression = detect_layer_media_type(layer.media_type())?;
 
-        extract_layer(&blob_path, &rootfs, compression, should_stop).map_err(|e| {
-            // A stop fails a read, which `tar` reports as an error of its own.
-            if should_stop() { OciError::Stopped } else { e }
+        extract_layer(&blob_path, &rootfs, compression, &meter, should_stop).map_err(|e| {
+            // A stop or a limit fails a read, which `tar` reports as an error of its own.
+            if should_stop() {
+                OciError::Stopped
+            } else {
+                meter.refusal().map_or(e, OciError::from)
+            }
         })?;
     }
 
@@ -123,10 +131,22 @@ mod tests {
     use camino::{Utf8Path, Utf8PathBuf};
     use hegel::{TestCase, generators as gs};
 
-    use super::{unpack_with_store, verify_digest};
+    use super::verify_digest;
     use crate::digest::tests::{algorithms, bytes, expected};
     use crate::error::OciError;
+    use crate::limits::{LayersLimit, UnpackError};
+    use crate::rootfs::Rootfs;
     use crate::store::BlobStore;
+
+    /// For an image with no limit on its layers.
+    fn unpack_with_store(
+        image: &Utf8Path,
+        store: &BlobStore,
+        tree: &Utf8Path,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Result<Rootfs, OciError> {
+        super::unpack_with_store(image, store, tree, None, should_stop)
+    }
 
     #[test]
     fn an_image_with_a_digest_the_store_cannot_verify_unpacks_nothing() {
@@ -491,6 +511,128 @@ mod tests {
         for n in 0..8 {
             assert_eq!(len(&n.to_string()), LEN);
         }
+    }
+
+    #[test]
+    fn all_layers_together_hold_what_the_limit_allows_and_no_more() {
+        // Kills a limit on each layer, one that is off by one, and one that does
+        // not count what a later layer deletes, for an image that lists the same
+        // layers again and again.
+        const TIMES: usize = 5;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let layers = [("a/b/f", 5000), (".wh.a", 0)].map(|(path, len)| {
+            let mut layer = tar::Builder::new(Vec::new());
+            append(&mut layer, path, len);
+            layer.into_inner().unwrap()
+        });
+        let layers = layers.each_ref().map(Vec::as_slice).repeat(TIMES);
+        let image = image_of(dir, TAR, &layers);
+        // The second block of zeros at the end of a layer is not read.
+        let bytes = layers.iter().map(|layer| layer.len() as u64 - 512).sum();
+        // The file, its 2 directories, and the whiteout.
+        let entries = 4 * TIMES as u64;
+
+        unpack_within(&image, &dir.join("whole"), bytes, entries).unwrap();
+        let over_bytes = unpack_within(&image, &dir.join("bytes"), bytes - 1, entries);
+        let over_entries = unpack_within(&image, &dir.join("entries"), bytes, entries - 1);
+
+        assert!(
+            matches!(over_bytes, Err(OciError::Unpack(UnpackError::TooManyBytes { max })) if max == bytes - 1),
+            "{over_bytes:?}"
+        );
+        assert!(
+            matches!(over_entries, Err(OciError::Unpack(UnpackError::TooManyEntries { max })) if max == entries - 1),
+            "{over_entries:?}"
+        );
+    }
+
+    #[test]
+    fn a_layer_over_the_limit_is_cut_off_at_it() {
+        // Kills a limit that is checked once the file is written, or against the
+        // size of the compressed layer.
+        const LIMIT: u64 = 2 << 20;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut layer = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        append(&mut layer, "large", 64 << 20);
+        let layer = layer.into_inner().unwrap().finish().unwrap();
+        assert!((layer.len() as u64) < LIMIT, "{}", layer.len());
+        let image = image_of(
+            dir,
+            "application/vnd.oci.image.layer.v1.tar+gzip",
+            &[&layer],
+        );
+        let tree = dir.join("tree");
+
+        let result = unpack_within(&image, &tree, LIMIT, 64);
+
+        assert!(
+            matches!(
+                result,
+                Err(OciError::Unpack(UnpackError::TooManyBytes { .. }))
+            ),
+            "{result:?}"
+        );
+        let written = tree.join("large").metadata().unwrap().len();
+        assert!(written <= LIMIT, "{written}");
+    }
+
+    #[test]
+    fn hard_links_wait_for_their_targets_only_up_to_a_limit() {
+        // Kills a layer whose links are all held in memory, whatever they add up
+        // to, though each has short enough headers.
+        let target = format!("{}f", "./".repeat((2 << 20) - 2048));
+        for (links, is_refused) in [(16, false), (17, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let mut below = tar::Builder::new(Vec::new());
+            append(&mut below, "f", 1);
+            let mut above = tar::Builder::new(Vec::new());
+            for n in 0..links {
+                // Past the builder's own setter, which shortens such a path.
+                let mut long = tar::Header::new_gnu();
+                long.set_entry_type(tar::EntryType::GNULongLink);
+                long.set_size(target.len() as u64);
+                long.set_cksum();
+                above.append(&long, target.as_bytes()).unwrap();
+                append_hard_link(&mut above, &format!("l{n}"), "f");
+            }
+            let layers = [below, above].map(|layer| layer.into_inner().unwrap());
+            let image = image_of(dir, TAR, &[&layers[0], &layers[1]]);
+
+            let result = unpack_with_store(
+                &image,
+                &BlobStore::of_layout(&image),
+                &dir.join("tree"),
+                &|| false,
+            );
+
+            let refused = matches!(
+                result,
+                Err(OciError::Unpack(UnpackError::TooManyWaitingLinks { .. }))
+            );
+            assert_eq!(refused, is_refused, "{links}: {result:?}");
+            assert_eq!(result.is_err(), is_refused, "{links}: {result:?}");
+        }
+    }
+
+    fn unpack_within(
+        image: &Utf8Path,
+        tree: &Utf8Path,
+        bytes: u64,
+        entries: u64,
+    ) -> Result<Rootfs, OciError> {
+        super::unpack_with_store(
+            image,
+            &BlobStore::of_layout(image),
+            tree,
+            Some(LayersLimit { bytes, entries }),
+            &|| false,
+        )
     }
 
     const TAR: &str = "application/vnd.oci.image.layer.v1.tar";

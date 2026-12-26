@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 #[cfg(feature = "otel")]
 use bencher_otel::{ApiCounter, ApiMeter, CommitTitlesFailureReason as Failure};
 
-use super::DbConnection;
+use super::{DbConnection, immediate_transaction};
 use crate::model::{
     organization::license::any_valid_license,
     project::{
@@ -411,11 +411,9 @@ impl Titles {
                 created,
             })
             .collect::<Vec<_>>();
-        let stored = self
-            .connection
-            .lock()
-            .await
-            .immediate_transaction(|conn| InsertCommit::insert_new(conn, &commits));
+        let stored = immediate_transaction(&mut *self.connection.lock().await, |conn| {
+            InsertCommit::insert_new(conn, &commits)
+        });
         if let Err(e) = stored {
             slog::error!(log, "Failed to store commit titles"; "project_id" => ?link.project_id, "error" => %e);
             #[cfg(feature = "otel")]

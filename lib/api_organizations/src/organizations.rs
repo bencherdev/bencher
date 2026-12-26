@@ -12,7 +12,7 @@ use bencher_schema::model::project::artifact::release_projects;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_not_found_err, resource_write_err, touched},
     model::{
         organization::{InsertOrganization, QueryOrganization, UpdateOrganization},
         user::auth::{AuthUser, BearerToken},
@@ -338,7 +338,8 @@ async fn patch_inner(
     diesel::update(organization_query)
         .set(&update_organization)
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Organization, update_organization))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Organization, update_organization))?;
     // A license whose term ends before the term of the valid license held would hide the newer
     // term and its peak. The held license is read under the write lock, so of two licenses pasted
     // at once, the older cannot land last. Clearing the license is not held to its term.
@@ -352,10 +353,11 @@ async fn patch_inner(
         }
         diesel::update(organization_query)
             .set(&update_organization)
-            .execute(conn)?;
+            .execute(conn)
+            .and_then(touched)?;
         diesel::QueryResult::Ok(None)
     })
-    .map_err(resource_conflict_err!(Organization, update_organization))?;
+    .map_err(resource_write_err!(Organization, update_organization))?;
     #[cfg(feature = "plus")]
     if let Some((held, term_end)) = newer_held {
         return Err(api_error(
@@ -452,7 +454,8 @@ async fn delete_inner(
             schema::organization::table.filter(schema::organization::id.eq(query_organization.id)),
         )
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Organization, query_organization))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Organization, query_organization))?;
         #[cfg(feature = "plus")]
         release_projects(log, context, &projects).await;
     } else {

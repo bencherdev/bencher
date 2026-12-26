@@ -6,6 +6,8 @@ use std::fs;
 use std::os::unix::fs::{
     DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _, fchown,
 };
+#[cfg(target_os = "linux")]
+use std::path::Path;
 
 use camino::{Utf8Path, Utf8PathBuf};
 #[cfg(target_os = "linux")]
@@ -14,8 +16,14 @@ use slog::{Logger, info, warn};
 use crate::error::JailError;
 #[cfg(target_os = "linux")]
 use crate::jail::VmId;
+#[cfg(target_os = "linux")]
+use crate::work_dir::PREFIX;
 
 const CHROOT_BASE: &str = "jail";
+
+/// Where each sandboxed Job has the directory its image is unpacked in, and each
+/// calibration of the counters the one of its empty VMs' tree.
+const WORK: &str = "work";
 
 #[cfg(target_os = "linux")]
 const JAIL_ROOT: &str = "root";
@@ -55,6 +63,7 @@ impl StateDir {
 
         let root_exists = real_dir(&self.root)?;
         let base_exists = real_dir(&chroot_base)?;
+        real_dir(&self.work())?;
         // Ahead of the tree's proof, since a blob is trusted when read: a store
         // is used only where nobody but the runner could have written it.
         if real_dir(&self.blob_store())? {
@@ -99,6 +108,10 @@ impl StateDir {
         self.chroot_base().join(EXEC_FILE_NAME)
     }
 
+    pub(crate) fn work(&self) -> Utf8PathBuf {
+        self.root.join(WORK)
+    }
+
     fn blob_store(&self) -> Utf8PathBuf {
         self.root.join(super::BLOB_STORE)
     }
@@ -124,7 +137,12 @@ impl StateDir {
     /// refused rather than chowned into looking like the runner's.
     pub fn create(&self) -> Result<(), JailError> {
         self.check_root_is_ours()?;
-        for dir in [&self.root, &self.chroot_base(), &self.jail_parent()] {
+        for dir in [
+            &self.root,
+            &self.chroot_base(),
+            &self.jail_parent(),
+            &self.work(),
+        ] {
             fs::create_dir_all(dir).map_err(|e| JailError::CreateStateDir {
                 path: dir.clone(),
                 source: e,
@@ -165,6 +183,78 @@ impl StateDir {
                     option,
                 });
             }
+        }
+        Ok(())
+    }
+
+    /// Refuses a Job whose guest has a disk of `needed` bytes when the chroots
+    /// have no room for it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn require_space(&self, needed: u64) -> Result<(), JailError> {
+        let jail_parent = self.jail_parent();
+        let read = |source| JailError::ReadStateDir {
+            path: jail_parent.clone(),
+            source,
+        };
+        let has_room = |free: Option<u64>| free.is_none_or(|free| free >= needed);
+        if has_room(free_space(&jail_parent).map_err(read)?) {
+            return Ok(());
+        }
+        // Some filesystems count what a removed jail held only once synced.
+        crate::flush::syncfs(&jail_parent).map_err(read)?;
+        match free_space(&jail_parent).map_err(read)? {
+            Some(free) if free < needed => Err(JailError::StateDirSpace {
+                path: self.root.clone(),
+                free_mib: free >> 20,
+                needed_mib: needed >> 20,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Removes the directories in `work` that earlier Jobs and calibrations left.
+    /// Run before the next one makes its own, so under the runner lock anything
+    /// found is stale, and apart from [`Self::sweep`], which runs while it has it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sweep_work(&self, log: &Logger) -> Result<(), JailError> {
+        self.sweep_work_removing(log, |path| fs::remove_dir_all(path))
+    }
+
+    /// The removal is a parameter, since root can remove anything a test makes.
+    #[cfg(target_os = "linux")]
+    fn sweep_work_removing<D>(&self, log: &Logger, remove: D) -> Result<(), JailError>
+    where
+        D: Fn(&Path) -> std::io::Result<()>,
+    {
+        let work = self.work();
+        let read = |source| JailError::ReadStateDir {
+            path: work.clone(),
+            source,
+        };
+        // Collected first because directory offsets are not stable under removal.
+        let entries: Vec<_> = fs::read_dir(&work).map_err(read)?.collect();
+        let mut reclaimed = 0;
+        for entry in entries {
+            let entry = entry.map_err(read)?;
+            // The jail tree proves the root ours whatever somebody put beside it,
+            // such as a `work` directory of their own.
+            let name = entry.file_name();
+            let ours = name.as_encoded_bytes().starts_with(PREFIX.as_bytes());
+            if !ours || !entry.file_type().map_err(read)?.is_dir() {
+                continue;
+            }
+            if let Err(e) = remove(&entry.path()) {
+                // It costs disk, not fidelity, and the next Job tries again.
+                warn!(log, "Stale work directory not swept";
+                    "path" => bencher_logger::capped(entry.path().display()),
+                    "error" => %e,
+                );
+            } else {
+                reclaimed += 1;
+            }
+        }
+        if reclaimed > 0 {
+            info!(log, "Reclaimed stale work directories"; "count" => reclaimed, "state_dir" => self.root.as_str());
         }
         Ok(())
     }
@@ -437,14 +527,25 @@ fn make_private(dir: &Utf8Path) -> Result<(), JailError> {
         })
 }
 
+/// The bytes that root can still allocate on the filesystem of `path`, or none
+/// where it has no size to tell, as a `tmpfs` made without one.
+#[cfg(target_os = "linux")]
+fn free_space(path: &Utf8Path) -> std::io::Result<Option<u64>> {
+    use nix::sys::statvfs::statvfs;
+
+    let stat = statvfs(path.as_std_path())?;
+    Ok((stat.blocks() > 0).then(|| stat.blocks_free().saturating_mul(stat.fragment_size())))
+}
+
 /// Only what a filesystem creates itself belongs here, since anything a person
 /// or program put there is what the guard exists to refuse.
 const BENIGN_ENTRIES: [&str; 1] = ["lost+found"];
 
 /// Never proof of ownership, only tolerated so the runner's own leftovers, such
 /// as the old lock after `rm -rf <state_dir>/jail`, cannot disown its root.
-const OUR_ROOT_ENTRIES: [&str; 4] = [
+const OUR_ROOT_ENTRIES: [&str; 5] = [
     CHROOT_BASE,
+    WORK,
     super::BLOB_STORE,
     super::COUNTERS_DIR,
     LEGACY_LOCK_FILE,
@@ -618,6 +719,8 @@ mod tests {
     use super::*;
     #[cfg(target_os = "linux")]
     use crate::log::discard;
+    #[cfg(target_os = "linux")]
+    use crate::work_dir::WorkDir;
 
     fn temp_root() -> (tempfile::TempDir, Utf8PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -679,6 +782,7 @@ mod tests {
             state.path(),
             &state.chroot_base(),
             &state.jail_parent(),
+            &state.work(),
             &state.blob_store(),
         ] {
             let mode = fs::metadata(dir).unwrap().permissions().mode();
@@ -724,6 +828,7 @@ mod tests {
             state.path(),
             &state.chroot_base(),
             &state.jail_parent(),
+            &state.work(),
             &state.blob_store(),
         ] {
             let metadata = fs::metadata(dir).unwrap();
@@ -944,6 +1049,44 @@ mod tests {
     }
 
     #[test]
+    fn a_root_from_before_the_work_directory_is_taken_with_all_it_holds() {
+        // Kills a check that a runner updated from an older release fails on its
+        // own state directory.
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        state.create().unwrap();
+        fs::remove_dir(state.work()).unwrap();
+        fs::write(state.path().join(LEGACY_LOCK_FILE), b"").unwrap();
+        let blob = state.blob_store().join("sha256").join("aa");
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(blob.parent().unwrap())
+            .unwrap();
+        fs::write(&blob, b"blob").unwrap();
+        let counters = state.path().join(super::super::COUNTERS_DIR);
+        fs::create_dir(&counters).unwrap();
+
+        state.create().unwrap();
+
+        assert!(state.work().is_dir());
+        assert_eq!(fs::read(&blob).unwrap(), b"blob");
+        assert!(counters.is_dir());
+    }
+
+    #[test]
+    fn a_root_holding_only_the_work_directory_is_ours() {
+        // Kills dropping it from the entries the root may hold, which disowns the
+        // root of a runner whose jail tree somebody removed.
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        fs::create_dir_all(state.work().join("stale")).unwrap();
+
+        state.create().unwrap();
+
+        assert!(state.jail_parent().is_dir(), "the tree is built");
+    }
+
+    #[test]
     fn a_store_in_a_root_others_could_write_is_refused() {
         // Kills taking a store in a root anybody could write before the runner
         // took it, such as a fresh tmpfs at 1777, where a planted blob would be
@@ -1106,6 +1249,7 @@ mod tests {
             "state",
             "state/jail",
             "state/jail/firecracker",
+            "state/work",
             "state/blobs",
         ] {
             let (_dir, root) = temp_root();
@@ -1675,6 +1819,112 @@ mod tests {
             matches!(err, JailError::ReadJailParent { .. }),
             "a read that failed is reported, not counted as zero jails: {err}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn each_sweep_leaves_what_the_other_is_for() {
+        // Kills a sweep of the work directories that runs with the one of the
+        // jails, which every iteration of a Job does while it has its image
+        // there, and one that takes what no Job left, such as the counter
+        // baselines, or the files an operator had in a directory of that name
+        // before an update.
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        state.create().unwrap();
+        // One of a runner that was killed, so its own removal never ran.
+        let image = WorkDir::create_in(&discard(), state.work().as_std_path())
+            .unwrap()
+            .path()
+            .to_owned();
+        fs::create_dir_all(image.join("rootfs/etc")).unwrap();
+        fs::create_dir(state.work().join("lost+found")).unwrap();
+        fs::write(state.work().join("notes"), b"operator note").unwrap();
+        let outside = root.join("outside");
+        fs::create_dir_all(outside.join("kept")).unwrap();
+        symlink(&outside, state.work().join(format!("{PREFIX}link"))).unwrap();
+        let baseline = state
+            .path()
+            .join(super::super::COUNTERS_DIR)
+            .join("baseline.json");
+        fs::create_dir(baseline.parent().unwrap()).unwrap();
+        fs::write(&baseline, b"{}").unwrap();
+        let jail = state.jail_dir(&VmId::from_chroot_name("one".to_owned()).unwrap());
+        fs::create_dir_all(&jail).unwrap();
+
+        state.sweep_with(&discard(), || Ok(0)).unwrap();
+        assert!(image.join("rootfs/etc").is_dir());
+        assert!(!jail.exists());
+
+        fs::create_dir_all(&jail).unwrap();
+        state.sweep_work(&discard()).unwrap();
+        let mut left: Vec<_> = fs::read_dir(state.work())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, [&format!("{PREFIX}link"), "lost+found", "notes"]);
+        assert!(jail.is_dir());
+        assert!(state.blob_store().is_dir());
+        assert!(baseline.is_file());
+        assert!(outside.join("kept").is_dir());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_work_directory_that_will_not_go_away_is_named_and_does_not_fail_the_job() {
+        // Kills a failed removal that nobody hears of, and one that keeps the
+        // sweep from the directories after it.
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        state.create().unwrap();
+        for name in ["one", "two", "three"] {
+            fs::create_dir(state.work().join(format!("{PREFIX}{name}"))).unwrap();
+        }
+        let messages = crate::log::Messages::default();
+
+        state
+            .sweep_work_removing(&messages.logger(), |path| {
+                if path.ends_with(format!("{PREFIX}two")) {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                fs::remove_dir(path)
+            })
+            .unwrap();
+
+        assert_eq!(messages.count("Stale work directory not swept"), 1);
+        assert_eq!(fs::read_dir(state.work()).unwrap().count(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_with_no_room_for_it_is_refused_by_the_name_of_the_directory() {
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        state.create().unwrap();
+
+        state.require_space(1).unwrap();
+        let err = state.require_space(u64::MAX).unwrap_err();
+
+        assert!(matches!(err, JailError::StateDirSpace { .. }), "{err}");
+        assert!(err.to_string().contains(state.path().as_str()), "{err}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[expect(clippy::print_stderr, reason = "a skipped test says why")]
+    fn a_filesystem_that_tells_no_size_has_room() {
+        // Kills a check that reads a `tmpfs` with no limit as a full one.
+        if crate::jail::current_euid() != 0 {
+            eprintln!("skipped a_filesystem_that_tells_no_size_has_room: mounting needs root");
+            return;
+        }
+        let (_dir, root) = temp_root();
+        let _mount = Tmpfs::mount(&root, "size=0");
+        let state = StateDir::new(root.join("state")).unwrap();
+        state.create().unwrap();
+
+        state.require_space(u64::MAX).unwrap();
     }
 
     #[cfg(target_os = "linux")]

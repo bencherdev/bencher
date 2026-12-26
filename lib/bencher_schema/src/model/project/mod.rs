@@ -20,6 +20,7 @@ use crate::{
     error::{
         BencherResource, ErrorCode, InsertRefusal, ProjectAuthState, api_error, assert_parentage,
         issue_error, resource_conflict_err, resource_conflict_error, resource_not_found_err,
+        resource_write_err, touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_uuid},
@@ -665,12 +666,13 @@ impl QueryProject {
                     schema::project::name.eq(&deleted_name),
                     schema::project::slug.eq(&deleted_slug),
                 ))
-                .execute(conn)?;
+                .execute(conn)
+                .and_then(touched)?;
             #[cfg(feature = "plus")]
             artifact::evict_project(conn, self.id, now)?;
             diesel::QueryResult::Ok(())
         })
-        .map_err(resource_conflict_err!(Project, self))?;
+        .map_err(resource_write_err!(Project, self))?;
 
         #[cfg(feature = "plus")]
         artifact::release_projects(log, context, &[self.uuid]).await;
@@ -1010,16 +1012,66 @@ impl From<&QueryProject> for Project {
 
 #[cfg(test)]
 mod tests {
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
+    };
+    use diesel_migrations::MigrationHarness as _;
 
     use bencher_json::DateTime;
 
     use super::{ProjectId, QueryProject};
     use crate::{
+        context::DbConnection,
         macros::sql::last_insert_rowid,
         schema,
         test_util::{create_base_entities, setup_test_db},
     };
+
+    const URL_LENGTH_MIGRATION: &str = "20261223120000";
+
+    // Kills a migration that keeps a URL too long to read, that counts its characters rather than
+    // its bytes, or that clears the longest URL that reads.
+    #[test]
+    fn url_length_migration_clears_only_a_url_too_long_to_read() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let project = schema::project::table.filter(schema::project::id.eq(base.project_id));
+
+        let url = |path: String| format!("https://example.com/{path}");
+        let path_len = bencher_json::Url::MAX_LEN - url(String::new()).len();
+        for (stored, kept) in [
+            (Some(url("a".repeat(path_len))), true),
+            (Some(url("a".repeat(path_len + 1))), false),
+            (Some(url("é".repeat(path_len))), false),
+            (None, true),
+        ] {
+            revert_to_before_the_url_length_migration(&mut conn);
+            diesel::update(project)
+                .set(schema::project::url.eq(&stored))
+                .execute(&mut conn)
+                .unwrap();
+
+            crate::run_migrations(&mut conn).unwrap();
+
+            let read = project
+                .select(schema::project::url)
+                .first::<Option<bencher_json::Url>>(&mut conn)
+                .unwrap()
+                .map(String::from);
+            assert_eq!(read, stored.filter(|_| kept));
+        }
+    }
+
+    fn revert_to_before_the_url_length_migration(conn: &mut DbConnection) {
+        conn.batch_execute("PRAGMA foreign_keys = OFF").unwrap();
+        loop {
+            let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
+            if version.to_string() == URL_LENGTH_MIGRATION {
+                break;
+            }
+        }
+        conn.batch_execute("PRAGMA foreign_keys = ON").unwrap();
+    }
 
     // Kills a project URL check that lets a scheme other than http or https through, or that
     // refuses a web URL or no URL at all.

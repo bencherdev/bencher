@@ -2440,6 +2440,98 @@ async fn run_post_with_job_explicit_testbed_existing_spec() {
     );
 }
 
+// POST /v0/run - a testbed that a delete takes after the run read it is not found
+//
+// Kills: a run that unarchives a testbed, or sets or clears its spec, by the ID of the deleted row,
+// touches no row, and goes on with it.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn run_post_to_a_testbed_deleted_since_its_read_is_not_found() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Job User", "runtestbedgone@example.com")
+        .await;
+    let org = server.create_org(&user, "Testbed Gone Org").await;
+    let project = server
+        .create_v0_project(&user, &org, "Testbed Gone Project")
+        .await;
+    let project_slug: &str = project.slug.as_ref();
+    let spec = create_spec(&server, &user, "Testbed Gone Spec").await;
+    push_test_image(&server, &project, &user, "v1").await;
+    let image = format!("localhost/{project_slug}:v1");
+    let post = |path: &str, body: &serde_json::Value| {
+        server
+            .client
+            .post(server.api_url(path))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(body)
+            .send()
+    };
+
+    for (label, testbed_spec, archived, field, value) in [
+        (
+            "the run clears its spec",
+            Some(&spec.slug),
+            "NULL",
+            "spec_reset",
+            serde_json::json!(true),
+        ),
+        (
+            "the job takes its spec and unarchives it",
+            Some(&spec.slug),
+            "1",
+            "job",
+            serde_json::json!({ "image": image }),
+        ),
+        (
+            "the job gives it a spec",
+            None,
+            "NULL",
+            "job",
+            serde_json::json!({ "image": image, "spec": spec.slug }),
+        ),
+    ] {
+        let created = post(
+            &format!("/v0/projects/{project_slug}/testbeds"),
+            &serde_json::json!({ "name": "gone", "spec": testbed_spec }),
+        )
+        .await
+        .expect("Request failed");
+        assert_eq!(created.status(), StatusCode::CREATED, "{label}");
+        server
+            .db_conn()
+            .batch_execute(&format!(
+                "UPDATE testbed SET archived = {archived};
+                CREATE TRIGGER deletes BEFORE UPDATE ON testbed
+                BEGIN DELETE FROM testbed WHERE id = OLD.id; END"
+            ))
+            .expect("Failed to create the trigger");
+        let mut run = serde_json::json!({
+            "project": project_slug,
+            "branch": "main",
+            "testbed": "gone",
+            "start_time": "2024-01-01T00:00:00Z",
+            "end_time": "2024-01-01T00:01:00Z",
+            "results": [bmf_results().to_string()],
+        });
+        run[field] = value;
+
+        let resp = post("/v0/run", &run).await.expect("Request failed");
+
+        let status = resp.status();
+        let body: serde_json::Value = resp.json().await.expect("Failed to parse the error");
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label}: {body}");
+        assert_eq!(body["error_code"], "testbed_not_found", "{label}: {body}");
+        server
+            .db_conn()
+            .batch_execute("DROP TRIGGER deletes")
+            .expect("Failed to drop the trigger");
+    }
+}
+
 // POST /v0/run with a job timeout: kept under the free maximum, and clamped to it above
 #[cfg(feature = "plus")]
 #[tokio::test]

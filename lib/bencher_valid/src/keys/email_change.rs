@@ -14,7 +14,7 @@ pub struct EmailChangeSecret(String);
 crate::keys::secret_impl!(EmailChangeSecret, error = EmailChangeSecret);
 
 /// The stored hash of an [`EmailChangeSecret`].
-#[derive(derive_more::Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(derive_more::Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

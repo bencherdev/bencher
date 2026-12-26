@@ -38,24 +38,26 @@ impl<'a> JobOutput<'a> {
         self.0.get_job_output(project, job).await
     }
 
-    /// Store the output of one execution of a job.
+    /// Store the output of one execution of a job, and return its size in bytes.
     pub async fn put_execution(
         &self,
         project: ProjectUuid,
         execution: JobUuid,
         output: &JsonJobOutput,
-    ) -> Result<(), OciStorageError> {
+    ) -> Result<u64, OciStorageError> {
         self.0
             .put_execution_output(project, execution, output)
             .await
     }
 
-    /// Retrieve the output of one execution of a job, or `None` if not stored.
+    /// Retrieve the output of one execution of a job with its size in bytes, or `None` if not
+    /// stored. An output of more than `max` bytes is `SizeExceeded` and is not read.
     pub async fn get_execution(
         &self,
         project: ProjectUuid,
         execution: JobUuid,
-    ) -> Result<Option<JsonJobOutput>, OciStorageError> {
-        self.0.get_execution_output(project, execution).await
+        max: u64,
+    ) -> Result<Option<(JsonJobOutput, u64)>, OciStorageError> {
+        self.0.get_execution_output(project, execution, max).await
     }
 }

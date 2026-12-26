@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use bencher_json::Sha256;
-use bencher_oci::Rootfs;
+use bencher_oci::{LayersLimit, Rootfs};
+use bencher_rootfs::Ext4Capacity;
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info};
 
-use crate::JobDeadline;
 use crate::checksum::file_checksum;
 use crate::counter::baseline::{BaselineStore, CacheKey, DiskDigests, HostIdentity, VmShape};
 use crate::counter::{GuestCounts, Lack, NoCounters};
@@ -26,6 +26,16 @@ use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, n
 use crate::leftovers::Leftovers;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::run::{PulledImage, RunOutput};
+use crate::work_dir::WorkDir;
+use crate::{Disk, JobDeadline};
+
+/// How many times over the layers of an image may fill its disk, since a layer
+/// can replace files of the layers below it. Zeros count too: `mkfs.ext4` leaves
+/// them out of the disk, but they take room on the host once unpacked.
+const LAYERS_BYTES_PER_DISK: u64 = 4;
+
+/// How many times over they may take up its inodes.
+const LAYERS_ENTRIES_PER_DISK: u64 = 2;
 
 /// An image unpacked once, with init and its config in place, which every
 /// iteration builds a new guest disk from. The guest writes only to its disk,
@@ -39,25 +49,21 @@ pub(crate) struct GuestTree {
 enum TreeSource {
     Image(PulledImage),
     /// Only the guest's init, with no command, which calibrates the counters.
-    Empty {
-        /// Held for RAII: dropping this removes the temporary directory.
-        _temp_dir: tempfile::TempDir,
-        work_dir: Utf8PathBuf,
-    },
+    Empty(WorkDir),
 }
 
 impl TreeSource {
     fn work_dir(&self) -> &Utf8Path {
         match self {
             Self::Image(image) => image.work_dir(),
-            Self::Empty { work_dir, .. } => work_dir,
+            Self::Empty(work_dir) => work_dir.path(),
         }
     }
 
     fn store_dir(&self) -> Option<&Utf8Path> {
         match self {
             Self::Image(image) => Some(image.store_dir()),
-            Self::Empty { .. } => None,
+            Self::Empty(_) => None,
         }
     }
 }
@@ -71,11 +77,12 @@ impl GuestTree {
         deadline: JobDeadline,
     ) -> Result<Self, RunnerError> {
         // Before the image pull, so a host that cannot jail at all fails fast.
-        prepare_state_dir(log, config, host)?;
+        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
+        let state_dir = prepare_state_dir(log, config, host)?;
+        make_room(log, &state_dir, config.disk, host.leftovers(), cutoff)?;
         refuse_cancelled(cancel_flag)?;
 
-        let image = PulledImage::pull(log, config, deadline)?;
-        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
+        let image = PulledImage::pull(log, config, deadline, state_dir.work().as_std_path())?;
         Self::of(log, config, host.leftovers(), image, cutoff)
     }
 
@@ -104,7 +111,7 @@ impl GuestTree {
         tree: &Utf8Path,
         cutoff: Cutoff<'_>,
     ) -> Result<(), RunnerError> {
-        let rootfs = image.unpack(log, tree, cutoff)?;
+        let rootfs = image.unpack(log, tree, Some(layers_limit(config.disk)), cutoff)?;
 
         let oci_config = image.oci_config();
         info!(log, "Writing init config");
@@ -124,12 +131,16 @@ impl GuestTree {
 
     /// A tree of the guest's init alone, which finds no command, writes its record, and powers
     /// off: the empty VM a baseline is the count of.
-    fn empty(config: &crate::Config) -> Result<Self, RunnerError> {
-        let temp_dir = tempfile::tempdir().map_err(crate::error::ConfigError::TempDir)?;
-        let work_dir = Utf8Path::from_path(temp_dir.path())
-            .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
-            .to_path_buf();
-        let tree = work_dir.join("rootfs");
+    fn empty(
+        log: &Logger,
+        config: &crate::Config,
+        host: &mut HostPreparation,
+        cutoff: Cutoff<'_>,
+    ) -> Result<Self, RunnerError> {
+        let state_dir = prepare_state_dir(log, config, host)?;
+        make_room(log, &state_dir, config.disk, host.leftovers(), cutoff)?;
+        let work_dir = WorkDir::create_in(log, state_dir.work().as_std_path())?;
+        let tree = work_dir.path().join("rootfs");
         std::fs::create_dir(&tree)?;
         let rootfs = Rootfs::open(tree.as_std_path())?;
         write_init_config(
@@ -143,13 +154,24 @@ impl GuestTree {
         )?;
         install_init_binary(&rootfs)?;
         Ok(Self {
-            source: TreeSource::Empty {
-                _temp_dir: temp_dir,
-                work_dir,
-            },
+            source: TreeSource::Empty(work_dir),
             rootfs: tree,
         })
     }
+}
+
+/// What the layers of an image may hold whose tree has to fit `disk`.
+fn layers_limit(disk: Disk) -> LayersLimit {
+    let Ext4Capacity { bytes, inodes } = Ext4Capacity::of_size(disk.to_mib());
+    LayersLimit {
+        bytes: bytes.saturating_mul(LAYERS_BYTES_PER_DISK),
+        entries: inodes.saturating_mul(LAYERS_ENTRIES_PER_DISK),
+    }
+}
+
+/// The bytes that the guest's disk takes on the host, all of them allocated.
+fn disk_size(disk: Disk) -> u64 {
+    Ext4Capacity::of_size(disk.to_mib()).bytes
 }
 
 /// How long one empty VM may take to boot, find no command, and power off.
@@ -168,7 +190,8 @@ pub(crate) fn calibrate(
         .settle(|| refuse_cancelled(cancel_flag).is_err());
     refuse_cancelled(cancel_flag)?;
     let key = cache_key(config, host)?;
-    let tree = GuestTree::empty(config)?;
+    let cutoff = Cutoff::sandboxed(cancel_flag, JobDeadline::start(CALIBRATION_TIMEOUT));
+    let tree = GuestTree::empty(log, config, host, cutoff)?;
     let mut run = 0;
     BaselineStore::new(&config.state_dir).calibrate(log, key, || {
         run += 1;
@@ -401,7 +424,7 @@ impl Vm<'_> {
     {
         let Self {
             config,
-            tree,
+            tree: _,
             purpose,
         } = *self;
         match purpose {
@@ -431,6 +454,41 @@ impl Vm<'_> {
         state_dir.sweep(log)?;
         refuse_cancelled(cancel_flag)?;
 
+        self.boot_in(
+            log,
+            &state_dir,
+            host.leftovers(),
+            cancel_flag,
+            deadline,
+            run,
+        )
+    }
+
+    /// [`Self::boot`] once the state directory is ready for a jail.
+    fn boot_in<R, T>(
+        &self,
+        log: &Logger,
+        state_dir: &StateDir,
+        leftovers: &mut Leftovers,
+        cancel_flag: Option<&AtomicBool>,
+        deadline: JobDeadline,
+        run: R,
+    ) -> Result<T, RunnerError>
+    where
+        R: FnOnce(FirecrackerJobConfig) -> Result<T, RunnerError>,
+    {
+        let Self {
+            config,
+            tree,
+            purpose,
+        } = *self;
+        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
+        // By now the image is there too.
+        let (with_image, needed) = (state_dir.clone(), disk_size(config.disk));
+        leftovers.run_until(cutoff, "the disk was built", move |_| {
+            Ok(with_image.require_space(needed)?)
+        })?;
+
         // Rebuilt per job rather than once per daemon lifetime: the handle lives
         // on a tmpfs and is operator visible, so it has to be self-healing.
         let netns = netns::ensure(log)?;
@@ -438,7 +496,7 @@ impl Vm<'_> {
         // Minted before any artifact exists, because the jail root is a function of
         // the VM id and the artifacts are built inside it.
         let vm_id = VmId::new();
-        let jail_dir = JailDir::create(log, &state_dir, &vm_id)?;
+        let jail_dir = JailDir::create(log, state_dir, &vm_id)?;
         let jail = JailPaths::new(jail_dir.root());
         info!(log, "Jail built"; "jail_root" => jail.root().as_str());
 
@@ -453,9 +511,8 @@ impl Vm<'_> {
         .flatten()
         .map(Utf8Path::to_owned)
         .collect();
-        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
         build_flush_boot(
-            host.leftovers(),
+            leftovers,
             cutoff,
             jail_dir,
             |leftovers| {
@@ -497,7 +554,7 @@ impl Vm<'_> {
                 chroot::grant_jail_read(kernel_dest)?;
 
                 // Step 7: Build the Firecracker config
-                self.build_firecracker_config(log, vm_id, &state_dir, jail, netns)
+                self.build_firecracker_config(log, vm_id, state_dir, jail, netns)
             },
             |leftovers| crate::flush::flush_until(log, written, cutoff, leftovers),
             // Step 8: Run the microVM
@@ -660,6 +717,27 @@ fn create_rootfs(
             size_mib,
             &|| should_stop.load(Ordering::SeqCst),
         )?)
+    })
+}
+
+/// Makes room in the state directory for the guest's disk: what earlier Jobs and
+/// calibrations left there takes some of it. The jails are swept again before
+/// each disk is built.
+///
+/// A busy disk can hold a removal or a sync for seconds, so none of them is done
+/// on the thread that ends at the cutoff.
+fn make_room(
+    log: &Logger,
+    state_dir: &StateDir,
+    disk: Disk,
+    leftovers: &mut Leftovers,
+    cutoff: Cutoff<'_>,
+) -> Result<(), RunnerError> {
+    let (log, state_dir, needed) = (log.clone(), state_dir.clone(), disk_size(disk));
+    leftovers.run_until(cutoff, "the state directory had room", move |_| {
+        state_dir.sweep(&log)?;
+        state_dir.sweep_work(&log)?;
+        Ok(state_dir.require_space(needed)?)
     })
 }
 
@@ -901,6 +979,7 @@ mod tests {
     use super::*;
     use crate::error::ExecutionError;
     use crate::run::tests::local_image;
+    use crate::work_dir::PREFIX;
 
     fn powered_off() -> RunOutput {
         RunOutput {
@@ -1003,6 +1082,54 @@ mod tests {
         }
     }
 
+    // Kills a sweep of the state directory, or a check of its room, on the thread that has to end at
+    // the cutoff, before the pull and before each disk: a busy disk can hold either for seconds.
+    #[test]
+    fn a_state_directory_is_swept_and_checked_only_until_the_cutoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Utf8PathBuf::try_from(dir.path().join("state")).unwrap();
+        let state_dir = StateDir::new(root).unwrap();
+        state_dir.create().unwrap();
+        let stale = state_dir.work().join(format!("{PREFIX}stale"));
+        std::fs::create_dir(&stale).unwrap();
+        let log = crate::log::discard();
+        // It has no kernel, so a boot that goes past the check of the room fails in another way.
+        let config = crate::Config::with_kernel("image", "/nonexistent/vmlinux".into());
+        let tree = GuestTree {
+            source: TreeSource::Empty(WorkDir::create_in(&log, dir.path()).unwrap()),
+            rootfs: Utf8PathBuf::from("/nonexistent"),
+        };
+        let vm = Vm {
+            config: &config,
+            tree: &tree,
+            purpose: VmPurpose::Calibration,
+        };
+        let over = JobDeadline::start(Duration::ZERO);
+        let mut leftovers = Leftovers::default();
+
+        let swept = make_room(
+            &log,
+            &state_dir,
+            config.disk,
+            &mut leftovers,
+            Cutoff::sandboxed(None, over),
+        );
+        let booted = vm.boot_in(&log, &state_dir, &mut leftovers, None, over, |_| Ok(()));
+
+        for (ended, before) in [
+            (swept, "the state directory had room"),
+            (booted, "the disk was built"),
+        ] {
+            assert_eq!(
+                ended.unwrap_err().to_string(),
+                format!(
+                    "Firecracker error: Timeout: the timeout ran out before {before} (timeout 0ns)"
+                )
+            );
+        }
+        assert!(stale.is_dir(), "swept after the cutoff");
+    }
+
     // Kills a run that writes over the file of the one before it, and one that has to have such a file.
     #[test]
     fn a_later_run_stages_its_files_anew() {
@@ -1022,7 +1149,7 @@ mod tests {
         let config = local_image(dir.path());
         let over = JobDeadline::start(Duration::ZERO);
         let log = crate::log::discard();
-        let image = PulledImage::pull(&log, &config, over).unwrap();
+        let image = PulledImage::pull(&log, &config, over, dir.path()).unwrap();
         let mut leftovers = Leftovers::default();
         let gate = leftovers.gate();
         let held = gate.lock();
@@ -1286,10 +1413,7 @@ mod tests {
                 "memory",
                 base().with_memory(bencher_json::Memory::from_mib(3 * 1024).unwrap()),
             ),
-            (
-                "disk",
-                base().with_disk(bencher_json::Disk::from_mib(3 * 1024).unwrap()),
-            ),
+            ("disk", base().with_disk(Disk::from_mib(3 * 1024).unwrap())),
             ("network", base().with_network(true)),
             (
                 "artifacts",

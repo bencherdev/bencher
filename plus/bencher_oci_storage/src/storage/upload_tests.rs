@@ -7,14 +7,15 @@
 
 use std::convert::Infallible;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use bencher_json::DateTime;
 use bytes::Bytes;
-use futures::stream::{self, BoxStream, StreamExt as _};
+use futures::future::Either;
+use futures::stream::{self, BoxStream, Stream, StreamExt as _};
 use object_store::memory::InMemory;
 use object_store::multipart::{MultipartStore, PartId};
 use object_store::path::Path;
@@ -24,15 +25,15 @@ use object_store::{
     PutResult, RenameOptions, Result,
 };
 use slog::Logger;
-use tokio::sync::{Barrier, Semaphore};
+use tokio::sync::{Barrier, Semaphore, mpsc};
 
-use super::session::{Phase, Promotion, UploadSession};
+use super::session::{Phase, Promotion, SessionLocks, UploadSession};
 use super::{
     Appended, BufferPool, Clock, DEFAULT_MAX_BODY_SIZE, Digest, FileMultipart, MAX_PARTS,
     OciStorage, OciStorageError, ProjectUuid, RecordingMultipart, RecordingStore, Sweep, UploadId,
     UploadWriteError, file_store,
 };
-use crate::buffers::FILL_DEADLINE;
+use crate::buffers::{FILL_DEADLINE, RECALL_AFTER, UploadOwner};
 use crate::types::Tag;
 
 /// The part size of every test session
@@ -460,6 +461,41 @@ async fn a_cancel_of_an_open_session_aborts_and_removes_it(backend: Backend) {
     assert_swept(&fixture, &upload_id, &[staging]).await;
 }
 
+/// The sweep leaves a session alone while a request uses it, however old it is.
+async fn a_sweep_leaves_a_session_in_use(backend: Backend) {
+    let fixture = fixture(backend);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(4 * PART + HALF_PART);
+    patch(&fixture.storage, &upload_id, &blob[..FIRST_PATCH]).await;
+    let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
+
+    sweep_stale(&fixture).await;
+
+    let appended = append(&fixture.storage, session, &blob[FIRST_PATCH..]).await;
+    assert!(appended.committed);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// A session stays in use after a commit of its request, since a finish goes on from the state
+/// that it committed.
+async fn a_sweep_leaves_a_session_in_use_after_a_commit(backend: Backend) {
+    let fixture = fixture(backend);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(4 * PART + HALF_PART);
+    patch(&fixture.storage, &upload_id, &blob[..FIRST_PATCH]).await;
+    let uploads = fixture.storage.uploads();
+    let loaded = uploads.load(&upload_id).await.unwrap();
+    let state = loaded.state().clone();
+    let committed = uploads.commit(&loaded, state).await.unwrap().unwrap();
+    drop(loaded);
+
+    sweep_stale(&fixture).await;
+
+    let appended = append(&fixture.storage, committed, &blob[FIRST_PATCH..]).await;
+    assert!(appended.committed);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
 macro_rules! on_both_backends {
     ($($name:ident),* $(,)?) => {
         mod in_memory {
@@ -504,6 +540,8 @@ on_both_backends!(
     overlapping_finalizes_never_break_the_winner,
     a_cancel_leaves_a_finishing_session_for_its_retry,
     a_cancel_of_an_open_session_aborts_and_removes_it,
+    a_sweep_leaves_a_session_in_use,
+    a_sweep_leaves_a_session_in_use_after_a_commit,
 );
 
 /// On the file store a PATCH that replaces the winner's part fails the
@@ -660,6 +698,7 @@ async fn the_sweep_aborts_both_saved_uploads_and_deletes_states_last() {
         .await
         .unwrap()
         .unwrap();
+    drop(session);
     fixture.faults.clear_calls();
 
     sweep_stale(&fixture).await;
@@ -707,6 +746,39 @@ async fn the_sweep_aborts_both_saved_uploads_and_deletes_states_last() {
     assert!(
         deletes[first_state..].is_sorted(),
         "the states go in generation order: {deletes:?}"
+    );
+    assert_session_gone(&fixture, &upload_id).await;
+}
+
+/// A request that comes while the sweep removes its session learns that the session is unknown,
+/// before it sends bytes that the sweep would take from it.
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_while_the_sweep_removes_its_session() {
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let gate = fixture.faults.hold_reads("/states/");
+    let states = fixture.storage.upload_states_prefix(&upload_id);
+    let looks = Call::List(states.to_string());
+
+    let ((), size, ()) = tokio::join!(
+        sweep_stale(&fixture),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            fixture.storage.get_upload_size(&upload_id).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(
+                !fixture.faults.calls().contains(&looks),
+                "the request waits"
+            );
+            gate.add_permits(1);
+        }
+    );
+
+    assert!(
+        matches!(size, Err(OciStorageError::UploadNotFound(_))),
+        "{size:?}"
     );
     assert_session_gone(&fixture, &upload_id).await;
 }
@@ -796,6 +868,59 @@ async fn a_failed_part_gives_its_buffer_back() {
     assert!(appended.committed);
 }
 
+// ==================== Part memory ====================
+
+/// A part copies the bytes out of each frame as it comes, so it keeps no frame, nor the
+/// read buffer that the frame is a slice of, and the parts and the tail hold the right bytes.
+#[tokio::test]
+async fn a_part_keeps_no_frame_of_its_body() {
+    struct ReadBuffer {
+        bytes: [u8; 64],
+        live: Arc<AtomicUsize>,
+    }
+
+    impl AsRef<[u8]> for ReadBuffer {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+
+    impl Drop for ReadBuffer {
+        fn drop(&mut self) {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
+    let blob = blob_bytes(2 * PART + HALF_PART);
+    let live = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let frames = stream::iter(blob.clone()).map(|byte| {
+        most.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let buffer = ReadBuffer {
+            bytes: [byte; 64],
+            live: Arc::clone(&live),
+        };
+        Ok::<_, Infallible>(Bytes::from_owner(buffer).slice(..1))
+    });
+
+    let appended = fixture
+        .storage
+        .append_upload_body(session, UploadOwner::Unclaimed, frames)
+        .await
+        .unwrap();
+
+    assert!(appended.committed);
+    assert_eq!(
+        most.load(Ordering::SeqCst),
+        1,
+        "the most frames alive at once"
+    );
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
 // ==================== Manifest deletes ====================
 
 /// A delete by digest whose tag delete fails fails too, and leaves the tag and the manifest.
@@ -847,46 +972,6 @@ async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
 
 // ==================== The fill deadline ====================
 
-/// A part that takes its buffer and does not fill within the deadline fails its
-/// request with an error that clients retry, commits nothing, and gives its buffer
-/// back, so the request that waits for the buffer finishes.
-#[tokio::test(start_paused = true)]
-async fn a_part_that_stalls_past_the_deadline_fails_and_gives_its_buffer_back() {
-    let fixture = fixture(Backend::Memory);
-    let stalled = start(&fixture.storage).await;
-    let waiting = start(&fixture.storage).await;
-    let session = fixture.storage.uploads().load(&stalled).await.unwrap();
-    let stalling = stream::iter([Ok::<_, Infallible>(Bytes::from(blob_bytes(HALF_PART)))])
-        .chain(stream::pending());
-    let waiting_bytes = blob_bytes(HALF_PART);
-    let began = tokio::time::Instant::now();
-
-    let (failed, waited) = tokio::time::timeout(Duration::from_mins(10), async {
-        tokio::join!(
-            fixture.storage.append_upload_body(session, stalling),
-            patch(&fixture.storage, &waiting, &waiting_bytes),
-        )
-    })
-    .await
-    .expect("the stalled part fails at its deadline");
-
-    let Err(UploadWriteError::Storage(error)) = failed else {
-        panic!("{failed:?}");
-    };
-    assert_eq!(
-        error.status_code(),
-        http::StatusCode::REQUEST_TIMEOUT,
-        "{error}"
-    );
-    assert!(began.elapsed() >= FILL_DEADLINE);
-    assert!(waited.committed, "the waiting request gets the buffer");
-    assert_eq!(
-        fixture.storage.get_upload_size(&stalled).await.unwrap(),
-        0,
-        "the stalled request commits nothing"
-    );
-}
-
 /// Parts that fill slowly but each within the deadline succeed, though the whole
 /// body takes longer than one deadline.
 #[tokio::test(start_paused = true)]
@@ -894,19 +979,12 @@ async fn parts_that_fill_slowly_within_the_deadline_succeed() {
     let fixture = fixture(Backend::Memory);
     let upload_id = start(&fixture.storage).await;
     let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
-    let frames: Vec<Bytes> = blob_bytes(2 * PART)
-        .chunks(HALF_PART)
-        .map(Bytes::copy_from_slice)
-        .collect();
-    let slow = stream::iter(frames).then(|frame| async move {
-        tokio::time::sleep(Duration::from_mins(2)).await;
-        Ok::<_, Infallible>(frame)
-    });
+    let slow = slowly(&blob_bytes(2 * PART), HALF_PART, Duration::from_mins(2));
     let began = tokio::time::Instant::now();
 
     let appended = fixture
         .storage
-        .append_upload_body(session, slow)
+        .append_upload_body(session, UploadOwner::Unclaimed, slow)
         .await
         .unwrap();
 
@@ -916,6 +994,7 @@ async fn parts_that_fill_slowly_within_the_deadline_succeed() {
         began.elapsed() > FILL_DEADLINE,
         "the whole body outlasts one deadline"
     );
+    assert_eq!(fixture.puts_under("/tail/"), 0, "no byte is past the parts");
 }
 
 /// The time a full part spends on its way to storage, and the time a request
@@ -927,24 +1006,23 @@ async fn a_slow_part_upload_counts_against_no_deadline() {
     let upload_id = start(&fixture.storage).await;
     let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
     let gate = fixture.faults.hold_parts();
-    let frames: Vec<Bytes> = blob_bytes(2 * PART + HALF_PART)
-        .chunks(HALF_PART)
-        .map(Bytes::copy_from_slice)
-        .collect();
-    let body = stream::iter(frames).then(|frame| async move {
-        tokio::time::sleep(Duration::from_mins(1)).await;
-        Ok::<_, Infallible>(frame)
-    });
+    let blob = blob_bytes(2 * PART + HALF_PART);
+    let body = slowly(&blob, HALF_PART, Duration::from_mins(1));
     let release = async {
         tokio::time::sleep(Duration::from_mins(10)).await;
         gate.add_permits(2);
     };
 
-    let (appended, ()) = tokio::join!(fixture.storage.append_upload_body(session, body), release);
+    let (appended, ()) = tokio::join!(
+        fixture
+            .storage
+            .append_upload_body(session, UploadOwner::Unclaimed, body),
+        release
+    );
 
     let appended = appended.unwrap();
     assert!(appended.committed);
-    assert_eq!(appended.offset, (2 * PART + HALF_PART) as u64);
+    assert_eq!(appended.offset, blob.len() as u64);
 }
 
 /// A part that starts from a committed tail reads the tail back from storage
@@ -960,7 +1038,7 @@ async fn a_slow_tail_read_back_counts_against_no_deadline() {
             .await
             .committed
     );
-    let gate = fixture.faults.hold_tail_reads();
+    let gate = fixture.faults.hold_reads("/tail/");
     let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
     // The first frame takes the buffer and reads the tail back; the second fills the part.
     let (first, rest) = blob[HALF_PART..].split_at(1);
@@ -980,7 +1058,12 @@ async fn a_slow_tail_read_back_counts_against_no_deadline() {
     let began = tokio::time::Instant::now();
 
     let (appended, ()) = tokio::time::timeout(Duration::from_mins(20), async {
-        tokio::join!(fixture.storage.append_upload_body(session, body), release)
+        tokio::join!(
+            fixture
+                .storage
+                .append_upload_body(session, UploadOwner::Unclaimed, body),
+            release
+        )
     })
     .await
     .expect("the read-back is released");
@@ -1001,18 +1084,13 @@ async fn a_part_that_trickles_past_the_deadline_fails() {
     let fixture = fixture(Backend::Memory);
     let upload_id = start(&fixture.storage).await;
     let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
-    let frames: Vec<Bytes> = blob_bytes(PART)
-        .chunks(2)
-        .map(Bytes::copy_from_slice)
-        .collect();
-    let trickle = stream::iter(frames).then(|frame| async move {
-        tokio::time::sleep(Duration::from_mins(1)).await;
-        Ok::<_, Infallible>(frame)
-    });
+    let trickle = slowly(&blob_bytes(PART), 2, Duration::from_mins(1));
 
     let failed = tokio::time::timeout(
         Duration::from_mins(20),
-        fixture.storage.append_upload_body(session, trickle),
+        fixture
+            .storage
+            .append_upload_body(session, UploadOwner::Unclaimed, trickle),
     )
     .await
     .expect("the part fails at its deadline");
@@ -1032,7 +1110,699 @@ async fn a_part_that_trickles_past_the_deadline_fails() {
     );
 }
 
+// ==================== The shares of the pool ====================
+
+/// A part that got no byte for a while gives its buffer to a request that waits, even in a
+/// pool of one part, and goes on from the bytes it had once more of them come.
+#[tokio::test(start_paused = true)]
+async fn a_silent_part_makes_room_and_goes_on() {
+    let fixture = fixture(Backend::Memory);
+    let silent = start(&fixture.storage).await;
+    let blob = blob_bytes(PART);
+    let began = tokio::time::Instant::now();
+
+    let (resumed, ()) = tokio::join!(
+        append_body(
+            &fixture.storage,
+            &silent,
+            organization(1),
+            silent_inside(&blob, Duration::from_mins(4))
+        ),
+        async {
+            upload(&fixture.storage, organization(2), HALF_PART)
+                .await
+                .unwrap();
+            assert_about(began.elapsed(), RECALL_AFTER);
+        }
+    );
+
+    assert!(resumed.unwrap().committed);
+    assert_no_recalled_bytes(&fixture, &silent).await;
+    finish_and_check(&fixture, &silent, &blob).await;
+}
+
+/// A part that makes room holds its bytes in memory until storage has them, so the request
+/// that waits gets the buffer only then.
+#[tokio::test(start_paused = true)]
+async fn a_part_that_makes_room_keeps_its_buffer_until_its_bytes_are_stored() {
+    const STORED_AFTER: Duration = Duration::from_mins(1);
+
+    let fixture = fixture(Backend::Memory);
+    let gate = fixture.faults.hold_puts("/recalled/");
+    let silent = start(&fixture.storage).await;
+    let blob = blob_bytes(PART);
+    let began = tokio::time::Instant::now();
+
+    let (resumed, (), ()) = tokio::join!(
+        append_body(
+            &fixture.storage,
+            &silent,
+            organization(1),
+            silent_inside(&blob, Duration::from_mins(4))
+        ),
+        async {
+            upload(&fixture.storage, organization(2), HALF_PART)
+                .await
+                .unwrap();
+            assert_about(began.elapsed(), STORED_AFTER);
+        },
+        async {
+            tokio::time::sleep(STORED_AFTER).await;
+            gate.add_permits(1);
+        }
+    );
+
+    assert!(resumed.unwrap().committed);
+    finish_and_check(&fixture, &silent, &blob).await;
+}
+
+/// A request reads stored bytes back into memory, so it waits for a buffer before it does.
+#[tokio::test(start_paused = true)]
+async fn a_request_takes_a_buffer_before_it_reads_a_tail_back() {
+    let fixture = fixture(Backend::Memory);
+    let storage = &fixture.storage;
+    let upload_id = start(storage).await;
+    let blob = blob_bytes(PART);
+    patch(storage, &upload_id, &blob[..HALF_PART]).await;
+    let tail = storage.upload_tail_key(&upload_id, HALF_PART as u64);
+    let reads = Call::Get(tail.to_string());
+    let held = storage.buffers.take(organization(2), PART as u64).await;
+
+    let (appended, ()) = tokio::join!(patch(storage, &upload_id, &blob[HALF_PART..]), async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(
+            !fixture.faults.calls().contains(&reads),
+            "the request waits"
+        );
+        drop(held);
+    });
+
+    assert!(appended.committed);
+    assert!(fixture.faults.calls().contains(&reads));
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// The bytes of a part that made room are in no committed state. The sweep leaves them for the
+/// request that goes on from them, however old its session is.
+async fn a_sweep_leaves_the_bytes_of_a_part_that_made_room(backend: Backend) {
+    let fixture = fixture(backend);
+    let storage = &fixture.storage;
+    let slow = start(storage).await;
+    let blob = blob_bytes(2 * PART);
+    let (first, rest) = blob.split_at(PART + HALF_PART);
+    let body = ends_late(first).chain(stream::iter([Ok(Bytes::copy_from_slice(rest))]));
+
+    let (appended, ()) = tokio::join!(append_body(storage, &slow, organization(1), body), async {
+        // The slow part has its buffer by then.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let ended = start(storage).await;
+        let bytes = stream::iter([Ok(Bytes::from(blob_bytes(HALF_PART)))]);
+        append_body(storage, &ended, organization(2), bytes)
+            .await
+            .unwrap();
+        assert_eq!(fixture.recalls_of(&slow), 1, "the slow part made room");
+
+        sweep_stale(&fixture).await;
+
+        assert_session_gone(&fixture, &ended).await;
+    });
+
+    assert!(appended.unwrap().committed);
+    finish_and_check(&fixture, &slow, &blob).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sweep_leaves_the_bytes_of_a_part_that_made_room_in_memory() {
+    a_sweep_leaves_the_bytes_of_a_part_that_made_room(Backend::Memory).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sweep_leaves_the_bytes_of_a_part_that_made_room_on_disk() {
+    a_sweep_leaves_the_bytes_of_a_part_that_made_room(Backend::File).await;
+}
+
+/// A part that made room takes nothing from a request that commits at the same offset, though
+/// it then loses the commit to it.
+#[tokio::test(start_paused = true)]
+async fn a_part_that_made_room_leaves_a_tail_at_its_offset() {
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(HALF_PART);
+    let ready = stream::iter([Ok(Bytes::from(blob.clone()))]);
+
+    let (loser, winner) = tokio::join!(
+        append_body(
+            &fixture.storage,
+            &upload_id,
+            organization(1),
+            silent_inside(&blob_bytes(PART), Duration::from_mins(4))
+        ),
+        append_body(&fixture.storage, &upload_id, organization(1), ready),
+    );
+
+    assert!(winner.unwrap().committed);
+    let loser = loser.unwrap();
+    assert!(!loser.committed);
+    assert_eq!(loser.offset, blob.len() as u64);
+    assert_eq!(
+        fixture.recalls_of(&upload_id),
+        1,
+        "the first part made room"
+    );
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// Two requests of one session whose parts both made room each go on from their own bytes. One
+/// of them commits, and the session holds the bytes of that one.
+#[tokio::test(start_paused = true)]
+async fn two_parts_of_one_session_that_made_room_keep_their_own_bytes() {
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let (one, other) = (blob_bytes(PART), vec![b'x'; PART]);
+    let push = |blob: &[u8]| {
+        append_body(
+            &fixture.storage,
+            &upload_id,
+            organization(1),
+            silent_inside(blob, Duration::from_mins(4)),
+        )
+    };
+
+    let (first, second, ()) = tokio::join!(push(&one), push(&other), async {
+        // The first part made room for the second by then, and the second makes room for this.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        upload(&fixture.storage, organization(1), HALF_PART)
+            .await
+            .unwrap();
+        assert_eq!(fixture.recalls_of(&upload_id), 2, "both parts made room");
+    });
+
+    let committed = match (first.unwrap().committed, second.unwrap().committed) {
+        (true, false) => one,
+        (false, true) => other,
+        both => panic!("not one commit: {both:?}"),
+    };
+    finish_and_check(&fixture, &upload_id, &committed).await;
+}
+
+/// A body that ends once its part gave its buffer away commits the bytes that it had.
+#[tokio::test(start_paused = true)]
+async fn a_body_that_ends_after_its_part_made_room_commits_its_bytes() {
+    let fixture = fixture(Backend::Memory);
+    let silent = start(&fixture.storage).await;
+    let blob = blob_bytes(HALF_PART);
+
+    let (appended, waited) = tokio::join!(
+        append_body(&fixture.storage, &silent, organization(1), ends_late(&blob)),
+        upload(&fixture.storage, organization(2), HALF_PART),
+    );
+
+    assert_eq!(appended.unwrap().offset, blob.len() as u64);
+    waited.unwrap();
+    assert_eq!(fixture.recalls_of(&silent), 1, "the part made room");
+    assert_no_recalled_bytes(&fixture, &silent).await;
+    finish_and_check(&fixture, &silent, &blob).await;
+}
+
+/// A finish whose body ends once its part gave its buffer away stores the whole blob.
+#[tokio::test(start_paused = true)]
+async fn a_finish_that_ends_after_its_part_made_room_stores_the_blob() {
+    let fixture = fixture(Backend::Memory);
+    let storage = &fixture.storage;
+    let silent = start(storage).await;
+    let blob = blob_bytes(PART + HALF_PART);
+    let digest = Digest::from_sha256_bytes(&blob);
+    let session = storage.uploads().load(&silent).await.unwrap();
+
+    let (completed, waited) = tokio::join!(
+        storage.complete_upload_body(session, organization(1), &digest, ends_late(&blob)),
+        upload(storage, organization(2), HALF_PART),
+    );
+
+    completed.unwrap();
+    waited.unwrap();
+    assert_eq!(fixture.recalls_of(&silent), 1, "the part made room");
+    assert_blob(&fixture, &blob).await;
+    assert_session_gone(&fixture, &silent).await;
+}
+
+/// A request that ends before its first byte leaves the committed tail for the next one.
+#[tokio::test]
+async fn a_request_without_bytes_keeps_the_committed_tail() {
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(HALF_PART);
+    patch(&fixture.storage, &upload_id, &blob).await;
+
+    let appended = patch(&fixture.storage, &upload_id, &[]).await;
+
+    assert_eq!(appended.offset, blob.len() as u64);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// A part that gave its buffer away and gets no more bytes fails its request at the deadline,
+/// with an error that clients retry, and commits nothing.
+#[tokio::test(start_paused = true)]
+async fn a_part_that_made_room_and_stays_silent_fails() {
+    let fixture = fixture(Backend::Memory);
+    let silent = start(&fixture.storage).await;
+    let empty = stream::repeat(Bytes::new()).then(|frame| async move {
+        tokio::time::sleep(Duration::from_mins(1)).await;
+        Ok(frame)
+    });
+    let body = stream::iter([Ok(Bytes::from(blob_bytes(HALF_PART)))]).chain(empty);
+
+    let (failed, waited) = tokio::time::timeout(Duration::from_mins(10), async {
+        tokio::join!(
+            append_body(&fixture.storage, &silent, organization(1), body),
+            upload(&fixture.storage, organization(2), HALF_PART),
+        )
+    })
+    .await
+    .expect("the silent part fails at its deadline");
+
+    waited.unwrap();
+    let Err(UploadWriteError::Storage(error)) = failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(
+        error.status_code(),
+        http::StatusCode::REQUEST_TIMEOUT,
+        "{error}"
+    );
+    assert_eq!(
+        fixture.storage.get_upload_size(&silent).await.unwrap(),
+        0,
+        "the request commits nothing"
+    );
+    assert_no_recalled_bytes(&fixture, &silent).await;
+}
+
+/// A part that stalls gives its buffer back at once, though its request ends only when the
+/// parts before it are stored.
+#[tokio::test(start_paused = true)]
+async fn a_part_that_stalls_gives_its_buffer_back_before_its_request_ends() {
+    let fixture = fixture_with_pool(2);
+    let gate = fixture.faults.hold_parts();
+    let stalled = start(&fixture.storage).await;
+    let blob = blob_bytes(PART + HALF_PART);
+    let body = stream::iter([Ok(Bytes::from(blob))]).chain(stream::pending());
+
+    let (failed, ()) = tokio::join!(
+        append_body(&fixture.storage, &stalled, organization(1), body),
+        async {
+            tokio::time::sleep(FILL_DEADLINE + Duration::from_secs(1)).await;
+            // The full part still holds the other buffer.
+            let waited = tokio::time::timeout(
+                Duration::from_secs(1),
+                upload(&fixture.storage, organization(2), HALF_PART),
+            );
+            waited
+                .await
+                .expect("the stalled part's buffer is back in the pool")
+                .unwrap();
+            gate.add_permits(1);
+        }
+    );
+
+    assert!(
+        matches!(
+            failed,
+            Err(UploadWriteError::Storage(OciStorageError::PartStalled(_)))
+        ),
+        "{failed:?}"
+    );
+}
+
+/// The requests of one connection can keep each other's bytes from arriving while one of them
+/// waits for a buffer, so an owner's uploads take the whole pool while no other owner waits.
+#[tokio::test(start_paused = true)]
+async fn no_upload_waits_while_the_pool_has_room() {
+    for parts in [1, 2, 4, 32] {
+        let fixture = fixture_with_pool(parts);
+        let all_hold_a_buffer = Barrier::new(parts);
+        let began = tokio::time::Instant::now();
+
+        let uploads = std::iter::repeat_with(|| async {
+            let upload_id = start(&fixture.storage).await;
+            let rest = stream::once(async {
+                all_hold_a_buffer.wait().await;
+                Ok(Bytes::from(blob_bytes(PART)))
+            });
+            let body = stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"1"))]).chain(rest);
+            append_body(&fixture.storage, &upload_id, organization(1), body).await
+        });
+
+        for appended in futures::future::join_all(uploads.take(parts)).await {
+            assert!(appended.unwrap().committed);
+        }
+        assert_eq!(began.elapsed(), Duration::ZERO);
+    }
+}
+
+/// One owner's uploads that trickle fill the pool. Another owner's uploads take the buffer of
+/// just one, since that is enough for them all. Two parts are the smallest pool in which an
+/// owner can be past its share.
+#[tokio::test(start_paused = true)]
+async fn an_owner_past_its_share_gives_a_buffer_to_another_owner() {
+    for owner in [organization(1), UploadOwner::Unclaimed] {
+        for parts in [2, 4, 8] {
+            let fixture = fixture_with_pool(parts);
+            let trickling = std::iter::repeat_with(|| trickle(&fixture.storage, owner));
+            let trickling = futures::future::join_all(trickling.take(parts));
+            let began = tokio::time::Instant::now();
+
+            let others = std::iter::repeat_with(|| {
+                upload(&fixture.storage, organization(2), 4 * PART + HALF_PART)
+            });
+            let others = futures::future::join_all(others.take(4));
+            let Either::Right((uploaded, trickling)) =
+                futures::future::select(trickling, others).await
+            else {
+                panic!("the uploads wait for each of {owner:?} in a pool of {parts} parts");
+            };
+
+            for appended in uploaded {
+                assert!(appended.unwrap().committed);
+            }
+            assert_about(began.elapsed(), RECALL_AFTER);
+            assert_eq!(fixture.recalls(), 1, "one trickling part made room");
+            drop(trickling);
+        }
+    }
+}
+
+/// A slow client's upload of many parts keeps each buffer until its part is full, though that
+/// takes longer than a part keeps its buffer past its owner's share, while others wait for all
+/// of that time.
+#[tokio::test(start_paused = true)]
+async fn a_slow_upload_within_its_share_ends_while_others_wait() {
+    const EVERY: Duration = Duration::from_secs(20);
+
+    let fixture = fixture_with_pool(4);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(16 * PART + HALF_PART);
+    let trickling = std::iter::repeat_with(|| {
+        stream::repeat(()).for_each(|()| trickle(&fixture.storage, UploadOwner::Unclaimed))
+    });
+    let trickling = futures::future::join_all(trickling.take(8));
+    let slow = slowly(&blob, 4, EVERY);
+    let slow = std::pin::pin!(append_body(
+        &fixture.storage,
+        &upload_id,
+        organization(1),
+        slow
+    ));
+    let began = tokio::time::Instant::now();
+
+    let Either::Right((appended, trickling)) = futures::future::select(trickling, slow).await
+    else {
+        panic!("the trickling uploads never end");
+    };
+
+    assert!(appended.unwrap().committed);
+    let frames = EVERY * 66;
+    // Each of the 17 parts waits no longer than another part keeps its buffer.
+    assert!(
+        began.elapsed() < frames + (RECALL_AFTER + Duration::from_secs(1)) * 17,
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(fixture.recalls_of(&upload_id), 0, "no part made room");
+    drop(trickling);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// A part that fills slowly keeps its buffer from the requests that wait while its owner is
+/// within its share. Its owner's parts on their way to storage count for no share, since the
+/// owner cannot make them faster.
+#[tokio::test(start_paused = true)]
+async fn a_slow_part_within_its_share_keeps_its_buffer() {
+    let fixture = fixture_with_pool(2);
+    let gate = fixture.faults.hold_parts();
+    let slow = start(&fixture.storage).await;
+    let blob = blob_bytes(PART);
+
+    let (stored, filled, waited, ()) = tokio::join!(
+        upload(&fixture.storage, organization(1), PART),
+        append_body(
+            &fixture.storage,
+            &slow,
+            organization(1),
+            slowly(&blob, 4, Duration::from_secs(25))
+        ),
+        async {
+            // The slow part has its first bytes, and so its buffer, after 25 seconds.
+            tokio::time::sleep(Duration::from_secs(26)).await;
+            upload(&fixture.storage, organization(2), PART).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(90)).await;
+            gate.add_permits(3);
+        }
+    );
+
+    stored.unwrap();
+    waited.unwrap();
+    assert!(filled.unwrap().committed);
+    assert_eq!(fixture.recalls(), 0, "no part made room");
+}
+
+/// A part on its way to storage gives its buffer back by itself, so a request that waits for
+/// its owner's part takes no buffer from another upload, however slow the storage is.
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_for_a_part_on_its_way_to_storage() {
+    let fixture = fixture_with_pool(2);
+    let gate = fixture.faults.hold_parts();
+    let silent = start(&fixture.storage).await;
+    let blob = blob_bytes(PART);
+
+    let (resumed, stored, waited, ()) = tokio::join!(
+        append_body(
+            &fixture.storage,
+            &silent,
+            organization(1),
+            silent_inside(&blob, Duration::from_mins(4))
+        ),
+        async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            upload(&fixture.storage, organization(1), PART).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(21)).await;
+            upload(&fixture.storage, organization(1), PART).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_mins(3)).await;
+            gate.add_permits(3);
+        }
+    );
+
+    assert!(resumed.unwrap().committed);
+    stored.unwrap();
+    waited.unwrap();
+    assert_eq!(fixture.recalls(), 0, "no part made room");
+}
+
+/// A slow client's push ends at its first try and holds the right bytes, though its owner is
+/// past its share, each part fills for longer than such a part keeps its buffer, and another
+/// owner's short uploads keep coming.
+#[tokio::test(start_paused = true)]
+async fn a_slow_push_past_its_share_ends_while_others_upload() {
+    const LAYER_PARTS: usize = 16;
+    const PART_FILLS_IN: Duration = Duration::from_secs(40);
+
+    // The smallest pool with four whole shares, and the default one. A byte arrives every 625
+    // milliseconds, so that no part is ever silent, or every 2.5 seconds.
+    for (parts, layers, part_size) in [(4, 5, 64), (32, 40, 64), (4, 5, 16), (32, 40, 16)] {
+        let mut fixture = fixture_with_pool(parts);
+        fixture.storage.chunk_size = part_size;
+        let blob = blob_bytes(LAYER_PARTS * part_size);
+        let every = PART_FILLS_IN / u32::try_from(part_size).unwrap();
+        let push = std::iter::repeat_with(|| async {
+            let upload_id = start(&fixture.storage).await;
+            append_body(
+                &fixture.storage,
+                &upload_id,
+                organization(1),
+                slowly(&blob, 1, every),
+            )
+            .await
+            .unwrap();
+            upload_id
+        });
+        let push = futures::future::join_all(push.take(layers));
+        let others = std::pin::pin!(stream::repeat(()).for_each(|()| async {
+            tokio::time::sleep(Duration::from_mins(1)).await;
+            for _ in 0..5 {
+                upload(&fixture.storage, organization(2), HALF_PART)
+                    .await
+                    .unwrap();
+            }
+        }));
+        let began = tokio::time::Instant::now();
+
+        let Either::Left((upload_ids, _others)) = futures::future::select(push, others).await
+        else {
+            panic!("the other uploads never end");
+        };
+
+        // By itself, the push needs 800 seconds: each buffer fills 20 times. The other uploads
+        // are short, and add little to that.
+        assert!(
+            began.elapsed() < Duration::from_mins(15),
+            "{:?}",
+            began.elapsed()
+        );
+        for upload_id in upload_ids {
+            finish_and_check(&fixture, &upload_id, &blob).await;
+        }
+    }
+}
+
+/// The unread bytes of the requests that wait for a buffer fill the window of their connection,
+/// so no byte reaches the parts that hold one. The uploads still end, each at its first try.
+#[tokio::test(start_paused = true)]
+async fn uploads_over_one_connection_end_though_the_pool_has_too_few_buffers() {
+    const UPLOADS: usize = 8;
+    const WINDOW: usize = PART;
+    // A window of bytes arrives each time a part that got none makes room, after 2 seconds at
+    // most, and the uploads are 36 windows.
+    const LONGEST: Duration = Duration::from_secs(72);
+
+    let fixture = fixture_with_pool(4);
+    let blob = blob_bytes(4 * PART + HALF_PART);
+    let window = Semaphore::new(WINDOW);
+    let (senders, bodies): (Vec<_>, Vec<_>) = std::iter::repeat_with(|| mpsc::channel(WINDOW))
+        .take(UPLOADS)
+        .unzip();
+    let connection = async {
+        for byte in blob.chunks(1) {
+            for sender in &senders {
+                window.acquire().await.unwrap().forget();
+                let sent = sender.send(Bytes::copy_from_slice(byte)).await;
+                sent.unwrap();
+            }
+        }
+        drop(senders);
+    };
+    let uploads = bodies.into_iter().map(|body| async {
+        let upload_id = start(&fixture.storage).await;
+        let body = stream::unfold(body, |mut body| async {
+            let byte = body.recv().await?;
+            window.add_permits(1);
+            Some((Ok(byte), body))
+        });
+        append_body(&fixture.storage, &upload_id, organization(1), body)
+            .await
+            .unwrap();
+        upload_id
+    });
+    let began = tokio::time::Instant::now();
+
+    let (upload_ids, ()) = tokio::join!(futures::future::join_all(uploads), connection);
+
+    assert!(began.elapsed() < LONGEST, "{:?}", began.elapsed());
+    for upload_id in upload_ids {
+        finish_and_check(&fixture, &upload_id, &blob).await;
+    }
+}
+
 // ==================== Helpers ====================
+
+fn organization(n: u128) -> UploadOwner {
+    UploadOwner::Organization(uuid::Uuid::from_u128(n).into())
+}
+
+/// A body that sends `blob` at once, and ends after a pause.
+fn ends_late(blob: &[u8]) -> impl Stream<Item = Result<Bytes, Infallible>> + use<> {
+    let end = stream::once(tokio::time::sleep(Duration::from_mins(4)))
+        .filter_map(|()| std::future::ready(None));
+    stream::iter([Ok(Bytes::copy_from_slice(blob))]).chain(end)
+}
+
+/// A body that sends half a part of `blob`, and the rest after a pause. The empty frames in
+/// between are no bytes.
+fn silent_inside(
+    blob: &[u8],
+    pause: Duration,
+) -> impl Stream<Item = Result<Bytes, Infallible>> + use<> {
+    let mut first = Bytes::copy_from_slice(blob);
+    let rest = first.split_off(HALF_PART);
+    let empty = stream::repeat(Bytes::new())
+        .take(10)
+        .then(move |frame| async move {
+            tokio::time::sleep(pause / 10).await;
+            frame
+        });
+    stream::iter([first])
+        .chain(empty)
+        .chain(stream::iter([rest]))
+        .map(Ok)
+}
+
+/// A body that sends `bytes` in frames of `frame` bytes, with a pause before each.
+fn slowly(
+    bytes: &[u8],
+    frame: usize,
+    pause: Duration,
+) -> impl Stream<Item = Result<Bytes, Infallible>> + use<> {
+    let frames: Vec<Bytes> = bytes.chunks(frame).map(Bytes::copy_from_slice).collect();
+    stream::iter(frames).then(move |frame| async move {
+        tokio::time::sleep(pause).await;
+        Ok(frame)
+    })
+}
+
+/// Appends a body to an upload for an owner.
+async fn append_body<S>(
+    storage: &OciStorage,
+    upload_id: &UploadId,
+    owner: UploadOwner,
+    body: S,
+) -> Result<Appended, UploadWriteError<Infallible>>
+where
+    S: Stream<Item = Result<Bytes, Infallible>>,
+{
+    let session = storage.uploads().load(upload_id).await.unwrap();
+    storage.append_upload_body(session, owner, body).await
+}
+
+/// Uploads a new blob of `size` bytes for an owner, all of them ready at once.
+async fn upload(
+    storage: &OciStorage,
+    owner: UploadOwner,
+    size: usize,
+) -> Result<Appended, UploadWriteError<Infallible>> {
+    let upload_id = start(storage).await;
+    let body = stream::iter([Ok(Bytes::from(blob_bytes(size)))]);
+    append_body(storage, &upload_id, owner, body).await
+}
+
+/// Sends an upload whose part never fills, though it gets a byte often enough to keep its
+/// buffer from other owners, until it fails.
+async fn trickle(storage: &OciStorage, owner: UploadOwner) {
+    let upload_id = start(storage).await;
+    let body = stream::iter([Ok(Bytes::from_static(b"1"))])
+        .chain(slowly(&[1; PART - 2], 1, Duration::from_secs(20)))
+        .chain(stream::pending());
+    let ended = append_body(storage, &upload_id, owner, body).await;
+    assert!(
+        matches!(
+            ended,
+            Err(UploadWriteError::Storage(OciStorageError::PartStalled(_)))
+        ),
+        "{ended:?}"
+    );
+}
+
+/// The paused clock moves in milliseconds, so a wait can end one late.
+fn assert_about(elapsed: Duration, expected: Duration) {
+    assert!(
+        elapsed >= expected && elapsed < expected + Duration::from_secs(1),
+        "{elapsed:?}, not {expected:?}"
+    );
+}
 
 /// The bytes of the PATCH that commits before a crash
 const FIRST_PATCH: usize = PART + HALF_PART;
@@ -1129,6 +1899,12 @@ async fn assert_session_gone(fixture: &Fixture, upload_id: &UploadId) {
     );
 }
 
+/// The bytes of a part that made room are deleted once its request has read them back or failed.
+async fn assert_no_recalled_bytes(fixture: &Fixture, upload_id: &UploadId) {
+    let recalled = fixture.storage.upload_prefix(upload_id).join("recalled");
+    assert_eq!(fixture.raw_objects(&recalled).await, Vec::<String>::new());
+}
+
 /// Every object of the session is gone, and each saved upload was aborted.
 async fn assert_swept(fixture: &Fixture, upload_id: &UploadId, uploads: &[MultipartId]) {
     assert_session_gone(fixture, upload_id).await;
@@ -1202,7 +1978,7 @@ async fn append_in_frames(
         .map(|frame| Ok(Bytes::copy_from_slice(frame)))
         .collect();
     match storage
-        .append_upload_body(session, stream::iter(frames))
+        .append_upload_body(session, UploadOwner::Unclaimed, stream::iter(frames))
         .await
     {
         Ok(appended) => appended,
@@ -1244,6 +2020,23 @@ impl Fixture {
             .blob_key(&project(), &Digest::from_sha256_bytes(blob))
     }
 
+    /// How many parts put their bytes into storage to make room.
+    fn recalls(&self) -> usize {
+        self.puts_under("/recalled/")
+    }
+
+    fn recalls_of(&self, upload_id: &UploadId) -> usize {
+        self.puts_under(&format!("/{upload_id}/recalled/"))
+    }
+
+    fn puts_under(&self, infix: &str) -> usize {
+        let calls = self.faults.calls();
+        let puts = calls
+            .iter()
+            .filter(|call| matches!(call, Call::Put(key) if key.contains(infix)));
+        puts.count()
+    }
+
     async fn raw_exists(&self, key: &Path) -> bool {
         self.raw.head(key).await.is_ok()
     }
@@ -1255,6 +2048,14 @@ impl Fixture {
             .collect()
             .await
     }
+}
+
+/// A fixture whose buffer pool holds a number of parts, where [`fixture`]'s holds one.
+fn fixture_with_pool(parts: usize) -> Fixture {
+    let mut fixture = fixture(Backend::Memory);
+    // The pool counts a part of any size under 1 KiB as 1 KiB.
+    fixture.storage.buffers = BufferPool::new(parts as u64 * 1024, PART as u64);
+    fixture
 }
 
 fn fixture(backend: Backend) -> Fixture {
@@ -1288,6 +2089,7 @@ fn fixture(backend: Backend) -> Fixture {
         chunk_size: PART,
         // One part's worth, so a second request waits while one part uploads
         buffers: BufferPool::new(0, PART as u64),
+        session_locks: SessionLocks::default(),
         log: log(),
         concurrency: 4,
         sweep: Mutex::new(Sweep {
@@ -1362,8 +2164,30 @@ struct Faults {
     trigger: Mutex<Option<Trigger>>,
     crashed: AtomicBool,
     parts: Mutex<Option<Arc<Semaphore>>>,
-    tails: Mutex<Option<Arc<Semaphore>>>,
+    reads: KeyGate,
+    puts: KeyGate,
     commits: Mutex<Option<Arc<Barrier>>>,
+}
+
+/// Holds the calls to a key with a part that the test names, until the test adds a permit.
+#[derive(Default)]
+struct KeyGate(Mutex<Option<(&'static str, Arc<Semaphore>)>>);
+
+impl KeyGate {
+    fn hold(&self, infix: &'static str) -> Arc<Semaphore> {
+        let gate = Arc::new(Semaphore::new(0));
+        *self.0.lock().unwrap() = Some((infix, Arc::clone(&gate)));
+        gate
+    }
+
+    async fn pass(&self, key: &str) {
+        let gate = self.0.lock().unwrap().clone();
+        if let Some((infix, gate)) = gate
+            && key.contains(infix)
+        {
+            gate.acquire().await.unwrap().forget();
+        }
+    }
 }
 
 struct Trigger {
@@ -1400,11 +2224,16 @@ impl Faults {
         gate
     }
 
-    /// Holds each read of a committed tail until the test adds a permit to the gate it returns.
-    fn hold_tail_reads(&self) -> Arc<Semaphore> {
-        let gate = Arc::new(Semaphore::new(0));
-        *self.tails.lock().unwrap() = Some(Arc::clone(&gate));
-        gate
+    /// Holds each read of a key with this part until the test adds a permit to the gate it
+    /// returns.
+    fn hold_reads(&self, infix: &'static str) -> Arc<Semaphore> {
+        self.reads.hold(infix)
+    }
+
+    /// Holds each put to a key with this part until the test adds a permit to the gate it
+    /// returns.
+    fn hold_puts(&self, infix: &'static str) -> Arc<Semaphore> {
+        self.puts.hold(infix)
     }
 
     /// Holds each commit until `requests` commits wait together, or a while passes.
@@ -1521,6 +2350,7 @@ impl ObjectStore for Faulty {
         if call.is_commit() && matches!(opts.mode, PutMode::Create) {
             self.faults.wait_at_commit().await;
         }
+        self.faults.puts.pass(location.as_ref()).await;
         self.faults
             .call(call, self.store.put_opts(location, payload, opts))
             .await
@@ -1540,13 +2370,8 @@ impl ObjectStore for Faulty {
         } else {
             Call::Get(location.to_string())
         };
-        if let Call::Get(key) = &call
-            && key.contains("/tail/")
-        {
-            let gate = self.faults.tails.lock().unwrap().clone();
-            if let Some(gate) = gate {
-                gate.acquire().await.unwrap().forget();
-            }
+        if let Call::Get(key) = &call {
+            self.faults.reads.pass(key).await;
         }
         self.faults
             .call(call, self.store.get_opts(location, options))
@@ -1679,8 +2504,8 @@ mod s3 {
     use tokio::task::JoinSet;
 
     use super::{
-        Clock, Digest, OciStorage, OciStorageError, PROJECT, UploadId, UploadWriteError,
-        append_in_frames, blob_bytes, log, patch_in_frames, project, start,
+        Clock, Digest, OciStorage, OciStorageError, PROJECT, UploadId, UploadOwner,
+        UploadWriteError, append_in_frames, blob_bytes, log, patch_in_frames, project, start,
     };
     use crate::buffers::FILL_DEADLINE;
     use crate::mock_s3::{self, Bucket, Request, Response};
@@ -2185,6 +3010,7 @@ mod s3 {
             .storage
             .complete_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 &Digest::from_sha256_bytes(b"another blob"),
                 futures::stream::iter(frames),
             )
@@ -2260,6 +3086,7 @@ mod s3 {
         s3.storage
             .complete_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 &Digest::from_sha256_bytes(&blob),
                 futures::stream::iter(body_of(rest)),
             )
@@ -2281,6 +3108,7 @@ mod s3 {
         s3.storage
             .complete_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 &Digest::from_sha256_bytes(&blob),
                 futures::stream::iter(body_of(&blob)),
             )
@@ -2317,6 +3145,7 @@ mod s3 {
             .storage
             .append_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 futures::stream::iter(body_of(&blob_bytes(PART + 1000))),
             )
             .await
@@ -2359,7 +3188,12 @@ mod s3 {
         let (failed, ()) =
             tokio::time::timeout(FILL_DEADLINE + std::time::Duration::from_secs(10), async {
                 tokio::join!(
-                    s3.storage.complete_upload_body(session, &digest, stalling),
+                    s3.storage.complete_upload_body(
+                        session,
+                        UploadOwner::Unclaimed,
+                        &digest,
+                        stalling
+                    ),
                     past_the_deadline
                 )
             })
@@ -2408,7 +3242,11 @@ mod s3 {
 
         let error = s3
             .storage
-            .append_upload_body(session, futures::stream::iter(frames))
+            .append_upload_body(
+                session,
+                UploadOwner::Unclaimed,
+                futures::stream::iter(frames),
+            )
             .await
             .unwrap_err();
 

@@ -1,26 +1,33 @@
 use bencher_json::{
-    GitHash, JsonNewStartPoint,
+    GitHash, HeadUuid, JsonNewStartPoint,
     project::{
         branch::{JsonUpdateStartPoint, START_POINT_MAX_VERSIONS},
         head::VersionNumber,
     },
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
+    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    result::{DatabaseErrorKind, Error as DieselError},
+};
 use dropshot::HttpError;
 
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::is_not_found,
+    error::{is_not_found, resource_not_found_err},
     model::project::ProjectId,
     schema,
 };
 
 use super::{
     QueryBranch,
+    head::HeadId,
     head_version::{HeadVersionId, QueryHeadVersion},
     version::{QueryVersion, VersionId},
 };
+
+diesel::alias!(schema::head as start_head: StartHead);
 
 #[derive(Debug, Clone)]
 pub struct StartPoint {
@@ -151,6 +158,56 @@ impl StartPoint {
         }
     }
 
+    /// The start point of a head, if it has one, and the UUID of the head that it is on.
+    ///
+    /// 1 statement reads both, since a start point deleted between 2 could give its ID to a later
+    /// row.
+    pub fn of_head(
+        conn: &mut DbConnection,
+        head_id: HeadId,
+    ) -> Result<Option<(Self, HeadUuid)>, HttpError> {
+        let start_point = schema::head::table
+            .inner_join(
+                schema::head_version::table
+                    .on(schema::head::start_point_id.eq(schema::head_version::id.nullable())),
+            )
+            .inner_join(
+                schema::version::table.on(schema::version::id.eq(schema::head_version::version_id)),
+            )
+            .inner_join(
+                start_head.on(start_head
+                    .field(schema::head::id)
+                    .eq(schema::head_version::head_id)),
+            )
+            .inner_join(
+                schema::branch::table
+                    .on(schema::branch::id.eq(start_head.field(schema::head::branch_id))),
+            )
+            .filter(schema::head::id.eq(head_id))
+            .select((
+                QueryBranch::as_select(),
+                QueryHeadVersion::as_select(),
+                QueryVersion::as_select(),
+                start_head.field(schema::head::uuid),
+            ))
+            .first::<(QueryBranch, QueryHeadVersion, QueryVersion, HeadUuid)>(conn)
+            .optional()
+            .map_err(resource_not_found_err!(HeadVersion, head_id))?;
+        Ok(
+            start_point.map(|(branch, head_version, version, head_uuid)| {
+                let start_point = Self {
+                    branch,
+                    head_version,
+                    version,
+                    max_versions: None,
+                    clone_thresholds: None,
+                };
+                (start_point, head_uuid)
+            }),
+        )
+    }
+
+    /// The held ID, which [`Self::version_ids`] confirms in the transaction that writes it.
     pub fn head_version_id(&self) -> HeadVersionId {
         self.head_version.id
     }
@@ -159,14 +216,34 @@ impl StartPoint {
         self.max_versions.unwrap_or(START_POINT_MAX_VERSIONS)
     }
 
+    /// The versions that a new head copies, read in the transaction that writes the head.
+    ///
+    /// This also confirms the held ID that the head stores. `head_version` gives a deleted row's ID
+    /// to a later row, which the head's foreign key would find. `head` and `version` never do, so
+    /// the 3 IDs together find the row that was read or none, and none fails as a foreign key does.
     pub fn version_ids(&self, conn: &mut DbConnection) -> diesel::QueryResult<Vec<VersionId>> {
-        let number: VersionNumber = schema::version::table
-            .filter(schema::version::id.eq(self.head_version.version_id))
+        let QueryHeadVersion {
+            id,
+            head_id,
+            version_id,
+        } = self.head_version;
+        let number = schema::head_version::table
+            .inner_join(schema::version::table)
+            .filter(schema::head_version::id.eq(id))
+            .filter(schema::head_version::head_id.eq(head_id))
+            .filter(schema::head_version::version_id.eq(version_id))
             .select(schema::version::number)
-            .first(conn)?;
+            .first::<VersionNumber>(conn)
+            .optional()?
+            .ok_or_else(|| {
+                DieselError::DatabaseError(
+                    DatabaseErrorKind::ForeignKeyViolation,
+                    Box::new("the start point was deleted".to_owned()),
+                )
+            })?;
         schema::head_version::table
             .inner_join(schema::version::table)
-            .filter(schema::head_version::head_id.eq(self.head_version.head_id))
+            .filter(schema::head_version::head_id.eq(head_id))
             .filter(schema::version::number.le(number))
             .order(schema::version::number.desc())
             .limit(i64::from(self.max_versions()))
@@ -177,7 +254,10 @@ impl StartPoint {
 
 #[cfg(test)]
 mod tests {
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+        result::{DatabaseErrorKind, Error as DieselError},
+    };
 
     use crate::{
         model::project::branch::{
@@ -276,5 +356,85 @@ mod tests {
             !version_ids.contains(&newer),
             "the newer version must not be copied"
         );
+    }
+
+    /// Kills a new head that takes its start point by the held ID alone, or by the ID and only 1 of
+    /// the head and the version: a later row can have the deleted row's ID and either of them.
+    #[test]
+    fn version_ids_finds_no_later_row_that_took_the_start_points_id() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let [source, other] = [("source", 10), ("other", 20)].map(|(name, n)| {
+            create_branch_with_head(
+                &mut conn,
+                base.project_id,
+                &format!("00000000-0000-0000-0000-0000000000{n}"),
+                name,
+                name,
+                &format!("00000000-0000-0000-0000-0000000000{}", n + 1),
+            )
+        });
+        let [held_version, later_version] = [1, 2].map(|n| {
+            create_version(
+                &mut conn,
+                base.project_id,
+                &format!("00000000-0000-0000-0000-00000000010{n}"),
+                n,
+                None,
+            )
+        });
+        let id = create_head_version(&mut conn, source.head_id, held_version);
+        let start_point = StartPoint {
+            branch: schema::branch::table
+                .filter(schema::branch::id.eq(source.branch_id))
+                .select(QueryBranch::as_select())
+                .first(&mut conn)
+                .expect("Failed to get branch"),
+            head_version: QueryHeadVersion {
+                id,
+                head_id: source.head_id,
+                version_id: held_version,
+            },
+            version: QueryVersion::get(&mut conn, held_version).expect("Failed to get version"),
+            max_versions: None,
+            clone_thresholds: None,
+        };
+        assert_eq!(start_point.version_ids(&mut conn), Ok(vec![held_version]));
+
+        for later in [
+            vec![(other.head_id, later_version)],
+            vec![(source.head_id, later_version)],
+            vec![(other.head_id, held_version)],
+            vec![
+                (other.head_id, later_version),
+                (source.head_id, held_version),
+            ],
+        ] {
+            diesel::delete(schema::head_version::table)
+                .execute(&mut conn)
+                .expect("Failed to delete the head versions");
+            let later_ids: Vec<_> = later
+                .iter()
+                .map(|&(head_id, version_id)| create_head_version(&mut conn, head_id, version_id))
+                .collect();
+            assert_eq!(
+                later_ids.first(),
+                Some(&id),
+                "the first later row has the ID"
+            );
+
+            let version_ids = start_point.version_ids(&mut conn);
+
+            assert!(
+                matches!(
+                    version_ids,
+                    Err(DieselError::DatabaseError(
+                        DatabaseErrorKind::ForeignKeyViolation,
+                        _
+                    ))
+                ),
+                "{later:?}: {version_ids:?}"
+            );
+        }
     }
 }

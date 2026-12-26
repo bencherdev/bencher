@@ -13,6 +13,7 @@ use bencher_json::{
     ArtifactUuid, JobUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
     ProjectResourceId, ReportUuid,
 };
+use bencher_oci_storage::UploadOwner;
 use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
@@ -207,9 +208,12 @@ pub async fn proj_artifact_upload_patch(
             ),
         ));
     }
+    // The project's organization is claimed, as every artifact upload requires.
+    let query_organization = query_project.organization(auth_conn!(context))?;
+    let owner = UploadOwner::Organization(query_organization.uuid);
     let appended = context
         .oci_storage
-        .append_upload_body(session, body.into_stream())
+        .append_upload_body(session, owner, body.into_stream())
         .await
         .map_err(artifact_write_error)?;
     if !appended.committed {
@@ -297,11 +301,15 @@ async fn finish_upload(
         upload,
         execution,
     } = upload;
-    let Ready { session, finishing } =
-        match artifact::begin_finish(context, query_project, report, upload, execution).await? {
-            Finish::Written(json) => return Ok(*json),
-            Finish::Ready(ready) => *ready,
-        };
+    let finish = artifact::begin_finish(context, query_project, report, upload, execution).await?;
+    let Ready {
+        session,
+        owner,
+        finishing,
+    } = match finish {
+        Finish::Written(json) => return Ok(*json),
+        Finish::Ready(ready) => *ready,
+    };
     let storage_digest = digest
         .as_ref()
         .parse()
@@ -310,6 +318,7 @@ async fn finish_upload(
         .oci_storage
         .complete_upload_body(
             session,
+            owner,
             &storage_digest,
             futures::stream::empty::<Result<_, HttpError>>(),
         )

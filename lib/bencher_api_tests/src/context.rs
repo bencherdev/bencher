@@ -781,6 +781,20 @@ impl TestServer {
         }
     }
 
+    /// Move `session` onto the row ID `id`, which an ended session had. The table never gives an ID
+    /// again on its own, so this checks what else holds a request to the session it signed in with.
+    #[expect(clippy::expect_used, reason = "test helper moving a session")]
+    pub fn move_session_onto(&self, session: &SessionToken, id: i32) {
+        let moved = diesel::update(
+            schema::session::table
+                .filter(schema::session::token_hash.eq(SessionTokenHash::from(session))),
+        )
+        .set(schema::session::id.eq(id))
+        .execute(&mut self.db_conn())
+        .expect("Failed to move the session");
+        assert_eq!(moved, 1, "the session moved");
+    }
+
     /// How many roles the organization of the project `slug` holds, as the database has them.
     #[expect(clippy::expect_used, reason = "test helper reading roles")]
     pub fn project_organization_roles(&self, slug: &str) -> i64 {

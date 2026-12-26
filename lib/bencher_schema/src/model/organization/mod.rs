@@ -25,8 +25,9 @@ use crate::{
     ApiContext, auth_conn,
     context::{DbConnection, Rbac},
     error::{
-        BencherResource, ErrorCode, InsertRefusal, api_error, issue_error, resource_conflict_error,
-        resource_not_found_error,
+        BencherResource, ErrorCode, InsertRefusal, api_error, is_not_found, issue_error,
+        names_a_deleted_row, resource_conflict_error, resource_not_found_error, resource_write_err,
+        touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -390,6 +391,9 @@ impl QueryOrganization {
             )
         })
         .map_err(|e| {
+            if names_a_deleted_row(&e) {
+                return resource_not_found_err!(Organization, self)(e);
+            }
             issue_error(
                 "Failed to claim an organization",
                 &format!("Failed to claim organization ({}).", self.uuid),
@@ -499,7 +503,12 @@ impl QueryOrganization {
             .load(auth_conn!(context))
             .map_err(resource_not_found_err!(Organization, self))?;
         for project in &projects {
-            project.soft_delete(context, log, now).await?;
+            // One deleted since the read above is already gone.
+            if let Err(e) = project.soft_delete(context, log, now).await
+                && !is_not_found(&e)
+            {
+                return Err(e);
+            }
         }
 
         // Soft-delete the org (after all projects are successfully soft-deleted)
@@ -526,7 +535,8 @@ impl QueryOrganization {
                 schema::organization::slug.eq(deleted_slug),
             ))
             .execute(write_conn!(context))
-            .map_err(resource_conflict_err!(Organization, self))?;
+            .and_then(touched)
+            .map_err(resource_write_err!(Organization, self))?;
 
         Ok(())
     }

@@ -1,6 +1,6 @@
 use derive_more::Display;
 
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

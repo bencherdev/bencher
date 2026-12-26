@@ -8,6 +8,7 @@ mod digest;
 mod error;
 mod image;
 mod layer;
+mod limits;
 #[cfg(feature = "registry")]
 mod registry;
 mod rootfs;
@@ -20,6 +21,7 @@ pub use image::{
     parse_index, parse_oci_layout,
 };
 pub use layer::LayerCompression;
+pub use limits::{LayersLimit, UnpackError};
 #[cfg(feature = "registry")]
 pub use registry::{ImageReference, PulledBlobs, RegistryClient, RegistryScheme};
 pub use rootfs::Rootfs;

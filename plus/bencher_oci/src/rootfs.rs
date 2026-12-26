@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::OciError;
+use crate::limits::Meter;
 
 /// The most levels an image can nest, since removing its tree holds a file
 /// descriptor open for each one.
@@ -46,7 +47,7 @@ impl Rootfs {
     /// missing. A link or a file already there is replaced, never written
     /// through.
     pub fn create_file(&self, path: &Path, mode: u32) -> Result<File, OciError> {
-        let file = File::create_new(self.new_entry(path)?)?;
+        let file = File::create_new(self.new_entry(path, &Meter::unlimited())?)?;
         file.set_permissions(Permissions::from_mode(mode))?;
         Ok(file)
     }
@@ -59,8 +60,8 @@ impl Rootfs {
 
     /// Where to create the entry `path`: its parents are made when missing, and
     /// whatever is already there is removed, unless it is a directory.
-    pub(crate) fn new_entry(&self, path: &Path) -> Result<PathBuf, OciError> {
-        let entry = self.locate(path, Missing::Create)?;
+    pub(crate) fn new_entry(&self, path: &Path, meter: &Meter) -> Result<PathBuf, OciError> {
+        let entry = self.locate(path, Missing::Create(meter))?;
         self.check_depth(&entry)?;
         if entry
             .symlink_metadata()
@@ -71,7 +72,7 @@ impl Rootfs {
         Ok(entry)
     }
 
-    fn locate(&self, path: &Path, missing: Missing) -> Result<PathBuf, OciError> {
+    fn locate(&self, path: &Path, missing: Missing<'_>) -> Result<PathBuf, OciError> {
         if path
             .components()
             .any(|component| component == Component::ParentDir)
@@ -90,7 +91,12 @@ impl Rootfs {
 
     /// Follows `path` one component at a time, so every directory on the way is
     /// known to be a real one inside the root before the next is looked up.
-    fn walk(&self, path: &Path, max_symlinks: u32, missing: Missing) -> Result<PathBuf, OciError> {
+    fn walk(
+        &self,
+        path: &Path,
+        max_symlinks: u32,
+        missing: Missing<'_>,
+    ) -> Result<PathBuf, OciError> {
         let mut resolved = self.root.clone();
         let mut symlinks = 0;
         let mut pending: Vec<Step> = steps(path).rev().collect();
@@ -111,8 +117,9 @@ impl Rootfs {
             resolved.push(name);
             let metadata = match (resolved.symlink_metadata(), missing) {
                 (Ok(metadata), _) => metadata,
-                (Err(e), Missing::Create) if e.kind() == ErrorKind::NotFound => {
+                (Err(e), Missing::Create(meter)) if e.kind() == ErrorKind::NotFound => {
                     self.check_depth(&resolved)?;
+                    meter.count_entry()?;
                     fs::create_dir(&resolved)?;
                     continue;
                 },
@@ -147,8 +154,9 @@ impl Rootfs {
 
 /// What a walk does at a directory that is not there.
 #[derive(Clone, Copy)]
-enum Missing {
-    Create,
+enum Missing<'a> {
+    /// Makes it, and counts it here.
+    Create(&'a Meter),
     Refuse,
 }
 

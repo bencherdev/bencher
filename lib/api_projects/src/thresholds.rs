@@ -15,8 +15,8 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        BencherResource, ErrorCode, api_error, resource_conflict_err, resource_not_found_err,
-        resource_not_found_error, with_auth_hint, with_token_hint,
+        BencherResource, ErrorCode, api_error, resource_not_found_err, resource_not_found_error,
+        resource_write_err, touched, with_auth_hint, with_token_hint,
     },
     model::{
         project::{
@@ -607,8 +607,9 @@ async fn delete_inner(
             schema::threshold::table.filter(schema::threshold::id.eq(query_threshold.id)),
         )
         .execute(conn)
+        .and_then(touched)
     })
-    .map_err(resource_conflict_err!(Threshold, query_threshold))?;
+    .map_err(resource_write_err!(Threshold, query_threshold))?;
 
     Ok(())
 }

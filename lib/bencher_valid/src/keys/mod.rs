@@ -329,8 +329,8 @@ macro_rules! api_key_tests {
     };
 }
 
-/// Emit the impl blocks for a key-hash newtype (`From<&KeyType>`, `FromStr`,
-/// `AsRef<str>`, plus the diesel `typed_string!` impls when the `db` feature is
+/// Emit the impl blocks for a key-hash newtype (a redacted `Debug`, `From<&KeyType>`,
+/// `FromStr`, `AsRef<str>`, plus the diesel `typed_string!` impls when the `db` feature is
 /// on). The `pub struct $name(String);` declaration stays explicit in the
 /// caller so the conditional diesel derives apply at the AST level.
 macro_rules! api_key_hash_impl {
@@ -341,6 +341,12 @@ macro_rules! api_key_hash_impl {
     ) => {
         #[cfg(feature = "db")]
         $crate::typed_string!($name);
+
+        impl ::core::fmt::Debug for $name {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                f.write_str(concat!(stringify!($name), "(************)"))
+            }
+        }
 
         #[cfg(feature = "server")]
         impl ::core::convert::From<&$crate::$key_ty> for $name {

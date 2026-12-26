@@ -42,6 +42,8 @@ and jails left behind by an unclean exit are swept from it before each sandboxed
 Each jail holds a full guest root filesystem and a copy of the microVM binary,
 and a Runner runs its Jobs one at a time,
 so this directory needs real capacity for one jail.
+It also holds the unpacked Image of a sandboxed Job while the Job runs, so it needs room for that Image beside the jail.
+A Job whose disk has no room there fails with an error that names this directory.
 A host runs one Runner at a time, whatever its state directory:
 a Runner started as `root` holds the lock `/run/bencher/runner.lock` for as long as it runs,
 and a second one started as `root` exits at once with an error naming that lock; a Runner that is not `root` cannot open the lock and runs without it.

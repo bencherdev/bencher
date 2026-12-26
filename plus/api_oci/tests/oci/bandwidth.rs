@@ -1,0 +1,154 @@
+#![cfg(feature = "plus")]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
+//! Integration tests for the bandwidth that an organization's registry reads spend.
+
+use bencher_api_tests::TestServer;
+use bencher_api_tests::oci::{compute_digest, oci_error_codes};
+use bencher_json::system::config::JsonRateLimiting;
+use bencher_schema::context::RateLimiting;
+use http::{Method, StatusCode};
+
+/// The bytes of the manifest that each server holds
+const MANIFEST: usize = 100_000;
+
+/// A bandwidth that the push of the manifest and 2 reads of it pass
+const TWO_READS: usize = 250_000;
+
+// GET /v2/{name}/referrers/{digest} - The descriptors listed spend the bandwidth
+#[tokio::test]
+async fn bandwidth_referrers_list() {
+    let registry = Registry::new("referrers", TWO_READS).await;
+    let path = format!("referrers/{}", registry.subject);
+
+    assert_eq!(registry.reads_until_refused(Method::GET, &path).await, 2);
+}
+
+// GET /v2/{name}/referrers/{digest}?artifactType= - Descriptors that the filter drops spend it too
+#[tokio::test]
+async fn bandwidth_referrers_filter() {
+    let registry = Registry::new("filter", TWO_READS).await;
+    let path = format!("referrers/{}?artifactType=none", registry.subject);
+
+    assert_eq!(registry.reads_until_refused(Method::GET, &path).await, 2);
+}
+
+// HEAD /v2/{name}/manifests/{reference} - The manifest that the server reads spends the bandwidth
+#[tokio::test]
+async fn bandwidth_manifest_head() {
+    let registry = Registry::new("head", TWO_READS).await;
+
+    assert_eq!(
+        registry
+            .reads_until_refused(Method::HEAD, "manifests/v1")
+            .await,
+        2
+    );
+}
+
+// GET /v2/{name}/tags/list - The list spends the bandwidth
+#[tokio::test]
+async fn bandwidth_tags_list() {
+    // The push leaves room for a few lists of 1 tag, each well under 100 bytes.
+    let registry = Registry::new("tags", MANIFEST + 1_000).await;
+
+    let reads = registry.reads_until_refused(Method::GET, "tags/list").await;
+
+    assert!((1..=50).contains(&reads), "{reads} lists");
+}
+
+/// A server whose organizations may each move a set number of bytes, with one manifest pushed.
+struct Registry {
+    server: TestServer,
+    project: String,
+    token: String,
+    /// The digest that the manifest refers to
+    subject: String,
+}
+
+#[expect(clippy::expect_used, reason = "test helper")]
+impl Registry {
+    #[expect(clippy::indexing_slicing, reason = "test helper writing JSON")]
+    async fn new(name: &str, bandwidth: usize) -> Self {
+        let rate_limiting: JsonRateLimiting =
+            serde_json::from_value(serde_json::json!({ "oci_bandwidth": { "free": bandwidth } }))
+                .expect("Invalid rate limiting");
+        let server = TestServer::new_with_rate_limiting(RateLimiting::from(rate_limiting)).await;
+        let user = server
+            .signup("Bandwidth User", &format!("bandwidth{name}@example.com"))
+            .await;
+        let org = server
+            .create_org(&user, &format!("Bandwidth {name} Org"))
+            .await;
+        let project = server
+            .create_project(&user, &org, &format!("Bandwidth {name} Project"))
+            .await;
+        let subject = compute_digest(b"subject");
+        let mut manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [],
+            "subject": {
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": subject,
+                "size": 200
+            },
+            "annotations": { "note": "" }
+        });
+        let note = MANIFEST - manifest.to_string().len();
+        manifest["annotations"]["note"] = "a".repeat(note).into();
+        let push_token = server.oci_push_token(&user, &project);
+        let resp = server
+            .client
+            .put(server.api_url(&format!("/v2/{}/manifests/v1", project.slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&push_token),
+            )
+            .header("Content-Type", "application/vnd.oci.image.index.v1+json")
+            .body(manifest.to_string())
+            .send()
+            .await
+            .expect("Upload manifest failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "the push fits");
+        Self {
+            token: server.oci_pull_token(&user, &project),
+            project: project.slug.to_string(),
+            server,
+            subject,
+        }
+    }
+
+    /// Sends one request until it is refused for bandwidth, and returns how many were answered.
+    #[expect(clippy::panic, reason = "test helper")]
+    async fn reads_until_refused(&self, method: Method, path: &str) -> usize {
+        for answered in 0..100 {
+            let resp = self
+                .server
+                .client
+                .request(
+                    method.clone(),
+                    self.server.api_url(&format!("/v2/{}/{path}", self.project)),
+                )
+                .header(
+                    bencher_json::AUTHORIZATION,
+                    bencher_json::bearer_header(&self.token),
+                )
+                .send()
+                .await
+                .expect("Request failed");
+            if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+                // A HEAD answer has no body to hold the error.
+                if method != Method::HEAD {
+                    assert_eq!(
+                        oci_error_codes(resp).await,
+                        ["TOOMANYREQUESTS"],
+                        "the refusal of any other request over the limit"
+                    );
+                }
+                return answered;
+            }
+            assert_eq!(resp.status(), StatusCode::OK, "{method} {path}");
+        }
+        panic!("{method} {path} spends no bandwidth");
+    }
+}

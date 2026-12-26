@@ -75,6 +75,8 @@ pub mod units;
 pub mod up;
 #[cfg(all(feature = "plus", target_os = "linux"))]
 mod vm;
+#[cfg(feature = "plus")]
+mod work_dir;
 
 #[cfg(feature = "plus")]
 pub use bencher_json::{Cpu, Disk, Memory};

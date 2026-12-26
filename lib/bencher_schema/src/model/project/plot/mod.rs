@@ -23,10 +23,10 @@ use super::{
 };
 use crate::{
     auth_conn,
-    context::{ApiContext, DbConnection},
+    context::{ApiContext, DbConnection, immediate_transaction},
     error::{
         BencherResource, ErrorCode, InsertRefusal, api_error, assert_parentage,
-        resource_conflict_err, resource_conflict_error, resource_not_found_err,
+        resource_conflict_err, resource_conflict_error, resource_not_found_err, touched,
     },
     macros::sql::last_insert_rowid,
     schema::{
@@ -173,7 +173,7 @@ impl QueryPlot {
         // If the rank cannot be calculated, then we need to redistribute the ranks.
         // Wrap the redistribution in a transaction for atomicity.
         let now = DateTime::now();
-        conn.immediate_transaction(|conn| {
+        immediate_transaction(conn, |conn| {
             let plot_ranker = RankGenerator::new(plots.len());
             for (plot, rank) in plots.iter().zip(plot_ranker) {
                 let update_plot = UpdatePlot {
@@ -481,7 +481,8 @@ impl QueryPlot {
     ) -> diesel::QueryResult<()> {
         diesel::update(plot_table::table.filter(plot_table::id.eq(plot_id)))
             .set(update_plot)
-            .execute(conn)?;
+            .execute(conn)
+            .and_then(touched)?;
         if let Some(branch_ids) = branch_ids {
             diesel::delete(plot_branch_table::table.filter(plot_branch_table::plot_id.eq(plot_id)))
                 .execute(conn)?;
@@ -633,20 +634,19 @@ impl InsertPlot {
             created: timestamp,
             modified: timestamp,
         };
-        let plot_id = conn
-            .immediate_transaction(|conn| {
-                diesel::insert_into(plot_table::table)
-                    .values(&insert_plot)
-                    .execute(conn)?;
-                let plot_id: PlotId = diesel::select(last_insert_rowid()).get_result(conn)?;
+        let plot_id = immediate_transaction(conn, |conn| {
+            diesel::insert_into(plot_table::table)
+                .values(&insert_plot)
+                .execute(conn)?;
+            let plot_id: PlotId = diesel::select(last_insert_rowid()).get_result(conn)?;
 
-                InsertPlotBranch::from_resolved(conn, plot_id, &branch_ids)?;
-                InsertPlotTestbed::from_resolved(conn, plot_id, &testbed_ids)?;
-                InsertPlotBenchmark::from_resolved(conn, plot_id, &benchmark_ids)?;
+            InsertPlotBranch::from_resolved(conn, plot_id, &branch_ids)?;
+            InsertPlotTestbed::from_resolved(conn, plot_id, &testbed_ids)?;
+            InsertPlotBenchmark::from_resolved(conn, plot_id, &benchmark_ids)?;
 
-                diesel::QueryResult::Ok(plot_id)
-            })
-            .map_err(resource_conflict_err!(Plot, insert_plot))?;
+            diesel::QueryResult::Ok(plot_id)
+        })
+        .map_err(resource_conflict_err!(Plot, insert_plot))?;
 
         // Read back the plot from the read pool
         plot_table::table

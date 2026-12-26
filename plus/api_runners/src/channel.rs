@@ -20,7 +20,7 @@ use bencher_json::{
 use bencher_oci_storage::OciStorageError;
 use bencher_schema::{
     auth_conn,
-    context::{ApiContext, CancellationToken, DbConnection, RunnerChannel},
+    context::{ApiContext, CancellationToken, DbConnection, RunnerChannel, immediate_transaction},
     error::{resource_conflict_err, resource_not_found_err},
     model::{
         organization::OrganizationId,
@@ -30,7 +30,8 @@ use bencher_schema::{
             JobStep, JobTimeout, QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus,
             RunnerId, RunnerReport, StatusChange, UpdateJob, UpdateJobExecution, cancel_execution,
             cancel_execution_now, end_job_failed, execution_runs, finish_failed_job,
-            job_execution::{is_in_progress, timeout_limit},
+            job_execution::{OutputSize, is_in_progress, stored_output_bytes, timeout_limit},
+            job_outcome::{OutputTooLarge, max_output_bytes},
             job_profile::{MAX_ARTIFACT_ERROR_LEN, profile_output},
             return_execution, settle_job, start_unanswered, sync_job_status, unanswered_executions,
             unfinished_jobs,
@@ -156,7 +157,9 @@ async fn handle_timeout(
         }
 
         slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Canceled, "reason" => ?CloseReason::JobTimeoutExceeded);
-        (job_id, cancel_execution(conn, execution_id, now)?)
+        let canceled =
+            immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
+        (job_id, canceled)
     };
     finish_canceled(log, context, job_id, canceled).await?;
     Ok(CloseReason::JobTimeoutExceeded)
@@ -356,7 +359,8 @@ async fn handle_heartbeat(
         // The job's executions have run past its timeout
         if job_executions.is_overrun(&execution, now, grace_period) {
             slog::warn!(log, "Job timeout exceeded during heartbeat"; "job_id" => ?job.id, "used" => job_executions.used_secs(now), "timeout" => u32::from(job.timeout));
-            let canceled = cancel_execution(conn, execution_id, now)?;
+            let canceled =
+                immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
             Beat::PastDeadline(job.id, canceled)
         } else {
             UpdateJobExecution::heartbeat(now).execute_if_any_status(
@@ -753,7 +757,7 @@ async fn handle_result(
 
     let output = kept_output(context, job, &execution, results, failure.clone()).await?;
     // Stored before the execution has its outcome, so a restart that finds it finds its output.
-    context
+    let output_size = context
         .oci_storage()
         .job_output()
         .put_execution(job.config.project, execution.uuid, &output)
@@ -770,21 +774,21 @@ async fn handle_result(
         Some(JobFailure::Run(error))
     } else {
         // Parsed before the write lock, so a parse never holds it.
-        let runs = execution_runs(job, &execution, status, output);
-        job.output_parser(context)
-            .await?
-            .parse_execution(execution.iteration, &runs)
-            .await
-            .err()
-            .map(JobFailure::Unreadable)
+        unreadable(context, job, &execution, status, output).await?
     };
+    let end = ExecutionEnd {
+        status,
+        output_size: OutputSize(output_size),
+        job_failure,
+    };
+    let max_output_bytes = max_output_bytes(context.request_body_max_bytes);
     // 1 transaction, so neither a claim nor a restart finds a failed execution whose job has an
     // iteration to send.
     let recorded = write_transaction!(context, |conn| {
         // Read after the store, under the lock, so a heartbeat of another execution of the job
         // never bills to a later time than this execution's end.
         let now = context.clock.now();
-        record_result(conn, execution.uuid, job, status, job_failure, now)
+        record_result(conn, execution.uuid, job, end, max_output_bytes, now)
     })?;
 
     match recorded {
@@ -924,30 +928,72 @@ async fn with_missing_artifacts(
     Ok(results)
 }
 
-/// End an execution with `status`, and fail its job with `job_failure`, if any, or else bring the
-/// job's status up to date.
+/// Why the `output` of an execution that ended with `status` fails its job, if it does not parse.
+async fn unreadable(
+    context: &ApiContext,
+    job: &QueryJob,
+    execution: &QueryJobExecution,
+    status: ExecutionStatus,
+    output: JsonJobOutput,
+) -> Result<Option<JobFailure>, ChannelError> {
+    let runs = execution_runs(job, execution, status, output);
+    let parsed = job
+        .output_parser(context)
+        .await?
+        .parse_execution(execution.iteration, &runs)
+        .await;
+    Ok(parsed.err().map(JobFailure::Unreadable))
+}
+
+/// How an execution ended.
+struct ExecutionEnd {
+    status: ExecutionStatus,
+    output_size: OutputSize,
+    /// Why its result fails its job, if it does.
+    job_failure: Option<JobFailure>,
+}
+
+/// End an execution, and fail its job when its result does, or when the job's outputs now hold more
+/// than `max_output_bytes` in total, or else bring the job's status up to date.
 fn record_result(
     conn: &mut DbConnection,
     execution_uuid: JobUuid,
     job: &QueryJob,
-    status: ExecutionStatus,
-    job_failure: Option<JobFailure>,
+    end: ExecutionEnd,
+    max_output_bytes: u64,
     now: bencher_json::DateTime,
 ) -> diesel::QueryResult<Recorded> {
+    let ExecutionEnd {
+        status,
+        output_size,
+        mut job_failure,
+    } = end;
     let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
         return Ok(Recorded::Late);
     };
-    let updated = UpdateJobExecution::end(status, now).execute_if_any_status(
-        conn,
-        execution.id,
-        &ExecutionStatus::IN_FLIGHT,
-    )?;
-    Ok(if updated == 0 {
-        Recorded::Late
-    } else if let Some(job_failure) = job_failure {
+    let updated = UpdateJobExecution {
+        output_size: Some(Some(output_size)),
+        ..UpdateJobExecution::end(status, now)
+    }
+    .execute_if_any_status(conn, execution.id, &ExecutionStatus::IN_FLIGHT)?;
+    if updated == 0 {
+        return Ok(Recorded::Late);
+    }
+    // Whatever the profile's execution leaves, it never fails the job.
+    if job_failure.is_none()
+        && !execution.is_profile(job)
+        && stored_output_bytes(conn, job.id)? > max_output_bytes
+    {
+        job_failure = Some(JobFailure::TooLarge(OutputTooLarge {
+            iteration: execution.iteration,
+            max: max_output_bytes,
+        }));
+    }
+    Ok(if let Some(job_failure) = job_failure {
         let (error, unreadable) = match job_failure {
             JobFailure::Run(error) => (error, false),
             JobFailure::Unreadable(error) => (error, true),
+            JobFailure::TooLarge(error) => (error.to_string(), false),
         };
         if end_job_failed(conn, job.id, error.clone(), now)? {
             if unreadable {
@@ -970,6 +1016,8 @@ enum JobFailure {
     /// Bencher cannot read the run's output, and its report records that its results did not
     /// parse.
     Unreadable(String),
+    /// The job's outputs are too large to process, whatever `allow_failure` says.
+    TooLarge(OutputTooLarge),
 }
 
 /// What recording an execution's result did.
@@ -1160,11 +1208,10 @@ where
 
             // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
             // which no heartbeat timeout ends.
-            let execution = conn
-                .immediate_transaction(|conn| {
-                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
-                })
-                .map_err(resource_conflict_err!(Job, job))?;
+            let execution = immediate_transaction(conn, |conn| {
+                claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+            })
+            .map_err(resource_conflict_err!(Job, job))?;
             context.handouts.sends(channel);
             break Some(Box::new(Claimed {
                 job,
@@ -1569,8 +1616,7 @@ fn return_to_queue(
     }
     handouts.retain_returns(&unfinished_jobs(conn, &handouts.returned_jobs())?);
     let now = context.clock.now();
-    let returned =
-        conn.immediate_transaction(|conn| return_execution(conn, execution.uuid, now))?;
+    let returned = immediate_transaction(conn, |conn| return_execution(conn, execution.uuid, now))?;
     if returned {
         handouts.returned(job_id, execution.iteration);
         context.heartbeat_tasks.cancel(&execution.id);

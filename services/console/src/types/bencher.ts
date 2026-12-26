@@ -3076,6 +3076,7 @@ export interface JsonNewProject {
 	/**
 	 * The URL for the project. It must use http or https.
 	 * If the project is public, the URL will be accessible listed on its Perf Page.
+	 * Maximum length is 2048 bytes.
 	 */
 	url?: Url;
 	/**

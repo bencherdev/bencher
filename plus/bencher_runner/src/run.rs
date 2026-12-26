@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info, warn};
 
 use bencher_json::Iteration;
-use bencher_oci::{BlobStore, Rootfs};
+use bencher_oci::{BlobStore, LayersLimit, Rootfs};
 
 use crate::JobDeadline;
 use crate::artifact::FileRegion;
@@ -14,6 +15,7 @@ use crate::cutoff::Cutoff;
 use crate::error::RunnerError;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::tuning::{TuningConfig, preflight};
+use crate::work_dir::WorkDir;
 
 /// Output from a benchmark run.
 #[derive(Debug)]
@@ -355,7 +357,7 @@ fn wait_for_turn(
             warn!(log, "Running during a RAID sync"; "array" => array, "action" => ?action);
         }
     }
-    if marker_present(std::path::Path::new(RUN_DIR)) {
+    if marker_present(Path::new(RUN_DIR)) {
         warn!(log, "Running although host maintenance is due"; "path" => RUN_DIR);
     }
     crate::job_lock::JobLock::wait(log, crate::signal::stop_requested)
@@ -422,7 +424,11 @@ impl PreparedImage {
                     .into())
                 }
             },
-            None => PulledImage::pull(log, config, deadline).map(Self::Local),
+            // Not in the state directory, which a runner that needs no root may
+            // have no right to.
+            None => {
+                PulledImage::pull(log, config, deadline, &std::env::temp_dir()).map(Self::Local)
+            },
         }
     }
 
@@ -520,15 +526,11 @@ impl PreparedImage {
     }
 }
 
-/// An image pulled and parsed into a temporary directory, which lives as long
-/// as the image and holds every tree unpacked from it, with its config and
-/// layer blobs in the config's blob store or, without one, beside its
-/// manifests.
+/// An image pulled and parsed into a work directory, which lives as long as the
+/// image and holds every tree unpacked from it, with its config and layer blobs
+/// in the config's blob store or, without one, beside its manifests.
 pub(crate) struct PulledImage {
-    /// Held for RAII: dropping this removes the temporary directory.
-    #[expect(dead_code, reason = "kept alive for RAII cleanup of temp directory")]
-    temp_dir: tempfile::TempDir,
-    work_dir: Utf8PathBuf,
+    work_dir: WorkDir,
     image_dir: Utf8PathBuf,
     store: BlobStore,
     oci_config: ResolvedOciConfig,
@@ -536,16 +538,14 @@ pub(crate) struct PulledImage {
 
 impl PulledImage {
     /// Resolves the image (a local path, or a pull from its registry) and
-    /// parses its config.
+    /// parses its config, with its work directory in `parent`.
     pub(crate) fn pull(
         log: &Logger,
         config: &crate::Config,
         deadline: JobDeadline,
+        parent: &Path,
     ) -> Result<Self, RunnerError> {
-        let temp_dir = tempfile::tempdir().map_err(crate::error::ConfigError::TempDir)?;
-        let work_dir = Utf8Path::from_path(temp_dir.path())
-            .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
-            .to_path_buf();
+        let work_dir = WorkDir::create_in(log, parent)?;
 
         // The store is written only into a state directory the runner has taken.
         #[cfg(unix)]
@@ -558,7 +558,7 @@ impl PulledImage {
             config.token.as_ref().map(AsRef::as_ref),
             config.registry_scheme,
             deadline,
-            &work_dir,
+            work_dir.path(),
             config.blob_store.as_ref(),
         )?;
 
@@ -572,7 +572,6 @@ impl PulledImage {
         );
 
         Ok(Self {
-            temp_dir,
             work_dir,
             image_dir,
             store,
@@ -580,26 +579,29 @@ impl PulledImage {
         })
     }
 
-    /// Unpacks the image's layers into `tree`, which a run that ends at its
-    /// cutoff leaves in part.
+    /// Unpacks the image's layers, which hold at most `limit`, into `tree`, which
+    /// a run that ends at its cutoff leaves in part.
     pub(crate) fn unpack(
         &self,
         log: &Logger,
         tree: &Utf8Path,
+        limit: Option<LayersLimit>,
         cutoff: Cutoff<'_>,
     ) -> Result<Rootfs, RunnerError> {
         info!(log, "Unpacking OCI image"; "unpack_dir" => tree.as_str());
-        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, &|| cutoff.is_reached())
-            .map_err(|e| {
-                cutoff
-                    .error("the image was unpacked")
-                    .unwrap_or_else(|| e.into())
-            })
+        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, limit, &|| {
+            cutoff.is_reached()
+        })
+        .map_err(|e| {
+            cutoff
+                .error("the image was unpacked")
+                .unwrap_or_else(|| e.into())
+        })
     }
 
-    /// The temporary directory, removed with the image.
+    /// The work directory, removed with the image.
     pub(crate) fn work_dir(&self) -> &Utf8Path {
-        &self.work_dir
+        self.work_dir.path()
     }
 
     /// Where the pull wrote the blobs it missed.
@@ -805,7 +807,8 @@ pub(crate) mod tests {
         let config = local_image(dir.path());
         let log = crate::log::discard();
         let over = JobDeadline::start(Duration::ZERO);
-        let image = PreparedImage::Local(PulledImage::pull(&log, &config, over).unwrap());
+        let image =
+            PreparedImage::Local(PulledImage::pull(&log, &config, over, dir.path()).unwrap());
         let mut host = crate::jail::HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
@@ -848,7 +851,7 @@ pub(crate) mod tests {
 
     /// For the image that this lays out in `dir`, with 1 file.
     #[cfg(target_os = "linux")]
-    pub(crate) fn local_image(dir: &std::path::Path) -> crate::Config {
+    pub(crate) fn local_image(dir: &Path) -> crate::Config {
         let mut layer = tar::Builder::new(Vec::new());
         let mut header = tar::Header::new_gnu();
         header.set_size(0);
@@ -861,7 +864,7 @@ pub(crate) mod tests {
 
     /// For the image of 1 `layer` that this lays out in `dir`, which runs `command` in `work_dir`.
     pub(crate) fn local_image_of(
-        dir: &std::path::Path,
+        dir: &Path,
         layer: &[u8],
         command: &str,
         work_dir: &str,

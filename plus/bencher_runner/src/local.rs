@@ -28,6 +28,7 @@ use crate::jail::HostPreparation;
 use crate::local_isolation::LocalIsolation;
 use crate::metrics::RunMetrics;
 use crate::run::{PulledImage, RunOutput};
+use crate::work_dir::WorkDir;
 
 /// Execute a single benchmark run locally on the host system.
 ///
@@ -49,11 +50,8 @@ pub fn local_execute(
 
     // The command writes to its tree and its output files are collected from
     // it, so no tree outlives its run and no two runs share one.
-    let tree_dir =
-        tempfile::tempdir_in(image.work_dir()).map_err(crate::error::ConfigError::TempDir)?;
-    let unpack_dir = Utf8Path::from_path(tree_dir.path())
-        .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
-        .join("rootfs");
+    let tree_dir = WorkDir::create_in(log, image.work_dir().as_std_path())?;
+    let unpack_dir = tree_dir.path().join("rootfs");
     let ran = execute_in(log, config, image, &unpack_dir, host, cancel_flag, deadline);
     #[cfg(target_os = "linux")]
     host.leftovers()
@@ -80,7 +78,7 @@ fn execute_in(
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
     let cutoff = Cutoff::local(cancel_flag, deadline);
-    let rootfs = image.unpack(log, unpack_dir, cutoff)?;
+    let rootfs = image.unpack(log, unpack_dir, None, cutoff)?;
     // A cancel during the unpack ends the job here rather than after a spawn.
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(crate::error::ExecutionError::Canceled("job was canceled".to_owned()).into());
@@ -551,7 +549,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = local_image(dir.path());
         let over = JobDeadline::start(Duration::ZERO);
-        let image = PulledImage::pull(&crate::log::discard(), &config, over).unwrap();
+        let image = PulledImage::pull(&crate::log::discard(), &config, over, dir.path()).unwrap();
         let mut host = HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
@@ -699,7 +697,8 @@ mod tests {
             .with_file_paths(vec!["/link/out".into()])
             .with_artifact_paths(vec!["/link/out".into()]);
         let deadline = JobDeadline::start(Duration::from_mins(10));
-        let image = PulledImage::pull(&crate::log::discard(), &config, deadline).unwrap();
+        let image =
+            PulledImage::pull(&crate::log::discard(), &config, deadline, dir.path()).unwrap();
 
         let output = local_execute(
             &crate::log::discard(),

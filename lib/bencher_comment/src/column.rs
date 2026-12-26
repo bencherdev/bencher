@@ -70,46 +70,62 @@ impl DefaultMetrics {
         iteration: &JsonReportIteration,
         require_threshold: bool,
     ) -> Vec<ColumnGroup<'_>> {
-        self.0
-            .iter()
-            .flat_map(|(measure, metrics)| metrics.iter().map(move |metric| (measure, metric)))
-            .filter_map(|(measure, metric)| {
-                let mut limits: Option<BoundaryLimits> = None;
-                let mut checked = false;
-                for (_, report_metric) in iteration
-                    .iter()
-                    .filter_map(|result| report_metric(result, measure, metric))
-                {
-                    checked |= !report_metric.boundaries.is_empty();
-                    let metric_limits = BoundaryLimits::of(report_metric);
-                    limits = Some(limits.map_or(metric_limits, |limits| limits | metric_limits));
-                }
-                let limits = limits?;
-                (checked || !require_threshold).then_some(ColumnGroup {
-                    measure,
-                    metric,
-                    limits,
-                })
+        let mut groups = BTreeMap::<_, (BoundaryLimits, bool)>::new();
+        for report_measure in iteration.iter().flat_map(|result| &result.measures) {
+            let measure = Measure::from(report_measure.measure.clone());
+            let Some((measure, metrics)) = self.0.get_key_value(&measure) else {
+                continue;
+            };
+            for report_metric in &report_measure.metrics {
+                let Some(metric) = metrics.iter().find(|name| **name == report_metric.name) else {
+                    continue;
+                };
+                let metric_limits = BoundaryLimits::of(report_metric);
+                let metric_checked = !report_metric.boundaries.is_empty();
+                groups
+                    .entry((measure, metric_preference(metric)))
+                    .and_modify(|(limits, checked)| {
+                        *limits = *limits | metric_limits;
+                        *checked |= metric_checked;
+                    })
+                    .or_insert((metric_limits, metric_checked));
+            }
+        }
+        groups
+            .into_iter()
+            .filter(|(_, (_, checked))| *checked || !require_threshold)
+            .map(|((measure, (_, metric)), (limits, _))| ColumnGroup {
+                measure,
+                metric,
+                limits,
             })
             .collect()
     }
 }
 
-/// The measure and the metric of a result that a column group draws.
-pub(crate) fn report_metric<'r>(
+/// The measure and the metric of a result that each column group draws, if the result holds them.
+/// The groups are in the order that [`DefaultMetrics::column_groups`] gives them.
+pub(crate) fn cells<'r>(
     result: &'r JsonReportResult,
-    measure: &Measure,
-    metric: &MetricName,
-) -> Option<(&'r JsonReportMeasure, &'r JsonReportMetric)> {
-    let report_measure = result
-        .measures
-        .iter()
-        .find(|report_measure| report_measure.measure.slug == measure.slug)?;
-    let report_metric = report_measure
-        .metrics
-        .iter()
-        .find(|report_metric| report_metric.name == *metric)?;
-    Some((report_measure, report_metric))
+    groups: &[ColumnGroup<'_>],
+) -> Vec<Option<(&'r JsonReportMeasure, &'r JsonReportMetric)>> {
+    let mut cells = vec![None; groups.len()];
+    for report_measure in &result.measures {
+        let measure = Measure::from(report_measure.measure.clone());
+        for report_metric in &report_measure.metrics {
+            let cell = groups
+                .binary_search_by(|group| {
+                    (group.measure, metric_preference(group.metric))
+                        .cmp(&(&measure, metric_preference(&report_metric.name)))
+                })
+                .ok()
+                .and_then(|place| cells.get_mut(place));
+            if let Some(cell) = cell {
+                *cell = Some((report_measure, report_metric));
+            }
+        }
+    }
+    cells
 }
 
 /// The order of a measure's metrics wherever a report shows only the first: `value`, `median`,
@@ -140,11 +156,16 @@ fn is_interval(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use bencher_json::{
-        DateTime, JsonReport, Scale,
-        project::{Visibility, boundary::BoundaryLimit, report::JsonReportMeasure},
+        DateTime, JsonReport, MeasureSlug, Scale,
+        project::{
+            Visibility,
+            boundary::BoundaryLimit,
+            report::{Adapter, JsonReportMeasure},
+        },
     };
+    use hegel::{TestCase, generators as gs};
     use serde_json::{Value, json};
 
     use crate::{
@@ -336,6 +357,236 @@ mod tests {
             report.alerts = Some(alerts);
             report
         }
+    }
+
+    /// A report of up to three iterations of up to three variants, each with any of three measures
+    /// and any of their metrics, watched by up to two changepoint models. Any of the measures are
+    /// checked by up to two thresholds that may have raised an alert, and each measure has the
+    /// default scale of its units or steps of its own.
+    #[hegel::composite]
+    pub(crate) fn small_report(tc: &TestCase) -> JsonReport {
+        let limit = || gs::optional(gs::sampled_from(vec![-2000.0, 0.0, 0.5, 90.0, 3e6]));
+        let checked = tc.draw_named(
+            "checked",
+            gs::subsequences(vec!["cpu-time", "latency", "throughput"]),
+        );
+        let mut alerts = Vec::new();
+        let mut results = Vec::new();
+        for iteration in 0..tc.draw_named("iterations", gs::integers::<u32>().max_value(3)) {
+            let mut iteration_results = Vec::new();
+            for variant in tc.draw_named(
+                "variants",
+                gs::subsequences(vec![VARIANT_A, VARIANT_B, VARIANT_C]),
+            ) {
+                let parameters = if variant == VARIANT_A {
+                    json!({})
+                } else {
+                    json!({ "size": variant.len(), "<kind>": variant })
+                };
+                let mut measures = Vec::new();
+                for (m, slug) in tc.draw_named(
+                    "measures",
+                    gs::subsequences(vec![(1, "cpu-time"), (2, "latency"), (3, "throughput")]),
+                ) {
+                    let mut metrics = Vec::new();
+                    for (n, name) in tc.draw_named(
+                        "metrics",
+                        gs::subsequences(vec![(1, "median"), (2, "p99"), (3, "value")]),
+                    ) {
+                        let value = tc.draw_named(
+                            "value",
+                            gs::sampled_from(vec![-3.0, 0.0, 1.0, 95.5, 2_500.0, 4e9]),
+                        );
+                        let mut boundaries = Vec::new();
+                        let tests = if checked.contains(&slug) {
+                            vec![(1, "t_test"), (2, "static")]
+                        } else {
+                            Vec::new()
+                        };
+                        for (t, test) in tc.draw_named("thresholds", gs::subsequences(tests)) {
+                            let threshold = format!("{m}{n}{t}00000-0000-0000-0000-000000000000");
+                            let limits = [
+                                tc.draw_named("baseline", limit()),
+                                tc.draw_named("lower_limit", limit()),
+                                tc.draw_named("upper_limit", limit()),
+                            ];
+                            boundaries.push(boundary(&threshold, test, name, limits));
+                            if tc.draw_named("alert", gs::booleans()) {
+                                alerts.push((
+                                    iteration,
+                                    variant,
+                                    parameters.clone(),
+                                    slug,
+                                    name,
+                                    threshold,
+                                    value,
+                                ));
+                            }
+                        }
+                        let mut metric = metric(name, value, &boundaries);
+                        metric["changepoint_thresholds"] = tc
+                            .draw_named(
+                                "changepoint_thresholds",
+                                gs::subsequences(vec![THRESHOLD_1, THRESHOLD_2]),
+                            )
+                            .into();
+                        metrics.push(metric);
+                    }
+                    let mut report_measure = report_measure(slug, &metrics);
+                    report_measure["measure"]["better"] = match slug {
+                        "latency" => "lower".into(),
+                        "throughput" => "higher".into(),
+                        _ => Value::Null,
+                    };
+                    measures.push(report_measure);
+                }
+                iteration_results.push(result(iteration, variant, &parameters, &measures));
+            }
+            results.push(iteration_results);
+        }
+        let mut report = report(json!(results));
+        report.adapter = tc.draw_named(
+            "adapter",
+            gs::sampled_from(vec![Adapter::Magic, Adapter::Json, Adapter::RustCriterion]),
+        );
+        let mut report = alerts.into_iter().fold(
+            report,
+            |report, (iteration, variant, parameters, measure, metric, threshold, value)| {
+                Alert {
+                    iteration,
+                    variant,
+                    parameters,
+                    measure,
+                    metric,
+                    threshold: &threshold,
+                    value,
+                    upper_limit: value,
+                }
+                .on(report)
+            },
+        );
+        for slug in ["cpu-time", "latency", "throughput"] {
+            let scale = tc.draw_named(
+                "scale",
+                gs::sampled_from(vec![
+                    Value::Null,
+                    json!([]),
+                    json!([{ "factor": 0.5, "units": "halves (h/2)" }]),
+                    json!([{ "factor": 2, "units": "pairs" }, { "factor": 2000, "units": "Kpairs" }]),
+                ]),
+            );
+            let scale = serde_json::from_value::<Option<Scale>>(scale).unwrap();
+            let slug = slug.parse::<MeasureSlug>().unwrap();
+            for report_measure in measures_mut(&mut report) {
+                if report_measure.measure.slug == slug {
+                    report_measure.measure.scale.clone_from(&scale);
+                }
+            }
+            for alert in report.alerts.iter_mut().flatten() {
+                if alert.threshold.measure.slug == slug {
+                    alert.threshold.measure.scale.clone_from(&scale);
+                }
+            }
+        }
+        report
+    }
+
+    /// The `n`th of many measures, with one metric.
+    fn nth_measure(n: usize, metric: &Value) -> Value {
+        let mut report_measure = report_measure("latency", std::slice::from_ref(metric));
+        report_measure["measure"]["name"] = format!("Measure {n}").into();
+        report_measure["measure"]["slug"] = format!("measure-{n}").into();
+        report_measure
+    }
+
+    /// `size` results that share one measure, and one more result of `size` other measures.
+    pub(crate) fn sparse_report(size: usize) -> ReportComment {
+        let checked = metric("value", 1.0, &checked(THRESHOLD_1, "value"));
+        let shared = result(0, VARIANT_A, &json!({}), &[nth_measure(0, &checked)]);
+        let wide = (1..=size)
+            .map(|n| nth_measure(n, &checked))
+            .collect::<Vec<_>>();
+        let mut results = vec![shared; size];
+        results.push(result(0, VARIANT_B, &json!({}), &wide));
+        report_comment_for(report(json!([results])))
+    }
+
+    /// Reports whose full view is well over the maximum length, each by what makes it long.
+    pub(crate) fn long_reports() -> Vec<(&'static str, ReportComment)> {
+        let unchecked = metric("value", 1.0, &[]);
+        let watched = watched("value", 1.0, THRESHOLD_1);
+        let checked = metric("value", 1.0, &checked(THRESHOLD_1, "value"));
+        let measures = |count, metric: &Value| {
+            let measures = (0..count)
+                .map(|n| nth_measure(n, metric))
+                .collect::<Vec<_>>();
+            report(json!([[result(0, VARIANT_A, &json!({}), &measures)]]))
+        };
+        let small = |iteration| {
+            result(
+                iteration,
+                VARIANT_A,
+                &json!({}),
+                &[nth_measure(0, &checked)],
+            )
+        };
+        let without_threshold = result(0, VARIANT_A, &json!({}), &[nth_measure(0, &unchecked)]);
+        let mut alerts = report(json!([[small(0)]]));
+        for _ in 0..200 {
+            alerts = Alert {
+                iteration: 0,
+                variant: VARIANT_B,
+                parameters: json!({}),
+                measure: "latency",
+                metric: "value",
+                threshold: THRESHOLD_2,
+                value: 2.0,
+                upper_limit: 1.0,
+            }
+            .on(alerts);
+        }
+        let checks = vec![boundary(THRESHOLD_1, "t_test", "value", [None; 3]); 2_000];
+        let one_metric = report_measure("latency", &[metric("value", 1.0, &checks)]);
+        vec![
+            ("alerts", report_comment_for(alerts)),
+            (
+                "measures without a threshold",
+                report_comment_for(measures(1_000, &unchecked)),
+            ),
+            (
+                "measures a changepoint model watches",
+                report_comment_for(measures(1_000, &watched)),
+            ),
+            ("columns", report_comment_for(measures(1_000, &checked))),
+            (
+                "cells of a row",
+                report_comment_for(measures(150, &checked)),
+            ),
+            (
+                "rows",
+                report_comment_for(report(json!([vec![small(0); 1_000]]))),
+            ),
+            (
+                "rows without a threshold",
+                report_comment_for(report(json!([vec![without_threshold; 1_000]]))),
+            ),
+            (
+                "sub-rows",
+                report_comment_for(report(json!([[result(
+                    0,
+                    VARIANT_A,
+                    &json!({}),
+                    &[one_metric]
+                )]]))),
+            ),
+            (
+                "iterations",
+                report_comment_for(report(json!(
+                    (0..1_000).map(|n| [small(n)]).collect::<Vec<_>>()
+                ))),
+            ),
+            ("empty cells", sparse_report(256)),
+        ]
     }
 
     /// Everything after the alerts table: the benchmark tables.

@@ -710,3 +710,84 @@ async fn view_org(
     assert_eq!(resp.status(), StatusCode::OK, "Failed to view organization");
     resp.json().await.expect("Failed to parse response")
 }
+
+// A delete and an update that read an organization before another request deleted it for good find
+// it gone.
+// Kills a write that touches no row and answers a success or a server error.
+#[tokio::test]
+async fn organizations_deleted_since_their_read_are_not_found() {
+    let server = TestServer::new().await;
+    // First signup is admin
+    let admin = server.signup("Admin User", "orggone@example.com").await;
+    let org = server.create_org(&admin, "Gone Org").await;
+    let url = server.api_url(&format!("/v0/organizations/{}", org.uuid));
+    let request = |method, url: &str| {
+        server
+            .client
+            .request(method, url)
+            .headers(server.fresh_session(&admin))
+    };
+    let hard = format!("{url}?hard=true");
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![request(http::Method::DELETE, &hard)],
+            vec![
+                request(http::Method::DELETE, &hard),
+                request(http::Method::DELETE, &url),
+                request(http::Method::PATCH, &url).json(&serde_json::json!({ "name": "Renamed" })),
+            ],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::NO_CONTENT,
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND
+        ],
+        "{responses:?}"
+    );
+}
+
+// An organization's soft delete goes on past a project that another request deleted for good after
+// the soft delete read it.
+// Kills a soft delete that stops at a project that is already gone, and keeps the organization.
+#[tokio::test]
+async fn an_organizations_soft_delete_passes_a_project_deleted_since_its_read() {
+    let server = TestServer::new().await;
+    // First signup is admin
+    let admin = server
+        .signup("Admin User", "orgprojectgone@example.com")
+        .await;
+    let org = server.create_org(&admin, "Project Gone Org").await;
+    let project = server.create_project(&admin, &org, "Gone Project").await;
+    let delete = |url: String| {
+        server
+            .client
+            .delete(url)
+            .headers(server.fresh_session(&admin))
+    };
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![delete(server.api_url(&format!(
+                "/v0/projects/{}?hard=true",
+                project.uuid
+            )))],
+            vec![delete(
+                server.api_url(&format!("/v0/organizations/{}", org.uuid)),
+            )],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NO_CONTENT],
+        "{responses:?}"
+    );
+}

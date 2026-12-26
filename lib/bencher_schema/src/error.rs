@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::LazyLock;
 
+use diesel::{QueryResult, result::DatabaseErrorKind};
 use dropshot::{ClientErrorStatusCode, ErrorStatusCode, HttpError};
 use thiserror::Error;
 
@@ -89,14 +90,14 @@ impl From<diesel::result::Error> for InsertRefusal {
 }
 
 impl InsertRefusal {
-    /// The refusal, or a failed transaction as a conflict on the resource it writes.
+    /// The refusal, or the [`resource_write_error`] of a failed transaction.
     pub(crate) fn into_http_error<V>(self, resource: BencherResource, value: V) -> HttpError
     where
         V: fmt::Debug,
     {
         match self {
             Self::Refused(error) => error,
-            Self::Diesel(error) => resource_conflict_error(resource, value, error),
+            Self::Diesel(error) => resource_write_error(resource, value, error),
         }
     }
 }
@@ -253,6 +254,61 @@ where
     }
 }
 
+/// The number of rows a write by a row's ID touched, or `NotFound` for none: a delete took the row
+/// after its ID was read.
+pub fn touched(rows: usize) -> QueryResult<usize> {
+    if rows == 0 {
+        Err(diesel::result::Error::NotFound)
+    } else {
+        Ok(rows)
+    }
+}
+
+/// The error of a write by a row's ID: not found when it [`touched`] no row, and a conflict
+/// otherwise.
+pub fn resource_write_error<V>(
+    resource: BencherResource,
+    value: V,
+    error: diesel::result::Error,
+) -> HttpError
+where
+    V: fmt::Debug,
+{
+    if error == diesel::result::Error::NotFound {
+        resource_not_found_error(resource, value, error)
+    } else {
+        resource_conflict_error(resource, value, error)
+    }
+}
+
+/// Whether an insert or an update failed because a row it names is gone: it [`touched`] no row, or
+/// its foreign key found none.
+pub fn names_a_deleted_row(error: &diesel::result::Error) -> bool {
+    matches!(
+        error,
+        diesel::result::Error::NotFound
+            | diesel::result::Error::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, _)
+    )
+}
+
+/// The error of a write whose rows name others by ID: not found when one of the `named` was deleted
+/// since it was read, and an internal error otherwise.
+pub(crate) fn naming_write_error(
+    named: &str,
+    title: &str,
+    body: &str,
+    error: diesel::result::Error,
+) -> HttpError {
+    if names_a_deleted_row(&error) {
+        api_error(
+            ErrorCode::ResourceDeleted,
+            format!("{title}: {named} was deleted before the write: {error}"),
+        )
+    } else {
+        issue_error(title, body, error)
+    }
+}
+
 /// Whether the error is `SQLITE_BUSY` ("database is locked"): another connection held the write
 /// lock for longer than the `busy_timeout`.
 fn is_database_locked<E>(error: &E) -> bool
@@ -310,6 +366,21 @@ macro_rules! resource_conflict_err {
 }
 
 pub use resource_conflict_err;
+
+#[macro_export]
+macro_rules! resource_write_err {
+    ($resource:ident, $value:expr) => {
+        |e| {
+            $crate::error::resource_write_error(
+                $crate::error::BencherResource::$resource,
+                &$value,
+                e,
+            )
+        }
+    };
+}
+
+pub use resource_write_err;
 
 const ALL_ORIGIN: &str = "*";
 const ALLOW_HEADERS: &str = "Content-Type, Authorization";

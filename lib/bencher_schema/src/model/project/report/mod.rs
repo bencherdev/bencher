@@ -29,7 +29,7 @@ use diesel::{
 
 use dropshot::HttpError;
 use report_benchmark::ReportBenchmarkId;
-use results::{ParseRecord, ReportBmfVersion, ReportResults};
+use results::{ParseRecord, ReportBmfVersion, ReportResults, result_write_error};
 use slog::Logger;
 use warning::{ReportWarnings, get_report_warnings};
 
@@ -884,7 +884,7 @@ impl QueryReport {
                 diesel::QueryResult::Ok(())
             })
             .map_err(|e| {
-                issue_error(
+                result_write_error(
                     "Failed to record report parse",
                     &format!("Failed to record the parse and warnings of report ({report_id}):"),
                     e,

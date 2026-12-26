@@ -62,7 +62,7 @@ pub use callbacks::{CallbackSchedule, CallbackSettings, Callbacks, GitHubPosts};
 pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
-pub use database::{Database, DbConnection};
+pub use database::{Database, DbConnection, immediate_transaction};
 #[cfg(feature = "plus")]
 pub use handouts::{Handouts, RunnerChannel};
 #[cfg(feature = "plus")]
@@ -259,7 +259,7 @@ macro_rules! write_conn {
 macro_rules! write_transaction {
     ($context:expr, |$conn:ident| $body:expr) => {{
         let mut __guard = $context.database.writer().await;
-        __guard.immediate_transaction(|$conn| $body)
+        $crate::context::immediate_transaction(&mut __guard, |$conn| $body)
     }};
 }
 

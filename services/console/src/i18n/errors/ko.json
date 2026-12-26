@@ -62,6 +62,7 @@
 	"stats_interrupted": "요청을 다시 시도하세요.",
 	"threshold_boundary_failed": "[`bencher threshold update`](/ko/docs/reference/cli/threshold/update/)로 임계값의 모델을 업데이트하세요. 예를 들어 이력에 맞는 다른 `--test`나 경계를 사용하세요.",
 	"history_unavailable": "실행을 다시 시도하세요. 다시 실패하면 메시지와 함께 문제를 보고하세요.",
+	"resource_deleted": "실행이 실패했다면 다시 실행하세요. 실행은 이름이나 슬러그로 지정한 브랜치, 테스트베드, 벤치마크, 측정 중 더 이상 존재하지 않는 것을 생성합니다. 그 외의 경우에는 요청이 지정한 브랜치, 테스트베드, 측정이 아직 존재하는지 확인한 다음, 요청을 다시 시도하세요.",
 	"already_revoked": "폐기된 상태로 두세요. Bencher Console에서 새 [사용자 API 키](/ko/docs/guides/claim/#api-키-생성하기) 또는 [프로젝트 API 키](/ko/docs/guides/claim/#project-api-key)를 생성하세요.",
 	"empty_variant": "Bencher Console에서 변형을 보관하거나, [`bencher benchmark delete`](/ko/docs/reference/cli/benchmark/delete/)로 그 벤치마크를 삭제하세요.",
 	"newer_license_held": "조직이 가진 라이선스를 유지하거나, 그보다 기간이 늦게 끝나는 라이선스를 설정하세요.",

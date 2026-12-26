@@ -7,7 +7,9 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
-    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
+    error::{
+        ErrorCode, api_error, resource_not_found_err, resource_write_err, touched, with_auth_hint,
+    },
     model::{
         project::{
             QueryProject,
@@ -515,7 +517,8 @@ pub async fn patch_inner(
     diesel::update(schema::alert::table.filter(schema::alert::id.eq(query_alert.id)))
         .set(&update_alert)
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Alert, (&query_alert, &json_alert)))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Alert, (&query_alert, &json_alert)))?;
 
     auth_conn!(context, |conn| {
         QueryAlert::get(conn, query_alert.id)?.into_json(conn)

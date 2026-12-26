@@ -527,8 +527,33 @@ async fn an_execution_that_began_an_upload_never_goes_back() {
     assert_eq!(lab.execution_status(execution.uuid), Some(0));
 }
 
-/// An execution goes back while the server finishes an upload of it, and SQLite gives its row's ID to
-/// another job's execution. The file is refused, and the other job is as if it never was.
+/// A return to the queue that panics between its 2 writes is rolled back, so the execution stays with
+/// its runner until the runner's next `Ready`.
+///
+/// Kills: a return that leaves its transaction open on the writer connection, which every later write
+/// joins and none commits.
+#[tokio::test]
+async fn a_return_that_panics_is_rolled_back() {
+    let lab = Lab::without_heartbeat_timeout("handout-panic").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await.uuid;
+
+    let mut runner = runner.drop_connection().reconnect(&lab).await;
+    lab.panic_at_the_next("UPDATE `job` SET").await;
+    runner.ready(1).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Claimed).await;
+    assert_eq!(lab.execution_status(execution), Some(0), "it did not go");
+
+    let mut runner = runner.drop_connection().reconnect(&lab).await;
+    let again = runner.claim().await.uuid;
+    assert_eq!(lab.execution_job(again), job);
+    assert_eq!(lab.execution_status(execution), None, "it went back");
+}
+
+/// An execution goes back while the server finishes an upload of it, and another job's execution goes
+/// out, under an ID of its own. The file is refused, and the other job is as if it never was.
 ///
 /// Kills: a file stored as another job's, whose execution then never goes back, and an upload that is kept
 /// though it can never finish.
@@ -556,7 +581,7 @@ async fn a_file_of_an_execution_that_went_back_is_not_stored() {
         lab.make_oldest(next);
         let execution = other.claim().await;
         assert_eq!(lab.execution_job(execution.uuid), next);
-        assert_eq!(lab.execution_id(execution.uuid), id, "SQLite reuses the ID");
+        assert_ne!(lab.execution_id(execution.uuid), id, "no ID is given again");
         drop(holds);
     };
     let ((status, body), ()) = tokio::join!(finish, goes_back);

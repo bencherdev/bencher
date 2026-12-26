@@ -7,6 +7,7 @@ use bencher_json::{
     ArtifactPath, DateTime, JobStatus,
     runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
 };
+use bencher_oci_storage::OciStorageError;
 use diesel::result::QueryResult;
 use dropshot::HttpError;
 use slog::Logger;
@@ -383,26 +384,46 @@ pub enum AssembleError {
     #[error("Failed to read the output of iteration {iteration}: {error}")]
     Storage {
         iteration: i32,
-        error: bencher_oci_storage::OciStorageError,
+        error: OciStorageError,
     },
     #[error("The output of iteration {0} is missing")]
     Missing(i32),
+    #[error(transparent)]
+    TooLarge(OutputTooLarge),
+}
+
+/// A job's executions stored more bytes in total than [`max_output_bytes`].
+#[derive(Debug, thiserror::Error)]
+#[error("The output of the job passed {max} bytes in total at iteration {}", .iteration + 1)]
+pub struct OutputTooLarge {
+    pub iteration: i32,
+    pub max: u64,
+}
+
+/// The most bytes that a job's executions store in total, all of which are in memory at once when
+/// the job is processed.
+const MAX_JOB_OUTPUT_BYTES: u64 = 1 << 26;
+
+/// [`MAX_JOB_OUTPUT_BYTES`], or the server's body limit when that is more, so the output of 1
+/// message that the server accepts never fails its job.
+pub fn max_output_bytes(request_body_max_bytes: usize) -> u64 {
+    MAX_JOB_OUTPUT_BYTES.max(request_body_max_bytes as u64)
 }
 
 impl AssembleError {
-    /// Whether an execution's output is missing or unparsable, so no later read finds it, as
+    /// Whether the outputs are missing, unparsable, or too large, so no later read helps, as
     /// against a store that could not be read.
     pub fn is_lost(&self) -> bool {
         match self {
-            Self::Missing(_) => true,
+            Self::Missing(_) | Self::TooLarge(_) => true,
             Self::Storage { error, .. } => is_unparsable(error),
         }
     }
 }
 
 /// Whether a stored output was read but could not be parsed.
-pub fn is_unparsable(error: &bencher_oci_storage::OciStorageError) -> bool {
-    matches!(error, bencher_oci_storage::OciStorageError::Json(_))
+pub fn is_unparsable(error: &OciStorageError) -> bool {
+    matches!(error, OciStorageError::Json(_))
 }
 
 /// The job's output, with its results to process from each iteration's stored output, in order, and
@@ -445,13 +466,16 @@ async fn failed_job_results(
     Ok(results)
 }
 
-/// Each iteration's execution that ran to a result, with its stored output, in order.
+/// Each iteration's execution that ran to a result, with its stored output, in order. Reads no
+/// output that would bring the total past [`max_output_bytes`].
 async fn stored_outputs<'a>(
     context: &ApiContext,
     job_executions: &'a JobExecutions,
 ) -> Result<Vec<(&'a QueryJobExecution, JsonJobOutput)>, AssembleError> {
     let job = &job_executions.job;
     let mut outputs = Vec::with_capacity(job_executions.executions.len());
+    let max = max_output_bytes(context.request_body_max_bytes);
+    let mut left = max;
     for execution in job_executions.measured() {
         if !matches!(
             execution.status,
@@ -459,16 +483,21 @@ async fn stored_outputs<'a>(
         ) {
             continue;
         }
-        let output = context
+        let iteration = execution.iteration;
+        let (output, size) = context
             .oci_storage()
             .job_output()
-            .get_execution(job.config.project, execution.uuid)
+            .get_execution(job.config.project, execution.uuid, left)
             .await
-            .map_err(|error| AssembleError::Storage {
-                iteration: execution.iteration,
-                error,
+            .map_err(|error| {
+                if let OciStorageError::SizeExceeded { .. } = error {
+                    AssembleError::TooLarge(OutputTooLarge { iteration, max })
+                } else {
+                    AssembleError::Storage { iteration, error }
+                }
             })?
-            .ok_or(AssembleError::Missing(execution.iteration))?;
+            .ok_or(AssembleError::Missing(iteration))?;
+        left = left.saturating_sub(size);
         outputs.push((execution, output));
     }
     Ok(outputs)
@@ -562,4 +591,16 @@ fn whole_job_gaps(output: JsonJobOutput, declared: &[ArtifactPath]) -> Vec<JsonI
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::max_output_bytes;
+
+    /// Kills: a server with a body limit above 64 MiB that fails a job for 1 message it accepted.
+    #[test]
+    fn a_job_may_store_the_largest_message_its_server_accepts() {
+        assert_eq!(max_output_bytes(1 << 22), 1 << 26);
+        assert_eq!(max_output_bytes(1 << 27), 1 << 27);
+    }
 }

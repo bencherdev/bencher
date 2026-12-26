@@ -87,6 +87,9 @@ pub(crate) async fn manifest_exists(
     let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
+    // Check bandwidth limit before the read
+    let org_uuid = check_oci_bandwidth(context, &project).await?;
+
     // Parse reference (pull operation: unparseable → 404 MANIFEST_UNKNOWN)
     let reference = parse_reference_for_pull(&reference)?;
 
@@ -102,6 +105,9 @@ pub(crate) async fn manifest_exists(
         .get_manifest_by_digest(&project_uuid, &digest)
         .await
         .map_err(storage_error)?;
+
+    // Record bandwidth usage: the answer has no body, but its media type takes the whole manifest
+    record_oci_bandwidth(context, org_uuid, manifest.len() as u64);
 
     // Determine content type from typed manifest
     let parsed = Manifest::from_bytes(&manifest).map_err(|e| {

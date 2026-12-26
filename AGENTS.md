@@ -166,7 +166,7 @@ CI runs the tests on Ubuntu 22.04 with `ld` replaced by mold, so a test that bui
   - `write_conn!()` - For single writer access
 - Use `diesel::QueryResult<T>` instead of `Result<T, diesel::result::Error>` — it is a type alias and more idiomatic
 - Database write methods that may be called both standalone and from within an outer transaction should NOT wrap in `conn.transaction()` internally. Instead, the standalone callers should wrap the call in a transaction. This avoids unnecessary SQLite savepoints when the method is called from batch operations.
-- Use the `write_transaction!()` macro (or `conn.immediate_transaction(...)` on an existing writer `&mut DbConnection`) for any transaction that writes — never `conn.transaction(...)`.
+- Use the `write_transaction!()` macro (or `immediate_transaction(conn, ...)` of `bencher_schema::context` on an existing writer `&mut DbConnection`) for any transaction that writes, never `conn.transaction(...)`.
 
 ## Scripts Policy
 

@@ -65,6 +65,13 @@ SQLite database at `services/api/data/bencher.db`. Migrations live in `lib/bench
 
 Some migrations call SQL functions the API registers on its connection, such as `jwt_hash` and `jwt_refused`, so the `diesel` CLI cannot run them. Any connection that runs the migrations needs `bencher_schema::register_migration_functions` first: `run_migrations` and the test server's `db_conn` call it, and a test that runs them on a connection of its own must too. `jwt_refused` judges legacy tokens by the server's token key, which the API's startup passes through `run_migrations_with_token_key`; with no key, as `run_migrations` runs, the migration that hashes legacy tokens revokes every one still live.
 
+A row ID that code holds from one transaction to a later one, as from a read to the write that follows it, must name its own row or none. Such a table's key is `INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL`, which never gives a deleted row's ID to a later row, and a migration that rebuilds the table keeps the keyword. A new table has it too, unless no code holds its IDs. `a_table_gives_no_id_again_unless_it_is_listed` in `bencher_schema` lists the tables without it. Code holds the IDs of only 2 of them, and never finds a row by the held ID alone:
+
+- `head_version`, held by a start point. A write of one goes through `StartPoint::version_ids`, which finds the row by its head and its version too, and a read finds it through its head in 1 statement.
+- `report_benchmark`, held by a report's delete. `delete_report_benchmarks` finds the rows by their report too.
+
+A migration runs in a transaction, where `PRAGMA foreign_keys = off` does nothing, and a `DROP TABLE` with foreign keys on deletes the rows of every child table that cascades. `run_migrations` turns them off first, and anything else that runs a migration must too.
+
 ### Database Access Macros
 
 Three macros control database access patterns:

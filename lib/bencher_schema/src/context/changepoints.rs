@@ -15,7 +15,7 @@ use slog::Logger;
 use tokio::{sync::Notify, task::JoinHandle, time::Instant};
 use tokio_util::sync::CancellationToken;
 
-use super::{Database, DbConnection};
+use super::{Database, DbConnection, immediate_transaction};
 use crate::model::project::{
     ProjectId,
     report::ReportId,
@@ -689,7 +689,7 @@ impl Scans for Scanner {
         let Some(mut writer) = shutdown.run_until_cancelled(self.connection.lock()).await else {
             return ScanEnd::Retry;
         };
-        if let Err(e) = writer.immediate_transaction(|conn| scan.write(conn, now)) {
+        if let Err(e) = immediate_transaction(&mut writer, |conn| scan.write(conn, now)) {
             slog::error!(log, "Failed to write the changepoints of a line"; "line" => ?line, "error" => %e);
             return ScanEnd::Retry;
         }
@@ -2943,10 +2943,10 @@ mod tests {
         }
     }
 
-    // Kills a delete that names a row by its report, which takes the row of a later report that
-    // SQLite gives the id of a report deleted during the scan.
+    // Kills a delete that names a row by its report: during the scan the report goes with its row and
+    // comes back under its id with a new one, which the scan did not read.
     #[tokio::test]
-    async fn a_report_that_takes_the_id_of_one_deleted_during_its_scan_keeps_its_row() {
+    async fn a_report_put_back_under_its_id_during_its_scan_keeps_its_new_row() {
         let batch = Batch::new().await;
         let report = batch.line.last_report();
         let id = i32::from(report);
@@ -2981,7 +2981,7 @@ mod tests {
         shutdown.cancel();
         changepoints.drain(&log()).await;
         assert!(deleted.load(Ordering::SeqCst), "the report was deleted");
-        assert_eq!(queued, [(report, 0)], "the later report keeps its row");
+        assert_eq!(queued, [(report, 0)], "the report keeps its new row");
     }
 
     // Kills a read of a report's lines that panics and keeps the report's row, so every pass panics

@@ -601,8 +601,7 @@ pub enum AuthCredential {
     CliGrant,
 }
 
-/// A browser session, as the request's sign-in read it. A session's row ID passes to a later
-/// session once the session ends, so the request holds to what it read.
+/// A browser session, as the request's sign-in read it.
 #[derive(Debug, Clone, Copy)]
 pub struct AuthSession {
     pub id: SessionId,

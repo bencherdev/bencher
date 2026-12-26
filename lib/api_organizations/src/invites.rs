@@ -10,7 +10,10 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, Body, Button, ButtonBody, Message},
-    error::{ErrorCode, api_error, issue_error, resource_not_found_err, service_unavailable_error},
+    error::{
+        ErrorCode, api_error, issue_error, resource_not_found_err, service_unavailable_error,
+        touched,
+    },
     model::{
         organization::{
             QueryOrganization,
@@ -205,13 +208,17 @@ async fn delete_inner(
         query_organization.id,
         path_params.invite,
     )?;
-    QueryInvite::end(write_conn!(context), query_invite.id).map_err(|e| {
+    let ended = QueryInvite::end(write_conn!(context), query_invite.id).map_err(|e| {
         issue_error(
             "Failed to revoke an invitation",
             "Failed to revoke an invitation:",
             e,
         )
     })?;
+    touched(ended).map_err(resource_not_found_err!(
+        Invite,
+        (query_organization.id, path_params.invite)
+    ))?;
     Ok(())
 }
 

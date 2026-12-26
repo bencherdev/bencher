@@ -36,7 +36,10 @@ use crate::model::{
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{ErrorCode, api_error, is_not_found, issue_error, past_the_ceiling},
+    error::{
+        ErrorCode, api_error, is_not_found, issue_error, naming_write_error, past_the_ceiling,
+        touched,
+    },
     model::project::{
         ProjectId,
         benchmark::{BenchmarkId, QueryBenchmark},
@@ -373,7 +376,7 @@ impl ReportResults {
             diesel::QueryResult::Ok(())
         })
         .map_err(|e| {
-            issue_error(
+            result_write_error(
                 "Failed to write report results",
                 "Failed to write report results in batch transaction:",
                 e,
@@ -903,9 +906,24 @@ impl ParseRecord {
                 schema::report::resolved_adapter.eq(resolved_adapter),
                 schema::report::parse_outcome.eq(outcome),
             ))
-            .execute(conn)?;
-        Ok(())
+            .execute(conn)
+            .and_then(touched)
+            .map(drop)
     }
+}
+
+/// The [`naming_write_error`] of a write of a report's results.
+pub(super) fn result_write_error(
+    title: &str,
+    body: &str,
+    error: diesel::result::Error,
+) -> HttpError {
+    naming_write_error(
+        "the report, or a benchmark, variant, measure, threshold, or model that its results name,",
+        title,
+        body,
+        error,
+    )
 }
 
 /// The BMF version a report reads its results at, and where that version came from.

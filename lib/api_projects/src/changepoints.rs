@@ -386,7 +386,9 @@ pub async fn patch_inner(
     ))?;
 
     auth_conn!(context, |conn| {
-        let query_changepoint = QueryChangepoint::get(conn, query_changepoint.id)?;
+        // One deleted since the read above is not found.
+        let query_changepoint =
+            QueryChangepoint::from_uuid(conn, query_project.id, path_params.changepoint)?;
         if changed == 0 {
             return Err(api_error(
                 ErrorCode::ChangepointStatusFixed,

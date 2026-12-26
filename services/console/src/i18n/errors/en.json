@@ -62,6 +62,7 @@
 	"stats_interrupted": "Retry the request.",
 	"threshold_boundary_failed": "Update the threshold's model with [`bencher threshold update`](/docs/reference/cli/threshold/update/), for example with another `--test` or boundary that fits its history.",
 	"history_unavailable": "Retry the run. If it fails again, report the issue with the message.",
+	"resource_deleted": "If a run failed, run again: a run creates each branch, testbed, benchmark, and measure that it gives by name or slug and that no longer exists. Otherwise, check that the branch, testbed, and measure that the request names still exist, then retry the request.",
 	"already_revoked": "Leave it revoked. Create a new [user API key](/docs/guides/claim/#create-an-api-key) or [project API key](/docs/guides/claim/#project-api-key) in the Bencher Console.",
 	"empty_variant": "Archive the variant in the Bencher Console, or delete its benchmark with [`bencher benchmark delete`](/docs/reference/cli/benchmark/delete/).",
 	"newer_license_held": "Keep the license the organization holds, or set a license whose term ends after it.",

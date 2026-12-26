@@ -3,9 +3,7 @@ use bencher_json::{
     JsonNewBranch, NameId,
     project::branch::{JsonUpdateBranch, JsonUpdateStartPoint},
 };
-use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
-};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::HttpError;
 use slog::Logger;
 use version::{QueryVersion, VersionId};
@@ -16,7 +14,7 @@ use crate::{
     context::{ApiContext, DbConnection},
     error::{
         BencherResource, assert_parentage, is_not_found, issue_error, resource_conflict_err,
-        resource_not_found_err,
+        resource_write_err, touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -35,7 +33,7 @@ pub mod start_point;
 pub mod version;
 
 use head::{HeadId, InsertHead, QueryHead};
-use head_version::{InsertHeadVersion, QueryHeadVersion};
+use head_version::InsertHeadVersion;
 use start_point::StartPoint;
 
 crate::macros::typed_id::typed_id!(BranchId);
@@ -105,7 +103,8 @@ impl QueryBranch {
             diesel::update(schema::branch::table.filter(schema::branch::id.eq(query_branch.id)))
                 .set(&update_branch)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Branch, &query_branch))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Branch, &query_branch))?;
             query_branch.archived = None;
         }
 
@@ -241,7 +240,8 @@ impl QueryBranch {
             .await;
         }
         // Get the current start point, if one exists.
-        let current_start_point = self.get_start_point(context).await?;
+        let current_start_point = StartPoint::of_head(auth_conn!(context), self.head_id()?)?
+            .map(|(start_point, _head_uuid)| start_point);
         // Get the new start point, if there is one specified.
         let new_start_point =
             StartPoint::from_update_json(context, project_id, start_point).await?;
@@ -326,37 +326,6 @@ impl QueryBranch {
             // That is, setting the start point is not required on every run.
             (_, None) => self.into_branch_and_head(context).await,
         }
-    }
-
-    async fn get_start_point(&self, context: &ApiContext) -> Result<Option<StartPoint>, HttpError> {
-        // Get the head for the branch.
-        let head = self.head(auth_conn!(context))?;
-        // Check to see if the head has a start point.
-        let Some(start_point_id) = head.start_point_id else {
-            return Ok(None);
-        };
-        // If the head has a start point, then get the head version for the start point.
-        let start_point_head_version = QueryHeadVersion::get(auth_conn!(context), start_point_id)?;
-        // Get the branch for the start point head version.
-        let start_point_branch = schema::branch::table
-            .inner_join(schema::head::table.on(schema::head::branch_id.eq(schema::branch::id)))
-            .filter(schema::head::id.eq(start_point_head_version.head_id))
-            .select(Self::as_select())
-            .first::<Self>(auth_conn!(context))
-            .map_err(resource_not_found_err!(
-                HeadVersion,
-                &start_point_head_version
-            ))?;
-        // Create the branch start point for the branch and head version.
-        StartPoint::new(
-            context,
-            start_point_branch,
-            start_point_head_version,
-            None,
-            None,
-        )
-        .await
-        .map(Some)
     }
 
     pub async fn into_branch_and_head(

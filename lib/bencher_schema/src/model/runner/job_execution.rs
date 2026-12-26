@@ -10,8 +10,8 @@ use bencher_json::{
     runner::{JOB_WAIT_TIMEOUTS, MissingProfileReason, PROFILE_RESULT_SECS},
 };
 use diesel::{
-    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, result::QueryResult,
+    BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    result::QueryResult, sqlite::Sqlite,
 };
 use slog::Logger;
 
@@ -22,7 +22,7 @@ use crate::{
         runner::{JobId, QueryJob, RunnerId, UpdateJob},
     },
     schema::{self, job_execution as job_execution_table},
-    write_conn,
+    write_transaction,
 };
 
 crate::macros::typed_id::typed_id!(JobExecutionId);
@@ -94,6 +94,31 @@ where
     }
 }
 
+/// The bytes of an execution's stored output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, diesel::FromSqlRow, diesel::AsExpression)]
+#[diesel(sql_type = diesel::sql_types::BigInt)]
+pub struct OutputSize(pub u64);
+
+impl diesel::serialize::ToSql<diesel::sql_types::BigInt, Sqlite> for OutputSize {
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, Sqlite>,
+    ) -> diesel::serialize::Result {
+        out.set_value(i64::try_from(self.0)?);
+        Ok(diesel::serialize::IsNull::No)
+    }
+}
+
+impl<DB> diesel::deserialize::FromSql<diesel::sql_types::BigInt, DB> for OutputSize
+where
+    DB: diesel::backend::Backend,
+    i64: diesel::deserialize::FromSql<diesel::sql_types::BigInt, DB>,
+{
+    fn from_sql(bytes: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+        Ok(Self(u64::try_from(i64::from_sql(bytes)?)?))
+    }
+}
+
 #[derive(Debug, Clone, diesel::Queryable, diesel::Identifiable, diesel::Selectable)]
 #[diesel(table_name = job_execution_table)]
 pub struct QueryJobExecution {
@@ -107,6 +132,8 @@ pub struct QueryJobExecution {
     /// The budget it was sent with: what was left of its job's timeout.
     pub timeout: Timeout,
     pub status: ExecutionStatus,
+    /// The bytes of its stored output, once it has its outcome, unless an older server stored it.
+    pub output_size: Option<OutputSize>,
     pub sent: DateTime,
     pub started: Option<DateTime>,
     pub ended: Option<DateTime>,
@@ -214,6 +241,7 @@ pub struct InsertJobExecution {
 #[diesel(table_name = job_execution_table)]
 pub struct UpdateJobExecution {
     pub status: Option<ExecutionStatus>,
+    pub output_size: Option<Option<OutputSize>>,
     pub started: Option<Option<DateTime>>,
     pub ended: Option<Option<DateTime>>,
     pub last_heartbeat: Option<DateTime>,
@@ -562,8 +590,12 @@ pub async fn end_job_failed_now(
     job_id: JobId,
     error: String,
 ) -> QueryResult<bool> {
-    let conn = write_conn!(context);
-    end_job_failed(conn, job_id, error, context.clock.now())
+    write_transaction!(context, |conn| end_job_failed(
+        conn,
+        job_id,
+        error,
+        context.clock.now()
+    ))
 }
 
 /// What [`cancel_execution`] ended.
@@ -582,6 +614,8 @@ pub enum Canceled {
 ///
 /// A profile's execution ends at its last sign of life, so the job, whose results are processed, is
 /// never billed for a lost runner's silence.
+///
+/// The caller holds a write transaction, so its writes commit together.
 pub fn cancel_execution(
     conn: &mut DbConnection,
     execution_id: JobExecutionId,
@@ -599,15 +633,13 @@ pub fn cancel_execution(
             Canceled::Nothing
         });
     }
-    conn.transaction(|conn| {
-        let ended = UpdateJobExecution::end(ExecutionStatus::Canceled, execution.last_heartbeat)
-            .execute_if_any_status(conn, execution_id, &ExecutionStatus::IN_FLIGHT)?;
-        sync_job_status(conn, job.id, now)?;
-        Ok(if ended > 0 && is_in_progress(job.status) {
-            Canceled::Profile
-        } else {
-            Canceled::Nothing
-        })
+    let ended = UpdateJobExecution::end(ExecutionStatus::Canceled, execution.last_heartbeat)
+        .execute_if_any_status(conn, execution_id, &ExecutionStatus::IN_FLIGHT)?;
+    sync_job_status(conn, job.id, now)?;
+    Ok(if ended > 0 && is_in_progress(job.status) {
+        Canceled::Profile
+    } else {
+        Canceled::Nothing
     })
 }
 
@@ -617,11 +649,12 @@ pub async fn cancel_execution_now(
     context: &ApiContext,
     execution: JobUuid,
 ) -> QueryResult<Canceled> {
-    let conn = write_conn!(context);
-    match QueryJobExecution::from_uuid(conn, execution)? {
-        Some(execution) => cancel_execution(conn, execution.id, context.clock.now()),
-        None => Ok(Canceled::Nothing),
-    }
+    write_transaction!(context, |conn| {
+        match QueryJobExecution::from_uuid(conn, execution)? {
+            Some(execution) => cancel_execution(conn, execution.id, context.clock.now()),
+            None => Ok(Canceled::Nothing),
+        }
+    })
 }
 
 /// Every execution that the runner was sent and has not answered.
@@ -640,8 +673,8 @@ pub fn unanswered_executions(
 /// answered it, as an upload of an artifact does too, nor once it has its outcome.
 ///
 /// Its row is removed, since the count of a job's executions is its next iteration, and a job left with
-/// none is `Pending` again. SQLite may then give the row's ID to another execution, so what holds an
-/// execution while the write lock is free finds it again by its UUID.
+/// none is `Pending` again. So what holds an execution while the write lock is free finds it again by
+/// its UUID, or finds that it is gone.
 ///
 /// It writes twice, so the caller holds a transaction.
 pub fn return_execution(
@@ -713,6 +746,8 @@ pub fn start_unanswered(
 
 /// Give a job its outcome, if it has none yet, and end its executions in flight, whose results
 /// are then discarded as late. Returns whether this call ended the job.
+///
+/// The caller holds a write transaction, so the 2 writes commit together.
 pub fn end_job(
     conn: &mut DbConnection,
     job_id: JobId,
@@ -743,21 +778,19 @@ fn end_job_with(
     update: &UpdateJob,
     now: DateTime,
 ) -> QueryResult<bool> {
-    conn.transaction(|conn| {
-        let updated = update.execute_if_any_status(
-            conn,
-            job_id,
-            &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
-        )?;
-        diesel::update(
-            schema::job_execution::table
-                .filter(schema::job_execution::job_id.eq(job_id))
-                .filter(schema::job_execution::status.eq_any(ExecutionStatus::IN_FLIGHT)),
-        )
-        .set(UpdateJobExecution::end(ExecutionStatus::Canceled, now))
-        .execute(conn)?;
-        Ok(updated > 0)
-    })
+    let updated = update.execute_if_any_status(
+        conn,
+        job_id,
+        &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
+    )?;
+    diesel::update(
+        schema::job_execution::table
+            .filter(schema::job_execution::job_id.eq(job_id))
+            .filter(schema::job_execution::status.eq_any(ExecutionStatus::IN_FLIGHT)),
+    )
+    .set(UpdateJobExecution::end(ExecutionStatus::Canceled, now))
+    .execute(conn)?;
+    Ok(updated > 0)
 }
 
 /// Bring a job in progress to the status its executions give it.
@@ -772,6 +805,18 @@ pub fn sync_job_status(conn: &mut DbConnection, job_id: JobId, now: DateTime) ->
         UpdateJob::set_status(target, now).execute_if_status(conn, job_id, current)?;
     }
     Ok(())
+}
+
+/// The bytes that the job's executions stored in total, without any that an older server stored.
+pub fn stored_output_bytes(conn: &mut DbConnection, job_id: JobId) -> QueryResult<u64> {
+    let sizes: Vec<Option<OutputSize>> = schema::job_execution::table
+        .filter(schema::job_execution::job_id.eq(job_id))
+        .select(schema::job_execution::output_size)
+        .load(conn)?;
+    Ok(sizes
+        .into_iter()
+        .flatten()
+        .fold(0, |total, OutputSize(size)| total.saturating_add(size)))
 }
 
 /// Every execution in flight, which startup recovery arms a heartbeat timeout for.
@@ -809,16 +854,17 @@ pub async fn cancel_overdue_profile_now(
     context: &ApiContext,
     execution_id: JobExecutionId,
 ) -> QueryResult<Canceled> {
-    let conn = write_conn!(context);
-    let now = context.clock.now();
-    let execution = QueryJobExecution::get(conn, execution_id)?;
-    if execution.status.is_in_flight()
-        && is_overdue_profile(conn, &execution, now, context.job_timeout_grace_period)?
-    {
-        cancel_execution(conn, execution_id, now)
-    } else {
-        Ok(Canceled::Nothing)
-    }
+    write_transaction!(context, |conn| {
+        let now = context.clock.now();
+        let execution = QueryJobExecution::get(conn, execution_id)?;
+        if execution.status.is_in_flight()
+            && is_overdue_profile(conn, &execution, now, context.job_timeout_grace_period)?
+        {
+            cancel_execution(conn, execution_id, now)
+        } else {
+            Ok(Canceled::Nothing)
+        }
+    })
 }
 
 fn is_overdue_profile(
@@ -1000,6 +1046,7 @@ mod tests {
             runner_id: RunnerId::try_from_raw(1).unwrap(),
             timeout: Timeout::try_from(100).unwrap(),
             status,
+            output_size: None,
             sent: at(started.unwrap_or_default()),
             started: started.map(at),
             ended: ended.map(at),

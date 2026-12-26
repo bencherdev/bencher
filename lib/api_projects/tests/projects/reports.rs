@@ -29,7 +29,9 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::DbConnection,
-    model::project::report::{ReportId, delete_report_benchmarks, upsert_metric_count},
+    model::project::report::{
+        QueryReport, ReportId, ReportMode, delete_report_benchmarks, upsert_metric_count,
+    },
     schema,
 };
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
@@ -365,6 +367,51 @@ async fn reports_delete_keeps_the_results_of_another_report() {
     drop(writer);
     delete.await.expect("Failed to delete the report's results");
     assert_eq!(report_row_counts(&server, other_report_id), (1, 1, 1, 1));
+}
+
+// A report read before its delete, as a list reads a page of reports before their results, holds
+// no result of a report that comes after it.
+// Kills a report that takes the ID of a deleted one.
+#[tokio::test]
+async fn a_report_read_before_its_delete_holds_no_result_of_a_later_report() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "reportheld@example.com").await;
+    let org = server.create_org(&user, "Report Held Org").await;
+    let project = server
+        .create_project(&user, &org, "Report Held Project")
+        .await;
+    let other_project = server
+        .create_project(&user, &org, "Report Held Other Project")
+        .await;
+    let report_id = create_test_report(&server, get_project_id(&server, project.slug.as_ref()));
+    let mut conn = server.db_conn();
+    let held: QueryReport = schema::report::table
+        .filter(schema::report::id.eq(report_id))
+        .first(&mut conn)
+        .expect("Failed to read the report");
+
+    diesel::delete(schema::report::table.filter(schema::report::id.eq(report_id)))
+        .execute(&mut conn)
+        .expect("Failed to delete the report");
+    let other_project_id = get_project_id(&server, other_project.slug.as_ref());
+    let other_report_id = create_test_report(&server, other_project_id);
+    seed_report_results(&server, other_project_id, other_report_id, 1);
+
+    let github = server
+        .context()
+        .github_linking(&mut conn)
+        .expect("Failed to read the link to GitHub");
+    let log = slog::Logger::root(slog::Discard, slog::o!());
+    let json = held
+        .into_json(&log, &mut conn, ReportMode::Full, github)
+        .expect("Failed to convert the report");
+    assert_eq!(
+        json.results.iter().flatten().count(),
+        0,
+        "{:?}",
+        json.results
+    );
+    assert_eq!(json.alerts.iter().flatten().count(), 0, "{:?}", json.alerts);
 }
 
 /// The row ID of the one result of a report.
