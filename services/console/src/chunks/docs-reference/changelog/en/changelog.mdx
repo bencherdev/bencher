@@ -3,6 +3,21 @@
 - The help of [`bencher plot`](/docs/reference/cli/plot/) and [`bencher perf`](/docs/reference/cli/perf/) now says that `--branches`, `--testbeds`, `--benchmarks`, and `--measures` each take 1 UUID, and to repeat the option for more than one
 - Fix a menu that opened past the edge of the screen, such as Share in Explore on a phone, where no scroll could reach Copy link, and a docs page's menu left off the screen when the window got narrower while it was open
 - [`bencher artifact download`](/docs/reference/cli/artifact/download/) without `--output` no longer writes an artifact whose file name starts with a dot: it asks for `--output`, so a hidden file is written only where you name it
+- The Runner now resolves every link of an Image inside the Image's own root, so an Image unpacks as Docker unpacks it. Update every Self-Hosted Runner
+- A very large benchmark result now parses in time that grows in step with its size, and a PHPBench parameter is read to 32 levels
+- A name with a line break now shows as 1 line in every email
+- A Bencher Self-Hosted server rebuilds most tables of its database once, at the first start of this version, which can take minutes with a large database. [Make a backup](/docs/concepts/bencher-self-hosted/) first
+- A resource that another request deletes at the same moment now answers `404 Not Found`, or the error code [`resource_deleted`](/docs/reference/errors/resource_deleted/) when a run or a Threshold names it
+- A URL, such as a Project's, now holds at most 2,048 bytes. The update clears a Project's URL that is longer
+- The API server's errors and logs no longer show the stored hash of an API key or of a Runner key
+- Fix an API server that stored nothing more until its restart after an internal error in the middle of a write
+- A Bare Metal Job now fails at the iteration with which its stored output passes 64 MiB in total, or `server.request_body_max_bytes` when that is larger
+- The Runner now refuses an Image whose layers unpack to more than 4 times the size of the Job's disk, or to more files than twice what the disk has room for. A larger disk lets it run
+- The Runner now unpacks an Image in its [`--state-dir`](/docs/reference/runner/) in place of `TMPDIR`, so that directory needs room for 1 unpacked Image beside the Job's disk
+- The registry lists the referrers of an Image in pages, with a `Link` header to the next one. The lists of referrers and of tags, and a `HEAD` of a manifest, now count toward the Organization's registry bandwidth
+- Fix a slow push of an Image that lost a layer when it took longer than `upload_timeout`
+- When uploads to the registry wait for memory, those of an Organization that uses at most a quarter of `max_upload_memory` now go first
+- `bencher run --format html` now shows the shorter view for a Report whose HTML is longer than 64 MiB
 
 ## `v0.6.23` (2026-12-26)
 - `bencher run` without a project now always makes a Project with a free name and a slug of its own. Before, a run could fail when other Projects already had the name of its repository, or when that name was long and not in Latin letters, and 2 repositories with such a long name, or 1 on 2 machines, could share 1 Project. A repository whose long name cut the commit hash or the machine out of the slug now starts a new Project: to stay on the old one, set `--project` to its slug
