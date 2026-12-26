@@ -68,7 +68,7 @@ De lo contrario, Bencher compara el perfil de una con el de otra.
 Use la bandera en todas las ejecuciones de una Rama, o en ninguna.
 El Runner cuenta mientras se ejecutan sus benchmarks.
 Eso no supone una diferencia real para un cálculo, pero un Job que inicia muchos procesos cortos puede ir un pequeño porcentaje más lento.
-Así que la primera ejecución con la bandera puede parecer una regresión.
+Así que la primera ejecución de un Job así con la bandera puede parecer una regresión.
 
 Para ejecutar ambos comandos en CI, añada la bandera `--profile` a los workflows de [Pull Requests en Bare Metal][ci],
 y use [el `Dockerfile` con símbolos y frame pointers](#mostrar-los-nombres-de-las-funciones-en-un-perfil) en lugar del que hay allí.
@@ -144,8 +144,11 @@ Para [Criterion][criterion], use este `Dockerfile`:
 
 <DockerfileCode />
 
+Una función que el compilador insertó en línea (inlining) sigue teniendo su propia caja, porque el `Dockerfile` conserva las tablas de líneas, así que no necesita `#[inline(never)]`.
+
 Estas variables cambian el programa que mide, así que cambie primero la compilación en su Rama base.
-De lo contrario, un pull request con ellas se compara con una base sin ellas.
+Si esa Rama todavía no tiene ningún perfil, el pull request que las añade dibuja solo su propio perfil, y sus tiempos se siguen comparando con la compilación anterior.
+Después de que `main` se haya ejecutado una vez con ellas, los pull requests posteriores comparan ambas cosas.
 
 Para otros lenguajes:
 
@@ -169,9 +172,9 @@ Así que descargue el que quiera conservar.
 ## Averiguar por Qué No Hay Perfil
 
 Una ejecución sin perfil conserva sus resultados y su código de salida.
-`bencher run` imprime una línea que empieza con `No profile:` y el motivo.
-Con `--detach`, termina antes de eso. Para obtener la línea, ejecute `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
-donde `<JOB>` es el UUID que imprimió después de `Remote job submitted successfully:`.
+En CI, el log de una ejecución con `--detach` nunca tiene el motivo. Para verlo, ejecute `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
+donde `<JOB>` es el UUID que aparece en ese log después de `Remote job submitted successfully:`.
+El comando imprime una línea que empieza con `No profile:` y el motivo. Sin `--detach`, el propio `bencher run` imprime esa línea.
 
 | Motivo | Qué hacer |
 | :----- | :-------- |

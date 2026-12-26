@@ -68,7 +68,7 @@ Sinon, Bencher compare le profil de l'une à celui d'une autre.
 Utilisez le drapeau pour toutes les exécutions d'une Branche, ou pour aucune.
 Le Runner compte pendant que vos benchmarks s'exécutent.
 Cela ne fait pas de réelle différence pour un calcul, mais un Job qui lance beaucoup de processus courts peut être plus lent de quelques pour cent.
-La première exécution avec le drapeau peut donc ressembler à une régression.
+La première exécution d'un tel Job avec le drapeau peut donc ressembler à une régression.
 
 Pour exécuter les deux commandes en CI, ajoutez le drapeau `--profile` aux workflows de [Pull Requests sur Bare Metal][ci],
 et utilisez [le `Dockerfile` avec des symboles et des frame pointers](#afficher-les-noms-de-fonctions-dans-un-profil) à la place de celui qui s'y trouve.
@@ -144,8 +144,11 @@ Pour [Criterion][criterion], utilisez ce `Dockerfile` :
 
 <DockerfileCode />
 
+Une fonction que le compilateur a intégrée (inlining) a quand même sa propre boîte, car le `Dockerfile` conserve les tables de lignes : vous n'avez donc pas besoin de `#[inline(never)]`.
+
 Ces variables changent le programme que vous mesurez, changez donc d'abord la compilation sur votre Branche de base.
-Sinon, une pull request qui les a est comparée à une base qui ne les a pas.
+Si cette Branche n'a pas encore de profil, la pull request qui les ajoute dessine son profil seul, et ses temps restent comparés à ceux de l'ancienne compilation.
+Après une exécution de `main` avec elles, les pull requests suivantes comparent les deux.
 
 Pour les autres langages :
 
@@ -169,9 +172,9 @@ Téléchargez donc celui que vous voulez garder.
 ## Savoir Pourquoi un Profil Manque
 
 Une exécution sans profil garde ses résultats et son code de sortie.
-`bencher run` affiche une ligne qui commence par `No profile:`, suivi de la raison.
-Avec `--detach`, il se termine avant cela. Pour obtenir la ligne, exécutez `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
-où `<JOB>` est l'UUID qu'il a affiché après `Remote job submitted successfully:`.
+En CI, le journal d'une exécution avec `--detach` ne contient jamais la raison. Pour la voir, exécutez `bencher run --project project-abc4567-wxyz123456789 --job <JOB>`,
+où `<JOB>` est l'UUID qui suit `Remote job submitted successfully:` dans ce journal.
+La commande affiche une ligne qui commence par `No profile:`, suivi de la raison. Sans `--detach`, `bencher run` affiche lui-même cette ligne.
 
 | Raison | Que faire |
 | :----- | :-------- |
