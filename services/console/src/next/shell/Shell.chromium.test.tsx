@@ -5,10 +5,13 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { send } from "../feedback/send";
 import type { Tab } from "../paths";
 import { expectNameStartsWithText, shownText } from "../ui/testing";
 import Shell from "./Shell";
 import { centerCurrentTab } from "./scroll";
+
+vi.mock("../feedback/send", () => ({ send: vi.fn(async () => {}) }));
 
 let dispose: (() => void) | undefined;
 
@@ -60,6 +63,21 @@ const strays = (root: HTMLElement) => {
 			);
 		})
 		.map((control) => control.getAttribute("aria-label") ?? shownText(control));
+};
+
+const feedback = () =>
+	page.getByRole("button", { name: "Feedback", exact: true });
+
+/** The project and the organization that the open Feedback dialog attaches, as it labels each. */
+const attached = async () => {
+	await expect
+		.element(page.getByRole("dialog", { name: "Send feedback" }))
+		.toBeVisible();
+	return [...document.querySelectorAll(".fb-ctx label")]
+		.map((row) =>
+			[".fb-k", ".fb-v"].map((part) => row.querySelector(part)?.textContent),
+		)
+		.filter(([label]) => label === "Project" || label === "Organization");
 };
 
 /** The wordmark images drawn, by path. */
@@ -416,6 +434,14 @@ describe("an account page", () => {
 		expect(brand()).toBe("/console/organizations");
 	});
 
+	// Kills a Feedback that names a project or an organization on a page of neither.
+	test("Feedback names no project and no organization", async () => {
+		await page.viewport(1280, 800);
+		mountAccount();
+		await feedback().click();
+		expect(await attached()).toEqual([]);
+	});
+
 	// Kills an account bar that draws a project's crumbs, bell, or tabs, or
 	// that loses Account, Feedback, or the avatar.
 	test("the bar reads Account in place of the crumbs, with no bell or tabs", async () => {
@@ -447,8 +473,9 @@ describe("an account page", () => {
 });
 
 describe("an organization page", () => {
+	const ORGANIZATION = { name: "Pompeii LLC", uuid: "o1", slug: "pompeii-llc" };
 	const mountOrganization = (
-		organization: { name: string; uuid: string } | undefined,
+		organization: { name: string; uuid: string; slug: string } | undefined,
 	) => {
 		vi.stubEnv("PUBLIC_SENTRY_DSN", "https://key@sentry.example/1");
 		const root = document.createElement("div");
@@ -474,7 +501,7 @@ describe("an organization page", () => {
 	// a crumb that does not open the switcher, and one that names a project.
 	test("the crumb is the organization alone, with no bell or tabs", async () => {
 		await page.viewport(1280, 800);
-		const root = mountOrganization({ name: "Pompeii LLC", uuid: "o1" });
+		const root = mountOrganization(ORGANIZATION);
 
 		expect(held(root)).toEqual([
 			"Bencher, home",
@@ -491,6 +518,34 @@ describe("an organization page", () => {
 		await expect.element(crumb).toHaveAttribute("aria-haspopup", "dialog");
 		expect(page.getByRole("navigation").query()).toBeNull();
 		expect(root.querySelector(".bell")).toBeNull();
+	});
+
+	// Kills a Feedback that names a project the page has not got, or that leaves
+	// out the organization, on the screen or in what it sends.
+	test("Feedback names the organization and sends it, and no project", async () => {
+		await page.viewport(1280, 800);
+		mountOrganization(ORGANIZATION);
+		await feedback().click();
+		expect(await attached()).toEqual([["Organization", "Pompeii LLC"]]);
+		await page.getByRole("textbox", { name: "Message" }).fill("Queued forever");
+		await page.getByRole("button", { name: "Send" }).click();
+		expect(vi.mocked(send).mock.lastCall?.[1]).toMatchObject({
+			organization: "pompeii-llc",
+			slug: undefined,
+		});
+	});
+
+	// Kills an Organization checkbox that leaves out something else.
+	test("an unticked organization is not sent", async () => {
+		await page.viewport(1280, 800);
+		mountOrganization(ORGANIZATION);
+		await feedback().click();
+		await page.getByRole("checkbox", { name: /^Organization/ }).click();
+		await page.getByRole("textbox", { name: "Message" }).fill("Queued forever");
+		await page.getByRole("button", { name: "Send" }).click();
+		expect(vi.mocked(send).mock.lastCall?.[0].off).toEqual(
+			new Set(["organization"]),
+		);
 	});
 
 	// Kills a server render that names an organization it cannot know yet.
@@ -543,11 +598,11 @@ test("a build with no Sentry DSN draws no Feedback control", async () => {
 
 // Kills a control that opens nothing, a dialog that loads but never shows, a
 // button that does not report the dialog open, and a dialog that does not know
-// the project.
+// the project, or names its organization twice.
 test("Feedback opens the dialog, which names the project", async () => {
 	await page.viewport(1280, 800);
 	mount();
-	const control = page.getByRole("button", { name: "Feedback", exact: true });
+	const control = feedback();
 	await expect.element(control).toHaveAttribute("aria-expanded", "false");
 
 	await control.click();
@@ -555,14 +610,38 @@ test("Feedback opens the dialog, which names the project", async () => {
 	const dialog = page.getByRole("dialog", { name: "Send feedback" });
 	await expect.element(dialog).toBeVisible();
 	await expect.element(control).toHaveAttribute("aria-expanded", "true");
-	await expect
-		.element(page.getByRole("checkbox", { name: /Pompeii LLC \/ Hashbrown/ }))
-		.toBeVisible();
+	expect(await attached()).toEqual([["Project", "Pompeii LLC / Hashbrown"]]);
 	await page.getByRole("button", { name: "Cancel" }).click();
 	await expect.element(dialog).not.toBeInTheDocument();
 	await expect.element(control).toHaveAttribute("aria-expanded", "false");
 	await expect.element(control).toHaveFocus();
 });
+
+// Kills a project with no row, or with an empty name in it, while a name is still loading.
+test.each([
+	["the slug", {}, "hashbrown"],
+	["the project's name", { project: "Hashbrown" }, "Hashbrown"],
+	[
+		"the slug after the organization",
+		{ organization: { name: "Pompeii LLC", uuid: "o1" } },
+		"Pompeii LLC / hashbrown",
+	],
+])(
+	"Feedback names a project by %s until the rest is known",
+	async (_, known, name) => {
+		await page.viewport(1280, 800);
+		vi.stubEnv("PUBLIC_SENTRY_DSN", "https://key@sentry.example/1");
+		const root = document.createElement("div");
+		root.className = "console";
+		document.body.append(root);
+		dispose = render(
+			() => <Shell slug="hashbrown" tab="runs" {...known} />,
+			root,
+		);
+		await feedback().click();
+		expect(await attached()).toEqual([["Project", name]]);
+	},
+);
 
 // Kills room held for a count a project does not have, as an empty badge, a
 // gap, or a padding, which leaves a gap before Thresholds; a count drawn

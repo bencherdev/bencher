@@ -6,6 +6,7 @@ export type Kind = "bug" | "feedback";
 export type Attached =
 	| "page"
 	| "project"
+	| "organization"
 	| "browser"
 	| "build"
 	| "session"
@@ -30,6 +31,8 @@ export interface About {
 	url: string;
 	/** The project's slug, on a project's page. */
 	slug?: string | undefined;
+	/** The organization's slug, on a page of its own. */
+	organization?: string | undefined;
 	/** Unknown when the reader's account did not answer. */
 	email?: string | undefined;
 	build: string;
@@ -47,6 +50,9 @@ export const feedbackArgs = (form: Form, about: About) => {
 		tags: {
 			kind: form.kind,
 			...(on("project") && about.slug ? { project: about.slug } : {}),
+			...(on("organization") && about.organization
+				? { organization: about.organization }
+				: {}),
 			...(on("build") ? { build: about.build } : {}),
 		},
 	};
