@@ -102,6 +102,8 @@ Die Seite eines [Changepoints][changepoints] zeichnet die Profile vor und nach s
 Mit dem Flag `--profile` hat Ihr Bericht auch die Measures `instructions` und `cycles`, jede mit der Metrik `value`.
 Eine CPU hat nur wenige Hardware-Zähler, daher gibt es `branches`, `branch-misses` und `cache-misses` nur auf manchen Runnern.
 Ein Bericht hat keine davon, wenn sein Runner nicht zählen kann oder noch keine leere Sandbox gemessen hat, wie beim ersten Job einer neuen Spec.
+Ohne `--detach` gibt `bencher run` dann eine Zeile aus, die mit `No instruction count` beginnt, auch wenn nur einige Iterationen keine Zählwerte haben: Führen Sie den Befehl erneut aus.
+Bleibt die Zeile bei einem Runner, den Sie selbst verwalten, hat dessen CPU möglicherweise keine Zähler, die der Runner lesen kann.
 
 Vergleichen Sie die Zählwerte nur zwischen Läufen, die dieselbe Arbeit tun, also nicht mit einem Harness, der jeden Benchmark für eine feste Zeit ausführt, wie Criterion es tut.
 Die Zählwerte gelten für den ganzen Job, nicht für jeden Benchmark darin.

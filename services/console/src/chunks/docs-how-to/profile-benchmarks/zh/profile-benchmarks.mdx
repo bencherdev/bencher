@@ -100,6 +100,8 @@ Runner 会在您的基准测试运行时进行计数。
 使用 `--profile` 标志时，您的报告还会有 `instructions` 和 `cycles` 度量，每个度量都有指标 `value`。
 CPU 只有少量硬件计数器，因此 `branches`、`branch-misses` 和 `cache-misses` 只在部分 Runner 上才有。
 如果报告的 Runner 无法计数，或者尚未测量过空的 Sandbox（例如新 Spec 的第一个 Job），则报告中没有上述任何度量。
+此时，不使用 `--detach` 的 `bencher run` 会打印以 `No instruction count` 开头的一行，即使只有部分迭代没有计数也是如此：请重新运行。
+如果在您自己管理的 Runner 上仍然出现这一行，则其 CPU 可能没有 Runner 可以读取的计数器。
 
 请只在执行相同工作的运行之间比较这些计数，因此不要用于让每个基准测试运行固定时间的基准测试工具，例如 Criterion。
 这些计数是整个 Job 的计数，而不是其中每个基准测试的计数。

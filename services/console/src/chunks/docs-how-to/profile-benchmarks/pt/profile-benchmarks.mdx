@@ -102,6 +102,8 @@ A página de um [changepoint][changepoints] desenha da mesma forma os perfis de 
 Com a flag `--profile`, seu Relatório também tem as Medidas `instructions` e `cycles`, cada uma com a Métrica `value`.
 Uma CPU tem só alguns contadores de hardware, então `branches`, `branch-misses` e `cache-misses` só estão lá em alguns Runners.
 Um Relatório não tem nenhuma delas se o Runner dele não consegue contar, ou se ainda não mediu um Sandbox vazio, como no primeiro Job de uma Spec nova.
+Sem `--detach`, o `bencher run` então imprime uma linha que começa com `No instruction count`, mesmo que só algumas iterações não tenham contagens: execute-o de novo.
+Se a linha continuar em um Runner que você gerencia, a CPU dele pode não ter contadores que o Runner consiga ler.
 
 Compare as contagens só entre execuções que fazem o mesmo trabalho, portanto não com um harness que executa cada benchmark por um tempo fixo, como faz o Criterion.
 As contagens são do Job inteiro, não de cada benchmark nele.
