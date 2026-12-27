@@ -1060,13 +1060,15 @@ mod tests {
 
     // Kills an algorithm taken from the token, so the public key read as an HMAC secret, no
     // signature at all, or another RSA signature by the same key; a key taken from the token or
-    // from where it points; trying every key for a token that names none, or for one that names
-    // a key GitHub does not publish; and a header extension that nothing here understands.
+    // from where it points; trying every key for a token that names none, for one that names a key
+    // GitHub does not publish, or for one that names a published key and is signed with another; and
+    // a header extension that nothing here understands.
     #[tokio::test]
     async fn the_header_chooses_neither_the_algorithm_nor_the_key() {
         let issuer = Issuer::new("key");
         let forger = Issuer::new("key");
-        let server = Server::start(vec![key_set(&[issuer.jwk()])]).await;
+        let other = Issuer::new("other");
+        let server = Server::start(vec![key_set(&[issuer.jwk(), other.jwk()])]).await;
         let actions = github_com(&server.base());
         verify_fresh(&actions, at(0), &issuer).await.unwrap();
         let claims = claims(at(0), &[]);
@@ -1141,7 +1143,11 @@ mod tests {
         let token = issuer.token_with_header(&critical, &claims);
         assert_eq!(check(&verify(&actions, at(0), &token).await), "Header");
 
-        for (kid, expected) in [(None, "KeyId"), (Some("KEY"), "UnknownKey")] {
+        for (kid, expected) in [
+            (None, "KeyId"),
+            (Some("KEY"), "UnknownKey"),
+            (Some("other"), "Signature"),
+        ] {
             let header = Header {
                 kid: kid.map(ToOwned::to_owned),
                 ..issuer.header()
@@ -1507,6 +1513,25 @@ mod tests {
             }
             server.received().await;
         }
+    }
+
+    // Kills an old key that is kept when GitHub publishes another under its ID.
+    #[tokio::test]
+    async fn a_new_key_replaces_the_one_held_under_its_id() {
+        let old = Issuer::new("key");
+        let new = Issuer::new("key");
+        let server = Server::start(vec![key_set(&[old.jwk()]), key_set(&[new.jwk()])]).await;
+        let actions = github_com(&server.base());
+
+        for (seconds, issuer, expected) in [
+            (0, &old, "Ok"),
+            (HOUR, &new, "Ok"),
+            (HOUR, &old, "Signature"),
+        ] {
+            let verified = verify_fresh(&actions, at(seconds), issuer).await;
+            assert_eq!(check(&verified), expected, "{seconds}");
+        }
+        server.received().await;
     }
 
     // Kills following a redirect, reading a body of any size, waiting without an end, and taking an
