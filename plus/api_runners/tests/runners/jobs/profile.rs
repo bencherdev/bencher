@@ -10,6 +10,7 @@ use bencher_schema::{
     context::{ArtifactLimit, ArtifactLimits},
     model::runner::settle_until_shutdown,
 };
+use futures::FutureExt as _;
 use hegel::{TestCase, generators as gs};
 use http::StatusCode;
 use tokio::sync::oneshot;
@@ -1838,6 +1839,9 @@ enum Loss {
     Silence,
 }
 
+/// Whether a job asks for a profile, and whether its runner is lost with it.
+const LOST_JOBS: [(bool, bool); 3] = [(false, false), (true, false), (true, true)];
+
 /// The lab and the runner of [`only_silence_past_the_deadline_costs_a_result`], with the runtime that
 /// holds them.
 struct Lossy {
@@ -1874,14 +1878,18 @@ impl Lossy {
 /// already measured is never lost to its profile.
 #[hegel::standalone_function]
 // The iteration ended while the server was down for longer than all the time it had.
-#[hegel::explicit_test_case(loss = Loss::Outage, down = 300i64, back = 5i64, heartbeat = 90i64, grace = 60i64, timeout = 60i32, used = 10i64, earlier = false)]
-#[hegel::explicit_test_case(loss = Loss::Outage, down = 300i64, back = 5i64, heartbeat = 5i64, grace = 60i64, timeout = 60i32, used = 10i64, earlier = true)]
+#[hegel::explicit_test_case(loss = Loss::Outage, down = 300i64, back = 5i64, heartbeat = 90i64, grace = 60i64, timeout = 60i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Outage, down = 300i64, back = 5i64, heartbeat = 5i64, grace = 60i64, timeout = 60i32, used = 10i64, earlier = true, jobs = LOST_JOBS.to_vec())]
 // Its time runs out just before the runner is back, and just after.
-#[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 30i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false)]
-#[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 31i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false)]
+#[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 30i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 31i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
 // Its time runs out on a channel that is still open.
-#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 30i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = false)]
-#[hegel::explicit_test_case(loss = Loss::Disconnect, down = 0i64, back = 39i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = true)]
+#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 30i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Disconnect, down = 0i64, back = 39i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = true, jobs = LOST_JOBS.to_vec())]
+// Its runner is back once the heartbeat timeout closed the silent channel, within the grace period,
+// and past it. The second closes in the first second past, before the server's look ends a profile.
+#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 5i64, heartbeat = 4i64, grace = 5i64, timeout = 30i32, used = 60i64, earlier = false, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 7i64, heartbeat = 6i64, grace = 5i64, timeout = 30i32, used = 60i64, earlier = true, jobs = LOST_JOBS.to_vec())]
 fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Option<Lossy>) {
     let loss = tc.draw(gs::sampled_from(vec![
         Loss::Outage,
@@ -1895,6 +1903,8 @@ fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Optio
     let timeout = tc.draw(gs::integers::<i32>().min_value(20).max_value(60));
     let used = tc.draw(gs::integers::<i64>().min_value(0).max_value(60));
     let earlier = tc.draw(gs::booleans());
+    // 1 job, since each may start a server.
+    let jobs = tc.draw(gs::sampled_from(LOST_JOBS.map(|job| vec![job]).to_vec()));
     // A case that fails leaves nothing behind.
     let Lossy {
         runtime,
@@ -1911,8 +1921,7 @@ fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Optio
         lab = Box::pin(lab.stop_and_start()).await;
         tokio::time::pause();
 
-        // Whether the job asks for a profile, and whether the runner is lost with it.
-        for (profile, with_profile) in [(false, false), (true, false), (true, true)] {
+        for (profile, with_profile) in jobs {
             runner = runner.reconnect(&lab).await;
             let iterations = 1 + u32::from(earlier);
             let job = lab.job(
@@ -1947,7 +1956,12 @@ fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Optio
                 Loss::Silence => {},
             }
             lab.pass(back).await;
-            if loss != Loss::Silence || back >= heartbeat {
+            let closed = back >= heartbeat;
+            if loss == Loss::Silence && closed {
+                // The server closes the channel once it has processed what the job measured.
+                runner.closed_by_now().await;
+            }
+            if loss != Loss::Silence || closed {
                 runner = runner.reconnect(&lab).await;
             }
             runner
@@ -2086,6 +2100,26 @@ impl FakeRunner {
     async fn hang_up(&mut self) {
         self.disconnect().await;
         while let Some(Ok(_)) = self.ws.next().await {}
+    }
+
+    /// Wait, up to 10 seconds of the wall clock, until the server closes the channel with no more
+    /// time on its timers, which are paused.
+    async fn closed_by_now(&mut self) {
+        let start = std::time::Instant::now();
+        let next = loop {
+            if let Some(next) = self.ws.next().now_or_never() {
+                break next;
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "Expected the channel to close by now"
+            );
+            tokio::task::yield_now().await;
+        };
+        assert!(
+            matches!(next, None | Some(Ok(Message::Close(_)) | Err(_))),
+            "Expected the channel to close by now, got: {next:?}"
+        );
     }
 
     async fn finish(&mut self, execution: JobUuid, results: Vec<JsonIterationOutput>) {
