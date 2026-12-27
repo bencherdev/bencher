@@ -20,22 +20,28 @@ use async_trait::async_trait;
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions,
     helpers::{
-        assert_database_locked, insert_sso, oauth_server, seed_cli_authorization,
-        seed_oauth_authorization, unreachable_smtp, user_organizations,
+        assert_database_locked, cli_authorization, insert_sso, oauth_server,
+        seed_cli_authorization, seed_oauth_authorization, unreachable_smtp, user_organizations,
     },
     session_cookie,
 };
 use bencher_json::{
-    Clock, DateTime, Email, EmailHash, InviteSecret, JsonSession, JsonSignInAs, JsonSignInEmail,
-    JsonSignedIn, LinkSecret, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel, Secret,
-    SessionMethod, SessionToken, SessionTokenHash, SignInCode, SignInCodeHash, TRIES_LEFT,
-    system::config::JsonRateLimiting,
+    Clock, DateTime, Email, EmailHash, InviteSecret, JsonSession, JsonSetupChoice, JsonSignInAs,
+    JsonSignInEmail, JsonSignedIn, LinkSecret, OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash,
+    OrganizationUuid, PlanLevel, Secret, SessionMethod, SessionToken, SessionTokenHash, SignInCode,
+    SignInCodeHash, TRIES_LEFT, system::config::JsonRateLimiting,
 };
 use bencher_schema::{
-    context::{RateLimiting, Turnstile},
-    model::user::{
-        session::cookie::{PendingCookie, SessionCookie},
-        sign_in::{CodeKey, InsertPendingSignIn, SignInContext},
+    context::{DbConnection, RateLimiting, Turnstile},
+    model::{
+        project::ProjectId,
+        user::{
+            UserId,
+            oauth_authorization::QueryOAuthAuthorization,
+            oauth_setup::QueryOAuthSetup,
+            session::cookie::{PendingCookie, SessionCookie},
+            sign_in::{CodeKey, InsertPendingSignIn, SignInContext},
+        },
     },
     schema,
 };
@@ -1123,6 +1129,106 @@ async fn cli_request_is_carried_without_oauth_config() {
     )
     .await;
     assert_eq!(user.authorization, Some(authorization));
+}
+
+// Kills a sign-in that lands on the console in place of a setup that its user pressed Approve on,
+// paid for, or came back to late, and one that lands on a request which says nothing any more.
+#[tokio::test]
+async fn sign_in_keeps_a_request_for_as_long_as_its_setup() {
+    let (server, log) = test_server(TestServerOptions::default()).await;
+    let member = server.signup("Member", "member@example.com").await;
+    let organization = server.create_org(&member, "Member Org").await;
+    let project = server
+        .create_project(&member, &organization, "Widgets")
+        .await;
+    let conn = &mut server.db_conn();
+    let user_id = schema::user::table
+        .filter(schema::user::uuid.eq(member.uuid))
+        .select(schema::user::id)
+        .first::<UserId>(conn)
+        .expect("No user");
+    let project_id = schema::project::table
+        .filter(schema::project::uuid.eq(project.uuid))
+        .select(schema::project::id)
+        .first::<ProjectId>(conn)
+        .expect("No project");
+    let now = DateTime::now();
+    let ago = |minutes: i64| {
+        DateTime::try_from(now.timestamp() - minutes * MINUTE).expect("Invalid time")
+    };
+    let press = |conn: &mut DbConnection, uuid, time| {
+        QueryOAuthSetup::press(conn, uuid, user_id, time, setup_choice(), time)
+            .expect("Failed to press")
+            .expect("The request ended");
+    };
+    let code = |conn: &mut DbConnection, uuid, time| {
+        let code_hash = OAuthCodeHash::from(&OAuthCode::generate());
+        QueryOAuthSetup::code(conn, uuid, &code_hash, time)
+            .expect("Failed to make a code")
+            .expect("The request ended");
+    };
+
+    let pending = seed_setup(conn, now);
+    let checkout = seed_setup(conn, now);
+    press(conn, checkout, now);
+    QueryOAuthSetup::checkout(
+        conn,
+        checkout,
+        &"cs_test".parse().expect("Invalid session"),
+        now,
+    )
+    .expect("Failed to record the checkout")
+    .expect("The request ended");
+    let approved = seed_setup(conn, now);
+    press(conn, approved, now);
+    code(conn, approved, now);
+    let code_ended = seed_setup(conn, ago(10));
+    press(conn, code_ended, ago(10));
+    code(conn, code_ended, ago(10));
+    let redeemed = seed_setup(conn, now);
+    press(conn, redeemed, now);
+    code(conn, redeemed, now);
+    QueryOAuthSetup::redeem(conn, redeemed, project_id, now)
+        .expect("Failed to redeem")
+        .expect("The request ended");
+    let denied = seed_setup(conn, now);
+    QueryOAuthAuthorization::deny(conn, denied, now).expect("Failed to deny");
+    let ended = seed_setup(conn, ago(40));
+
+    let closed = [approved, code_ended, redeemed, denied, ended];
+    for uuid in [pending, checkout].into_iter().chain(closed) {
+        assert_eq!(carried(&server, &log, uuid).await, Some(uuid));
+    }
+
+    diesel::delete(schema::oauth_setup::table)
+        .execute(conn)
+        .expect("Failed to delete the setups");
+    for uuid in closed {
+        assert_eq!(carried(&server, &log, uuid).await, None);
+    }
+}
+
+// Kills a sign-in that lands on a request with no setup which was answered or has expired.
+#[tokio::test]
+async fn sign_in_drops_an_ended_request_without_a_setup() {
+    let (server, log) = test_server(TestServerOptions::default()).await;
+    server.signup("Member", "member@example.com").await;
+    let now = DateTime::now();
+    let answered = seed_cli_authorization(&server, now);
+    let code_hash = OAuthCodeHash::from(&OAuthCode::generate());
+    diesel::update(
+        schema::oauth_authorization::table.filter(schema::oauth_authorization::uuid.eq(answered)),
+    )
+    .set(schema::oauth_authorization::code_hash.eq(code_hash))
+    .execute(&mut server.db_conn())
+    .expect("Failed to answer");
+    assert_eq!(carried(&server, &log, answered).await, None);
+
+    let expired = seed_cli_authorization(
+        &server,
+        DateTime::try_from(now.timestamp() - 40 * MINUTE).expect("Invalid time"),
+    );
+    assert_eq!(carried(&server, &log, expired).await, None);
 }
 
 // A sign-in finished by "Sign in as", in a browser other than the one that started it, carries
@@ -2383,6 +2489,34 @@ async fn prove_with(
     let pending = pending_cookie(resp.headers()).expect("No pending cookie");
     let (code, _link) = log.sign_in();
     signed_in(server, redeem_code(server, Some(&pending), &code).await).await
+}
+
+/// The request that a sign-in which started from `authorization` returns to.
+async fn carried(
+    server: &TestServer,
+    log: &LogCapture,
+    authorization: OAuthAuthorizationUuid,
+) -> Option<OAuthAuthorizationUuid> {
+    let body = json!({"email": "member@example.com", "authorization": authorization});
+    prove_with(server, log, &body).await.authorization
+}
+
+/// The Bencher CLI's request with a setup, as `/oauth/authorize` leaves one at `now`.
+fn seed_setup(conn: &mut DbConnection, now: DateTime) -> OAuthAuthorizationUuid {
+    let proposal = serde_json::from_value(json!({
+        "repositories": [],
+        "name": "widgets",
+        "workflow_projects": [],
+    }))
+    .expect("Invalid proposal");
+    cli_authorization()
+        .insert_with_setup(conn, proposal, now)
+        .expect("Failed to insert a request with a setup")
+}
+
+fn setup_choice() -> JsonSetupChoice {
+    serde_json::from_value(json!({"name": "widgets", "visibility": "public"}))
+        .expect("Invalid choice")
 }
 
 /// A whole sign-in for `email` from the console, proven by its code or its link with the browser's

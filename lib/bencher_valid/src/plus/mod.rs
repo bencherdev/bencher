@@ -32,6 +32,7 @@ mod setup;
 mod sha256;
 mod timeout;
 mod update_channel;
+mod visible;
 mod year;
 
 pub use architecture::Architecture;
@@ -76,4 +77,5 @@ pub use setup::{RepositoryKey, RepositoryUrl, SetupAgent, SetupDirectory, SetupR
 pub use sha256::Sha256;
 pub use timeout::Timeout;
 pub use update_channel::UpdateChannel;
+pub use visible::{app_line, is_visible, setup_line};
 pub use year::ExpirationYear;

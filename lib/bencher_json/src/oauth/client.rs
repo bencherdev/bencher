@@ -1,4 +1,4 @@
-use bencher_valid::{NonEmpty, OAuthRedirectUri, ValidError};
+use bencher_valid::{NonEmpty, OAuthRedirectUri, ValidError, app_line};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -149,32 +149,11 @@ impl JsonOAuthClientMetadata {
 /// A client's name as the consent page may show it: one line of visible text,
 /// at most 64 characters.
 fn display_name(client_name: Option<&str>) -> Option<NonEmpty> {
-    let visible = client_name?
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|c| !c.is_control() && !is_invisible(*c))
-        .collect::<String>();
-    let name = visible
-        .trim()
+    let name = app_line(client_name?)
         .chars()
         .take(MAX_NAME_CHARS)
         .collect::<String>();
     name.trim_end().parse().ok()
-}
-
-/// Invisible formatting characters, which can disguise a name.
-fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
 }
 
 #[cfg(test)]
@@ -333,6 +312,15 @@ mod tests {
             (
                 json!("\u{FFF9}Annotated\u{FFFA}\u{FFFB}\u{180E}"),
                 "Annotated",
+            ),
+            (
+                json!("Turned\u{2067}\u{2069}Around\u{FEFF}"),
+                "TurnedAround",
+            ),
+            // A setup's text hides these too, and the name of an app keeps them
+            (
+                json!("\u{3164}Blank\u{2800}\u{FE0F}"),
+                "\u{3164}Blank\u{2800}\u{FE0F}",
             ),
             (json!("x".repeat(65)), &*"x".repeat(64)),
             (json!(format!("{} y", "x".repeat(63))), &*"x".repeat(63)),

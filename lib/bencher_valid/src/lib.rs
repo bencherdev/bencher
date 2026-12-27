@@ -92,7 +92,7 @@ pub use plus::{
     OAuthTokenHash, OperatingSystem, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
     ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
     RepositoryUrl, RunnerKey, RunnerKeyHash, Sandbox, SetupAgent, SetupDirectory, SetupRemoteName,
-    Sha256, Timeout, UpdateChannel,
+    Sha256, Timeout, UpdateChannel, app_line, is_visible, setup_line,
 };
 pub use pull_request_number::PullRequestNumber;
 pub use resource_id::{IntoResourceId, ResourceId};

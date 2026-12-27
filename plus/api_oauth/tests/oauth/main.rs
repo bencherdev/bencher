@@ -3,3 +3,4 @@
 mod cli;
 mod oauth;
 mod oidc;
+mod setup;

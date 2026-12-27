@@ -4,6 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use super::setup::JsonSetupProposal;
+use crate::ProjectUuid;
+
 crate::typed_uuid::typed_uuid!(OAuthAuthorizationUuid);
 
 /// An app's pending request to connect to a user's account through OAuth.
@@ -19,6 +22,9 @@ pub struct JsonOAuthAuthorization {
     pub redirect: JsonOAuthAuthorizationRedirect,
     pub scopes: Vec<OAuthScope>,
     pub expiration: DateTime,
+    /// What the Bencher CLI proposes to set up. Only a request of `bencher init` has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<JsonOAuthSetup>,
 }
 
 /// The app asking to connect.
@@ -44,6 +50,94 @@ pub struct JsonOAuthAuthorizationRedirect {
     pub host: String,
     /// Whether the answer goes to a program on the user's own computer.
     pub loopback: bool,
+}
+
+/// The setup that a request of the Bencher CLI proposes, and how far it got.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonOAuthSetup {
+    /// Absent once the setup is closed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<JsonSetupProposal>,
+    pub state: OAuthSetupState,
+    /// The CLI's newest promise to listen. Absent when nobody listens now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listener: Option<JsonOAuthListener>,
+    /// When the newest code ends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_expiration: Option<DateTime>,
+    /// The project that the code was exchanged for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectUuid>,
+}
+
+/// How far a setup got. It is open while it is pending, in checkout, or approved, and else closed.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthSetupState {
+    /// Nobody has approved it, or a checkout that the approval needs never began.
+    Pending,
+    /// The person chose, and has a checkout to finish.
+    Checkout,
+    /// A code was made, which may have ended since.
+    Approved,
+    /// The CLI exchanged the code.
+    Redeemed,
+    /// The person denied it.
+    Denied,
+    /// The request expired.
+    Ended,
+}
+
+/// A promise of the Bencher CLI to listen for the answer to its request.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonOAuthListener {
+    pub until: DateTime,
+    /// Which promise this is. A browser is sent to the CLI once for each.
+    pub promise: u32,
+}
+
+/// The Bencher CLI's word that it listens for the answer to its request.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonOAuthListen {
+    /// For how many seconds from now, 5400 at most. 0 says that the CLI stopped.
+    pub seconds: OAuthListenSeconds,
+}
+
+const MAX_LISTEN_SECONDS: u16 = 5400;
+
+/// How long the Bencher CLI listens for the answer to its request.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(try_from = "u16")]
+pub struct OAuthListenSeconds(u16);
+
+#[derive(Debug, thiserror::Error)]
+#[error("The CLI listens for {MAX_LISTEN_SECONDS} seconds at most, not {0}")]
+pub struct OAuthListenSecondsError(u16);
+
+impl TryFrom<u16> for OAuthListenSeconds {
+    type Error = OAuthListenSecondsError;
+
+    fn try_from(seconds: u16) -> Result<Self, Self::Error> {
+        (seconds <= MAX_LISTEN_SECONDS)
+            .then_some(Self(seconds))
+            .ok_or(OAuthListenSecondsError(seconds))
+    }
+}
+
+impl From<OAuthListenSeconds> for u16 {
+    fn from(seconds: OAuthListenSeconds) -> Self {
+        seconds.0
+    }
 }
 
 /// A user's answer to an app's request to connect.

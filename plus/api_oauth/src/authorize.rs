@@ -3,8 +3,9 @@ use std::net::IpAddr;
 use bencher_cimd::{OAuthClientError, Throttled};
 use bencher_endpoint::{CorsResponse, Endpoint, Get};
 use bencher_json::{
-    NonEmpty, OAuthAuthorizationUuid, OAuthClientId, OAuthCodeChallenge, OAuthDevice, OAuthMaxAge,
-    OAuthNonce, OAuthRedirectUri, OAuthRequestState, OAuthResource, OAuthScope, OAuthScopes,
+    JsonSetupProposal, NonEmpty, OAuthAuthorizationUuid, OAuthClientId, OAuthCodeChallenge,
+    OAuthDevice, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRequestState, OAuthResource,
+    OAuthScope, OAuthScopes,
 };
 use bencher_schema::{
     context::{ApiContext, OAuthServer},
@@ -36,6 +37,11 @@ const NONCE: &str = "nonce";
 const MAX_AGE: &str = "max_age";
 const PROMPT: &str = "prompt";
 const DEVICE: &str = "device";
+/// The Bencher CLI's alone, so it is not one of [`PARAMETERS`]: an outside app may repeat it, as any
+/// parameter that this server does not know.
+const SETUP: &str = "setup";
+/// The most bytes of a setup.
+const MAX_SETUP: usize = 4096;
 /// The console page that shows the Bencher CLI its code, when it cannot listen on loopback.
 const CODE_PAGE_PATH: &str = "/auth/cli";
 const PARAMETERS: [&str; 12] = [
@@ -176,7 +182,8 @@ async fn authorize(
         device,
         nonce,
         max_age,
-    } = Asked::new(authority, &client_id, &params, nonce, max_age).map_err(refuse)?;
+        setup,
+    } = Asked::new(authority, &client_id, query, &params, nonce, max_age).map_err(refuse)?;
 
     let authorization = NewOAuthAuthorization {
         client_id: client_id.clone(),
@@ -192,7 +199,12 @@ async fn authorize(
         refresh: client.refresh,
     };
     let now = context.clock.now();
-    write_transaction!(context, |conn| authorization.insert(conn, now)).map_err(|error| {
+    write_transaction!(context, |conn| if let Some(proposal) = setup {
+        authorization.insert_with_setup(conn, proposal, now)
+    } else {
+        authorization.insert(conn, now)
+    })
+    .map_err(|error| {
         let error = issue_error(
             "Failed to record an OAuth authorization request",
             "Failed to record an OAuth authorization request:",
@@ -215,12 +227,14 @@ struct Asked {
     device: Option<OAuthDevice>,
     nonce: Option<OAuthNonce>,
     max_age: Option<OAuthMaxAge>,
+    setup: Option<JsonSetupProposal>,
 }
 
 impl Asked {
     fn new(
         authority: &Authority<'_>,
         client_id: &OAuthClientId,
+        query: &str,
         params: &Params<'_>,
         nonce: Option<OAuthNonce>,
         max_age: Option<OAuthMaxAge>,
@@ -246,6 +260,7 @@ impl Asked {
                 device: None,
                 nonce,
                 max_age,
+                setup: None,
             });
         }
         // The Bencher CLI acts for the REST API, which is no resource it names, and it signs in
@@ -258,14 +273,34 @@ impl Asked {
             .ok()
             .flatten()
             .ok_or(AuthorizeError::Device)?;
+        let scope = cli_scopes(params.get(SCOPE));
+        let setup = setup(query)?;
+        if setup.is_some() && scope.permits(OAuthScope::Admin) {
+            return Err(AuthorizeError::Setup);
+        }
         Ok(Self {
             resource: OAuthResource::rest(authority.issuer()),
-            scope: cli_scopes(params.get(SCOPE)),
+            scope,
             device: Some(device),
             nonce: None,
             max_age: None,
+            setup,
         })
     }
+}
+
+/// What a request of the Bencher CLI proposes to set up, if anything.
+fn setup(query: &str) -> Result<Option<JsonSetupProposal>, AuthorizeError> {
+    let params = Params::parse(query.as_bytes(), &[SETUP]).ok_or(AuthorizeError::Repeated)?;
+    params
+        .get(SETUP)
+        .map(|setup| {
+            (setup.len() <= MAX_SETUP)
+                .then(|| serde_json::from_str(setup).ok())
+                .flatten()
+                .ok_or(AuthorizeError::Setup)
+        })
+        .transpose()
 }
 
 /// Why consent cannot do what a request's `prompt` asks, if it cannot.
@@ -448,6 +483,7 @@ enum AuthorizeError {
     Nonce,
     MaxAge,
     Device,
+    Setup,
     ConsentRequired,
     LoginRequired,
     Server,
@@ -479,7 +515,8 @@ impl AuthorizeError {
             | Self::CodeChallenge
             | Self::Nonce
             | Self::MaxAge
-            | Self::Device => "invalid_request",
+            | Self::Device
+            | Self::Setup => "invalid_request",
             Self::Client | Self::ClientFetch | Self::ClientDocument => "invalid_client",
             Self::Throttled | Self::ClientBusy | Self::Unavailable => "temporarily_unavailable",
             Self::RedirectUri => "invalid_redirect_uri",
@@ -512,6 +549,7 @@ impl AuthorizeError {
             Self::Device => {
                 "The device parameter must be the device's hostname: 1 to 64 ASCII letters, digits, ., -, or _, starting with a letter or digit"
             },
+            Self::Setup => "The setup parameter is not valid",
             Self::ConsentRequired => "The user is always asked for consent",
             Self::LoginRequired => "The user cannot be asked to sign in again",
             Self::Server | Self::Unavailable => {
@@ -532,7 +570,8 @@ impl AuthorizeError {
             | Self::CodeChallenge
             | Self::Nonce
             | Self::MaxAge
-            | Self::Device => Reason::InvalidRequest,
+            | Self::Device
+            | Self::Setup => Reason::InvalidRequest,
             Self::Client => Reason::InvalidClient,
             Self::ClientFetch => Reason::ClientFetch,
             Self::ClientDocument => Reason::ClientDocument,

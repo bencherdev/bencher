@@ -1,13 +1,13 @@
 use bencher_json::{
     DateTime, JsonOAuthAuthorization, JsonOAuthAuthorizationClient, JsonOAuthAuthorizationRedirect,
-    JsonSetupProposal, NonEmpty, OAuthAuthorizationUuid, OAuthClientId, OAuthCodeChallenge,
-    OAuthCodeHash, OAuthDevice, OAuthGrantUuid, OAuthMaxAge, OAuthNonce, OAuthRedirectUri,
-    OAuthRequestState, OAuthResource, OAuthScopes,
+    JsonOAuthSetup, JsonSetupProposal, NonEmpty, OAuthAuthorizationUuid, OAuthClientId,
+    OAuthCodeChallenge, OAuthCodeHash, OAuthDevice, OAuthGrantUuid, OAuthMaxAge, OAuthNonce,
+    OAuthRedirectUri, OAuthRequestState, OAuthResource, OAuthScopes, ProjectUuid,
 };
 use chrono::TimeDelta;
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
-    QueryDsl as _, RunQueryDsl as _,
+    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
     dsl::{exists, not},
 };
 
@@ -71,6 +71,29 @@ impl QueryOAuthAuthorization {
     ) -> diesel::QueryResult<Self> {
         schema::oauth_authorization::table
             .filter(schema::oauth_authorization::uuid.eq(uuid))
+            .first(conn)
+    }
+
+    /// The request with its setup, and the project that the setup's code was exchanged for.
+    pub fn with_setup(
+        conn: &mut DbConnection,
+        uuid: OAuthAuthorizationUuid,
+    ) -> diesel::QueryResult<(Self, Option<QueryOAuthSetup>, Option<ProjectUuid>)> {
+        schema::oauth_authorization::table
+            .left_join(
+                schema::oauth_setup::table
+                    .on(schema::oauth_setup::authorization.eq(schema::oauth_authorization::uuid)),
+            )
+            .left_join(
+                schema::project::table
+                    .on(schema::oauth_setup::project_id.eq(schema::project::id.nullable())),
+            )
+            .filter(schema::oauth_authorization::uuid.eq(uuid))
+            .select((
+                schema::oauth_authorization::all_columns,
+                Option::<QueryOAuthSetup>::as_select(),
+                schema::project::uuid.nullable(),
+            ))
             .first(conn)
     }
 
@@ -164,12 +187,16 @@ impl QueryOAuthAuthorization {
         Ok(OAuthAnswer::Recorded(Box::new(authorization)))
     }
 
-    /// Deny a pending request, which deletes it.
+    /// Deny a pending request, which deletes it, but for one with a setup, which says that it was
+    /// denied.
     pub fn deny(
         conn: &mut DbConnection,
         uuid: OAuthAuthorizationUuid,
         now: DateTime,
     ) -> diesel::QueryResult<OAuthAnswer> {
+        if QueryOAuthSetup::exists(conn, uuid)? {
+            return QueryOAuthSetup::deny(conn, uuid, now);
+        }
         let Some(authorization) = Self::live(conn, uuid, now)? else {
             return Ok(OAuthAnswer::Missing);
         };
@@ -251,9 +278,13 @@ impl QueryOAuthAuthorization {
         Ok(query_grant)
     }
 
-    /// The request as the consent page shows it. The Bencher CLI is always verified, and an outside
-    /// app only by the configured `oauth` server.
-    pub fn into_json(self, oauth: Option<&OAuthServer>) -> JsonOAuthAuthorization {
+    /// The request as the consent page shows it, with its `setup`, if any. The Bencher CLI is always
+    /// verified, and an outside app only by the configured `oauth` server.
+    pub fn into_json(
+        self,
+        oauth: Option<&OAuthServer>,
+        setup: Option<JsonOAuthSetup>,
+    ) -> JsonOAuthAuthorization {
         let Self {
             id: _,
             uuid,
@@ -294,6 +325,7 @@ impl QueryOAuthAuthorization {
             },
             scopes: scope.iter().collect(),
             expiration,
+            setup,
         }
     }
 

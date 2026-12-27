@@ -119,28 +119,35 @@ impl bencher_endpoint::Registrar for Api {
     }
 }
 
-/// The app's request to connect a sign-in returns to, dropped unless it still waits for an answer.
+/// The app's request to connect a sign-in returns to, dropped unless it still waits for an answer or
+/// has a setup, which says how the request ended.
 #[cfg(feature = "plus")]
 async fn pending_authorization(
     context: &bencher_schema::ApiContext,
     authorization: Option<bencher_json::OAuthAuthorizationUuid>,
 ) -> Result<Option<bencher_json::OAuthAuthorizationUuid>, dropshot::HttpError> {
-    use bencher_schema::model::user::oauth_authorization::QueryOAuthAuthorization;
+    use bencher_schema::model::user::{
+        oauth_authorization::QueryOAuthAuthorization, oauth_setup::QueryOAuthSetup,
+    };
 
     let Some(uuid) = authorization else {
         return Ok(None);
     };
-    let pending = QueryOAuthAuthorization::is_pending(
-        bencher_schema::public_conn!(context),
-        uuid,
-        context.clock.now(),
-    )
-    .map_err(|error| {
-        bencher_schema::error::issue_error(
-            "Failed to find an OAuth authorization request",
-            "Failed to find an OAuth authorization request to sign in to:",
-            error,
-        )
-    })?;
-    Ok(pending.then_some(uuid))
+    let conn = bencher_schema::public_conn!(context);
+    let kept = QueryOAuthSetup::exists(conn, uuid)
+        .and_then(|has_setup| {
+            if has_setup {
+                Ok(true)
+            } else {
+                QueryOAuthAuthorization::is_pending(conn, uuid, context.clock.now())
+            }
+        })
+        .map_err(|error| {
+            bencher_schema::error::issue_error(
+                "Failed to find an OAuth authorization request",
+                "Failed to find an OAuth authorization request to sign in to:",
+                error,
+            )
+        })?;
+    Ok(kept.then_some(uuid))
 }
