@@ -66,6 +66,10 @@ pub struct JsonNewRun {
     /// End time for the report. Must be an ISO 8601 formatted string.
     pub end_time: DateTime,
     /// Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version.
+    /// Each item is an iteration.
+    /// A report stores its first 1,024 iterations, counted after a `fold`, and at most 65,536 rows,
+    /// where each metric is 1 row and each threshold that checks it is 1 more.
+    /// The rest is skipped with a `metric` report warning.
     pub results: Vec<String>,
     /// The Bencher Metric Format (BMF) version these results are written in.
     /// The accepted versions are 0 or 1.

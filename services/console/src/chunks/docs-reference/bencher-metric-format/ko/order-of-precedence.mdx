@@ -30,6 +30,12 @@
 - 매개변수는 [RFC 8785][rfc 8785]로 정규화되므로,
   키의 순서는 상관없고 `16`, `16.0`, `1.6e1`은 같은 값입니다.
 
+보고서는 폴드 이후에 센 최대 `1024`개의 반복과 `65536`개의 행을 저장합니다.
+각 메트릭이 한 행이고, 이를 검사하는 각 [임계값][threshold]이 한 행을 더합니다.
+반복은 순서대로, 각 반복 안에서는 벤치마크, 그 변형, 그 측정을 항상 같은 순서로 저장합니다.
+측정은 모든 메트릭과 함께 저장되거나 전혀 저장되지 않습니다.
+들어가지 않는 첫 번째 측정부터는 모두 건너뜁니다.
+
 제한을 벗어난 벤치마크, 측정 또는 메트릭 이름은 건너뛰며,
 매개변수가 제한을 벗어난 변형도 마찬가지로 건너뜁니다.
 보고서는 각각을 warning에 집계합니다.
@@ -41,6 +47,7 @@
 [suppressing alerts]: /ko/docs/concepts/thresholds/#suppressing-alerts
 [measure]: /ko/docs/concepts/benchmarking/#measure
 [metric]: /ko/docs/concepts/benchmarking/#metric
+[threshold]: /ko/docs/concepts/thresholds/
 [parameters]: /ko/docs/concepts/benchmarking/#parameters
 [job]: /ko/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

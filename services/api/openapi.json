@@ -16401,7 +16401,7 @@
             ]
           },
           "results": {
-            "description": "Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version.",
+            "description": "Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version. Each item is an iteration. A report stores its first 1,024 iterations, counted after a `fold`, and at most 65,536 rows, where each metric is 1 row and each threshold that checks it is 1 more. The rest is skipped with a `metric` report warning.",
             "type": "array",
             "items": {
               "type": "string"
@@ -16534,7 +16534,7 @@
             ]
           },
           "results": {
-            "description": "Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version.",
+            "description": "Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version. Each item is an iteration. A report stores its first 1,024 iterations, counted after a `fold`, and at most 65,536 rows, where each metric is 1 row and each threshold that checks it is 1 more. The rest is skipped with a `metric` report warning.",
             "type": "array",
             "items": {
               "type": "string"

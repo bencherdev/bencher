@@ -488,7 +488,7 @@ impl ApiCounter {
 
             Self::MetricsCreate(_) => "Counts the number of metrics created",
             Self::MetricNamesDropped => {
-                "Counts the named metric values dropped over the per measure cap"
+                "Counts the named metric values dropped over the per measure cap or a report's limits"
             },
             Self::ActiveSeriesBilled => "Counts the number of active series successfully billed",
             Self::ActiveSeriesBilledFailed => "Counts the number of active series billing failures",

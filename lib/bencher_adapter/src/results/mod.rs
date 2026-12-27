@@ -664,6 +664,92 @@ mod test_results_array {
         assert_eq!(replaced, reported - held);
     }
 
+    /// A cut keeps the first results that fit, by benchmark, variant, and measure, whole measures
+    /// only, and counts all of the rest as skipped.
+    ///
+    /// Kills: a cut in another order, one that goes on after the first that does not fit, one that
+    /// keeps a part of a measure, a variant or a benchmark that is left empty, what holds nothing
+    /// and is never cut or never counted, and rows that are taken but not given back to the caller.
+    #[hegel::test]
+    fn property_cut_keeps_the_first_that_fit(tc: TestCase) {
+        let mut results = tc.draw(payload(BmfVersion::V1));
+        for (index, benchmark) in ["empty", "parse"].into_iter().enumerate() {
+            if tc.draw(gs::booleans()) {
+                let entries = results.inner.entry(benchmark.parse().unwrap()).or_default();
+                for parameters in tc.draw(gs::subsequences(vec![r#"{"a":1}"#, r#"{"z":1}"#])) {
+                    let metrics = entries.or_default(parameters.parse().unwrap());
+                    if tc.draw(gs::booleans()) {
+                        let measure = format!("nameless-{index}").parse().unwrap();
+                        metrics.inner.or_default(measure);
+                    }
+                }
+            }
+        }
+        let checked: MeasureNameId = "latency".parse().unwrap();
+        let checks = tc.draw(gs::integers::<usize>().max_value(3));
+        let rows = |measure: &MeasureNameId, metric: &AdapterMetric| {
+            metric.inner.len() + if *measure == checked { checks } else { 0 }
+        };
+        let mut left = tc.draw(gs::integers::<usize>().max_value(24));
+
+        // Each result in order, with the rows it takes and what it counts as once it is cut.
+        let mut all = Vec::new();
+        for (benchmark, entries) in &results.inner {
+            let benchmarks = Skipped {
+                benchmarks: 1,
+                ..Skipped::default()
+            };
+            if entries.is_empty() {
+                all.push(((benchmark.clone(), None, None), 1, benchmarks));
+            }
+            for (parameters, metrics) in entries {
+                let place = |measure| (benchmark.clone(), Some(parameters.clone()), measure);
+                let variants = Skipped {
+                    variants: 1,
+                    ..Skipped::default()
+                };
+                if metrics.inner.is_empty() {
+                    all.push((place(None), 1, variants));
+                }
+                for (measure, metric) in &metrics.inner {
+                    let cut = Skipped {
+                        measures: usize::from(metric.inner.is_empty()),
+                        metrics: metric.inner.len(),
+                        ..Skipped::default()
+                    };
+                    let place = place(Some((measure.clone(), metric.clone())));
+                    all.push((place, rows(measure, metric).max(1), cut));
+                }
+            }
+        }
+        let mut taken = 0;
+        let fit = all
+            .iter()
+            .take_while(|(_, rows, _)| {
+                taken += rows;
+                taken <= left
+            })
+            .count();
+        let (kept, cut) = all.split_at(fit);
+        let rest = if cut.is_empty() { left - taken } else { 0 };
+
+        let actual = results.cut(&mut left, |_, measure, metric| rows(measure, metric));
+
+        let mut expected = AdapterResults::default().inner;
+        for ((benchmark, parameters, measure), ..) in kept.iter().cloned() {
+            let entries = expected.entry(benchmark).or_default();
+            if let Some(parameters) = parameters {
+                entries.or_default(parameters).inner.extend(measure);
+            }
+        }
+        assert_eq!(results.inner, expected);
+        let skipped = cut
+            .iter()
+            .fold(Skipped::default(), |sum, (.., skipped)| sum + *skipped);
+        assert_eq!(actual, skipped);
+        assert_eq!(left, rest);
+    }
+
     /// A payload's values over few enough names that two payloads often report the same one, with
     /// what it skipped and the unit it names a measure in.
     #[hegel::composite]

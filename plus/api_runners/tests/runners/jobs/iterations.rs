@@ -62,6 +62,27 @@ async fn job_stores_one_iteration_per_run() {
     assert_eq!(warnings(&server, report_id), Vec::new());
 }
 
+/// A job with more runs than a report stores keeps its first 1,024, and is processed with a warning
+/// of the rest.
+///
+/// Kills: a job that fails at its end for its number of runs, or that stores all of them.
+#[tokio::test]
+async fn job_stores_its_first_1_024_runs() {
+    let results = (0..1_026)
+        .map(|run| stdout(&v0("bench", "latency", f64::from(run))))
+        .collect();
+    let (server, report_id) = process_job("many-runs", serde_json::json!({}), results).await;
+
+    let expected = (0..1_024)
+        .map(|run| value(run, "bench", "latency", f64::from(run)))
+        .collect::<Vec<_>>();
+    assert_eq!(stored(&server, report_id), expected);
+    assert_eq!(
+        warnings(&server, report_id),
+        [(ReportWarningResource::Metric, ReportWarningAction::Skip, 2)]
+    );
+}
+
 /// A BMF v0 measure that 2 files of 1 run report takes the later file in the job's file order,
 /// whole, and the report counts each replaced value.
 ///

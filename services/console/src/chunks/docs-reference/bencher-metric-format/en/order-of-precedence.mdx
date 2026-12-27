@@ -30,6 +30,12 @@ The order of precedence for identifying a [Measure][measure] is as follows:
 - Parameters are canonicalized with [RFC 8785][rfc 8785],
   so the order of their keys does not matter, and `16`, `16.0`, and `1.6e1` are the same value.
 
+A Report stores at most `1024` iterations, counted after a fold, and `65536` rows:
+each Metric is one row, and each [Threshold][threshold] that checks it is one more.
+It takes the iterations in order, and in each one the Benchmarks, their Variants, and their Measures, always in the same order.
+A Measure is stored with all of its Metrics or not at all.
+The first one that does not fit is skipped, with everything after it.
+
 A Benchmark, Measure, or Metric name that breaks its limits is skipped,
 as is a Variant whose Parameters break theirs,
 and the Report counts each one in its warnings.
@@ -41,6 +47,7 @@ A Metric whose value is not a number fails the whole payload.
 [suppressing alerts]: /docs/concepts/thresholds/#suppressing-alerts
 [measure]: /docs/concepts/benchmarking/#measure
 [metric]: /docs/concepts/benchmarking/#metric
+[threshold]: /docs/concepts/thresholds/
 [parameters]: /docs/concepts/benchmarking/#parameters
 [job]: /docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

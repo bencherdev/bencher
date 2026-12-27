@@ -7,16 +7,16 @@ use std::{
 use bencher_adapter::{
     AdapterError, AdapterResults, AdapterResultsArray, Settings as AdapterSettings,
     results::{
-        adapter_metrics::{AdapterMetrics, NamedMap},
-        adapter_results::{MeasureUnits, Skipped},
+        adapter_metrics::{AdapterMetric, AdapterMetrics, NamedMap},
+        adapter_results::{BenchmarkEntries, MeasureUnits, Skipped},
     },
 };
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MetricName, NameId,
     ParameterKey, ParameterSet, ResourceName, Slug,
     project::report::{
-        Adapter, Iteration, JsonAverage, JsonFold, JsonReportSettings, MeasureFilter, ParseOutcome,
-        ReportWarningResource,
+        Adapter, Iteration, JsonAverage, JsonFold, JsonReportSettings, MAX_REPORT_ITERATIONS,
+        MAX_REPORT_ROWS, MeasureFilter, ParseOutcome, ReportWarningResource,
     },
 };
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
@@ -192,33 +192,7 @@ impl ReportResults {
                 .await?;
         }
 
-        // The adapter counts; the log line and the counter are here because this is
-        // where the providers are in scope.
         let skipped = results_array.skipped();
-        let report_id = self.report_id;
-        if !skipped.is_empty() {
-            slog::warn!(
-                log,
-                "Skipped what failed to parse or passed the per measure cap for report ({report_id}): {skipped:?}"
-            );
-        }
-        let Skipped {
-            benchmarks,
-            variants,
-            measures,
-            metrics,
-        } = skipped;
-        #[cfg(feature = "otel")]
-        if metrics > 0 {
-            bencher_otel::ApiMeter::increment_by(
-                bencher_otel::ApiCounter::MetricNamesDropped,
-                u64::try_from(metrics).unwrap_or(u64::MAX),
-            );
-        }
-        warnings.skip_with_count(ReportWarningResource::Benchmark, benchmarks);
-        warnings.skip_with_count(ReportWarningResource::Variant, variants);
-        warnings.skip_with_count(ReportWarningResource::Measure, measures);
-        warnings.skip_with_count(ReportWarningResource::Metric, metrics);
 
         // Fold is a BMF v0 operation and nothing else: the mean of per iteration
         // `p99` values is not the `p99` of the pooled sample. A v1 payload with fold
@@ -244,10 +218,14 @@ impl ReportResults {
             warnings.ignore_with_count(ReportWarningResource::Fold, 1);
         }
 
-        // The whole report is parsed, so its family is counted before the first verdict.
-        if report_version.version == BmfVersion::V1 {
-            self.family = Some(self.count_family(context, &results_array).await?);
-        }
+        // The whole report is parsed, so it is cut, and its family is counted, before the first
+        // verdict.
+        let checks = self.checks(context, &results_array).await?;
+        let cut = cut_results(&mut results_array, &checks);
+        let family = (report_version.version == BmfVersion::V1)
+            .then(|| count_family(&results_array, &checks));
+        self.family = family;
+        self.warn_of_skipped(log, skipped + cut, warnings);
 
         for (iteration, results) in results_array {
             self.results(
@@ -565,63 +543,80 @@ impl ReportResults {
         }))
     }
 
-    /// Count each check a threshold will make in the report into its family, whether or not
-    /// the line has the history to test. A measure the project does not hold yet has no
-    /// threshold, so it is looked up and never created.
-    async fn count_family(
+    /// The thresholds that check each measure of the results. A measure the project does not hold
+    /// yet has no threshold, so it is looked up and never created.
+    async fn checks(
         &self,
         context: &ApiContext,
         results_array: &[(Iteration, AdapterResults)],
-    ) -> Result<Family, HttpError> {
-        let mut family = Family::default();
+    ) -> Result<Checks<'_>, HttpError> {
+        let mut checks = Checks::new();
         if self.threshold_cache.is_empty() {
-            return Ok(family);
+            return Ok(checks);
         }
         let conn = auth_conn!(context);
-        let mut measure_ids: HashMap<&MeasureNameId, Option<MeasureId>> = HashMap::new();
         for (_, results) in results_array {
-            for (parameters, metrics) in results.inner.values().flatten() {
-                for (measure, metric) in &metrics.inner {
-                    let measure_id = if let Some(measure_id) = measure_ids.get(measure) {
-                        *measure_id
-                    } else {
-                        // A read error must fail the report, not count the measure as not held.
-                        let measure_id = QueryMeasure::find_name_id(measure, |eq_name_id| {
-                            schema::measure::table
-                                .filter(schema::measure::project_id.eq(self.project_id))
-                                .filter(eq_name_id)
-                                .select(schema::measure::id)
-                                .first::<MeasureId>(conn)
-                        })
-                        .optional()
-                        .map_err(|e| {
-                            issue_error(
-                                "Failed to count the report family",
-                                &format!(
-                                    "Failed to resolve a measure to count the family of report ({}):",
-                                    self.report_id
-                                ),
-                                e,
-                            )
-                        })?;
-                        measure_ids.insert(measure, measure_id);
-                        measure_id
-                    };
+            for metrics in results.inner.values().flat_map(BenchmarkEntries::values) {
+                for measure in metrics.inner.keys() {
+                    if checks.contains_key(measure) {
+                        continue;
+                    }
+                    // A read error must fail the report, not count the measure as not held.
+                    let measure_id = QueryMeasure::find_name_id(measure, |eq_name_id| {
+                        schema::measure::table
+                            .filter(schema::measure::project_id.eq(self.project_id))
+                            .filter(eq_name_id)
+                            .select(schema::measure::id)
+                            .first::<MeasureId>(conn)
+                    })
+                    .optional()
+                    .map_err(|e| {
+                        issue_error(
+                            "Failed to count the checks of the report",
+                            &format!(
+                                "Failed to resolve a measure to count the checks of report ({}):",
+                                self.report_id
+                            ),
+                            e,
+                        )
+                    })?;
                     let thresholds = measure_id
                         .and_then(|measure_id| self.threshold_cache.get(&measure_id))
-                        .into_iter()
-                        .flatten();
-                    for threshold in thresholds {
-                        if threshold.checks(parameters)
-                            && metric.inner.contains_key(&threshold.metric)
-                        {
-                            family.count(&threshold.model);
-                        }
-                    }
+                        .map_or(&[][..], Vec::as_slice);
+                    checks.insert(measure.clone(), thresholds);
                 }
             }
         }
-        Ok(family)
+        Ok(checks)
+    }
+
+    /// Log and count what the report skips, and warn of it. The adapter counts what it skipped, but
+    /// only here are the providers in scope.
+    fn warn_of_skipped(&self, log: &Logger, skipped: Skipped, warnings: &mut ReportWarnings) {
+        let report_id = self.report_id;
+        if !skipped.is_empty() {
+            slog::warn!(
+                log,
+                "Skipped what failed to parse or passed a limit for report ({report_id}): {skipped:?}"
+            );
+        }
+        let Skipped {
+            benchmarks,
+            variants,
+            measures,
+            metrics,
+        } = skipped;
+        #[cfg(feature = "otel")]
+        if metrics > 0 {
+            bencher_otel::ApiMeter::increment_by(
+                bencher_otel::ApiCounter::MetricNamesDropped,
+                u64::try_from(metrics).unwrap_or(u64::MAX),
+            );
+        }
+        warnings.skip_with_count(ReportWarningResource::Benchmark, benchmarks);
+        warnings.skip_with_count(ReportWarningResource::Variant, variants);
+        warnings.skip_with_count(ReportWarningResource::Measure, measures);
+        warnings.skip_with_count(ReportWarningResource::Metric, metrics);
     }
 
     /// Resolve each listed measure as a report resolves any measure, creating it if needed, then
@@ -864,6 +859,63 @@ fn number_or_fold(
     };
     let numbered = numbers.into_iter().zip(results_array.inner).collect();
     (numbered, unfoldable)
+}
+
+/// The thresholds that check each measure of a report's results, as the results name it.
+type Checks<'a> = HashMap<MeasureNameId, &'a [Threshold]>;
+
+/// The thresholds that check a metric of a measure at a variant.
+fn checks_of<'a>(
+    checks: &Checks<'a>,
+    parameters: &ParameterSet,
+    measure: &MeasureNameId,
+    metric: &AdapterMetric,
+) -> impl Iterator<Item = &'a Threshold> {
+    let thresholds = checks.get(measure).copied().unwrap_or_default();
+    thresholds.iter().filter(move |threshold| {
+        threshold.checks(parameters) && metric.inner.contains_key(&threshold.metric)
+    })
+}
+
+/// Cut the results to the first ones that a report stores, up to [`MAX_REPORT_ITERATIONS`] and
+/// [`MAX_REPORT_ROWS`], and return what is cut, counted as skipped.
+fn cut_results(
+    results_array: &mut Vec<(Iteration, AdapterResults)>,
+    checks: &Checks<'_>,
+) -> Skipped {
+    let mut cut = Skipped::default();
+    let mut left = MAX_REPORT_ROWS;
+    let mut kept = 0;
+    for (index, (_, results)) in results_array.iter_mut().enumerate() {
+        if index == MAX_REPORT_ITERATIONS {
+            left = 0;
+        }
+        cut = cut
+            + results.cut(&mut left, |parameters, measure, metric| {
+                metric.inner.len() + checks_of(checks, parameters, measure, metric).count()
+            });
+        if left > 0 || !results.is_empty() {
+            kept = index + 1;
+        }
+    }
+    results_array.truncate(kept);
+    cut
+}
+
+/// Count each check a threshold will make in the report into its family, whether or not the line
+/// has the history to test.
+fn count_family(results_array: &[(Iteration, AdapterResults)], checks: &Checks<'_>) -> Family {
+    let mut family = Family::default();
+    for (_, results) in results_array {
+        for (parameters, metrics) in results.inner.values().flatten() {
+            for (measure, metric) in &metrics.inner {
+                for threshold in checks_of(checks, parameters, measure, metric) {
+                    family.count(&threshold.model);
+                }
+            }
+        }
+    }
+    family
 }
 
 /// How a report's results parsed, as the report records it.

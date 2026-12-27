@@ -595,6 +595,52 @@ impl AdapterResults {
         replaced
     }
 
+    /// Keep the first results whose rows fit in the `left` rows, and return what is cut, counted as
+    /// skipped. They are taken by benchmark, variant, and measure, and the first that does not fit
+    /// ends them, so the same results are always cut the same.
+    ///
+    /// `rows` is how many rows a measure takes, which it takes all or none of. A benchmark, a
+    /// variant, or a measure that holds nothing still takes 1, so there is no end of them either.
+    /// The benchmarks are named first, so there is no nameless one.
+    pub fn cut<F>(&mut self, left: &mut usize, rows: F) -> Skipped
+    where
+        F: Fn(&ParameterSet, &MeasureNameId, &AdapterMetric) -> usize,
+    {
+        debug_assert!(
+            self.nameless.is_none(),
+            "results are cut once their benchmarks are named"
+        );
+        let mut cut = Skipped::default();
+        self.inner.retain(|_, entries| {
+            if entries.is_empty() {
+                return takes(left, 1) || {
+                    cut.benchmarks += 1;
+                    false
+                };
+            }
+            entries.retain(|parameters, metrics| {
+                if metrics.inner.is_empty() {
+                    return takes(left, 1) || {
+                        cut.variants += 1;
+                        false
+                    };
+                }
+                metrics.inner.retain(|measure, metric| {
+                    let kept = takes(left, rows(parameters, measure, metric).max(1));
+                    if !kept && metric.inner.is_empty() {
+                        cut.measures += 1;
+                    } else if !kept {
+                        cut.metrics += metric.inner.len();
+                    }
+                    kept
+                });
+                !metrics.inner.is_empty()
+            });
+            !entries.is_empty()
+        });
+        cut
+    }
+
     /// Cut every measure to the per measure cap, counting each name cut as skipped.
     pub(crate) fn truncate(&mut self) {
         for metric in self
@@ -611,6 +657,14 @@ impl AdapterResults {
             self.skipped.metrics += metric.truncate();
         }
     }
+}
+
+/// Take `rows` of the `left` rows, or all that is left when they do not fit. Returns whether they
+/// fit.
+fn takes(left: &mut usize, rows: usize) -> bool {
+    let rest = left.checked_sub(rows);
+    *left = rest.unwrap_or_default();
+    rest.is_some()
 }
 
 /// Keep only the measures `keep` holds to, and whether the benchmark stays: one that held variants

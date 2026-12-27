@@ -59,6 +59,10 @@ pub struct JsonNewReport {
     /// End time for the report. Must be an ISO 8601 formatted string.
     pub end_time: DateTime,
     /// Benchmark harness output, or BMF for the `json` adapters, read at the report's BMF version.
+    /// Each item is an iteration.
+    /// A report stores its first 1,024 iterations, counted after a `fold`, and at most 65,536 rows,
+    /// where each metric is 1 row and each threshold that checks it is 1 more.
+    /// The rest is skipped with a `metric` report warning.
     pub results: Vec<String>,
     /// The Bencher Metric Format (BMF) version this report is written in.
     /// The accepted versions are 0 or 1.
@@ -510,6 +514,12 @@ pub struct JsonReportSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub benchmark_prefix: Option<BenchmarkPrefix>,
 }
+
+/// The most iterations a report stores.
+pub const MAX_REPORT_ITERATIONS: usize = 1 << 10;
+
+/// The most rows a report stores: its metrics, and a boundary for each threshold that checks one.
+pub const MAX_REPORT_ROWS: usize = 1 << 16;
 
 /// The most measures a report keeps, enough for every measure one harness reports.
 pub const MAX_MEASURE_FILTER_LEN: usize = 64;
