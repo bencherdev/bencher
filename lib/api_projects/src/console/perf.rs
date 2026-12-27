@@ -8,8 +8,8 @@ use std::{
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_json::{
     BenchmarkUuid, BranchName, BranchSlug, BranchUuid, DateTime, GitHash, HeadUuid, JsonFormula,
-    JsonPerfQuery, MetricName, ParameterSet, ProjectResourceId, ReportBenchmarkUuid, ReportUuid,
-    ResourceName, TestbedSlug, TestbedUuid, ThresholdUuid,
+    JsonPerfQuery, MetricName, ParameterSet, ProjectResourceId, ReportUuid, ResourceName,
+    TestbedSlug, TestbedUuid, ThresholdUuid,
     project::{
         console::{
             JsonConsoleAlert, JsonConsoleBranch, JsonConsoleModel, JsonConsolePerf,
@@ -17,7 +17,6 @@ use bencher_json::{
             JsonConsoleTestbed, JsonConsoleWindow, MAX_CONSOLE_PLOT_LINES,
         },
         head::VersionNumber,
-        report::Iteration,
     },
 };
 #[cfg(feature = "plus")]
@@ -39,6 +38,7 @@ use bencher_schema::{
             benchmark::BenchmarkId,
             branch::{BranchId, head::HeadId},
             measure::MeasureId,
+            metric::MetricId,
             plot::bind_formulas,
             report::ReportId,
             testbed::TestbedId,
@@ -52,7 +52,7 @@ use bencher_schema::{
 };
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, connection::DefaultLoadingMode, query_dsl::LoadQuery,
+    RunQueryDsl as _, connection::DefaultLoadingMode,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
@@ -63,21 +63,19 @@ use super::{
     ReportOrder, SeriesBuilder, Tables, VariantRow, before, clamp_start, fill_titles,
     formula::{Draws, Formula, LineValue, formula_rows},
     model_json,
-    readings::{
-        BoundaryRow, LineRead, Reading, Readings, followed_and_checked, hold, newest_of_each,
-        point_check,
-    },
+    readings::{BoundaryRow, Reading, Readings, followed_and_checked, hold, point_check},
     to_index, unique,
 };
 #[cfg(feature = "plus")]
 use super::{LineSteps, watchers::first_watchers};
 use crate::{
-    budget::{Budget, Part, within},
-    perf::DEFAULT_REPORT_HISTORY,
-    search::{
-        Lookup, ReportWindow, Search, Sought, Way, heads_of_report, metrics_of_result, read_by_id,
-        read_newest, read_whole, results_of_search, to_i64,
+    budget::{Budget, Part, share, within},
+    choice::{
+        AskedMetrics, Chosen, LineRead, LineReads, LineRow, MAX_SOUGHT_VARIANTS, MetricOf, Names,
+        Sought, Wanted, choose,
     },
+    perf::DEFAULT_REPORT_HISTORY,
+    search::{ReportWindow, read_by_id, to_i64},
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -247,10 +245,11 @@ pub(super) fn draw(
         asked.push(Asked::new(conn, project, query, read_window)?);
         windows.push(window);
     }
-    let plots =
-        plot_lines(conn, asked, budget).map_err(resource_not_found_err!(Metric, project))?;
-    let readings =
-        plot_readings(conn, &plots, budget).map_err(resource_not_found_err!(Metric, project))?;
+    let mut names = Names::default();
+    let plots = plot_lines(conn, asked, budget, &mut names)
+        .map_err(resource_not_found_err!(Metric, project))?;
+    let readings = plot_readings(conn, &plots, budget, &mut names)
+        .map_err(resource_not_found_err!(Metric, project))?;
     #[cfg(feature = "plus")]
     let watchers = plot_watchers(conn, &plots, &readings, budget)
         .map_err(resource_not_found_err!(Threshold, project))?;
@@ -261,11 +260,11 @@ pub(super) fn draw(
         .zip(readings)
         .zip(watchers)
         .zip(windows)
-        .map(|(((lines, readings), watchers), window)| {
+        .map(|(((plot, readings), watchers), window)| {
             draw_readings(
                 conn,
                 project,
-                lines,
+                plot.lines,
                 readings,
                 window,
                 Follows::Latest(watchers),
@@ -297,9 +296,9 @@ pub(super) fn draw_line(
         #[cfg(feature = "plus")]
         spec: None,
     });
-    let readings = line_readings(conn, project, &lines)?;
+    let (plot, readings) = line_readings(conn, project, lines)?;
     let follows = Follows::Threshold(followed);
-    draw_readings(conn, project, lines, readings, window, follows)
+    draw_readings(conn, project, plot.lines, readings, window, follows)
 }
 
 /// One line over a window already resolved, as `window` echoes it, read under `spec` as a
@@ -318,26 +317,37 @@ pub(super) fn draw_spec_line(
         spec_id: spec.map(|(id, _)| id),
         spec: spec.map(|(_, uuid)| uuid),
     });
-    let readings = line_readings(conn, project, &lines)?;
-    let (plot, read) = (slice::from_ref(&lines), slice::from_ref(&readings));
-    let watchers = plot_watchers(conn, plot, read, Budget::REQUEST)
+    let (plot, readings) = line_readings(conn, project, lines)?;
+    let (plots, read) = (slice::from_ref(&plot), slice::from_ref(&readings));
+    let watchers = plot_watchers(conn, plots, read, Budget::REQUEST)
         .map_err(resource_not_found_err!(Threshold, project))?
         .pop()
         .unwrap_or_default();
     let follows = Follows::Latest(watchers);
-    draw_readings(conn, project, lines, readings, window, follows)
+    draw_readings(conn, project, plot.lines, readings, window, follows)
 }
 
 fn line_readings(
     conn: &mut DbConnection,
     project: &QueryProject,
-    line: &Lines,
-) -> Result<Readings, HttpError> {
-    let readings = plot_readings(conn, slice::from_ref(line), Budget::REQUEST)
+    lines: Lines,
+) -> Result<(ChosenLines, Readings), HttpError> {
+    let budget = Budget::REQUEST;
+    let chosen = choose(conn, vec![lines.wanted()], budget)
+        .map_err(resource_not_found_err!(Metric, project))?
+        .pop()
+        .ok_or_else(|| resource_not_found_error(BencherResource::Plot, project, "no plot"))?;
+    let plot = ChosenLines {
+        lines,
+        chosen,
+        held: None,
+    };
+    let plots = slice::from_ref(&plot);
+    let readings = plot_readings(conn, plots, budget, &mut Names::default())
         .map_err(resource_not_found_err!(Metric, project))?
         .pop()
         .unwrap_or_default();
-    Ok(readings)
+    Ok((plot, readings))
 }
 
 /// What the lines of a plot follow.
@@ -495,12 +505,6 @@ struct Dimensions {
     formulas: Vec<Formula>,
 }
 
-impl Dimensions {
-    fn testbed_ids(&self) -> Vec<TestbedId> {
-        unique(self.testbeds.iter().map(|testbed| testbed.testbed.0))
-    }
-}
-
 impl Asked {
     fn new(
         conn: &mut DbConnection,
@@ -574,90 +578,94 @@ impl Asked {
         unique(measures.into_iter())
     }
 
-    /// What the reports of the window are searched for, unless no line depends on it: the variants
-    /// that the filter matches while those are few, and otherwise the benchmarks, which reads only
-    /// the variants that reported.
-    fn sought(&self, matched: Option<&Matched>) -> Option<Sought> {
-        if self.reported_measures().is_empty() {
-            return None;
-        }
-        Some(match matched {
-            Some(matched) if !matched.more && matched.total <= MAX_SOUGHT_VARIANTS => {
-                Sought::Variants(matched.variant_ids.clone())
-            },
-            Some(_) | None => {
-                let benchmarks = self.dimensions.benchmarks.iter();
-                Sought::Benchmarks(benchmarks.map(|(id, ..)| *id).collect())
-            },
-        })
-    }
-
-    fn lookup(&self, sought: &Sought, testbed_ids: Vec<TestbedId>) -> Lookup {
-        Lookup {
-            window: self.window.on(testbed_ids),
-            head_ids: unique(self.dimensions.branches.iter().map(|branch| branch.head_id)),
-            sought: sought.clone(),
-        }
-    }
-
-    /// What each variant reported, from at most `limit` metrics.
-    fn reported(
-        &self,
-        conn: &mut DbConnection,
-        lookup: &Lookup,
-        search: &Search,
-        limit: usize,
-        names: &mut HashMap<MetricName, u32>,
-    ) -> diesel::QueryResult<Part<HashSet<ReportedKey>>> {
+    /// What the lines that depend on what each variant reported are read from: the variants that the
+    /// filter matches while those are few, and otherwise every one of the benchmarks.
+    fn wanted(&self, matched: Option<&Matched>) -> Wanted {
         let Dimensions {
             branches,
             testbeds,
             benchmarks,
             formulas: _,
         } = &self.dimensions;
-        let measure_ids = self.reported_measures();
-        let rows = reported_rows(lookup, search, &measure_ids, limit.saturating_add(1))
-            .load_iter::<ReportedRow, DefaultLoadingMode>(conn)?;
-        let mut metrics = HashSet::new();
-        let mut spent = 0;
-        for row in rows {
-            if spent == limit {
-                return Ok(Part {
-                    read: metrics,
-                    spent,
-                    cut: true,
-                });
-            }
-            spent += 1;
-            let ((head_id, testbed_id, spec_id), (benchmark_id, variant, _), measure, name) = row?;
-            let (Some(branch), Some(benchmark)) = (
-                branches.iter().position(|branch| branch.head_id == head_id),
-                benchmarks.iter().position(|(id, ..)| *id == benchmark_id),
-            ) else {
-                continue;
-            };
-            let next = to_index(names.len());
-            let metric = *names.entry(name).or_insert(next);
-            for (testbed, _) in testbeds.iter().enumerate().filter(|(_, testbed)| {
-                testbed.testbed.0 == testbed_id
-                    && testbed.spec_id.is_none_or(|spec| spec_id == Some(spec))
-            }) {
-                metrics.insert(ReportedKey {
-                    place: Place {
-                        branch: to_index(branch),
-                        testbed: to_index(testbed),
-                        benchmark: to_index(benchmark),
-                        variant,
-                    },
-                    measure,
-                    metric,
-                });
-            }
+        let variant_ids = matched
+            .filter(|matched| !matched.more && matched.variant_ids.len() == matched.total)
+            .map(|matched| matched.variant_ids.clone());
+        Wanted {
+            window: self
+                .window
+                .on(unique(testbeds.iter().map(|testbed| testbed.testbed.0))),
+            head_ids: branches.iter().map(|branch| branch.head_id).collect(),
+            testbeds: testbeds.iter().map(TestbedSpec::ids).collect(),
+            sought: Sought::new(variant_ids, benchmarks.iter().map(|(id, ..)| *id).collect()),
         }
+    }
+
+    /// What each variant reported, from at most `limit` metrics of the results chosen for
+    /// [`Self::wanted`]. The metrics themselves are held while they are no more than `held`.
+    fn reported(
+        &self,
+        conn: &mut DbConnection,
+        chosen: &Chosen,
+        (limit, held): (usize, usize),
+        names: &mut Names,
+    ) -> diesel::QueryResult<Part<Reported>> {
+        let measure_ids = self.reported_measures();
+        let asked = AskedMetrics {
+            measure_ids: &measure_ids,
+            variant_ids: None,
+            names: None,
+        };
+        let groups = chosen.groups();
+        let limits = (limit, held);
+        let Part { read, spent, cut } = chosen.every_metric(
+            conn,
+            &groups,
+            asked,
+            limits,
+            names,
+            |metrics: &mut HashSet<_>, metric| {
+                metrics.extend(self.reported_keys(chosen, metric));
+            },
+        )?;
+        let (metrics, every) = read;
         Ok(Part {
-            read: metrics,
+            read: Reported {
+                metrics: metrics.into_iter().flatten().collect(),
+                every,
+                more: cut || groups.iter().any(|group| chosen.is_cut(*group)),
+            },
             spent,
-            cut: false,
+            cut,
+        })
+    }
+
+    /// The metric as each branch and testbed whose lines read its result reported it.
+    fn reported_keys(
+        &self,
+        chosen: &Chosen,
+        metric: MetricOf,
+    ) -> impl Iterator<Item = ReportedKey> {
+        let MetricOf {
+            result,
+            benchmark_id,
+            variant_id,
+            measure_id,
+            name,
+            ..
+        } = metric;
+        let mut benchmarks = self.dimensions.benchmarks.iter();
+        let benchmark = benchmarks.position(|(id, ..)| *id == benchmark_id);
+        benchmark.into_iter().flat_map(move |benchmark| {
+            chosen.reading(result).map(move |group| ReportedKey {
+                place: Place {
+                    branch: to_index(group.head),
+                    testbed: to_index(group.testbed),
+                    benchmark: to_index(benchmark),
+                    variant: variant_id,
+                },
+                measure: measure_id,
+                metric: name,
+            })
         })
     }
 
@@ -910,55 +918,91 @@ struct Lines {
     more: bool,
 }
 
+/// The lines of a plot, with the results that they are read from.
+struct ChosenLines {
+    lines: Lines,
+    chosen: Chosen,
+    /// Every metric that the lines read, by its result, unless they are to be read yet.
+    held: Option<Vec<MetricOf>>,
+}
+
+/// A plot whose lines are known before any report is read, or one with lines that depend on what
+/// each variant reported.
+enum PlotLines {
+    Known(Lines),
+    Reported(Asked, Matched),
+}
+
 /// The lines of each plot.
 fn plot_lines(
     conn: &mut DbConnection,
     asked: Vec<Asked>,
     budget: Budget,
-) -> diesel::QueryResult<Vec<Lines>> {
+    names: &mut Names,
+) -> diesel::QueryResult<Vec<ChosenLines>> {
     let matched = matched_variants(conn, &asked, budget.variants)?;
-    let sought = asked
-        .iter()
-        .zip(&matched)
-        .map(|(asked, matched)| asked.sought(matched.as_ref()))
-        .collect::<Vec<_>>();
-    let searched = asked
-        .iter()
-        .zip(&sought)
-        .filter_map(|(asked, sought)| Some((asked, sought.as_ref()?)))
-        .collect::<Vec<_>>();
-    let (reported, names) = reported(conn, &searched, budget)?;
-    let mut reported = reported.into_iter();
-    asked
+    let mut wanted = Vec::with_capacity(asked.len());
+    let mut plots = Vec::with_capacity(asked.len());
+    for (asked, matched) in asked.into_iter().zip(matched) {
+        plots.push(if asked.reported_measures().is_empty() {
+            let matched = matched.unwrap_or_default();
+            let lines = chosen_lines(conn, asked, matched, HashSet::new(), false, &[])?;
+            wanted.push(lines.wanted());
+            PlotLines::Known(lines)
+        } else {
+            wanted.push(asked.wanted(matched.as_ref()));
+            PlotLines::Reported(asked, matched.unwrap_or_default())
+        });
+    }
+    let plots = plots
         .into_iter()
-        .zip(matched)
-        .zip(sought)
-        .map(|((asked, matched), sought)| {
-            let reported = sought.and_then(|_| reported.next());
-            chosen_lines(
-                conn,
-                asked,
-                matched.unwrap_or_default(),
-                reported.unwrap_or_default(),
-                &names,
-            )
+        .zip(choose(conn, wanted, budget)?)
+        .collect::<Vec<_>>();
+    let (reported, names) = reported(conn, &plots, budget, names)?;
+    let mut reported = reported.into_iter();
+    plots
+        .into_iter()
+        .map(|(plot, chosen)| match plot {
+            PlotLines::Known(lines) => Ok(ChosenLines {
+                lines,
+                chosen,
+                held: None,
+            }),
+            PlotLines::Reported(asked, matched) => {
+                let Reported {
+                    metrics,
+                    every,
+                    more,
+                } = reported.next().unwrap_or_default();
+                let measures = asked.reported_measures();
+                let lines = chosen_lines(conn, asked, matched, metrics, more, &names)?;
+                let is_held = lines
+                    .values()
+                    .iter()
+                    .flatten()
+                    .flat_map(LineValue::metrics)
+                    .all(|(measure, _)| measures.contains(&measure));
+                Ok(ChosenLines {
+                    lines,
+                    chosen,
+                    held: every.filter(|_| is_held),
+                })
+            },
         })
         .collect()
 }
 
-/// The most variants that each report is searched for one by one.
-const MAX_SOUGHT_VARIANTS: usize = 1 << 10;
-
-/// The lines of a plot: those that every matched variant has, and those of what each variant
-/// reported in the window, whose metric names are numbered by `names`.
+/// The lines of a plot: those that every matched variant has, and those of the `metrics` that each
+/// variant reported in the window, whose names are numbered by `names`. There may be `more` of the
+/// latter.
 fn chosen_lines(
     conn: &mut DbConnection,
     asked: Asked,
     matched: Matched,
-    reported: Reported,
+    mut metrics: HashSet<ReportedKey>,
+    more: bool,
     names: &[MetricName],
 ) -> diesel::QueryResult<Lines> {
-    let Reported { mut metrics, more } = reported;
     let numbered = asked.numbered(conn, &metrics)?;
     if let Some(numbered) = &numbered {
         metrics.retain(|key| numbered.contains_key(&key.place.variant));
@@ -1145,11 +1189,14 @@ fn metric_number(reported: &[MetricName], name: &MetricName) -> Option<u32> {
     reported.binary_search(name).ok().map(to_index)
 }
 
-/// What each variant reported in a window, each metric once.
+/// What each variant of a plot reported in the window.
 #[derive(Default)]
 struct Reported {
+    /// Each metric once.
     metrics: HashSet<ReportedKey>,
-    /// Whether the budget ended before the window did.
+    /// Every one of the metrics, by its result, while they are few enough to hold.
+    every: Option<Vec<MetricOf>>,
+    /// Whether the budget left out any that a variant may have reported.
     more: bool,
 }
 
@@ -1163,63 +1210,35 @@ struct ReportedKey {
     metric: u32,
 }
 
-/// What each plot reported of what is sought in it, and the metric names in name order.
+/// What each plot reported that has lines of it, and the metric names in name order, by which its
+/// metrics are numbered.
 fn reported(
     conn: &mut DbConnection,
-    plots: &[(&Asked, &Sought)],
+    plots: &[(PlotLines, Chosen)],
     budget: Budget,
+    names: &mut Names,
 ) -> diesel::QueryResult<(Vec<Reported>, Vec<MetricName>)> {
-    let mut names = HashMap::new();
-    let mut read =
-        |conn: &mut DbConnection,
-         (lookup, (_, asked)): &(Lookup, (usize, &Asked)),
-         search: &Search,
-         limit: usize| { asked.reported(conn, lookup, search, limit, &mut names) };
-    let every = plots
+    let plots = plots
         .iter()
-        .enumerate()
-        .map(|(plot, (asked, sought))| {
-            let lookup = asked.lookup(sought, asked.dimensions.testbed_ids());
-            (lookup, (plot, *asked))
+        .filter_map(|(plot, chosen)| match plot {
+            PlotLines::Known(_) => None,
+            PlotLines::Reported(asked, _) => Some((asked, chosen)),
         })
         .collect::<Vec<_>>();
-    let whole = read_whole(conn, &every, budget.reports, budget.names, &mut read)?;
-    let mut reported = if let Some(whole) = whole {
-        whole
-            .into_iter()
-            .map(|metrics| Reported {
-                metrics,
-                more: false,
-            })
-            .collect()
-    } else {
-        let newest = plots
-            .iter()
-            .enumerate()
-            .flat_map(|(plot, (asked, sought))| {
-                let testbed_ids = asked.dimensions.testbed_ids().into_iter();
-                testbed_ids.map(move |id| (asked.lookup(sought, vec![id]), (plot, *asked)))
-            })
-            .collect::<Vec<_>>();
-        let read = read_newest(conn, &newest, budget.reports, budget.names, &mut read)?;
-        let mut reported = Vec::new();
-        reported.resize_with(plots.len(), Reported::default);
-        for ((_, (plot, _)), (metrics, cut)) in newest.iter().zip(read) {
-            if let Some(reported) = reported.get_mut(*plot) {
-                reported.metrics.extend(metrics);
-                reported.more |= cut;
-            }
-        }
-        reported
-    };
+    let held = share(budget.rows, plots.len());
+    let mut reported = within(budget.names, &plots, |(asked, chosen), limit| {
+        asked.reported(conn, chosen, (limit, held), names)
+    })?
+    .into_iter()
+    .map(|part| part.read)
+    .collect::<Vec<_>>();
 
     // The names are numbered as they were met, in any order.
-    let mut names = names.into_iter().collect::<Vec<(MetricName, u32)>>();
-    names.sort_unstable();
-    let order = names
+    let in_order = names.in_order();
+    let order = in_order
         .iter()
-        .enumerate()
-        .map(|(position, (_, met))| (*met, to_index(position)))
+        .zip(0..)
+        .map(|((_, met), position)| (*met, position))
         .collect::<HashMap<_, _>>();
     for Reported { metrics, .. } in &mut reported {
         *metrics = metrics
@@ -1230,60 +1249,8 @@ fn reported(
             })
             .collect();
     }
-    Ok((reported, names.into_iter().map(|(name, _)| name).collect()))
-}
-
-type ReportedRow = (
-    (HeadId, TestbedId, Option<SpecId>),
-    (BenchmarkId, VariantId, ReportBenchmarkUuid),
-    MeasureId,
-    MetricName,
-);
-
-/// Every metric that the reports hold for what is sought.
-fn reported_rows<'q>(
-    lookup: &'q Lookup,
-    search: &'q Search,
-    measure_ids: &'q [MeasureId],
-    limit: usize,
-) -> impl LoadQuery<'q, DbConnection, ReportedRow> + use<'q> {
-    let Lookup {
-        window: _,
-        head_ids,
-        sought,
-    } = lookup;
-    let query = schema::report::table
-        .inner_join(schema::head_version::table.on(heads_of_report()))
-        .inner_join(schema::report_benchmark::table.on(results_of_search()))
-        .inner_join(schema::metric::table.on(metrics_of_result()))
-        .filter(search.holds())
-        .filter(schema::head_version::head_id.eq_any(head_ids))
-        .filter(sought.results())
-        // SQLite would otherwise read every metric the measure ever had for each result.
-        .filter((schema::metric::measure_id + 0).eq_any(measure_ids))
-        .limit(to_i64(limit))
-        .select((
-            (
-                schema::head_version::head_id,
-                schema::report::testbed_id,
-                schema::report::spec_id,
-            ),
-            (
-                schema::report_benchmark::benchmark_id,
-                schema::report_benchmark::variant_id,
-                // Outside the covering report index, so SQLite seeks what is sought in a
-                // report rather than scanning all of the report's rows.
-                schema::report_benchmark::uuid,
-            ),
-            schema::metric::measure_id,
-            schema::metric::name,
-        ))
-        .into_boxed();
-    if search.way == Way::Newest {
-        query.order((schema::report::end_time.desc(), schema::report::id.desc()))
-    } else {
-        query
-    }
+    let in_order = in_order.into_iter().map(|(name, _)| name.clone());
+    Ok((reported, in_order.collect()))
 }
 
 /// The first of each item with the same key, in order.
@@ -1333,6 +1300,10 @@ struct TestbedSpec {
 }
 
 impl TestbedSpec {
+    fn ids(&self) -> (TestbedId, Option<SpecId>) {
+        (self.testbed.0, self.spec_id)
+    }
+
     fn json(&self) -> JsonConsoleTestbed {
         let (_, uuid, name, slug) = self.testbed.clone();
         JsonConsoleTestbed {
@@ -1718,16 +1689,6 @@ fn variant_rows<I: Iterator<Item = VariantId>>(
         .load(conn)
 }
 
-/// One metric of the window's reports, once per head it is under and per threshold that checked
-/// it.
-type PlotRow = (
-    (ReportId, HeadId, TestbedId, Option<SpecId>, DateTime),
-    (Iteration, ReportBenchmarkUuid),
-    (VariantId, MeasureId, MetricName, f64),
-    Option<BoundaryRow>,
-    Option<AlertRow>,
-);
-
 /// A changepoint's line, then what a plot marks of it.
 #[cfg(feature = "plus")]
 type ChangepointRow = (
@@ -1762,43 +1723,20 @@ impl PointCheck {
     }
 }
 
-/// The readings of each plot's lines in its window.
+/// The readings of each plot's lines, from the results chosen for it.
 fn plot_readings(
     conn: &mut DbConnection,
-    plots: &[Lines],
+    plots: &[ChosenLines],
     budget: Budget,
+    names: &mut Names,
 ) -> diesel::QueryResult<Vec<Readings>> {
-    let crossed = plots
-        .iter()
-        .map(|lines| {
-            let crossed = Crossed::new(lines);
-            (crossed.lookup(lines.window), crossed)
-        })
-        .collect::<Vec<_>>();
-    let whole = read_whole(
-        conn,
-        &crossed,
-        budget.reports,
-        budget.rows,
-        |conn, (lookup, crossed), search, limit| crossed.readings(conn, lookup, search, limit),
-    )?;
-    let readings = if let Some(whole) = whole {
-        whole
-    } else {
-        let lines = plots
-            .iter()
-            .enumerate()
-            .flat_map(|(plot, lines)| {
-                let reads = lines.reads();
-                reads.map(move |(position, read)| ((plot, position), read))
-            })
-            .collect();
-        newest_of_each(conn, plots.len(), lines, budget)?
-    };
+    let readings = within(budget.rows, plots, |plot, limit| {
+        plot.readings(conn, limit, names)
+    })?;
     let mut plots = plots
         .iter()
-        .map(|lines| lines.drawn.len())
-        .zip(readings)
+        .map(|plot| plot.lines.drawn.len())
+        .zip(readings.into_iter().map(|part| part.read))
         .collect::<Vec<_>>();
     hold(&mut plots, budget.points);
     Ok(plots.into_iter().map(|(_, readings)| readings).collect())
@@ -1809,225 +1747,177 @@ fn plot_readings(
 #[cfg(feature = "plus")]
 fn plot_watchers(
     conn: &mut DbConnection,
-    plots: &[Lines],
+    plots: &[ChosenLines],
     readings: &[Readings],
     budget: Budget,
 ) -> diesel::QueryResult<Vec<Vec<Option<ModelId>>>> {
     let unchecked = plots
         .iter()
         .zip(readings)
-        .map(|(lines, readings)| lines.unchecked(readings))
+        .map(|(plot, readings)| plot.lines.unchecked(readings))
         .collect::<Vec<_>>();
     first_watchers(conn, &unchecked, budget)
 }
 
-/// The dimensions of a plot's lines, each once, which one statement crosses.
-struct Crossed {
-    /// What each line draws.
-    values: Vec<Option<LineValue>>,
-    index: LineIndex,
-    head_ids: Vec<HeadId>,
-    testbed_ids: Vec<TestbedId>,
-    variant_ids: Vec<VariantId>,
-    measure_ids: Vec<MeasureId>,
-    names: Vec<MetricName>,
-}
-
-impl Crossed {
-    fn new(lines: &Lines) -> Self {
-        let Lines { boxes, drawn, .. } = lines;
-        let series = || drawn.iter().map(|line| line.series);
-        let values = drawn
-            .iter()
-            .map(|line| boxes.value(line))
-            .collect::<Vec<_>>();
-        let metrics = || values.iter().flatten().flat_map(LineValue::metrics);
-        Self {
-            index: LineIndex::new(boxes, drawn, &values),
-            head_ids: unique(series().filter_map(|series| boxes.head_id(series))),
-            testbed_ids: unique(
-                series()
-                    .filter_map(|series| boxes.testbed(series).map(|testbed| testbed.testbed.0)),
-            ),
-            variant_ids: unique(
-                series().filter_map(|series| boxes.variant(series).map(|variant| variant.0)),
-            ),
-            measure_ids: unique(metrics().map(|(measure_id, _)| measure_id)),
-            names: unique(metrics().map(|(_, name)| name))
-                .into_iter()
-                .cloned()
-                .collect(),
-            values,
-        }
-    }
-
-    fn lookup(&self, window: Window) -> Lookup {
-        Lookup {
-            window: window.on(self.testbed_ids.clone()),
-            head_ids: self.head_ids.clone(),
-            sought: Sought::Variants(self.variant_ids.clone()),
-        }
-    }
-
-    /// The readings of every line, if they and the rows behind them are no more than `limit`.
+impl ChosenLines {
+    /// The readings of the lines whose rows fit in `limit`: every one, or the newest of each line.
     fn readings(
         &self,
         conn: &mut DbConnection,
-        lookup: &Lookup,
-        search: &Search,
         limit: usize,
+        names: &mut Names,
     ) -> diesel::QueryResult<Part<Readings>> {
-        let rows = self
-            .rows(lookup, search, limit.saturating_add(1))
-            .load_iter::<PlotRow, DefaultLoadingMode>(conn)?;
-        let mut readings = Readings::default();
+        let Self {
+            lines,
+            chosen,
+            held,
+        } = self;
+        let values = lines.values();
+        let reads = lines.reads(&values, chosen);
+        let reads = LineReads::new(chosen, held.as_deref(), &reads, names);
+        let Part { read, spent, cut } =
+            reads.rows(conn, limit, names, checked_values, |rows, limit| {
+                Some(rows.len()).filter(|rows| *rows <= limit)
+            })?;
+
+        let mut rows = Vec::with_capacity(read.len());
         // What each calculated line reads, by the place of each metric among those that it reads.
         let mut calculated = HashMap::<usize, Vec<(usize, Reading)>>::new();
-        let mut spent = 0;
-        for row in rows {
-            let (
-                (report, head_id, testbed_id, spec_id, end_time),
-                (iteration, _),
-                (variant_id, measure_id, name, value),
-                boundary,
-                alert,
-            ) = row?;
+        for LineRow {
+            line,
+            place,
+            metric,
+            row: (value, check),
+        } in read
+        {
+            let Some((report, end_time)) = chosen.report_of(metric.result) else {
+                continue;
+            };
             let reading = Reading {
                 report,
                 end_time,
-                iteration,
+                iteration: metric.iteration,
                 value,
-                check: boundary.map(|boundary| point_check(boundary, alert)),
+                check,
             };
-            let metric = (head_id, testbed_id, variant_id, measure_id, name);
-            let mut lines = 0;
-            for IndexedLine {
-                position, place, ..
-            } in self.index.lines(&metric, spec_id)
-            {
-                lines += 1;
-                match place {
-                    None => readings.rows.push((*position, reading)),
-                    Some(place) => calculated
-                        .entry(*position)
-                        .or_default()
-                        .push((*place, reading)),
-                }
-            }
-            spent += lines.max(1);
-            if spent > limit {
-                return Ok(Part {
-                    read: Readings::default(),
-                    spent: limit,
-                    cut: true,
-                });
+            match values.get(line) {
+                Some(Some(LineValue::Metric(..))) => rows.push((line, reading)),
+                Some(Some(LineValue::Calculated(_))) => {
+                    calculated.entry(line).or_default().push((place, reading));
+                },
+                Some(None) | None => {},
             }
         }
-        for (position, read) in calculated {
-            if let Some(Some(LineValue::Calculated(calculation))) = self.values.get(position) {
+        for (line, read) in calculated {
+            if let Some(Some(LineValue::Calculated(calculation))) = values.get(line) {
                 let calculated = calculation.readings(read).into_iter();
-                readings
-                    .rows
-                    .extend(calculated.map(|reading| (position, reading)));
+                rows.extend(calculated.map(|reading| (line, reading)));
             }
         }
         Ok(Part {
-            read: readings,
+            read: Readings {
+                rows,
+                cut: cut || reads.is_cut(),
+            },
             spent,
-            cut: false,
+            cut,
         })
-    }
-
-    /// The rows of the reports for the lines' heads, variants, measures, and names.
-    fn rows<'q>(
-        &'q self,
-        lookup: &'q Lookup,
-        search: &'q Search,
-        limit: usize,
-    ) -> impl LoadQuery<'q, DbConnection, PlotRow> + use<'q> {
-        let Lookup {
-            window: _,
-            head_ids,
-            sought,
-        } = lookup;
-        schema::report::table
-            .inner_join(schema::head_version::table.on(heads_of_report()))
-            .inner_join(schema::report_benchmark::table.on(results_of_search()))
-            .inner_join(schema::metric::table.on(metrics_of_result()))
-            // Flat, with explicit `ON` clauses, so SQLite seeks each outer join
-            // instead of scanning the boundary table.
-            .left_join(
-                schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)),
-            )
-            .left_join(
-                schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)),
-            )
-            .filter(search.holds())
-            .filter(schema::head_version::head_id.eq_any(head_ids))
-            .filter(sought.results())
-            // SQLite would otherwise read every metric the measure ever had for each result.
-            .filter((schema::metric::measure_id + 0).eq_any(&self.measure_ids))
-            .filter(schema::metric::name.eq_any(&self.names))
-            .limit(to_i64(limit))
-            .select((
-                (
-                    schema::report::id,
-                    schema::head_version::head_id,
-                    schema::report::testbed_id,
-                    schema::report::spec_id,
-                    schema::report::end_time,
-                ),
-                (
-                    schema::report_benchmark::iteration,
-                    // Outside the covering report index, so SQLite seeks each variant
-                    // of a report rather than scanning all of the report's rows.
-                    schema::report_benchmark::uuid,
-                ),
-                (
-                    schema::report_benchmark::variant_id,
-                    schema::metric::measure_id,
-                    schema::metric::name,
-                    schema::metric::value,
-                ),
-                (
-                    schema::boundary::threshold_id,
-                    schema::boundary::model_id,
-                    schema::boundary::baseline,
-                    schema::boundary::lower_limit,
-                    schema::boundary::upper_limit,
-                )
-                    .nullable(),
-                (
-                    schema::alert::uuid,
-                    schema::alert::boundary_limit,
-                    schema::alert::status,
-                )
-                    .nullable(),
-            ))
     }
 }
 
+/// The value of a metric with one of the thresholds that checked it, if any did.
+type CheckedValue = (f64, Option<PointCheck>);
+
+/// The value of some metrics, once for each threshold that checked it.
+fn checked_values(
+    conn: &mut DbConnection,
+    metric_ids: &[MetricId],
+    limit: usize,
+) -> diesel::QueryResult<Vec<(MetricId, CheckedValue)>> {
+    let rows = schema::metric::table
+        // Flat, with explicit `ON` clauses, so SQLite seeks each outer join instead of scanning the
+        // boundary table.
+        .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
+        .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
+        .filter(schema::metric::id.eq_any(metric_ids))
+        .limit(to_i64(limit))
+        .select((
+            schema::metric::id,
+            schema::metric::value,
+            (
+                schema::boundary::threshold_id,
+                schema::boundary::model_id,
+                schema::boundary::baseline,
+                schema::boundary::lower_limit,
+                schema::boundary::upper_limit,
+            )
+                .nullable(),
+            (
+                schema::alert::uuid,
+                schema::alert::boundary_limit,
+                schema::alert::status,
+            )
+                .nullable(),
+        ))
+        .load::<(MetricId, f64, Option<BoundaryRow>, Option<AlertRow>)>(conn)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, value, boundary, alert)| {
+            let check = boundary.map(|boundary| point_check(boundary, alert));
+            (id, (value, check))
+        })
+        .collect())
+}
+
 impl Lines {
-    /// Each line to read by itself, with its position.
-    fn reads(&self) -> impl Iterator<Item = (usize, LineRead)> + '_ {
+    /// What each line draws at a point.
+    fn values(&self) -> Vec<Option<LineValue>> {
+        let Self { boxes, drawn, .. } = self;
+        drawn.iter().map(|line| boxes.value(line)).collect()
+    }
+
+    /// What each line reads of the results chosen for them, by what it draws.
+    fn reads(&self, values: &[Option<LineValue>], chosen: &Chosen) -> Vec<LineRead> {
+        let Self { boxes, drawn, .. } = self;
+        let of = |series: Series| {
+            let ((benchmark_id, ..), _) = boxes.benchmarks.get(series.benchmark)?;
+            let (variant_id, ..) = boxes.variant(series)?;
+            let testbed = boxes.testbed(series)?.ids();
+            let results = (*variant_id, *benchmark_id);
+            let group = chosen.group(boxes.head_id(series)?, testbed, results)?;
+            Some((group, *variant_id))
+        };
+        let lines = drawn.iter().zip(values);
+        lines
+            .map(|(line, value)| LineRead {
+                of: of(line.series),
+                metrics: value
+                    .iter()
+                    .flat_map(LineValue::metrics)
+                    .map(|(measure_id, name)| (measure_id, Some(name.clone())))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// What the lines are read from.
+    fn wanted(&self) -> Wanted {
         let Self {
             window,
             boxes,
             drawn,
             ..
         } = self;
-        let lines = drawn.iter().enumerate();
-        lines.filter_map(|(position, line)| {
-            let testbed = boxes.testbed(line.series)?;
-            let read = LineRead {
-                window: window.on(vec![testbed.testbed.0]),
-                head_id: boxes.head_id(line.series)?,
-                spec_id: testbed.spec_id,
-                variant_id: boxes.variant(line.series)?.0,
-                value: boxes.value(line)?,
-            };
-            Some((position, read))
-        })
+        let series = || drawn.iter().map(|line| line.series);
+        let testbeds = series().filter_map(|series| boxes.testbed(series));
+        let testbeds = unique(testbeds.map(TestbedSpec::ids));
+        let variants = series().filter_map(|series| boxes.variant(series));
+        Wanted {
+            window: window.on(unique(testbeds.iter().map(|(testbed_id, _)| *testbed_id))),
+            head_ids: unique(series().filter_map(|series| boxes.head_id(series))),
+            testbeds,
+            sought: Sought::Variants(unique(variants.map(|(id, ..)| *id))),
+        }
     }
 
     /// Each stored line, unless one of its readings was checked.
@@ -2058,67 +1948,6 @@ impl Lines {
                 })
             })
             .collect()
-    }
-}
-
-/// The lines by what they read.
-struct LineIndex(HashMap<MetricKey, Vec<IndexedLine>>);
-
-type MetricKey = (HeadId, TestbedId, VariantId, MeasureId, MetricName);
-
-struct IndexedLine {
-    position: usize,
-    /// The spec that the line names, if it names one.
-    spec_id: Option<SpecId>,
-    /// The place of the metric among those that the line is calculated from, or `None` for a stored
-    /// line, which the metric is a value of.
-    place: Option<usize>,
-}
-
-impl LineIndex {
-    fn new(boxes: &Boxes, lines: &[Line], values: &[Option<LineValue>]) -> Self {
-        let mut index: HashMap<_, Vec<_>> = HashMap::new();
-        for ((position, Line { series, .. }), value) in lines.iter().enumerate().zip(values) {
-            let (Some(head_id), Some(testbed), Some((variant_id, ..)), Some(value)) = (
-                boxes.head_id(*series),
-                boxes.testbed(*series),
-                boxes.variant(*series),
-                value,
-            ) else {
-                continue;
-            };
-            let is_calculated = matches!(value, LineValue::Calculated(_));
-            for (place, (measure_id, name)) in value.metrics().enumerate() {
-                index
-                    .entry((
-                        head_id,
-                        testbed.testbed.0,
-                        *variant_id,
-                        measure_id,
-                        name.clone(),
-                    ))
-                    .or_default()
-                    .push(IndexedLine {
-                        position,
-                        spec_id: testbed.spec_id,
-                        place: is_calculated.then_some(place),
-                    });
-            }
-        }
-        Self(index)
-    }
-
-    /// Every line that reads the metric and whose spec, if it names one, is the report's.
-    fn lines(
-        &self,
-        metric: &MetricKey,
-        spec_id: Option<SpecId>,
-    ) -> impl Iterator<Item = &IndexedLine> {
-        self.0
-            .get(metric)
-            .into_iter()
-            .flatten()
-            .filter(move |line| line.spec_id.is_none_or(|line| spec_id == Some(line)))
     }
 }
 
@@ -2656,7 +2485,7 @@ mod tests {
         let perf = plot(&mut plotted, 10, budget);
         assert_eq!(
             drawn(&perf),
-            vec![line(1, &[5.0, 6.0, 7.0, 8.0]), line(2, &[1.0, 2.0])]
+            vec![line(1, &[4.0, 5.0, 6.0, 7.0, 8.0]), line(2, &[2.0])]
         );
         assert!(perf.window.cut);
         assert!(!perf.window.clamped, "the window is the one asked for");
@@ -2669,18 +2498,27 @@ mod tests {
     // Kills: a report cut whole when only some of its iterations fit, and iterations kept from the
     // first instead of the last.
     #[test]
-    fn rows_over_the_budget_leave_the_last_iterations() {
+    fn rows_or_results_over_the_budget_leave_the_last_iterations() {
         let mut plotted = Plotted::new();
         plotted.report(1, &[(1, 2)]);
         plotted.report(2, &[(1, 5)]);
 
-        let budget = Budget {
-            rows: 3,
-            ..Budget::REQUEST
-        };
-        let perf = plot(&mut plotted, 10, budget);
-        assert_eq!(drawn(&perf), vec![line(1, &[2.002, 2.003, 2.004])]);
-        assert!(perf.window.cut);
+        let request = Budget::REQUEST;
+        for budget in [
+            Budget { rows: 3, ..request },
+            Budget {
+                results: 3,
+                ..request
+            },
+        ] {
+            let perf = plot(&mut plotted, 10, budget);
+            assert_eq!(
+                drawn(&perf),
+                vec![line(1, &[2.002, 2.003, 2.004])],
+                "{budget:?}"
+            );
+            assert!(perf.window.cut);
+        }
     }
 
     // Kills: a point drawn with only some of the thresholds that checked it.
@@ -2712,7 +2550,7 @@ mod tests {
         }
 
         let budget = Budget {
-            reports: 4,
+            candidates: 4,
             ..Budget::REQUEST
         };
         let perf = plot(&mut plotted, 10, budget);
@@ -2720,7 +2558,7 @@ mod tests {
         assert!(perf.window.cut);
 
         let tied = Budget {
-            reports: 2,
+            candidates: 2,
             ..Budget::REQUEST
         };
         let perf = plot(&mut plotted, 10, tied);
@@ -2871,7 +2709,7 @@ mod tests {
             ),
             (
                 Budget {
-                    reports: 10,
+                    candidates: 10,
                     ..request
                 },
                 8,
@@ -2879,10 +2717,32 @@ mod tests {
             // The newest 7 reports, of which 2 are the second benchmark's.
             (
                 Budget {
-                    reports: 9,
+                    candidates: 9,
                     ..request
                 },
                 5,
+            ),
+            // Each report has one result.
+            (
+                Budget {
+                    work: 10 * 8,
+                    ..request
+                },
+                8,
+            ),
+            (
+                Budget {
+                    work: 10 * 8 - 1,
+                    ..request
+                },
+                7,
+            ),
+            (
+                Budget {
+                    results: 9,
+                    ..request
+                },
+                7,
             ),
         ] {
             let (mut plotted, mut queries) = two_plots(false);
@@ -2946,7 +2806,7 @@ mod tests {
             ),
             (
                 Budget {
-                    reports: 10,
+                    candidates: 10,
                     ..request
                 },
                 false,
@@ -2954,7 +2814,7 @@ mod tests {
             ),
             (
                 Budget {
-                    reports: 9,
+                    candidates: 9,
                     ..request
                 },
                 false,
@@ -3184,26 +3044,161 @@ mod tests {
         let perf = plot(&mut plotted, 20, budget);
         assert_eq!(
             drawn(&perf),
-            vec![line(1, &[3.0, 4.0]), line(2, &[19.0, 20.0])]
+            vec![line(1, &[4.0]), line(2, &[18.0, 19.0, 20.0])]
         );
-        // The 4 results of the quiet line are found although 16 reports came after them.
-        let budget = Budget {
-            reports: 10,
-            ..Budget::REQUEST
-        };
-        let perf = plot(&mut plotted, 20, budget);
-        let newest = (15..=20).map(f64::from).collect::<Vec<_>>();
-        assert_eq!(
-            drawn(&perf),
-            vec![line(1, &[1.0, 2.0, 3.0, 4.0]), line(2, &newest)]
-        );
-        assert!(perf.window.cut);
     }
 
-    // Kills: a line that has more points than its part of the rows, all of them older than the
-    // reports that its part lets it look at, and that says nothing of it.
+    // Kills: a branch with few reports that is cut, or that loses points without a sign, because its
+    // testbed and its benchmark have more reports than a plot looks at or reads.
     #[test]
-    fn a_line_with_all_of_its_points_left_out_says_so() {
+    fn a_quiet_branch_on_a_busy_testbed_is_whole() {
+        let mut plotted = Plotted::new();
+        plotted.branch();
+        let busy = On {
+            branch: 2,
+            ..On::FIRST
+        };
+        for seconds in 1..=3 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        for seconds in 4..=20 {
+            plotted.report_on(busy, seconds, &[(1, 1)]);
+        }
+        let budget = Budget {
+            candidates: 4,
+            work: 3 * 8,
+            ..Budget::REQUEST
+        };
+        for metrics in [plotted.query.metrics.clone(), None] {
+            plotted.query.metrics = metrics;
+            let perf = plot(&mut plotted, 20, budget);
+            assert_eq!(drawn(&perf), vec![line(1, &[1.0, 2.0, 3.0])]);
+            assert!(!perf.window.cut);
+            assert!(!perf.more);
+        }
+    }
+
+    // Kills: a line that loses all of its points because its testbed moved to another spec, when the
+    // reports of the newer one are more than a plot looks at or reads.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_line_of_an_older_spec_keeps_its_newest() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=20 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let specs = [plotted.spec(1, 1..=4), plotted.spec(2, 5..=20)];
+        let testbed = plotted.query.perf.testbeds[0];
+        plotted.query.perf.testbeds = vec![testbed; 2];
+        plotted.query.perf.specs = specs.map(Some).to_vec();
+
+        let request = Budget::REQUEST;
+        // What 6 reports cost, one result each, and 6 reports to look at.
+        for (budget, older, newer) in [
+            (
+                Budget {
+                    work: 6 * 8,
+                    ..request
+                },
+                4..=4,
+                16..=20,
+            ),
+            (
+                Budget {
+                    candidates: 6,
+                    ..request
+                },
+                2..=4,
+                18..=20,
+            ),
+        ] {
+            let perf = plot(&mut plotted, 20, budget);
+            let of =
+                |seconds: RangeInclusive<u32>| line(1, &seconds.map(f64::from).collect::<Vec<_>>());
+            assert_eq!(drawn(&perf), vec![of(older), of(newer)], "{budget:?}");
+            assert!(perf.window.cut);
+        }
+
+        // The older by itself is all that the plot looks at and reads.
+        plotted.query.perf.testbeds.pop();
+        plotted.query.perf.specs.pop();
+        let budget = Budget {
+            candidates: 5,
+            work: 4 * 8,
+            ..request
+        };
+        let perf = plot(&mut plotted, 20, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[1.0, 2.0, 3.0, 4.0])]);
+        assert!(!perf.window.cut);
+    }
+
+    // Kills: a line with a gap, since a result that is read for another branch is of both of them,
+    // when a branch started from an old version of the other.
+    #[test]
+    fn branches_that_share_versions_have_no_gap() {
+        let mut plotted = Plotted::new();
+        let second = plotted.branch();
+        for seconds in 1..=10 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        plotted
+            .conn
+            .batch_execute("INSERT INTO head_version (head_id, version_id) VALUES (2, 1);")
+            .unwrap();
+        plotted.query.perf.branches.push(second);
+        plotted.query.perf.heads.push(None);
+
+        let request = Budget::REQUEST;
+        for budget in [
+            // The first report has a row for each of the two lines.
+            Budget { rows: 5, ..request },
+            Budget {
+                work: 4 * 8,
+                ..request
+            },
+        ] {
+            let perf = plot(&mut plotted, 10, budget);
+            assert_eq!(
+                drawn(&perf),
+                vec![line(1, &[8.0, 9.0, 10.0]), line(1, &[1.0])],
+                "{budget:?}"
+            );
+            assert!(perf.window.cut);
+        }
+    }
+
+    // Kills: a line with a gap, since an old report that is read for another line has it too.
+    #[test]
+    fn a_line_has_no_point_past_the_first_that_is_left_out() {
+        let mut plotted = Plotted::new();
+        plotted.report(1, &[(1, 1), (2, 1)]);
+        for seconds in 2..=10 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        // The first report costs 10 for its two results, and each of the others 8.
+        let budget = Budget {
+            work: 10 + 3 * 8,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(
+            drawn(&perf),
+            vec![line(1, &[8.0, 9.0, 10.0]), line(2, &[1.0])]
+        );
+        assert!(perf.window.cut);
+
+        // The lines that the query does not name are those of the reports that are read.
+        plotted.query.metrics = None;
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[7.0, 8.0, 9.0, 10.0])]);
+        assert!(perf.window.cut);
+        assert!(perf.more);
+    }
+
+    // Kills: a plot that loses all of its points because those of another on the page are newer, and
+    // one that keeps only some of them and does not say so.
+    #[test]
+    fn a_quiet_plot_keeps_its_newest_beside_a_busy_one() {
         let mut plotted = Plotted::new();
         let first = plotted.query.clone();
         let mut second = first.clone();
@@ -3220,7 +3215,7 @@ mod tests {
         }
 
         let budget = Budget {
-            reports: 12,
+            candidates: 12,
             rows: 6,
             ..Budget::REQUEST
         };
@@ -3229,7 +3224,7 @@ mod tests {
             page.iter()
                 .map(|plot| (plot.points.x.len(), plot.window.cut))
                 .collect::<Vec<_>>(),
-            [(0, true), (6, true)]
+            [(3, true), (3, true)]
         );
     }
 
@@ -3567,13 +3562,12 @@ mod tests {
             latency,
         ];
 
-        // Two thresholds checked each point, and three lines read it. Each line has room for three
-        // whole points in 23 rows, and what the first leaves goes to the others.
+        // Two thresholds checked each point, and three lines read it.
         let of = |seconds: RangeInclusive<u32>, calculate: fn(f64) -> f64| {
             let values = seconds.map(|seconds| calculate(f64::from(seconds)));
             line(1, &values.collect::<Vec<_>>())
         };
-        for (rows, first, second) in [(24, 1..=4, 1..=4), (23, 2..=4, 1..=4), (6, 4..=4, 4..=4)] {
+        for (rows, first, second) in [(24, 1..=4, 1..=4), (23, 2..=4, 2..=4), (6, 4..=4, 4..=4)] {
             let budget = Budget {
                 rows,
                 ..Budget::REQUEST
@@ -3667,7 +3661,19 @@ mod tests {
                     ..request
                 },
                 Budget {
-                    reports: limit,
+                    candidates: limit,
+                    ..request
+                },
+                Budget {
+                    results: limit,
+                    ..request
+                },
+                Budget {
+                    work: limit,
+                    ..request
+                },
+                Budget {
+                    names: limit,
                     ..request
                 },
             ]
@@ -3691,6 +3697,6 @@ mod tests {
             assert!(perf.more || cut.len() == whole.len(), "{budget:?}");
             cut_plots += usize::from(perf.window.cut);
         }
-        assert!((3..360).contains(&cut_plots));
+        assert!((3..720).contains(&cut_plots));
     }
 }

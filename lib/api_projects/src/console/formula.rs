@@ -254,13 +254,6 @@ enum Value {
 }
 
 impl Calculation {
-    /// The place of a metric among those that the line reads.
-    pub fn place(&self, measure_id: MeasureId, name: &MetricName) -> Option<usize> {
-        self.metrics
-            .iter()
-            .position(|(measure, metric)| *measure == measure_id && metric == name)
-    }
-
     /// The value at each point that has every metric, if it is finite. Each reading comes with the
     /// place of its metric.
     pub fn readings(&self, mut read: Vec<(usize, Reading)>) -> Vec<Reading> {

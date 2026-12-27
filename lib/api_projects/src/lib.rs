@@ -22,6 +22,7 @@ pub mod benchmarks;
 pub mod branches;
 mod budget;
 pub mod changepoints;
+mod choice;
 pub mod console;
 mod console_project;
 mod github;

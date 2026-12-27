@@ -77,10 +77,8 @@ use super::{
     AlertRow, BenchmarkRow, Check, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
     PointReport, Points, PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json,
     before,
-    formula::LineValue,
     readings::{
-        BoundaryRow, LineRead, Reading, Readings, followed_and_checked, hold, newest_of_each,
-        point_check,
+        BoundaryRow, Reading, Readings, followed_and_checked, hold, newest_of_each, point_check,
     },
     runs::report_rows,
     start_points, thin, unique,
@@ -95,7 +93,7 @@ use super::{
 use crate::{
     budget::Budget,
     perf::DEFAULT_REPORT_HISTORY,
-    search::{ReportWindow, Way, metrics_of_result, to_i64},
+    search::{Lookup, ReportWindow, Sought, Way, metrics_of_result, to_i64},
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -1445,14 +1443,13 @@ pub(super) fn history_readings(
             .flat_map(|(window, (history, lines))| {
                 let lines = lines.iter().enumerate();
                 lines.map(move |(position, line)| {
-                    let read = LineRead {
+                    let lookup = Lookup {
                         window: history.reports.clone(),
-                        head_id: history.head_id,
-                        spec_id: None,
-                        variant_id: line.variant.0,
-                        value: LineValue::Metric(line.measure.0, line.metric.clone()),
+                        head_ids: vec![history.head_id],
+                        sought: Sought::Variants(vec![line.variant.0]),
                     };
-                    ((window, position), read)
+                    let metric = (line.measure.0, line.metric.clone());
+                    ((window, position), (lookup, metric))
                 })
             })
             .collect();

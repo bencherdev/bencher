@@ -1,13 +1,16 @@
 //! How a request finds what it reads in the reports of a window, within its budget.
 
-use std::{collections::HashSet, ops::Add};
+use std::{cmp, collections::HashSet, hash::Hash, ops::Add};
 
 use bencher_json::DateTime;
 use bencher_schema::{
     context::DbConnection,
-    model::project::{
-        benchmark::BenchmarkId, branch::head::HeadId, report::ReportId, testbed::TestbedId,
-        variant::VariantId,
+    model::{
+        project::{
+            benchmark::BenchmarkId, branch::head::HeadId, report::ReportId, testbed::TestbedId,
+            variant::VariantId,
+        },
+        spec::SpecId,
     },
     schema,
 };
@@ -19,7 +22,7 @@ use diesel::{
     sqlite::Sqlite,
 };
 
-use crate::budget::{Part, fairly, within};
+use crate::budget::{Part, fairly, growing, within};
 
 /// The reports on some testbeds that a read takes, by when they started and ended.
 #[derive(Debug, Clone)]
@@ -114,6 +117,67 @@ impl ReportWindow {
             .count()
             .get_result(conn)
             .map(to_usize)
+    }
+
+    /// The reports that ended in the window, unless they are more than `limit`. Read from an index
+    /// alone, whose entries it spends, so one that started before the window is among them.
+    pub fn reports(
+        &self,
+        conn: &mut DbConnection,
+        limit: usize,
+    ) -> diesel::QueryResult<Part<HashSet<ReportId>>> {
+        let reports = schema::report::table
+            .filter(self.ended(Way::Newest))
+            .limit(to_i64(limit).saturating_add(1))
+            .select(schema::report::id)
+            .load::<ReportId>(conn)?;
+        Ok(Part {
+            spent: reports.len(),
+            cut: reports.len() > limit,
+            read: reports.into_iter().collect(),
+        })
+    }
+
+    /// The newest `limit` of the reports on one of its testbeds, each with when it ended, of one spec
+    /// if it is given. Read from indexes alone, as [`Self::reports`].
+    pub fn newest(
+        &self,
+        conn: &mut DbConnection,
+        testbed_id: TestbedId,
+        spec_id: Option<SpecId>,
+        limit: usize,
+    ) -> diesel::QueryResult<Part<Vec<(i64, ReportId)>>> {
+        let on_testbed = Self {
+            testbed_ids: vec![testbed_id],
+            ..self.clone()
+        };
+        let mut query = schema::report::table
+            .filter(on_testbed.ended(Way::Newest))
+            .order((schema::report::end_time.desc(), schema::report::id.desc()))
+            .limit(to_i64(limit).saturating_add(1))
+            .select((schema::report::end_time, schema::report::id))
+            .into_boxed();
+        if let Some(spec_id) = spec_id {
+            let ran = diesel::alias!(schema::report as ran);
+            query = query.filter(
+                schema::report::id.eq_any(
+                    ran.filter(ran.field(schema::report::spec_id).eq(spec_id))
+                        .select(ran.field(schema::report::id)),
+                ),
+            );
+        }
+        let mut newest = query
+            .load::<(DateTime, ReportId)>(conn)?
+            .into_iter()
+            .map(|(end_time, report_id)| (end_time.timestamp(), report_id))
+            .collect::<Vec<_>>();
+        let cut = newest.len() > limit;
+        newest.truncate(limit);
+        Ok(Part {
+            spent: newest.len(),
+            read: newest,
+            cut,
+        })
     }
 
     fn nth_newest(
@@ -308,19 +372,16 @@ pub(crate) struct Lookup {
 
 impl Lookup {
     fn fewer(&self, conn: &mut DbConnection, limit: usize) -> diesel::QueryResult<Fewer> {
-        // Counted a little at a time, so that the fewer of the two are what the count costs.
-        let mut up_to = 1 << 10;
-        loop {
-            up_to = limit.min(up_to);
-            let reports = self.window.count(conn, up_to)?;
-            let results = self.sought.count(conn, reports.unwrap_or(up_to))?;
+        for limit in growing(limit) {
+            let reports = self.window.count(conn, limit)?;
+            let results = self.sought.count(conn, reports.unwrap_or(limit))?;
             match (reports, results) {
                 (_, Some(results)) => return Ok(Fewer::Results(results)),
                 (Some(reports), None) => return Ok(Fewer::Reports(reports)),
-                (None, None) if up_to == limit => return Ok(Fewer::Neither),
-                (None, None) => up_to = up_to.saturating_mul(8),
+                (None, None) => {},
             }
         }
+        Ok(Fewer::Neither)
     }
 
     /// The newest reports of the window, of which it looks at `limit`, and at those on the heads
@@ -510,34 +571,6 @@ impl NewestSearch {
     }
 }
 
-/// Do every read whole, or none of them when together they look at more than `reports` reports or
-/// spend more than `limit`.
-pub(crate) fn read_whole<L, T, F>(
-    conn: &mut DbConnection,
-    reads: &[(Lookup, L)],
-    mut reports: usize,
-    mut limit: usize,
-    mut read: F,
-) -> diesel::QueryResult<Option<Vec<T>>>
-where
-    F: FnMut(&mut DbConnection, &(Lookup, L), &Search, usize) -> diesel::QueryResult<Part<T>>,
-{
-    let mut whole = Vec::with_capacity(reads.len());
-    for asked in reads {
-        let Some(search) = Search::whole(conn, &asked.0, reports)? else {
-            return Ok(None);
-        };
-        let part = read(conn, asked, &search.read, limit)?;
-        if part.cut {
-            return Ok(None);
-        }
-        reports = reports.saturating_sub(search.spent);
-        limit = limit.saturating_sub(part.spent);
-        whole.push(part.read);
-    }
-    Ok(Some(whole))
-}
-
 /// Do reads that are too much together, each on one testbed and from its newest report back, and
 /// say of each whether it leaves anything out. They share the reports and the limit fairly.
 pub(crate) fn read_newest<L, T, F>(
@@ -592,21 +625,31 @@ pub(crate) fn metrics_of_result()
 }
 
 /// The most row identifiers bound to one statement, below what SQLite takes.
-const MAX_IDS: usize = 1 << 13;
+pub(crate) const MAX_IDS: usize = 1 << 13;
 
 /// What `read` finds for these row identifiers, however many there are. It is given as many of them
-/// at a time as one statement binds.
+/// at a time as one statement binds, in their order, so that no page of a table is read again for
+/// the next ones.
 pub(crate) fn read_by_id<Id, R, T, F>(ids: HashSet<Id>, mut read: F) -> diesel::QueryResult<T>
 where
+    Id: Ord,
     R: IntoIterator,
     T: Default + Extend<R::Item>,
     F: FnMut(&[Id]) -> diesel::QueryResult<R>,
 {
+    let mut ids = Vec::from_iter(ids);
+    ids.sort_unstable();
     let mut found = T::default();
-    for ids in Vec::from_iter(ids).chunks(MAX_IDS) {
+    for ids in ids.chunks(MAX_IDS) {
         found.extend(read(ids)?);
     }
     Ok(found)
+}
+
+/// Each item once, in the order in which they come first.
+pub(crate) fn unique<T: Copy + cmp::Eq + Hash, I: Iterator<Item = T>>(items: I) -> Vec<T> {
+    let mut seen = HashSet::new();
+    items.filter(|item| seen.insert(*item)).collect()
 }
 
 pub(crate) fn to_i64(count: usize) -> i64 {
