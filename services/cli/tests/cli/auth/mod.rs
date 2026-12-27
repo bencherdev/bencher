@@ -1330,6 +1330,7 @@ impl Cli {
             .env_remove("BENCHER_API_TOKEN")
             .env("BENCHER_HOST", host)
             .env("HOME", self.home.path())
+            .envs([crate::ROOT_CERTS])
             .env("XDG_CONFIG_HOME", self.home.path().join("config"))
             // No keychain: the Secret Service's bus is not there.
             .env(

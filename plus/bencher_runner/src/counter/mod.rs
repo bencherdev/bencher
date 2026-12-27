@@ -347,6 +347,13 @@ pub(crate) mod tests {
         (no_command(), Ok(required(100)))
     }
 
+    /// This host, with its digests set, since a debug build takes long to digest the runner's own
+    /// binary.
+    pub(crate) fn digested(counting: &mut Counting) -> HostIdentity {
+        counting.digests = Some((Sha256::compute(b"runner"), DiskDigests::default()));
+        counting.host(|| panic!("the digests are set")).unwrap()
+    }
+
     /// The output of a VM with no command.
     pub(crate) fn no_command() -> RunOutput {
         let record = Record::no_command();

@@ -106,6 +106,7 @@ fn bencher(args: &[&str]) -> (std::process::Output, Vec<(String, String)>) {
         let server = scope.spawn(|| serve(&listener));
         let output = Command::new(env!("CARGO_BIN_EXE_bencher"))
             .env_clear()
+            .envs([crate::ROOT_CERTS])
             .args(args)
             .args([
                 "--host",

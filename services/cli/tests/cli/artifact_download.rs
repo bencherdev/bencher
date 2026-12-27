@@ -109,6 +109,7 @@ impl Stored {
             .env_remove("BENCHER_API_KEY")
             .env_remove("BENCHER_API_TOKEN")
             .env("HOME", self.fixture.dir.path())
+            .envs([crate::ROOT_CERTS])
             // The download may write only where its file goes.
             .env("TMPDIR", self.dir.path().join("missing"))
             .args(["artifact", "download", slug])

@@ -60,7 +60,7 @@ pub fn errors_json() -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::{collections::BTreeSet, sync::LazyLock};
 
     use bencher_json::{BencherResource, CliErrorCode, ErrorCode, SignInRefusal};
     use regex::Regex;
@@ -121,12 +121,13 @@ mod tests {
 
     /// The source without its test modules, whose errors no request can return.
     fn without_tests(source: &str) -> String {
-        let start =
-            Regex::new(r"#\[cfg\((all\()?test[^\]]*\]\s*(pub(\(crate\))?\s+)?mod\s+\w+\s*\{")
-                .unwrap();
+        static START: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"#\[cfg\((all\()?test[^\]]*\](?-u:\s*(pub(\(crate\))?\s+)?mod\s+\w+\s*\{)")
+                .unwrap()
+        });
         let mut out = String::new();
         let mut rest = source;
-        while let Some(found) = start.find(rest) {
+        while let Some(found) = START.find(rest) {
             out.push_str(rest.get(..found.start()).unwrap_or_default());
             let body = rest.get(found.end()..).unwrap_or_default();
             let mut depth = 1usize;
@@ -159,49 +160,98 @@ mod tests {
         assert!(!kept.contains("ErrorCode::Dropped"), "{kept}");
     }
 
-    fn named(source: &str, pattern: &str) -> bool {
-        Regex::new(pattern).unwrap().is_match(source)
-    }
+    /// The names that the source gives in one place, each read once.
+    struct Names<'a>(BTreeSet<&'a str>);
 
-    /// Whether the source can return `code`.
-    fn reached(source: &str, code: ErrorCode) -> bool {
-        if let ErrorCode::NotFound(resource) = code {
-            let r = format!("{resource:?}");
-            named(
-                source,
-                &format!(
-                    r"(resource_not_found_err!|resource_write_err!|fn_from_uuid!|fn_from_resource_id!|fn_from_name_id!|fn_rate_limit!)\((\s*\w+\s*,)*\s*{r}\s*[,)]"
-                ),
-            ) || named(
-                source,
-                &format!(r"(resource_not_found_error\(\s*|NotFound\()BencherResource::{r}\b"),
-            ) || (resource == BencherResource::Project && named(source, r"\.auth_error\("))
-        } else if let ErrorCode::Conflict(resource) = code {
-            let r = format!("{resource:?}");
-            named(
-                source,
-                &format!(r"resource_(conflict|write)_err!\(\s*{r}\s*,"),
-            ) || named(
-                source,
-                &format!(
-                    r"(resource_conflict_error\(\s*|into_http_error\(\s*|Conflict\()BencherResource::{r}\b"
-                ),
+    impl<'a> Names<'a> {
+        /// Each name in the first group of `pattern`, which may list several.
+        fn new(source: &'a str, pattern: &str) -> Self {
+            Self(
+                // Rust's names and the space between them are ASCII here.
+                Regex::new(&format!("(?-u){pattern}"))
+                    .unwrap()
+                    .captures_iter(source)
+                    .filter_map(|captures| captures.get(1))
+                    .flat_map(|names| names.as_str().split([',', ')']))
+                    .map(str::trim)
+                    .collect(),
             )
-        } else if let ErrorCode::SignIn(refusal) = code {
-            named(source, &format!(r"SignInRefusal::{refusal:?}\b"))
-        } else {
-            named(source, &format!(r"ErrorCode::{code:?}\b"))
+        }
+
+        fn has(&self, name: impl std::fmt::Debug) -> bool {
+            self.0.contains(format!("{name:?}").as_str())
         }
     }
 
-    /// How the source names a CLI code.
-    fn cli_pattern(code: CliErrorCode) -> String {
-        if let CliErrorCode::Api(ErrorCode::NotFound(resource)) = code {
-            format!(r"Api\(ErrorCode::NotFound\(\s*BencherResource::{resource:?}\b")
-        } else if let CliErrorCode::Api(code) = code {
-            format!(r"CliErrorCode::Api\(ErrorCode::{code:?}\)|Api\(ErrorCode::{code:?}\)")
-        } else {
-            format!(r"CliErrorCode::{code:?}\b")
+    /// What the source names of each kind of code.
+    struct Named<'a> {
+        not_found_macros: Names<'a>,
+        not_found: Names<'a>,
+        auth_error: bool,
+        conflict_macros: Names<'a>,
+        conflict: Names<'a>,
+        sign_in: Names<'a>,
+        api: Names<'a>,
+        cli_not_found: Names<'a>,
+        cli_api: Names<'a>,
+        cli: Names<'a>,
+    }
+
+    impl<'a> Named<'a> {
+        fn new(source: &'a str) -> Self {
+            Self {
+                not_found_macros: Names::new(
+                    source,
+                    r"(?:resource_not_found_err!|resource_write_err!|fn_from_uuid!|fn_from_resource_id!|fn_from_name_id!|fn_rate_limit!)\(((?:\s*\w+\s*,)*(?:\s*\w+\s*\))?)",
+                ),
+                not_found: Names::new(
+                    source,
+                    r"(?:resource_not_found_error\(\s*|NotFound\()BencherResource::(\w+)",
+                ),
+                auth_error: source.contains(".auth_error("),
+                conflict_macros: Names::new(
+                    source,
+                    r"resource_(?:conflict|write)_err!\(\s*(\w+)\s*,",
+                ),
+                conflict: Names::new(
+                    source,
+                    r"(?:resource_conflict_error\(\s*|into_http_error\(\s*|Conflict\()BencherResource::(\w+)",
+                ),
+                sign_in: Names::new(source, r"SignInRefusal::(\w+)"),
+                api: Names::new(source, r"ErrorCode::(\w+)"),
+                cli_not_found: Names::new(
+                    source,
+                    r"Api\(ErrorCode::NotFound\(\s*BencherResource::(\w+)",
+                ),
+                cli_api: Names::new(source, r"Api\(ErrorCode::(\w+)\)"),
+                cli: Names::new(source, r"CliErrorCode::(\w+)"),
+            }
+        }
+
+        /// Whether the source can return `code`.
+        fn reached(&self, code: ErrorCode) -> bool {
+            if let ErrorCode::NotFound(resource) = code {
+                self.not_found_macros.has(resource)
+                    || self.not_found.has(resource)
+                    || (resource == BencherResource::Project && self.auth_error)
+            } else if let ErrorCode::Conflict(resource) = code {
+                self.conflict_macros.has(resource) || self.conflict.has(resource)
+            } else if let ErrorCode::SignIn(refusal) = code {
+                self.sign_in.has(refusal)
+            } else {
+                self.api.has(code)
+            }
+        }
+
+        /// Whether the CLI's source can raise `code`.
+        fn raised(&self, code: CliErrorCode) -> bool {
+            if let CliErrorCode::Api(ErrorCode::NotFound(resource)) = code {
+                self.cli_not_found.has(resource)
+            } else if let CliErrorCode::Api(code) = code {
+                self.cli_api.has(code)
+            } else {
+                self.cli.has(code)
+            }
         }
     }
 
@@ -210,34 +260,35 @@ mod tests {
     #[test]
     fn every_code_is_reachable() {
         let source = source();
+        let named = Named::new(&source);
         let unreached = ErrorCode::all()
             .into_iter()
-            .filter(|code| !reached(&source, *code))
+            .filter(|code| !named.reached(*code))
             .map(ErrorCode::code)
             .collect::<BTreeSet<_>>();
         assert!(unreached.is_empty(), "no error returns: {unreached:?}");
         let unraised = CliErrorCode::CAUSES
             .iter()
             .chain(CliErrorCode::SHARED)
-            .filter(|code| !named(&source, &cli_pattern(**code)))
+            .filter(|code| !named.raised(**code))
             .map(|code| code.code())
             .collect::<BTreeSet<_>>();
         assert!(unraised.is_empty(), "the CLI never raises: {unraised:?}");
         // The resource codes run the other way too: each one the source returns is listed.
         for resource in BencherResource::ALL.iter().copied() {
             assert_eq!(
-                reached(&source, ErrorCode::NotFound(resource)),
+                named.reached(ErrorCode::NotFound(resource)),
                 BencherResource::NOT_FOUND.contains(&resource),
                 "{resource} not found"
             );
             assert_eq!(
-                reached(&source, ErrorCode::Conflict(resource)),
+                named.reached(ErrorCode::Conflict(resource)),
                 BencherResource::CONFLICT.contains(&resource),
                 "{resource} conflict"
             );
         }
         for refusal in [SignInRefusal::FreshSignIn, SignInRefusal::TooManyAttempts] {
-            assert!(reached(&source, ErrorCode::SignIn(refusal)));
+            assert!(named.reached(ErrorCode::SignIn(refusal)));
         }
     }
 }

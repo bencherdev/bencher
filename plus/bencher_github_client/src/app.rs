@@ -440,7 +440,9 @@ mod tests {
     use crate::{
         GitHubApiError, GitHubCommitsError, GitHubHost,
         api::USER_AGENT,
-        test_server::{HOLD, Received, Server, app_key, install_crypto_provider, run_out},
+        test_server::{
+            HOLD, Received, Server, app_key, fresh_key, install_crypto_provider, run_out,
+        },
     };
 
     const CLIENT_ID: &str = "Iv1.0123456789abcdef";
@@ -468,7 +470,7 @@ mod tests {
         iss: String,
     }
 
-    /// A fresh key pair: the private key as a PKCS#8 PEM, and the public key to verify with.
+    /// The app's key pair: the private key as a PKCS#8 PEM, and the public key to verify with.
     fn key_pair() -> (Secret, DecodingKey) {
         let (private_key, public_key) = app_key();
         (private_key, DecodingKey::from_rsa_der(&public_key))
@@ -543,7 +545,8 @@ mod tests {
     #[test]
     fn the_jwt_is_signed_by_the_app_key_for_nine_minutes() {
         let (private_key, public) = key_pair();
-        let (_other_private_key, other_public) = key_pair();
+        let (_other_private_key, other_public) = fresh_key();
+        let other_public = DecodingKey::from_rsa_der(&other_public);
         let now = DateTime::TEST.timestamp();
 
         let jwt = app(&private_key, None).jwt(DateTime::TEST).unwrap();

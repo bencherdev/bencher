@@ -1536,7 +1536,7 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn every_sandboxed_job_notes_its_shape_at_its_start() {
-        use crate::counter::{Lack, baseline::DiskDigests};
+        use crate::counter::{Lack, tests::digested};
 
         let dir = tempfile::tempdir().unwrap();
         let up_config = UpConfig {
@@ -1556,7 +1556,7 @@ pub(crate) mod tests {
             job.take_profile = take_profile;
             let config = build_config_from_job(&up_config, &job).unwrap();
             let mut host = crate::jail::HostPreparation::new();
-            host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+            digested(host.counting());
 
             // Canceled, so the job ends before it pulls its image.
             let (run, _artifacts) = run_job(

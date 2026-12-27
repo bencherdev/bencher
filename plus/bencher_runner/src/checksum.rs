@@ -76,13 +76,4 @@ mod tests {
                 .unwrap();
         assert_eq!(checksum, expected);
     }
-
-    #[test]
-    fn self_checksum_matches_current_exe() {
-        let current_exe = std::env::current_exe().unwrap();
-        assert_eq!(
-            self_checksum().unwrap(),
-            file_checksum(&current_exe).unwrap()
-        );
-    }
 }

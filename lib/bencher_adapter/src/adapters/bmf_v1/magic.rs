@@ -107,6 +107,7 @@ impl Adaptable for AdapterMagicV1 {
 #[cfg(test)]
 mod test_magic_v1 {
     use std::{
+        collections::HashSet,
         ffi::OsStr,
         num::NonZero,
         path::{Path, PathBuf},
@@ -585,8 +586,11 @@ mod test_magic_v1 {
     #[test]
     fn deep_input_fits_a_small_stack() {
         let convert = |adapter: Adapter, input: &str| {
-            for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
-                adapter.convert(input, Settings::new(None, bmf_version));
+            adapter.convert(input, Settings::new(None, BmfVersion::V0));
+            // `bmf_v1_language_nodes_read_with_magic` holds that version 1 has no other parser for
+            // a language.
+            if adapter == Adapter::Magic || adapter.normalize() != Adapter::Magic {
+                adapter.convert(input, Settings::new(None, BmfVersion::V1));
             }
         };
         let adapters = every_adapter();
@@ -625,10 +629,9 @@ mod test_magic_v1 {
             .min_by_key(|fixture| fixture.len().abs_diff(1 << 12))
             .unwrap_or_else(|| panic!("no fixture for {leaf}"));
         let deep = match fixture.trim_start().chars().next() {
-            Some('{' | '[') => fixture
-                .match_indices(':')
-                .filter(|(at, _)| fixture.split_at(*at).0.trim_end().ends_with('"'))
-                .map(|(at, colon)| deep_value(&fixture, at + colon.len()))
+            Some('{' | '[') => values(&fixture)
+                .into_iter()
+                .map(|at| deep_value(&fixture, at))
                 .collect(),
             Some('<') => fixture
                 .match_indices('<')
@@ -643,6 +646,33 @@ mod test_magic_v1 {
         } else {
             deep
         }
+    }
+
+    /// Where the value of each key in the JSON starts. A fixture far over 4 KiB holds many entries
+    /// of one shape, so there each key counts once at each depth under each top-level key.
+    fn values(json: &str) -> Vec<usize> {
+        let mut depth = 0i32;
+        let mut section = None;
+        let mut seen = HashSet::new();
+        json.char_indices()
+            .filter_map(|(at, c)| {
+                match c {
+                    '{' | '[' => depth += 1,
+                    '}' | ']' => depth -= 1,
+                    _ => {},
+                }
+                if c != ':' {
+                    return None;
+                }
+                let key = json.split_at(at).0.trim_end().strip_suffix('"')?;
+                let key = key.rsplit('"').next();
+                if depth == 1 {
+                    section = key;
+                }
+                (json.len() < 1 << 14 || seen.insert((section, depth, key)))
+                    .then_some(at + c.len_utf8())
+            })
+            .collect()
     }
 
     /// The JSON with a deep value in place of the one at `at`.

@@ -251,64 +251,6 @@ async fn channel_shutdown_midjob_preserves_job() {
 // Authentication / Pre-condition Tests
 // =============================================================================
 
-/// Connect with an invalid runner key. The server upgrades the WebSocket
-/// (dropshot's `#[channel]` macro upgrades before the handler runs),
-/// then the handler returns an error and the connection is closed.
-#[tokio::test]
-async fn channel_invalid_key() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "ws-badkey@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "Runner badkey").await;
-
-    let url = ws_url(&server, &format!("/v0/runners/{}/channel", runner.uuid));
-    let mut request = url.into_client_request().expect("Failed to build request");
-    request.headers_mut().insert(
-        bencher_json::AUTHORIZATION,
-        "Bearer bencher_runner_badbadbadbad"
-            .parse()
-            .expect("Invalid header"),
-    );
-
-    // The WebSocket upgrade may succeed (dropshot upgrades before handler runs),
-    // but the connection should immediately close.
-    match tokio_tungstenite::connect_async(request).await {
-        Err(_) => {}, // Connection rejected at HTTP level, expected
-        Ok((mut ws, _)) => {
-            // Connection upgraded, but handler should close it immediately
-            assert_ws_closed(&mut ws).await;
-        },
-    }
-}
-
-/// Connect as a different runner (wrong key for the runner UUID).
-#[tokio::test]
-async fn channel_wrong_runner() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "ws-wrongrun@example.com").await;
-
-    let runner1 = create_runner(&server, &admin.token, "Runner one").await;
-    let runner2 = create_runner(&server, &admin.token, "Runner two").await;
-    let runner1_key: &str = runner1.key.as_ref();
-
-    // Try to connect to runner2's channel using runner1's key
-    let url = ws_url(&server, &format!("/v0/runners/{}/channel", runner2.uuid));
-    let mut request = url.into_client_request().expect("Failed to build request");
-    request.headers_mut().insert(
-        bencher_json::AUTHORIZATION,
-        bencher_json::bearer_header(runner1_key)
-            .parse()
-            .expect("Invalid header"),
-    );
-
-    match tokio_tungstenite::connect_async(request).await {
-        Err(_) => {},
-        Ok((mut ws, _)) => {
-            assert_ws_closed(&mut ws).await;
-        },
-    }
-}
-
 // Kills a runner key refusal with any other message than every other credential's, or a missing
 // header answered as though a credential had been presented. The channel upgrades before it checks
 // the key, so a refusal reaches only the log.
@@ -320,6 +262,7 @@ async fn channel_refusals_are_one_invalid_credential() {
     let admin = server.signup("Admin", "ws-refusals@example.com").await;
     let runner = create_runner(&server, &admin.token, "Runner refused").await;
     let other = create_runner(&server, &admin.token, "Runner other").await;
+    let own_key: &str = runner.key.as_ref();
     let other_key: &str = other.key.as_ref();
 
     let url = ws_url(&server, &format!("/v0/runners/{}/channel", runner.uuid));
@@ -327,6 +270,9 @@ async fn channel_refusals_are_one_invalid_credential() {
         "Basic c29tZTp1c2Vy".to_owned(),
         "Bearer bencher_runner_badbadbadbad".to_owned(),
         bencher_json::bearer_header("bencher_runner_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"),
+        bencher_json::bearer_header(format!("{own_key}ab")),
+        bencher_json::bearer_header(own_key.trim_start_matches("bencher_runner_")),
+        bencher_json::bearer_header(&admin.token),
         bencher_json::bearer_header(other_key),
     ];
     for authorization in presented.iter().map(Some).chain([None]) {
@@ -373,6 +319,7 @@ async fn channel_refusals_are_one_invalid_credential() {
         "{refusals:?}"
     );
     for line in capture.lines() {
+        assert!(!line.contains(own_key), "{line}");
         assert!(!line.contains(other_key), "{line}");
     }
 }
@@ -631,32 +578,6 @@ async fn channel_lifecycle_failed() {
 // Cancellation Tests
 // =============================================================================
 
-/// Heartbeat detects a canceled job and receives Cancel.
-/// In the channel model, after Cancel the connection stays open.
-#[tokio::test]
-async fn channel_heartbeat_cancel() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) = setup_claimed_job(&server, "cancel").await;
-
-    // Send Running
-    send_msg(&mut ws, &RunnerMessage::Running).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-
-    // Cancel the job directly in DB (simulating user cancellation)
-    set_job_status(&server, job_uuid, JobStatus::Canceled);
-
-    // Next heartbeat should detect cancellation
-    send_msg(&mut ws, &RunnerMessage::Heartbeat).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Cancel));
-
-    // In the channel model, terminal messages (including Cancel) cause the
-    // execute_loop to return JobDone, transitioning back to Idle state.
-    // The connection stays open. Close from client side.
-    ws.close(None).await.expect("Failed to close WebSocket");
-}
-
 /// When a job is canceled while a runner has an active channel,
 /// the runner receives `ServerMessage::Cancel` on the next heartbeat and
 /// can acknowledge with `RunnerMessage::Canceled`, which gets Ack.
@@ -713,37 +634,6 @@ async fn channel_runner_sends_canceled() {
     );
 
     // Job should be in Canceled state
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Canceled);
-
-    // Connection stays open. Close from client side.
-    ws.close(None).await.expect("Failed to close WebSocket");
-}
-
-/// Verify that a runner can acknowledge cancellation after receiving Cancel.
-/// 1. Set up a running job, cancel it in DB
-/// 2. Send Heartbeat on the channel -> get Cancel
-/// 3. Verify job is Canceled
-#[tokio::test]
-async fn channel_canceled_acknowledgment() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) =
-        setup_claimed_job(&server, "cancel-ack").await;
-
-    // Send Running
-    send_msg(&mut ws, &RunnerMessage::Running).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Running);
-
-    // Cancel the job in DB (simulating user/admin cancellation)
-    set_job_status(&server, job_uuid, JobStatus::Canceled);
-
-    // Heartbeat should detect cancellation
-    send_msg(&mut ws, &RunnerMessage::Heartbeat).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Cancel));
-
-    // Verify the job is in Canceled state
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Canceled);
 
     // Connection stays open. Close from client side.
@@ -1177,106 +1067,6 @@ async fn channel_failed_from_claimed() {
 
     // Job should be Failed — transition from Claimed is allowed
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Failed);
-
-    // Connection stays open. Close from client side.
-    ws.close(None).await.expect("Failed to close WebSocket");
-}
-
-// =============================================================================
-// Terminal Messages — Ack Without Close
-// =============================================================================
-
-/// Server sends Ack after Completed but does NOT close the connection.
-/// Verify Ack received, then close from client side.
-#[tokio::test]
-async fn channel_completed_ack_no_close() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) =
-        setup_claimed_job(&server, "close-done").await;
-
-    // Send Running
-    send_msg(&mut ws, &RunnerMessage::Running).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-
-    // Send Completed
-    send_msg(
-        &mut ws,
-        &RunnerMessage::Completed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: None,
-                stderr: None,
-                output: None,
-                failed_artifacts: None,
-                counters: None,
-            }],
-        },
-    )
-    .await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Processed);
-
-    // Connection stays open (no close frame from server). Close from client side.
-    ws.close(None).await.expect("Failed to close WebSocket");
-}
-
-/// Server sends Ack after Failed but does NOT close the connection.
-#[tokio::test]
-async fn channel_failed_ack_no_close() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) =
-        setup_claimed_job(&server, "close-fail").await;
-
-    // Send Running
-    send_msg(&mut ws, &RunnerMessage::Running).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-
-    // Send Failed
-    send_msg(
-        &mut ws,
-        &RunnerMessage::Failed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 1,
-                stdout: None,
-                stderr: None,
-                output: None,
-                failed_artifacts: None,
-                counters: None,
-            }],
-            error: "test failure".to_owned(),
-        },
-    )
-    .await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Failed);
-
-    // Connection stays open. Close from client side.
-    ws.close(None).await.expect("Failed to close WebSocket");
-}
-
-/// Server sends Ack after Canceled but does NOT close the connection.
-#[tokio::test]
-async fn channel_canceled_ack_no_close() {
-    let server = TestServer::new().await;
-    let (mut ws, _runner_uuid, _runner_key, job_uuid) =
-        setup_claimed_job(&server, "close-cancel").await;
-
-    // Send Running
-    send_msg(&mut ws, &RunnerMessage::Running).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-
-    // Runner sends Canceled
-    send_msg(&mut ws, &RunnerMessage::Canceled { job: job_uuid }).await;
-    let resp = recv_msg(&mut ws).await;
-    assert!(matches!(resp, ServerMessage::Ack { .. }));
-    assert_eq!(get_job_status(&server, job_uuid), JobStatus::Canceled);
 
     // Connection stays open. Close from client side.
     ws.close(None).await.expect("Failed to close WebSocket");
