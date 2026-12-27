@@ -1,11 +1,10 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    str::FromStr as _,
-};
+use std::str::FromStr as _;
 
 pub use bencher_json::MAX_METRIC_NAMES;
 use bencher_json::{JsonNewMetric, MeasureNameId, MetricName};
 use ordered_float::OrderedFloat;
+
+use super::small_map::SmallMap;
 
 /// Every measure a benchmark reported at one variant.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,7 +12,7 @@ pub struct AdapterMetrics {
     pub inner: MetricsMap,
 }
 
-pub type MetricsMap = HashMap<MeasureNameId, AdapterMetric>;
+pub type MetricsMap = SmallMap<MeasureNameId, AdapterMetric>;
 
 impl From<MetricsMap> for AdapterMetrics {
     fn from(inner: MetricsMap) -> Self {
@@ -43,7 +42,7 @@ pub struct AdapterMetric {
 }
 
 /// Metrics in lexicographic order, which is the order the cap keeps.
-pub type NamedMap = BTreeMap<MetricName, OrderedFloat<f64>>;
+pub type NamedMap = SmallMap<MetricName, OrderedFloat<f64>>;
 
 impl From<NamedMap> for AdapterMetric {
     fn from(inner: NamedMap) -> Self {
@@ -60,7 +59,7 @@ impl From<JsonNewMetric> for AdapterMetric {
             lower_value,
             upper_value,
         } = metric;
-        let mut inner = NamedMap::new();
+        let mut inner = NamedMap::default();
         inner.insert(MetricName::value(), value);
         if let Some(lower_value) = lower_value {
             inner.insert(MetricName::lower_value(), lower_value);

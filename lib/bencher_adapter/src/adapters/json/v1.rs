@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bencher_json::{
-    BenchmarkNameId, BmfVersion, MeasureNameId, ParameterSet, ParameterSetInput,
+    BenchmarkNameId, BmfVersion, MeasureNameId, MetricName, ParameterSet, ParameterSetInput,
     project::report::Adapter,
 };
+use ordered_float::OrderedFloat;
 use serde::{Deserialize, Serialize};
 
 use super::Lenient;
@@ -58,9 +59,9 @@ fn from_wire(results: JsonV1Payload) -> AdapterResults {
         benchmarks: results.skipped,
         ..Skipped::default()
     };
-    let mut results_map = ResultsMap::with_capacity(results.inner.len());
+    let mut results_map = ResultsMap::new();
     for (benchmark, entries) in results.inner {
-        let mut benchmark_entries = BenchmarkEntries::new();
+        let mut benchmark_entries = BenchmarkEntries::default();
         for JsonV1Entry {
             parameters,
             measures,
@@ -79,15 +80,10 @@ fn from_wire(results: JsonV1Payload) -> AdapterResults {
             // because entries are an ordered array in wire order. Nothing is
             // dropped, so nothing is counted: a harness that emits one entry per
             // statistic is a plausible shape, not an error.
-            let metrics: &mut AdapterMetrics = benchmark_entries.entry(parameters).or_default();
+            let metrics: &mut AdapterMetrics = benchmark_entries.or_default(parameters);
             for (measure, named) in measures.inner {
                 skipped.metrics += named.skipped;
-                metrics
-                    .inner
-                    .entry(measure)
-                    .or_default()
-                    .inner
-                    .extend(named.inner);
+                metrics.inner.or_default(measure).inner.extend(named.inner);
             }
         }
         results_map.insert(benchmark, benchmark_entries);
@@ -114,7 +110,9 @@ pub struct JsonV1Variant {
     pub measures: JsonV1Measures,
 }
 
-pub type JsonV1Measures = HashMap<MeasureNameId, NamedMap>;
+pub type JsonV1Measures = HashMap<MeasureNameId, JsonV1Metrics>;
+
+pub type JsonV1Metrics = BTreeMap<MetricName, OrderedFloat<f64>>;
 
 #[cfg(test)]
 pub(crate) mod test_json_v1 {

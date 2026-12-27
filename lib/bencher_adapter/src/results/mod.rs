@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use bencher_json::{
     BenchmarkPrefix, BmfVersion, MeasureNameId, ParameterSet, project::report::Adapter,
@@ -17,8 +17,9 @@ pub mod adapter_metrics;
 pub mod adapter_results;
 pub mod foldable;
 pub mod results_reducer;
+pub mod small_map;
 
-use adapter_results::{AdapterResults, Skipped};
+use adapter_results::{AdapterResults, BenchmarkEntries, Skipped};
 use foldable::FoldableResultsArray;
 
 #[derive(Debug, Clone, Default)]
@@ -189,7 +190,7 @@ impl AdapterResultsArray {
                 .inner
                 .values()
                 .chain(results.nameless.iter().map(|nameless| &nameless.entries))
-                .flat_map(BTreeMap::keys)
+                .flat_map(BenchmarkEntries::keys)
                 .find_map(ParameterSet::reserved_key)
         })
     }
@@ -696,11 +697,9 @@ mod test_results_array {
                 .inner
                 .entry(benchmark.parse().unwrap())
                 .or_default()
-                .entry(parameters.parse().unwrap())
-                .or_default()
+                .or_default(parameters.parse().unwrap())
                 .inner
-                .entry(measure.parse().unwrap())
-                .or_default()
+                .or_default(measure.parse().unwrap())
                 .inner
                 .insert(name.parse().unwrap(), f64::from(value).into());
         }

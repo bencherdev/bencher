@@ -438,7 +438,7 @@ mod test_c_sharp_dot_net_v1 {
             Expected, assert_ignores_average, assert_units, assert_variant, convert_edited_v1,
             convert_v1, variants,
         },
-        results::adapter_results::{AdapterResults, Skipped},
+        results::adapter_results::{AdapterResults, BenchmarkEntries, Skipped},
     };
 
     use super::starts_with_name;
@@ -1133,7 +1133,7 @@ mod test_c_sharp_dot_net_v1 {
         let gen0 = results
             .inner
             .values()
-            .flat_map(|variants| variants.values())
+            .flat_map(BenchmarkEntries::values)
             .flat_map(|metrics| metrics.inner.iter())
             .filter(|(measure, _)| measure.to_string() == Gen0CollectsPer1000Ops::SLUG_STR)
             .flat_map(|(_, metric)| metric.inner.values())
@@ -1154,7 +1154,7 @@ mod test_c_sharp_dot_net_v1 {
         let mut measures = results
             .inner
             .values()
-            .flat_map(|variants| variants.values())
+            .flat_map(BenchmarkEntries::values)
             .flat_map(|metrics| metrics.inner.keys().map(ToString::to_string))
             .collect::<Vec<_>>();
         measures.sort();
@@ -1201,7 +1201,7 @@ mod test_c_sharp_dot_net_v1 {
         let measures = results
             .inner
             .values()
-            .flat_map(|variants| variants.values())
+            .flat_map(BenchmarkEntries::values)
             .flat_map(|metrics| metrics.inner.keys())
             .map(ToString::to_string)
             .collect::<Vec<_>>();

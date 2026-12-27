@@ -479,7 +479,7 @@ mod test_http_fortio {
             Expected, assert_units, assert_value, assert_variant, convert_edited_v1, convert_v1,
             value, variants,
         },
-        results::adapter_results::{AdapterResults, Skipped},
+        results::adapter_results::{AdapterResults, BenchmarkEntries, Skipped},
     };
 
     const LEAF: Adapter = Adapter::HttpFortio;
@@ -826,7 +826,7 @@ mod test_http_fortio {
     fn adapter_http_fortio_socket_runs() {
         let timeout = read("tcp_timeout.json");
         assert_eq!(variants(&timeout), 1);
-        for parameters in timeout.inner.values().flat_map(|variants| variants.keys()) {
+        for parameters in timeout.inner.values().flat_map(BenchmarkEntries::keys) {
             let parameters = serde_json::to_value(parameters).unwrap();
             assert_eq!(parameters["@runType"], "tcp");
             assert!(parameters.get("@timeout").is_none(), "{parameters}");
@@ -985,7 +985,7 @@ mod test_http_fortio {
             let results = read(suffix);
             assert_eq!(results.skipped, Skipped::default(), "{suffix}");
             assert!(variants(&results) > 0, "{suffix}");
-            for parameters in results.inner.values().flat_map(|variants| variants.keys()) {
+            for parameters in results.inner.values().flat_map(BenchmarkEntries::keys) {
                 let parameters = serde_json::to_value(parameters).unwrap();
                 assert_eq!(parameters["@runType"], run_type, "{suffix}");
                 assert_eq!(

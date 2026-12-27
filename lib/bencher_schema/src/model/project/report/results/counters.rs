@@ -3,13 +3,13 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap},
 };
 
 use bencher_adapter::results::{
     AdapterResultsArray,
-    adapter_metrics::{AdapterMetric, AdapterMetrics},
-    adapter_results::{AdapterResults, ResultsMap},
+    adapter_metrics::AdapterMetric,
+    adapter_results::{AdapterResults, BenchmarkEntries, ResultsMap},
 };
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, JsonNewMetric, ParameterValue,
@@ -91,7 +91,7 @@ impl RunnerCounters {
         let (numbers, results) = counted
             .iter()
             .filter_map(|(number, counters)| {
-                let mut entries = BTreeMap::new();
+                let mut entries = BenchmarkEntries::default();
                 for counter in counters
                     .iter()
                     .filter(|counter| {
@@ -111,8 +111,7 @@ impl RunnerCounters {
                     )]
                     let value = counter.value.0 as f64;
                     entries
-                        .entry(parameters)
-                        .or_insert_with(AdapterMetrics::default)
+                        .or_default(parameters)
                         .inner
                         .insert(
                             measure,

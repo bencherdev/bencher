@@ -34,7 +34,11 @@ pub const MAX_PARAMETER_KEYS: usize = 16;
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
 #[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Jsonb))]
-pub struct ParameterSet(BTreeMap<ParameterKey, ParameterScalar>);
+pub struct ParameterSet(
+    /// In the order of its keys, each of them once. A report holds a set for each variant, so a set
+    /// takes only the memory of its entries.
+    Box<[(ParameterKey, ParameterScalar)]>,
+);
 
 impl ParameterSet {
     /// The RFC 8785 (JCS) canonical serialization of this parameter set.
@@ -85,7 +89,7 @@ impl ParameterSet {
 
     /// Every key of the set.
     pub fn keys(&self) -> impl Iterator<Item = &ValidParameterKey> {
-        self.0.keys().map(|key| &key.0)
+        self.0.iter().map(|(key, _)| &key.0)
     }
 
     /// The value at `key` when it is a number, and a string of digits is not one.
@@ -108,26 +112,22 @@ impl ParameterSet {
 
     /// The first key of this set that only Bencher writes, if any.
     pub fn reserved_key(&self) -> Option<&str> {
-        self.0
-            .keys()
-            .find(|key| key.0.is_reserved())
-            .map(AsRef::as_ref)
+        self.keys().find(|key| key.is_reserved()).map(AsRef::as_ref)
     }
 
     /// A set of string values that only Bencher writes, which may hold reserved keys.
     #[cfg(feature = "plus")]
     pub(crate) fn reserved<const N: usize>(entries: [(&str, &str); N]) -> Self {
-        Self(
-            entries
-                .into_iter()
-                .filter_map(|(key, value)| {
-                    Some((
-                        ParameterKey(key.parse().ok()?),
-                        ParameterScalar::String(value.parse().ok()?),
-                    ))
-                })
-                .collect(),
-        )
+        entries
+            .into_iter()
+            .filter_map(|(key, value)| {
+                Some((
+                    ParameterKey(key.parse().ok()?),
+                    ParameterScalar::String(value.parse().ok()?),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>()
+            .into()
     }
 
     /// Whether every key of this set is in `superset` with an identical value.
@@ -135,9 +135,7 @@ impl ParameterSet {
     /// This is what a parameters filter element matches on. Values compare
     /// canonically, so `16`, `16.0`, and `1.6e1` are one number and one match.
     pub fn is_subset_of(&self, superset: &Self) -> bool {
-        self.0
-            .iter()
-            .all(|(key, value)| superset.0.get(key) == Some(value))
+        self.0.iter().all(|entry| superset.0.contains(entry))
     }
 
     /// The `SQLite` JSONB encoding of the canonical form.
@@ -161,6 +159,12 @@ impl ParameterSet {
             }
         }
         object.into_blob()
+    }
+}
+
+impl From<BTreeMap<ParameterKey, ParameterScalar>> for ParameterSet {
+    fn from(entries: BTreeMap<ParameterKey, ParameterScalar>) -> Self {
+        Self(entries.into_iter().collect())
     }
 }
 
@@ -196,7 +200,7 @@ impl<'de> Deserialize<'de> for ParameterSet {
     where
         D: Deserializer<'de>,
     {
-        BTreeMap::deserialize(deserializer).map(Self)
+        BTreeMap::deserialize(deserializer).map(Self::from)
     }
 }
 
@@ -590,7 +594,7 @@ mod tests {
     /// A one key parameter set holding an exact `f64`, built without a parsing
     /// step so a bit pattern reaches the canonicalizer unchanged.
     fn number(value: f64) -> ParameterSet {
-        ParameterSet(BTreeMap::from([(
+        ParameterSet::from(BTreeMap::from([(
             ParameterKey("n".parse().expect("Failed to parse parameter key")),
             ParameterScalar::Number(OrderedFloat(value)),
         )]))
@@ -948,12 +952,16 @@ mod tests {
     pub(super) fn set() -> impl gs::PrintableGenerator<ParameterSet> {
         gs::vecs(hegel::tuples!(key(), scalar()))
             .max_size(MAX_PARAMETER_KEYS)
-            .map(|entries| ParameterSet(entries.into_iter().collect()))
+            .map(set_of)
+    }
+
+    fn set_of(entries: Vec<(ParameterKey, ParameterScalar)>) -> ParameterSet {
+        entries.into_iter().collect::<BTreeMap<_, _>>().into()
     }
 
     /// A set over four keys and six values, so draws share keys and values often.
     pub(super) fn small_set() -> impl gs::PrintableGenerator<ParameterSet> {
-        gs::vecs(small_entry()).map(|entries| ParameterSet(entries.into_iter().collect()))
+        gs::vecs(small_entry()).map(set_of)
     }
 
     fn small_entry() -> impl gs::PrintableGenerator<(ParameterKey, ParameterScalar)> {
@@ -1076,16 +1084,14 @@ mod tests {
     #[hegel::test]
     fn property_subset_is_some_of_the_entries(tc: TestCase) {
         let superset = tc.draw(small_set());
-        let entries = tc.draw(gs::subsequences(
-            superset.0.clone().into_iter().collect::<Vec<_>>(),
-        ));
-        let subset = ParameterSet(entries.into_iter().collect());
+        let mut entries = tc.draw(gs::subsequences(superset.0.to_vec()));
+        let subset = set_of(entries.clone());
         assert!(subset.is_subset_of(&superset), "{subset} is in {superset}");
 
-        let (key, value) = tc.draw(small_entry());
-        tc.assume(superset.0.get(&key) != Some(&value));
-        let mut more = subset;
-        more.0.insert(key, value);
+        let entry = tc.draw(small_entry());
+        tc.assume(!superset.0.contains(&entry));
+        entries.push(entry);
+        let more = set_of(entries);
         assert!(!more.is_subset_of(&superset), "{more} is not in {superset}");
     }
 }

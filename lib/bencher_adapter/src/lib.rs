@@ -8,7 +8,7 @@ use criterion as _;
 
 pub use adapters::json::{
     v0::{JsonV0Measures, JsonV0Results},
-    v1::{JsonV1Measures, JsonV1Results, JsonV1Variant},
+    v1::{JsonV1Measures, JsonV1Metrics, JsonV1Results, JsonV1Variant},
 };
 use adapters::{
     c_sharp::{AdapterCSharp, dot_net::AdapterCSharpDotNet},

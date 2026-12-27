@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, btree_map};
+use std::collections::{BTreeMap, HashMap};
 
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BenchmarkPrefix, BmfVersion, JsonNewMetric, MeasureNameId,
@@ -12,6 +12,7 @@ use bencher_json::{
 use super::{
     adapter_metrics::{AdapterMetric, AdapterMetrics, MetricsMap},
     foldable::{FoldableMap, FoldableResults},
+    small_map::SmallMap,
 };
 
 /// Everything one results payload reported.
@@ -36,7 +37,7 @@ pub struct AdapterResults {
     pub units: MeasureUnits,
 }
 
-pub type ResultsMap = HashMap<BenchmarkNameId, BenchmarkEntries>;
+pub type ResultsMap = BTreeMap<BenchmarkNameId, BenchmarkEntries>;
 
 /// A benchmark with no name of its own, named by the run's benchmark prefix trimmed of trailing
 /// whitespace, else by its harness.
@@ -94,7 +95,7 @@ impl std::ops::Add for Skipped {
 ///
 /// Empty parameters are the key every BMF v0 adapter uses, since a v0
 /// payload only ever reports one variant per benchmark.
-pub type BenchmarkEntries = BTreeMap<ParameterSet, AdapterMetrics>;
+pub type BenchmarkEntries = SmallMap<ParameterSet, AdapterMetrics>;
 
 impl From<ResultsMap> for AdapterResults {
     fn from(inner: ResultsMap) -> Self {
@@ -139,8 +140,7 @@ fn empty_set(results_map: &mut ResultsMap, benchmark_name: BenchmarkName) -> &mu
     results_map
         .entry(BenchmarkNameId::new_name(benchmark_name))
         .or_default()
-        .entry(ParameterSet::default())
-        .or_default()
+        .or_default(ParameterSet::default())
 }
 
 #[derive(Debug, Clone)]
@@ -509,10 +509,10 @@ impl AdapterResults {
             .entry(BenchmarkNameId::new_name(name))
             .or_default();
         for (parameters, metrics) in entries {
-            if let btree_map::Entry::Vacant(variant) = variants.entry(parameters) {
-                variant.insert(metrics);
-            } else {
+            if variants.contains_key(&parameters) {
                 self.skipped.variants += 1;
+            } else {
+                variants.insert(parameters, metrics);
             }
         }
     }
@@ -573,7 +573,7 @@ impl AdapterResults {
         for (benchmark, entries) in inner {
             let held_entries = self.inner.entry(benchmark).or_default();
             for (parameters, metrics) in entries {
-                let held_metrics = held_entries.entry(parameters).or_default();
+                let held_metrics = held_entries.or_default(parameters);
                 for (measure, metric) in metrics.inner {
                     let Some(held_metric) = held_metrics.inner.get_mut(&measure) else {
                         held_metrics.inner.insert(measure, metric);
@@ -605,7 +605,7 @@ impl AdapterResults {
                     .iter_mut()
                     .map(|nameless| &mut nameless.entries),
             )
-            .flat_map(BTreeMap::values_mut)
+            .flat_map(BenchmarkEntries::values_mut)
             .flat_map(|metrics| metrics.inner.values_mut())
         {
             self.skipped.metrics += metric.truncate();
