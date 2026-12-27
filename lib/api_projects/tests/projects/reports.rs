@@ -2723,6 +2723,62 @@ async fn reports_post_ignores_the_average_at_version_1() {
     }
 }
 
+// POST /v0/projects/{project}/reports - the results keep a listed measure by its UUID, its slug,
+// or its name, however the list spells it, and a name that is the slug of another measure is that
+// measure
+//
+// Kills: a filter that misses a listed measure by one of its names, or that keeps another measure
+// whose slug is the name of a listed one.
+#[tokio::test]
+async fn reports_post_keeps_a_listed_measure_by_each_of_its_names() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "eachname").await;
+    let create = async |name: &str, slug: &str| {
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/projects/{project_slug}/measures")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&token),
+            )
+            .json(&serde_json::json!({ "name": name, "slug": slug, "units": "units" }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "{name}");
+        let measure: bencher_json::JsonMeasure =
+            resp.json().await.expect("Failed to parse the measure");
+        measure.uuid.to_string()
+    };
+    let alpha = create("Alpha One", "alpha").await;
+    create("beta", "beta-slug").await;
+    create("gamma", "gamma-slug").await;
+    create("Not Listed", "gamma").await;
+    let result = |measure: &str| serde_json::json!([{ "measures": { measure: { "value": 1.0 } } }]);
+    let results = serde_json::json!({
+        "1-uuid": result(&alpha),
+        "2-slug": result("alpha"),
+        "3-name": result("Alpha One"),
+        "4-plain-name": result("beta"),
+        "5-slug": result("gamma-slug"),
+        "6-slug-of-another": result("gamma"),
+    });
+
+    let report = keeping(&results, 1, &[&alpha, "beta", "gamma-slug"]);
+    post_report_body(&server, &token, &project_slug, &report).await;
+
+    assert_eq!(
+        ingested(&server, &project_slug),
+        vec![
+            row("1-uuid", "{}", "alpha", "value"),
+            row("2-slug", "{}", "alpha", "value"),
+            row("3-name", "{}", "alpha", "value"),
+            row("4-plain-name", "{}", "beta-slug", "value"),
+            row("5-slug", "{}", "gamma-slug", "value"),
+        ]
+    );
+}
+
 // POST /v0/projects/{project}/reports - a measure whose name makes no slug is kept when it is
 // listed by that name, and another such measure is not
 //

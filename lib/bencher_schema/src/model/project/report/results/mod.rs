@@ -5,18 +5,18 @@ use std::{
 };
 
 use bencher_adapter::{
-    AdapterError, AdapterResults, AdapterResultsArray, Settings as AdapterSettings,
+    AdapterResults,
     results::{
         adapter_metrics::{AdapterMetric, AdapterMetrics, NamedMap},
         adapter_results::{BenchmarkEntries, MeasureUnits, Skipped},
     },
 };
 use bencher_json::{
-    BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MetricName, NameId,
-    ParameterKey, ParameterSet, ResourceName, Slug,
-    project::report::{
-        Adapter, Iteration, JsonAverage, JsonFold, JsonReportSettings, MAX_REPORT_ITERATIONS,
-        MAX_REPORT_ROWS, MeasureFilter, ParseOutcome, ReportWarningResource,
+    BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MeasureSlug, MetricName,
+    NameId, ParameterKey, ParameterSet, ResourceName, Slug,
+    project::{
+        measure::MeasureUuid,
+        report::{Adapter, Iteration, JsonReportSettings, MeasureFilter, ReportWarningResource},
     },
 };
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
@@ -38,7 +38,6 @@ use crate::{
     context::{ApiContext, DbConnection},
     error::{
         ErrorCode, api_error, is_not_found, issue_error, naming_write_error, past_the_ceiling,
-        touched,
     },
     model::project::{
         ProjectId,
@@ -56,8 +55,15 @@ use crate::{
 #[cfg(feature = "plus")]
 pub mod counters;
 pub mod detector;
+pub mod held;
+pub mod reader;
 
+#[cfg(feature = "plus")]
+use counters::RunnerCounters;
 use detector::{Detector, Family, PreparedDetection, Threshold};
+use held::{HeldResults, ReportLimits};
+pub use reader::ParseRecord;
+use reader::ResultsReader;
 
 use super::{QueryReport, ReportId, warning::ReportWarnings};
 
@@ -99,7 +105,7 @@ pub struct ReportResults {
     /// The counts a runner read of each execution's guest, which [`Self::process`] filters, folds,
     /// and stores with the job's own results once those are parsed.
     #[cfg(feature = "plus")]
-    pub counters: counters::RunnerCounters,
+    pub counters: RunnerCounters,
 }
 
 impl ReportResults {
@@ -131,7 +137,7 @@ impl ReportResults {
             family: None,
             parse: None,
             #[cfg(feature = "plus")]
-            counters: counters::RunnerCounters::default(),
+            counters: RunnerCounters::default(),
         }
     }
 
@@ -163,67 +169,82 @@ impl ReportResults {
 
         self.load_thresholds(context).await?;
 
-        // Each payload parses on its own, so the parse the report records is the same
-        // whether an iteration returned one payload or several.
-        let payloads: Vec<&str> = iterations.iter().flatten().copied().collect();
-        let mut results_array =
-            parse_payloads(&payloads, adapter, &settings, report_version, warnings)
-                .await
-                .inspect_err(|_| self.parse = Some(ParseRecord::FAILED))?;
-        self.parse = Some(ParseRecord::parsed(&results_array, warnings));
-        // Each payload names its benchmarks before the merge, so a value merges by the name it is
-        // stored under.
-        if report_version.version == BmfVersion::V1 {
-            results_array.name_benchmarks(settings.benchmark_prefix.as_ref());
-        }
-        let (mut results_array, replaced) =
-            results_array.merge_iterations(iterations.iter().map(Vec::len));
-        warnings.ignore_with_count(ReportWarningResource::Metric, replaced);
+        let bmf_version = report_version.version;
+        let empty = || HeldResults::new(ReportLimits::MAX, settings.fold, bmf_version);
+        let mut reader = ResultsReader::new(adapter, &settings, report_version, warnings);
+        let mut held = reader
+            .read_all(iterations, empty())
+            .await
+            .inspect_err(|_| self.parse = Some(ParseRecord::FAILED))?;
+        let has_results = reader.has_results();
+        let parse = reader
+            .record(warnings)
+            .inspect_err(|_| self.parse = Some(ParseRecord::FAILED))?;
+        self.parse = Some(parse);
 
         // The runner's counts are lines like the job's own: the filter, the fold, and the
         // thresholds treat both alike.
         #[cfg(feature = "plus")]
         let mut counters = std::mem::take(&mut self.counters);
-        if let Some(measures) = &settings.measures {
-            self.keep_measures(log, context, measures, &mut results_array)
+        if let Some(measures) = &settings.measures
+            && !measures.measures().is_empty()
+        {
+            // Only now is every payload read, so a report that is refused creates no measure, and
+            // a new one takes its unit from whichever payload has it.
+            let names = self
+                .listed_names(log, context, measures, reader.units())
                 .await?;
             #[cfg(feature = "plus")]
-            self.keep_measures(log, context, measures, &mut counters.results)
-                .await?;
+            counters
+                .results
+                .retain_measures(|measure| names.contains(measure));
+            held = if held.is_past_limits() {
+                // What it let go of may be of a listed measure, so the payloads are read again.
+                drop(held);
+                reader
+                    .read_all(iterations, empty().of_measures(names))
+                    .await?
+            } else {
+                held.of_measures(names)
+            };
         }
 
-        let skipped = results_array.skipped();
-
-        // Fold is a BMF v0 operation and nothing else: the mean of per iteration
-        // `p99` values is not the `p99` of the pooled sample. A v1 payload with fold
-        // requested warns and ingests unfolded, one `report_benchmark` row per
-        // iteration, because a harness upgrade must never turn a pipeline red.
         #[cfg_attr(
             not(feature = "plus"),
             expect(unused_mut, reason = "only a runner's counts join the results")
         )]
-        let (mut results_array, mut unfoldable) =
-            number_or_fold(iteration_numbers(iterations), results_array, settings.fold);
+        let (mut results_array, mut skipped) = on_blocking_pool(move || held.finish()).await;
         // Folded apart from the job's own results, since a mean divides by the executions it is
         // over, and those with counts are not always those with results. Merged ahead of the
         // family, which a threshold on a count joins like any other line.
         #[cfg(feature = "plus")]
-        if !counters.results.inner.is_empty() {
-            let (counters, unfoldable_counters) =
-                number_or_fold(counters.numbers, counters.results, settings.fold);
-            unfoldable |= unfoldable_counters;
+        let has_results = has_results || !counters.numbers.is_empty();
+        #[cfg(feature = "plus")]
+        {
+            let RunnerCounters { numbers, results } = counters;
+            let mut held = empty();
+            for (number, results) in numbers.into_iter().zip(results.inner) {
+                held.push(number, results);
+            }
+            let (counters, skipped_counters) = held.finish();
             counters::merge_counters(&mut results_array, counters);
+            skipped = skipped + skipped_counters;
         }
-        if unfoldable {
+        // Fold is a BMF v0 operation and nothing else: the mean of per iteration
+        // `p99` values is not the `p99` of the pooled sample. A v1 payload with fold
+        // requested warns and ingests unfolded, one `report_benchmark` row per
+        // iteration, because a harness upgrade must never turn a pipeline red.
+        if settings.fold.is_some() && bmf_version == BmfVersion::V1 && has_results {
             warnings.ignore_with_count(ReportWarningResource::Fold, 1);
         }
 
-        // The whole report is parsed, so it is cut, and its family is counted, before the first
+        // The whole report is read, so it is cut, and its family is counted, before the first
         // verdict.
         let checks = self.checks(context, &results_array).await?;
-        let cut = cut_results(&mut results_array, &checks);
-        let family = (report_version.version == BmfVersion::V1)
-            .then(|| count_family(&results_array, &checks));
+        let cut = ReportLimits::MAX.cut(&mut results_array, |parameters, measure, metric| {
+            metric.inner.len() + checks_of(&checks, parameters, measure, metric).count()
+        });
+        let family = (bmf_version == BmfVersion::V1).then(|| count_family(&results_array, &checks));
         self.family = family;
         self.warn_of_skipped(log, skipped + cut, warnings);
 
@@ -619,48 +640,62 @@ impl ReportResults {
         warnings.skip_with_count(ReportWarningResource::Metric, metrics);
     }
 
-    /// Resolve each listed measure as a report resolves any measure, creating it if needed, then
-    /// drop every result measure that is not one of them, before any metric is stored.
-    async fn keep_measures(
+    /// Every name that results may have for a measure that the report lists. Each of those is
+    /// resolved as a report resolves any measure, and created if needed, in its unit in `units`.
+    async fn listed_names(
         &mut self,
         log: &Logger,
         context: &ApiContext,
         measures: &MeasureFilter,
-        results_array: &mut AdapterResultsArray,
-    ) -> Result<(), HttpError> {
-        if measures.measures().is_empty() {
-            return Ok(());
-        }
+        units: &MeasureUnits,
+    ) -> Result<HashSet<MeasureNameId>, HttpError> {
         let mut listed = HashSet::with_capacity(measures.measures().len());
-        // A listed measure the creation ceiling refused stays, so its results warn of the skip.
-        let mut kept = HashSet::new();
+        let mut names = HashSet::new();
         for measure in measures.measures() {
             let measure_id = if let NameId::Uuid(_) = measure {
                 self.held_measure(context, measure).await?
             } else {
-                let units = results_array
-                    .inner
-                    .iter()
-                    .find_map(|results| results.units.get(measure));
                 let measure_id = self
-                    .measure_id(log, context, measure.clone(), units)
+                    .measure_id(log, context, measure.clone(), units.get(measure))
                     .await?;
+                // A listed measure the creation ceiling refused stays, so its results warn of the
+                // skip.
                 if measure_id.is_none() {
-                    kept.insert(measure.clone());
+                    names.insert(measure.clone());
                 }
                 measure_id
             };
             listed.extend(measure_id);
         }
-        for measure in results_array.measures() {
-            if let Some(measure_id) = self.held_measure(context, measure).await?
+        let held = schema::measure::table
+            .filter(schema::measure::id.eq_any(&listed))
+            .select((
+                schema::measure::uuid,
+                schema::measure::slug,
+                schema::measure::name,
+            ))
+            .load::<(MeasureUuid, MeasureSlug, ResourceName)>(auth_conn!(context))
+            .map_err(|e| {
+                issue_error(
+                    "Failed to load the listed measures",
+                    &format!(
+                        "Failed to load the measures that report ({}) lists:",
+                        self.report_id
+                    ),
+                    e,
+                )
+            })?;
+        for (uuid, slug, name) in held {
+            // A name that is also a slug finds the measure of that slug first.
+            if let Ok(by_name) = name.as_ref().parse().map(NameId::Slug)
+                && let Some(measure_id) = self.held_measure(context, &by_name).await?
                 && listed.contains(&measure_id)
             {
-                kept.insert(measure.clone());
+                names.insert(by_name);
             }
+            names.extend([NameId::Uuid(uuid), NameId::Slug(slug), NameId::Name(name)]);
         }
-        results_array.retain_measures(|measure| kept.contains(measure));
-        Ok(())
+        Ok(names)
     }
 
     /// The measure the project holds by `measure`, found without creating it.
@@ -735,51 +770,6 @@ impl ReportResults {
     }
 }
 
-/// Parse each payload on its own with `adapter`, at the report's BMF version and settings, or
-/// refuse them as a report refuses results it cannot read.
-///
-/// The parse runs on the blocking pool, so that a long one never holds a thread that serves other
-/// requests.
-pub async fn parse_payloads(
-    payloads: &[&str],
-    adapter: Adapter,
-    settings: &JsonReportSettings,
-    report_version: ReportBmfVersion,
-    warnings: &mut ReportWarnings,
-) -> Result<AdapterResultsArray, HttpError> {
-    let adapter_settings = adapter_settings_at(settings.average, report_version.version, warnings);
-    let payloads: Vec<String> = payloads.iter().copied().map(ToOwned::to_owned).collect();
-    let (results_array, reserved_key) = on_blocking_pool(move || {
-        let payloads: Vec<&str> = payloads.iter().map(String::as_str).collect();
-        AdapterResultsArray::new(&payloads, adapter, adapter_settings).map(|results_array| {
-            let reserved_key = results_array
-                .reserved_parameter_key()
-                .map(ToOwned::to_owned);
-            (results_array, reserved_key)
-        })
-    })
-    .await
-    .map_err(|e| match e {
-        // The adapter is right and the version is wrong, so no adapter hint.
-        AdapterError::BmfVersion { parsed, .. } => report_version.refusal(parsed),
-        AdapterError::V1Only(adapter) => report_version.v1_only(adapter),
-        // The refusal names the adapter that reads these results, or the adapter is right and
-        // the harness reports the run failed, so no adapter hint.
-        AdapterError::JmhLookalike(_) | AdapterError::FailedRun { .. } => api_error(ErrorCode::AdapterFailed,
-            format!("Failed to convert results with adapter ({adapter} | {settings:?}): {e}"),
-        ),
-        AdapterError::Valid(_) | AdapterError::BenchmarkUnits(_) | AdapterError::Convert(_) => {
-            api_error(ErrorCode::AdapterFailed, format!(
-                "Failed to convert results with adapter ({adapter} | {settings:?}): {e}\n\nAre you sure {adapter} is the right adapter?\nRead more about adapters here: https://bencher.dev/docs/concepts/adapters/"
-            ))
-        },
-    })?;
-    if let Some(key) = reserved_key {
-        return Err(reserved_parameter_key_error(&key));
-    }
-    Ok(results_array)
-}
-
 /// A client wrote a parameter key only Bencher writes, which the error names with every character
 /// that does not show escaped.
 pub fn reserved_parameter_key_error(key: &str) -> HttpError {
@@ -812,55 +802,6 @@ where
     }
 }
 
-/// The settings a report reads its results with: no average at version 1, where every average
-/// a harness reports is its own metric, so a requested one is ignored with a warning.
-fn adapter_settings_at(
-    average: Option<JsonAverage>,
-    bmf_version: BmfVersion,
-    warnings: &mut ReportWarnings,
-) -> AdapterSettings {
-    if bmf_version == BmfVersion::V1 && average.is_some() {
-        warnings.ignore_with_count(ReportWarningResource::Average, 1);
-        return AdapterSettings::new(None, bmf_version);
-    }
-    AdapterSettings::new(average, bmf_version)
-}
-
-/// The number of each iteration that returned a payload. An iteration keeps its number even
-/// after one that returned nothing, so the same iteration of 2 reports holds the same number.
-fn iteration_numbers(iterations: &[Vec<&str>]) -> Vec<Iteration> {
-    iterations
-        .iter()
-        .enumerate()
-        .filter(|(_, payloads)| !payloads.is_empty())
-        .map(|(number, _)| number.into())
-        .collect()
-}
-
-/// Each iteration's results under its number, or 1 iteration that folds them all with `fold`, and
-/// whether results that cannot fold were left as they are. No results fold into no iteration.
-fn number_or_fold(
-    numbers: Vec<Iteration>,
-    results_array: AdapterResultsArray,
-    fold: Option<JsonFold>,
-) -> (Vec<(Iteration, AdapterResults)>, bool) {
-    let (results_array, unfoldable) = if let Some(fold) = fold
-        && !results_array.inner.is_empty()
-    {
-        match results_array.foldable() {
-            Ok(foldable) => {
-                let folded = foldable.fold(fold).into();
-                return (vec![(Iteration::default(), folded)], false);
-            },
-            Err(results_array) => (results_array, true),
-        }
-    } else {
-        (results_array, false)
-    };
-    let numbered = numbers.into_iter().zip(results_array.inner).collect();
-    (numbered, unfoldable)
-}
-
 /// The thresholds that check each measure of a report's results, as the results name it.
 type Checks<'a> = HashMap<MeasureNameId, &'a [Threshold]>;
 
@@ -877,31 +818,6 @@ fn checks_of<'a>(
     })
 }
 
-/// Cut the results to the first ones that a report stores, up to [`MAX_REPORT_ITERATIONS`] and
-/// [`MAX_REPORT_ROWS`], and return what is cut, counted as skipped.
-fn cut_results(
-    results_array: &mut Vec<(Iteration, AdapterResults)>,
-    checks: &Checks<'_>,
-) -> Skipped {
-    let mut cut = Skipped::default();
-    let mut left = MAX_REPORT_ROWS;
-    let mut kept = 0;
-    for (index, (_, results)) in results_array.iter_mut().enumerate() {
-        if index == MAX_REPORT_ITERATIONS {
-            left = 0;
-        }
-        cut = cut
-            + results.cut(&mut left, |parameters, measure, metric| {
-                metric.inner.len() + checks_of(checks, parameters, measure, metric).count()
-            });
-        if left > 0 || !results.is_empty() {
-            kept = index + 1;
-        }
-    }
-    results_array.truncate(kept);
-    cut
-}
-
 /// Count each check a threshold will make in the report into its family, whether or not the line
 /// has the history to test.
 fn count_family(results_array: &[(Iteration, AdapterResults)], checks: &Checks<'_>) -> Family {
@@ -916,52 +832,6 @@ fn count_family(results_array: &[(Iteration, AdapterResults)], checks: &Checks<'
         }
     }
     family
-}
-
-/// How a report's results parsed, as the report records it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParseRecord {
-    pub resolved_adapter: Option<Adapter>,
-    pub outcome: ParseOutcome,
-}
-
-impl ParseRecord {
-    pub const FAILED: Self = Self {
-        resolved_adapter: None,
-        outcome: ParseOutcome::Failed,
-    };
-
-    /// The record of results that parsed, which keeps the first iteration's leaf
-    /// adapter and warns of every iteration that resolved to another.
-    fn parsed(results_array: &AdapterResultsArray, warnings: &mut ReportWarnings) -> Self {
-        warnings.ignore_with_count(
-            ReportWarningResource::Adapter,
-            results_array.mixed_adapters(),
-        );
-        Self {
-            resolved_adapter: results_array.resolved_adapter(),
-            outcome: if results_array.has_metrics() {
-                ParseOutcome::Parsed
-            } else {
-                ParseOutcome::Empty
-            },
-        }
-    }
-
-    pub fn update(self, conn: &mut DbConnection, report_id: ReportId) -> diesel::QueryResult<()> {
-        let Self {
-            resolved_adapter,
-            outcome,
-        } = self;
-        diesel::update(schema::report::table.filter(schema::report::id.eq(report_id)))
-            .set((
-                schema::report::resolved_adapter.eq(resolved_adapter),
-                schema::report::parse_outcome.eq(outcome),
-            ))
-            .execute(conn)
-            .and_then(touched)
-            .map(drop)
-    }
 }
 
 /// The [`naming_write_error`] of a write of a report's results.
@@ -1219,16 +1089,11 @@ fn strip_ignore_suffix(benchmark: BenchmarkNameId) -> (BenchmarkNameId, bool) {
 
 #[cfg(test)]
 mod tests {
-    use bencher_adapter::{AdapterResults, AdapterResultsArray};
     use bencher_json::{
         BenchmarkNameId, BmfVersion,
-        project::report::{
-            Adapter, JsonAverage, JsonReportSettings, JsonReportWarning, ParseOutcome,
-            ReportWarningAction, ReportWarningResource,
-        },
+        project::report::{Adapter, JsonReportSettings},
         runner::{JsonIterationOutput, JsonJobConfig},
     };
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use std::{
         future::poll_fn,
         pin::pin,
@@ -1237,17 +1102,10 @@ mod tests {
     };
 
     use super::{
-        ParseRecord, ReportBmfVersion, adapter_settings_at, counters::RunnerCounters,
-        on_blocking_pool, parse_payloads, strip_ignore_suffix,
+        HeldResults, ReportBmfVersion, ReportLimits, ResultsReader, counters::RunnerCounters,
+        on_blocking_pool, strip_ignore_suffix,
     };
-    use crate::{
-        model::project::report::warning::{ReportWarnings, get_report_warnings},
-        schema,
-        test_util::{
-            create_base_entities, create_branch_with_head, create_head_version, create_report,
-            create_testbed, create_version, setup_test_db,
-        },
-    };
+    use crate::model::project::report::warning::ReportWarnings;
 
     fn one_blocking_thread() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
@@ -1279,16 +1137,19 @@ mod tests {
 
     /// Kills: a parse on the thread that polls it, in the caller or in a task of its own.
     #[test]
-    fn parse_payloads_runs_on_the_blocking_pool() {
-        let results = on_a_held_pool(parse_payloads(
-            &[r#"{"bench":{"latency":{"value":1.0}}}"#, "{}"],
+    fn a_batch_is_read_on_the_blocking_pool() {
+        let settings = JsonReportSettings::default();
+        let mut reader = ResultsReader::new(
             Adapter::JsonV0,
-            &JsonReportSettings::default(),
+            &settings,
             ReportBmfVersion::new(Some(BmfVersion::V0), BmfVersion::V0),
             &mut ReportWarnings::default(),
-        ))
-        .expect("Failed to parse the payloads");
-        assert_eq!(results.inner.len(), 2);
+        );
+        let iterations = [r#"{"bench":{"latency":{"value":1.0}}}"#, "{}"].map(|run| vec![run]);
+        let held = HeldResults::new(ReportLimits::MAX, None, BmfVersion::V0);
+        let held = on_a_held_pool(reader.read_all(&iterations, held))
+            .expect("Failed to read the payloads");
+        assert_eq!(held.finish().0.len(), 2);
     }
 
     /// Kills: a runner's counts put together on the thread that polls it, in the caller or in a
@@ -1351,121 +1212,6 @@ mod tests {
         let mut work = pin!(on_blocking_pool(|| ()));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(work.as_mut().poll(&mut cx).is_pending());
-    }
-
-    /// A report whose iterations resolve to different leaves records the first,
-    /// and warns once for each iteration whose leaf it set aside.
-    #[test]
-    fn parse_record_keeps_the_first_leaf_and_warns_of_the_rest() {
-        let mut conn = setup_test_db();
-        let base = create_base_entities(&mut conn);
-        let branch = create_branch_with_head(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000010",
-            "main",
-            "main",
-            "00000000-0000-0000-0000-000000000020",
-        );
-        let testbed_id = create_testbed(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000030",
-            "localhost",
-            "localhost",
-        );
-        let version_id = create_version(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000040",
-            0,
-            None,
-        );
-        create_head_version(&mut conn, branch.head_id, version_id);
-        let report_id = create_report(
-            &mut conn,
-            "00000000-0000-0000-0000-000000000050",
-            base.project_id,
-            branch.head_id,
-            version_id,
-            testbed_id,
-        );
-
-        let results_array = AdapterResultsArray::from_iterations(
-            [
-                Adapter::JsonV1,
-                Adapter::RustBench,
-                Adapter::JsonV1,
-                Adapter::RustCriterion,
-            ]
-            .map(|leaf| AdapterResults {
-                resolved_adapter: Some(leaf),
-                ..AdapterResults::default()
-            })
-            .to_vec(),
-        );
-        let mut warnings = ReportWarnings::default();
-        let parse = ParseRecord::parsed(&results_array, &mut warnings);
-        assert_eq!(
-            parse,
-            ParseRecord {
-                resolved_adapter: Some(Adapter::JsonV1),
-                outcome: ParseOutcome::Empty,
-            }
-        );
-
-        parse
-            .update(&mut conn, report_id)
-            .expect("Failed to record the parse");
-        warnings
-            .insert(&mut conn, report_id)
-            .expect("Failed to write the warnings");
-        let recorded: (Option<Adapter>, Option<ParseOutcome>) = schema::report::table
-            .filter(schema::report::id.eq(report_id))
-            .select((
-                schema::report::resolved_adapter,
-                schema::report::parse_outcome,
-            ))
-            .first(&mut conn)
-            .expect("Failed to read the report");
-        assert_eq!(recorded, (Some(Adapter::JsonV1), Some(ParseOutcome::Empty)));
-        assert_eq!(
-            get_report_warnings(&mut conn, report_id).expect("Failed to read the warnings"),
-            Some(vec![JsonReportWarning {
-                resource: ReportWarningResource::Adapter,
-                action: ReportWarningAction::Ignore,
-                count: 2,
-            }])
-        );
-    }
-
-    /// Kills: an average at version 1 that still reaches the adapter or is ignored without a
-    /// warning, a warning at version 1 with no average, and an average at version 0 that is
-    /// dropped, changed, or warned of.
-    #[test]
-    fn adapter_settings_at_withholds_the_average_at_version_1() {
-        let mut warnings = ReportWarnings::default();
-        let settings =
-            adapter_settings_at(Some(JsonAverage::Median), BmfVersion::V0, &mut warnings);
-        assert!(
-            matches!(settings.average, Some(JsonAverage::Median)),
-            "{settings:?}"
-        );
-        assert_eq!(settings.bmf_version, BmfVersion::V0);
-        assert_eq!(warnings, ReportWarnings::default());
-
-        let settings = adapter_settings_at(None, BmfVersion::V1, &mut warnings);
-        assert!(settings.average.is_none(), "{settings:?}");
-        assert_eq!(settings.bmf_version, BmfVersion::V1);
-        assert_eq!(warnings, ReportWarnings::default());
-
-        let settings =
-            adapter_settings_at(Some(JsonAverage::Median), BmfVersion::V1, &mut warnings);
-        assert!(settings.average.is_none(), "{settings:?}");
-        assert_eq!(settings.bmf_version, BmfVersion::V1);
-        let mut expected = ReportWarnings::default();
-        expected.ignore_with_count(ReportWarningResource::Average, 1);
-        assert_eq!(warnings, expected);
     }
 
     #[test]

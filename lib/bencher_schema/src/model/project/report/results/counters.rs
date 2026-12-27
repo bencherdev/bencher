@@ -38,7 +38,7 @@ impl RunnerCounters {
     /// A count that folds is left out unless every counted execution holds it, since a fold over
     /// only some of them would state a figure that is true of none.
     ///
-    /// They are put together on the blocking pool, as [`super::parse_payloads`] parses, since a
+    /// They are put together on the blocking pool, as a report's payloads are read, since a
     /// runner can send as many of them as a message holds.
     pub async fn new(
         log: &Logger,

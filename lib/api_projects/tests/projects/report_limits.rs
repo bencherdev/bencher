@@ -15,7 +15,8 @@ use bencher_json::{
 };
 use bencher_schema::{context::DbConnection, schema};
 use diesel::{
-    AggregateExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    AggregateExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _,
 };
 use http::StatusCode;
 
@@ -49,6 +50,17 @@ impl Project {
 
     /// Post a report of these iterations, with `more` fields, and return it.
     async fn report(&self, results: &[String], more: serde_json::Value) -> JsonReport {
+        let (status, body) = self.post(results, more).await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            body.get(..1_024).unwrap_or(&body)
+        );
+        serde_json::from_str(&body).expect("Failed to parse the report")
+    }
+
+    async fn post(&self, results: &[String], more: serde_json::Value) -> (StatusCode, String) {
         let mut body = serde_json::json!({
             "branch": "main",
             "testbed": "localhost",
@@ -75,13 +87,17 @@ impl Project {
             .expect("Request failed");
         let status = resp.status();
         let body = resp.text().await.expect("Failed to read the response");
-        assert_eq!(
-            status,
-            StatusCode::CREATED,
-            "{}",
-            body.get(..1_024).unwrap_or(&body)
-        );
-        serde_json::from_str(&body).expect("Failed to parse the report")
+        (status, body)
+    }
+
+    /// The units of the measure with this name, if there is one.
+    fn units(&self, measure: &str) -> Option<String> {
+        schema::measure::table
+            .filter(schema::measure::name.eq(measure))
+            .select(schema::measure::units)
+            .first(&mut self.server.db_conn())
+            .optional()
+            .expect("Failed to look up the measure")
     }
 
     /// How many metrics the project stores of each iteration and variant.
@@ -222,25 +238,99 @@ async fn a_report_stores_65_536_metrics_and_boundaries() {
 }
 
 // The metrics of a measure that the report does not list take no room, so the listed measure keeps
-// every metric of 65 variants, though all of them hold 66,560.
+// every metric of 2 iterations of 65 variants, though each of the iterations holds 66,560.
 //
-// Kills a cut before the filter.
+// Kills a cut before the filter, and a filter that misses the iterations read before or after the
+// report passes its limits.
 #[tokio::test]
 async fn a_measure_that_is_not_listed_takes_no_rows() {
     let project = Project::new("listed").await;
 
     let report = project
         .report(
-            &[iteration(0..65, NAMES)],
-            serde_json::json!({ "settings": { "measures": ["measure-31"] } }),
+            &[
+                iteration(0..1, 2),
+                iteration(0..65, NAMES),
+                iteration(0..65, NAMES),
+            ],
+            serde_json::json!({ "settings": { "measures": ["measure-00"] } }),
         )
         .await;
 
     assert_eq!(report.warnings, None);
     let expected = (0..65)
-        .map(|index| ((0, line(index)), 32))
+        .flat_map(|index| [((1, line(index)), 32), ((2, line(index)), 32)])
+        .chain([((0, line(0)), 32)])
         .collect::<BTreeMap<_, _>>();
     assert_eq!(project.metrics(), expected);
+}
+
+// The first iteration passes the limits of a report before the second is read, which cannot be, or
+// whose `hits/op` is the only listed measure.
+//
+// Kills a listed measure that is created before every iteration is read, which a refused report
+// leaves behind, and one that takes the generic unit although a later iteration has its own.
+#[tokio::test]
+async fn a_listed_measure_is_created_once_every_iteration_is_read() {
+    let project = Project::new("created").await;
+    let units = (0..8_200)
+        .map(|unit| format!(" 1 u{unit}"))
+        .collect::<Vec<_>>()
+        .concat();
+    let past_limits = (0..8)
+        .map(|benchmark| format!("BenchmarkB{benchmark} 1 1 ns/op{units}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let settings = serde_json::json!({
+        "settings": { "adapter": "go_bench", "measures": ["hits/op"] },
+    });
+
+    let refused = [past_limits.clone(), "not a result".to_owned()];
+    let (status, _) = project.post(&refused, settings.clone()).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(project.units("hits/op"), None);
+
+    let results = [past_limits, "BenchmarkZ 1 5 hits/op\n".to_owned()];
+    let report = project.report(&results, settings).await;
+
+    assert_eq!(report.warnings, None);
+    assert_eq!(values(&mut project.server.db_conn()), [(1, 5.0)]);
+    assert_eq!(project.units("hits/op").as_deref(), Some("hits/op"));
+}
+
+// Each iteration holds 32,800 metrics, so the report passes its limits with the second of 3. Only 1
+// metric in 32 is of the listed measure.
+//
+// Kills a fold that leaves out the iterations read before or after the report passes its limits.
+#[tokio::test]
+async fn a_fold_past_the_limits_holds_every_iteration() {
+    let project = Project::new("foldlimits").await;
+    let results = [1.0, 2.0, 6.0].map(|value| {
+        let measures = (0..NAMES)
+            .map(|measure| {
+                let metric = serde_json::json!({ "value": value });
+                (format!("m{measure:02}"), metric)
+            })
+            .collect::<serde_json::Map<_, _>>();
+        let benchmarks = (0..1_025)
+            .map(|benchmark| (format!("bench-{benchmark}"), measures.clone().into()))
+            .collect::<serde_json::Map<_, _>>();
+        serde_json::Value::Object(benchmarks).to_string()
+    });
+
+    let report = project
+        .report(
+            &results,
+            serde_json::json!({
+                "bmf_version": 0,
+                "settings": { "fold": "mean", "measures": ["m00"] },
+            }),
+        )
+        .await;
+
+    assert_eq!(report.warnings, None);
+    assert_eq!(values(&mut project.server.db_conn()), vec![(0, 3.0); 1_025]);
 }
 
 fn values(conn: &mut DbConnection) -> Vec<(i32, f64)> {

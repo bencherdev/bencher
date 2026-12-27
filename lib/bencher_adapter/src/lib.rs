@@ -39,11 +39,7 @@ use bencher_json::{
     project::report::{Adapter, JsonAverage},
 };
 pub use error::AdapterError;
-pub use results::{
-    AdapterResultsArray,
-    adapter_results::AdapterResults,
-    foldable::{FoldableResults, FoldableResultsArray},
-};
+pub use results::{AdapterResultsArray, adapter_results::AdapterResults, folding::Folding};
 
 use crate::adapters::{bmf_v1, rust::gungraun::AdapterRustGungraun};
 

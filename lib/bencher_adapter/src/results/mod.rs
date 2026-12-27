@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use bencher_json::{
     BenchmarkPrefix, BmfVersion, MeasureNameId, ParameterSet, project::report::Adapter,
 };
@@ -15,12 +13,10 @@ use crate::{
 
 pub mod adapter_metrics;
 pub mod adapter_results;
-pub mod foldable;
-pub mod results_reducer;
+pub mod folding;
 pub mod small_map;
 
 use adapter_results::{AdapterResults, BenchmarkEntries, Skipped};
-use foldable::FoldableResultsArray;
 
 #[derive(Debug, Clone, Default)]
 pub struct AdapterResultsArray {
@@ -122,35 +118,12 @@ impl AdapterResultsArray {
         (Self::from_iterations(merged), replaced)
     }
 
-    /// The leaf adapter the first iteration resolved to, which the report records.
-    pub fn resolved_adapter(&self) -> Option<Adapter> {
-        self.inner.first()?.resolved_adapter
-    }
-
-    /// How many iterations resolved to a leaf adapter other than the first one's.
-    pub fn mixed_adapters(&self) -> usize {
-        let resolved_adapter = self.resolved_adapter();
-        self.inner
-            .iter()
-            .filter(|results| results.resolved_adapter != resolved_adapter)
-            .count()
-    }
-
     /// Whether any iteration holds a metric.
     pub fn has_metrics(&self) -> bool {
         self.inner.iter().any(AdapterResults::has_metrics)
     }
 
-    /// Every measure any iteration holds, once each.
-    pub fn measures(&self) -> BTreeSet<&MeasureNameId> {
-        self.inner
-            .iter()
-            .flat_map(AdapterResults::measures)
-            .collect()
-    }
-
-    /// Keep only the measures `keep` holds to, and drop each variant and benchmark that held
-    /// measures and holds none once they are gone.
+    /// [`AdapterResults::retain_measures`] of every iteration.
     pub fn retain_measures<F>(&mut self, keep: F)
     where
         F: Fn(&MeasureNameId) -> bool,
@@ -194,37 +167,6 @@ impl AdapterResultsArray {
                 .find_map(ParameterSet::reserved_key)
         })
     }
-
-    /// Every result as a foldable BMF v0 payload, or the array back untouched if
-    /// any member is BMF v1.
-    ///
-    /// Fold is not supported for BMF v1, so a caller handed its array back
-    /// ingests unfolded, one iteration per payload.
-    pub fn foldable(self) -> Result<FoldableResultsArray, Self> {
-        if !self.inner.iter().all(AdapterResults::is_foldable) {
-            return Err(self);
-        }
-
-        Ok(FoldableResultsArray {
-            inner: self
-                .inner
-                .into_iter()
-                .map(AdapterResults::into_foldable)
-                .collect(),
-        })
-    }
-}
-
-#[derive(Debug, Copy, Clone)]
-pub(crate) enum OrdKind {
-    Min,
-    Max,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum CombinedKind {
-    Ord(OrdKind),
-    Add,
 }
 
 #[cfg(test)]
@@ -478,38 +420,12 @@ mod test_results_array {
                 )
                 .unwrap_or_else(|e| panic!("{adapter} {suffix} at version {bmf_version}: {e}"));
                 assert_eq!(
-                    array.resolved_adapter(),
+                    only(&array).resolved_adapter,
                     resolved_adapter,
                     "{adapter} {suffix} at version {bmf_version}"
                 );
             }
         }
-    }
-
-    /// The report records the first iteration's leaf, and counts every later
-    /// iteration that resolved to another.
-    #[test]
-    fn results_array_resolves_to_the_first_leaf() {
-        let array = resolved([
-            Some(Adapter::JsonV1),
-            Some(Adapter::RustCriterion),
-            Some(Adapter::JsonV1),
-            Some(Adapter::RustBench),
-        ]);
-        assert_eq!(array.resolved_adapter(), Some(Adapter::JsonV1));
-        assert_eq!(array.mixed_adapters(), 2);
-
-        let array = resolved([Some(Adapter::JsonV1); 3]);
-        assert_eq!(array.resolved_adapter(), Some(Adapter::JsonV1));
-        assert_eq!(array.mixed_adapters(), 0);
-
-        let array = resolved([None; 2]);
-        assert_eq!(array.resolved_adapter(), None);
-        assert_eq!(array.mixed_adapters(), 0);
-
-        let array = resolved([]);
-        assert_eq!(array.resolved_adapter(), None);
-        assert_eq!(array.mixed_adapters(), 0);
     }
 
     /// Results hold a metric only when some measure names one: a benchmark, a
@@ -669,7 +585,8 @@ mod test_results_array {
     ///
     /// Kills: a cut in another order, one that goes on after the first that does not fit, one that
     /// keeps a part of a measure, a variant or a benchmark that is left empty, what holds nothing
-    /// and is never cut or never counted, and rows that are taken but not given back to the caller.
+    /// and is never cut or never counted, rows that are taken but not given back to the caller, and
+    /// the unit of a measure that is kept without its unit or cut without it.
     #[hegel::test]
     fn property_cut_keeps_the_first_that_fit(tc: TestCase) {
         let mut results = tc.draw(payload(BmfVersion::V1));
@@ -733,6 +650,7 @@ mod test_results_array {
         let (kept, cut) = all.split_at(fit);
         let rest = if cut.is_empty() { left - taken } else { 0 };
 
+        let units = results.units.clone();
         let actual = results.cut(&mut left, |_, measure, metric| rows(measure, metric));
 
         let mut expected = AdapterResults::default().inner;
@@ -743,6 +661,12 @@ mod test_results_array {
             }
         }
         assert_eq!(results.inner, expected);
+        let held: HashSet<_> = results.measures().collect();
+        let units: MeasureUnits = units
+            .into_iter()
+            .filter(|(measure, _)| held.contains(measure))
+            .collect();
+        assert_eq!(results.units, units);
         let skipped = cut
             .iter()
             .fold(Skipped::default(), |sum, (.., skipped)| sum + *skipped);
@@ -851,17 +775,6 @@ mod test_results_array {
                 (benchmark.to_string(), variants)
             })
             .collect()
-    }
-
-    fn resolved<const N: usize>(adapters: [Option<Adapter>; N]) -> AdapterResultsArray {
-        let inner = adapters
-            .into_iter()
-            .map(|resolved_adapter| AdapterResults {
-                resolved_adapter,
-                ..AdapterResults::default()
-            })
-            .collect::<Vec<_>>();
-        AdapterResultsArray::from_iterations(inner)
     }
 
     /// The contract error names both versions.
@@ -1262,7 +1175,7 @@ mod test_results_array {
         assert!(array.has_metrics());
         assert_eq!(array.skipped().metrics, 46 - MAX_METRIC_NAMES);
         let latency: MeasureNameId = "latency".parse().unwrap();
-        assert!(array.measures().contains(&latency));
+        assert!(only(&array).measures().any(|measure| *measure == latency));
         array.retain_measures(|measure| *measure == latency);
         let nameless = only(&array).nameless.expect("no nameless benchmark");
         assert_eq!(

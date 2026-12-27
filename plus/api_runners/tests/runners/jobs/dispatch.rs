@@ -71,6 +71,7 @@ use super::{
     },
     counters::restart_before_the_last_write,
     get_status,
+    iterations::stdout,
 };
 use profile::profiler;
 
@@ -1744,6 +1745,48 @@ async fn a_version_1_job_refuses_version_0_output_on_arrival() {
     assert!(
         error.starts_with(
             "Failed to parse the output of iteration 0: Results parsed as BMF version 0, but the remote job was accepted at BMF version 1. Send BMF version 1 results"
+        ),
+        "{error}"
+    );
+}
+
+/// A job whose first execution's output holds a key that only Bencher writes fails after that
+/// execution, with the refusal the final processing gives.
+///
+/// Kills: a parse on arrival that reads the output and does not check its keys.
+#[tokio::test]
+async fn a_reserved_key_fails_the_job_on_arrival() {
+    let lab = Lab::new("reserved-key").await;
+    let job = lab.job(Job::plus().iterations(3).bmf_version(1));
+    let mut runner = lab.runner("Runner").await;
+
+    let execution = runner.claim().await;
+    runner.running().await;
+    let reserved = serde_json::json!({
+        "bench": [{
+            "parameters": { "bencher.source": "runner" },
+            "measures": { "latency": { "value": 1.0 } },
+        }]
+    });
+    let ack = runner
+        .send(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![stdout(&reserved.to_string())],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+
+    assert_eq!(
+        get_status(&lab.server, job),
+        JobStatus::Failed,
+        "the job fails after its first execution"
+    );
+    assert!(runner.poll().await.is_none(), "no second execution");
+    let output = lab.output(job).await.expect("the job's output is stored");
+    let error = output.error.expect("the job's error");
+    assert!(
+        error.starts_with(
+            "Failed to parse the output of iteration 0: The parameter key `bencher.source` is reserved"
         ),
         "{error}"
     );

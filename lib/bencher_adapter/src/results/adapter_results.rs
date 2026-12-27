@@ -10,8 +10,7 @@ use bencher_json::{
 };
 
 use super::{
-    adapter_metrics::{AdapterMetric, AdapterMetrics, MetricsMap},
-    foldable::{FoldableMap, FoldableResults},
+    adapter_metrics::{AdapterMetric, AdapterMetrics},
     small_map::SmallMap,
 };
 
@@ -107,28 +106,6 @@ impl From<ResultsMap> for AdapterResults {
             skipped: Skipped::default(),
             units: MeasureUnits::new(),
         }
-    }
-}
-
-/// Folded results are BMF v0 again, with each metric triple spelled back out as
-/// its conventional names.
-///
-/// The round trip through [`AdapterResults::into_foldable`] and back is lossless
-/// because fold only ever runs on a v0 payload, which is exactly this shape.
-impl From<FoldableResults> for AdapterResults {
-    fn from(results: FoldableResults) -> Self {
-        let mut results_map = ResultsMap::new();
-        for ((benchmark, parameters), metrics) in results.inner {
-            let metrics = metrics
-                .into_iter()
-                .map(|(measure, metric)| (measure, AdapterMetric::from(metric)))
-                .collect::<MetricsMap>();
-            results_map
-                .entry(benchmark)
-                .or_default()
-                .insert(parameters, metrics.into());
-        }
-        results_map.into()
     }
 }
 
@@ -466,7 +443,9 @@ impl AdapterResults {
             .flat_map(|metrics| metrics.inner.keys())
     }
 
-    pub(crate) fn retain_measures<F>(&mut self, keep: &F)
+    /// Keep only the measures `keep` holds to, and drop each variant and benchmark that held
+    /// measures and holds none once they are gone.
+    pub fn retain_measures<F>(&mut self, keep: &F)
     where
         F: Fn(&MeasureNameId) -> bool,
     {
@@ -477,6 +456,17 @@ impl AdapterResults {
         {
             self.nameless = None;
         }
+        self.retain_units();
+    }
+
+    /// Keep only the units of the measures that these results hold, and only the room that those
+    /// take.
+    pub fn retain_units(&mut self) {
+        let mut units = std::mem::take(&mut self.units);
+        self.units = self
+            .measures()
+            .filter_map(|measure| units.remove_entry(measure))
+            .collect();
     }
 
     pub(crate) fn prefix_benchmarks(&mut self, prefix: &BenchmarkPrefix) {
@@ -522,27 +512,6 @@ impl AdapterResults {
         self.inner
             .values()
             .chain(self.nameless.iter().map(|nameless| &nameless.entries))
-    }
-
-    /// Whether these results are a BMF v0 payload, which is what fold operates on.
-    pub(crate) fn is_foldable(&self) -> bool {
-        self.version == BmfVersion::V0
-    }
-
-    /// The BMF v0 view of these results, only ever taken once [`Self::is_foldable`] holds.
-    pub(crate) fn into_foldable(self) -> FoldableResults {
-        let mut fold_map = FoldableMap::with_capacity(self.inner.len());
-        for (benchmark, entries) in self.inner {
-            for (parameters, metrics) in entries {
-                let metrics = metrics
-                    .inner
-                    .into_iter()
-                    .filter_map(|(measure, metric)| Some((measure, metric.triple()?)))
-                    .collect();
-                fold_map.insert((benchmark.clone(), parameters), metrics);
-            }
-        }
-        fold_map.into()
     }
 
     /// Merge the results of a later payload of the same iteration into these, and return how
@@ -638,6 +607,7 @@ impl AdapterResults {
             });
             !entries.is_empty()
         });
+        self.retain_units();
         cut
     }
 

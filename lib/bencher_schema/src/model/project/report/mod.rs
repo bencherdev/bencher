@@ -1111,8 +1111,8 @@ fn get_report_results(
     report_id: ReportId,
 ) -> Result<JsonReportResults, HttpError> {
     report_results_query(report_id)
-        .load::<ResultsQuery>(conn)
-        .map(|results| into_report_results_json(log, project, results))
+        .load_iter::<ResultsQuery, DefaultLoadingMode>(conn)
+        .and_then(|rows| into_report_results_json(log, project, rows))
         .map_err(resource_not_found_err!(ReportBenchmark, project))
 }
 
@@ -1209,16 +1209,22 @@ fn report_results_query(
     ))
 }
 
-fn into_report_results_json(
+/// The results from their rows, which are read 1 at a time, as each holds all of its benchmark, its
+/// variant, and its measure.
+fn into_report_results_json<I>(
     log: &Logger,
     project: &QueryProject,
-    results: Vec<ResultsQuery>,
-) -> JsonReportResults {
+    rows: I,
+) -> diesel::QueryResult<JsonReportResults>
+where
+    I: Iterator<Item = diesel::QueryResult<ResultsQuery>>,
+{
     let mut report_results: Vec<Vec<PendingResult>> = Vec::new();
     let mut report_iteration: Vec<PendingResult> = Vec::new();
     let mut prev_iteration: Option<Iteration> = None;
 
-    for row in results {
+    for row in rows {
+        let row = row?;
         let iteration = row.0;
         // If onto a new iteration, then add the report iteration list to the report results list.
         if let Some(prev_iteration) = prev_iteration.take()
@@ -1251,7 +1257,7 @@ fn into_report_results_json(
 
     slog::trace!(log, "Report results: {report_results:#?}");
 
-    report_results
+    Ok(report_results)
 }
 
 fn push_result_row(
@@ -1271,7 +1277,8 @@ fn push_result_row(
             iteration,
             benchmark: query_benchmark.into_json_for_project(project),
             variant: query_variant.into_report_json(),
-            measures: Vec::new(),
+            // Most results have 1 measure, and a `Vec` makes room for 4 with its first entry.
+            measures: Vec::with_capacity(1),
         });
     }
     let Some(report_result) = report_iteration.last_mut() else {
@@ -1287,7 +1294,7 @@ fn push_result_row(
     {
         report_result.measures.push(PendingMeasure {
             measure: query_measure.into_json_for_project(project),
-            metrics: Vec::new(),
+            metrics: Vec::with_capacity(1),
             bare_check: None,
         });
     }
