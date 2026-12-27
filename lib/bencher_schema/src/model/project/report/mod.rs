@@ -13,8 +13,9 @@ use std::slice;
 use bencher_json::project::report::MAX_CHANGEPOINT_THRESHOLDS;
 use bencher_json::{
     BmfVersion, DateTime, JsonBenchmark, JsonBoundary, JsonMeasure, JsonMetricTriple,
-    JsonNewReport, JsonReport, JsonReportAlertsCounts, JsonReportCounts, JsonReportIterationCounts,
-    MetricName, ReportUuid,
+    JsonNewReport, JsonPubCiAccess, JsonPubProjectKey, JsonPubUser, JsonReport,
+    JsonReportAlertsCounts, JsonReportCounts, JsonReportIterationCounts, MetricName,
+    PullRequestNumber, ReportUuid, RunContext, Url,
     project::{
         alert::AlertStatus,
         report::{
@@ -68,6 +69,7 @@ use crate::{
             ProjectId, QueryProject,
             benchmark::QueryBenchmark,
             branch::version::{InsertVersion, QueryVersion},
+            ci_access::CiAccessId,
             github_link::{GitHubLink, GitHubLinking},
             key::{ProjectKeyId, QueryProjectKey},
             measure::QueryMeasure,
@@ -90,6 +92,7 @@ use crate::{
 pub struct NewRunReport {
     pub report: JsonNewReport,
     pub idempotency_key: Option<ReportIdempotencyKey>,
+    pub origin: ReportOrigin,
     #[cfg(feature = "plus")]
     pub is_claimed: bool,
     #[cfg(feature = "plus")]
@@ -98,6 +101,47 @@ pub struct NewRunReport {
     pub spec_reset: bool,
     #[cfg(feature = "plus")]
     pub job: Option<NewRunJob>,
+}
+
+/// Where a run came from, as its CI says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReportOrigin {
+    /// The web URL of the repository.
+    pub repository: Option<Url>,
+    /// The number of the pull request or merge request.
+    pub pull_request: Option<PullRequestNumber>,
+}
+
+impl ReportOrigin {
+    /// The most bytes of a repository's URL.
+    const MAX_REPOSITORY_LEN: usize = 1 << 10;
+
+    /// Take the origin out of a run's context, which then holds none of the client's own words for
+    /// it. A value that is not valid is left out, so that no run fails for what its CI says.
+    pub fn take(context: &mut RunContext) -> Self {
+        Self {
+            repository: context
+                .take_ci_repository()
+                .and_then(|url| Self::repository(&url)),
+            pull_request: context
+                .take_ci_pull_request()
+                .and_then(|number| number.parse::<u64>().ok())
+                .and_then(|number| number.try_into().ok()),
+        }
+    }
+
+    /// The web URL as it is stored, without what could be a secret.
+    fn repository(url: &str) -> Option<Url> {
+        let mut url = url::Url::parse(url).ok()?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        url.set_username("").ok()?;
+        url.set_password(None).ok()?;
+        url.set_query(None);
+        url.set_fragment(None);
+        (url.as_str().len() <= Self::MAX_REPOSITORY_LEN).then(|| url.into())
+    }
 }
 
 /// Job-related context for a run.
@@ -141,6 +185,12 @@ pub struct QueryReport {
     pub idempotency_key: Option<ReportIdempotencyKey>,
     pub user_id: Option<UserId>,
     pub project_key_id: Option<ProjectKeyId>,
+    pub ci_access_id: Option<CiAccessId>,
+    /// The web URL of the repository, which no public answer shows.
+    pub repository: Option<Url>,
+    /// The number of the pull request or merge request, which no public answer shows. It can be a
+    /// claim of whoever sent the report, so it proves nothing.
+    pub pull_request: Option<PullRequestNumber>,
     pub project_id: ProjectId,
     pub head_id: HeadId,
     pub version_id: VersionId,
@@ -193,6 +243,7 @@ impl QueryReport {
         let NewRunReport {
             report: mut json_report,
             idempotency_key,
+            origin,
             #[cfg(feature = "plus")]
             is_claimed,
             #[cfg(feature = "plus")]
@@ -374,6 +425,7 @@ impl QueryReport {
             let insert_report = InsertReport::from_json(
                 idempotency_key,
                 api_actor,
+                origin,
                 project_id,
                 head_id,
                 version_id,
@@ -628,6 +680,9 @@ impl QueryReport {
             idempotency_key: _,
             user_id,
             project_key_id,
+            ci_access_id,
+            repository: _,
+            pull_request: _,
             project_id,
             head_id,
             version_id,
@@ -643,16 +698,11 @@ impl QueryReport {
         } = self;
 
         let query_project = QueryProject::get(conn, project_id)?;
-        let user = if let Some(user_id) = user_id {
-            Some(QueryUser::get(conn, user_id)?.into_pub_json())
-        } else {
-            None
-        };
-        let project_key = if let Some(project_key_id) = project_key_id {
-            Some(QueryProjectKey::get(conn, project_key_id)?.into_pub_json())
-        } else {
-            None
-        };
+        let ReportSender {
+            user,
+            project_key,
+            ci_access,
+        } = ReportSender::new(conn, id, user_id, project_key_id, ci_access_id)?;
         let branch = QueryBranch::get_json_for_report(conn, &query_project, head_id, version_id)?;
         let testbed = QueryTestbed::get_json_for_report(conn, &query_project, testbed_id, spec_id)?;
         let (results, alerts, counts) = match mode {
@@ -700,6 +750,7 @@ impl QueryReport {
             uuid,
             user,
             project_key,
+            ci_access,
             project,
             branch,
             testbed,
@@ -1126,6 +1177,43 @@ pub enum ReportMode {
     Expanded,
     /// Omit the report results and alerts and compute the counts with aggregate queries.
     Collapsed,
+}
+
+/// Who sent a report: a person, a project key, or a CI access.
+struct ReportSender {
+    user: Option<JsonPubUser>,
+    project_key: Option<JsonPubProjectKey>,
+    ci_access: Option<JsonPubCiAccess>,
+}
+
+impl ReportSender {
+    fn new(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        user_id: Option<UserId>,
+        project_key_id: Option<ProjectKeyId>,
+        ci_access_id: Option<CiAccessId>,
+    ) -> Result<Self, HttpError> {
+        let user = if let Some(user_id) = user_id {
+            Some(QueryUser::get(conn, user_id)?.into_pub_json())
+        } else {
+            None
+        };
+        let project_key = if let Some(project_key_id) = project_key_id {
+            Some(QueryProjectKey::get(conn, project_key_id)?.into_pub_json())
+        } else {
+            None
+        };
+        let ci_access = ci_access_id
+            .map(|ci_access_id| ci_access_id.get_pub_json(conn))
+            .transpose()
+            .map_err(resource_not_found_err!(Report, report_id))?;
+        Ok(Self {
+            user,
+            project_key,
+            ci_access,
+        })
+    }
 }
 
 /// One row of the results query: one metric of one measure at one variant,
@@ -1699,6 +1787,9 @@ pub struct InsertReport {
     pub idempotency_key: Option<ReportIdempotencyKey>,
     pub user_id: Option<UserId>,
     pub project_key_id: Option<ProjectKeyId>,
+    pub ci_access_id: Option<CiAccessId>,
+    pub repository: Option<Url>,
+    pub pull_request: Option<PullRequestNumber>,
     pub project_id: ProjectId,
     pub head_id: HeadId,
     pub version_id: VersionId,
@@ -1719,6 +1810,7 @@ impl InsertReport {
     pub fn from_json(
         idempotency_key: Option<ReportIdempotencyKey>,
         api_actor: &ApiActor,
+        origin: ReportOrigin,
         project_id: ProjectId,
         head_id: HeadId,
         version_id: VersionId,
@@ -1729,11 +1821,18 @@ impl InsertReport {
         adapter: Adapter,
         now: DateTime,
     ) -> Self {
+        let ReportOrigin {
+            repository,
+            pull_request,
+        } = origin;
         Self {
             uuid: ReportUuid::new(),
             idempotency_key,
             user_id: api_actor.user_id(),
             project_key_id: api_actor.project_key_id(),
+            ci_access_id: api_actor.ci_access_id(),
+            repository,
+            pull_request,
             project_id,
             head_id,
             version_id,
@@ -1891,6 +1990,7 @@ mod tests {
 
     use bencher_json::{
         DateTime, JsonReportAlertsCounts, JsonReportIterationCounts, ParameterFilter, ParameterSet,
+        RunContext,
         project::{alert::AlertStatus, boundary::BoundaryLimit},
     };
 
@@ -1908,8 +2008,8 @@ mod tests {
     };
 
     use super::{
-        GitHubLinking, QueryReport, ReportId, ReportMode, ResultsQuery, get_report_counts,
-        report_counts, report_results_query,
+        GitHubLinking, QueryReport, ReportId, ReportMode, ReportOrigin, ResultsQuery,
+        get_report_counts, report_counts, report_results_query,
     };
     use crate::macros::sql::last_insert_rowid;
     use crate::model::project::{
@@ -1918,6 +2018,94 @@ mod tests {
         testbed::TestbedId,
         threshold::{ThresholdId, model::ModelId},
     };
+
+    /// The repository and the number that a run context with these values gives a report.
+    fn origin(
+        repository: Option<&str>,
+        pull_request: Option<&str>,
+    ) -> (Option<String>, Option<u64>) {
+        let context = [
+            ("bencher.dev/v0/ci/repository", repository),
+            ("bencher.dev/v0/ci/pull_request", pull_request),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+        .collect();
+        let ReportOrigin {
+            repository,
+            pull_request,
+        } = ReportOrigin::take(&mut RunContext(context));
+        (repository.map(String::from), pull_request.map(u64::from))
+    }
+
+    // Kills: a password, a token in the user name, a query, or a fragment that is stored, a URL that
+    // is dropped for one of them, and a limit that counts what is not stored or that is off by one.
+    #[test]
+    fn a_repository_is_a_web_url_with_nothing_but_its_path() {
+        const WIDGETS: &str = "https://github.com/acme/widgets";
+        let long = |len: usize| format!("https://a.b/{}", "c".repeat(len - "https://a.b/".len()));
+        for (sent, stored) in [
+            (WIDGETS.to_owned(), WIDGETS.to_owned()),
+            (
+                "http://git.example:8443/group/sub/project".to_owned(),
+                "http://git.example:8443/group/sub/project".to_owned(),
+            ),
+            (
+                "https://user:secret@github.com/acme/widgets".to_owned(),
+                WIDGETS.to_owned(),
+            ),
+            (
+                "https://secret@github.com/acme/widgets?token=secret#secret".to_owned(),
+                WIDGETS.to_owned(),
+            ),
+            (long(1024), long(1024)),
+            (format!("{}?{}", long(1024), "q".repeat(4096)), long(1024)),
+        ] {
+            assert_eq!(origin(Some(&sent), None), (Some(stored), None), "{sent}");
+        }
+        for dropped in [
+            "",
+            "acme/widgets",
+            "github.com/acme/widgets",
+            "git@github.com:acme/widgets.git",
+            "ssh://git@github.com/acme/widgets",
+            "file:///home/acme/widgets",
+            "javascript:alert(1)",
+            "https://",
+            &long(1025),
+        ] {
+            assert_eq!(
+                origin(Some(dropped), Some("7")),
+                (None, Some(7)),
+                "{dropped}"
+            );
+        }
+    }
+
+    // Kills: a number that is no pull request's or that the database cannot hold, which would fail
+    // the run, and one bad value that drops the other.
+    #[test]
+    fn a_pull_request_is_a_positive_number() {
+        let repository = Some("https://github.com/acme/widgets");
+        let stored = repository.map(ToOwned::to_owned);
+        for (sent, number) in [
+            ("1", Some(1)),
+            ("9223372036854775807", Some(i64::MAX.unsigned_abs())),
+            ("0", None),
+            ("-7", None),
+            ("", None),
+            ("7.0", None),
+            ("refs/pull/7/merge", None),
+            ("9223372036854775808", None),
+        ] {
+            assert_eq!(
+                origin(repository, Some(sent)),
+                (stored.clone(), number),
+                "{sent}"
+            );
+        }
+        assert_eq!(origin(None, None), (None, None));
+    }
 
     fn test_logger() -> slog::Logger {
         slog::Logger::root(slog::Discard, slog::o!())

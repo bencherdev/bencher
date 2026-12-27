@@ -627,6 +627,146 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
+    // Kills a rebuild that loses a row of a table, a report's value, an index, a foreign key, or the
+    // `AUTOINCREMENT` key on the way up, down, or up again, or that puts a new column elsewhere.
+    #[test]
+    fn report_ci_migration_keeps_every_row_and_adds_3_columns_and_2_indexes() {
+        let (mut conn, migration) = before_migration(&version_of("report_ci"));
+        let rows = fill_tables(&mut conn);
+        // `fill_tables` gives every number of a row the same value, which would hide 2 columns that
+        // the copy swaps.
+        let numbers = texts(
+            &mut conn,
+            "SELECT name || ' = ' || (cid * 10) || ' + id' AS text
+                FROM pragma_table_info('report') WHERE type != 'TEXT' AND name != 'id'",
+        );
+        conn.batch_execute(&format!(
+            "UPDATE report SET {} WHERE id = 1",
+            numbers.join(", ")
+        ))
+        .expect("Failed to give each number its own value");
+        let (before, rows_before) = (schema(&mut conn), rows(&mut conn));
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration");
+        let up = schema(&mut conn);
+        let mut expected: Vec<_> = before
+            .iter()
+            .map(|sql| {
+                if sql.starts_with("tablereportreport") {
+                    sql.replace(
+                        "project_key_idINTEGER,",
+                        "project_key_idINTEGER,ci_access_idINTEGER,repositoryTEXT,pull_requestBIGINT,",
+                    )
+                    .replace(
+                        "REFERENCESproject_key(id)ONDELETESETNULL,",
+                        "REFERENCESproject_key(id)ONDELETESETNULL,\
+                            FOREIGNKEY(ci_access_id)REFERENCESci_access(id)ONDELETESETNULL,",
+                    )
+                } else {
+                    sql.clone()
+                }
+            })
+            .chain([
+                "indexindex_report_ci_accessreport\
+                    CREATEINDEXindex_report_ci_accessONreport(ci_access_id)"
+                    .to_owned(),
+                "indexindex_report_pull_requestreport\
+                    CREATEINDEXindex_report_pull_requestONreport(project_id,created)\
+                    WHEREpull_requestISNOTNULL"
+                    .to_owned(),
+            ])
+            .collect();
+        expected.sort();
+        let mut sorted = up.clone();
+        sorted.sort();
+        assert_eq!(sorted, expected);
+        assert_eq!(rows(&mut conn), rows_before);
+        assert_eq!(
+            texts(
+                &mut conn,
+                "SELECT uuid AS text FROM report WHERE ci_access_id IS NOT NULL
+                    OR repository IS NOT NULL OR pull_request IS NOT NULL"
+            ),
+            Vec::<String>::new()
+        );
+
+        conn.revert_migration(&migration)
+            .expect("Failed to revert the migration");
+        assert_eq!(schema(&mut conn), before);
+        assert_eq!(rows(&mut conn), rows_before);
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration again");
+        assert_eq!(schema(&mut conn), up);
+        assert_eq!(rows(&mut conn), rows_before);
+    }
+
+    // Kills a rebuild that forgets the highest ID the table gave, up or down: the next report would
+    // take the ID of the last one deleted, also when no report is left.
+    #[test]
+    fn report_ci_migration_gives_no_id_of_a_deleted_report_again() {
+        let (mut conn, migration) = before_migration(&version_of("report_ci"));
+        for (kept, last) in [("id = 1", 3), ("FALSE", 6)] {
+            for up in [true, false] {
+                conn.batch_execute("DELETE FROM report")
+                    .expect("Failed to delete the reports");
+                conn.batch_execute(&format!(
+                    "UPDATE sqlite_sequence SET seq = {last} - 3 WHERE name = 'report'"
+                ))
+                .expect("Failed to set the sequence");
+                for n in 1..=3 {
+                    insert_row(&mut conn, "report", n, false);
+                }
+                conn.batch_execute(&format!("DELETE FROM report WHERE NOT ({kept})"))
+                    .expect("Failed to delete reports");
+
+                let moved = if up {
+                    conn.run_migration(&migration)
+                } else {
+                    conn.revert_migration(&migration)
+                };
+                moved.expect("Failed to run the migration");
+
+                insert_row(&mut conn, "report", 4, false);
+                assert_eq!(
+                    texts(
+                        &mut conn,
+                        "SELECT CAST(MAX(id) AS TEXT) AS text FROM report"
+                    ),
+                    [(last + 1).to_string()],
+                    "kept {kept}, up {up}"
+                );
+            }
+        }
+    }
+
+    // Kills a rebuild of the reports that runs while foreign keys are on, up or down, where the drop
+    // deletes every row that cascades from a report.
+    #[test]
+    fn report_ci_migration_refuses_to_run_while_foreign_keys_are_on() {
+        let (mut conn, migration) = before_migration(&version_of("report_ci"));
+        let rows = fill_tables(&mut conn);
+        let rows_before = rows(&mut conn);
+        for up in [true, false] {
+            conn.batch_execute("PRAGMA foreign_keys = ON")
+                .expect("Failed to turn foreign keys on");
+            let refused = if up {
+                conn.run_migration(&migration)
+            } else {
+                conn.revert_migration(&migration)
+            };
+            assert_foreign_keys_refused(&refused.map(drop));
+            assert_eq!(rows(&mut conn), rows_before, "up {up}");
+            conn.batch_execute("PRAGMA foreign_keys = OFF")
+                .expect("Failed to turn foreign keys off");
+            if up {
+                conn.run_migration(&migration)
+                    .expect("Failed to run the migration");
+            }
+        }
+    }
+
     /// Fill every table, and get what reads every row of each, with the columns it has now.
     fn fill_tables(
         conn: &mut SqliteConnection,

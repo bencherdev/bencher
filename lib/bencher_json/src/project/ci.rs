@@ -2,7 +2,6 @@
 use bencher_valid::{DateTime, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-#[cfg(feature = "plus")]
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "plus")]
 use url::Url;
@@ -11,6 +10,14 @@ use url::Url;
 use crate::JsonPubUser;
 
 crate::typed_uuid::typed_uuid!(CiAccessUuid);
+
+/// A CI access by its UUID alone, as a report names the access that sent it.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonPubCiAccess {
+    pub uuid: CiAccessUuid,
+}
 
 #[cfg(feature = "plus")]
 const REMOVED_INT: i32 = 0;

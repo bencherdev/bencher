@@ -1362,7 +1362,7 @@ pub struct JsonConsoleRunSummary {
     pub jobs: Option<JsonConsoleRunJobs>,
 }
 
-/// Who sent a report: the project key that created it, else the person.
+/// Who sent a report: the project key that created it, else the CI access, else the person.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -1378,6 +1378,8 @@ pub struct JsonConsoleAuthor {
 pub enum ConsoleAuthorKind {
     User,
     Key,
+    /// A job with a CI access, always named `GitHub Actions`.
+    Ci,
 }
 
 #[derive(Debug, Clone, Deserialize)]

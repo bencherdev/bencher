@@ -88,6 +88,7 @@
 	"The project's default BMF version: a report that declares no `bmf_version` is read at it. New projects start at 1.": "项目的默认 BMF 版本：未声明 `bmf_version` 的报告按此版本读取。新项目从版本 1 开始。",
 	"Whether the project has a linked GitHub repository, absent when the server cannot link one.": "项目是否有关联的 GitHub 仓库；服务器无法关联仓库时不存在。",
 	"The project key that created the report, if one did.": "创建该报告的项目密钥（如果报告由项目密钥创建）。",
+	"The CI access that created the report, if one did.": "创建该报告的 CI 访问权限（如果报告由 CI 访问权限创建）。",
 	"The report results, one list of results per iteration. Omitted by default from the reports list endpoint; use the `expand` query param to include them.": "报告的结果，每次迭代一个结果列表。报告列表端点默认省略它们；使用 `expand` 查询参数可包含它们。",
 	"The variant this result ran with.": "产生此结果的变体。",
 	"What the report skipped instead of ingesting, omitted when it skipped nothing and from the reports list endpoint.": "报告跳过而未摄取的内容；没有跳过任何内容时省略，报告列表端点也会省略。",

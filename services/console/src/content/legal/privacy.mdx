@@ -3,7 +3,7 @@ title: "Privacy Policy"
 description: "The privacy agreement for Bencher software and services"
 heading: "Bencher Privacy Policy"
 published: "2023-07-31T09:47:00Z"
-modified: "2026-11-28T03:22:13Z"
+modified: "2026-12-27T12:38:39Z"
 sortOrder: 2
 ---
 
@@ -69,6 +69,7 @@ Bencher stores user and project API keys as hashes.
 - The benchmark output you submit.
   It is whatever your benchmark harness prints, so it holds anything your benchmarks write.
 - Who submitted each report: your user account or a project API key.
+- For a report from CI, the URL of the repository and the number of the pull request or merge request that it came from.
 
 Bencher uses project data to provide the Services: to track your benchmark results, detect performance regressions, and show your results.
 
@@ -82,10 +83,12 @@ Every `bencher run` sends a run context with the following, where available:
 - the HEAD commit hash
 - the operating system
 - a machine fingerprint derived from the machine's ID
+- in CI, the URL of the repository and the number of the pull request or merge request
 
 Bencher uses the run context to choose the default branch, commit hash, and testbed for the run.
 For a run that names no project, Bencher creates a project named after the repository,
 with a slug built from the repository name, the root commit hash, and the machine fingerprint.
+Bencher stores the repository's URL and the number with the report, and does not show them on a public project.
 
 ### Anonymous Runs
 

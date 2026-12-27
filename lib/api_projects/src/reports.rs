@@ -28,8 +28,8 @@ use bencher_schema::{
             QueryProject,
             branch::{head::HeadId, version::VersionId},
             report::{
-                DeleteResultsError, NewRunReport, QueryReport, ReportId, ReportMode, SharedReads,
-                delete_report_benchmarks,
+                DeleteResultsError, NewRunReport, QueryReport, ReportId, ReportMode, ReportOrigin,
+                SharedReads, delete_report_benchmarks,
             },
         },
         user::{
@@ -436,6 +436,7 @@ pub async fn post_inner(
     let new_run_report = NewRunReport {
         report: json_report,
         idempotency_key: None,
+        origin: ReportOrigin::default(),
         #[cfg(feature = "plus")]
         is_claimed: true,
         #[cfg(feature = "plus")]

@@ -10,8 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize, de, de::Visitor};
 
 use crate::{
     BranchNameId, JsonAlert, JsonBenchmark, JsonBoundary, JsonBranch, JsonMeasure,
-    JsonMetricTriple, JsonProject, JsonPubProjectKey, JsonPubUser, JsonTestbed, MeasureNameId,
-    MetricUuid, ParameterFilterInput, ParameterSet, TestbedNameId, ThresholdUuid, VariantUuid,
+    JsonMetricTriple, JsonProject, JsonPubCiAccess, JsonPubProjectKey, JsonPubUser, JsonTestbed,
+    MeasureNameId, MetricUuid, ParameterFilterInput, ParameterSet, TestbedNameId, ThresholdUuid,
+    VariantUuid,
     urlencoded::{UrlEncodedError, from_urlencoded, to_urlencoded},
 };
 #[cfg(feature = "plus")]
@@ -1296,6 +1297,9 @@ pub struct JsonReport {
     /// The project key that created the report, if one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_key: Option<JsonPubProjectKey>,
+    /// The CI access that created the report, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_access: Option<JsonPubCiAccess>,
     pub project: JsonProject,
     pub branch: JsonBranch,
     pub testbed: JsonTestbed,

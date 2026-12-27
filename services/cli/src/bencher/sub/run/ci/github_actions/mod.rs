@@ -19,7 +19,7 @@ use crate::{cli_eprintln_quietable, cli_println_quietable};
 
 #[cfg(feature = "plus")]
 use super::JobFailure;
-use super::{PostedReport, SectionReports};
+use super::{CiOrigin, PostedReport, SectionReports, env_var};
 
 mod external_id;
 mod group;
@@ -35,6 +35,7 @@ const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
 const GITHUB_EVENT_PATH: &str = "GITHUB_EVENT_PATH";
 const GITHUB_EVENT_NAME: &str = "GITHUB_EVENT_NAME";
 const GITHUB_SHA: &str = "GITHUB_SHA";
+const GITHUB_SERVER_URL: &str = "GITHUB_SERVER_URL";
 const GITHUB_REPOSITORY: &str = "GITHUB_REPOSITORY";
 const GITHUB_RUN_ID: &str = "GITHUB_RUN_ID";
 const GITHUB_RUN_ATTEMPT: &str = "GITHUB_RUN_ATTEMPT";
@@ -459,20 +460,7 @@ impl GitHubActions {
         if let Some(issue_number) = self.ci_number {
             return Ok(Some(issue_number));
         }
-        // The name of the event that triggered the workflow. For example, `workflow_dispatch`.
-        let event_name = std::env::var(GITHUB_EVENT_NAME).ok();
-        let Some(event_name @ (PULL_REQUEST | PULL_REQUEST_TARGET)) = event_name.as_deref() else {
-            return Ok(None);
-        };
-        // https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request
-        // https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target
-        // https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
-        event
-            .get("number")
-            .ok_or_else(|| GitHubError::NoPRNumber(event_str.to_owned(), event_name.into()))?
-            .as_u64()
-            .ok_or_else(|| GitHubError::BadPRNumber(event_str.to_owned(), event_name.into()))
-            .map(Some)
+        pull_request_number(event_str, event)
     }
 
     fn create_job_summary(&self, report_comment: &ReportComment, log: bool) {
@@ -806,6 +794,27 @@ fn github_event() -> Result<(String, serde_json::Value), GitHubError> {
     Ok((event_str, event))
 }
 
+/// The number of the pull request the event is for, if it is for one.
+fn pull_request_number(
+    event_str: &str,
+    event: &serde_json::Value,
+) -> Result<Option<u64>, GitHubError> {
+    // The name of the event that triggered the workflow. For example, `workflow_dispatch`.
+    let event_name = std::env::var(GITHUB_EVENT_NAME).ok();
+    let Some(event_name @ (PULL_REQUEST | PULL_REQUEST_TARGET)) = event_name.as_deref() else {
+        return Ok(None);
+    };
+    // https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request
+    // https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target
+    // https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+    event
+        .get("number")
+        .ok_or_else(|| GitHubError::NoPRNumber(event_str.to_owned(), event_name.into()))?
+        .as_u64()
+        .ok_or_else(|| GitHubError::BadPRNumber(event_str.to_owned(), event_name.into()))
+        .map(Some)
+}
+
 // Use the full name instead of getting the owner and repo names separately
 // because the owner name values in the API are nullable
 // https://docs.github.com/en/rest/repos/repos#get-a-repository
@@ -886,6 +895,25 @@ fn head_sha(
         return Ok(dispatch.sha.clone().into());
     }
     resolve_head_sha(event, std::env::var(GITHUB_SHA).ok())
+}
+
+/// What this job on GitHub Actions is for, whether or not `--github-actions` is set.
+/// The number is `ci_number`, else the one of the pull request the event is for. What the
+/// environment does not say, as in a container, is left out.
+pub fn origin(ci_number: Option<u64>) -> Option<CiOrigin> {
+    is_github_actions().then(|| CiOrigin {
+        repository: env_var(GITHUB_SERVER_URL)
+            .zip(env_var(GITHUB_REPOSITORY))
+            .map(|(server_url, repository)| {
+                format!("{}/{repository}", server_url.trim_end_matches('/'))
+            }),
+        pull_request: ci_number.or_else(|| {
+            github_event()
+                .and_then(|(event_str, event)| pull_request_number(&event_str, &event))
+                .ok()
+                .flatten()
+        }),
+    })
 }
 
 /// The workflow run attempt that this job is part of on GitHub Actions, whether or not `--github-actions` is set.

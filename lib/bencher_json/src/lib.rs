@@ -113,7 +113,7 @@ pub use project::{
         BranchNameId, BranchResourceId, BranchSlug, BranchUuid, JsonBranch, JsonBranches,
         JsonNewBranch, JsonNewStartPoint,
     },
-    ci::CiAccessUuid,
+    ci::{CiAccessUuid, JsonPubCiAccess},
     formula::{
         FormulaBinding, FormulaBindingInput, FormulaError, FormulaVariablesInput, JsonFormula,
         JsonNewFormula, PlotFormulasError,

@@ -14,6 +14,7 @@ use crate::{
     model::{
         project::{
             ProjectId, QueryProject,
+            ci_access::CiAccessId,
             key::{ProjectKeyId, QueryProjectKey},
         },
         user::UserId,
@@ -144,6 +145,13 @@ impl ApiActor {
         match self {
             Self::Public(_) => None,
             Self::ProjectKey(project_key_actor) => Some(project_key_actor.key_id),
+        }
+    }
+
+    /// The CI access whose job this is.
+    pub fn ci_access_id(&self) -> Option<CiAccessId> {
+        match self {
+            Self::Public(_) | Self::ProjectKey(_) => None,
         }
     }
 

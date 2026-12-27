@@ -1,7 +1,7 @@
 use bencher_comment::{GitHubApi, ReportComment};
 #[cfg(feature = "plus")]
 use bencher_json::runner::JsonNewJobGitHub;
-use bencher_json::{JsonProject, ProjectSlug, ProjectUuid, ReportUuid};
+use bencher_json::{JsonProject, ProjectSlug, ProjectUuid, ReportUuid, RunContext};
 use url::Url;
 
 use crate::parser::run::CliRunCi;
@@ -11,6 +11,11 @@ mod github_actions;
 pub(crate) use github_actions::github_api_url;
 pub use github_actions::run_attempt_key;
 use github_actions::{CheckRunHandle, GitHubActions, GitHubError, is_github_com_api};
+
+// https://docs.gitlab.com/ci/variables/predefined_variables/
+const GITLAB_CI: &str = "GITLAB_CI";
+const CI_PROJECT_URL: &str = "CI_PROJECT_URL";
+const CI_MERGE_REQUEST_IID: &str = "CI_MERGE_REQUEST_IID";
 
 #[derive(Debug)]
 pub enum Ci {
@@ -22,6 +27,15 @@ pub enum Ci {
 #[derive(Debug)]
 pub enum CiCheck {
     GitHubActions(CheckRunHandle),
+}
+
+/// What a job in CI is for.
+#[derive(Default)]
+struct CiOrigin {
+    /// The web URL of the repository.
+    repository: Option<String>,
+    /// The number of the pull request or merge request.
+    pull_request: Option<u64>,
 }
 
 /// How a remote job ended without results.
@@ -53,6 +67,30 @@ impl CiError {
             Self::CallbackTokenRemoved => CliCode::Cli(CliErrorCode::CiCallbackTokenRemoved),
         }
     }
+}
+
+/// The context of a run, with what its CI job is for, whether or not it posts results to CI.
+pub fn run_context(ci: Option<&Ci>) -> RunContext {
+    let ci_number = ci.and_then(|Ci::GitHubActions(github_actions)| github_actions.ci_number);
+    let CiOrigin {
+        repository,
+        pull_request,
+    } = github_actions::origin(ci_number)
+        .or_else(gitlab_origin)
+        .unwrap_or_default();
+    RunContext::current().in_ci(repository, pull_request)
+}
+
+fn gitlab_origin() -> Option<CiOrigin> {
+    (std::env::var(GITLAB_CI).as_deref() == Ok("true")).then(|| CiOrigin {
+        repository: env_var(CI_PROJECT_URL),
+        pull_request: env_var(CI_MERGE_REQUEST_IID).and_then(|number| number.parse().ok()),
+    })
+}
+
+/// The value of an environment variable that is set to one.
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
 impl TryFrom<CliRunCi> for Option<Ci> {

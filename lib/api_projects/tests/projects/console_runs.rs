@@ -12,16 +12,16 @@
 //! A run is every report with one version, which one branch head made. Every
 //! report here is posted through the API with a fixed time.
 
-use bencher_api_tests::TestServer;
+use bencher_api_tests::{TestServer, helpers::seed_ci_reports};
 use bencher_json::{
     BmfVersion, DateTime, DateTimeMillis, JsonProjectKeyCreated, JsonReport, ProjectSlug,
     ReportUuid, VersionUuid,
     project::{
         alert::AlertStatus,
         console::{
-            ConsoleAuthorKind, JsonConsoleAlerts, JsonConsoleReport, JsonConsoleRun,
-            JsonConsoleRunLink, JsonConsoleRunReportLink, JsonConsoleRunSummary, JsonConsoleRuns,
-            MAX_CONSOLE_ALERTS_PER_PAGE, MAX_CONSOLE_RUN_WARNING_REPORTS,
+            ConsoleAuthorKind, JsonConsoleAlerts, JsonConsoleAuthor, JsonConsoleReport,
+            JsonConsoleRun, JsonConsoleRunLink, JsonConsoleRunReportLink, JsonConsoleRunSummary,
+            JsonConsoleRuns, MAX_CONSOLE_ALERTS_PER_PAGE, MAX_CONSOLE_RUN_WARNING_REPORTS,
         },
         report::{
             Adapter, JsonReportWarning, ParseOutcome, ReportWarningAction, ReportWarningResource,
@@ -473,6 +473,50 @@ async fn console_runs_group_reports_by_version() {
     assert_eq!(alerting.total, 0);
     let after = runs_of(&server, &seeded.fixture).await;
     assert_eq!((after[2].alerts.active, after[2].alerts.total), (0, 1));
+}
+
+// Kills: a report of a CI access with no author or named by its access, and 2 accesses counted as 2
+// authors that read the same.
+#[tokio::test]
+async fn console_runs_name_ci_as_one_author() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let seeded = seeded(&server, "ci").await;
+    let (project, user) = schema::project::table
+        .filter(schema::project::slug.eq(&seeded.fixture.slug))
+        .select(schema::project::uuid)
+        .first(&mut server.db_conn())
+        .and_then(|project| {
+            let user = schema::user::table
+                .filter(schema::user::name.eq(&seeded.fixture.user))
+                .select(schema::user::uuid)
+                .first(&mut server.db_conn())?;
+            Ok((project, user))
+        })
+        .expect("Failed to read the project and its user");
+    for report in [&seeded.split[0], &seeded.split[2]] {
+        seed_ci_reports(&server, project, user, &[report.uuid]);
+    }
+
+    let named = |authors: &[JsonConsoleAuthor]| {
+        authors
+            .iter()
+            .map(|author| (author.kind, author.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    let ci = (ConsoleAuthorKind::Ci, "GitHub Actions".to_owned());
+    let key = (ConsoleAuthorKind::Key, "ci-matrix".to_owned());
+    let listed = runs(&server, &seeded.fixture, "").await;
+    let split = &listed.runs[2];
+    assert_eq!(named(&split.authors), [ci.clone(), key.clone()]);
+    assert_eq!(split.author_count, 2);
+
+    let run_page = run(&server, &seeded.fixture, split.uuid, "").await;
+    let authors = run_page
+        .reports
+        .iter()
+        .flat_map(|report| named(report.author.as_slice()))
+        .collect::<Vec<_>>();
+    assert_eq!(authors, [ci.clone(), key, ci]);
 }
 
 async fn runs_of_query(server: &TestServer, fixture: &Fixture, query: &str) -> JsonConsoleRuns {

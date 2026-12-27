@@ -15,7 +15,7 @@ use bencher_schema::{
     model::{
         project::{
             QueryProject,
-            report::{NewRunReport, QueryReport},
+            report::{NewRunReport, QueryReport, ReportOrigin},
         },
         user::{
             actor::{ApiActor, ProjectKeyActor, PubProjectBearerToken},
@@ -311,13 +311,16 @@ async fn create_run_report(
     #[cfg(feature = "plus")]
     context.rate_limiting.project_run(query_project.uuid)?;
 
-    slog::info!(log, "New run requested"; "project" => ?query_project, "run" => ?json_run);
+    // Before the log, as the repository's URL can hold a password.
+    let origin = json_run.context.as_mut().map_or_default(ReportOrigin::take);
+    slog::info!(log, "New run requested"; "project" => ?query_project, "run" => ?json_run, "origin" => ?origin);
 
     let idempotency_key = json_run.idempotency_key.take();
 
     let new_run_report = NewRunReport {
         report: json_run.into(),
         idempotency_key,
+        origin,
         #[cfg(feature = "plus")]
         is_claimed,
         #[cfg(feature = "plus")]

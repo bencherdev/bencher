@@ -654,6 +654,9 @@ diesel::table! {
         idempotency_key -> Nullable<Text>,
         user_id -> Nullable<Integer>,
         project_key_id -> Nullable<Integer>,
+        ci_access_id -> Nullable<Integer>,
+        repository -> Nullable<Text>,
+        pull_request -> Nullable<BigInt>,
         project_id -> Integer,
         head_id -> Integer,
         version_id -> Integer,
@@ -1005,6 +1008,7 @@ diesel::joinable!(project_setup -> user (user_id));
 diesel::joinable!(provider_pin -> user (user_id));
 diesel::joinable!(provider_state -> invite (invite_id));
 diesel::joinable!(provider_state -> session (session_id));
+diesel::joinable!(report -> ci_access (ci_access_id));
 diesel::joinable!(report -> head (head_id));
 diesel::joinable!(report -> project (project_id));
 diesel::joinable!(report -> project_key (project_key_id));

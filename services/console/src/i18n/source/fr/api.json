@@ -88,6 +88,7 @@
 	"The project's default BMF version: a report that declares no `bmf_version` is read at it. New projects start at 1.": "La version de BMF par défaut du projet : un rapport qui ne déclare aucun `bmf_version` est lu dans cette version. Les nouveaux projets commencent à 1.",
 	"Whether the project has a linked GitHub repository, absent when the server cannot link one.": "Indique si le projet a un dépôt GitHub lié, absent quand le serveur ne peut pas en lier un.",
 	"The project key that created the report, if one did.": "La clé de projet qui a créé le rapport, le cas échéant.",
+	"The CI access that created the report, if one did.": "L'accès CI qui a créé le rapport, le cas échéant.",
 	"The report results, one list of results per iteration. Omitted by default from the reports list endpoint; use the `expand` query param to include them.": "Les résultats du rapport, une liste de résultats par itération. Omis par défaut par l'endpoint de liste des rapports ; utilisez le paramètre de requête `expand` pour les inclure.",
 	"The variant this result ran with.": "La variante avec laquelle ce résultat a été exécuté.",
 	"What the report skipped instead of ingesting, omitted when it skipped nothing and from the reports list endpoint.": "Ce que le rapport a ignoré au lieu de l'ingérer, omis quand il n'a rien ignoré et par l'endpoint de liste des rapports.",

@@ -227,6 +227,30 @@ test("a row reads its run", async () => {
 	expectNameStartsWithText(toggle.element());
 });
 
+// Kills a run from a CI access drawn as a person's or a key's.
+test("a run from CI has a mark of its own", async () => {
+	await page.viewport(1280, 720);
+	mount([
+		runFixture(0, {
+			authors: [{ kind: "ci", name: "GitHub Actions" }] as never,
+		}),
+		runFixture(1),
+	]);
+
+	const author = (row: number) =>
+		table().getByRole("row").nth(row).getByRole("cell").last();
+	await expect.element(author(1)).toHaveTextContent("GitHub Actions");
+	await expect
+		.element(author(1).getByRole("img", { name: "CI", exact: true }))
+		.toBeVisible();
+	expect(
+		author(1).element().querySelector("[data-icon]")?.getAttribute("data-icon"),
+	).toBe("github");
+	await expect
+		.element(author(2).getByRole("img", { name: "User" }))
+		.toBeVisible();
+});
+
 // Kills a `+N` that counts the names sent rather than the run's, a hover that
 // lists only the first, drops what the API left out, or that the row's link
 // covers so the pointer never reaches it, a count shown for a run with one, and
