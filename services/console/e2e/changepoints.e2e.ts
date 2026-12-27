@@ -183,6 +183,8 @@ test("Dismiss, Restore, and Dismiss all change changepoints, and the counts foll
 	await table(page)
 		.getByRole("link", { name: `${line("blake3")}, open the changepoint` })
 		.click();
+	// The list has a Dismiss of the same name, and stays up until the page is drawn.
+	await expect(heading(page)).toHaveText("blake3 n=0");
 	const dismissed = patched(page);
 	await page
 		.getByRole("button", {
