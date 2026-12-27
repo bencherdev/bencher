@@ -12,10 +12,16 @@ import ContentSkeleton from "../../../../next/ContentSkeleton";
 import Head from "../../../../next/Head.astro";
 import Main from "../../../../next/astro/Main.astro";
 import NextHead from "../../../../next/astro/NextHead.astro";
+import OpensAtSection from "../../../../next/astro/OpensAtSection.astro";
 import ShellPaint from "../../../../next/astro/ShellPaint.astro";
 import { drawsPlot } from "../../../../next/explore/request";
 import { pageName, parseConsolePath, tabOf } from "../../../../next/paths";
 import { modulePreloads } from "../../../../next/preloads";
+import {
+	PROFILE_ID,
+	parseProfileView,
+	profileViewSearch,
+} from "../../../../next/profile/view";
 import { decodeQuery } from "../../../../next/query/query";
 import { sectionOf } from "../../../../next/settings/section";
 import Shell from "../../../../next/shell/Shell";
@@ -64,6 +70,16 @@ const preloads =
 				]),
 			]
 		: modulePreloads(page, parts);
+// The sections that a link to the page opens it at.
+const sections =
+	page === "Report"
+		? [PROFILE_ID, "warnings"]
+		: page === "Changepoint"
+			? [PROFILE_ID]
+			: undefined;
+// A zoomed profile's link has no fragment, so how the profile is drawn names it.
+const namesProfile =
+	profileViewSearch(parseProfileView(Astro.url.searchParams)) !== "";
 ---
 
 <!doctype html>
@@ -76,6 +92,7 @@ const preloads =
 		<link rel="expect" href="#shell-painted" blocking="render" />
 		<NextHead />
 		<Head />
+		{sections && <OpensAtSection sections={sections} named={namesProfile} />}
 		{preloads.map((href) => <link rel="modulepreload" href={href} />)}
 	</head>
 	<body>
