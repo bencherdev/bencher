@@ -561,6 +561,34 @@ mod tests {
         assert!(read(10).is_none());
     }
 
+    // Kills a count or a read of the thresholds that the branch has on another testbed, which would
+    // spend the limits of lines that they cannot watch.
+    #[test]
+    fn a_threshold_on_another_testbed_spends_no_limit() {
+        let Watched {
+            mut conn,
+            heads: [main, _],
+            testbeds: [_, elsewhere],
+            measure,
+            ..
+        } = watched();
+        let line = UncheckedLine {
+            head_id: main,
+            testbed_id: elsewhere,
+            measure,
+            variant: &set("{}"),
+            metric: &MetricName::value(),
+        };
+        let scope =
+            WatchScope::of_lines(&mut conn, &[Some(line)]).expect("Failed to read the scope");
+        let thresholds = scope
+            .thresholds(&mut conn, 0)
+            .expect("Failed to count the thresholds");
+        assert_eq!(thresholds, Some(0));
+        let watchers = ChangepointWatchers::in_scope(&mut conn, &scope, 0).expect("Failed to read");
+        assert!(watchers.is_some());
+    }
+
     // Kills a read of every threshold however many keys their filters name, and a limit that is off
     // by one.
     #[test]

@@ -859,15 +859,15 @@ mod tests {
                 .unwrap();
         }
 
-        /// Give the report's job an environment.
-        fn set_env(&mut self, report: ProfiledReport, env: &serde_json::Value) {
+        /// Set a field of the config of the report's job.
+        fn set_config(&mut self, report: ProfiledReport, field: &str, value: &serde_json::Value) {
             let config: String = schema::job::table
                 .filter(schema::job::report_id.eq(report.id))
                 .select(schema::job::config)
                 .first(&mut self.conn)
                 .unwrap();
             let mut config: serde_json::Value = serde_json::from_str(&config).unwrap();
-            config["env"] = env.clone();
+            config[field] = value.clone();
             diesel::update(schema::job::table.filter(schema::job::report_id.eq(report.id)))
                 .set(schema::job::config.eq(config.to_string()))
                 .execute(&mut self.conn)
@@ -1473,7 +1473,7 @@ mod tests {
         let newer = Stored { version, ..ANOTHER };
         for stored in iter::repeat_n(newer, 8).chain(iter::repeat_n(ANOTHER, 7)) {
             let (report, _) = lab.store(stored);
-            lab.set_env(report, &env);
+            lab.set_config(report, "env", &env);
         }
         let (report, _) = lab.store(Stored {
             start: 10,
@@ -1481,7 +1481,7 @@ mod tests {
         });
         assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
         let (another, _) = lab.store(ANOTHER);
-        lab.set_env(another, &env);
+        lab.set_config(another, "env", &env);
         assert_eq!(
             report.base(&mut lab.conn).unwrap(),
             Err(MissingBaseReason::Other)
@@ -1498,9 +1498,23 @@ mod tests {
             .map(|n| (n.to_string(), serde_json::Value::from("")))
             .collect();
         let env = serde_json::Value::from(env);
-        lab.set_env(near, &env);
+        lab.set_config(near, "env", &env);
         let (report, _) = lab.store(UNDER);
-        lab.set_env(report, &env);
+        lab.set_config(report, "env", &env);
+        assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
+    }
+
+    /// Kills: a search that takes 2 jobs of the same arguments and of other entrypoints for 1
+    /// command.
+    #[test]
+    fn a_search_compares_the_entrypoint_of_a_job() {
+        let mut lab = Lab::new();
+        let (older, held) = lab.store(OLDER);
+        let (near, _) = lab.store(START);
+        let (report, _) = lab.store(UNDER);
+        for (report, entrypoint) in [(older, "bench"), (near, "other"), (report, "bench")] {
+            lab.set_config(report, "entrypoint", &serde_json::json!([entrypoint]));
+        }
         assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
     }
 
