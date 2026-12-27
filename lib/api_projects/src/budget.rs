@@ -12,7 +12,7 @@ pub(crate) struct Budget {
     pub variants: usize,
     /// The metrics read to learn which lines reported.
     pub names: usize,
-    /// The reports that a step of the request looks at, as [`crate::search::Search`] counts them.
+    /// The reports that a step of the request looks at for the histories of a report or an alert.
     pub reports: usize,
     /// The reports that the plots look at to choose those that they read, or, when that is more, what
     /// they walk to find them.

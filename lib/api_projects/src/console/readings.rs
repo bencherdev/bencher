@@ -126,8 +126,8 @@ fn line_points(
 ) -> diesel::QueryResult<Part<Vec<Reading>>> {
     let Lookup {
         window: _,
-        head_ids,
-        sought,
+        head_id,
+        variant_id,
     } = lookup;
     let mut query = schema::report::table
         .inner_join(schema::head_version::table.on(heads_of_report()))
@@ -136,8 +136,8 @@ fn line_points(
         .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
         .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
         .filter(search.holds())
-        .filter(schema::head_version::head_id.eq_any(head_ids))
-        .filter(sought.results())
+        .filter(schema::head_version::head_id.eq(head_id))
+        .filter(schema::report_benchmark::variant_id.eq(variant_id))
         .filter(schema::metric::measure_id.eq(measure_id))
         .filter(schema::metric::name.eq(name))
         .limit(to_i64(limit).saturating_add(1))
@@ -251,10 +251,10 @@ mod tests {
     };
     use hegel::{TestCase, generators as gs};
 
-    use super::{PointAge, Reading, Readings, hold, line_points};
+    use super::{PointAge, Reading, Readings, hold, line_points, newest_of_each};
     use crate::{
-        budget::{KEPT, Part},
-        search::{Lookup, ReportWindow, Search, Sought, Way},
+        budget::{Budget, KEPT, Part},
+        search::{Lookup, ReportWindow, Search, Way},
         test_db::{On, Plotted},
     };
 
@@ -398,8 +398,8 @@ mod tests {
         );
         let lookup = Lookup {
             window: window.clone(),
-            head_ids: vec![HeadId::try_from_raw(1).unwrap()],
-            sought: Sought::Variants(vec![VariantId::try_from_raw(1).unwrap()]),
+            head_id: HeadId::try_from_raw(1).unwrap(),
+            variant_id: VariantId::try_from_raw(1).unwrap(),
         };
         let mut read = |way: Way, metric: &str, limit: usize| {
             let search = Search {
@@ -431,6 +431,40 @@ mod tests {
         assert_eq!((points, spent, cut), (newest, 6, false));
         for way in [Way::Newest, Way::Results] {
             assert_eq!(read(way, "p99", 6), (vec![], 0, false), "{way:?}");
+        }
+    }
+
+    // Kills: a line that has more rows than its limit, all of them older than the newest reports that
+    // it is read from instead, and does not say that it has any.
+    #[test]
+    fn a_line_older_than_the_reports_that_it_is_read_from_is_cut() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=2 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        for seconds in 3..=6 {
+            plotted.report(seconds, &[(2, 1)]);
+        }
+        let lookup = Lookup {
+            window: ReportWindow::new(
+                vec![TestbedId::try_from_raw(1).unwrap()],
+                DateTime::try_from(1).unwrap(),
+                None,
+                None,
+            ),
+            head_id: HeadId::try_from_raw(1).unwrap(),
+            variant_id: VariantId::try_from_raw(1).unwrap(),
+        };
+        let metric = (MeasureId::try_from_raw(1).unwrap(), MetricName::value());
+        for (rows, points, cut) in [(2, 2, false), (1, 0, true)] {
+            let budget = Budget {
+                reports: 4,
+                rows,
+                ..Budget::REQUEST
+            };
+            let lines = vec![((0, 0), (lookup.clone(), metric.clone()))];
+            let readings = newest_of_each(&mut plotted.conn, 1, lines, budget).unwrap();
+            assert_eq!((readings[0].rows.len(), readings[0].cut), (points, cut));
         }
     }
 }

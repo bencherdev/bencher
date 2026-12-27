@@ -93,7 +93,7 @@ use super::{
 use crate::{
     budget::Budget,
     perf::DEFAULT_REPORT_HISTORY,
-    search::{Lookup, ReportWindow, Sought, Way, metrics_of_result, to_i64},
+    search::{Lookup, ReportWindow, Way, metrics_of_result, to_i64},
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -1445,8 +1445,8 @@ pub(super) fn history_readings(
                 lines.map(move |(position, line)| {
                     let lookup = Lookup {
                         window: history.reports.clone(),
-                        head_ids: vec![history.head_id],
-                        sought: Sought::Variants(vec![line.variant.0]),
+                        head_id: history.head_id,
+                        variant_id: line.variant.0,
                     };
                     let metric = (line.measure.0, line.metric.clone());
                     ((window, position), (lookup, metric))

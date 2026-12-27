@@ -10,7 +10,7 @@ use super::{ThresholdId, model::ModelId};
 
 crate::macros::typed_id::typed_id!(BoundaryId);
 
-#[derive(diesel::Queryable, diesel::Selectable)]
+#[derive(Clone, diesel::Queryable, diesel::Selectable)]
 #[diesel(table_name = boundary_table)]
 pub struct QueryBoundary {
     pub id: BoundaryId,
