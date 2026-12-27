@@ -44,7 +44,7 @@ macro_rules! bound_join {
 pub(crate) use bound_join;
 
 #[derive(
-    Debug, diesel::Queryable, diesel::Identifiable, diesel::Associations, diesel::Selectable,
+    Debug, Clone, diesel::Queryable, diesel::Identifiable, diesel::Associations, diesel::Selectable,
 )]
 #[diesel(table_name = metric_table)]
 #[diesel(belongs_to(QueryReportBenchmark, foreign_key = report_benchmark_id))]

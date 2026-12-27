@@ -1,25 +1,25 @@
-//! How a request finds what it reads in the reports of a window, within its budget.
+//! The reports of a window, and how a history finds what it reads in them, within its budget.
 
-use std::{collections::HashSet, ops::Add};
+use std::{cmp, collections::HashSet, hash::Hash, ops::Add};
 
 use bencher_json::DateTime;
 use bencher_schema::{
     context::DbConnection,
-    model::project::{
-        benchmark::BenchmarkId, branch::head::HeadId, report::ReportId, testbed::TestbedId,
-        variant::VariantId,
+    model::{
+        project::{branch::head::HeadId, report::ReportId, testbed::TestbedId, variant::VariantId},
+        spec::SpecId,
     },
     schema,
 };
 use diesel::{
     BoolExpressionMethods as _, BoxableExpression, ExpressionMethods as _, IntoSql as _,
-    JoinOnDsl as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableExpression,
+    OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableExpression,
     dsl::{AsExprOf, Eq},
     sql_types::Bool,
     sqlite::Sqlite,
 };
 
-use crate::budget::{Part, fairly, within};
+use crate::budget::{Part, fairly, growing, within};
 
 /// The reports on some testbeds that a read takes, by when they started and ended.
 #[derive(Debug, Clone)]
@@ -89,7 +89,7 @@ impl ReportWindow {
     /// alone, so by when the reports ended.
     fn count(&self, conn: &mut DbConnection, limit: usize) -> diesel::QueryResult<Option<usize>> {
         let more = schema::report::table
-            .filter(self.ended(Way::Reports))
+            .filter(self.ended(Way::Newest))
             .offset(to_i64(limit))
             .select(schema::report::id)
             .first::<ReportId>(conn)
@@ -98,22 +98,72 @@ impl ReportWindow {
             return Ok(None);
         }
         schema::report::table
-            .filter(self.ended(Way::Reports))
+            .filter(self.ended(Way::Newest))
             .count()
             .get_result(conn)
             .map(to_usize)
             .map(Some)
     }
 
-    /// How many times a report of the window is on one of the heads.
-    fn count_on(&self, conn: &mut DbConnection, head_ids: &[HeadId]) -> diesel::QueryResult<usize> {
-        schema::report::table
-            .inner_join(schema::head_version::table.on(heads_of_report()))
-            .filter(self.holds(Way::Reports))
-            .filter(schema::head_version::head_id.eq_any(head_ids))
-            .count()
-            .get_result(conn)
-            .map(to_usize)
+    /// The reports that ended in the window, unless they are more than `limit`. Read from an index
+    /// alone, whose entries it spends, so one that started before the window is among them.
+    pub fn reports(
+        &self,
+        conn: &mut DbConnection,
+        limit: usize,
+    ) -> diesel::QueryResult<Part<HashSet<ReportId>>> {
+        let reports = schema::report::table
+            .filter(self.ended(Way::Newest))
+            .limit(to_i64(limit).saturating_add(1))
+            .select(schema::report::id)
+            .load::<ReportId>(conn)?;
+        Ok(Part {
+            spent: reports.len(),
+            cut: reports.len() > limit,
+            read: reports.into_iter().collect(),
+        })
+    }
+
+    /// The newest `limit` of the reports on one of its testbeds, each with when it ended, of one spec
+    /// if it is given. Read from indexes alone, as [`Self::reports`].
+    pub fn newest(
+        &self,
+        conn: &mut DbConnection,
+        testbed_id: TestbedId,
+        spec_id: Option<SpecId>,
+        limit: usize,
+    ) -> diesel::QueryResult<Part<Vec<(i64, ReportId)>>> {
+        let on_testbed = Self {
+            testbed_ids: vec![testbed_id],
+            ..self.clone()
+        };
+        let mut query = schema::report::table
+            .filter(on_testbed.ended(Way::Newest))
+            .order((schema::report::end_time.desc(), schema::report::id.desc()))
+            .limit(to_i64(limit).saturating_add(1))
+            .select((schema::report::end_time, schema::report::id))
+            .into_boxed();
+        if let Some(spec_id) = spec_id {
+            let ran = diesel::alias!(schema::report as ran);
+            query = query.filter(
+                schema::report::id.eq_any(
+                    ran.filter(ran.field(schema::report::spec_id).eq(spec_id))
+                        .select(ran.field(schema::report::id)),
+                ),
+            );
+        }
+        let mut newest = query
+            .load::<(DateTime, ReportId)>(conn)?
+            .into_iter()
+            .map(|(end_time, report_id)| (end_time.timestamp(), report_id))
+            .collect::<Vec<_>>();
+        let cut = newest.len() > limit;
+        newest.truncate(limit);
+        Ok(Part {
+            spent: newest.len(),
+            read: newest,
+            cut,
+        })
     }
 
     fn nth_newest(
@@ -123,23 +173,6 @@ impl ReportWindow {
     ) -> diesel::QueryResult<Option<(DateTime, ReportId)>> {
         schema::report::table
             .filter(self.ended(Way::Newest))
-            .order((schema::report::end_time.desc(), schema::report::id.desc()))
-            .offset(to_i64(position))
-            .select((schema::report::end_time, schema::report::id))
-            .first(conn)
-            .optional()
-    }
-
-    fn nth_newest_on(
-        &self,
-        conn: &mut DbConnection,
-        head_ids: &[HeadId],
-        position: usize,
-    ) -> diesel::QueryResult<Option<(DateTime, ReportId)>> {
-        schema::report::table
-            .inner_join(schema::head_version::table.on(heads_of_report()))
-            .filter(self.holds(Way::Newest))
-            .filter(schema::head_version::head_id.eq_any(head_ids))
             .order((schema::report::end_time.desc(), schema::report::id.desc()))
             .offset(to_i64(position))
             .select((schema::report::end_time, schema::report::id))
@@ -203,7 +236,7 @@ impl ReportWindow {
             left_out,
         } = self.clone();
         let mut ended: Condition<QS> = match way {
-            Way::Reports | Way::Newest => Box::new(schema::report::testbed_id.eq_any(testbed_ids)),
+            Way::Newest => Box::new(schema::report::testbed_id.eq_any(testbed_ids)),
             Way::Results => Box::new((schema::report::testbed_id + 0).eq_any(testbed_ids)),
         };
         let (oldest, left_out) = left_out.unzip();
@@ -235,42 +268,52 @@ impl ReportWindow {
 
 pub(crate) type Condition<QS> = Box<dyn BoxableExpression<QS, Sqlite, SqlType = Bool>>;
 
-/// What a read looks for in the reports of a window.
-#[derive(Debug, Clone)]
-pub(crate) enum Sought {
-    Variants(Vec<VariantId>),
-    Benchmarks(Vec<BenchmarkId>),
+/// How a read finds the results of a variant in the reports of a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// Walk the reports of one testbed from the newest back, so that a limit leaves the newest, and
+    /// look in each for the variant.
+    Newest,
+    /// Walk every result that the variant ever had, and look at the report of each.
+    Results,
 }
 
-impl Sought {
-    fn len(&self) -> usize {
-        match self {
-            Self::Variants(ids) => ids.len(),
-            Self::Benchmarks(ids) => ids.len(),
+/// One read: what it looks for in the reports of a window on a head.
+#[derive(Debug, Clone)]
+pub(crate) struct Lookup {
+    pub window: ReportWindow,
+    pub head_id: HeadId,
+    pub variant_id: VariantId,
+}
+
+impl Lookup {
+    /// How many results the variant ever had, unless the window has fewer reports or both are more
+    /// than `limit`.
+    fn fewer_results(
+        &self,
+        conn: &mut DbConnection,
+        limit: usize,
+    ) -> diesel::QueryResult<Option<usize>> {
+        for limit in growing(limit) {
+            let reports = self.window.count(conn, limit)?;
+            let results = self.count_results(conn, reports.unwrap_or(limit))?;
+            if results.is_some() || reports.is_some() {
+                return Ok(results);
+            }
         }
+        Ok(None)
     }
 
-    /// The results of what is sought.
-    pub fn results<QS: 'static>(&self) -> Condition<QS>
-    where
-        schema::report_benchmark::variant_id: SelectableExpression<QS>,
-        schema::report_benchmark::benchmark_id: SelectableExpression<QS>,
-    {
-        match self {
-            Self::Variants(ids) => {
-                Box::new(schema::report_benchmark::variant_id.eq_any(ids.clone()))
-            },
-            Self::Benchmarks(ids) => {
-                Box::new(schema::report_benchmark::benchmark_id.eq_any(ids.clone()))
-            },
-        }
-    }
-
-    /// How many results it ever had, unless they are more than `limit`. Counted from an index
-    /// alone.
-    fn count(&self, conn: &mut DbConnection, limit: usize) -> diesel::QueryResult<Option<usize>> {
+    /// How many results the variant ever had, unless they are more than `limit`. Counted from an
+    /// index alone.
+    fn count_results(
+        &self,
+        conn: &mut DbConnection,
+        limit: usize,
+    ) -> diesel::QueryResult<Option<usize>> {
+        let of_variant = schema::report_benchmark::variant_id.eq(self.variant_id);
         let more = schema::report_benchmark::table
-            .filter(self.results())
+            .filter(of_variant)
             .offset(to_i64(limit))
             .select(schema::report_benchmark::report_id)
             .first::<ReportId>(conn)
@@ -279,77 +322,23 @@ impl Sought {
             return Ok(None);
         }
         schema::report_benchmark::table
-            .filter(self.results())
+            .filter(of_variant)
             .count()
             .get_result(conn)
             .map(to_usize)
             .map(Some)
     }
-}
 
-/// How a read finds what it looks for in the reports of a window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Way {
-    /// Walk the reports, and look in each for everything sought.
-    Reports,
-    /// Walk the reports of one testbed from the newest back, so that a limit leaves the newest.
-    Newest,
-    /// Walk every result that what is sought ever had, and look at the report of each.
-    Results,
-}
-
-/// One read: what it looks for in the reports of a window on some heads.
-#[derive(Debug, Clone)]
-pub(crate) struct Lookup {
-    pub window: ReportWindow,
-    pub head_ids: Vec<HeadId>,
-    pub sought: Sought,
-}
-
-impl Lookup {
-    fn fewer(&self, conn: &mut DbConnection, limit: usize) -> diesel::QueryResult<Fewer> {
-        // Counted a little at a time, so that the fewer of the two are what the count costs.
-        let mut up_to = 1 << 10;
-        loop {
-            up_to = limit.min(up_to);
-            let reports = self.window.count(conn, up_to)?;
-            let results = self.sought.count(conn, reports.unwrap_or(up_to))?;
-            match (reports, results) {
-                (_, Some(results)) => return Ok(Fewer::Results(results)),
-                (Some(reports), None) => return Ok(Fewer::Reports(reports)),
-                (None, None) if up_to == limit => return Ok(Fewer::Neither),
-                (None, None) => up_to = up_to.saturating_mul(8),
-            }
-        }
-    }
-
-    /// The newest reports of the window, of which it looks at `limit`, and at those on the heads
-    /// for no more than `limit` of the things sought.
+    /// The newest `limit` reports of the window.
     fn newest_reports(
         &self,
         conn: &mut DbConnection,
         limit: usize,
     ) -> diesel::QueryResult<Part<Search>> {
-        let Self {
-            window,
-            head_ids,
-            sought,
-        } = self;
-        let Part {
-            read: mut window,
-            spent,
-            mut cut,
-        } = window.clone().walked(conn, limit)?;
-        let on_heads = limit.div_euclid(sought.len().max(1)).max(1);
-        if on_heads < spent
-            && let Some((end_time, report_id)) = window.nth_newest_on(conn, head_ids, on_heads)?
-        {
-            window = window.newer_than(end_time, report_id);
-            cut = true;
-        }
+        let Part { read, spent, cut } = self.window.clone().walked(conn, limit)?;
         Ok(Part {
             read: Search {
-                window,
+                window: read,
                 way: Way::Newest,
             },
             spent,
@@ -358,17 +347,8 @@ impl Lookup {
     }
 }
 
-/// Of the reports of a window and the results that what is sought in it ever had, those that are
-/// fewer, or neither when both are more than a limit.
-enum Fewer {
-    Reports(usize),
-    Results(usize),
-    Neither,
-}
-
-/// A window with the way to read it that looks at fewer reports. It looks at each report of the
-/// window once, and once more for each thing sought in it, or else once for each result that what
-/// is sought ever had.
+/// A window with the way to read it that looks at fewer reports: each report of the window, or else
+/// the one of each result that the variant ever had.
 #[derive(Debug, Clone)]
 pub(crate) struct Search {
     pub window: ReportWindow,
@@ -389,7 +369,7 @@ impl Search {
     {
         let Self { window, way } = self;
         let results: Condition<QS> = match way {
-            Way::Reports | Way::Newest => Box::new(
+            Way::Newest => Box::new(
                 schema::report_benchmark::report_id
                     .eq(schema::report::id + schema::head_version::id * 0),
             ),
@@ -399,50 +379,10 @@ impl Search {
         };
         Box::new(window.holds(*way).and(results))
     }
-
-    /// The whole window, or `None` when each way looks at more than `limit` reports.
-    pub fn whole(
-        conn: &mut DbConnection,
-        lookup: &Lookup,
-        limit: usize,
-    ) -> diesel::QueryResult<Option<Part<Self>>> {
-        let Lookup {
-            window,
-            head_ids,
-            sought,
-        } = lookup;
-        let results = match lookup.fewer(conn, limit)? {
-            Fewer::Reports(reports) => {
-                let on_heads = window.count_on(conn, head_ids)?;
-                let looked = reports.saturating_add(on_heads.saturating_mul(sought.len()));
-                match sought.count(conn, looked.min(limit))? {
-                    Some(results) => results,
-                    None if looked <= limit => {
-                        return Ok(Some(Self::part(window, Way::Reports, looked)));
-                    },
-                    None => return Ok(None),
-                }
-            },
-            Fewer::Results(results) => results,
-            Fewer::Neither => return Ok(None),
-        };
-        Ok(Some(Self::part(window, Way::Results, results)))
-    }
-
-    fn part(window: &ReportWindow, way: Way, spent: usize) -> Part<Self> {
-        Part {
-            read: Self {
-                window: window.clone(),
-                way,
-            },
-            spent,
-            cut: false,
-        }
-    }
 }
 
-/// How the newest of what is sought is read from the reports of one testbed.
-pub(crate) enum NewestSearch {
+/// How the newest results of a variant are read from the reports of one testbed.
+enum NewestSearch {
     /// From every result, which are fewer than the reports of the window, or, when they are more
     /// than the read may spend, from as many of the newest reports.
     Results { whole: Search, reports: usize },
@@ -452,20 +392,22 @@ pub(crate) enum NewestSearch {
 
 impl NewestSearch {
     /// The search that looks at no more than `limit` reports in the way that it reads first.
-    pub fn new(
+    fn new(
         conn: &mut DbConnection,
         lookup: &Lookup,
         limit: usize,
     ) -> diesel::QueryResult<Part<Self>> {
-        if let Fewer::Results(results) = lookup.fewer(conn, limit)? {
-            let Part { read, spent, cut } = Search::part(&lookup.window, Way::Results, results);
+        if let Some(results) = lookup.fewer_results(conn, limit)? {
             return Ok(Part {
                 read: Self::Results {
-                    whole: read,
+                    whole: Search {
+                        window: lookup.window.clone(),
+                        way: Way::Results,
+                    },
                     reports: limit,
                 },
-                spent,
-                cut,
+                spent: results,
+                cut: false,
             });
         }
         let Part { read, spent, cut } = lookup.newest_reports(conn, limit)?;
@@ -477,7 +419,7 @@ impl NewestSearch {
     }
 
     /// Read what fits in `limit`: everything, or the newest.
-    pub fn read<T, F>(
+    fn read<T, F>(
         &self,
         conn: &mut DbConnection,
         lookup: &Lookup,
@@ -502,40 +444,12 @@ impl NewestSearch {
     }
 
     /// Whether it leaves out reports of the window however much it may read.
-    pub fn is_cut(&self) -> bool {
+    fn is_cut(&self) -> bool {
         match self {
             Self::Results { .. } => false,
             Self::Reports(Search { window, .. }) => window.is_cut(),
         }
     }
-}
-
-/// Do every read whole, or none of them when together they look at more than `reports` reports or
-/// spend more than `limit`.
-pub(crate) fn read_whole<L, T, F>(
-    conn: &mut DbConnection,
-    reads: &[(Lookup, L)],
-    mut reports: usize,
-    mut limit: usize,
-    mut read: F,
-) -> diesel::QueryResult<Option<Vec<T>>>
-where
-    F: FnMut(&mut DbConnection, &(Lookup, L), &Search, usize) -> diesel::QueryResult<Part<T>>,
-{
-    let mut whole = Vec::with_capacity(reads.len());
-    for asked in reads {
-        let Some(search) = Search::whole(conn, &asked.0, reports)? else {
-            return Ok(None);
-        };
-        let part = read(conn, asked, &search.read, limit)?;
-        if part.cut {
-            return Ok(None);
-        }
-        reports = reports.saturating_sub(search.spent);
-        limit = limit.saturating_sub(part.spent);
-        whole.push(part.read);
-    }
-    Ok(Some(whole))
 }
 
 /// Do reads that are too much together, each on one testbed and from its newest report back, and
@@ -592,21 +506,31 @@ pub(crate) fn metrics_of_result()
 }
 
 /// The most row identifiers bound to one statement, below what SQLite takes.
-const MAX_IDS: usize = 1 << 13;
+pub(crate) const MAX_IDS: usize = 1 << 13;
 
 /// What `read` finds for these row identifiers, however many there are. It is given as many of them
-/// at a time as one statement binds.
+/// at a time as one statement binds, in their order, so that no page of a table is read again for
+/// the next ones.
 pub(crate) fn read_by_id<Id, R, T, F>(ids: HashSet<Id>, mut read: F) -> diesel::QueryResult<T>
 where
+    Id: Ord,
     R: IntoIterator,
     T: Default + Extend<R::Item>,
     F: FnMut(&[Id]) -> diesel::QueryResult<R>,
 {
+    let mut ids = Vec::from_iter(ids);
+    ids.sort_unstable();
     let mut found = T::default();
-    for ids in Vec::from_iter(ids).chunks(MAX_IDS) {
+    for ids in ids.chunks(MAX_IDS) {
         found.extend(read(ids)?);
     }
     Ok(found)
+}
+
+/// Each item once, in the order in which they come first.
+pub(crate) fn unique<T: Copy + cmp::Eq + Hash, I: Iterator<Item = T>>(items: I) -> Vec<T> {
+    let mut seen = HashSet::new();
+    items.filter(|item| seen.insert(*item)).collect()
 }
 
 pub(crate) fn to_i64(count: usize) -> i64 {
@@ -622,8 +546,7 @@ mod tests {
     use bencher_json::DateTime;
     use bencher_schema::{
         model::project::{
-            benchmark::BenchmarkId, branch::head::HeadId, report::ReportId, testbed::TestbedId,
-            variant::VariantId,
+            branch::head::HeadId, report::ReportId, testbed::TestbedId, variant::VariantId,
         },
         schema,
     };
@@ -631,7 +554,7 @@ mod tests {
         ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
     };
 
-    use super::{Lookup, ReportWindow, Search, Sought, Way, read_by_id};
+    use super::{Lookup, NewestSearch, ReportWindow, Way, read_by_id};
     use crate::test_db::{On, Plotted};
 
     fn time(seconds: i64) -> DateTime {
@@ -715,7 +638,7 @@ mod tests {
                             })
                             .map(|(_, id, ..)| report(*id))
                             .collect::<Vec<_>>();
-                        for way in [Way::Reports, Way::Newest, Way::Results] {
+                        for way in [Way::Newest, Way::Results] {
                             let held = schema::report::table
                                 .filter(window.holds(way))
                                 .order(schema::report::id)
@@ -730,8 +653,8 @@ mod tests {
         }
     }
 
-    /// The sizes 1 and 2 on the first head, in 2 of the 6 reports on the testbed. The others are
-    /// on another head, and each ran the size 1 this many times.
+    /// A size that ran in 2 of the 6 reports on the testbed on the first head, and this many times in
+    /// each of the others, which are on another head.
     fn crowded(elsewhere: u32) -> (Plotted, Lookup) {
         let mut plotted = Plotted::new();
         plotted.branch();
@@ -739,19 +662,15 @@ mod tests {
             branch: 2,
             ..On::FIRST
         };
-        plotted.report(1, &[(1, 1), (2, 1)]);
-        plotted.report(4, &[(1, 1), (2, 1)]);
+        plotted.report(1, &[(1, 1)]);
+        plotted.report(4, &[(1, 1)]);
         for seconds in [2, 3, 5, 6] {
             plotted.report_on(other, seconds, &[(1, elsewhere)]);
         }
-        let variant_ids = schema::variant::table
-            .select(schema::variant::id)
-            .load::<VariantId>(&mut plotted.conn)
-            .unwrap();
         let lookup = Lookup {
             window: ReportWindow::new(vec![testbed(1)], time(0), None, None),
-            head_ids: vec![head(1)],
-            sought: Sought::Variants(variant_ids),
+            head_id: head(1),
+            variant_id: VariantId::try_from_raw(1).unwrap(),
         };
         (plotted, lookup)
     }
@@ -786,63 +705,27 @@ mod tests {
         assert_eq!(found, ids);
     }
 
-    // Kills: a read that looks at more reports than it has to, that counts others than it looks
-    // at, or that is refused although one way is within the limit.
+    // Kills: a read that looks at more reports than it has to, that counts others than it looks at,
+    // or that is cut although one way is within the limit, and a walk cut without a sign.
     #[test]
     fn a_search_looks_the_cheaper_way() {
-        let whole = |elsewhere: u32, sought: Option<Sought>, limit: usize| {
-            let (mut plotted, mut lookup) = crowded(elsewhere);
-            lookup.sought = sought.unwrap_or(lookup.sought);
-            Search::whole(&mut plotted.conn, &lookup, limit)
-                .unwrap()
-                .map(|part| (part.read.way, part.spent))
+        let search = |elsewhere: u32, limit: usize| {
+            let (mut plotted, lookup) = crowded(elsewhere);
+            let part = NewestSearch::new(&mut plotted.conn, &lookup, limit).unwrap();
+            assert_eq!(part.cut, part.read.is_cut());
+            let way = match part.read {
+                NewestSearch::Results { whole, .. } => whole.way,
+                NewestSearch::Reports(search) => search.way,
+            };
+            (way, part.spent, part.cut)
         };
-        // Each of the 6 reports once, and the 2 on the head once more for both variants, against
-        // the 4 results on the head and those elsewhere.
-        assert_eq!(whole(0, None, 10), Some((Way::Results, 4)));
-        assert_eq!(whole(1, None, 10), Some((Way::Results, 8)));
-        assert_eq!(whole(2, None, 100), Some((Way::Reports, 10)));
-        assert_eq!(whole(2, None, 10), Some((Way::Reports, 10)));
-        assert_eq!(whole(2, None, 9), None);
-        assert_eq!(whole(1, None, 9), Some((Way::Results, 8)));
-        assert_eq!(whole(1, None, 8), Some((Way::Results, 8)));
-        assert_eq!(whole(1, None, 7), None);
-        assert_eq!(whole(0, None, 3), None);
-        // One look at each of the 2 reports on the head for a benchmark, whatever it ran.
-        let benchmark = Sought::Benchmarks(vec![BenchmarkId::try_from_raw(1).unwrap()]);
-        assert_eq!(whole(2, Some(benchmark), 100), Some((Way::Reports, 8)));
-    }
-
-    // Kills: a walk with no limit on the reports of the testbed, one with none on those that are
-    // searched for each thing sought, and one cut without a sign.
-    #[test]
-    fn the_newest_reports_are_limited_on_the_testbed_and_on_the_heads() {
-        let (mut plotted, lookup) = crowded(1);
-        let newest = |plotted: &mut Plotted, limit: usize| {
-            let part = lookup.newest_reports(&mut plotted.conn, limit).unwrap();
-            assert_eq!(part.cut, part.read.window.is_cut());
-            let mut held = schema::report::table
-                .filter(part.read.window.holds(part.read.way))
-                .select(schema::report::end_time)
-                .load::<DateTime>(&mut plotted.conn)
-                .unwrap()
-                .iter()
-                .map(DateTime::timestamp)
-                .collect::<Vec<_>>();
-            held.sort_unstable();
-            (held, part.spent, part.cut)
-        };
-        let all = (1..=6).collect::<Vec<_>>();
-        assert_eq!(newest(&mut plotted, 12), (all.clone(), 6, false));
-        // Two reports on the head for each of two variants are 4 looks.
-        assert_eq!(newest(&mut plotted, 6), (all, 6, false));
-        assert_eq!(newest(&mut plotted, 5), (vec![2, 3, 4, 5, 6], 5, true));
-        assert_eq!(newest(&mut plotted, 2), (vec![5, 6], 2, true));
-
-        // With three more, 4 of the 5 on the head may be searched for both variants.
-        for seconds in 7..=9 {
-            plotted.report(seconds, &[(1, 1)]);
-        }
-        assert_eq!(newest(&mut plotted, 9), ((2..=9).collect(), 9, true));
+        // Each of the 6 reports once, against the 2 results on the head and those elsewhere.
+        assert_eq!(search(0, 10), (Way::Results, 2, false));
+        assert_eq!(search(0, 2), (Way::Results, 2, false));
+        assert_eq!(search(0, 1), (Way::Newest, 1, true));
+        assert_eq!(search(1, 6), (Way::Results, 6, false));
+        assert_eq!(search(2, 10), (Way::Newest, 6, false));
+        assert_eq!(search(2, 6), (Way::Newest, 6, false));
+        assert_eq!(search(2, 5), (Way::Newest, 5, true));
     }
 }

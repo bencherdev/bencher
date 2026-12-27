@@ -1,19 +1,17 @@
 //! The values that lines draw, read within a budget.
 
-use std::{collections::BTreeSet, convert::Infallible};
+use std::{
+    collections::{BTreeSet, HashMap},
+    convert::Infallible,
+};
 
 use bencher_json::{DateTime, MetricName, ReportBenchmarkUuid, project::report::Iteration};
 use bencher_schema::{
     context::DbConnection,
-    model::{
-        project::{
-            branch::head::HeadId,
-            measure::MeasureId,
-            report::ReportId,
-            threshold::{ThresholdId, model::ModelId},
-            variant::VariantId,
-        },
-        spec::SpecId,
+    model::project::{
+        measure::MeasureId,
+        report::ReportId,
+        threshold::{ThresholdId, model::ModelId},
     },
     schema,
 };
@@ -22,12 +20,12 @@ use diesel::{
     RunQueryDsl as _, connection::DefaultLoadingMode,
 };
 
-use super::{AlertRow, Limits, alert_json, formula::LineValue, perf::PointCheck};
+use super::{AlertRow, Limits, alert_json, perf::PointCheck};
 use crate::{
-    budget::{Budget, Part, share, whole_points, within},
+    budget::{Budget, Part, newest_that_fit, share, whole_points, within},
     search::{
-        Lookup, ReportWindow, Search, Sought, Way, heads_of_report, metrics_of_result, read_newest,
-        results_of_search, to_i64,
+        Lookup, Search, Way, heads_of_report, metrics_of_result, read_newest, results_of_search,
+        to_i64,
     },
 };
 
@@ -69,20 +67,12 @@ impl Reading {
     }
 }
 
-/// A line to read by itself.
-pub(super) struct LineRead {
-    /// The reports on its testbed.
-    pub window: ReportWindow,
-    pub head_id: HeadId,
-    /// The spec its reports ran on, or any.
-    pub spec_id: Option<SpecId>,
-    pub variant_id: VariantId,
-    pub value: LineValue,
-}
+/// A line to read by itself: a metric of a measure, in the results of a variant.
+pub(super) type LineRead = (Lookup, (MeasureId, MetricName));
 
 type LineReadRow = (
     (ReportId, DateTime, Iteration, ReportBenchmarkUuid),
-    (MeasureId, MetricName, f64),
+    f64,
     Option<BoundaryRow>,
     Option<AlertRow>,
 );
@@ -113,24 +103,7 @@ pub(super) fn newest_of_each(
     budget: Budget,
 ) -> diesel::QueryResult<Vec<Readings>> {
     let (places, lines): (Vec<_>, Vec<_>) = lines.into_iter().unzip();
-    let reads = lines
-        .into_iter()
-        .map(|line| {
-            let lookup = Lookup {
-                window: line.window.clone(),
-                head_ids: vec![line.head_id],
-                sought: Sought::Variants(vec![line.variant_id]),
-            };
-            (lookup, line)
-        })
-        .collect::<Vec<_>>();
-    let newest = read_newest(
-        conn,
-        &reads,
-        budget.reports,
-        budget.rows,
-        |conn, (_, line), search, limit| line.points(conn, search, limit),
-    )?;
+    let newest = read_newest(conn, &lines, budget.reports, budget.rows, line_points)?;
     let mut readings = Vec::new();
     readings.resize_with(plots, Readings::default);
     for ((plot, position), (newest, cut)) in places.into_iter().zip(newest) {
@@ -144,112 +117,77 @@ pub(super) fn newest_of_each(
     Ok(readings)
 }
 
-impl LineRead {
-    /// The line's points whose rows fit in `limit`, each whole: with every threshold that checked it,
-    /// and calculated from all that its report has of what the line reads.
-    fn points(
-        &self,
-        conn: &mut DbConnection,
-        search: &Search,
-        limit: usize,
-    ) -> diesel::QueryResult<Part<Vec<Reading>>> {
-        let Self {
-            window: _,
-            head_id,
-            spec_id,
-            variant_id,
-            value,
-        } = self;
-        let mut query = schema::report::table
-            .inner_join(schema::head_version::table.on(heads_of_report()))
-            .inner_join(schema::report_benchmark::table.on(results_of_search()))
-            .inner_join(schema::metric::table.on(metrics_of_result()))
-            .left_join(
-                schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)),
+/// The line's points whose rows fit in `limit`, each whole: with every threshold that checked it.
+fn line_points(
+    conn: &mut DbConnection,
+    (lookup, (measure_id, name)): &LineRead,
+    search: &Search,
+    limit: usize,
+) -> diesel::QueryResult<Part<Vec<Reading>>> {
+    let Lookup {
+        window: _,
+        head_id,
+        variant_id,
+    } = lookup;
+    let mut query = schema::report::table
+        .inner_join(schema::head_version::table.on(heads_of_report()))
+        .inner_join(schema::report_benchmark::table.on(results_of_search()))
+        .inner_join(schema::metric::table.on(metrics_of_result()))
+        .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
+        .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
+        .filter(search.holds())
+        .filter(schema::head_version::head_id.eq(head_id))
+        .filter(schema::report_benchmark::variant_id.eq(variant_id))
+        .filter(schema::metric::measure_id.eq(measure_id))
+        .filter(schema::metric::name.eq(name))
+        .limit(to_i64(limit).saturating_add(1))
+        .select((
+            (
+                schema::report::id,
+                schema::report::end_time,
+                schema::report_benchmark::iteration,
+                schema::report_benchmark::uuid,
+            ),
+            schema::metric::value,
+            (
+                schema::boundary::threshold_id,
+                schema::boundary::model_id,
+                schema::boundary::baseline,
+                schema::boundary::lower_limit,
+                schema::boundary::upper_limit,
             )
-            .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
-            .filter(search.holds())
-            .filter(schema::head_version::head_id.eq(head_id))
-            .filter(schema::report_benchmark::variant_id.eq(variant_id))
-            .limit(to_i64(limit).saturating_add(1))
-            .select((
-                (
-                    schema::report::id,
-                    schema::report::end_time,
-                    schema::report_benchmark::iteration,
-                    schema::report_benchmark::uuid,
-                ),
-                (
-                    schema::metric::measure_id,
-                    schema::metric::name,
-                    schema::metric::value,
-                ),
-                (
-                    schema::boundary::threshold_id,
-                    schema::boundary::model_id,
-                    schema::boundary::baseline,
-                    schema::boundary::lower_limit,
-                    schema::boundary::upper_limit,
-                )
-                    .nullable(),
-                (
-                    schema::alert::uuid,
-                    schema::alert::boundary_limit,
-                    schema::alert::status,
-                )
-                    .nullable(),
-            ))
-            .into_boxed();
-        query = match value {
-            LineValue::Metric(measure_id, name) => query
-                .filter(schema::metric::measure_id.eq(measure_id))
-                .filter(schema::metric::name.eq(name)),
-            LineValue::Calculated(_) => {
-                let (measure_ids, names): (Vec<_>, Vec<_>) = value.metrics().unzip();
-                query
-                    // SQLite would otherwise read every metric the measure ever had for each result.
-                    .filter((schema::metric::measure_id + 0).eq_any(measure_ids))
-                    .filter(schema::metric::name.eq_any(names))
-            },
-        };
-        if let Some(spec_id) = spec_id {
-            query = query.filter(schema::report::spec_id.eq(spec_id));
-        }
-        if search.way == Way::Newest {
-            // Every column is one an index already walks, so the limit ends the read. A report's
-            // iterations are stored in their order.
-            query = query.order((
-                schema::report::end_time.desc(),
-                schema::report::id.desc(),
-                schema::report_benchmark::id.desc(),
-            ));
-        }
-        let rows = query
-            .load_iter::<LineReadRow, DefaultLoadingMode>(conn)?
-            .map(|row| -> diesel::QueryResult<_> {
-                let ((report, end_time, iteration, _), (measure_id, name, value), boundary, alert) =
-                    row?;
-                let reading = Reading {
-                    report,
-                    end_time,
-                    iteration,
-                    value,
-                    check: boundary.map(|boundary| point_check(boundary, alert)),
-                };
-                Ok((reading.age(), 1, (measure_id, name, reading)))
-            });
-        let Part { read, spent, cut } = whole_points(rows, limit)?;
-        let read = match value {
-            LineValue::Metric(..) => read.into_iter().map(|(.., reading)| reading).collect(),
-            LineValue::Calculated(calculation) => {
-                let read = read.into_iter().filter_map(|(measure_id, name, reading)| {
-                    Some((calculation.place(measure_id, &name)?, reading))
-                });
-                calculation.readings(read.collect())
-            },
-        };
-        Ok(Part { read, spent, cut })
+                .nullable(),
+            (
+                schema::alert::uuid,
+                schema::alert::boundary_limit,
+                schema::alert::status,
+            )
+                .nullable(),
+        ))
+        .into_boxed();
+    if search.way == Way::Newest {
+        // Every column is one an index already walks, so the limit ends the read. A report's
+        // iterations are stored in their order.
+        query = query.order((
+            schema::report::end_time.desc(),
+            schema::report::id.desc(),
+            schema::report_benchmark::id.desc(),
+        ));
     }
+    let rows = query
+        .load_iter::<LineReadRow, DefaultLoadingMode>(conn)?
+        .map(|row| -> diesel::QueryResult<_> {
+            let ((report, end_time, iteration, _), value, boundary, alert) = row?;
+            let reading = Reading {
+                report,
+                end_time,
+                iteration,
+                value,
+                check: boundary.map(|boundary| point_check(boundary, alert)),
+            };
+            Ok((reading.age(), 1, reading))
+        });
+    whole_points(rows, limit)
 }
 
 /// Leave out the oldest points until the plots hold at most `values` together. A plot comes with
@@ -280,42 +218,27 @@ impl Readings {
         self.rows.iter().map(|(_, reading)| reading.age()).collect()
     }
 
-    /// Leave out the oldest readings until the lines share at most `limit` of their points. Every
-    /// line keeps its newest points, up to its part of [`KEPT`] however old they are, and then as
-    /// many as the newest points of all the lines leave room for.
+    /// Leave out the oldest readings until the lines share at most `limit` of their points, as
+    /// [`newest_that_fit`] does.
     fn trim(&mut self, lines: usize, points: BTreeSet<PointAge>, limit: usize) {
-        let own = share(limit, lines.saturating_mul(KEPT));
-        let mut newest = vec![BTreeSet::new(); lines];
+        let ages = points.into_iter().rev().zip(0..);
+        let ages = ages.collect::<HashMap<_, usize>>();
+        let mut of_lines = vec![BTreeSet::new(); lines];
         for (line, reading) in &self.rows {
-            if let Some(newest) = newest.get_mut(*line) {
-                newest.insert(reading.age());
-                if newest.len() > own {
-                    newest.pop_first();
-                }
+            if let Some(of_line) = of_lines.get_mut(*line) {
+                of_line.extend(ages.get(&reading.age()).copied());
             }
         }
-        let mut kept = newest.iter().flatten().copied().collect::<BTreeSet<_>>();
-        let mut oldest = None;
-        for point in points.into_iter().rev() {
-            if kept.len() >= limit && !kept.contains(&point) {
-                break;
-            }
-            kept.insert(point);
-            oldest = Some(point);
-        }
+        let of_lines = of_lines.iter().map(|ages| ages.iter().copied()).collect();
+        let runs = newest_that_fit(limit, limit, of_lines, &vec![1; ages.len()]).read;
         self.rows.retain(|(line, reading)| {
-            let own = newest.get(*line).and_then(BTreeSet::first).copied();
-            oldest
-                .into_iter()
-                .chain(own)
-                .any(|oldest| reading.age() >= oldest)
+            let age = ages.get(&reading.age());
+            age.zip(runs.get(*line))
+                .is_some_and(|(age, run)| run.keeps(*age))
         });
         self.cut = true;
     }
 }
-
-/// One in this many of the points that lines share is kept for the newest of each line.
-const KEPT: usize = 4;
 
 #[cfg(test)]
 mod tests {
@@ -328,10 +251,10 @@ mod tests {
     };
     use hegel::{TestCase, generators as gs};
 
-    use super::{KEPT, LineRead, LineValue, PointAge, Reading, Readings, hold};
+    use super::{PointAge, Reading, Readings, hold, line_points, newest_of_each};
     use crate::{
-        budget::Part,
-        search::{ReportWindow, Search, Way},
+        budget::{Budget, KEPT, Part},
+        search::{Lookup, ReportWindow, Search, Way},
         test_db::{On, Plotted},
     };
 
@@ -473,22 +396,22 @@ mod tests {
             Some(DateTime::try_from(5).unwrap()),
             None,
         );
-        let line = |metric: &str| LineRead {
+        let lookup = Lookup {
             window: window.clone(),
             head_id: HeadId::try_from_raw(1).unwrap(),
-            spec_id: None,
             variant_id: VariantId::try_from_raw(1).unwrap(),
-            value: LineValue::Metric(
-                MeasureId::try_from_raw(1).unwrap(),
-                metric.parse::<MetricName>().unwrap(),
-            ),
         };
         let mut read = |way: Way, metric: &str, limit: usize| {
             let search = Search {
                 window: window.clone(),
                 way,
             };
-            let part = line(metric).points(&mut plotted.conn, &search, limit);
+            let metric = metric.parse::<MetricName>().unwrap();
+            let line = (
+                lookup.clone(),
+                (MeasureId::try_from_raw(1).unwrap(), metric),
+            );
+            let part = line_points(&mut plotted.conn, &line, &search, limit);
             let Part { read, spent, cut } = part.unwrap();
             assert!(read.iter().all(|reading| reading.check.is_some()));
             let points = read
@@ -503,11 +426,45 @@ mod tests {
             read(Way::Newest, "value", 3),
             (newest.iter().take(3).copied().collect(), 3, true)
         );
-        for way in [Way::Reports, Way::Results] {
-            let (mut points, spent, cut) = read(way, "value", 6);
-            points.sort_unstable_by(|a, b| b.cmp(a));
-            assert_eq!((points, spent, cut), (newest.clone(), 6, false), "{way:?}");
+        let (mut points, spent, cut) = read(Way::Results, "value", 6);
+        points.sort_unstable_by(|a, b| b.cmp(a));
+        assert_eq!((points, spent, cut), (newest, 6, false));
+        for way in [Way::Newest, Way::Results] {
             assert_eq!(read(way, "p99", 6), (vec![], 0, false), "{way:?}");
+        }
+    }
+
+    // Kills: a line that has more rows than its limit, all of them older than the newest reports that
+    // it is read from instead, and does not say that it has any.
+    #[test]
+    fn a_line_older_than_the_reports_that_it_is_read_from_is_cut() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=2 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        for seconds in 3..=6 {
+            plotted.report(seconds, &[(2, 1)]);
+        }
+        let lookup = Lookup {
+            window: ReportWindow::new(
+                vec![TestbedId::try_from_raw(1).unwrap()],
+                DateTime::try_from(1).unwrap(),
+                None,
+                None,
+            ),
+            head_id: HeadId::try_from_raw(1).unwrap(),
+            variant_id: VariantId::try_from_raw(1).unwrap(),
+        };
+        let metric = (MeasureId::try_from_raw(1).unwrap(), MetricName::value());
+        for (rows, points, cut) in [(2, 2, false), (1, 0, true)] {
+            let budget = Budget {
+                reports: 4,
+                rows,
+                ..Budget::REQUEST
+            };
+            let lines = vec![((0, 0), (lookup.clone(), metric.clone()))];
+            let readings = newest_of_each(&mut plotted.conn, 1, lines, budget).unwrap();
+            assert_eq!((readings[0].rows.len(), readings[0].cut), (points, cut));
         }
     }
 }

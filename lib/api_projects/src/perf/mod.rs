@@ -10,7 +10,7 @@ use bencher_json::SpecUuid;
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Clock, DateTime, GitHash, HeadUuid, JsonBenchmark, JsonBranch,
     JsonMeasure, JsonPerf, JsonPerfQuery, JsonTestbed, MeasureUuid, MetricName, MetricUuid,
-    ParameterSet, ProjectResourceId, ReportBenchmarkUuid, ReportUuid, TestbedUuid,
+    ParameterSet, ProjectResourceId, ReportUuid, TestbedUuid,
     project::{
         alert::JsonPerfAlert,
         boundary::JsonBoundary,
@@ -43,8 +43,8 @@ use bencher_schema::{
                 head::{HeadId, QueryHead},
             },
             measure::{MeasureId, QueryMeasure},
-            metric::QueryMetric,
-            report::report_benchmark::ReportBenchmarkId,
+            metric::{MetricId, QueryMetric},
+            report::{ReportId, report_benchmark::ReportBenchmarkId},
             testbed::{QueryTestbed, TestbedId},
             threshold::{
                 QueryThreshold, ThresholdId,
@@ -60,25 +60,25 @@ use bencher_schema::{
 };
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, SelectableHelper as _, connection::DefaultLoadingMode, query_dsl::LoadQuery,
+    RunQueryDsl as _, SelectableHelper as _, connection::DefaultLoadingMode,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
-    budget::{Budget, Part, share, whole_points, within},
-    search::{
-        Lookup, NewestSearch, ReportWindow, Search, Sought, Way, heads_of_report,
-        metrics_of_result, read_by_id, read_newest, results_of_search, to_i64,
+    budget::{Budget, Part, within},
+    choice::{
+        AskedMetrics, Chosen, Group, LineRead, LineReads, LineRow, MetricOf, Names, Sought, Wanted,
+        choose,
     },
+    search::{ReportWindow, read_by_id, to_i64, unique},
 };
 
 // 4 weeks, a whole number of weeks so the window always spans the same weekday mix.
 pub(crate) const DEFAULT_REPORT_HISTORY: Duration = Duration::from_hours(672);
 
-/// A permutation is one (branch, testbed, benchmark, measure), and each one is a
-/// query of its own, so this bounds the work a request can ask for.
+/// A permutation is one (branch, testbed, benchmark, measure). A request is for the first of them.
 const MAX_PERMUTATIONS: usize = 64;
 
 /// A line is one variant of one benchmark, on one branch, one testbed, and one
@@ -143,8 +143,9 @@ pub async fn proj_perf_options(
 /// and where each threshold counts once for each 16 bytes of its `parameters`, or part of them,
 /// at most 16 times.
 /// Only the first 65,536 variants of the benchmarks are read,
-/// and their metrics are looked for in at most 4,194,304 reports,
-/// where a report counts once for each variant looked for in it.
+/// and their metrics are looked for in at most 32,768 reports.
+/// The reports that have results of the benchmarks are read up to a limit of 65,536 for a single request,
+/// where a report counts 6 times, and 2 more times for each of those results.
 /// A query within these limits returns every metric.
 /// A query over them shares them between its lines and sets `cut`,
 /// and the metrics that a line has are then its newest, by when their reports ended.
@@ -256,25 +257,6 @@ struct BenchmarkVariants {
     /// row identifier and therefore in creation order, so the empty variant every benchmark is
     /// born with comes first.
     variants: BTreeMap<VariantId, QueryVariant>,
-    /// Whether neither the filter nor the budget leaves out a variant of the benchmark.
-    every: bool,
-}
-
-impl BenchmarkVariants {
-    /// The variants to query, clipped to what is left of the line budget. A benchmark that is
-    /// queried for all of its variants leaves the query without a variant filter.
-    fn sought(&self, lines_remaining: usize) -> Sought {
-        if self.every && lines_remaining >= self.variants.len() {
-            return Sought::Benchmarks(vec![self.benchmark.id]);
-        }
-        Sought::Variants(
-            self.variants
-                .keys()
-                .take(lines_remaining)
-                .copied()
-                .collect(),
-        )
-    }
 }
 
 /// The variants of each benchmark that a query names, and whether the limit left any out. A
@@ -310,7 +292,6 @@ fn benchmark_variants(
             let variants = BenchmarkVariants {
                 json: benchmark.clone().into_json_for_project(project),
                 variants: part.read,
-                every: parameters.is_none() && !part.cut,
                 benchmark,
             };
             (variants.benchmark.uuid, variants)
@@ -531,19 +512,24 @@ fn perf_lines(
 ) -> Result<(Vec<JsonPerfLine>, bool), HttpError> {
     let (variants, variants_cut) = benchmark_variants(conn, log, project, query, budget.variants)?;
     let permutations = permutations(conn, log, project, query, &variants);
-    let whole = every_point(conn, &permutations, budget)
+    let window = ReportWindow::new(
+        unique(
+            permutations
+                .iter()
+                .map(|permutation| permutation.testbed_id),
+        ),
+        // A start time left unset is before every report.
+        query.start_time.unwrap_or_default(),
+        query.end_time,
+        None,
+    );
+    let (points, cut) = read_points(conn, window, &permutations, budget)
         .map_err(resource_not_found_err!(Metric, project))?;
-    let (points, cut) = match whole {
-        Some(points) => (points, false),
-        None => newest_points(conn, &permutations, budget)
-            .map(|points| (points, true))
-            .map_err(resource_not_found_err!(Metric, project))?,
-    };
-    let rows = points.iter().flat_map(|(_, rows)| rows);
-    let thresholds = ThresholdModels::read(conn, project, rows)
+    let thresholds = ThresholdModels::read(conn, project, points.iter().flatten())
         .map_err(resource_not_found_err!(Threshold, project))?;
-    let lines = points
-        .into_iter()
+    let lines = permutations
+        .iter()
+        .zip(points)
         .flat_map(|(permutation, rows)| permutation.lines(rows, &thresholds))
         .collect();
     Ok((lines, cut || variants_cut))
@@ -555,8 +541,8 @@ struct Permutation<'v> {
     testbed: JsonTestbed,
     measure: JsonMeasure,
     variants: &'v BenchmarkVariants,
-    window: ReportWindow,
     head_id: HeadId,
+    testbed_id: TestbedId,
     spec_id: Option<SpecId>,
     measure_id: MeasureId,
 }
@@ -579,8 +565,8 @@ fn permutations<'v>(
         benchmarks,
         parameters: _,
         measures,
-        start_time,
-        end_time,
+        start_time: _,
+        end_time: _,
     } = query;
     let mut permutations = Vec::new();
     let mut queried = HashSet::new();
@@ -636,14 +622,8 @@ fn permutations<'v>(
                         testbed,
                         measure,
                         variants,
-                        // A start time left unset is before every report.
-                        window: ReportWindow::new(
-                            vec![testbed_id],
-                            start_time.unwrap_or_default(),
-                            *end_time,
-                            None,
-                        ),
                         head_id,
+                        testbed_id,
                         spec_id,
                         measure_id,
                     });
@@ -654,239 +634,189 @@ fn permutations<'v>(
     permutations
 }
 
-/// The rows of a permutation's lines, or of one of them.
-type PointRows<'p, 'v> = (&'p Permutation<'v>, Vec<PerfRow>);
-
-/// Every point of the first lines, or `None` when together they are over the budget.
-fn every_point<'p, 'v>(
+/// The rows of each permutation's lines, for the first lines of them all, and whether the budget left
+/// out any that they may have.
+fn read_points(
     conn: &mut DbConnection,
-    permutations: &'p [Permutation<'v>],
+    window: ReportWindow,
+    permutations: &[Permutation<'_>],
     budget: Budget,
-) -> diesel::QueryResult<Option<Vec<PointRows<'p, 'v>>>> {
-    let Budget {
-        mut reports,
-        mut rows,
-        ..
-    } = budget;
-    let mut points = Vec::new();
-    let mut thresholds = HashSet::new();
-    let mut lines_remaining = MAX_LINES;
-    for permutation in permutations {
-        let lookup = permutation.lookup(permutation.variants.sought(lines_remaining));
-        let Some(search) = Search::whole(conn, &lookup, reports)? else {
-            return Ok(None);
-        };
-        let part = permutation.points(conn, &lookup, &search.read, rows, &mut thresholds)?;
-        if part.cut {
-            return Ok(None);
-        }
-        reports = reports.saturating_sub(search.spent);
-        rows = rows.saturating_sub(part.spent);
-        let lines = part.read.iter().map(PerfRow::variant_id);
-        lines_remaining = lines_remaining.saturating_sub(lines.collect::<HashSet<_>>().len());
-        points.push((permutation, part.read));
-    }
-    Ok(Some(points))
-}
-
-/// The newest points of the first lines, which are over the budget together.
-fn newest_points<'p, 'v>(
-    conn: &mut DbConnection,
-    permutations: &'p [Permutation<'v>],
-    budget: Budget,
-) -> diesel::QueryResult<Vec<PointRows<'p, 'v>>> {
-    let lines = if let Some(lines) = first_lines(conn, permutations, budget.reports, false)? {
-        lines
-    } else {
-        first_lines(conn, permutations, budget.reports, true)?.unwrap_or_default()
+) -> diesel::QueryResult<(Vec<Vec<PerfRow>>, bool)> {
+    let of_benchmarks = || permutations.iter().map(|permutation| permutation.variants);
+    let variant_ids =
+        unique(of_benchmarks().flat_map(|variants| variants.variants.keys().copied()));
+    let wanted = Wanted {
+        window,
+        head_ids: unique(permutations.iter().map(|permutation| permutation.head_id)),
+        testbeds: unique(permutations.iter().map(Permutation::testbed)),
+        sought: Sought::new(
+            Some(variant_ids.clone()),
+            unique(of_benchmarks().map(|variants| variants.benchmark.id)),
+        ),
     };
-    let read = read_newest(
+    let mut points = Vec::new();
+    points.resize_with(permutations.len(), Vec::new);
+    let Some(chosen) = choose(conn, vec![wanted], budget)?.pop() else {
+        return Ok((points, false));
+    };
+
+    let mut names = Names::default();
+    let FirstLines { lines, held, cut } = FirstLines::read(
         conn,
-        &lines,
-        budget.reports,
+        permutations,
+        &chosen,
+        &variant_ids,
+        budget,
+        &mut names,
+    )?;
+    let reads = lines
+        .iter()
+        .map(|(position, variant_id)| {
+            let permutation = permutations.get(*position);
+            LineRead {
+                of: permutation
+                    .and_then(|permutation| permutation.group(&chosen, *variant_id))
+                    .zip(Some(*variant_id)),
+                metrics: permutation
+                    .map(|permutation| (permutation.measure_id, None))
+                    .into_iter()
+                    .collect(),
+            }
+        })
+        .collect::<Vec<_>>();
+    let reads = LineReads::new(&chosen, held.as_deref(), &reads, &mut names);
+    // The request holds a threshold once, whichever lines it checked.
+    let mut thresholds = HashSet::new();
+    let read = reads.rows(
+        conn,
         budget.rows,
-        |conn, (lookup, permutation), search, limit| {
-            permutation.points(conn, lookup, search, limit, &mut HashSet::new())
+        &mut names,
+        checked_metrics,
+        |rows, limit| {
+            let mut held = HashSet::new();
+            let sizes = rows.iter().map(|LineRow { row, .. }| {
+                row.size(|threshold_id| {
+                    !thresholds.contains(&threshold_id) && held.insert(threshold_id)
+                })
+            });
+            let size = sizes.sum::<usize>();
+            (size <= limit).then(|| {
+                thresholds.extend(held);
+                size
+            })
         },
     )?;
-    Ok(lines
-        .iter()
-        .zip(read)
-        .map(|((_, permutation), (rows, _))| (*permutation, rows))
-        .collect())
-}
 
-/// The first variants that have a point, each with its lookup. A `fair` search leaves an equal part
-/// of the reports for each line that may still come, and any other finds nothing when one search
-/// needs more than are left.
-fn first_lines<'p, 'v>(
-    conn: &mut DbConnection,
-    permutations: &'p [Permutation<'v>],
-    mut reports: usize,
-    fair: bool,
-) -> diesel::QueryResult<Option<Vec<(Lookup, &'p Permutation<'v>)>>> {
-    let mut lines = Vec::new();
-    let mut to_come = permutations
-        .iter()
-        .map(|permutation| permutation.variants.variants.len())
-        .sum::<usize>();
-    for permutation in permutations {
-        let variants = &permutation.variants.variants;
-        to_come -= variants.len();
-        let searched = variants.len().min(MAX_LINES - lines.len());
-        for (position, variant_id) in variants.keys().take(searched).enumerate() {
-            let limit = if fair {
-                let to_come = to_come + searched - position;
-                share(reports, to_come.min(MAX_LINES - lines.len()))
-            } else {
-                reports
-            };
-            let lookup = permutation.lookup(Sought::Variants(vec![*variant_id]));
-            let search = NewestSearch::new(conn, &lookup, limit)?;
-            if search.cut && !fair {
-                return Ok(None);
-            }
-            // A variant with no point spends what it looked at, but it is not a line.
-            reports = reports.saturating_sub(search.spent);
-            if permutation.has_point(conn, &lookup, &search.read)? {
-                lines.push((lookup, permutation));
-            }
+    let report_of = |metric: MetricOf| Some(chosen.report_of(metric.result)?.0);
+    let report_ids = read.read.iter().filter_map(|row| report_of(row.metric));
+    let reports = perf_reports(conn, report_ids.collect())?;
+    for LineRow {
+        line, metric, row, ..
+    } in read.read
+    {
+        let permutation = lines.get(line).map(|(permutation, _)| *permutation);
+        let rows = permutation.and_then(|permutation| points.get_mut(permutation));
+        let report = report_of(metric).and_then(|report_id| reports.get(&report_id));
+        if let (Some(rows), Some(report)) = (rows, report) {
+            rows.push(PerfRow {
+                variant_id: metric.variant_id,
+                iteration: metric.iteration,
+                report: report.clone(),
+                checked: row,
+            });
         }
     }
-    Ok(Some(lines))
+    Ok((points, cut || read.cut))
+}
+
+/// The first lines of a query, which are as many as a request returns.
+struct FirstLines {
+    /// Each by where its permutation stands, and its variant.
+    lines: Vec<(usize, VariantId)>,
+    /// Every metric of the permutations, by its result, while they are few enough to hold.
+    held: Option<Vec<MetricOf>>,
+    /// Whether the budget left out any metric that they, or a line before them, may have.
+    cut: bool,
+}
+
+impl FirstLines {
+    fn read(
+        conn: &mut DbConnection,
+        permutations: &[Permutation<'_>],
+        chosen: &Chosen,
+        variant_ids: &[VariantId],
+        budget: Budget,
+        names: &mut Names,
+    ) -> diesel::QueryResult<Self> {
+        let mut groups = Vec::new();
+        let mut by_group = HashMap::<_, Vec<_>>::new();
+        for (position, permutation) in permutations.iter().enumerate() {
+            let measure_id = permutation.measure_id;
+            for variant_id in permutation.variants.variants.keys() {
+                if let Some(group) = permutation.group(chosen, *variant_id) {
+                    groups.push(group);
+                    let line = (group, *variant_id, measure_id);
+                    by_group.entry(line).or_default().push(position);
+                }
+            }
+        }
+        let groups = unique(groups.into_iter());
+
+        let measure_ids = unique(
+            permutations
+                .iter()
+                .map(|permutation| permutation.measure_id),
+        );
+        let asked = AskedMetrics {
+            measure_ids: &measure_ids,
+            variant_ids: Some(variant_ids),
+            names: None,
+        };
+        let limits = (budget.names, budget.rows);
+        let Part { read, cut, .. } = chosen.every_metric(
+            conn,
+            &groups,
+            asked,
+            limits,
+            names,
+            |reported: &mut HashSet<_>, metric| {
+                for group in chosen.reading(metric.result) {
+                    let line = (group, metric.variant_id, metric.measure_id);
+                    let positions = by_group.get(&line).into_iter().flatten();
+                    let lines = positions.map(|position| (*position, metric.variant_id));
+                    reported.extend(lines);
+                }
+            },
+        )?;
+        let (reported, held) = read;
+
+        let mut lines = Vec::new();
+        for (position, permutation) in permutations.iter().enumerate() {
+            let first = MAX_LINES - lines.len();
+            for variant_id in permutation.variants.variants.keys().take(first) {
+                let line = (position, *variant_id);
+                if reported.iter().any(|reported| reported.contains(&line)) {
+                    lines.push(line);
+                }
+            }
+        }
+        Ok(Self {
+            lines,
+            held,
+            cut: cut || groups.iter().any(|group| chosen.is_cut(*group)),
+        })
+    }
 }
 
 impl Permutation<'_> {
-    fn lookup(&self, sought: Sought) -> Lookup {
-        Lookup {
-            window: self.window.clone(),
-            head_ids: vec![self.head_id],
-            sought,
-        }
+    fn testbed(&self) -> (TestbedId, Option<SpecId>) {
+        (self.testbed_id, self.spec_id)
     }
 
-    fn has_point(
-        &self,
-        conn: &mut DbConnection,
-        lookup: &Lookup,
-        search: &NewestSearch,
-    ) -> diesel::QueryResult<bool> {
-        let part = search.read(conn, lookup, 1, |conn, search, limit| {
-            let mut rows = self
-                .rows(lookup, search, limit)
-                .load_iter::<PerfRow, DefaultLoadingMode>(conn)?;
-            Ok(Part {
-                read: rows.next().transpose()?.is_some(),
-                spent: limit,
-                cut: false,
-            })
-        })?;
-        Ok(part.read)
-    }
-
-    /// The points whose rows fit in `limit`, each whole. Those of `thresholds` are held already.
-    fn points(
-        &self,
-        conn: &mut DbConnection,
-        lookup: &Lookup,
-        search: &Search,
-        limit: usize,
-        thresholds: &mut HashSet<ThresholdId>,
-    ) -> diesel::QueryResult<Part<Vec<PerfRow>>> {
-        let rows = self
-            .rows(lookup, search, limit.saturating_add(1))
-            .load_iter::<PerfRow, DefaultLoadingMode>(conn)?
-            .map(|row| {
-                let row = row?;
-                Ok((row.report_benchmark_id(), row.size(thresholds), row))
-            });
-        whole_points(rows, limit)
-    }
-
-    /// One row per metric and per threshold that checked it, and at most `limit` of them.
-    ///
-    /// This reads the `metric` table directly rather than the `metric_boundary` view.
-    /// All of a variant's metrics for one measure sit together on
-    /// `index_metric_report_benchmark_measure_name`, so one range read returns every
-    /// one of them, where the view had to seek each conventional name separately.
-    fn rows(
-        &self,
-        lookup: &Lookup,
-        search: &Search,
-        limit: usize,
-    ) -> impl LoadQuery<'static, DbConnection, PerfRow> + use<> {
-        let mut query = schema::report::table
-            // It is important to filter for the branch through the `head_version` table
-            // and NOT on the head in the `report` table.
-            // This is because the `head_version` table is the one that is updated
-            // when a head is cloned/used as a start point.
-            // In contrast, the `report` table is only set to a single head when the report is created.
-            // Therefore, querying from the `report` table's `head` would not return results for any other heads.
-            .inner_join(schema::head_version::table.on(heads_of_report()))
-            .inner_join(
-                schema::version::table.on(schema::version::id.eq(schema::report::version_id)),
-            )
-            .inner_join(schema::report_benchmark::table.on(results_of_search()))
-            .inner_join(schema::metric::table.on(metrics_of_result()))
-            // Keep these joins flat with explicit `ON` clauses. SQLite cannot flatten a
-            // compound right operand of an outer join, so nesting the threshold and the
-            // alert inside the boundary join makes it scan the whole boundary table once
-            // per request.
-            .left_join(
-                schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)),
-            )
-            .left_join(
-                schema::threshold::table
-                    .on(schema::threshold::id.eq(schema::boundary::threshold_id)),
-            )
-            .left_join(
-                schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)),
-            )
-            .filter(search.holds())
-            .filter(schema::head_version::head_id.eq_any(lookup.head_ids.clone()))
-            .filter(lookup.sought.results())
-            .filter(schema::metric::measure_id.eq(self.measure_id))
-            .limit(to_i64(limit))
-            .into_boxed();
-
-        // Filter for the hardware spec if it is provided.
-        if let Some(spec_id) = self.spec_id {
-            query = query.filter(schema::report::spec_id.eq(spec_id));
-        }
-        if search.way == Way::Newest {
-            // Every column is one an index already walks, so the limit ends the read. A report's
-            // iterations are stored in their order.
-            query = query.order((
-                schema::report::end_time.desc(),
-                schema::report::id.desc(),
-                schema::report_benchmark::id.desc(),
-            ));
-        }
-
-        // The branch, head, testbed, benchmark, and measure are identical on every row of a
-        // permutation, and thresholds and models on very many, so they are read once each.
-        query.select((
-            (
-                schema::report_benchmark::id,
-                schema::report_benchmark::variant_id,
-                // Outside the covering report index, so SQLite seeks the results of the
-                // benchmark in a report rather than scanning all of the report's rows.
-                schema::report_benchmark::uuid,
-                schema::report_benchmark::iteration,
-            ),
-            (
-                schema::report::uuid,
-                schema::report::start_time,
-                schema::report::end_time,
-            ),
-            (schema::version::number, schema::version::hash),
-            QueryMetric::as_select(),
-            (
-                Option::<QueryBoundary>::as_select(),
-                jsonb_length(schema::threshold::parameters.nullable()),
-                Option::<QueryAlert>::as_select(),
-            ),
-        ))
+    /// The group of the line of a variant.
+    fn group(&self, chosen: &Chosen, variant_id: VariantId) -> Option<Group> {
+        let results = (variant_id, self.variants.benchmark.id);
+        chosen.group(self.head_id, self.testbed(), results)
     }
 
     /// The lines of the rows, by variant in creation order, each with its points in plot order.
@@ -894,13 +824,13 @@ impl Permutation<'_> {
         rows.sort_by_key(PerfRow::plot_order);
         let mut lines = Vec::new();
         let mut rows = rows.into_iter().peekable();
-        while let Some(variant_id) = rows.peek().map(PerfRow::variant_id) {
+        while let Some(variant_id) = rows.peek().map(|row| row.variant_id) {
             let mut metrics = Vec::new();
-            while let Some(first) = rows.next_if(|row| row.variant_id() == variant_id) {
+            while let Some(first) = rows.next_if(|row| row.variant_id == variant_id) {
                 let id = first.report_benchmark_id();
                 let mut point = PendingMetric::new(first, thresholds);
                 while let Some(row) = rows.next_if(|row| row.report_benchmark_id() == id) {
-                    point.push(row, thresholds);
+                    point.push(row.checked, thresholds);
                 }
                 metrics.push(point.into_json());
             }
@@ -923,55 +853,121 @@ impl Permutation<'_> {
     }
 }
 
-/// One metric of a point, with one of the thresholds that checked it.
-#[derive(diesel::Queryable)]
-struct PerfRow {
-    result: (ReportBenchmarkId, VariantId, ReportBenchmarkUuid, Iteration),
-    report: (ReportUuid, DateTime, DateTime),
-    version: (VersionNumber, Option<GitHash>),
-    metric: QueryMetric,
-    /// The boundary, the bytes of the threshold's parameters, and any alert.
-    check: (Option<QueryBoundary>, Option<i32>, Option<QueryAlert>),
+/// Some metrics, once for each threshold that checked them, and at most `limit` rows. Thresholds and
+/// models are the same on very many rows, so they are read once each.
+fn checked_metrics(
+    conn: &mut DbConnection,
+    metric_ids: &[MetricId],
+    limit: usize,
+) -> diesel::QueryResult<Vec<(MetricId, CheckedMetric)>> {
+    let rows = schema::metric::table
+        // Keep these joins flat with explicit `ON` clauses. SQLite cannot flatten a compound right
+        // operand of an outer join, so nesting the threshold and the alert inside the boundary join
+        // makes it scan the whole boundary table once per request.
+        .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
+        .left_join(
+            schema::threshold::table.on(schema::threshold::id.eq(schema::boundary::threshold_id)),
+        )
+        .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
+        .filter(schema::metric::id.eq_any(metric_ids))
+        .limit(to_i64(limit))
+        .select((
+            QueryMetric::as_select(),
+            Option::<QueryBoundary>::as_select(),
+            jsonb_length(schema::threshold::parameters.nullable()),
+            Option::<QueryAlert>::as_select(),
+        ))
+        .load::<CheckedMetric>(conn)?;
+    Ok(rows.into_iter().map(|row| (row.metric.id, row)).collect())
 }
 
-impl PerfRow {
-    /// The point that the row is part of.
-    fn report_benchmark_id(&self) -> ReportBenchmarkId {
-        self.result.0
-    }
+/// Some reports with their versions.
+fn perf_reports(
+    conn: &mut DbConnection,
+    report_ids: HashSet<ReportId>,
+) -> diesel::QueryResult<HashMap<ReportId, PerfReport>> {
+    read_by_id(report_ids, |ids| {
+        let reports = schema::report::table
+            .inner_join(
+                schema::version::table.on(schema::version::id.eq(schema::report::version_id)),
+            )
+            .filter(schema::report::id.eq_any(ids))
+            .select((
+                schema::report::id,
+                (
+                    schema::report::uuid,
+                    schema::report::start_time,
+                    schema::report::end_time,
+                    schema::version::number,
+                    schema::version::hash,
+                ),
+            ))
+            .load::<(ReportId, PerfReport)>(conn)?;
+        Ok(reports)
+    })
+}
 
-    fn variant_id(&self) -> VariantId {
-        self.result.1
-    }
+/// A metric with one of the thresholds that checked it.
+#[derive(Clone, diesel::Queryable)]
+struct CheckedMetric {
+    metric: QueryMetric,
+    boundary: Option<QueryBoundary>,
+    /// The bytes of the threshold's parameters.
+    parameters: Option<i32>,
+    alert: Option<QueryAlert>,
+}
 
+impl CheckedMetric {
     /// What the row spends of the budget. It returns its threshold with all of its parameters, which
-    /// the request holds once for every row of the threshold.
-    fn size(&self, thresholds: &mut HashSet<ThresholdId>) -> usize {
-        let (Some(boundary), Some(parameters), _) = &self.check else {
+    /// the request holds once for every row of the threshold, so only for one that `is_new`.
+    fn size<F: FnMut(ThresholdId) -> bool>(&self, mut is_new: F) -> usize {
+        let (Some(boundary), Some(parameters)) = (&self.boundary, &self.parameters) else {
             return 1;
         };
         let parameters = usize::try_from(*parameters).unwrap_or_default();
-        let held = if thresholds.insert(boundary.threshold_id) {
+        let held = if is_new(boundary.threshold_id) {
             parameters.div_ceil(HELD_PER_ROW).min(MAX_HELD_ROWS)
         } else {
             0
         };
         1 + parameters.div_euclid(RETURNED_PER_ROW) + held
     }
+}
+
+/// A report by when it ran, and its version.
+type PerfReport = (
+    ReportUuid,
+    DateTime,
+    DateTime,
+    VersionNumber,
+    Option<GitHash>,
+);
+
+/// One metric of a point, with one of the thresholds that checked it.
+struct PerfRow {
+    variant_id: VariantId,
+    iteration: Iteration,
+    report: PerfReport,
+    checked: CheckedMetric,
+}
+
+impl PerfRow {
+    /// The point that the row is part of.
+    fn report_benchmark_id(&self) -> ReportBenchmarkId {
+        self.checked.metric.report_benchmark_id
+    }
 
     /// By variant in creation order, then by the version number, so that the oldest version is
     /// first. Because multiple reports can use the same version (via git hash), by the start time
     /// next. Then within a report by the iteration number, and finally by the report benchmark.
     fn plot_order(&self) -> (VariantId, u32, i64, u32, ReportBenchmarkId) {
-        let (report_benchmark_id, variant_id, _, iteration) = self.result;
-        let (_, start_time, _) = self.report;
-        let (version_number, _) = self.version;
+        let (_, start_time, _, version_number, _) = self.report;
         (
-            variant_id,
+            self.variant_id,
             version_number.0,
             start_time.timestamp(),
-            iteration.0,
-            report_benchmark_id,
+            self.iteration.0,
+            self.report_benchmark_id(),
         )
     }
 }
@@ -986,7 +982,7 @@ impl ThresholdModels {
         rows: I,
     ) -> diesel::QueryResult<Self> {
         let (model_ids, threshold_ids): (HashSet<_>, HashSet<_>) = rows
-            .filter_map(|row| row.check.0.as_ref())
+            .filter_map(|row| row.checked.boundary.as_ref())
             .map(|boundary| (boundary.model_id, boundary.threshold_id))
             .unzip();
         let thresholds: HashMap<_, _> = read_by_id(threshold_ids, |ids| {
@@ -1046,9 +1042,12 @@ struct PendingMetric {
 impl PendingMetric {
     /// The point of a row.
     fn new(row: PerfRow, thresholds: &ThresholdModels) -> Self {
-        let (_, _, _, iteration) = row.result;
-        let (report, start_time, end_time) = row.report;
-        let (number, hash) = row.version.clone();
+        let PerfRow {
+            variant_id: _,
+            iteration,
+            report: (report, start_time, end_time, number, hash),
+            checked,
+        } = row;
         let mut point = Self {
             report,
             iteration,
@@ -1059,12 +1058,17 @@ impl PendingMetric {
             metrics: BTreeMap::new(),
             bare_check: None,
         };
-        point.push(row, thresholds);
+        point.push(checked, thresholds);
         point
     }
 
-    fn push(&mut self, row: PerfRow, thresholds: &ThresholdModels) {
-        let PerfRow { metric, check, .. } = row;
+    fn push(&mut self, checked: CheckedMetric, thresholds: &ThresholdModels) {
+        let CheckedMetric {
+            metric,
+            boundary,
+            parameters: _,
+            alert,
+        } = checked;
         let QueryMetric {
             id: _,
             uuid,
@@ -1078,7 +1082,6 @@ impl PendingMetric {
             self.value_uuid = Some(uuid);
         }
 
-        let (boundary, _, alert) = check;
         let check = boundary.and_then(|boundary| thresholds.check(boundary, alert));
         if let Some((true, check)) = &check {
             self.bare_check = Some(check.clone());
@@ -1172,9 +1175,7 @@ mod tests {
     use bencher_schema::schema;
     use diesel::{QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _};
 
-    use super::{
-        BUDGET, Budget, MAX_LINES, benchmark_variants, first_lines, perf_lines, permutations,
-    };
+    use super::{BUDGET, Budget, MAX_LINES, benchmark_variants, perf_lines};
     use crate::test_db::{On, Plotted};
 
     /// The lines from the first second on, and whether the budget left out any of their points.
@@ -1257,7 +1258,7 @@ mod tests {
         let query = plotted.query.perf.clone();
 
         let budget = Budget {
-            reports: 2,
+            candidates: 2,
             ..BUDGET
         };
         // By version, as every line is, and not by when they ended.
@@ -1299,15 +1300,15 @@ mod tests {
         for (query, rows, reports, variants, first) in [
             (&query, 10, 10, 2, 1),
             (&query, 9, 10, 2, 2),
-            // The newest 7 reports, of which 2 are the second benchmark's.
-            (&query, 10, 9, 2, 4),
+            // The newest 9 reports, of which 2 are the second benchmark's.
+            (&query, 10, 9, 2, 2),
             // Each of the branches looks for the 10 results on the first testbed.
             (&wide, 10, 80, 2, 1),
             (&wide, 9, 80, 2, 2),
         ] {
             let budget = Budget {
                 variants,
-                reports,
+                candidates: reports,
                 rows,
                 ..BUDGET
             };
@@ -1484,10 +1485,27 @@ mod tests {
         assert_eq!(read(Some(r#"{"size":3}"#), 3), (vec![], true));
     }
 
-    // Kills: a line lost because the ones before it looked at every report that is left, when an
-    // equal part of them finds it, and lines looked for in more reports than the budget has.
+    // Kills: a line that is missing without a sign because the metrics read to learn which lines
+    // reported ended before it.
     #[test]
-    fn a_line_is_looked_for_in_its_part_of_the_reports() {
+    fn metrics_past_the_budget_may_be_of_more_lines() {
+        let mut plotted = Plotted::new();
+        plotted.report(1, &[(1, 1), (2, 1), (3, 1)]);
+        let query = plotted.query.perf.clone();
+        let all = [1, 2, 3].map(|size| line(1, size, &[1]));
+        for (names, lines_read) in [(3, 3), (2, 2)] {
+            let budget = Budget { names, ..BUDGET };
+            assert_eq!(
+                lines(&mut plotted, &query, budget),
+                (all[..lines_read].to_vec(), lines_read < 3),
+                "{names}"
+            );
+        }
+    }
+
+    // Kills: a line that is lost because the reports of another are newer, and one cut without a sign.
+    #[test]
+    fn lines_share_the_reports_that_are_looked_at() {
         let mut plotted = Plotted::new();
         let mut query = plotted.query.perf.clone();
         query.benchmarks.push(plotted.benchmark());
@@ -1504,62 +1522,51 @@ mod tests {
             plotted.report_on(on, seconds, &[(1, 1)]);
         }
 
-        let mut newest = |reports: usize| {
-            let budget = Budget { reports, ..BUDGET };
+        let mut newest = |candidates: usize| {
+            let budget = Budget {
+                candidates,
+                ..BUDGET
+            };
             lines(&mut plotted, &query, budget)
         };
+        let seconds = (8..=15).collect::<Vec<_>>();
         assert_eq!(
             newest(9),
-            (vec![line(1, 1, &[16]), line(2, 1, &[12, 13, 14, 15])], true)
+            (vec![line(1, 1, &[16]), line(2, 1, &seconds)], true)
         );
-        assert_eq!(newest(2), (vec![line(1, 1, &[16])], true));
-
-        // The second is in the newest 2 reports, and the first has looked at 1 of the 2.
-        let log = slog::Logger::root(slog::Discard, slog::o!());
-        let Plotted { conn, project, .. } = &mut plotted;
-        let (variants, _) =
-            benchmark_variants(conn, &log, project, &query, BUDGET.variants).unwrap();
-        let permutations = permutations(conn, &log, project, &query, &variants);
-        for (reports, found) in [(2, 1), (4, 2)] {
-            let lines = first_lines(conn, &permutations, reports, true).unwrap();
-            assert_eq!(lines.unwrap().len(), found, "{reports}");
-        }
+        assert_eq!(
+            newest(2),
+            (vec![line(1, 1, &[16]), line(2, 1, &[15])], true)
+        );
     }
 
-    // Kills: a search for the lines of a query that looks at more reports than its budget has. It
-    // shows only in a line found past its part of them, after a variant that has no point.
+    // Kills: a quiet branch cut because its testbed has more reports than a request looks at.
     #[test]
-    fn lines_are_looked_for_within_the_reports_of_the_budget() {
+    fn a_quiet_branch_is_found_by_its_versions() {
         let mut plotted = Plotted::new();
-        let mut query = plotted.query.perf.clone();
-        query.benchmarks.push(plotted.benchmark());
         plotted.branch();
-        let second = On {
-            benchmark: 2,
-            ..On::FIRST
-        };
         let elsewhere = On {
             branch: 2,
             ..On::FIRST
         };
         for seconds in 1..=8 {
-            plotted.report_on(second, seconds, &[(1, 1)]);
+            plotted.report(seconds, &[(1, 1)]);
         }
         for seconds in 9..=16 {
             plotted.report_on(elsewhere, seconds, &[(1, 1)]);
         }
+        let query = plotted.query.perf.clone();
 
-        let all = line(2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]);
-        for (reports, found, cut) in [
-            (16, vec![all.clone()], false),
-            (15, vec![all], true),
-            (14, vec![], true),
-        ] {
-            let budget = Budget { reports, ..BUDGET };
+        let all = line(1, 1, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        for (candidates, found, cut) in [(8, vec![all], false), (7, vec![], true)] {
+            let budget = Budget {
+                candidates,
+                ..BUDGET
+            };
             assert_eq!(
                 lines(&mut plotted, &query, budget),
                 (found, cut),
-                "{reports}"
+                "{candidates}"
             );
         }
     }

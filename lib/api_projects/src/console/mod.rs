@@ -2,7 +2,6 @@
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
-    hash::Hash,
     time::Duration,
 };
 
@@ -46,7 +45,7 @@ use diesel::{
 };
 use dropshot::HttpError;
 
-use crate::search::read_by_id;
+use crate::search::{read_by_id, unique};
 
 pub mod alerts;
 pub mod changepoints;
@@ -663,11 +662,6 @@ impl Tables {
             to_index(self.models.len() - 1)
         })
     }
-}
-
-fn unique<T: Copy + Eq + Hash, I: Iterator<Item = T>>(items: I) -> Vec<T> {
-    let mut seen = HashSet::new();
-    items.filter(|item| seen.insert(*item)).collect()
 }
 
 /// A history cut down to what its row can draw, on the points some line keeps.

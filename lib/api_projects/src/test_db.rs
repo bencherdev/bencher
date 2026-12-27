@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use bencher_json::{
     BenchmarkUuid, BranchUuid, DateTime, JsonFormula, JsonPerfQuery, MeasureUuid, MetricName,
-    ReportUuid, TestbedUuid, project::console::JsonConsolePerfQuery,
+    ReportUuid, SpecUuid, TestbedUuid, project::console::JsonConsolePerfQuery,
 };
 use bencher_schema::{
     context::DbConnection,
@@ -341,6 +341,23 @@ impl Plotted {
                 metric = uuid::Uuid::new_v4(),
             ))
             .unwrap();
+    }
+
+    /// One more spec, of this identifier, which some reports ran on.
+    pub fn spec(&mut self, id: i32, reports: RangeInclusive<i32>) -> SpecUuid {
+        let uuid = SpecUuid::new();
+        self.conn
+            .batch_execute(&format!(
+                "INSERT INTO spec (id, uuid, name, slug, os, architecture, cpu, memory, disk,
+                    network, created, modified)
+                VALUES ({id}, '{uuid}', 'spec-{id}', 'spec-{id}', 'linux', 'x86_64', 1, 1, 1, 0, 0,
+                    0);
+                UPDATE report SET spec_id = {id} WHERE id BETWEEN {first} AND {last};",
+                first = reports.start(),
+                last = reports.end(),
+            ))
+            .unwrap();
+        uuid
     }
 
     /// Give each result of some reports one more metric, of the measure of this identifier: its
