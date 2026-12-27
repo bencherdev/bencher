@@ -3,7 +3,7 @@ import {
 	type JsonConsoleUser,
 	Visibility,
 } from "../../types/bencher";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { ApiError } from "../api";
 import { axeInBothThemes } from "../axe/testing";
@@ -521,6 +521,30 @@ describe("BMF version", () => {
 			path: "/hashbrown/settings#bmf-version",
 		}).dispose;
 		await expect.element(mover()).toHaveFocus();
+	});
+
+	// Kills a link that scrolls to the row smoothly, which takes back a scroll by
+	// the reader on the way.
+	test("arriving at the row goes there at once", async () => {
+		await page.viewport(1280, 300);
+		const middles: number[] = [];
+		const middle = () => {
+			const { top, bottom } = row()?.getBoundingClientRect() ?? new DOMRect();
+			return (top + bottom) / 2;
+		};
+		const onScroll = () => middles.push(middle());
+		window.addEventListener("scroll", onScroll);
+		onTestFinished(() => window.removeEventListener("scroll", onScroll));
+		dispose = mount(() => <General />, {
+			api: fakeApi().api,
+			bootstrap: atZero(),
+			path: "/hashbrown/settings#bmf-version",
+		}).dispose;
+		await expect.poll(() => middles.length).toBeGreaterThan(0);
+		const away = middles.map((at) => Math.abs(at - 150));
+		expect(Math.max(...away)).toBeLessThan(5);
+		window.scrollTo({ top: 0, behavior: "instant" });
+		await page.viewport(414, 896);
 	});
 });
 

@@ -2235,6 +2235,41 @@ test("arriving at a report's warnings by its link scrolls to their table", async
 	window.scrollTo({ top: 0, behavior: "instant" });
 });
 
+// Kills a link that leaves the warnings at the foot of the screen once there is
+// room below them, and one that moves a reader who already uses the page.
+test.each([undefined, "wheel", "touchmove", "keydown", "pointerdown"])(
+	"the warnings reach the top of the screen once the profile is below them, unless the reader uses the page: %s",
+	async (input) => {
+		atTop();
+		// They end the page until the report has its profile.
+		let report: JsonConsoleReport = warned();
+		const file = await (await fetch(go)).blob();
+		const { api } = fakeApi((url) => {
+			if (!isReport(url)) {
+				return { data: isFile(url) ? file : bootstrapOf() };
+			}
+			return { data: batchOf(report, url) };
+		});
+		const client = impatient();
+		mount(api, client, `${PATH}#warnings`);
+		await expect.poll(() => window.scrollY).toBeGreaterThan(0);
+		await resting();
+		const top = () =>
+			document.getElementById("warnings")?.getBoundingClientRect().top;
+		const landed = top();
+		expect(landed).toBeGreaterThan(100);
+		if (input) {
+			window.dispatchEvent(new Event(input));
+		}
+		report = { ...profiled(), warnings: WARNINGS };
+		await client.invalidateQueries();
+		await expect.element(profileSection()).toBeInTheDocument();
+		await settled();
+		expect(top()).toBeCloseTo((input && landed) || 0, 0);
+		atTop();
+	},
+);
+
 // Kills a count or a table drawn for a report with no warnings.
 test("a report with no warnings counts none and draws no table", async () => {
 	const { api } = fakeApi((url) =>
@@ -2730,6 +2765,27 @@ test("a reader who scrolls before the profile is drawn stays there", async () =>
 	expect(window.scrollY).toBe(40);
 	bottom();
 	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
+	atTop();
+});
+
+// Kills a report that forgets its link while it loads.
+test("a report that is slow to load still opens at its profile", async () => {
+	atTop();
+	const late = Promise.withResolvers<void>();
+	const report = profiled();
+	const file = await (await fetch(go)).blob();
+	const { api } = fakeApi(async (url) => {
+		if (!isReport(url)) {
+			return { data: isFile(url) ? file : bootstrapOf() };
+		}
+		await late.promise;
+		return { data: batchOf(report, url) };
+	});
+	mount(api, impatient(), `${PATH}#profile`);
+	await settled();
+	late.resolve();
+	await expect.element(profileSection()).toBeInTheDocument();
+	await expect.poll(profileInView).toBe(true);
 	atTop();
 });
 

@@ -9,7 +9,7 @@ import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import {
 	ChangepointStatus,
@@ -988,6 +988,22 @@ test("the URL holds the zoomed frame and the view, beside the plot's points", as
 	await expect.poll(() => searchOf(again).get("frame")).toBeNull();
 	expect(searchOf(again).get("points")).toBe("reports");
 	expect(searchOf(again).get("compare")).toBe("share");
+	await page.viewport(414, 896);
+});
+
+// Kills a link that scrolls to the profile smoothly, which takes back a scroll
+// by the reader on the way.
+test("arriving at a changepoint's profile by its link goes there at once", async () => {
+	await page.viewport(1280, 720);
+	const tops: number[] = [];
+	const onScroll = () =>
+		tops.push(profileSection().element().getBoundingClientRect().top);
+	window.addEventListener("scroll", onScroll);
+	onTestFinished(() => window.removeEventListener("scroll", onScroll));
+	const { api } = await profiledApi(() => profiled(BOTH));
+	mount(api, `${PATH}#profile`);
+	await expect.poll(() => tops.length).toBeGreaterThan(0);
+	expect(Math.max(...tops) - (await restingTop())).toBeLessThan(5);
 	await page.viewport(414, 896);
 });
 

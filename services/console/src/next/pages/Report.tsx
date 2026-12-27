@@ -350,6 +350,8 @@ const Report = () => {
 		(at() === PROFILE_ID && drawn() !== undefined);
 	/** Whether the page has yet to reach the section, so a scroll is not the reader's unless they use an input. */
 	let going = false;
+	/** Where the section's top landed on the screen, until the reader uses an input. */
+	let landed: number | undefined;
 	const ask = (id: string, followed: boolean) => {
 		going = true;
 		setAt(id);
@@ -373,6 +375,7 @@ const Report = () => {
 			going = isBelowScreen(section);
 			// During a smooth scroll the browser drops a turn of the wheel, and can undo any other scroll.
 			section.scrollIntoView({ behavior: "instant" });
+			landed = section.getBoundingClientRect().top;
 		}
 		return section;
 	};
@@ -433,12 +436,22 @@ const Report = () => {
 		};
 		const onInput = () => {
 			going = false;
+			landed = undefined;
 		};
+		// A section near the end of the page stops short of the screen's top until what loads below it, such as the profile, makes the page longer.
+		const resized = new ResizeObserver(() => {
+			const section = sections()[at()];
+			if (section && section.getBoundingClientRect().top === landed) {
+				goThere();
+			}
+		});
+		resized.observe(document.body);
 		window.addEventListener("scroll", onScroll, { passive: true });
 		for (const type of INPUTS) {
 			window.addEventListener(type, onInput, { passive: true });
 		}
 		onCleanup(() => {
+			resized.disconnect();
 			window.removeEventListener("scroll", onScroll);
 			for (const type of INPUTS) {
 				window.removeEventListener(type, onInput);

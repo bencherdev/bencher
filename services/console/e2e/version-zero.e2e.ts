@@ -15,6 +15,7 @@ import {
 	approach,
 	expect,
 	consolePath,
+	restingScroll,
 	seed,
 	signedIn,
 	tabRow,
@@ -309,6 +310,24 @@ test("an editor moves a version 0 project to version 1 from Explore's link", asy
 		parameters.getByRole("button", { name: "Add set" }),
 	).not.toHaveAttribute("aria-disabled");
 	await expect(parameters.getByRole("link")).toHaveCount(0);
+});
+
+// Kills a link after which the router scrolls the row on to the top of the
+// screen, smoothly, so that a turn of the wheel on the way is lost.
+test("Explore's link leaves the settings row in the middle of a low window", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 400 });
+	await page.goto(explore(version_zero.slug));
+	await box(page, "Parameters")
+		.getByRole("link", { name: "Move to version 1" })
+		.click();
+	await expect(
+		page.getByRole("button", { name: "Move to version 1" }),
+	).toBeFocused();
+	expect(await restingScroll(page)).toBeGreaterThan(0);
+	const row = await page.locator("#bmf-version").boundingBox();
+	expect((row?.y ?? 0) + (row?.height ?? 0) / 2).toBeCloseTo(200, 0);
 });
 
 test.describe("a reader who cannot edit the project", () => {
