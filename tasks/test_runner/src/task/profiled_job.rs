@@ -363,6 +363,7 @@ impl Lab {
             log,
             ..
         } = self;
+        self.front.lead_nowhere();
         let server = server.restart(server_options(job, &log, &clock)?).await;
         self.front.lead_to(&server)?;
         bencher_config::spawn_job_recovery(&log.logger(), server.context()).await?;
@@ -663,7 +664,8 @@ fn server_options(
 /// a network that can be slow.
 struct Front {
     address: SocketAddr,
-    server: Arc<Mutex<SocketAddr>>,
+    /// None while the server restarts.
+    server: Arc<Mutex<Option<SocketAddr>>>,
     _tasks: JoinSet<()>,
 }
 
@@ -671,15 +673,17 @@ impl Front {
     async fn start(server: &TestServer, slow_uploads: bool) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let server = Arc::new(Mutex::new(address_of(server)?));
+        let server = Arc::new(Mutex::new(Some(address_of(server)?)));
         let leads_to = Arc::clone(&server);
         let mut tasks = JoinSet::new();
         tasks.spawn(async move {
             let mut relays = JoinSet::new();
             while let Ok((client, _)) = listener.accept().await {
                 let server = *leads_to.lock().unwrap_or_else(PoisonError::into_inner);
-                // None while the server restarts, so the client's connection closes.
-                if let Ok(server) = TcpStream::connect(server).await {
+                // With no server, the client's connection closes.
+                if let Some(server) = server
+                    && let Ok(server) = TcpStream::connect(server).await
+                {
                     relays.spawn(relay(client, server, slow_uploads));
                 }
             }
@@ -696,8 +700,13 @@ impl Front {
     }
 
     fn lead_to(&self, server: &TestServer) -> Result<()> {
-        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = address_of(server)?;
+        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = Some(address_of(server)?);
         Ok(())
+    }
+
+    /// Another program may get the port of a server that stops.
+    fn lead_nowhere(&self) {
+        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 

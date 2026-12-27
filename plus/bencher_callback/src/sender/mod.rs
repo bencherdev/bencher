@@ -233,7 +233,7 @@ mod tests {
     use http::{HeaderMap, HeaderValue, StatusCode, header};
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
-        net::{TcpListener, TcpStream},
+        net::{TcpListener, TcpSocket, TcpStream},
         sync::oneshot,
         task::JoinHandle,
     };
@@ -925,8 +925,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_connection_error_holds_no_secret_from_the_url() {
-        let (listener, address) = listener().await;
-        drop(listener);
+        // The socket never listens, so it refuses the connection, and no other test gets its port.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        let address = socket.local_addr().unwrap();
 
         let attempt = client(Policy::Loopback, ScriptedLookup::new(Vec::new()))
             .send(&request(&format!(

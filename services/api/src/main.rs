@@ -696,6 +696,8 @@ mod tests {
     /// listens for as `kind`, and check that the server shuts down through `shutdown`.
     #[cfg(all(feature = "plus", unix))]
     async fn shuts_down_on(kind: SignalKind, sent: Signal) {
+        use std::io::{ErrorKind, Read as _};
+
         use futures_util::FutureExt as _;
         use nix::{sys::signal::kill, unistd::Pid};
 
@@ -703,7 +705,10 @@ mod tests {
         let server = super::create_api_server(config_in(dir.path()))
             .await
             .unwrap();
-        let address = server.local_addr();
+        let mut connection = std::net::TcpStream::connect(server.local_addr()).unwrap();
+        connection
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
         let log = discard();
         // The test listens too, so a signal that the server misses fails the test rather than
         // ending its process.
@@ -723,8 +728,14 @@ mod tests {
             .await
             .unwrap_or_else(|_elapsed| panic!("{sent} did not shut the server down"))
             .unwrap();
-        // `shutdown` closed the server, so nothing accepts on its port.
-        std::net::TcpStream::connect(address).unwrap_err();
+        // `shutdown` closed the server, so its connection is closed. Its port may be another
+        // test's now.
+        let read = connection.read(&mut [0]);
+        assert!(
+            matches!(&read, Ok(0))
+                || matches!(&read, Err(e) if e.kind() == ErrorKind::ConnectionReset),
+            "{read:?}"
+        );
     }
 
     // Fails if a server without disaster recovery does not shut down through `shutdown` on the

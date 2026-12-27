@@ -58,7 +58,7 @@ serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 slog.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
 url.workspace = true
 
 [lints]

@@ -2,7 +2,10 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the tools that read the docs, and for the MCP server card.
 
-use bencher_api_tests::{TestServer, TestServerOptions, helpers::oauth_server};
+use bencher_api_tests::{
+    TestServer, TestServerOptions,
+    helpers::{oauth_server, refused_address},
+};
 use bencher_json::system::config::JsonRateLimiting;
 use bencher_schema::context::RateLimiting;
 use http::{Method, StatusCode};
@@ -515,10 +518,7 @@ async fn docs_are_read_at_the_internal_address_and_named_at_the_public_one() {
         }
     }
 
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .and_then(|listener| listener.local_addr())
-        .expect("Failed to find a free port");
+    let (_socket, closed) = refused_address();
     let server = TestServer::new_with_options(TestServerOptions {
         console_url: Some(PUBLIC.parse().expect("Invalid console URL")),
         internal_console_url: Some(format!("http://{closed}").parse().expect("Invalid URL")),
@@ -672,10 +672,7 @@ async fn a_console_without_its_docs_is_a_tool_error() {
         );
     }
 
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .and_then(|listener| listener.local_addr())
-        .expect("Failed to find a free port");
+    let (_socket, closed) = refused_address();
     let server = TestServer::new_with_options(TestServerOptions {
         console_url: Some(format!("http://{closed}").parse().expect("Invalid URL")),
         ..TestServerOptions::default()

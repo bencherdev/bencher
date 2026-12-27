@@ -19,7 +19,7 @@ use std::{
     time::Duration,
 };
 
-use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{TestServer, TestServerOptions, TestUser, helpers::refused_address};
 use bencher_json::{Clock, DateTime};
 use serde_json::{Value, json};
 use tokio::{
@@ -1105,8 +1105,9 @@ async fn logout_offline_forgets() {
     let cli = Cli::new();
     let user = api.server.signup("Ada", "ada@example.com").await;
     assert_success(&cli.login(&api, &user, &[]).await);
-    let host = api.host().to_owned();
-    api.server.close().await;
+    let (_socket, address) = refused_address();
+    let host = format!("http://{address}");
+    cli.write_file(json!({ &host: cli.stored(&api) }).to_string().as_bytes());
 
     let mut command = Command::new(BIN);
     cli.env(&mut command, &host);

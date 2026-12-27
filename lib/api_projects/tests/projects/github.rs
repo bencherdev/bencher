@@ -510,7 +510,7 @@ async fn the_exchange_refuses_a_state_past_its_expiry() {
         leader,
         project,
         ..
-    } = setup(Vec::new()).await;
+    } = setup(vec![(503, String::new())]).await;
     let fresh_state = state(&server, &leader, &project, at(NOW - TTL));
     let expired_state = state(&server, &leader, &project, at(NOW - TTL - 1));
 
@@ -518,7 +518,7 @@ async fn the_exchange_refuses_a_state_past_its_expiry() {
         .send()
         .await
         .expect("Request failed");
-    // A fresh state reaches GitHub, which the fake leaves unanswered.
+    // A fresh state reaches GitHub, which is down.
     let fresh = exchange_request(&server, &leader, &fresh_state)
         .send()
         .await

@@ -7,7 +7,9 @@
 //! and for a server admin's change of another user's email, which applies at once.
 
 use bencher_api_tests::{
-    LogCapture, TestServer, TestServerOptions, TestUser, helpers::seed_token, session_cookie,
+    LogCapture, TestServer, TestServerOptions, TestUser,
+    helpers::{refused_address, seed_token},
+    session_cookie,
 };
 use bencher_json::{
     DateTime, Email, EmailChangeSecret, EmailChangeSecretHash, JsonUser, SessionToken,
@@ -19,6 +21,7 @@ use bencher_schema::{context::Messenger, schema};
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
 use serde_json::{Value, json};
+use tokio::net::TcpSocket;
 
 const CONFIRM_SUBJECT: &str = "Subject: Confirm Bencher Email Change\n";
 const ASKED_SUBJECT: &str = "Subject: Bencher Email Change Asked For\n";
@@ -116,8 +119,9 @@ async fn ask_again_renews_the_change_and_ends_the_first_link() {
 // Each email is sent before the answer, so one that fails is a 503, after the change is written.
 #[tokio::test]
 async fn ask_waits_for_its_emails_and_a_failed_send_is_unavailable() {
+    let (_smtp, messenger) = unreachable_smtp();
     let server = TestServer::new_with_options(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         ..TestServerOptions::default()
     })
     .await;
@@ -146,8 +150,9 @@ async fn ask_waits_for_its_emails_and_a_failed_send_is_unavailable() {
 // session of the user has ended.
 #[tokio::test]
 async fn admin_change_waits_for_its_notices_and_a_failed_send_is_unavailable() {
+    let (_smtp, messenger) = unreachable_smtp();
     let server = TestServer::new_with_options(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         ..TestServerOptions::default()
     })
     .await;
@@ -606,19 +611,17 @@ fn revoked(server: &TestServer, token: TokenUuid) -> Option<DateTime> {
         .expect("Failed to read the token")
 }
 
-/// A messenger whose SMTP server refuses every connection.
-fn unreachable_smtp() -> Messenger {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("Failed to bind");
-    let port = closed.local_addr().expect("No address").port();
-    drop(closed);
+/// A messenger whose SMTP server refuses every connection while the socket lives.
+fn unreachable_smtp() -> (TcpSocket, Messenger) {
+    let (socket, address) = refused_address();
     let smtp: JsonSmtp = serde_json::from_value(json!({
         "hostname": "127.0.0.1",
-        "port": port,
+        "port": address.port(),
         "username": "bencher",
         "secret": "an-smtp-secret",
         "from_name": "Bencher",
         "from_email": "bencher@example.com",
     }))
     .expect("Invalid SMTP config");
-    Messenger::from(Some(smtp))
+    (socket, Messenger::from(Some(smtp)))
 }

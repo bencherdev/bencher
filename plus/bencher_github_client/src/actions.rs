@@ -1389,15 +1389,16 @@ mod tests {
         }
     }
 
-    // Kills old keys that stop at their `max-age` when GitHub cannot be reached, or that never stop.
+    // Kills old keys that stop at their `max-age` while GitHub is down, or that never stop.
     #[tokio::test]
     async fn keys_outlive_an_outage_for_a_day() {
         let issuer = Issuer::new("key");
-        let server = Server::start(vec![key_set(&[issuer.jwk()])]).await;
+        let mut answers = vec![key_set(&[issuer.jwk()])];
+        // One for each time below, since the keys are never fresh.
+        answers.extend(vec![(503, String::new()); 6]);
+        let server = Server::start(answers).await;
         let actions = github_com(&server.base());
         verify_fresh(&actions, at(0), &issuer).await.unwrap();
-        // The server stops here, so every later request to it is refused.
-        server.received().await;
 
         for (seconds, expected) in [
             (HOUR, "Ok"),
@@ -1413,6 +1414,7 @@ mod tests {
         let unknown = Issuer::new("unknown");
         let verified = verify_fresh(&actions, at(23 * HOUR + MINUTE), &unknown).await;
         assert_eq!(check(&verified), "KeySet");
+        server.received().await;
     }
 
     // Kills a server that says it can check tokens while it holds no key, that says it cannot while
@@ -1424,6 +1426,7 @@ mod tests {
             (503, String::new()),
             key_set(&[issuer.jwk()]),
             (503, String::new()),
+            (503, String::new()),
         ])
         .await;
         let actions = github_com(&server.base());
@@ -1434,9 +1437,9 @@ mod tests {
         assert_eq!(check(&verify_fresh(&actions, at(2), &issuer).await), "Ok");
         actions.read_keys(at(3)).await.unwrap();
         actions.read_keys(at(HOUR)).await.unwrap();
-        server.received().await;
         let error = actions.read_keys(at(1 + DAY)).await.unwrap_err();
         assert!(matches!(error, GitHubActionsError::KeySet(_)), "{error}");
+        server.received().await;
     }
 
     // Kills an outage that sends a request for every token while the old keys still work, one that

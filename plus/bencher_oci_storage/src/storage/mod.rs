@@ -3352,7 +3352,7 @@ mod tests {
     /// Accepts one request, reads it through its headers, and answers with the
     /// headers for a blob of `length` bytes.
     async fn answer_blob_request(
-        listener: tokio::net::TcpListener,
+        listener: &tokio::net::TcpListener,
         length: usize,
     ) -> tokio::net::TcpStream {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -3377,7 +3377,7 @@ mod tests {
         use tokio::io::AsyncWriteExt as _;
 
         let length = SLOW_FRAME.len() * usize::try_from(SLOW_FRAMES).unwrap();
-        let mut socket = answer_blob_request(listener, length).await;
+        let mut socket = answer_blob_request(&listener, length).await;
         for _ in 0..SLOW_FRAMES {
             tokio::time::sleep(SLOW_FRAME_GAP).await;
             socket.write_all(SLOW_FRAME).await.unwrap();
@@ -3386,7 +3386,7 @@ mod tests {
 
     /// Answers one request with headers alone, then hangs up after `stall`.
     async fn serve_stalled_blob(listener: tokio::net::TcpListener, stall: Duration) {
-        let socket = answer_blob_request(listener, SLOW_FRAME.len()).await;
+        let socket = answer_blob_request(&listener, SLOW_FRAME.len()).await;
         tokio::time::sleep(stall).await;
         drop(socket);
     }
