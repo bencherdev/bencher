@@ -13,7 +13,7 @@ pub const STACK_BYTES: u32 = 128;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stacks {
-    /// The CPU time that 1 sample stands for, in nanoseconds.
+    /// The CPU time that 1 sample stands for on average, in nanoseconds.
     pub period: u64,
     /// How long the command ran, in nanoseconds.
     pub duration: u64,
@@ -107,6 +107,8 @@ pub struct Stack {
     /// Its index in [`Stacks::programs`], or none for a task of the kernel.
     pub program: Option<u32>,
     pub samples: u64,
+    /// The CPU time that these samples stand for, in nanoseconds.
+    pub time: u64,
     /// Indexes in [`Stacks::frames`], the leaf first and the kernel's before the user's.
     pub frames: Vec<u32>,
     /// What may be the direct caller of the user's leaf, which frame pointers leave out while a
@@ -197,6 +199,7 @@ mod tests {
             stacks: vec![Stack {
                 program: None,
                 samples: 1,
+                time: 1,
                 frames: frames.to_vec(),
                 callers: vec![
                     Caller {

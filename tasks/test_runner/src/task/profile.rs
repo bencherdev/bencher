@@ -1,9 +1,10 @@
 //! The programs that the profile scenarios run, and what their profiles must hold.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
-use bencher_output_protocol::pprof::test_reader::{Frame, Profile};
+use bencher_output_protocol::pprof::test_reader::{Frame, Profile, Sample};
 
 /// Defines a Dockerfile that builds a Rust program as the docs ask, with frame pointers, and runs `$cmd`
 /// with it at `/bench`. The standard library comes built without them in its leaves, so
@@ -11,15 +12,19 @@ use bencher_output_protocol::pprof::test_reader::{Frame, Profile};
 /// unwind table puts it back. `search_b` is called 7 times as `search_a` is 3 times. `leaf` has a call
 /// inlined into it.
 ///
-/// Each of the 3 works for many of the sampler's periods at a time, so it has as many samples as periods,
-/// give or take 1. If they took turns within a period, chance would split the samples, or, where a whole
-/// number of turns fits a period, the phase that the sampler happens to hit.
+/// Each of the 3 works for many of the sampler's periods at a time, so its samples stand for its time,
+/// give or take 1 period. If they took turns within a period, chance would split the samples. The
+/// program ends once it has used [`RUST_WORKS`].
 macro_rules! rust {
     ($cmd:literal) => {
         concat!(
             r#"FROM rust:alpine AS build
 COPY <<'EOF' /bench.rs
 use std::hint::black_box;
+unsafe extern "C" {
+    /// The CPU time of this process, in microseconds.
+    safe fn clock() -> std::ffi::c_long;
+}
 #[inline(always)]
 fn mix(mut x: u64) -> u64 {
     x ^= x << 13;
@@ -58,9 +63,8 @@ fn middle(text: &str) -> usize {
 #[inline(never)]
 fn outer() -> usize {
     let text = "a".repeat(1_000_000);
-    let started = std::time::Instant::now();
     let mut total = 0;
-    while started.elapsed().as_millis() < 2000 {
+    while clock() < 2_000_000 {
         total ^= middle(black_box(&text));
     }
     black_box(total)
@@ -80,12 +84,14 @@ CMD "#,
 }
 
 pub(super) const RUST: &str = rust!(r#"["/bench"]"#);
+/// The CPU time that the Rust program uses, by its own account.
+const RUST_WORKS: Duration = Duration::from_secs(2);
 
 /// Defines a Dockerfile that builds 1 C program with frame pointers in the image `$from`, whose `leaf`,
-/// called by `middle`, does all of its work, and runs `$run` with it at `/bench`. The program works for
-/// as many milliseconds as its first argument says, or 1 second, and deletes itself first if it has a
-/// second one. With a third it only works for a moment. Built with `MEMORY` and without any, it runs a
-/// copy of itself that is only in memory.
+/// called by `middle`, does all of its work, and runs `$run` with it at `/bench`. The program works until
+/// it has used as many milliseconds of CPU time as its first argument says, or [`C_WORKS`], and deletes
+/// itself first if it has a second one. With a third it only works for a moment. Built with `MEMORY` and
+/// without any, it runs a copy of itself that is only in memory.
 macro_rules! c {
     ($from:literal, $flags:literal, $run:literal) => {
         concat!(
@@ -127,8 +133,6 @@ NOINLINE unsigned long deep(int depth, unsigned long n) {
 }
 NOINLINE unsigned long outer(long millis) {
     volatile unsigned long total = 0;
-    struct timespec start, now;
-    clock_gettime(CLOCK_MONOTONIC, &start);
     do {
 #if defined(DEEP)
         total ^= deep(200, 20000);
@@ -142,8 +146,7 @@ NOINLINE unsigned long outer(long millis) {
             waitpid(next, 0, 0);
 #endif
         total ^= middle(20000);
-        clock_gettime(CLOCK_MONOTONIC, &now);
-    } while ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000 < millis);
+    } while (clock() < millis * (CLOCKS_PER_SEC / 1000));
     return total;
 }
 int main(int argc, char **argv) {
@@ -186,6 +189,8 @@ CMD ["sh", "-c", ""#,
 
 /// Debian's compiler gives a static program no index of its unwind table.
 pub(super) const C: &str = c!("rust:slim-bookworm AS build", "-g", "/bench");
+/// The CPU time that the C program uses, by its own account, unless it is told another.
+const C_WORKS: Duration = Duration::from_secs(1);
 pub(super) const STRIPPED: &str = c!("-s", "/bench");
 /// The program that runs is gone before init can look at its path.
 pub(super) const DELETED: &str = c!("-g", "cp /bench /tmp/gone && /tmp/gone 1000 delete");
@@ -193,6 +198,7 @@ pub(super) const DELETED: &str = c!("-g", "cp /bench /tmp/gone && /tmp/gone 1000
 pub(super) const MEMORY: &str = c!("-g -DMEMORY", "/bench");
 /// Ends before init first drains the rings of its samples.
 pub(super) const SHORT: &str = c!("-g", "/bench 50");
+const SHORT_WORKS: Duration = Duration::from_millis(50);
 /// Changes the protection of 1 page in the middle of its own code.
 pub(super) const PATCHED: &str = c!("-g -DPATCHED", "/bench");
 /// Calls itself deeper than the kernel follows.
@@ -200,7 +206,7 @@ pub(super) const DEEP: &str = c!("-g -DDEEP", "/bench");
 /// Maps code far more often than a ring has room for between 2 drains.
 pub(super) const MAPS: &str = c!("-g -DMAPS", "/bench");
 /// Starts a copy of itself over and over, so a program has code wherever the one that started it does.
-pub(super) const SPAWNS: &str = c!("-g -DSPAWNS", "cp /bench /next; /bench 2000");
+pub(super) const SPAWNS: &str = c!("-g -DSPAWNS", "cp /bench /next; /bench");
 /// A script with the name of the program that it runs after some work of its own.
 pub(super) const NAMESAKE: &str = c!(
     "-g",
@@ -332,6 +338,60 @@ COPY --from=build /first /other /quiet /
 COPY --from=build /tmp /tmp
 CMD ["sh", "-c", "/first 0 /other 400 && /quiet 200 && echo PROFILED_VM"]"#;
 
+/// Repeats 1 turn of work for 2 seconds, `first` for the first 30% of it and `last` for the rest, by
+/// the clock and not by an amount of work, so that 16 turns are the sampler's mean period,
+/// 1000000000 / 997 ns, on a machine of any speed. A sampler that keeps to that period sees each turn
+/// at the same place.
+pub(super) const IN_STEP: &str = r#"FROM rust:alpine AS build
+COPY <<'EOF' /bench.c
+#include <stdio.h>
+#include <time.h>
+#define NOINLINE __attribute__((noinline))
+#define TURN 62688.0625
+NOINLINE unsigned long leaf(unsigned long x) {
+    for (int i = 0; i < 1000; i++) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+    }
+    return x;
+}
+static double now(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1e9 + now.tv_nsec;
+}
+NOINLINE unsigned long until(double end) {
+    unsigned long x = 88172645463325252ul;
+    do
+        x = leaf(x);
+    while (now() < end);
+    return x;
+}
+NOINLINE unsigned long first(double end) {
+    volatile unsigned long kept = until(end);
+    return kept + 1;
+}
+NOINLINE unsigned long last(double end) {
+    volatile unsigned long kept = until(end);
+    return kept + 2;
+}
+int main(void) {
+    volatile unsigned long total = 0;
+    double start = now();
+    for (int turn = 0; turn * TURN < 2e9; turn++) {
+        total ^= first(start + (turn + 0.3) * TURN);
+        total ^= last(start + (turn + 1) * TURN);
+    }
+    puts("PROFILED_VM");
+    return 0;
+}
+EOF
+RUN gcc -static -O2 -fno-omit-frame-pointer -g -o /bench /bench.c
+FROM busybox
+COPY --from=build /bench /bench
+CMD ["/bench"]"#;
+
 /// Runs thousands of short processes, which fills the rings with everything but samples. Only about 1
 /// sample in 20 is in the start of a program, so with fewer of them chance could leave too few to tell.
 pub(super) const FORKS: &str = r#"FROM busybox
@@ -348,7 +408,7 @@ CMD ["sh", "-c", "echo DRIVES=$(ls /sys/block | grep vd | tr '\n' ' '); echo ARG
 /// between them as the work is, and inlined calls and lines are there.
 pub(super) fn assert_rust(profile: &Profile) -> Result<()> {
     let leaf = "core::slice::memchr::memchr_aligned";
-    let mut samples = 0;
+    let mut in_leaf = 0;
     let mut of_a = 0;
     let mut of_b = 0;
     for sample in &profile.samples {
@@ -356,25 +416,24 @@ pub(super) fn assert_rust(profile: &Profile) -> Result<()> {
         if functions.first() != Some(&leaf) {
             continue;
         }
-        let count = sample.values.first().context("a sample has a count")?;
-        samples += count;
+        let time = time(sample)?;
+        in_leaf += time;
         match functions.get(1..4) {
-            Some(["bench::search_a", "bench::middle", "bench::outer"]) => of_a += count,
-            Some(["bench::search_b", "bench::middle", "bench::outer"]) => of_b += count,
+            Some(["bench::search_a", "bench::middle", "bench::outer"]) => of_a += time,
+            Some(["bench::search_b", "bench::middle", "bench::outer"]) => of_b += time,
             _ => {},
         }
     }
-    let total: i64 = profile.leaves().values().sum();
-    ensure!(total > 1000, "only {total} samples of 2 busy seconds");
-    ensure!(2 * samples > total, "{samples} of {total} are in {leaf}");
+    let busy = assert_worked(profile, RUST_WORKS)?;
+    ensure!(2 * in_leaf > busy, "{in_leaf} of {busy} ns are in {leaf}");
     let whole = of_a + of_b;
     ensure!(
-        100 * whole > 95 * samples,
-        "only {whole} of {samples} stacks of {leaf} are whole"
+        100 * whole > 95 * in_leaf,
+        "only {whole} of {in_leaf} ns in {leaf} have whole stacks"
     );
     ensure!(
         100 * of_b > 65 * whole && 100 * of_b < 75 * whole,
-        "search_b has {of_b} of {whole}, not about 70%"
+        "search_b has {of_b} of {whole} ns, not about 70%"
     );
     let inlined = profile.samples.iter().any(|sample| {
         let functions = sample.functions();
@@ -388,6 +447,85 @@ pub(super) fn assert_rust(profile: &Profile) -> Result<()> {
         .flat_map(|frame| &frame.lines)
         .any(|(name, file, line)| name == "bench::middle" && file == "/bench.rs" && *line > 0);
     ensure!(has_line, "no line of the program is named");
+    assert_whole(profile)
+}
+
+/// The CPU time that a sample stands for, in nanoseconds.
+fn time(sample: &Sample) -> Result<i64> {
+    sample.values.get(1).copied().context("a sample has a time")
+}
+
+/// The CPU time of the whole profile, in nanoseconds.
+fn busy(profile: &Profile) -> Result<i64> {
+    profile.samples.iter().map(time).sum()
+}
+
+/// The profile holds enough of the CPU time that its program `used`, by the program's own account. Gives
+/// the CPU time of the whole profile.
+///
+/// While the host does not run the guest, the guest's clocks go on and its sampler does not. So a host
+/// that is busy with something else takes from the profile alone, and can leave less than half.
+fn assert_worked(profile: &Profile, used: Duration) -> Result<i64> {
+    let busy = busy(profile)?;
+    ensure!(
+        4 * i128::from(busy) > i128::try_from(used.as_nanos())?,
+        "only {busy} ns of a program that used {used:?}"
+    );
+    Ok(busy)
+}
+
+/// A program whose work keeps step with the sampler has the time of each of its parts all the same,
+/// which chance moves by about 1%, and its own time as a whole, from samples that are not all the same
+/// time apart.
+pub(super) fn assert_in_step(profile: &Profile) -> Result<()> {
+    let of = |part: &str| -> Result<i64> {
+        profile
+            .samples
+            .iter()
+            .filter(|sample| sample.functions().iter().any(|name| name == part))
+            .map(time)
+            .sum()
+    };
+    let last = of("last")?;
+    let whole = of("first")? + last;
+    // It works for as long as it runs.
+    let busy = assert_worked(profile, Duration::from_nanos(profile.duration.try_into()?))?;
+    ensure!(
+        2 * whole > busy,
+        "only {whole} of {busy} ns are in the program's 2 parts"
+    );
+    ensure!(
+        100 * last > 60 * whole && 100 * last < 80 * whole,
+        "the last part has {last} of {whole} ns, not about 70%"
+    );
+    let duration = profile.duration;
+    ensure!(
+        100 * busy < 105 * duration,
+        "{busy} ns of a program that ran for {duration} ns"
+    );
+    let samples: i64 = profile.leaves().values().sum();
+    // About 80 periods share the time, so chance moves their mean by 3%.
+    let each = busy.div_euclid(samples);
+    ensure!(
+        100 * each.abs_diff(profile.period) < 20 * profile.period.unsigned_abs(),
+        "{samples} samples stand for {each} ns each, not about {} ns",
+        profile.period
+    );
+    // The split alone can come out right with 1 period for the whole run, if that is not in step.
+    let each: Vec<i64> = profile
+        .samples
+        .iter()
+        .map(|sample| {
+            let samples = *sample.values.first().context("a sample has a count")?;
+            Ok(time(sample)?.div_euclid(samples))
+        })
+        .collect::<Result<_>>()?;
+    let shortest = each.iter().min().context("a busy program has samples")?;
+    let longest = each.iter().max().context("a busy program has samples")?;
+    ensure!(
+        2 * longest > 3 * shortest,
+        "every sample stands for {shortest} to {longest} ns, so the sampler kept its period"
+    );
     assert_whole(profile)
 }
 
@@ -420,18 +558,18 @@ fn in_leaf(profile: &Profile) -> Result<(i64, i64)> {
 
 /// The C program's leaf does the work, and its callers are there.
 pub(super) fn assert_c(profile: &Profile) -> Result<()> {
-    assert_busy(profile, 500)
+    assert_busy(profile, C_WORKS)
 }
 
 /// The same of a program that ends within 1 drain of the rings.
 pub(super) fn assert_short(profile: &Profile) -> Result<()> {
-    assert_busy(profile, 25)
+    assert_busy(profile, SHORT_WORKS)
 }
 
-fn assert_busy(profile: &Profile, least: i64) -> Result<()> {
+fn assert_busy(profile: &Profile, used: Duration) -> Result<()> {
+    assert_worked(profile, used)?;
     let (samples, whole) = in_leaf(profile)?;
     let total: i64 = profile.leaves().values().sum();
-    ensure!(total > least, "only {total} samples of a busy program");
     ensure!(2 * samples > total, "{samples} of {total} are in the leaf");
     ensure!(
         100 * whole > 98 * samples,
@@ -472,6 +610,7 @@ pub(super) fn assert_lost(profile: &Profile) -> Result<()> {
 
 /// A program without symbols keeps its addresses, under the build id or path that tells it.
 pub(super) fn assert_stripped(profile: &Profile) -> Result<()> {
+    assert_worked(profile, C_WORKS)?;
     let leaves = profile.leaves();
     let total: i64 = leaves.values().sum();
     let unnamed: i64 = leaves
@@ -479,10 +618,7 @@ pub(super) fn assert_stripped(profile: &Profile) -> Result<()> {
         .filter(|(name, _samples)| name.starts_with("/bench+"))
         .map(|(_name, samples)| samples)
         .sum();
-    ensure!(
-        total > 500 && 2 * unnamed > total,
-        "{unnamed} of {total}: {leaves:?}"
-    );
+    ensure!(2 * unnamed > total, "{unnamed} of {total}: {leaves:?}");
     assert_whole(profile)
 }
 
