@@ -121,7 +121,7 @@ impl<'u> Identity<'u> {
         Self {
             sub: query_user.uuid,
             email: email.then_some(&query_user.email),
-            email_verified: email.then_some(query_user.email_verified.is_some()),
+            email_verified: email.then_some(query_user.email_verified.is_proved()),
             name: profile.then_some(&query_user.name),
             preferred_username: profile.then_some(&query_user.slug),
         }

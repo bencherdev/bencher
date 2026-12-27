@@ -54,13 +54,9 @@ async fn turns_the_digest_off_and_nothing_else_and_again() {
 
     let (status, json) = post(&server, token.as_ref(), Sent::Page).await;
     assert_eq!(status, StatusCode::OK, "{json}");
-    let unsubscribed = format!(
-        "{:?}",
-        QueryUser {
-            digest: AlertDigest::Never,
-            ..before
-        }
-    );
+    let mut unsubscribed = before;
+    unsubscribed.digest = AlertDigest::Never;
+    let unsubscribed = format!("{unsubscribed:?}");
     assert_eq!(format!("{:?}", user_row(&server, &ada)), unsubscribed);
 
     let (status, json) = post(&server, token.as_ref(), Sent::Page).await;

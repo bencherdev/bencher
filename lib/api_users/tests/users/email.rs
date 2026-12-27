@@ -13,6 +13,8 @@ use bencher_json::{
     DateTime, Email, EmailChangeSecret, EmailChangeSecretHash, JsonUser, SessionToken,
     SessionTokenHash, TokenUuid, system::config::JsonSmtp,
 };
+#[cfg(feature = "plus")]
+use bencher_schema::model::user::digest::Digest;
 use bencher_schema::{context::Messenger, schema};
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -293,6 +295,50 @@ async fn admin_changes_another_users_email_at_once_and_tells_both() {
     }
 }
 
+// An assumed address gets the digest, and a sign-in by its code proves it and keeps the digest's
+// mark. An address that a server admin sets in its place gets no digest until its user signs in
+// with it, and then only what is new since.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn an_address_an_admin_sets_gets_the_digest_once_verified() {
+    let (server, capture) = server_with_log().await;
+    let admin = server.signup("Admin", "admin@example.com").await;
+    let user = server.signup("Ada", "ada@example.com").await;
+    let new_email = email("ada@lovelace.dev");
+    let epoch = DateTime::try_from(0).expect("Invalid time");
+    let assume = || {
+        diesel::update(schema::user::table.filter(schema::user::uuid.eq(user.uuid)))
+            .set((
+                schema::user::email_verified.eq(epoch),
+                schema::user::digest_through.eq(epoch),
+            ))
+            .execute(&mut server.db_conn())
+            .expect("Failed to assume the email");
+    };
+    let since_epoch = vec![(user.email.clone(), epoch)];
+    assume();
+    assert_eq!(digests(&server, &user), since_epoch);
+    server.sign_in_by_email(user.email.as_ref(), &capture).await;
+    assert!(stored_email_verified(&server, &user).is_some_and(|at| at.timestamp() > 0));
+    assert_eq!(digests(&server, &user), since_epoch);
+
+    assume();
+    let json = patch_ok(
+        &server,
+        &server.session(&admin),
+        &user,
+        &json!({ "email": new_email }),
+    )
+    .await;
+    assert_eq!(json.email, new_email);
+    assert_eq!(stored_email_verified(&server, &user), None);
+    assert_eq!(digests(&server, &user), Vec::new());
+
+    server.sign_in_by_email(new_email.as_ref(), &capture).await;
+    let verified = stored_email_verified(&server, &user).expect("The email is not verified");
+    assert_eq!(digests(&server, &user), vec![(new_email, verified)]);
+}
+
 // A server admin's change to an email another user has answers with the same words as a user's
 // own, not the user's fields, and changes nothing.
 #[tokio::test]
@@ -538,6 +584,18 @@ fn stored_email_verified(server: &TestServer, user: &TestUser) -> Option<DateTim
         .select(schema::user::email_verified)
         .first(&mut server.db_conn())
         .expect("Failed to get when the user's email was proven")
+}
+
+/// The address and the window's start of each digest due for the user in 2 days.
+#[cfg(feature = "plus")]
+fn digests(server: &TestServer, user: &TestUser) -> Vec<(Email, DateTime)> {
+    let due = DateTime::try_from(server.now().timestamp() + 2 * 86_400).expect("Invalid time");
+    Digest::select(&mut server.db_conn(), due)
+        .expect("Failed to select the digests")
+        .into_iter()
+        .filter(|digest| digest.user.uuid == user.uuid)
+        .map(|digest| (digest.user.email, digest.window.start))
+        .collect()
 }
 
 fn revoked(server: &TestServer, token: TokenUuid) -> Option<DateTime> {

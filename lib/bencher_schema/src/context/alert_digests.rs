@@ -120,10 +120,11 @@ struct Sender<M> {
 }
 
 impl<M: Mailer> Sender<M> {
-    /// Send each digest due now, one after another, and move each user's mark past what their
-    /// digest covered. Shutdown stops the wake before the next user and cuts every wait, but a
-    /// send in progress has [`SHUTDOWN_GRACE`](super::SHUTDOWN_GRACE) more to finish and move its
-    /// mark, so a restart does not send it again.
+    /// Send each digest due now, one after another, unless its user no longer gets it by their
+    /// turn, and move each user's mark past what their digest covered. Shutdown stops the wake
+    /// before the next user and cuts every wait, but a send in progress has
+    /// [`SHUTDOWN_GRACE`](super::SHUTDOWN_GRACE) more to finish and move its mark, so a restart
+    /// does not send it again.
     async fn wake(&self, log: &Logger, shutdown: &CancellationToken) {
         let now = self.clock.now();
         let digests = {
@@ -149,6 +150,12 @@ impl<M: Mailer> Sender<M> {
                     .await
                     .map(|()| Sent::Mark)
             } else {
+                let wanted = self.is_wanted(log, &digest);
+                match shutdown.run_until_cancelled(wanted).await {
+                    Some(true) => {},
+                    Some(false) => continue,
+                    None => return,
+                }
                 let sent = with_grace(shutdown, async {
                     let sent = self.send(log, &digest, now).await;
                     if let Sent::Mark = sent {
@@ -166,6 +173,16 @@ impl<M: Mailer> Sender<M> {
                 return;
             }
         }
+    }
+
+    /// Whether the user still gets the digest. A read that fails leaves the digest to the next
+    /// wake.
+    async fn is_wanted(&self, log: &Logger, digest: &Digest) -> bool {
+        let wanted = digest.is_wanted(&mut *self.read().await);
+        wanted.unwrap_or_else(|e| {
+            slog::error!(log, "Failed to read whether a user still gets their alert digest, the next wake tries again"; "user" => %digest.user.uuid, "error" => %e);
+            false
+        })
     }
 
     /// Send the digest, and say what its result does to the mark and to the rest of the wake.
@@ -465,6 +482,74 @@ mod tests {
         harness.wake(&mailbox, wake()).await;
         assert_eq!(mailbox.sent().len(), 1);
         assert_eq!(harness.mark(user), returned);
+    }
+
+    // A user who no longer gets the digest at the address it was selected for, once an earlier
+    // digest of the same wake has gone out, gets no email, and their mark stays. The next user gets
+    // theirs.
+    // Kills a wake that trusts its selection for any of the 4 reasons, and one that such a user
+    // stops.
+    #[tokio::test(start_paused = true)]
+    async fn a_digest_no_longer_wanted_is_not_sent() {
+        for change in [
+            "email_verified = NULL",
+            "email = 'new@example.com'",
+            "locked = 1",
+            "digest = 1",
+        ] {
+            let harness = Harness::new();
+            let (_, first_email) = harness.user(14);
+            let (second, _) = harness.user(14);
+            let (third, third_email) = harness.user(14);
+            harness.alert(at(15, 12, 0));
+            let path = harness.path.clone();
+            let mailbox = Mailbox::new([Answer::During(Box::new(move || {
+                let mut conn = DbConnection::establish(&path).unwrap();
+                diesel::sql_query(format!("UPDATE user SET {change} WHERE id = ?"))
+                    .bind::<diesel::sql_types::Integer, _>(second)
+                    .execute(&mut conn)
+                    .unwrap();
+            }))]);
+
+            harness.wake(&mailbox, wake()).await;
+            assert_eq!(mailbox.sent(), [first_email, third_email], "{change}");
+            assert_eq!(harness.mark(second), start(), "{change}");
+            assert_eq!(harness.mark(third), end(), "{change}");
+        }
+    }
+
+    // A digest whose user cannot be read again before its send is not sent, and its mark stays for
+    // the next wake.
+    // Kills a failed read that counts as a user who still gets the digest.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_read_before_a_send_leaves_the_digest_to_the_next_wake() {
+        let harness = Harness::new();
+        let (first, first_email) = harness.user(14);
+        let (second, second_email) = harness.user(14);
+        harness.alert(at(15, 12, 0));
+        let path = harness.path.clone();
+        // The mark does not use the column, so the first user's still moves.
+        let mailbox = Mailbox::new([Answer::During(Box::new(move || {
+            DbConnection::establish(&path)
+                .unwrap()
+                .batch_execute("ALTER TABLE user RENAME COLUMN email TO hidden")
+                .unwrap();
+        }))]);
+
+        harness.wake(&mailbox, wake()).await;
+        assert_eq!(mailbox.sent(), std::slice::from_ref(&first_email));
+        assert_eq!(harness.mark(first), end());
+        assert_eq!(harness.mark(second), start());
+
+        harness
+            .connection
+            .try_lock()
+            .unwrap()
+            .batch_execute("ALTER TABLE user RENAME COLUMN hidden TO email")
+            .unwrap();
+        harness.wake(&mailbox, at(15, 15, 0)).await;
+        assert_eq!(mailbox.sent(), [first_email, second_email]);
+        assert_eq!(harness.mark(second), end());
     }
 
     // A second wake in the same hour, as after a restart, finds the digest sent.
@@ -1190,8 +1275,8 @@ mod tests {
             tokio::spawn(async move { sender.wake(&discard(), &shutdown).await })
         }
 
-        /// A member of the project's organization who gets the digest at `hour` UTC, last sent
-        /// the day before, and their email.
+        /// A member of the project's organization with a verified email who gets the digest at
+        /// `hour` UTC, last sent the day before, and their email.
         fn user(&self, hour: u8) -> (UserId, String) {
             let uuid = UserUuid::new();
             let email = format!("{uuid}@example.com");
@@ -1202,6 +1287,7 @@ mod tests {
                     schema::user::name.eq("User"),
                     schema::user::slug.eq(uuid.to_string()),
                     schema::user::email.eq(&email),
+                    schema::user::email_verified.eq(DateTime::TEST),
                     schema::user::time_zone.eq("UTC".parse::<TimeZone>().unwrap()),
                     schema::user::digest.eq(AlertDigest::Daily),
                     schema::user::digest_hour.eq(Hour::try_from(hour).unwrap()),

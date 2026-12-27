@@ -101,10 +101,10 @@ impl QueryEmailChange {
         diesel::update(schema::user::table.filter(schema::user::id.eq(user.id)))
             .set((
                 schema::user::email.eq(&change.new_email),
-                schema::user::email_verified.eq(now),
                 schema::user::modified.eq(now),
             ))
             .execute(conn)?;
+        QueryUser::verify_email(conn, user.id, &change.new_email, now)?;
         diesel::update(schema::email_change::table.filter(schema::email_change::id.eq(change.id)))
             .set(schema::email_change::confirmed.eq(now))
             .execute(conn)?;
@@ -454,7 +454,7 @@ mod tests {
         };
         assert_eq!(confirmed_user.id, ada);
         assert_eq!(confirmed_user.email.as_ref(), NEW);
-        assert_eq!(confirmed_user.email_verified, Some(at));
+        assert_eq!(confirmed_user.email_verified.0, Some(at));
         assert_eq!(confirmed_user.modified, at);
         assert_eq!(revoked(&mut conn), vec![Some(at.timestamp())]);
         assert_eq!(sessions(&mut conn), vec![asking, graces]);
@@ -469,6 +469,33 @@ mod tests {
             Confirmation::Used
         ));
         assert_eq!(confirmed(&mut conn), Some(at));
+    }
+
+    // Confirming starts the digest of a user whose old email was not verified at the confirm, and
+    // keeps the mark of one whose was.
+    #[test]
+    fn confirm_moves_the_digest_mark_only_from_an_unverified_email() {
+        for verified in [None, Some(DateTime::TEST)] {
+            let mut conn = setup_test_db();
+            let (ada, _grace) = seed(&mut conn);
+            diesel::update(schema::user::table.filter(schema::user::id.eq(ada)))
+                .set(schema::user::email_verified.eq(verified))
+                .execute(&mut conn)
+                .unwrap();
+            let mark = user(&mut conn, ADA).digest_through;
+            let now = DateTime::TEST;
+            let asking = session(&mut conn, ada, now);
+            let (_change, secret) = ask(&mut conn, ada, Some(asking), now);
+            let at = now + TimeDelta::minutes(5);
+
+            QueryEmailChange::confirm(&mut conn, &secret, Some(asking), at).unwrap();
+            let expected = if verified.is_some() { mark } else { at };
+            assert_eq!(
+                user(&mut conn, NEW).digest_through,
+                expected,
+                "{verified:?}"
+            );
+        }
     }
 
     // An expired change, a renewed change's earlier link, a user whose email moved since the ask, a

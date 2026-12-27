@@ -7,7 +7,6 @@ use bencher_schema::{
     context::{ApiContext, OAuthServer},
     error::{ErrorCode, api_error, invalid_credential, issue_error},
     model::user::{
-        QueryUser,
         auth::{AuthCredential, AuthUser, BearerToken},
         oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
         session::cookie::CookieCredential,
@@ -118,7 +117,7 @@ pub async fn oauth_authorization_post(
         let code = OAuthCode::generate();
         let code_hash = OAuthCodeHash::from(&code);
         let answer = write_transaction!(context, |conn| {
-            let answer = QueryOAuthAuthorization::approve_with_auth_time(
+            QueryOAuthAuthorization::approve_with_auth_time(
                 conn,
                 authorization,
                 auth_user.id,
@@ -126,12 +125,7 @@ pub async fn oauth_authorization_post(
                 auth_time,
                 &code_hash,
                 now,
-            )?;
-            // A session is only minted for an address its user proved they hold.
-            if auth_user.is_session() && matches!(answer, OAuthAnswer::Recorded(_)) {
-                QueryUser::verify_email(conn, auth_user.id, &auth_user.email, now)?;
-            }
-            Ok::<_, diesel::result::Error>(answer)
+            )
         });
         (answer, Some(code))
     } else {
