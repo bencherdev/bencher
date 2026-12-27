@@ -3,8 +3,9 @@ use bencher_json::{
     UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
 };
 use diesel::{
-    AggregateExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
-    RunQueryDsl as _,
+    AggregateExpressionMethods as _, BoolExpressionMethods as _, ExpressionMethods as _,
+    IntoSql as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, dsl::case_when,
+    sql_types::BigInt,
 };
 use dropshot::HttpError;
 use url::Url;
@@ -64,8 +65,8 @@ pub struct QueryUser {
     pub name: UserName,
     pub slug: UserSlug,
     pub email: Email,
-    /// When the user last proved they hold `email`, cleared when it changes.
-    pub email_verified: Option<DateTime>,
+    #[diesel(deserialize_as = Option<DateTime>)]
+    pub email_verified: EmailVerified,
     pub time_zone: TimeZone,
     pub digest: AlertDigest,
     /// The hour of the day, in `time_zone`, that the user's digest goes out.
@@ -136,6 +137,7 @@ impl QueryUser {
     }
 
     /// Record that the user proved they hold `email` at `now`, unless their email is no longer it.
+    /// A user with no verified email gets no digest, so their next window starts at `now`.
     pub fn verify_email(
         conn: &mut DbConnection,
         id: UserId,
@@ -147,7 +149,14 @@ impl QueryUser {
                 .filter(schema::user::id.eq(id))
                 .filter(schema::user::email.eq(email)),
         )
-        .set(schema::user::email_verified.eq(now))
+        .set((
+            schema::user::email_verified.eq(now),
+            schema::user::digest_through.eq(case_when(
+                schema::user::email_verified.is_null(),
+                now.into_sql::<BigInt>(),
+            )
+            .otherwise(schema::user::digest_through)),
+        ))
         .execute(conn)
     }
 
@@ -232,6 +241,32 @@ impl Sanitize for QueryUser {
     fn sanitize(&mut self) {
         self.email.sanitize();
     }
+}
+
+/// When a user last proved they hold their email, cleared when it changes. It is 0 for an email that
+/// is assumed and never proved, of an account from before alert emails need a verified one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmailVerified(Option<DateTime>);
+
+impl From<Option<DateTime>> for EmailVerified {
+    fn from(proved: Option<DateTime>) -> Self {
+        Self(proved)
+    }
+}
+
+impl EmailVerified {
+    pub fn is_proved(self) -> bool {
+        self.0.is_some_and(|proved| proved.timestamp() > 0)
+    }
+}
+
+/// Whether a user gets the alert emails they have on: they are not locked, and their email is
+/// proved or assumed.
+#[diesel::dsl::auto_type]
+pub fn gets_alert_emails() -> _ {
+    schema::user::locked
+        .eq(false)
+        .and(schema::user::email_verified.is_not_null())
 }
 
 #[derive(Debug, Clone, diesel::Insertable)]
@@ -439,11 +474,12 @@ mod tests {
     use diesel_migrations::MigrationHarness as _;
     use pretty_assertions::assert_eq;
 
-    use super::QueryUser;
+    use super::{EmailVerified, QueryUser};
     use crate::{run_migrations, test_util::setup_test_db};
 
     const EMAIL_VERIFIED_MIGRATION: &str = "20261014120000";
     const DIGEST_MIGRATION: &str = "20261201150000";
+    const EXISTING_USER_MIGRATION: &str = "20261224130000";
     /// Every user column, in order, before the email verified migration.
     const USER_COLUMNS: &str = "id, uuid, name, slug, email, admin, locked, created, modified";
     /// Every user column, in order, before the digest migration.
@@ -507,10 +543,10 @@ mod tests {
         assert_eq!(
             count(
                 &mut conn,
-                "SELECT COUNT(*) AS count FROM user WHERE email_verified IS NOT NULL"
+                "SELECT COUNT(*) AS count FROM user WHERE email_verified IS NOT 0"
             ),
             0,
-            "no address is asserted verified before its user proves it"
+            "no address is proved before its user proves it"
         );
         assert_eq!(
             count(
@@ -542,6 +578,8 @@ mod tests {
         ))
         .unwrap();
         let users = user_rows(&mut conn, VERIFIED_USER_COLUMNS);
+        let assumed = VERIFIED_USER_COLUMNS.replace("email_verified", "ifnull(email_verified, 0)");
+        let assumed_users = user_rows(&mut conn, &assumed);
         let children = child_counts(&mut conn);
 
         let before = chrono::Utc::now().timestamp();
@@ -549,7 +587,7 @@ mod tests {
         run_migrations(&mut conn).unwrap();
         let after = chrono::Utc::now().timestamp();
         assert_eq!(user_columns(&mut conn), USER_COLUMNS_NOW);
-        assert_eq!(user_rows(&mut conn, VERIFIED_USER_COLUMNS), users);
+        assert_eq!(user_rows(&mut conn, VERIFIED_USER_COLUMNS), assumed_users);
         assert_eq!(child_counts(&mut conn), children);
         assert_eq!(
             count(
@@ -595,6 +633,42 @@ mod tests {
         assert_eq!(child_counts(&mut conn), children);
     }
 
+    // A user with no verified email, a locked one too, gets an assumed one, and nothing else of any
+    // user changes. Down, each assumed email is unverified again, and each proof stays, one made
+    // since included.
+    #[test]
+    fn existing_user_migration_keeps_every_proof() {
+        const COLUMNS: &str = "id, uuid, name, slug, email, ifnull(email_verified, 'none'), \
+            time_zone, digest, digest_hour, digest_through, admin, locked, created, modified";
+        let mut conn = setup_test_db();
+        revert_through(&mut conn, EXISTING_USER_MIGRATION);
+        conn.batch_execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12)
+            INSERT INTO user (uuid, name, slug, email, email_verified, time_zone, digest,
+                    digest_hour, digest_through, admin, locked, created, modified)
+                SELECT printf('00000000-0000-4000-8000-%012d', i), 'User', 'user-' || i,
+                    'user' || i || '@example.com', iif(i % 3 = 0, 1800000000 + i, NULL), 'UTC', 0, 9,
+                    1700000000 + i, i = 1, i % 2 = 0, 1600000000 + i, 1650000000 + i
+                FROM n",
+        )
+        .unwrap();
+        let users = user_rows(&mut conn, COLUMNS);
+
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(
+            user_rows(&mut conn, COLUMNS),
+            users.replace("|none|", "|0|")
+        );
+
+        conn.batch_execute("UPDATE user SET email_verified = 1900000000 WHERE id = 1")
+            .unwrap();
+        revert_through(&mut conn, EXISTING_USER_MIGRATION);
+        assert_eq!(
+            user_rows(&mut conn, COLUMNS),
+            users.replacen("|none|", "|1900000000|", 1)
+        );
+    }
+
     // The update is guarded by the address, so a proof of an old address never verifies a new one.
     #[test]
     fn verify_email_needs_the_current_address() {
@@ -614,7 +688,10 @@ mod tests {
             QueryUser::verify_email(&mut conn, id, &old_email, DateTime::TEST).unwrap(),
             0
         );
-        assert_eq!(QueryUser::get(&mut conn, id).unwrap().email_verified, None);
+        assert_eq!(
+            QueryUser::get(&mut conn, id).unwrap().email_verified,
+            EmailVerified(None)
+        );
 
         assert_eq!(
             QueryUser::verify_email(&mut conn, id, &email, DateTime::TEST).unwrap(),
@@ -622,7 +699,7 @@ mod tests {
         );
         assert_eq!(
             QueryUser::get(&mut conn, id).unwrap().email_verified,
-            Some(DateTime::TEST)
+            EmailVerified(Some(DateTime::TEST))
         );
     }
 

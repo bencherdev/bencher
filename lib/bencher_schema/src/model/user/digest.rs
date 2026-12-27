@@ -10,14 +10,14 @@ use bencher_json::{
 };
 use bencher_token::{TokenError, TokenKey};
 use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _,
+    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
+    QueryDsl as _, RunQueryDsl as _,
     dsl::{count_star, sql},
     sql_types::{BigInt, Bool},
 };
 use url::Url;
 
-use super::{QueryUser, UserId};
+use super::{QueryUser, UserId, gets_alert_emails};
 use crate::{
     context::{AlertDigestBody, Body, DbConnection, Message, list_unsubscribe_url},
     macros::sql::max,
@@ -57,9 +57,7 @@ pub struct Digest {
 impl Digest {
     /// Every user whose digest is due at `now`, with what it lists.
     pub fn select(conn: &mut DbConnection, now: DateTime) -> diesel::QueryResult<Vec<Self>> {
-        schema::user::table
-            .filter(schema::user::digest.eq(AlertDigest::Daily))
-            .filter(schema::user::locked.eq(false))
+        recipients()
             .order(schema::user::id)
             .load::<QueryUser>(conn)?
             .into_iter()
@@ -73,6 +71,17 @@ impl Digest {
                 })
             })
             .collect()
+    }
+
+    /// Whether the user still gets the digest, at the email they had when it was selected.
+    pub fn is_wanted(&self, conn: &mut DbConnection) -> diesel::QueryResult<bool> {
+        recipients()
+            .filter(schema::user::id.eq(self.user.id))
+            .filter(schema::user::email.eq(&self.user.email))
+            .select(schema::user::id)
+            .first::<UserId>(conn)
+            .optional()
+            .map(|user| user.is_some())
     }
 
     /// The email of the digest, with a link that turns it off.
@@ -94,8 +103,8 @@ impl Digest {
         })
     }
 
-    /// Move the user's mark to the end of the window, unless a return to the digest or an unlock
-    /// has already moved it later.
+    /// Move the user's mark to the end of the window, unless a return to the digest, an unlock, or
+    /// a verification has already moved it later.
     pub fn mark(&self, conn: &mut DbConnection) -> diesel::QueryResult<()> {
         diesel::update(schema::user::table.filter(schema::user::id.eq(self.user.id)))
             .set(
@@ -104,6 +113,15 @@ impl Digest {
             .execute(conn)
             .map(drop)
     }
+}
+
+/// The users who get the digest.
+#[diesel::dsl::auto_type]
+fn recipients() -> _ {
+    let daily: AlertDigest = AlertDigest::Daily;
+    schema::user::table
+        .filter(schema::user::digest.eq(daily))
+        .filter(gets_alert_emails())
 }
 
 /// Turn the user's digest off, and change nothing else of theirs. Whether the user exists.
@@ -872,7 +890,7 @@ mod tests {
                     model::ModelId,
                 },
             },
-            user::UserId,
+            user::{QueryUser, UserId},
         },
         schema,
         test_util::{
@@ -1130,9 +1148,10 @@ mod tests {
         );
     }
 
-    // A user who opted out and a locked user get no digest, even with new alerts.
+    // A user who opted out, a locked user, and one with no verified email get no digest, even with
+    // new alerts.
     #[test]
-    fn never_and_locked_are_not_due() {
+    fn never_locked_and_unverified_are_not_due() {
         let mut conn = setup_test_db();
         let organization = organization(&mut conn);
         let (project, project_uuid) = project(&mut conn, organization, "Project");
@@ -1141,7 +1160,8 @@ mod tests {
         let daily = user(&mut conn, "UTC", 14, start());
         let never = user(&mut conn, "UTC", 14, start());
         let locked = user(&mut conn, "UTC", 14, start());
-        for user in [daily, never, locked] {
+        let unverified = user(&mut conn, "UTC", 14, start());
+        for user in [daily, never, locked, unverified] {
             member(&mut conn, user, organization);
         }
         diesel::update(schema::user::table.filter(schema::user::id.eq(never)))
@@ -1152,10 +1172,55 @@ mod tests {
             .set(schema::user::locked.eq(true))
             .execute(&mut conn)
             .unwrap();
+        set_email_verified(&mut conn, unverified, None);
 
         assert_eq!(
             summary(&Digest::select(&mut conn, now()).unwrap()),
             vec![(daily, window(), vec![(project_uuid, vec![new], 0, 0)])]
+        );
+    }
+
+    // The first digest after a user's email is verified has only the alerts since. A user whose
+    // email was proved or is assumed gets every alert since their last digest, and loses none when
+    // they sign in.
+    // Kills a verification that keeps the mark of a user who had none, one that moves every mark,
+    // one that takes an assumed email for none, and a digest that needs a proof.
+    #[test]
+    fn only_a_first_verification_moves_the_mark() {
+        let mut conn = setup_test_db();
+        let organization = organization(&mut conn);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let before = alert(&mut conn, &dims, start() + minutes(1), 30.0, upper(10.0));
+        let signed_in = start() + minutes(10);
+        let after = alert(&mut conn, &dims, start() + minutes(20), 20.0, upper(10.0));
+        let unverified = user(&mut conn, "UTC", 14, start());
+        let verified = user(&mut conn, "UTC", 14, start());
+        let assumed = user(&mut conn, "UTC", 14, start());
+        let signed_out = user(&mut conn, "UTC", 14, start());
+        set_email_verified(&mut conn, unverified, None);
+        set_email_verified(&mut conn, assumed, Some(0));
+        set_email_verified(&mut conn, signed_out, Some(0));
+        member(&mut conn, signed_out, organization);
+        for user in [unverified, verified, assumed] {
+            member(&mut conn, user, organization);
+            let email = QueryUser::get(&mut conn, user).unwrap().email;
+            QueryUser::verify_email(&mut conn, user, &email, signed_in).unwrap();
+        }
+
+        let since = DigestWindow {
+            start: signed_in,
+            end: end(),
+        };
+        let all = vec![(project_uuid, vec![before, after], 0, 0)];
+        assert_eq!(
+            summary(&Digest::select(&mut conn, now()).unwrap()),
+            vec![
+                (unverified, since, vec![(project_uuid, vec![after], 0, 1)]),
+                (verified, window(), all.clone()),
+                (assumed, window(), all.clone()),
+                (signed_out, window(), all),
+            ]
         );
     }
 
@@ -2292,7 +2357,8 @@ mod tests {
             .collect()
     }
 
-    /// A user who gets the digest daily at `hour` in `time_zone`, last sent through `through`.
+    /// A user with a verified email who gets the digest daily at `hour` in `time_zone`, last sent
+    /// through `through`.
     fn user(
         conn: &mut diesel::SqliteConnection,
         time_zone: &str,
@@ -2306,6 +2372,7 @@ mod tests {
                 schema::user::name.eq("User"),
                 schema::user::slug.eq(uuid.to_string()),
                 schema::user::email.eq(format!("{uuid}@example.com")),
+                schema::user::email_verified.eq(DateTime::TEST),
                 schema::user::time_zone.eq(time_zone.parse::<bencher_json::TimeZone>().unwrap()),
                 schema::user::digest.eq(AlertDigest::Daily),
                 schema::user::digest_hour.eq(bencher_json::Hour::try_from(hour).unwrap()),
@@ -2320,6 +2387,13 @@ mod tests {
         diesel::select(last_insert_rowid())
             .get_result(conn)
             .unwrap()
+    }
+
+    fn set_email_verified(conn: &mut diesel::SqliteConnection, user: UserId, at: Option<i64>) {
+        diesel::update(schema::user::table.filter(schema::user::id.eq(user)))
+            .set(schema::user::email_verified.eq(at))
+            .execute(conn)
+            .unwrap();
     }
 
     fn organization(conn: &mut diesel::SqliteConnection) -> OrganizationId {

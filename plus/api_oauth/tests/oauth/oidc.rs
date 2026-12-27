@@ -89,8 +89,8 @@ async fn userinfo_names_the_user_by_uuid() {
     assert_eq!(info, json!({ "sub": user.uuid }));
 }
 
-// Kills a server admin's change of the email that keeps the old address's proof, and an email
-// link that is not counted as proof.
+// Kills a server admin's change of the email that keeps the old address's proof, an assumed email
+// that counts as proof, and an email link that does not.
 #[tokio::test]
 async fn email_verified_follows_proof_of_the_address() {
     let harness = Harness::new(SigningKey::Configured).await;
@@ -113,6 +113,10 @@ async fn email_verified_follows_proof_of_the_address() {
     assert_eq!(info.get("email"), Some(&json!("moved@example.com")));
     assert_eq!(info.get("email_verified"), Some(&json!(false)));
 
+    harness.set_email_verified(&user, Some(0));
+    let info = harness.userinfo_ok(&access_token).await;
+    assert_eq!(info.get("email_verified"), Some(&json!(false)));
+
     harness
         .server
         .sign_in_by_email("moved@example.com", &harness.log)
@@ -121,39 +125,29 @@ async fn email_verified_follows_proof_of_the_address() {
     assert_eq!(info.get("email_verified"), Some(&json!(true)));
 }
 
-// Kills counting any credential at consent as proof of the address: only a session is, since one
-// is only minted for an address its user proved they hold, and only when it approves.
+// An approval says who the user is, and not that they hold their email, by a session, such as that
+// of a provider account with another address, or by a key.
+// Kills counting any credential at consent as proof of the address.
 #[tokio::test]
-async fn consent_verifies_the_email_only_with_a_session() {
+async fn consent_never_verifies_the_email() {
     let harness = Harness::new(SigningKey::Configured).await;
     let user = harness
         .server
         .signup("Approver", "approver@example.com")
         .await;
-
-    harness.unverify(&user);
-    let request = harness.request("projects:read").await;
-    assert_eq!(
-        harness.answer_in_session(&request, &user).await.status(),
-        StatusCode::OK
-    );
-    assert!(harness.email_verified(&user).is_some());
-
-    harness.unverify(&user);
-    assert_eq!(
-        harness.answer_in_session(&request, &user).await.status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        harness.email_verified(&user),
-        None,
-        "only an approval records the proof"
-    );
-
-    harness.unverify(&user);
     let key = harness.create_user_key(&user).await;
-    harness.code("projects:read", &key).await;
-    assert_eq!(harness.email_verified(&user), None);
+
+    for unproved in [None, Some(0)] {
+        harness.set_email_verified(&user, unproved);
+        let request = harness.request("projects:read").await;
+        assert_eq!(
+            harness.answer_in_session(&request, &user).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(harness.email_verified(&user), unproved);
+        harness.code("projects:read", &key).await;
+        assert_eq!(harness.email_verified(&user), unproved);
+    }
 }
 
 // Kills serving user info for a token that was not granted `openid`, or for no valid token.
@@ -763,7 +757,7 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn email_verified(&self, user: &TestUser) -> Option<DateTime> {
+    fn email_verified(&self, user: &TestUser) -> Option<i64> {
         schema::user::table
             .filter(schema::user::uuid.eq(&user.uuid))
             .select(schema::user::email_verified)
@@ -772,11 +766,11 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn unverify(&self, user: &TestUser) {
+    fn set_email_verified(&self, user: &TestUser, at: Option<i64>) {
         diesel::update(schema::user::table.filter(schema::user::uuid.eq(&user.uuid)))
-            .set(schema::user::email_verified.eq(None::<DateTime>))
+            .set(schema::user::email_verified.eq(at))
             .execute(&mut self.server.db_conn())
-            .expect("Failed to unverify the user");
+            .expect("Failed to set when the email was verified");
     }
 }
 
