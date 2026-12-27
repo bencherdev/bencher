@@ -4,18 +4,25 @@
 //! on the same testbed and spec.
 
 use bencher_json::{
-    ArtifactPath, DateTime, JsonArtifact, JsonJobConfig, ParameterValue,
-    project::profile::{JsonBaseProfile, JsonReportProfile, MissingBaseReason},
+    ArtifactPath, DateTime, ImageReference, JsonArtifact, ParameterValue,
+    project::{
+        profile::{JsonBaseProfile, JsonReportProfile, MissingBaseReason},
+        report::Iteration,
+    },
+    runner::job::profile_iteration,
 };
 use diesel::{
     Connection as _, ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _,
     OptionalExtension as _, QueryDsl as _, QueryResult, RunQueryDsl, SelectableHelper as _,
-    dsl::{exists, not},
+    deserialize::{self, FromSql, FromSqlRow},
+    dsl::{exists, not, sql},
+    expression::SqlLiteral,
     query_builder::{AstPass, Query, QueryFragment, QueryId},
     sql_types::{BigInt, Bool, Integer, Nullable, Text},
-    sqlite::Sqlite,
+    sqlite::{Sqlite, SqliteValue},
 };
 use dropshot::HttpError;
+use serde::Deserialize;
 
 use super::{
     QueryProject,
@@ -36,8 +43,12 @@ use crate::{
 const MAX_VERSIONS: u16 = 256;
 /// How many of them it reads the reports of at a time, since the next profile is mostly near.
 const STEP: usize = 16;
+/// The most reports on them and the testbed that it reads, with a profile or not.
+const MAX_REPORTS: usize = 1 << 16;
 /// The most profiles on them that it reads, of every image and command.
 const MAX_PROFILES: i64 = 1024;
+/// The most bytes of the configs of the jobs of those profiles that it reads.
+const MAX_CONFIG_BYTES: i64 = 1 << 24;
 
 /// A report, as the search for the base of its profile needs it.
 #[derive(Debug, Clone, Copy)]
@@ -136,8 +147,8 @@ impl ProfiledReport {
         };
         let config = schema::job::table
             .filter(schema::job::report_id.eq(self.id))
-            .select(schema::job::config)
-            .first::<JsonJobConfig>(conn)
+            .select(ComparedConfig::column())
+            .first::<ComparedConfig>(conn)
             .optional()?;
         let Some(benchmark) = config.as_ref().and_then(ProfiledBenchmark::new) else {
             return Ok(Err(none));
@@ -204,11 +215,36 @@ pub struct ProfiledBenchmark {
 
 impl ProfiledBenchmark {
     /// The benchmark of the job's counts, or `None` for a job whose image or command names none.
-    pub fn new(config: &JsonJobConfig) -> Option<Self> {
+    fn new(config: &ComparedConfig) -> Option<Self> {
         Some(Self {
             repository: config.image.as_ref()?.repository_path().to_owned(),
-            command: command_parameter(config).ok()?,
+            command: command_parameter(config.entrypoint.as_deref(), config.cmd.as_deref()).ok()?,
         })
+    }
+}
+
+/// What a search compares of a job's config. SQLite reads it out, so no other part of the config is
+/// held or checked.
+#[derive(Debug, Deserialize, FromSqlRow)]
+struct ComparedConfig {
+    image: Option<ImageReference>,
+    entrypoint: Option<Vec<String>>,
+    cmd: Option<Vec<String>>,
+    iter: Option<Iteration>,
+    profile: Option<bool>,
+}
+
+impl ComparedConfig {
+    /// A JSON array of the fields, in their order.
+    fn column() -> SqlLiteral<Text> {
+        sql("json_extract(job.config, '$.image', '$.entrypoint', '$.cmd', '$.iter', '$.profile')")
+    }
+}
+
+impl FromSql<Text, Sqlite> for ComparedConfig {
+    fn from_sql(bytes: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+        let json = <String as FromSql<Text, Sqlite>>::from_sql(bytes)?;
+        Ok(serde_json::from_str(&json)?)
     }
 }
 
@@ -300,7 +336,9 @@ impl<'a> ProfileSearch<'a> {
             versions,
             has_more,
             walked: 0,
+            reports_left: MAX_REPORTS,
             left: MAX_PROFILES,
+            bytes_left: MAX_CONFIG_BYTES,
         })
     }
 
@@ -346,8 +384,12 @@ pub struct ProfileWalk<'a> {
     /// Whether there are more versions than it walks.
     has_more: bool,
     walked: usize,
-    /// How many more profiles it may read.
+    /// How many more reports it may read.
+    reports_left: usize,
+    /// How many more profiles it may read, none once it reached any of its limits.
     left: i64,
+    /// How many more bytes of configs it may read.
+    bytes_left: i64,
 }
 
 /// A profile that a walk read.
@@ -372,6 +414,18 @@ impl ProfileWalk<'_> {
         let (Some(&oldest), Some(&newest)) = (versions.iter().min(), versions.iter().max()) else {
             return Ok(Vec::new());
         };
+        // Read from the index alone, since the query below reads each of them whole.
+        let reports = schema::report::table
+            .filter(schema::report::version_id.eq_any(versions))
+            .filter(schema::report::testbed_id.eq(self.search.testbed_id))
+            .select(schema::report::id)
+            .limit(i64::try_from(self.reports_left + 1).unwrap_or(i64::MAX))
+            .load::<ReportId>(conn)?;
+        let Some(reports_left) = self.reports_left.checked_sub(reports.len()) else {
+            self.left = 0;
+            return Ok(Vec::new());
+        };
+        self.reports_left = reports_left;
         let query = SearchQuery {
             search: self.search,
             path: ArtifactPath::profile(),
@@ -379,21 +433,24 @@ impl ProfileWalk<'_> {
             newest,
             left: self.left,
         };
-        let profiles: Vec<_> = query
-            .load::<(ArtifactId, JobId, i32, bool, VersionId)>(conn)?
-            .into_iter()
-            .map(|(artifact_id, job_id, iteration, is_evicted, version_id)| {
-                let before = versions.iter().take_while(|&&each| each != version_id);
-                WalkedProfile {
-                    artifact_id,
-                    job_id,
-                    iteration,
-                    is_evicted,
-                    distance: start + before.count(),
-                }
-            })
-            .collect();
-        self.left -= i64::try_from(profiles.len()).unwrap_or(self.left);
+        let rows = query.load::<(ArtifactId, JobId, i32, bool, VersionId, i64)>(conn)?;
+        let mut profiles = Vec::with_capacity(rows.len());
+        for (artifact_id, job_id, iteration, is_evicted, version_id, config_bytes) in rows {
+            if config_bytes > self.bytes_left {
+                self.left = 0;
+                break;
+            }
+            self.bytes_left -= config_bytes;
+            self.left -= 1;
+            let before = versions.iter().take_while(|&&each| each != version_id);
+            profiles.push(WalkedProfile {
+                artifact_id,
+                job_id,
+                iteration,
+                is_evicted,
+                distance: start + before.count(),
+            });
+        }
         Ok(profiles)
     }
 
@@ -406,7 +463,7 @@ impl ProfileWalk<'_> {
         self.left == 0 || self.walked == self.versions.len()
     }
 
-    /// Whether it ends before it read every profile: on the most versions or profiles it may read.
+    /// Whether it ends before it read every profile, on one of its limits.
     pub fn is_cut(&self) -> bool {
         self.left == 0 || self.has_more
     }
@@ -415,11 +472,12 @@ impl ProfileWalk<'_> {
 impl WalkedProfile {
     /// What the profile is of, or `None` for a file that its job left at the path of a profile.
     pub fn benchmark(self, conn: &mut DbConnection) -> QueryResult<Option<ProfiledBenchmark>> {
-        let config: JsonJobConfig = schema::job::table
+        let config: ComparedConfig = schema::job::table
             .filter(schema::job::id.eq(self.job_id))
-            .select(schema::job::config)
+            .select(ComparedConfig::column())
             .first(conn)?;
-        let took_profile = usize::try_from(self.iteration).ok() == config.profile_iteration();
+        let took_profile =
+            usize::try_from(self.iteration).ok() == profile_iteration(config.profile, config.iter);
         Ok(took_profile
             .then(|| ProfiledBenchmark::new(&config))
             .flatten())
@@ -427,7 +485,7 @@ impl WalkedProfile {
 }
 
 /// The profiles on some of its versions that the search may want, in its order, each with its job,
-/// its execution's number, whether it was evicted, and its version.
+/// its execution's number, whether it was evicted, its version, and the bytes of its job's config.
 struct SearchQuery<'a> {
     search: ProfileSearch<'a>,
     path: ArtifactPath,
@@ -438,7 +496,7 @@ struct SearchQuery<'a> {
 }
 
 impl Query for SearchQuery<'_> {
-    type SqlType = (Integer, Integer, Integer, Bool, Integer);
+    type SqlType = (Integer, Integer, Integer, Bool, Integer, BigInt);
 }
 
 impl QueryId for SearchQuery<'_> {
@@ -473,14 +531,16 @@ impl QueryFragment<Sqlite> for SearchQuery<'_> {
             | SearchedVersions::BeforeStep { .. } => "DESC",
             SearchedVersions::FromStep { .. } => "ASC",
         };
-        // Read from the versions down, or SQLite may start from every report of the spec.
+        // Read from the versions down, or SQLite may start from every report of the spec. It reads
+        // the bytes of a config from the row's header, and not the config.
         pass.push_sql(
             "SELECT artifact.id, job_execution.job_id, job_execution.iteration, \
-             artifact.evicted IS NOT NULL, report.version_id \
+             artifact.evicted IS NOT NULL, report.version_id, octet_length(job.config) \
              FROM head_version AS searched \
              CROSS JOIN report INDEXED BY index_report_version_testbed \
              CROSS JOIN job_execution \
              CROSS JOIN artifact \
+             CROSS JOIN job \
              WHERE searched.head_id = ",
         );
         pass.push_bind_param::<Integer, _>(head_id)?;
@@ -515,6 +575,7 @@ impl QueryFragment<Sqlite> for SearchQuery<'_> {
             " AND job_execution.report_id = report.id \
              AND job_execution.iteration = (SELECT max(each.iteration) FROM job_execution AS each \
              WHERE each.job_id = job_execution.job_id) \
+             AND job.id = job_execution.job_id \
              AND artifact.job_execution_id = job_execution.id AND artifact.path = ",
         );
         pass.push_bind_param::<Text, _>(path)?;
@@ -590,9 +651,12 @@ fn base_json(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
+    use std::{
+        iter,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
     };
 
     use bencher_json::{DateTime, project::profile::MissingBaseReason};
@@ -604,8 +668,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{
-        FoundProfile, MAX_PROFILES, MAX_VERSIONS, ProfileSearch, ProfiledBenchmark, ProfiledReport,
-        SearchedReports, SearchedVersions,
+        FoundProfile, MAX_PROFILES, MAX_REPORTS, MAX_VERSIONS, ProfileSearch, ProfiledBenchmark,
+        ProfiledReport, STEP, SearchedReports, SearchedVersions,
     };
     use crate::{
         context::DbConnection,
@@ -795,6 +859,51 @@ mod tests {
                 .unwrap();
         }
 
+        /// Give the report's job an environment.
+        fn set_env(&mut self, report: ProfiledReport, env: &serde_json::Value) {
+            let config: String = schema::job::table
+                .filter(schema::job::report_id.eq(report.id))
+                .select(schema::job::config)
+                .first(&mut self.conn)
+                .unwrap();
+            let mut config: serde_json::Value = serde_json::from_str(&config).unwrap();
+            config["env"] = env.clone();
+            diesel::update(schema::job::table.filter(schema::job::report_id.eq(report.id)))
+                .set(schema::job::config.eq(config.to_string()))
+                .execute(&mut self.conn)
+                .unwrap();
+        }
+
+        /// Give `Main` so many new versions that a search from the newest one, which it returns,
+        /// reads them and none before them in its first step.
+        fn pass_a_step(&mut self) -> usize {
+            for n in 0..STEP {
+                let n = u32::try_from(n).unwrap();
+                let version =
+                    create_version(&mut self.conn, self.project_id, &uuid(5000 + n), 9, None);
+                create_head_version(&mut self.conn, self.heads[0], version);
+                self.versions.push(version);
+            }
+            self.versions.len() - 1
+        }
+
+        /// Store so many more reports of the report's branch, version, and testbed, with no job.
+        fn repeat(&mut self, report: ProfiledReport, count: i32) {
+            self.next += 1;
+            let (id, prefix) = (i32::from(report.id), self.next);
+            self.conn
+                .batch_execute(&format!(
+                    "WITH RECURSIVE count(n) AS \
+                     (SELECT 1 UNION ALL SELECT n + 1 FROM count WHERE n < {count}) \
+                     INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, \
+                     adapter, start_time, end_time, created) \
+                     SELECT printf('%08d-0000-0000-0000-%012d', {prefix}, n), project_id, head_id, \
+                     version_id, testbed_id, adapter, start_time, end_time, created \
+                     FROM count, report WHERE report.id = {id}"
+                ))
+                .unwrap();
+        }
+
         fn store(&mut self, stored: Stored) -> (ProfiledReport, ArtifactId) {
             self.next += 1;
             let head_id = self.head(stored.on);
@@ -871,6 +980,11 @@ mod tests {
         ..stored(On::Main, 4)
     };
     const OLDER: Stored = stored(On::Main, 1);
+    /// At the same version, of another command.
+    const ANOTHER: Stored = Stored {
+        command: &["bench"],
+        ..OLDER
+    };
     const START: Stored = stored(On::Main, 3);
     const NONE: Result<usize, MissingBaseReason> = Err(MissingBaseReason::NoneAtStartPoint);
 
@@ -1322,26 +1436,97 @@ mod tests {
         }
     }
 
-    /// Kills: a search that reads every profile of a branch that takes many, and one that says
-    /// there is none when it ended before it read them all.
+    /// Kills: a search that reads every profile of a branch that takes many, one that starts the
+    /// count again at each of its steps, and one that says there is none when it ended before it
+    /// read them all.
     #[test]
     fn a_search_that_ends_before_it_read_every_profile_does_not_know() {
-        const LATEST: Stored = Stored {
-            start: 10,
-            ..stored(On::Main, 5)
-        };
-        const ANOTHER: Stored = Stored {
-            command: &["bench"],
-            ..stored(On::Main, 4)
-        };
+        let half = usize::try_from(MAX_PROFILES >> 1).unwrap();
         let mut lab = Lab::new();
         let (_, held) = lab.store(OLDER);
-        for _ in 1..MAX_PROFILES {
-            lab.store(ANOTHER);
+        let version = lab.pass_a_step();
+        let newer = Stored { version, ..ANOTHER };
+        for stored in iter::repeat_n(newer, half).chain(iter::repeat_n(ANOTHER, half - 1)) {
+            lab.store(stored);
         }
-        let (report, _) = lab.store(LATEST);
+        let (report, _) = lab.store(Stored {
+            start: 10,
+            ..stored(On::Main, version)
+        });
         assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
         lab.store(ANOTHER);
+        assert_eq!(
+            report.base(&mut lab.conn).unwrap(),
+            Err(MissingBaseReason::Other)
+        );
+    }
+
+    /// Kills: a search that reads the configs of jobs of any size, one that starts the count of
+    /// their bytes again at each of its steps, and one that says there is no profile when it ended
+    /// before it read them all.
+    #[test]
+    fn a_search_reads_a_bounded_number_of_bytes_of_configs() {
+        let env = serde_json::json!({ "PAD": "x".repeat(1 << 20) });
+        let mut lab = Lab::new();
+        let (_, held) = lab.store(OLDER);
+        let version = lab.pass_a_step();
+        let newer = Stored { version, ..ANOTHER };
+        for stored in iter::repeat_n(newer, 8).chain(iter::repeat_n(ANOTHER, 7)) {
+            let (report, _) = lab.store(stored);
+            lab.set_env(report, &env);
+        }
+        let (report, _) = lab.store(Stored {
+            start: 10,
+            ..stored(On::Main, version)
+        });
+        assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
+        let (another, _) = lab.store(ANOTHER);
+        lab.set_env(another, &env);
+        assert_eq!(
+            report.base(&mut lab.conn).unwrap(),
+            Err(MissingBaseReason::Other)
+        );
+    }
+
+    /// Kills: a search that parses more of a job's config than it compares, which fails on a part
+    /// that a new job may not have.
+    #[test]
+    fn a_search_parses_only_what_it_compares_of_a_config() {
+        let mut lab = Lab::new();
+        let (near, held) = lab.store(START);
+        let env: serde_json::Map<_, _> = (0..=bencher_json::MAX_ENV_LEN)
+            .map(|n| (n.to_string(), serde_json::Value::from("")))
+            .collect();
+        let env = serde_json::Value::from(env);
+        lab.set_env(near, &env);
+        let (report, _) = lab.store(UNDER);
+        lab.set_env(report, &env);
+        assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
+    }
+
+    /// Kills: a search that reads every report of the versions that many share, with no profile on
+    /// them to count, one that starts the count again at each of its steps, one that counts the
+    /// reports of another testbed, and one that says there is no profile past them.
+    #[test]
+    fn a_search_reads_a_bounded_number_of_reports() {
+        let half = i32::try_from(MAX_REPORTS >> 1).unwrap();
+        let mut lab = Lab::new();
+        let (older, held) = lab.store(OLDER);
+        let (elsewhere, _) = lab.store(Stored {
+            testbed: 1,
+            ..OLDER
+        });
+        let version = lab.pass_a_step();
+        let (report, _) = lab.store(Stored {
+            start: 10,
+            ..stored(On::Main, version)
+        });
+        for report in [report, older] {
+            lab.repeat(report, half - 1);
+        }
+        lab.repeat(elsewhere, 2 * half);
+        assert_eq!(report.base(&mut lab.conn).unwrap(), Ok(held));
+        lab.repeat(older, 1);
         assert_eq!(
             report.base(&mut lab.conn).unwrap(),
             Err(MissingBaseReason::Other)

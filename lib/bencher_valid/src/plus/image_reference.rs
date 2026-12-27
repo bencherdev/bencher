@@ -223,6 +223,12 @@ impl schemars::JsonSchema for ImageReference {
     }
 }
 
+impl AsRef<str> for ImageReference {
+    fn as_ref(&self) -> &str {
+        &self.raw
+    }
+}
+
 impl From<ImageReference> for String {
     fn from(image_reference: ImageReference) -> Self {
         image_reference.raw

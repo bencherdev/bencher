@@ -34,7 +34,10 @@ use bencher_schema::{
     },
     schema,
 };
-use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    connection::SimpleConnection as _,
+};
 use futures::FutureExt as _;
 use http::StatusCode;
 
@@ -827,6 +830,85 @@ async fn reports_list_expand_true_includes_full_report() {
         assert_eq!(iteration.len(), counts.benchmarks as usize);
     }
     assert_eq!(alerts.len(), report.counts.alerts.total as usize);
+}
+
+/// Give a report so many more results, each of 1 metric in an iteration of its own.
+fn grow_report(server: &TestServer, report: ReportUuid, count: u32) {
+    server
+        .db_conn()
+        .batch_execute(&format!(
+            "WITH RECURSIVE count(n) AS \
+             (SELECT 1 UNION ALL SELECT n + 1 FROM count WHERE n < {count}) \
+             INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id) \
+             SELECT printf('00000000-0000-0000-0001-%012d', n), report_id, iteration + n, \
+             benchmark_id, variant_id \
+             FROM count, report_benchmark JOIN report ON report.id = report_id \
+             WHERE report.uuid = '{report}'; \
+             INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value) \
+             SELECT printf('00000000-0000-0000-0002-%012d', added.id), added.id, \
+             metric.measure_id, metric.name, metric.value \
+             FROM report JOIN report_benchmark AS added ON added.report_id = report.id \
+             CROSS JOIN report_benchmark AS first ON first.report_id = report.id \
+             AND first.iteration = 0 \
+             JOIN metric ON metric.report_benchmark_id = first.id \
+             WHERE report.uuid = '{report}' AND added.iteration > 0"
+        ))
+        .expect("Failed to grow the report");
+}
+
+// GET /v0/projects/{project}/reports?expand=true - kills a page that expands every report however
+// many metrics they hold, one that expands a later report past the one that did not fit, and one
+// that leaves such a report out
+#[tokio::test]
+async fn reports_list_expands_up_to_a_limit() {
+    let server = TestServer::new().await;
+    let (token, slug) = ingest_project(&server, "expandlimit").await;
+    let mut posted = Vec::new();
+    for minute in 0..3 {
+        let report = adapted_report("json", BMF_V0, minute);
+        posted.push(post_report_body(&server, &token, &slug, &report).await.uuid);
+    }
+    let [oldest, middle, newest] = posted.as_slice() else {
+        panic!("3 reports");
+    };
+    let expanded = async || {
+        let resp = server
+            .client
+            .get(server.api_url(&format!("/v0/projects/{slug}/reports?expand=true")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()["X-Total-Count"], "3");
+        let reports: JsonReports = resp.json().await.expect("Failed to parse response");
+        reports
+            .0
+            .iter()
+            .map(|report| {
+                assert_eq!(report.results.is_some(), report.alerts.is_some());
+                let iterations = report.counts.results.len();
+                (report.uuid, report.results.is_some(), iterations)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        expanded().await,
+        [(*newest, true, 1), (*middle, true, 1), (*oldest, true, 1)]
+    );
+    // With the newest report's metric, 1 more than a page expands.
+    grow_report(&server, *middle, (1 << 16) - 1);
+    assert_eq!(
+        expanded().await,
+        [
+            (*newest, true, 1),
+            (*middle, false, 1 << 16),
+            (*oldest, false, 1)
+        ]
+    );
 }
 
 // GET /v0/projects/{project}/reports/{report} - always returns the full report

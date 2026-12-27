@@ -3626,7 +3626,7 @@
               {
                 "id": "expand",
                 "long": "expand",
-                "help": "Include the full results and alerts for each report"
+                "help": "Include the full results and alerts for each report, until the page reaches its limit"
               }
             ],
             "backend": [

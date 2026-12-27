@@ -52,7 +52,7 @@ pub struct CliReportList {
     #[clap(long)]
     pub archived: bool,
 
-    /// Include the full results and alerts for each report
+    /// Include the full results and alerts for each report, until the page reaches its limit
     #[clap(long)]
     pub expand: bool,
 

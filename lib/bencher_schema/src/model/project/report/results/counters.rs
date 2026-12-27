@@ -79,7 +79,7 @@ impl RunnerCounters {
                 return Self::default();
             },
         };
-        let command = match command_parameter(config) {
+        let command = match command_parameter(config.entrypoint.as_deref(), config.cmd.as_deref()) {
             Ok(command) => command,
             Err(e) => {
                 slog::warn!(log, "Counters left out: the job's command is no parameter value"; "error" => %e);
@@ -195,18 +195,16 @@ const CUT: &str = "... ";
 /// that sets no entrypoint and an empty list of arguments clears the image's own, which its value
 /// says with a pair of parentheses, as an argument that holds one is quoted.
 pub(crate) fn command_parameter(
-    config: &JsonJobConfig,
+    entrypoint: Option<&[String]>,
+    cmd: Option<&[String]>,
 ) -> Result<ParameterValue, bencher_json::ValidError> {
-    let entrypoint = config
-        .entrypoint
-        .as_ref()
-        .map(|words| format!("[{}]", quote_all(words)));
-    let arguments = match (&config.entrypoint, config.cmd.as_deref()) {
+    let arguments = match (entrypoint, cmd) {
         (None, Some([])) => Some("()".to_owned()),
         (Some(_), Some([])) | (_, None) => None,
         (_, Some(words)) => Some(quote_all(words)),
     };
     let command = entrypoint
+        .map(|words| format!("[{}]", quote_all(words)))
         .into_iter()
         .chain(arguments)
         .collect::<Vec<_>>()
@@ -367,7 +365,9 @@ mod tests {
             "env": { "TOKEN": "hush" },
         }))
         .unwrap();
-        command_parameter(&config).unwrap().to_string()
+        command_parameter(config.entrypoint.as_deref(), config.cmd.as_deref())
+            .unwrap()
+            .to_string()
     }
 
     // Kills a command that drops the entrypoint or the arguments, that joins 2 argument lists

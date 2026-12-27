@@ -296,7 +296,7 @@
 	"End time (seconds since epoch)": "終了時刻 (エポックからの秒数)",
 	"Date time of the report": "レポートの日時",
 	"Filter for reports with an archived branch or testbed": "アーカイブされたブランチまたはテストベッドを持つレポートで絞り込みます",
-	"Include the full results and alerts for each report": "各レポートの完全な結果とアラートを含めます",
+	"Include the full results and alerts for each report, until the page reaches its limit": "ページが上限に達するまで、各レポートの完全な結果とアラートを含めます",
 	"Create a report": "レポートを作成する",
 	"`git` commit hash": "`git`コミットハッシュ",
 	"Use the specified full `git` hash as the start point for `branch` (requires: `--start-point-branch`). If `branch` already exists and the start point hash is different, a new branch will be created": "指定した完全な`git`ハッシュを`branch`の開始ポイントとして使用します (必須: `--start-point-branch`)。`branch`が既に存在し、開始ポイントのハッシュが異なる場合は、新しいブランチが作成されます",

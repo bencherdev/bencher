@@ -296,7 +296,7 @@
 	"End time (seconds since epoch)": "Heure de fin (secondes depuis l'epoch)",
 	"Date time of the report": "Date et heure du rapport",
 	"Filter for reports with an archived branch or testbed": "Filtrer les rapports avec une branche ou un banc d'essai archivé",
-	"Include the full results and alerts for each report": "Inclure les résultats complets et les alertes de chaque rapport",
+	"Include the full results and alerts for each report, until the page reaches its limit": "Inclure les résultats complets et les alertes de chaque rapport, jusqu'à ce que la page atteigne sa limite",
 	"Create a report": "Créer un rapport",
 	"`git` commit hash": "Hash de commit `git`",
 	"Use the specified full `git` hash as the start point for `branch` (requires: `--start-point-branch`). If `branch` already exists and the start point hash is different, a new branch will be created": "Utiliser le hash `git` complet spécifié comme point de départ pour `branch` (nécessite : `--start-point-branch`). Si `branch` existe déjà et que le hash du point de départ est différent, une nouvelle branche sera créée",

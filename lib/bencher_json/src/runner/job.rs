@@ -202,6 +202,13 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             file_paths.as_ref(),
             env.as_ref(),
         )?;
+        validate_new_job_bytes(
+            &image,
+            entrypoint.as_ref(),
+            cmd.as_ref(),
+            file_paths.as_ref(),
+            env.as_ref(),
+        )?;
         let artifact_paths = checked_artifact_paths(artifact_paths)?;
         Ok(Self {
             image,
@@ -307,7 +314,9 @@ pub const MIN_POLL_TIMEOUT: u32 = PollTimeout::MIN_VALUE;
 /// Maximum poll timeout in seconds.
 pub const MAX_POLL_TIMEOUT: u32 = PollTimeout::MAX_VALUE;
 
-pub use crate::{MAX_CMD_LEN, MAX_ENTRYPOINT_LEN, MAX_ENV_LEN, MAX_FILE_PATHS_LEN};
+pub use crate::{
+    MAX_CMD_LEN, MAX_ENTRYPOINT_LEN, MAX_ENV_LEN, MAX_FILE_PATHS_LEN, MAX_NEW_JOB_BYTES,
+};
 
 /// Request to claim a job (runner agent endpoint)
 #[typeshare::typeshare]
@@ -379,6 +388,10 @@ pub enum JobConfigError {
     ArtifactPathsTooLong(usize),
     #[error("env length {0} exceeds maximum {MAX_ENV_LEN}")]
     EnvTooLong(usize),
+    #[error(
+        "image, entrypoint, cmd, file_paths, and env hold {0} bytes together, which exceeds maximum {MAX_NEW_JOB_BYTES}"
+    )]
+    TooManyBytes(usize),
     #[error("a job reports through its callback or through GitHub, not both")]
     CallbackAndGitHub,
 }
@@ -408,6 +421,29 @@ fn validate_collection_sizes(
         && env.len() > MAX_ENV_LEN
     {
         return Err(JobConfigError::EnvTooLong(env.len()));
+    }
+    Ok(())
+}
+
+/// Only for a new job: a stored one stays readable, whatever its size.
+fn validate_new_job_bytes(
+    image: &ImageReference,
+    entrypoint: Option<&Vec<String>>,
+    cmd: Option<&Vec<String>>,
+    file_paths: Option<&Vec<Utf8PathBuf>>,
+    env: Option<&HashMap<String, String>>,
+) -> Result<(), JobConfigError> {
+    let words = entrypoint.into_iter().chain(cmd).flatten();
+    let paths = file_paths.into_iter().flatten().map(|path| path.as_str());
+    let variables = env.into_iter().flatten();
+    let bytes = std::iter::once(image.as_ref())
+        .chain(words.map(String::as_str))
+        .chain(paths)
+        .chain(variables.flat_map(|(name, value)| [name.as_str(), value.as_str()]))
+        .map(str::len)
+        .sum();
+    if bytes > MAX_NEW_JOB_BYTES {
+        return Err(JobConfigError::TooManyBytes(bytes));
     }
     Ok(())
 }
@@ -607,15 +643,24 @@ pub struct JsonJobConfig {
 impl JsonJobConfig {
     /// How many iterations the job measures: its `iter`, and at least 1, so a job is always sent.
     pub fn iterations(&self) -> usize {
-        self.iter.map_or(1, Iteration::as_usize).max(1)
+        iterations(self.iter)
     }
 
     /// The number of the execution that takes the job's profile, or `None` for a job that asks for
     /// no profile. Executions are numbered from 0 as the job's iterations are, so it is the number
     /// after the last iteration's: the job's iteration count.
     pub fn profile_iteration(&self) -> Option<usize> {
-        self.profile.unwrap_or_default().then(|| self.iterations())
+        profile_iteration(self.profile, self.iter)
     }
+}
+
+/// As [`JsonJobConfig::profile_iteration`], from the 2 fields of the config that decide it.
+pub fn profile_iteration(profile: Option<bool>, iter: Option<Iteration>) -> Option<usize> {
+    profile.unwrap_or_default().then(|| iterations(iter))
+}
+
+fn iterations(iter: Option<Iteration>) -> usize {
+    iter.map_or(1, Iteration::as_usize).max(1)
 }
 
 #[cfg(test)]
@@ -805,6 +850,45 @@ mod tests {
                     "{err}"
                 );
             }
+        }
+    }
+
+    // Kills a new job of any size, a limit on each field alone, a sum that leaves out one of the
+    // fields or the names or the values of the variables, and a stored job that no longer reads
+    // because it is larger than a new one may be.
+    #[test]
+    fn a_new_job_holds_a_bounded_number_of_bytes_and_a_stored_one_any() {
+        const WORDS: usize = 6;
+        // Each word of the job has 1 byte, but for a long one.
+        let job = |long: usize, bytes: usize| {
+            let [image, entrypoint, cmd, name, value, file_path]: [String; WORDS] =
+                std::array::from_fn(|word| "x".repeat(if word == long { bytes } else { 1 }));
+            serde_json::json!({
+                "image": image,
+                "entrypoint": [entrypoint],
+                "cmd": [cmd],
+                "env": { name: value },
+                "file_paths": [file_path],
+            })
+        };
+        let rest = MAX_NEW_JOB_BYTES - WORDS + 1;
+        for long in 0..WORDS {
+            serde_json::from_value::<JsonNewRunJob>(job(long, rest)).unwrap();
+
+            let mut over = job(long, rest + 1);
+            let err = serde_json::from_value::<JsonNewRunJob>(over.clone())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("{} bytes", MAX_NEW_JOB_BYTES + 1))
+                    && err.contains(&format!("maximum {MAX_NEW_JOB_BYTES}")),
+                "{long}: {err}"
+            );
+            over["registry"] = "https://registry.bencher.dev".into();
+            over["project"] = ProjectUuid::new().to_string().into();
+            over["digest"] = format!("sha256:{}", "0".repeat(64)).into();
+            over["timeout"] = 3600.into();
+            serde_json::from_value::<JsonJobConfig>(over).unwrap();
         }
     }
 

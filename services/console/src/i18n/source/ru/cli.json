@@ -296,7 +296,7 @@
 	"End time (seconds since epoch)": "Время окончания (секунды с начала эпохи)",
 	"Date time of the report": "Дата и время отчета",
 	"Filter for reports with an archived branch or testbed": "Фильтр отчетов с архивированной веткой или тестовым стендом",
-	"Include the full results and alerts for each report": "Включить полные результаты и оповещения для каждого отчета",
+	"Include the full results and alerts for each report, until the page reaches its limit": "Включить полные результаты и оповещения для каждого отчета, пока страница не достигнет своего лимита",
 	"Create a report": "Создать отчет",
 	"`git` commit hash": "Хеш коммита `git`",
 	"Use the specified full `git` hash as the start point for `branch` (requires: `--start-point-branch`). If `branch` already exists and the start point hash is different, a new branch will be created": "Использовать указанный полный хеш `git` как начальную точку для `branch` (требует: `--start-point-branch`). Если `branch` уже существует и хеш начальной точки отличается, будет создана новая ветка",

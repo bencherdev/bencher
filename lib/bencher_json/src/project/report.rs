@@ -1379,6 +1379,9 @@ pub struct JsonReportMeasure {
     pub boundary: Option<JsonBoundary>,
 }
 
+/// The most thresholds that a metric lists of those whose changepoint models watch its line.
+pub const MAX_CHANGEPOINT_THRESHOLDS: usize = 8;
+
 /// Exactly one `metric` row: the metric's name and value.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1391,7 +1394,7 @@ pub struct JsonReportMetric {
     /// in UUID order: creation order for a `UUIDv7` and deterministic for all.
     /// The order is not a ranking, and the first entry is not a winner.
     pub boundaries: Vec<JsonReportBoundary>,
-    /// Every threshold whose changepoint model watches this metric's line, in UUID order,
+    /// The first 8 thresholds, in UUID order, whose changepoint models watch this metric's line,
     /// omitted when none does.
     /// Unlike `boundaries`, this is the state when the report is read, not when it was created.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1690,7 +1693,7 @@ pub struct JsonReportQueryParams {
     /// If set to `true`, only return reports with an archived branch or testbed.
     /// If not set or set to `false`, only returns reports with non-archived branches and testbeds.
     pub archived: Option<bool>,
-    /// If set to `true`, include the full results and alerts for each report.
+    /// If set to `true`, include the full results and alerts for each report, until the page reaches its limit.
     /// If not set or set to `false`, the results and alerts are omitted and only the counts are included.
     pub expand: Option<bool>,
 }

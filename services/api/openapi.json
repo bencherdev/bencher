@@ -7432,7 +7432,7 @@
           "reports"
         ],
         "summary": "List reports for a project",
-        "description": "List all reports for a project. If the project is public, then the user does not need to be authenticated. If the project is private, then the user must be authenticated and have `view` permissions for the project, or provide a valid project key for the project. By default, the reports are sorted by date time in reverse chronological order. By default, the results and alerts for each report are omitted and only their counts are included. Set the `expand` query param to `true` to include the full results and alerts. The HTTP response header `X-Total-Count` contains the total number of reports.",
+        "description": "List all reports for a project. If the project is public, then the user does not need to be authenticated. If the project is private, then the user must be authenticated and have `view` permissions for the project, or provide a valid project key for the project. By default, the reports are sorted by date time in reverse chronological order. By default, the results and alerts for each report are omitted and only their counts are included. Set the `expand` query param to `true` to include the full results and alerts. An expanded page holds at most 65,536 metrics. A metric counts once for each threshold that checked it, or once when none did, and each time once more for each 512 bytes of its benchmark's name, its parameters, and the threshold's parameters together. The first report is always expanded, even when it holds more. The results and alerts of the first later report that does not fit, and of each report after it, are omitted. View such a report by its UUID to get them. The HTTP response header `X-Total-Count` contains the total number of reports.",
         "operationId": "proj_reports_get",
         "parameters": [
           {
@@ -7527,7 +7527,7 @@
           {
             "in": "query",
             "name": "expand",
-            "description": "If set to `true`, include the full results and alerts for each report. If not set or set to `false`, the results and alerts are omitted and only the counts are included.",
+            "description": "If set to `true`, include the full results and alerts for each report, until the page reaches its limit. If not set or set to `false`, the results and alerts are omitted and only the counts are included.",
             "schema": {
               "nullable": true,
               "type": "boolean"
@@ -19643,7 +19643,7 @@
             }
           },
           "changepoint_thresholds": {
-            "description": "Every threshold whose changepoint model watches this metric's line, in UUID order, omitted when none does. Unlike `boundaries`, this is the state when the report is read, not when it was created.",
+            "description": "The first 8 thresholds, in UUID order, whose changepoint models watch this metric's line, omitted when none does. Unlike `boundaries`, this is the state when the report is read, not when it was created.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ThresholdUuid"

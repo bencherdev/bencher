@@ -296,7 +296,7 @@
 	"End time (seconds since epoch)": "结束时间（自纪元以来的秒数）",
 	"Date time of the report": "报告的日期时间",
 	"Filter for reports with an archived branch or testbed": "筛选分支或测试平台已归档的报告",
-	"Include the full results and alerts for each report": "包含每个报告的完整结果和警报",
+	"Include the full results and alerts for each report, until the page reaches its limit": "包含每个报告的完整结果和警报，直到页面达到上限",
 	"Create a report": "创建报告",
 	"`git` commit hash": "`git` 提交哈希",
 	"Use the specified full `git` hash as the start point for `branch` (requires: `--start-point-branch`). If `branch` already exists and the start point hash is different, a new branch will be created": "使用指定的完整 `git` 哈希作为 `branch` 的起始点（需要：`--start-point-branch`）。如果 `branch` 已存在且起始点哈希不同，则会创建一个新分支",

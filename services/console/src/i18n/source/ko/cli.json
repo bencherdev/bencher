@@ -296,7 +296,7 @@
 	"End time (seconds since epoch)": "종료 시간 (epoch 이후 초)",
 	"Date time of the report": "보고서의 날짜 시간",
 	"Filter for reports with an archived branch or testbed": "보관된 브랜치 또는 테스트베드가 있는 보고서로 필터링합니다",
-	"Include the full results and alerts for each report": "각 보고서의 전체 결과와 경고를 포함합니다",
+	"Include the full results and alerts for each report, until the page reaches its limit": "페이지가 한도에 도달할 때까지 각 보고서의 전체 결과와 경고를 포함합니다",
 	"Create a report": "보고서 생성",
 	"`git` commit hash": "`git` 커밋 해시",
 	"Use the specified full `git` hash as the start point for `branch` (requires: `--start-point-branch`). If `branch` already exists and the start point hash is different, a new branch will be created": "지정한 전체 `git` 해시를 `branch`의 시작점으로 사용합니다 (필요: `--start-point-branch`). `branch`가 이미 존재하고 시작점 해시가 다르면 새 브랜치가 생성됩니다",
