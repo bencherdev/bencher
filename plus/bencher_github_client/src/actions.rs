@@ -14,7 +14,7 @@ use bencher_valid::{
 };
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, errors::ErrorKind};
 use reqwest::{
-    StatusCode,
+    ClientBuilder, StatusCode,
     header::{CACHE_CONTROL, HeaderMap},
     redirect,
 };
@@ -140,13 +140,32 @@ pub struct GitHubRepositoryRead {
 
 impl GitHubActions {
     pub fn new(host: GitHubHost) -> Result<Self, GitHubActionsSetupError> {
+        Self::new_with_client(host, reqwest::Client::builder)
+    }
+
+    /// GitHub Actions for a stand-in for `host` that speaks plain HTTP. It reads none of the
+    /// machine's root certificates, which take a debug build long. OpenSSL reads them even when it
+    /// is to trust none, so a build with both backends uses rustls here.
+    #[cfg(any(test, feature = "test-base-url"))]
+    pub fn new_plain_http(host: GitHubHost) -> Result<Self, GitHubActionsSetupError> {
+        Self::new_with_client(host, || {
+            reqwest::Client::builder()
+                .tls_backend_rustls()
+                .tls_certs_only([])
+        })
+    }
+
+    fn new_with_client(
+        host: GitHubHost,
+        client: fn() -> ClientBuilder,
+    ) -> Result<Self, GitHubActionsSetupError> {
         Ok(Self {
             issuer: host.actions_issuer(),
-            http: key_set_client(KEY_SET_TIMEOUT)?,
+            http: key_set_client(client(), KEY_SET_TIMEOUT)?,
             key_set_url: host.actions_key_set(),
             keys: Mutex::default(),
             asking: tokio::sync::Mutex::default(),
-            api: GitHubApi::for_host(&host).map_err(GitHubActionsSetupError)?,
+            api: GitHubApi::for_host(client(), &host).map_err(GitHubActionsSetupError)?,
             client: None,
             repositories: Mutex::default(),
             host,
@@ -170,19 +189,20 @@ impl GitHubActions {
 
     /// Sends every request to `base` instead of GitHub. The issuer stays the host's own.
     #[cfg(any(test, feature = "test-base-url"))]
-    pub fn with_base_url(self, base: Url) -> Result<Self, GitHubActionsSetupError> {
-        Ok(Self {
+    #[must_use]
+    pub fn with_base_url(self, base: Url) -> Self {
+        Self {
             key_set_url: join_path(&base, &KEY_SET_PATH),
-            api: GitHubApi::new(base, crate::api::TIMEOUT).map_err(GitHubActionsSetupError)?,
+            api: self.api.with_base_url(base),
             ..self
-        })
+        }
     }
 
     /// Each request waits `timeout` for GitHub's answer.
     #[cfg(any(test, feature = "test-base-url"))]
     pub fn with_timeout(self, timeout: Duration) -> Result<Self, GitHubActionsSetupError> {
         Ok(Self {
-            http: key_set_client(timeout)?,
+            http: key_set_client(reqwest::Client::builder(), timeout)?,
             api: self
                 .api
                 .with_timeout(timeout)
@@ -393,8 +413,11 @@ impl Client {
 }
 
 /// No redirect is followed, so only the issuer says which keys are its own.
-fn key_set_client(timeout: Duration) -> Result<reqwest::Client, GitHubActionsSetupError> {
-    reqwest::Client::builder()
+fn key_set_client(
+    client: ClientBuilder,
+    timeout: Duration,
+) -> Result<reqwest::Client, GitHubActionsSetupError> {
+    client
         .user_agent(USER_AGENT)
         .redirect(redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -758,10 +781,9 @@ mod tests {
 
     fn github_com(base: &Url) -> GitHubActions {
         install_crypto_provider();
-        GitHubActions::new(GitHubHost::default())
+        GitHubActions::new_plain_http(GitHubHost::default())
             .unwrap()
             .with_base_url(base.clone())
-            .unwrap()
     }
 
     /// GitHub Actions that reads repositories as the client, with what it logs.

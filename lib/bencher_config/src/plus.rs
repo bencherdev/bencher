@@ -398,7 +398,6 @@ mod tests {
             .unwrap()
             .actions
             .with_base_url(github.base())
-            .unwrap()
             .read_repository(DateTime::now(), &"octo-cat/repo".parse().unwrap())
             .await
             .unwrap();

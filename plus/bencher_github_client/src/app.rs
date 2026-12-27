@@ -79,7 +79,8 @@ impl GitHubApp {
     ) -> Result<Self, GitHubAppError> {
         let key = EncodingKey::from_rsa_pem(private_key.as_ref().as_bytes())
             .map_err(GitHubAppError::Key)?;
-        let api = GitHubApi::for_host(&host).map_err(GitHubAppError::Reqwest)?;
+        let api = GitHubApi::for_host(reqwest::Client::builder(), &host)
+            .map_err(GitHubAppError::Reqwest)?;
         let app = Self {
             client_id,
             slug,

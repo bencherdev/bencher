@@ -114,9 +114,9 @@ pub fn app(base: url::Url) -> GitHubApp {
 #[expect(clippy::expect_used, reason = "test helper")]
 pub fn actions(base: url::Url) -> GitHubActions {
     install_crypto_provider();
-    GitHubActions::new(GitHubHost::default())
-        .and_then(|actions| actions.with_base_url(base))
+    GitHubActions::new_plain_http(GitHubHost::default())
         .expect("Failed to set up GitHub Actions")
+        .with_base_url(base)
 }
 
 /// GitHub Actions of a server that reaches no GitHub: every request is refused.
