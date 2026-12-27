@@ -15,7 +15,9 @@ use diesel::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ProjectId, QueryProject, ci_access::QueryCiAccess, linked_repository::QueryLinkedRepository,
+    ProjectId, QueryProject,
+    ci_access::{CiGrant, OtherRepositoryHeld, QueryCiAccess},
+    linked_repository::QueryLinkedRepository,
 };
 use crate::{
     context::{DbConnection, Rbac},
@@ -72,6 +74,247 @@ impl QueryProjectSetup {
             .values(self)
             .execute(conn)
     }
+
+    /// Record an approval of the project, which `other` holds if another repository than the
+    /// approved one does.
+    ///
+    /// The setup never contradicts what holds the project: it then keeps its repository, and the
+    /// approved one waits. An approval with no repository says nothing of the one that the setup
+    /// has.
+    pub fn approve(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        approval: SetupApproval,
+        other: Option<ProjectHold>,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let SetupApproval {
+            repository,
+            default_branch,
+            directory,
+            agent,
+            user_id,
+            grant_id,
+        } = approval;
+        let existing = Self::get(conn, project_id)?;
+        let approved = Self {
+            project_id,
+            repository: None,
+            repository_url: None,
+            default_branch: None,
+            directory: None,
+            push: None,
+            agent,
+            user_id,
+            grant_id: Some(grant_id),
+            wanted: None,
+            install_requested: None,
+            installed: None,
+            approved: now,
+            modified: now,
+        };
+        let setup = match (repository, other) {
+            (Some(repository), None) => {
+                approved.for_repository(repository, default_branch, directory, existing)
+            },
+            (repository, other) => {
+                let wanted = repository.map(|repository| {
+                    StoredJson(repository.into_wanted(default_branch.clone(), directory.clone()))
+                });
+                if let Some(existing) = existing {
+                    let Self {
+                        agent,
+                        user_id,
+                        grant_id,
+                        approved,
+                        modified,
+                        ..
+                    } = approved;
+                    Self {
+                        agent,
+                        user_id,
+                        grant_id,
+                        wanted: wanted.or(existing.wanted),
+                        approved,
+                        modified,
+                        ..existing
+                    }
+                } else if let Some(ProjectHold { repository }) = other {
+                    let url = repository.map(|repository| repository.url);
+                    Self {
+                        repository: url.as_ref().map(RepositoryUrl::key),
+                        repository_url: url,
+                        wanted,
+                        ..approved
+                    }
+                } else {
+                    Self {
+                        default_branch,
+                        directory,
+                        ..approved
+                    }
+                }
+            },
+        };
+        setup.replace(conn).map(drop)
+    }
+
+    /// The setup of the repository, with all that the approval says of it.
+    fn for_repository(
+        self,
+        repository: ApprovedRepository,
+        default_branch: Option<BranchName>,
+        directory: Option<SetupDirectory>,
+        existing: Option<Self>,
+    ) -> Self {
+        let ApprovedRepository {
+            url,
+            id: _,
+            owner_id: _,
+            push,
+        } = repository;
+        let key = Some(url.key());
+        // What GitHub said of the app is of the repository
+        let (install_requested, installed) = existing
+            .filter(|setup| setup.repository == key)
+            .map_or((None, None), |setup| {
+                (setup.install_requested, setup.installed)
+            });
+        Self {
+            repository: key,
+            repository_url: Some(url),
+            default_branch,
+            directory,
+            push,
+            install_requested,
+            installed,
+            ..self
+        }
+    }
+
+    /// The repository of the setup, with the ID that the project's access knows it by. Every grant
+    /// for a project with a setup writes the setup too, so the two agree, but for an access that
+    /// stopped before the approval.
+    ///
+    /// The ID of the project's link says nothing: a person can have linked another repository.
+    pub fn own_repository(
+        &self,
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        now: DateTime,
+    ) -> QueryResult<Option<ProjectRepository>> {
+        let Some(url) = self.repository_url.clone() else {
+            return Ok(None);
+        };
+        let access = QueryCiAccess::newest(conn, self.project_id)?.filter(|access| {
+            access.issuer == *issuer && (access.is_live(now) || !is_older(access, self.approved))
+        });
+        Ok(Some(ProjectRepository {
+            url,
+            id: access.map(|access| access.repository_id),
+        }))
+    }
+
+    /// Record that a person gave a repository access in the project's Connections, which ends the
+    /// wait of another one. `own` is the repository of this setup, as it was before the grant.
+    ///
+    /// The setup keeps what it says of a repository only if that is the one with the access, also
+    /// under a new name. The name is the one of the grant: an access that a job has used keeps the
+    /// old one until the next job.
+    pub fn follow_grant(
+        self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        own: Option<&ProjectRepository>,
+        grant: &CiGrant,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let granted = ProjectRepository::on_github(host, &grant.full_name, grant.repository_id);
+        let is_granted = |repository: &ProjectRepository| {
+            granted
+                .as_ref()
+                .is_some_and(|granted| granted.is(repository))
+        };
+        let is_own = own.is_some_and(is_granted);
+        let wanted = self
+            .wanted
+            .map(|StoredJson(wanted)| wanted)
+            .filter(|wanted| is_granted(&wanted.to_project_repository(host)));
+        let (default_branch, directory, push) = if let Some(wanted) = wanted {
+            (wanted.default_branch, wanted.directory, wanted.push)
+        } else if is_own {
+            (self.default_branch, self.directory, self.push)
+        } else {
+            (None, None, None)
+        };
+        let url = granted.map(|granted| granted.url);
+        Self {
+            repository: url.as_ref().map(RepositoryUrl::key),
+            repository_url: url,
+            default_branch,
+            directory,
+            push,
+            wanted: None,
+            install_requested: self.install_requested.filter(|_| is_own),
+            installed: self.installed.filter(|_| is_own),
+            modified: now,
+            ..self
+        }
+        .replace(conn)
+        .map(drop)
+    }
+}
+
+/// What a person approved for a project, and the sign-in that the approval made.
+#[derive(Debug, Clone)]
+pub struct SetupApproval {
+    /// None for a checkout with no remote.
+    pub repository: Option<ApprovedRepository>,
+    pub default_branch: Option<BranchName>,
+    pub directory: Option<SetupDirectory>,
+    pub agent: Option<SetupAgent>,
+    pub user_id: UserId,
+    pub grant_id: OAuthGrantId,
+}
+
+/// The repository that a person approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedRepository {
+    pub url: RepositoryUrl,
+    /// Both IDs on the server's one GitHub, if anyone knows them.
+    pub id: Option<GitHubRepositoryId>,
+    pub owner_id: Option<GitHubOwnerId>,
+    pub push: Option<bool>,
+}
+
+impl ApprovedRepository {
+    pub fn to_project_repository(&self) -> ProjectRepository {
+        ProjectRepository {
+            url: self.url.clone(),
+            id: self.id,
+        }
+    }
+
+    fn into_wanted(
+        self,
+        default_branch: Option<BranchName>,
+        directory: Option<SetupDirectory>,
+    ) -> SetupWanted {
+        let Self {
+            url,
+            id,
+            owner_id,
+            push,
+        } = self;
+        SetupWanted {
+            repository: url,
+            repository_id: id,
+            owner_id,
+            default_branch,
+            directory,
+            push,
+        }
+    }
 }
 
 /// What an approval said of its repository while another one held the project. Nobody checked any
@@ -84,6 +327,92 @@ pub struct SetupWanted {
     pub default_branch: Option<BranchName>,
     pub directory: Option<SetupDirectory>,
     pub push: Option<bool>,
+}
+
+impl SetupWanted {
+    /// Its IDs count only on the server's GitHub, which may be another one by now.
+    fn to_project_repository(&self, host: &GitHubHost) -> ProjectRepository {
+        ProjectRepository {
+            url: self.repository.clone(),
+            id: self
+                .repository_id
+                .filter(|_| github_name(host, &self.repository).is_some()),
+        }
+    }
+
+    /// Both of its IDs, if it is the repository with this name on the server's GitHub.
+    pub fn ids(
+        &self,
+        host: &GitHubHost,
+        name: &GitHubRepositoryName,
+    ) -> Option<(GitHubRepositoryId, GitHubOwnerId)> {
+        github_name(host, &self.repository)
+            .is_some_and(|wanted| wanted.names_same(name))
+            .then(|| self.repository_id.zip(self.owner_id))
+            .flatten()
+    }
+}
+
+/// What holds a project: its live CI access, or else its link, in any status. Only the project's
+/// Connections change which repository that is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectHold {
+    /// None for one of another GitHub, which this server does not know.
+    repository: Option<ProjectRepository>,
+}
+
+impl ProjectHold {
+    pub fn get(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        now: DateTime,
+    ) -> QueryResult<Option<Self>> {
+        let newest = QueryCiAccess::newest(conn, project_id)?;
+        Self::by(conn, host, issuer, project_id, newest.as_ref(), now)
+    }
+
+    /// [`Self::get`], for a caller that has read the project's `newest` access.
+    fn by(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        newest: Option<&QueryCiAccess>,
+        now: DateTime,
+    ) -> QueryResult<Option<Self>> {
+        if let Some(access) = newest.filter(|access| access.is_live(now)) {
+            return Ok(Some(Self {
+                repository: ProjectRepository::of_access(host, issuer, access),
+            }));
+        }
+        let link = QueryLinkedRepository::get(conn, project_id)?;
+        Ok(link.map(|link| Self {
+            repository: ProjectRepository::on_github(host, &link.full_name, link.repository_id),
+        }))
+    }
+
+    /// The hold that a refused grant names.
+    pub fn from_refusal(host: &GitHubHost, held: &OtherRepositoryHeld) -> Self {
+        Self {
+            repository: github_url(host, &held.full_name)
+                .map(|url| ProjectRepository { url, id: None }),
+        }
+    }
+
+    pub fn is_by(&self, repository: &ProjectRepository) -> bool {
+        self.repository
+            .as_ref()
+            .is_some_and(|holder| holder.is(repository))
+    }
+}
+
+/// Whether the access stopped before `approved`, so a person has approved a repository after it.
+fn is_older(access: &QueryCiAccess, approved: DateTime) -> bool {
+    access
+        .stop()
+        .is_none_or(|stop| stop.timestamp() < approved.timestamp())
 }
 
 /// A repository, as a project names it or as a caller knows it.
@@ -108,36 +437,35 @@ impl ProjectRepository {
         project_id: ProjectId,
         now: DateTime,
     ) -> QueryResult<Option<Self>> {
-        let of_access = |access: QueryCiAccess| {
-            (access.issuer == *issuer)
-                .then(|| Self::on_github(host, &access.full_name, access.repository_id))
-                .flatten()
-        };
-        let (live, stopped) = match QueryCiAccess::newest(conn, project_id)? {
-            Some(access) if access.is_live(now) => (Some(access), None),
-            newest => (None, newest),
-        };
-        if let Some(access) = live {
-            return Ok(of_access(access));
-        }
-        if let Some(link) = QueryLinkedRepository::get(conn, project_id)? {
-            return Ok(Self::on_github(host, &link.full_name, link.repository_id));
+        let newest = QueryCiAccess::newest(conn, project_id)?;
+        let hold = ProjectHold::by(conn, host, issuer, project_id, newest.as_ref(), now)?;
+        if let Some(ProjectHold { repository }) = hold {
+            return Ok(repository);
         }
         let setup = QueryProjectSetup::get(conn, project_id)?;
-        let stopped = stopped.filter(|access| {
-            setup.as_ref().is_none_or(|setup| {
-                access
-                    .stop()
-                    .is_some_and(|stop| stop.timestamp() >= setup.approved.timestamp())
-            })
+        let stopped = newest.filter(|access| {
+            setup
+                .as_ref()
+                .is_none_or(|setup| !is_older(access, setup.approved))
         });
         Ok(if let Some(access) = stopped {
-            of_access(access)
+            Self::of_access(host, issuer, &access)
         } else {
             setup
                 .and_then(|setup| setup.repository_url)
                 .map(|url| Self { url, id: None })
         })
+    }
+
+    /// The repository of an access, unless it is one of another GitHub.
+    fn of_access(
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        access: &QueryCiAccess,
+    ) -> Option<Self> {
+        (access.issuer == *issuer)
+            .then(|| Self::on_github(host, &access.full_name, access.repository_id))
+            .flatten()
     }
 
     fn on_github(

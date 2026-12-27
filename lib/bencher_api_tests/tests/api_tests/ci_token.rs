@@ -323,6 +323,18 @@ async fn an_unpublished_route_refuses_a_ci_token() {
                 post(&authorization, &json!({ "approve": true })),
                 NO_APPROVER,
             ),
+            (
+                "setup options",
+                get(&format!("{authorization}/setup")),
+                NOT_ALLOWED,
+            ),
+            (
+                "new code",
+                server
+                    .client
+                    .post(server.api_url(&format!("{authorization}/code"))),
+                NOT_ALLOWED,
+            ),
             ("console project", console(""), NOT_ALLOWED),
             ("console runs", console("/runs"), NOT_ALLOWED),
             ("console alerts", console("/alerts"), NOT_ALLOWED),

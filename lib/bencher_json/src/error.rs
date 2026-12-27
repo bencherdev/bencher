@@ -424,6 +424,7 @@ error_codes! {
     ArtifactsNeedClaim = "artifacts_need_claim", 403, "The project is not claimed, so it cannot store artifacts.";
     InvalidQuery = "invalid_query", 400, "A query parameter is not valid, is out of range, or conflicts with another.";
     InvalidBody = "invalid_body", 400, "A field of the request body is not valid.";
+    SetupChoiceMissing = "setup_choice_missing", 400, "The request to connect proposes a setup, and its approval has no choices for one.";
     ChangepointStatusFixed = "changepoint_status_fixed", 400, "The changepoint's status cannot change: only an active or a dismissed changepoint can be dismissed or made active.";
     GitHubGrantInvalid = "github_grant_invalid", 400, "The GitHub grant or link state is not valid.";
     GitHubRepositoriesUnreadable = "github_repositories_unreadable", 400, "GitHub did not return the user's repositories.";
@@ -480,6 +481,7 @@ error_codes! {
     CiRepositoryMoved = "ci_repository_moved", 409, "GitHub answers the repository's name with a repository of another owner.";
     RunnerArchived = "runner_archived", 409, "The runner is archived, so its key cannot be rotated.";
     OAuthRequestAnswered = "oauth_request_answered", 409, "The request to connect was already answered.";
+    SetupRefused = "setup_refused", 409, "Something is in the way of the setup, such as a project that another approval of it made with the other visibility. The message names it.";
     RateLimited = "rate_limited", 429, "The request is over a rate limit that a wait clears. The message names the limit.";
     UnclaimedDailyLimit = "unclaimed_daily_limit", 429, "An unclaimed organization or project reached its daily limit. Claiming it raises the limit.";
     FreeDailyLimit = "free_daily_limit", 429, "A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.";

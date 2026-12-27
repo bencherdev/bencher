@@ -9,9 +9,9 @@ use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
     DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, JsonSetupChoice,
     JsonSetupOptions, JsonSetupOrganization, JsonSetupProject, JsonSetupProposal, JsonSetupRemote,
-    JsonSetupRepository, OAuthAuthorizationUuid, PlanLevel, ProjectResourceId, ProjectUuid,
-    RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId, ResourceName, SetupMatch,
-    SetupPrivate, UserUuid, project::Visibility,
+    JsonSetupRepository, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel, ProjectResourceId,
+    ProjectUuid, RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId, ResourceName,
+    SetupMatch, SetupPrivate, UserUuid, project::Visibility,
 };
 use bencher_rbac::organization;
 use bencher_schema::{
@@ -196,18 +196,7 @@ fn new_project(
     organizations: &[JsonSetupOrganization],
     is_public: bool,
 ) -> JsonSetupChoice {
-    let first = |private: Option<SetupPrivate>| {
-        organizations.iter().find(|organization| {
-            organization.create && private.is_none_or(|private| organization.private == private)
-        })
-    };
-    let organization = if is_public {
-        first(None)
-    } else {
-        first(Some(SetupPrivate::Available))
-            .or_else(|| first(Some(SetupPrivate::Upgrade)))
-            .or_else(|| first(None))
-    };
+    let organization = home(organizations, !is_public);
     let private = organization.map(|organization| organization.private);
     let pro = !is_public && private == Some(SetupPrivate::Upgrade);
     JsonSetupChoice {
@@ -221,6 +210,136 @@ fn new_project(
         pro,
         ..choice
     }
+}
+
+/// The organization for a new project: the first one that has a plan or else can buy one, if the
+/// project needs it.
+fn home(
+    organizations: &[JsonSetupOrganization],
+    needs_plan: bool,
+) -> Option<&JsonSetupOrganization> {
+    let first = |private: Option<SetupPrivate>| {
+        organizations.iter().find(|organization| {
+            organization.create && private.is_none_or(|private| organization.private == private)
+        })
+    };
+    needs_plan
+        .then(|| {
+            first(Some(SetupPrivate::Available)).or_else(|| first(Some(SetupPrivate::Upgrade)))
+        })
+        .flatten()
+        .or_else(|| first(None))
+}
+
+/// Where a new project goes.
+#[derive(Debug)]
+pub(crate) struct Home {
+    /// None for the personal organization that the setup makes.
+    pub organization: Option<OrganizationUuid>,
+    /// Whether it has the plan that the project needs, if it needs one.
+    pub private: SetupPrivate,
+}
+
+impl Default for Home {
+    /// The home of a project that needs no plan.
+    fn default() -> Self {
+        Self {
+            organization: None,
+            private: SetupPrivate::Available,
+        }
+    }
+}
+
+impl Home {
+    /// The `chosen` organization, or else the one that the options would select, since a person who
+    /// had none may have got one. Its plan is judged as the options judge it, so what the page
+    /// offers is what a press can have.
+    pub(crate) async fn read(
+        context: &ApiContext,
+        auth_user: &AuthUser,
+        chosen: Option<OrganizationUuid>,
+        needs_plan: bool,
+        now: DateTime,
+    ) -> Result<Self, HttpError> {
+        let organizations = auth_conn!(context, |conn| {
+            let reader = auth_user.without_admin(conn)?;
+            Organization::read(conn, context, &reader, &[], now)
+        })?
+        .into_iter()
+        .filter(|Organization { json, plan: _ }| chosen.is_none() || json.uuid == chosen)
+        .collect();
+        if !needs_plan {
+            return Ok(Self {
+                organization: chosen.or_else(|| first_uuid(organizations)),
+                ..Self::default()
+            });
+        }
+        let organizations = tokio::time::timeout(STRIPE_TIMEOUT, with_plan(context, organizations))
+            .await
+            .map_err(|elapsed| {
+                service_unavailable_error(ErrorCode::BillingUnavailable, elapsed)
+            })??;
+        let home = home(&organizations, needs_plan);
+        Ok(Self {
+            organization: chosen.or_else(|| home.and_then(|home| home.uuid)),
+            private: home.map_or(SetupPrivate::Unavailable, |home| home.private),
+        })
+    }
+
+    /// The organization for a new project that needs no plan.
+    pub(crate) fn first(
+        conn: &mut DbConnection,
+        context: &ApiContext,
+        reader: &AuthUser,
+        now: DateTime,
+    ) -> Result<Option<OrganizationUuid>, HttpError> {
+        Organization::read(conn, context, reader, &[], now).map(first_uuid)
+    }
+}
+
+fn first_uuid(organizations: Vec<Organization>) -> Option<OrganizationUuid> {
+    organizations
+        .into_iter()
+        .next()
+        .and_then(|Organization { json, plan: _ }| json.uuid)
+}
+
+/// The repository that the person chose, with what the CLI says of it, if it is one that the
+/// options name. GitHub is asked only for one that the proposal does not have.
+pub(crate) async fn chosen_remote(
+    context: &ApiContext,
+    reader: UserUuid,
+    proposal: &JsonSetupProposal,
+    chosen: &RepositoryUrl,
+    now: DateTime,
+) -> Result<Option<JsonSetupRemote>, HttpError> {
+    let is_chosen = |remote: &JsonSetupRemote| remote.repository == *chosen;
+    let remotes = &proposal.repositories;
+    if let Some(remote) = remotes.iter().find(|remote| is_chosen(remote)) {
+        return Ok(Some(remote.clone()));
+    }
+    let repositories = Repository::list(context, reader, remotes.clone(), now).await?;
+    Ok(repositories
+        .into_iter()
+        .map(|repository| repository.remote)
+        .find(is_chosen))
+}
+
+/// Whether the server itself reads the repository as public.
+pub(crate) async fn is_public(
+    context: &ApiContext,
+    reader: UserUuid,
+    repository: &RepositoryUrl,
+    now: DateTime,
+) -> bool {
+    let remote = JsonSetupRemote {
+        repository: repository.clone(),
+        remotes: Vec::new(),
+        github: None,
+    };
+    Repository::read(context, reader, remote, now)
+        .await
+        .is_ok_and(|repository| repository.visibility() == RepositoryVisibility::Public)
 }
 
 /// The name for a new project: the slug that the command names, if it is no project of the reader,
@@ -820,17 +939,25 @@ fn newest_reports(
     Ok(newest)
 }
 
+async fn with_plan(
+    context: &ApiContext,
+    organizations: Vec<Organization>,
+) -> Result<Vec<JsonSetupOrganization>, HttpError> {
+    organizations
+        .into_iter()
+        .map(|organization| organization.with_plan(context))
+        .collect::<Vec<_>>()
+        .try_join()
+        .await
+}
+
+/// The organizations with their plans, and with the trial that a plan would start with.
 async fn with_plans(
     context: &ApiContext,
     auth_user: &AuthUser,
     organizations: Vec<Organization>,
 ) -> Result<Vec<JsonSetupOrganization>, HttpError> {
-    let mut organizations = organizations
-        .into_iter()
-        .map(|organization| organization.with_plan(context))
-        .collect::<Vec<_>>()
-        .try_join()
-        .await?;
+    let mut organizations = with_plan(context, organizations).await?;
     // The trial is of the user who buys, whichever organization it is for.
     if let Some(biller) = &context.biller
         && organizations

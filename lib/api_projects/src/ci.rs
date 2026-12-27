@@ -6,7 +6,8 @@ use bencher_endpoint::{
 };
 use bencher_github_client::GitHubActionsError;
 use bencher_json::{
-    CiToken, GitHubRepositoryName, ProjectResourceId,
+    CiToken, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
+    GitHubRepositoryName, ProjectResourceId,
     project::ci::{
         CiAccessEnd, JsonCiAccess, JsonCiTokenCreated, JsonNewCiAccess, JsonNewCiToken,
         JsonProjectCi,
@@ -14,23 +15,26 @@ use bencher_json::{
 };
 use bencher_schema::{
     auth_conn,
-    context::ApiContext,
+    context::{ApiContext, DbConnection},
     error::{
         BencherResource, ErrorCode, api_error, is_not_found, issue_error, resource_conflict_err,
         resource_not_found_err, resource_write_err, with_token_hint,
     },
     model::{
         project::{
-            QueryProject,
+            ProjectId, QueryProject,
             ci_access::{
                 CiGrant, HeldBy, NoCiGrant, NoCiToken, OtherRepository, OtherRepositoryHeld,
                 QueryCiAccess, is_loopback,
             },
+            project_setup::QueryProjectSetup,
         },
+        stored_json::StoredJson,
         user::auth::{AuthUser, BearerToken},
     },
     public_conn, write_conn, write_transaction,
 };
+use diesel::QueryResult;
 use dropshot::{HttpError, Path, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -156,12 +160,13 @@ async fn put_inner(
     };
     let mut approved = json_access;
     if approved.repository_id.is_none() || approved.owner_id.is_none() {
-        let claims = QueryCiAccess::claims(
-            auth_conn!(context),
-            query_project.id,
+        let claims = auth_conn!(context, |conn| claims(
+            conn,
+            context,
+            &query_project,
             &issuer,
-            &approved.repository,
-        )
+            &approved.repository
+        ))
         .map_err(resource_not_found_err!(CiAccess, query_project))?;
         (approved.repository_id, approved.owner_id) = claims.unzip();
     }
@@ -175,8 +180,9 @@ async fn put_inner(
         OtherRepository::Keep
     };
     let now = context.clock.now();
-    write_transaction!(context, |conn| QueryCiAccess::grant(
+    write_transaction!(context, |conn| give(
         conn,
+        context,
         query_project.id,
         &grant,
         other,
@@ -185,6 +191,51 @@ async fn put_inner(
     .map_err(resource_write_err!(CiAccess, query_project))?
     .map_err(|held| other_repository(&query_project, &grant.full_name, &held))?
     .into_json(auth_conn!(context), context.github_actions.host())
+}
+
+/// Both IDs of the repository with this name, as the project's rows have them: as an approval said
+/// of the repository that waits, or else as its newest access had them. They are claims, as in a
+/// request.
+fn claims(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    query_project: &QueryProject,
+    issuer: &GitHubActionsIssuer,
+    name: &GitHubRepositoryName,
+) -> QueryResult<Option<(GitHubRepositoryId, GitHubOwnerId)>> {
+    let wanted = QueryProjectSetup::get(conn, query_project.id)?
+        .and_then(|setup| setup.wanted)
+        .and_then(|StoredJson(wanted)| wanted.ids(context.github_actions.host(), name));
+    if wanted.is_some() {
+        return Ok(wanted);
+    }
+    QueryCiAccess::claims(conn, query_project.id, issuer, name)
+}
+
+/// Give the repository access, and let the project's setup follow it, if it has one.
+fn give(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    project_id: ProjectId,
+    grant: &CiGrant,
+    other: OtherRepository,
+    now: DateTime,
+) -> QueryResult<Result<QueryCiAccess, OtherRepositoryHeld>> {
+    let actions = &context.github_actions;
+    let setup = QueryProjectSetup::get(conn, project_id)?;
+    // The grant can end the access that knows the ID
+    let own = if let Some(setup) = &setup {
+        setup.own_repository(conn, actions.issuer(), now)?
+    } else {
+        None
+    };
+    let granted = QueryCiAccess::grant(conn, project_id, grant, other, now)?;
+    if let Some(setup) = setup
+        && granted.is_ok()
+    {
+        setup.follow_grant(conn, actions.host(), own.as_ref(), grant, now)?;
+    }
+    Ok(granted)
 }
 
 /// Remove a project's CI access

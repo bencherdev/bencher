@@ -1,10 +1,12 @@
 use bencher_json::{
-    AlertDigest, DateTime, Email, Hour, JsonPubUser, JsonUpdateUser, JsonUser, Sanitize, TimeZone,
-    UsageAlert, UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
+    AlertDigest, DateTime, Email, Hour, JsonPubUser, JsonUpdateUser, JsonUser, OrganizationUuid,
+    Sanitize, TimeZone, UsageAlert, UserName, UserSlug, UserUuid,
+    organization::member::OrganizationRole,
 };
 use diesel::{
     AggregateExpressionMethods as _, BoolExpressionMethods as _, ExpressionMethods as _,
-    IntoSql as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, dsl::case_when,
+    IntoSql as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    dsl::{case_when, exists},
     sql_types::BigInt,
 };
 use dropshot::HttpError;
@@ -356,12 +358,23 @@ impl InsertUser {
         Ok((insert_user, query_user))
     }
 
-    /// Make the user the leader of a new personal organization.
+    /// Make the user the leader of a new personal organization, which has the UUID of the user. One
+    /// for a user who deleted theirs has a UUID of its own, and nothing of the deleted one comes
+    /// back.
     pub fn personal_organization(
         conn: &mut DbConnection,
         query_user: &QueryUser,
-    ) -> Result<(), HttpError> {
-        let insert_organization = InsertOrganization::from_user(conn, query_user);
+    ) -> Result<QueryOrganization, HttpError> {
+        let mut insert_organization = InsertOrganization::from_user(conn, query_user);
+        let is_taken = diesel::select(exists(
+            schema::organization::table
+                .filter(schema::organization::uuid.eq(insert_organization.uuid)),
+        ))
+        .get_result(conn)
+        .map_err(resource_not_found_err!(Organization, query_user.uuid))?;
+        if is_taken {
+            insert_organization.uuid = OrganizationUuid::new();
+        }
         diesel::insert_into(schema::organization::table)
             .values(&insert_organization)
             .execute(conn)
@@ -376,7 +389,8 @@ impl InsertUser {
             created: timestamp,
             modified: timestamp,
         }
-        .insert(conn)
+        .insert(conn)?;
+        Ok(insert_organization.into_query(organization_id))
     }
 
     /// A notice of the new user to every admin, unless the user is the first admin.

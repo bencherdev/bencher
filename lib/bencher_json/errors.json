@@ -249,6 +249,14 @@
       "cause": "A field of the request body is not valid."
     },
     {
+      "code": "setup_choice_missing",
+      "raised_by": [
+        "api"
+      ],
+      "status": 400,
+      "cause": "The request to connect proposes a setup, and its approval has no choices for one."
+    },
+    {
       "code": "changepoint_status_fixed",
       "raised_by": [
         "api"
@@ -696,6 +704,14 @@
       ],
       "status": 409,
       "cause": "The request to connect was already answered."
+    },
+    {
+      "code": "setup_refused",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "Something is in the way of the setup, such as a project that another approval of it made with the other visibility. The message names it."
     },
     {
       "code": "rate_limited",

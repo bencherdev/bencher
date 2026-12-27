@@ -5,3 +5,4 @@ mod oauth;
 mod oidc;
 mod setup;
 mod setup_options;
+mod setup_press;

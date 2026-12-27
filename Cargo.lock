@@ -239,6 +239,8 @@ dependencies = [
  "futures-concurrency",
  "http",
  "jsonwebtoken",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "oso",
  "reqwest",
  "rustls",
@@ -6159,6 +6161,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

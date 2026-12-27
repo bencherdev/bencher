@@ -59,31 +59,31 @@ use crate::{
     setup::{assert_error, at, deny},
 };
 
-const MINUTE: i64 = 60;
+pub(super) const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
-const CONSOLE_URL: &str = "https://bencher.example.com";
-const WIDGETS: &str = "https://github.com/acme/widgets";
+pub(super) const CONSOLE_URL: &str = "https://bencher.example.com";
+pub(super) const WIDGETS: &str = "https://github.com/acme/widgets";
 const GITHUB: &str = "https://token.actions.githubusercontent.com";
 /// The organization that each subscription in Stripe names, which no option depends on.
 const ORGANIZATION: &str = "00000000-0000-4000-8000-000000000001";
 /// The owner's ID in every answer of GitHub, and in every claim.
-const OWNER: u64 = 9;
+pub(super) const OWNER: u64 = 9;
 
 /// A server with a GitHub that shows some repositories to anyone, and a user who is no admin.
-struct World {
-    harness: Harness,
-    ada: TestUser,
-    github: GitHubByPath,
+pub(super) struct World {
+    pub harness: Harness,
+    pub ada: TestUser,
+    pub github: GitHubByPath,
 }
 
 impl World {
     /// `repositories` has what GitHub answers for each name.
-    async fn new(repositories: &[(&str, (u16, Value))]) -> Self {
+    pub(super) async fn new(repositories: &[(&str, (u16, Value))]) -> Self {
         Self::with(repositories, TestServerOptions::default()).await
     }
 
     /// Bencher Cloud, whose Stripe is `stub`.
-    async fn cloud(repositories: &[(&str, (u16, Value))], stub: &StripeStub) -> Self {
+    pub(super) async fn cloud(repositories: &[(&str, (u16, Value))], stub: &StripeStub) -> Self {
         let options = TestServerOptions {
             cloud_routes: true,
             cloud: Some(stripe_cloud(stub)),
@@ -92,8 +92,15 @@ impl World {
         Self::with(repositories, options).await
     }
 
-    async fn with(repositories: &[(&str, (u16, Value))], options: TestServerOptions) -> Self {
+    pub(super) async fn with(
+        repositories: &[(&str, (u16, Value))],
+        options: TestServerOptions,
+    ) -> Self {
         let github = by_name("", repositories).await;
+        Box::pin(Self::with_github(github, options)).await
+    }
+
+    pub(super) async fn with_github(github: GitHubByPath, options: TestServerOptions) -> Self {
         let harness = Box::pin(Harness::with_server_options(TestServerOptions {
             console_url: options
                 .console_url
@@ -113,7 +120,7 @@ impl World {
     }
 
     /// The CLI's request with `proposal`.
-    async fn propose(&self, proposal: &Value) -> OAuthAuthorizationUuid {
+    pub(super) async fn propose(&self, proposal: &Value) -> OAuthAuthorizationUuid {
         let proposal = proposal.to_string();
         let request = cli_request_with(&[("setup", Some(&proposal))]);
         let url = location(&self.harness.authorize(&request).await);
@@ -126,13 +133,17 @@ impl World {
         request.headers(headers).send().await.unwrap()
     }
 
-    async fn view(&self, uuid: OAuthAuthorizationUuid, user: &TestUser) -> reqwest::Response {
+    pub(super) async fn view(
+        &self,
+        uuid: OAuthAuthorizationUuid,
+        user: &TestUser,
+    ) -> reqwest::Response {
         self.get(uuid, self.harness.server.fresh_session(user))
             .await
     }
 
     /// What Ada can choose from for `proposal`.
-    async fn options(&self, proposal: &Value) -> Value {
+    pub(super) async fn options(&self, proposal: &Value) -> Value {
         self.options_of(&self.ada, proposal).await
     }
 
@@ -145,18 +156,18 @@ impl World {
         options
     }
 
-    async fn org(&self, name: &str) -> TestOrg {
+    pub(super) async fn org(&self, name: &str) -> TestOrg {
         self.harness.server.create_org(&self.ada, name).await
     }
 
-    async fn project(&self, org: &TestOrg, name: &str) -> TestProject {
+    pub(super) async fn project(&self, org: &TestOrg, name: &str) -> TestProject {
         self.harness
             .server
             .create_project(&self.ada, org, name)
             .await
     }
 
-    fn user_id(&self, user: &TestUser) -> UserId {
+    pub(super) fn user_id(&self, user: &TestUser) -> UserId {
         schema::user::table
             .filter(schema::user::uuid.eq(user.uuid))
             .select(schema::user::id)
@@ -164,7 +175,7 @@ impl World {
             .unwrap()
     }
 
-    fn project_id(&self, project: &TestProject) -> ProjectId {
+    pub(super) fn project_id(&self, project: &TestProject) -> ProjectId {
         schema::project::table
             .filter(schema::project::uuid.eq(project.uuid))
             .select(schema::project::id)
@@ -173,7 +184,7 @@ impl World {
     }
 
     /// The project's setup is for `repository`, as an approval left it at [`NOW`].
-    fn set_up(&self, project: &TestProject, repository: &str) {
+    pub(super) fn set_up(&self, project: &TestProject, repository: &str) {
         let url: bencher_json::RepositoryUrl = repository.parse().unwrap();
         QueryProjectSetup {
             project_id: self.project_id(project),
@@ -196,7 +207,7 @@ impl World {
     }
 
     /// The jobs of a repository have access to the project since [`NOW`].
-    fn give_access(&self, project: &TestProject, repository_id: u64, full_name: &str) {
+    pub(super) fn give_access(&self, project: &TestProject, repository_id: u64, full_name: &str) {
         let grant = CiGrant {
             user_id: self.user_id(&self.ada),
             issuer: GITHUB.parse::<GitHubActionsIssuer>().unwrap(),
@@ -212,7 +223,7 @@ impl World {
     }
 
     /// The server's time.
-    fn now(&self) -> DateTime {
+    pub(super) fn now(&self) -> DateTime {
         at(self.harness.now.load(Ordering::SeqCst))
     }
 
@@ -255,7 +266,7 @@ impl World {
             .unwrap();
     }
 
-    fn delete(&self, project: &TestProject) {
+    pub(super) fn delete(&self, project: &TestProject) {
         diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
             .set(schema::project::deleted.eq(Some(at(NOW))))
             .execute(&mut self.harness.server.db_conn())
@@ -263,7 +274,7 @@ impl World {
     }
 
     /// Take every role in an organization from the user.
-    fn leave(&self, user: &TestUser) {
+    pub(super) fn leave(&self, user: &TestUser) {
         let user_id = self.user_id(user);
         diesel::delete(
             schema::organization_role::table.filter(schema::organization_role::user_id.eq(user_id)),
@@ -274,7 +285,7 @@ impl World {
 }
 
 /// A GitHub that answers for each name of `repositories`, with its API at `api`.
-async fn by_name(api: &str, repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
+pub(super) async fn by_name(api: &str, repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
     let answers = repositories
         .iter()
         .map(|(name, (status, body))| (format!("{api}/repos/{name}"), (*status, body.to_string())))
@@ -283,7 +294,7 @@ async fn by_name(api: &str, repositories: &[(&str, (u16, Value))]) -> GitHubByPa
 }
 
 /// A repository as GitHub shows it to anyone.
-fn shown(id: u64, full_name: &str) -> (u16, Value) {
+pub(super) fn shown(id: u64, full_name: &str) -> (u16, Value) {
     let (login, name) = full_name.split_once('/').unwrap();
     let owner = json!({ "login": login, "id": OWNER });
     (
@@ -293,7 +304,7 @@ fn shown(id: u64, full_name: &str) -> (u16, Value) {
 }
 
 /// The same for a fork of `parent`.
-fn fork(id: u64, full_name: &str, parent: &str) -> (u16, Value) {
+pub(super) fn fork(id: u64, full_name: &str, parent: &str) -> (u16, Value) {
     let (status, mut repository) = shown(id, full_name);
     let (_, mut parent) = shown(1, parent);
     parent["private"].take();
@@ -302,23 +313,23 @@ fn fork(id: u64, full_name: &str, parent: &str) -> (u16, Value) {
 }
 
 /// A repository of the proposal, which `origin` leads to.
-fn origin(repository: &str) -> Value {
+pub(super) fn origin(repository: &str) -> Value {
     json!({ "repository": repository, "remotes": ["origin"] })
 }
 
 /// The same, with what the GitHub CLI said of it.
-fn claimed(repository: &str, id: u64) -> Value {
+pub(super) fn claimed(repository: &str, id: u64) -> Value {
     let mut remote = origin(repository);
     remote["github"] = json!({ "id": id, "owner_id": OWNER, "private": true, "push": true });
     remote
 }
 
-fn proposal(repositories: &[Value]) -> Value {
+pub(super) fn proposal(repositories: &[Value]) -> Value {
     json!({ "repositories": repositories, "name": "widgets", "workflow_projects": [] })
 }
 
 /// `proposal` with `value` in its `field`.
-fn with(mut proposal: Value, field: &str, value: Value) -> Value {
+pub(super) fn with(mut proposal: Value, field: &str, value: Value) -> Value {
     proposal[field] = value;
     proposal
 }
@@ -349,7 +360,7 @@ fn each<'v>(list: &'v Value, field: &str) -> Vec<&'v Value> {
 }
 
 /// The choice of an existing project.
-fn existing(repository: &str, project: &TestProject) -> Value {
+pub(super) fn existing(repository: &str, project: &TestProject) -> Value {
     json!({ "repository": repository, "project": project.uuid, "pro": false })
 }
 
@@ -359,7 +370,7 @@ fn nothing(repository: &str) -> Value {
 }
 
 /// Stripe with one subscription for each organization.
-async fn stripe(subscriptions: Vec<Value>) -> StripeStub {
+pub(super) async fn stripe(subscriptions: Vec<Value>) -> StripeStub {
     StripeStub::new(StubObjects {
         subscriptions: subscriptions
             .into_iter()
@@ -373,7 +384,7 @@ async fn stripe(subscriptions: Vec<Value>) -> StripeStub {
     .await
 }
 
-fn pro(id: &str, status: &str) -> Value {
+pub(super) fn pro(id: &str, status: &str) -> Value {
     cloud_plan(id, status, pro_item(), ORGANIZATION)
 }
 

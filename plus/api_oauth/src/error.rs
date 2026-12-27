@@ -1,23 +1,32 @@
-use bencher_json::OAuthIssuer;
+use bencher_json::{OAuthIssuer, ProjectSlug, SetupRefusalReason};
 use bencher_schema::{
     context::{ApiContext, OAuthCredential},
-    error::issue_error,
+    error::{InsertRefusal, issue_error},
     model::user::oauth::OAuthGrantFailure,
 };
-use dropshot::{Body, ErrorStatusCode, HttpError, RequestContext};
+use dropshot::{Body, ClientErrorStatusCode, ErrorStatusCode, HttpError, RequestContext};
 use http::{Response, StatusCode};
 use slog::Logger;
 
-use crate::response::oauth_error;
+use crate::{
+    judge::SetupRefusal,
+    response::{oauth_error, setup_error},
+};
 
 /// Why the token or revocation endpoint refused a request (RFC 6749, section 5.2).
 /// Every description is fixed text that never quotes the request.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(crate) enum TokenError {
     Request(InvalidRequest),
     Client,
     GrantType,
     Grant(GrantRefusal),
+    /// The code is good, and what it was approved for cannot be set up now.
+    Setup {
+        reason: SetupRefusalReason,
+        /// The project that has the other visibility.
+        project: Option<ProjectSlug>,
+    },
     Scope,
     Target,
     Throttled,
@@ -45,6 +54,35 @@ impl TokenError {
         Self::Server
     }
 
+    /// A failure on the way to a setup, which was reported where it happened.
+    fn reported(error: &HttpError) -> Self {
+        if error.status_code == ErrorStatusCode::SERVICE_UNAVAILABLE {
+            Self::Unavailable
+        } else if error.status_code == ClientErrorStatusCode::TOO_MANY_REQUESTS {
+            Self::Throttled
+        } else {
+            Self::Server
+        }
+    }
+
+    /// The same, for a read of Stripe or GitHub. The answer leaves its cause out, as every error of
+    /// the token endpoint does, so the log has it.
+    pub(crate) fn unread(log: &Logger, error: &HttpError) -> Self {
+        slog::warn!(
+            log,
+            "Failed to read the setup of a code: {}",
+            error.internal_message
+        );
+        Self::reported(error)
+    }
+
+    pub(crate) fn write(refusal: InsertRefusal) -> Self {
+        match refusal {
+            InsertRefusal::Diesel(error) => Self::server(error),
+            InsertRefusal::Refused(error) => Self::reported(&error),
+        }
+    }
+
     /// The refusal, charged to the caller's address when the request named no known code or
     /// token, which makes it anonymous; over the address's limit, it is refused for that instead.
     /// Any other refusal was charged to the code or token it named.
@@ -56,7 +94,7 @@ impl TokenError {
         }
     }
 
-    fn is_anonymous(self) -> bool {
+    fn is_anonymous(&self) -> bool {
         matches!(
             self,
             Self::Request(_)
@@ -77,15 +115,24 @@ impl TokenError {
             "reason" => ?self,
         );
         #[cfg(feature = "otel")]
-        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthTokenFailed(self.into()));
-        oauth_error(self.status(), self.code(), self.description(), issuer)
+        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthTokenFailed(
+            (&self).into(),
+        ));
+        let (status, code, description) = (self.status(), self.code(), self.description());
+        if let Self::Setup { reason, project } = &self {
+            return setup_error(status, code, description, *reason, project.as_ref());
+        }
+        oauth_error(status, code, description, issuer)
     }
 
-    fn status(self) -> StatusCode {
+    fn status(&self) -> StatusCode {
         match self {
-            Self::Request(_) | Self::GrantType | Self::Grant(_) | Self::Scope | Self::Target => {
-                StatusCode::BAD_REQUEST
-            },
+            Self::Request(_)
+            | Self::GrantType
+            | Self::Grant(_)
+            | Self::Setup { .. }
+            | Self::Scope
+            | Self::Target => StatusCode::BAD_REQUEST,
             Self::Client => StatusCode::UNAUTHORIZED,
             Self::Throttled => StatusCode::TOO_MANY_REQUESTS,
             Self::Server => StatusCode::INTERNAL_SERVER_ERROR,
@@ -93,12 +140,13 @@ impl TokenError {
         }
     }
 
-    fn code(self) -> &'static str {
+    fn code(&self) -> &'static str {
         match self {
             Self::Request(_) => "invalid_request",
             Self::Client => "invalid_client",
             Self::GrantType => "unsupported_grant_type",
             Self::Grant(_) => "invalid_grant",
+            Self::Setup { .. } => "setup_refused",
             Self::Scope => "invalid_scope",
             Self::Target => "invalid_target",
             Self::Throttled | Self::Unavailable => "temporarily_unavailable",
@@ -106,7 +154,7 @@ impl TokenError {
         }
     }
 
-    fn description(self) -> &'static str {
+    fn description(&self) -> &'static str {
         match self {
             Self::Request(invalid) => invalid.description(),
             Self::Client => {
@@ -118,11 +166,43 @@ impl TokenError {
             Self::Grant(_) => {
                 "The authorization code or refresh token is invalid, expired, revoked, or was issued to another client"
             },
+            Self::Setup { reason, .. } => match reason {
+                SetupRefusalReason::ProjectGone => "The project of the setup was deleted",
+                SetupRefusalReason::OrganizationGone => "The organization of the setup was deleted",
+                SetupRefusalReason::RoleLost => {
+                    "The user who approved the setup no longer has the role that it needs"
+                },
+                SetupRefusalReason::CreationLimit => {
+                    "The setup needs a new project, and there are too many new ones"
+                },
+                SetupRefusalReason::OtherVisibility => {
+                    "Another approval of the same setup made its project with the other visibility"
+                },
+                SetupRefusalReason::PlanEnded => {
+                    "The organization of the setup does not have the plan or the license that it needs"
+                },
+            },
             Self::Scope => "The scope asked for is more than the user granted",
             Self::Target => "The resource is not one this server issues tokens for",
             Self::Throttled => "Too many requests, please try again later",
             Self::Server => "The request could not be completed, please try again",
             Self::Unavailable => "The server is temporarily unavailable, please try again",
+        }
+    }
+}
+
+impl From<SetupRefusal> for TokenError {
+    fn from(refusal: SetupRefusal) -> Self {
+        Self::Setup {
+            reason: refusal.reason(),
+            project: match refusal {
+                SetupRefusal::OtherVisibility(project, _) => Some(project),
+                SetupRefusal::ProjectGone(_)
+                | SetupRefusal::OrganizationGone(_)
+                | SetupRefusal::RoleLost
+                | SetupRefusal::CreationLimit(_)
+                | SetupRefusal::PlanEnded(_) => None,
+            },
         }
     }
 }
@@ -198,6 +278,8 @@ pub(crate) enum GrantRefusal {
     UnknownToken,
     /// Known when read, gone by the time it was written.
     Vanished,
+    /// The request proposes a setup, and nobody chose what it is for.
+    NoChoice,
     TokenKind,
     TokenReused,
     TokenExpired,
@@ -205,13 +287,14 @@ pub(crate) enum GrantRefusal {
 }
 
 #[cfg(feature = "otel")]
-impl From<TokenError> for bencher_otel::OAuthTokenFailureReason {
-    fn from(error: TokenError) -> Self {
+impl From<&TokenError> for bencher_otel::OAuthTokenFailureReason {
+    fn from(error: &TokenError) -> Self {
         match error {
             TokenError::Request(_) => Self::InvalidRequest,
             TokenError::Client => Self::InvalidClient,
             TokenError::GrantType => Self::UnsupportedGrantType,
-            TokenError::Grant(refusal) => refusal.into(),
+            TokenError::Grant(refusal) => (*refusal).into(),
+            TokenError::Setup { .. } => Self::SetupRefused,
             TokenError::Scope => Self::InvalidScope,
             TokenError::Target => Self::InvalidTarget,
             TokenError::Throttled => Self::Throttled,
@@ -235,6 +318,7 @@ impl From<GrantRefusal> for bencher_otel::OAuthTokenFailureReason {
             GrantRefusal::UnlistedClient => Self::UnlistedClient,
             GrantRefusal::UnknownToken => Self::UnknownToken,
             GrantRefusal::Vanished => Self::Vanished,
+            GrantRefusal::NoChoice => Self::NoChoice,
             GrantRefusal::TokenKind => Self::TokenKind,
             GrantRefusal::TokenReused => Self::TokenReused,
             GrantRefusal::TokenExpired => Self::TokenExpired,

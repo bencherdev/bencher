@@ -73,7 +73,8 @@ pub use oauth::{
     setup::{
         JsonSetupChoice, JsonSetupGitHub, JsonSetupOptions, JsonSetupOrganization,
         JsonSetupProject, JsonSetupProposal, JsonSetupRemote, JsonSetupRepository,
-        RepositoryVisibility, SetupMatch, SetupPrivate, SetupTarget, SetupTargetError,
+        RepositoryVisibility, SetupMatch, SetupPrivate, SetupRefusalReason, SetupTarget,
+        SetupTargetError,
     },
 };
 pub use organization::{

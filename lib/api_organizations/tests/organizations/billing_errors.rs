@@ -15,7 +15,12 @@ use bencher_api_tests::{
     license::{DAY, after, sign_license, stripe_cloud},
     stripe_stub::{self as stub, ENTERPRISE_PRODUCT, StripeStub, StubObjects, pro_item},
 };
-use bencher_json::{OAuthAuthorizationUuid, OrganizationUuid};
+use bencher_json::{OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OrganizationUuid};
+use bencher_schema::{
+    model::user::{UserId, oauth_setup::QueryOAuthSetup},
+    schema,
+};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -40,6 +45,9 @@ const REQUEST_LOG: &str = "req_private";
 /// The digest of a file with no bytes.
 const EMPTY_DIGEST: &str =
     "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// Where the Bencher CLI exchanges the code of a setup.
+const TOKEN: &str = "/oauth/token";
 
 /// How Stripe fails every request.
 #[derive(Debug, Clone, Copy)]
@@ -181,6 +189,8 @@ struct Cloud {
     upload: String,
     /// What `bencher init` proposes to set up.
     setup: OAuthAuthorizationUuid,
+    /// The same, once the payer has approved it, and its code.
+    approved: (OAuthAuthorizationUuid, OAuthCode),
 }
 
 impl Cloud {
@@ -224,6 +234,7 @@ impl Cloud {
         let license = sign_license(licensed.uuid, 500, now, after(now, 365 * DAY));
         insert_licensed_plan(&server, &licensed, SUBSCRIPTION, &license);
         let setup = propose(&server);
+        let approved = approve(&server, &payer, private_project(&metered));
         Self {
             server,
             log,
@@ -235,6 +246,7 @@ impl Cloud {
             report,
             upload,
             setup,
+            approved,
         }
     }
 
@@ -246,12 +258,23 @@ impl Cloud {
         const INTERNAL: (StatusCode, &str) = (StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
         const UNAVAILABLE: (StatusCode, &str) =
             (StatusCode::SERVICE_UNAVAILABLE, "billing_unavailable");
+        const NO_TOKEN: (StatusCode, &str) =
+            (StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable");
 
         let [free, metered, licensed] = [&self.free, &self.metered, &self.licensed]
             .map(|org| format!("/v0/organizations/{}", org.slug));
         let project = format!("/v0/projects/{}", self.project.slug);
         let uploads = format!("{project}/reports/{}/uploads", self.report);
         let setup = format!("/v0/oauth/authorizations/{}", self.setup);
+        let (approved, code) = &self.approved;
+        let press = json!({ "approve": true, "setup": private_project(&self.metered) });
+        let exchange = json!({
+            "grant_type": "authorization_code",
+            "code": code.as_ref(),
+            "client_id": "bencher_cli",
+            "redirect_uri": "http://127.0.0.1:53682/callback",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+        });
         let now = self.server.now();
         let report = json!({
             "branch": "main",
@@ -294,6 +317,13 @@ impl Cloud {
             put(format!("{uploads}/{}", self.upload), finish, NO_PLAN),
             post(uploads, upload, NO_PLAN),
             get(format!("{setup}/setup"), UNAVAILABLE),
+            post(setup, press, UNAVAILABLE),
+            post(
+                format!("/v0/oauth/authorizations/{approved}/code"),
+                Value::Null,
+                UNAVAILABLE,
+            ),
+            post(TOKEN.to_owned(), exchange, NO_TOKEN),
             delete(metered.clone(), UNAVAILABLE),
             delete(format!("{metered}/plan"), UNAVAILABLE),
         ]
@@ -322,7 +352,9 @@ impl Cloud {
             .client
             .request(method.clone(), self.server.api_url(path))
             .headers(self.server.fresh_session(&self.payer));
-        if !body.is_null() {
+        if path == TOKEN {
+            request = request.form(body);
+        } else if !body.is_null() {
             request = request.json(body);
         }
         let resp = request.send().await.expect("Request failed");
@@ -365,11 +397,44 @@ fn propose(server: &TestServer) -> OAuthAuthorizationUuid {
         .expect("Failed to insert the setup")
 }
 
+/// The choice of a new private project, which needs the plan of `org`.
+fn private_project(org: &TestOrg) -> Value {
+    json!({ "organization": org.uuid, "name": "widgets", "visibility": "private" })
+}
+
+/// A setup that `user` has approved with `choice`, and the code for it.
+fn approve(
+    server: &TestServer,
+    user: &TestUser,
+    choice: Value,
+) -> (OAuthAuthorizationUuid, OAuthCode) {
+    let setup = propose(server);
+    let choice = serde_json::from_value(choice).expect("Invalid choice");
+    let now = server.now();
+    let conn = &mut server.db_conn();
+    let user_id = schema::user::table
+        .filter(schema::user::uuid.eq(user.uuid))
+        .select(schema::user::id)
+        .first::<UserId>(conn)
+        .expect("Failed to get the user");
+    QueryOAuthSetup::press(conn, setup, user_id, now, choice, now)
+        .expect("Failed to approve the setup")
+        .expect("The setup has ended");
+    let code = OAuthCode::generate();
+    QueryOAuthSetup::code(conn, setup, &OAuthCodeHash::from(&code), now)
+        .expect("Failed to make a code")
+        .expect("The setup has ended");
+    (setup, code)
+}
+
 /// Everything a person can read in an answer: its body, and the title and the body of the issue
 /// that its link opens.
 fn readable(body: &str) -> String {
     let answer: Value = serde_json::from_str(body).expect("Invalid answer");
-    let message = answer["message"].as_str().expect("No message");
+    let message = answer["message"]
+        .as_str()
+        .or_else(|| answer["error_description"].as_str())
+        .expect("No message");
     let link: Option<reqwest::Url> = message
         .lines()
         .find_map(|line| line.strip_prefix("Please report this issue: "))

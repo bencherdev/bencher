@@ -67,6 +67,8 @@ bencher_json = { workspace = true, features = ["server", "test-clock"] }
 diesel.workspace = true
 http.workspace = true
 jsonwebtoken.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 oso.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 rustls.workspace = true

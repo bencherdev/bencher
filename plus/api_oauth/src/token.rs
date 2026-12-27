@@ -1,24 +1,31 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Post};
 use bencher_json::{
     DateTime, OAuthClientId, OAuthCode, OAuthCodeHash, OAuthCodeVerifier, OAuthResource,
-    OAuthScopes, OAuthTokenHash, UserUuid,
+    OAuthScopes, OAuthTokenHash, ProjectUuid, UserUuid,
 };
 use bencher_schema::{
     context::{ApiContext, DbConnection, OAuthCredential, OAuthServer},
-    model::user::{
-        QueryUser,
-        key::QueryUserKey,
-        oauth::{
-            OAuthGrantId, OAuthTokenKind, OAuthTokens, QueryOAuthGrant, QueryOAuthToken,
-            RefreshTokens, approver_failure, grant_failure, oauth_token_hash,
+    error::InsertRefusal,
+    model::{
+        stored_json::StoredJson,
+        user::{
+            QueryUser,
+            key::QueryUserKey,
+            oauth::{
+                OAuthGrantId, OAuthTokenKind, OAuthTokens, QueryOAuthGrant, QueryOAuthToken,
+                RefreshTokens, approver_failure, grant_failure, oauth_token_hash,
+            },
+            oauth_authorization::QueryOAuthAuthorization,
+            oauth_setup::QueryOAuthSetup,
         },
-        oauth_authorization::QueryOAuthAuthorization,
     },
     write_transaction,
 };
+use diesel::OptionalExtension as _;
 use dropshot::{Body, HttpError, RequestContext, UntypedBody, endpoint};
 use http::{HeaderMap, Response};
 use serde::Serialize;
+use slog::Logger;
 
 use crate::{
     AUTHORIZATION_CODE, Authority, REFRESH_TOKEN, cli_scopes,
@@ -26,6 +33,7 @@ use crate::{
     error::{GrantRefusal, InvalidRequest, TokenError, charge_refusal},
     id_token::SignIn,
     params::Params,
+    redemption::{Approval, Redemption, SetUp},
     response::json,
     supported_scopes,
 };
@@ -67,6 +75,8 @@ pub async fn oauth_token_options(
 ///
 /// Exchanges an authorization code, or a refresh token, for an access token.
 /// A code or refresh token presented a second time revokes its grant.
+/// The code of a setup is exchanged for the setup too, all of it or nothing: the project, what the
+/// person approved for it, and the CI access of its repository.
 #[endpoint {
     method = POST,
     path = "/oauth/token",
@@ -80,6 +90,7 @@ pub async fn oauth_token_post(
     let authority = Authority::new(&rqctx)?;
     let now = context.clock.now();
     match token(
+        &rqctx.log,
         context,
         authority.configured(),
         rqctx.request.headers(),
@@ -98,6 +109,7 @@ pub async fn oauth_token_post(
 /// `oauth` is the configured server, without which only the Bencher CLI's codes and tokens are
 /// honored.
 async fn token(
+    log: &Logger,
     context: &ApiContext,
     oauth: Option<&OAuthServer>,
     headers: &HeaderMap,
@@ -111,7 +123,7 @@ async fn token(
     }
     match params.get(GRANT_TYPE) {
         Some(AUTHORIZATION_CODE) => {
-            let issued = exchange(context, oauth, &params, now).await?;
+            let issued = exchange(log, context, oauth, &params, now).await?;
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthTokenIssue(
                 bencher_otel::OAuthGrantKind::AuthorizationCode,
@@ -128,6 +140,7 @@ async fn token(
                 tokens,
                 id_token: None,
                 user: None,
+                project: None,
             })
         },
         Some(_) => Err(TokenError::GrantType),
@@ -136,6 +149,7 @@ async fn token(
 }
 
 async fn exchange(
+    log: &Logger,
     context: &ApiContext,
     oauth: Option<&OAuthServer>,
     params: &Params<'_>,
@@ -165,7 +179,7 @@ async fn exchange(
     };
     // Judged and charged first on a read connection, so only an exchange, or a reuse that revokes
     // a live grant, takes the writer.
-    {
+    let to_set_up = {
         let mut conn = context
             .database
             .get_public_conn()
@@ -178,30 +192,66 @@ async fn exchange(
         else {
             return Err(TokenError::Grant(GrantRefusal::UnknownCode));
         };
-        if let Some(error) =
-            exchange.refusal(oauth, &authorization, &query_user, query_key.as_ref(), now)
-        {
+        let query_setup = QueryOAuthSetup::from_authorization(conn, authorization.uuid)
+            .optional()
+            .map_err(TokenError::server)?;
+        if let Some(error) = exchange.refusal(
+            oauth,
+            &authorization,
+            query_setup.as_ref(),
+            &query_user,
+            query_key.as_ref(),
+            now,
+        ) {
             let revokes = matches!(error, TokenError::Grant(GrantRefusal::CodeReused))
                 && live_grant(conn, authorization.grant_id, now).map_err(TokenError::server)?;
             if !revokes {
                 charge_refusal(context, OAuthCredential::Authorization(authorization.uuid))?;
                 return Err(error);
             }
+            // A reuse sets nothing up, so nothing of its setup is judged
+            None
         } else if context.rate_limiting.user_request(query_user.uuid).is_err() {
             return Err(TokenError::Throttled);
+        } else {
+            query_setup.map(|query_setup| (query_user, query_setup))
         }
-    }
+    };
+    // Stripe and GitHub are asked with no connection held.
+    let redemption = if let Some((query_user, query_setup)) = &to_set_up {
+        let StoredJson(choice) = query_setup
+            .choice
+            .as_ref()
+            .ok_or(TokenError::Grant(GrantRefusal::NoChoice))?;
+        let redemption = Redemption::read(context, query_user, query_setup, choice, now)
+            .await
+            .map_err(|error| TokenError::unread(log, &error))??;
+        Some(redemption)
+    } else {
+        None
+    };
     let Granted {
         tokens,
         sign_in,
         user,
-    } = write_transaction!(context, |conn| exchange.grant(conn, oauth, now))
-        .map_err(TokenError::server)??;
+        set_up,
+    } = write_transaction!(context, |conn| exchange.grant(
+        conn,
+        context,
+        oauth,
+        redemption.as_ref(),
+        now
+    ))
+    .map_err(TokenError::write)??;
+    if let Some(set_up) = &set_up {
+        set_up.committed(log, context).await;
+    }
     let id_token = sign_in.map(|sign_in| sign_in.id_token(now)).transpose()?;
     Ok(Issued {
         tokens,
         id_token,
         user,
+        project: set_up.as_ref().map(SetUp::project),
     })
 }
 
@@ -338,38 +388,81 @@ struct CodeExchange<'p> {
 }
 
 /// What a code exchange grants: its tokens, who signed in when the grant includes `openid`, and
-/// the user for the Bencher CLI.
+/// the user and the setup for the Bencher CLI.
 struct Granted<'o> {
     tokens: OAuthTokens,
     sign_in: Option<SignIn<'o>>,
     user: Option<UserUuid>,
+    set_up: Option<SetUp>,
 }
 
 impl CodeExchange<'_> {
     /// In one write transaction, judged again as it now stands: an exchanged code is reuse, which
     /// revokes the grant made from it; any other code issues a new grant's tokens if it is live and
     /// bound to this request, with who signed in when the grant includes `openid`, and the user
-    /// for the Bencher CLI. The read path already charged the request.
+    /// for the Bencher CLI. The code of a setup makes the setup with them, by what `redemption` has
+    /// read for it. The read path already charged the request, which came at `now`.
     fn grant<'o>(
         &self,
         conn: &mut DbConnection,
+        context: &ApiContext,
         oauth: Option<&'o OAuthServer>,
+        redemption: Option<&Redemption>,
         now: DateTime,
-    ) -> diesel::QueryResult<Result<Granted<'o>, TokenError>> {
+    ) -> Result<Result<Granted<'o>, TokenError>, InsertRefusal> {
         let Some((authorization, query_user, query_key)) =
             QueryOAuthAuthorization::approved(conn, &self.code_hash)?
         else {
             return Ok(Err(TokenError::Grant(GrantRefusal::Vanished)));
         };
-        if let Some(error) =
-            self.refusal(oauth, &authorization, &query_user, query_key.as_ref(), now)
-        {
+        let query_setup =
+            QueryOAuthSetup::from_authorization(conn, authorization.uuid).optional()?;
+        // A setup has waited for Stripe and GitHub, so it counts from now: one whose request came in
+        // the meantime is still its twin.
+        let written = redemption.map_or(now, |_| context.clock.now());
+        if let Some(error) = self.refusal(
+            oauth,
+            &authorization,
+            query_setup.as_ref(),
+            &query_user,
+            query_key.as_ref(),
+            written,
+        ) {
             if let Some(grant_id) = authorization.grant_id {
                 QueryOAuthGrant::revoke(conn, grant_id, now)?;
             }
             return Ok(Err(error));
         }
+        let setup = if let Some(query_setup) = &query_setup {
+            // Only a reuse comes without one
+            let Some(redemption) = redemption else {
+                return Ok(Err(TokenError::Grant(GrantRefusal::Vanished)));
+            };
+            let Some(StoredJson(choice)) = &query_setup.choice else {
+                return Ok(Err(TokenError::Grant(GrantRefusal::NoChoice)));
+            };
+            let place = redemption
+                .judge(conn, context, &query_user, query_setup, choice, written)
+                .map_err(InsertRefusal::Refused)?;
+            match place {
+                Ok(place) => Some((redemption, query_setup, place)),
+                Err(refusal) => return Ok(Err(refusal.into())),
+            }
+        } else {
+            None
+        };
         let query_grant = authorization.grant(conn, &query_user, query_key.as_ref(), now)?;
+        let set_up = setup
+            .map(|(redemption, query_setup, place)| {
+                let approval = Approval {
+                    query_user: &query_user,
+                    query_setup,
+                    query_grant: &query_grant,
+                    now: written,
+                };
+                redemption.set_up(conn, context, &approval, place)
+            })
+            .transpose()?;
         let refresh = if authorization.refresh {
             RefreshTokens::Issue
         } else {
@@ -383,22 +476,28 @@ impl CodeExchange<'_> {
                 .client_id
                 .is_bencher_cli()
                 .then_some(query_user.uuid),
+            set_up,
         }))
     }
 
     /// Why the code cannot be exchanged, if it cannot. An exchanged code is reuse, whatever else
-    /// is wrong with the request.
+    /// is wrong with the request. The code of a setup ends before its request does.
     fn refusal(
         &self,
         oauth: Option<&OAuthServer>,
         authorization: &QueryOAuthAuthorization,
+        query_setup: Option<&QueryOAuthSetup>,
         query_user: &QueryUser,
         query_key: Option<&QueryUserKey>,
         now: DateTime,
     ) -> Option<TokenError> {
         let refusal = if authorization.grant_id.is_some() {
             GrantRefusal::CodeReused
-        } else if authorization.is_expired(now) {
+        } else if authorization.is_expired(now)
+            || query_setup.is_some_and(|query_setup| {
+                query_setup.is_code_expired(now) || !query_setup.is_open(authorization, now)
+            })
+        {
             GrantRefusal::CodeExpired
         } else if authorization.client_id.as_ref() != self.client_id {
             GrantRefusal::OtherClient
@@ -522,6 +621,8 @@ struct Issued {
     id_token: Option<String>,
     /// Who the Bencher CLI signed in as, which its code exchange says.
     user: Option<UserUuid>,
+    /// The project that the code of a setup was exchanged for.
+    project: Option<ProjectUuid>,
 }
 
 /// A successful token response (RFC 6749, section 5.1, and OIDC Core, section 3.1.3.3).
@@ -537,6 +638,8 @@ struct TokenResponse<'t> {
     id_token: Option<&'t str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     user: Option<UserUuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<ProjectUuid>,
 }
 
 impl<'t> TokenResponse<'t> {
@@ -545,6 +648,7 @@ impl<'t> TokenResponse<'t> {
             tokens,
             id_token,
             user,
+            project,
         } = issued;
         let OAuthTokens {
             access_token,
@@ -562,6 +666,7 @@ impl<'t> TokenResponse<'t> {
             scope: scope.to_string(),
             id_token: id_token.as_deref(),
             user: *user,
+            project: *project,
         }
     }
 }

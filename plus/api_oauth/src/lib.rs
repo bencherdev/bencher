@@ -9,6 +9,8 @@
 //!   listens for the answer to a request with a setup
 //! - GET `/v0/oauth/authorizations/{authorization}/setup` - What the consent page can offer for a
 //!   request with a setup
+//! - POST `/v0/oauth/authorizations/{authorization}/code` - A new code for a setup that the user has
+//!   approved
 //! - POST `/oauth/token` - An authorization code or refresh token exchanged for tokens
 //! - POST `/oauth/revoke` - A refresh token's grant, or an access token, revoked
 //! - GET `/.well-known/oauth-protected-resource` (also at `/mcp`) - The MCP server's metadata
@@ -29,11 +31,15 @@
 mod authorization;
 mod authorize;
 mod client;
+mod code;
 mod discovery;
 mod error;
 mod id_token;
+mod judge;
 mod listener;
 mod params;
+mod press;
+mod redemption;
 mod response;
 mod revoke;
 mod setup;
@@ -80,6 +86,8 @@ impl Registrar for Api {
         api_description.register(listener::oauth_listener_put)?;
         api_description.register(setup::oauth_setup_options)?;
         api_description.register(setup::oauth_setup_get)?;
+        api_description.register(code::oauth_code_options)?;
+        api_description.register(code::oauth_code_post)?;
         api_description.register(token::oauth_token_options)?;
         api_description.register(token::oauth_token_post)?;
         api_description.register(revoke::oauth_revoke_options)?;

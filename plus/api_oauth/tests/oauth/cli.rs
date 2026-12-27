@@ -40,15 +40,15 @@ pub(super) const CODE_PAGE: &str = "http://localhost:3000/auth/cli";
 pub(super) const DEVICE: &str = "ada-macbook";
 pub(super) const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 /// The code verifier `CHALLENGE` was made from (RFC 7636, appendix B).
-const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-const OTHER_VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl";
+pub(super) const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+pub(super) const OTHER_VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl";
 pub(super) const STATE: &str = "af0ifjsldkj";
 pub(super) const OUTSIDE_CLIENT: &str = "https://client.example/oauth/client.json";
 pub(super) const OUTSIDE_REDIRECT: &str = "https://client.example/callback";
 /// The refusal of the Bencher CLI's token at the MCP server.
 const CLI_AT_MCP: &str = "accepted only by the REST API";
 /// Past the fresh sign-in window.
-const STALE: i64 = 11 * 60;
+pub(super) const STALE: i64 = 11 * 60;
 
 // The whole flow on a server with no `plus.oauth`: the metadata names the server itself, the CLI
 // is approved, exchanges its code for tokens that name its user, calls the REST API, refreshes, and
@@ -1009,7 +1009,7 @@ impl Harness {
             .expect("Request failed")
     }
 
-    async fn token(&self, params: &[(String, String)]) -> reqwest::Response {
+    pub(super) async fn token(&self, params: &[(String, String)]) -> reqwest::Response {
         self.post_form("/oauth/token", params).await
     }
 
@@ -1069,7 +1069,7 @@ impl Harness {
 
     /// The status of the user's own `GET /v0/users/{user}` with `token` as its bearer.
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn rest_user(&self, user: &TestUser, token: &str) -> StatusCode {
+    pub(super) async fn rest_user(&self, user: &TestUser, token: &str) -> StatusCode {
         let slug: &str = user.slug.as_ref();
         self.client
             .get(self.server.api_url(&format!("/v0/users/{slug}")))
@@ -1184,7 +1184,7 @@ fn refresh_params(refresh_token: &str) -> Vec<(String, String)> {
     ])
 }
 
-fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+pub(super) fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs
         .iter()
         .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))

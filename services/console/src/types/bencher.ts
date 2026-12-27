@@ -3507,11 +3507,29 @@ export interface JsonOAuthClient {
 	name: NonEmpty;
 }
 
+/** What a person chose for a proposed setup. */
+export interface JsonSetupChoice {
+	/** The repository, unless the checkout has no remote. */
+	repository?: RepositoryUrl;
+	/** An existing project. Then `organization`, `name`, and `visibility` are absent. */
+	project?: Uuid;
+	/** The organization of a new project. Absent for a person who has none. */
+	organization?: Uuid;
+	/** The name of a new project. */
+	name?: ResourceName;
+	/** The visibility of a new project. */
+	visibility?: Visibility;
+	/** Buy Pro for the organization of a new project first. */
+	pro?: boolean;
+}
+
 /** A user's answer to an app's request to connect. */
 export interface JsonOAuthDecision {
 	approve: boolean;
 	/** A user API key to approve with, in place of the session. */
 	key?: UserKey;
+	/** What the person chose, to approve a request that proposes a setup. */
+	setup?: JsonSetupChoice;
 }
 
 /** The user API key an OAuth grant was approved with. */
@@ -3547,6 +3565,16 @@ export interface JsonOAuthListen {
 /** Where to send the user's browser with the answer. */
 export interface JsonOAuthRedirect {
 	url: Url;
+	/**
+	 * Whether the browser has to wait, because the answer goes to a Bencher CLI that does not
+	 * listen now. Absent when the browser can leave.
+	 */
+	hold?: boolean;
+	/**
+	 * The promise of the Bencher CLI to listen that this answer uses up. Absent when nobody
+	 * listens, and when the answer needs no listener.
+	 */
+	promise?: number;
 }
 
 export interface JsonOAuthUrl {
@@ -4079,22 +4107,6 @@ export interface JsonSession {
 	method: SessionMethod;
 	created: string;
 	expiration: string;
-}
-
-/** What a person chose for a proposed setup. */
-export interface JsonSetupChoice {
-	/** The repository, unless the checkout has no remote. */
-	repository?: RepositoryUrl;
-	/** An existing project. Then `organization`, `name`, and `visibility` are absent. */
-	project?: Uuid;
-	/** The organization of a new project. Absent for a person who has none. */
-	organization?: Uuid;
-	/** The name of a new project. */
-	name?: ResourceName;
-	/** The visibility of a new project. */
-	visibility?: Visibility;
-	/** Buy Pro for the organization first. */
-	pro?: boolean;
 }
 
 export enum SetupCiAccess {

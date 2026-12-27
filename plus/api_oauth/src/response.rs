@@ -1,4 +1,6 @@
-use bencher_json::{OAuthIssuer, OAuthRedirectUri, OAuthRequestState};
+use bencher_json::{
+    OAuthIssuer, OAuthRedirectUri, OAuthRequestState, ProjectSlug, SetupRefusalReason,
+};
 use dropshot::{Body, HttpError};
 use http::{
     HeaderValue, Response, StatusCode,
@@ -71,6 +73,27 @@ pub(crate) fn oauth_error(
         );
     }
     Ok(response)
+}
+
+/// Refuse the exchange of a setup's code, with why, and with the project that is in the way, if any.
+pub(crate) fn setup_error(
+    status: StatusCode,
+    error: &str,
+    description: &str,
+    setup_reason: SetupRefusalReason,
+    project: Option<&ProjectSlug>,
+) -> Result<Response<Body>, HttpError> {
+    json_with_status(
+        status,
+        &SetupErrorBody {
+            error: OAuthErrorBody {
+                error,
+                error_description: description,
+            },
+            setup_reason,
+            project,
+        },
+    )
 }
 
 /// Refuse a request for a resource that takes an access token (RFC 6750, section 3), with the
@@ -182,4 +205,13 @@ pub(crate) fn client_redirect(
 struct OAuthErrorBody<'a> {
     error: &'a str,
     error_description: &'a str,
+}
+
+#[derive(Serialize)]
+struct SetupErrorBody<'a> {
+    #[serde(flatten)]
+    error: OAuthErrorBody<'a>,
+    setup_reason: SetupRefusalReason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<&'a ProjectSlug>,
 }
