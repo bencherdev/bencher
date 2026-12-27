@@ -28,6 +28,10 @@
 - The profile that a Report compares with is now looked for in at most 65,536 Reports, and in at most 16 MiB of the settings of their Jobs
 - `bencher run --profile` now says when the run has no [instruction count](/docs/guides/profile-benchmarks/#read-the-instruction-count), or has none for some of its iterations, and what to do about it. The exit code stays the same
 - Fix a Report opened at its warnings or its profile, where a click that opened or closed a row could move the row off the screen: the row now stays in its place
+- **BREAKING CHANGE** `GET /v0/projects/{project}/perf` now returns at most 131,072 metrics in 1 request. Over the limit, each line keeps its newest metrics and the response has `cut`: query again with an earlier `end_time` to read further back. A permutation that the query names twice is returned once
+- A Plot in the Console whose window holds more points than 1 request reads now draws the newest ones and says so, and Explore shows the count of lines with a `+` when there may be more
+- A Report with more metrics than 1 request reads now shows the counts and lines of its last iterations in the Console, each count with a `+`
+- Fix a Plot of a Benchmark with very many variants, or of lines that very many Thresholds checked, which failed with a `404 Not Found`
 
 ## `v0.6.23` (2026-12-26)
 - `bencher run` without a project now always makes a Project with a free name and a slug of its own. Before, a run could fail when other Projects already had the name of its repository, or when that name was long and not in Latin letters, and 2 repositories with such a long name, or 1 on 2 machines, could share 1 Project. A repository whose long name cut the commit hash or the machine out of the slug now starts a new Project: to stay on the old one, set `--project` to its slug
