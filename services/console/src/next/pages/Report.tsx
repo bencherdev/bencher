@@ -234,7 +234,9 @@ const Report = () => {
 	};
 
 	const expanded = createMemo(() => new Set(view().expanded));
-	const expand = (line: ReportLine, open: boolean) =>
+	const expand = (line: ReportLine, open: boolean) => {
+		// The reader is at the row now, so the page neither goes on to a section nor follows one that later lines push down.
+		leave();
 		setView(
 			{
 				...view(),
@@ -244,6 +246,7 @@ const Report = () => {
 			},
 			true,
 		);
+	};
 	const [selection, setSelection] = createSignal<
 		ReadonlyMap<string, ReportLine>
 	>(new Map());
@@ -343,7 +346,7 @@ const Report = () => {
 	};
 	// The section a link leads to, until the page goes there, and whether the reader followed the link on this page.
 	const [asked, setAsked] = createSignal<{ id: string; followed: boolean }>();
-	// A later batch of lines would push a section down from under the reader, so none loads until the reader scrolls back up past it.
+	// A later batch of lines would push a section down from under the reader, so none loads until the reader scrolls back up past it, or opens or closes a row.
 	const [at, setAt] = createSignal("");
 	const below = () =>
 		(at() === WARNINGS_ID && warnings() !== undefined) ||
@@ -405,7 +408,8 @@ const Report = () => {
 	// A batch already on its way when the reader went to a section lands above it, so the section stays where they have it on the screen.
 	createComputed(
 		on(
-			() => loaded().length,
+			// Only their number: an opened row changes the batches too, and stays where the reader has it.
+			createMemo(() => lines().length),
 			() => {
 				const section = sections()[at()];
 				if (section?.isConnected) {
