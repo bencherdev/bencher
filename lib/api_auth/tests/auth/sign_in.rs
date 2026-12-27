@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions,
     helpers::{
-        assert_database_locked, insert_sso, oauth_server, seed_cli_authorization,
+        assert_database_locked, insert_sso, oauth_server, refused_address, seed_cli_authorization,
         seed_oauth_authorization, user_organizations,
     },
     session_cookie,
@@ -46,6 +46,7 @@ use diesel::{
 use http::{HeaderMap, Method, StatusCode, header};
 use serde_json::json;
 use slog::Drain as _;
+use tokio::net::TcpSocket;
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -601,8 +602,9 @@ async fn resend_counts_toward_its_requesters_share() {
 // Kills a cap spent on a send that failed.
 #[tokio::test]
 async fn failed_sends_leave_the_cap_as_it_was() {
+    let (_smtp, messenger) = unreachable_smtp();
     let (server, _log) = test_server(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         rate_limiting: Some(RateLimiting::default()),
         ..TestServerOptions::default()
     })
@@ -623,8 +625,9 @@ async fn failed_sends_leave_the_cap_as_it_was() {
 // Kills a ceiling spent on a send that failed.
 #[tokio::test]
 async fn failed_sends_leave_the_ceiling_as_it_was() {
+    let (_smtp, messenger) = unreachable_smtp();
     let (server, _log) = test_server(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         relay_secret: Some(RELAY_SECRET.parse::<Secret>().expect("Invalid secret")),
         rate_limiting: Some(one_email_a_day()),
         ..TestServerOptions::default()
@@ -642,8 +645,9 @@ async fn failed_sends_leave_the_ceiling_as_it_was() {
 // Kills a session's ceiling spent on a send that failed.
 #[tokio::test]
 async fn failed_fresh_sends_leave_the_sessions_ceiling_as_it_was() {
+    let (_smtp, messenger) = unreachable_smtp();
     let (server, _log) = test_server(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         relay_secret: Some(RELAY_SECRET.parse::<Secret>().expect("Invalid secret")),
         rate_limiting: Some(one_email_a_day()),
         ..TestServerOptions::default()
@@ -1600,8 +1604,9 @@ async fn without_smtp_the_email_is_logged_at_info() {
 // link, or the body.
 #[tokio::test]
 async fn with_smtp_no_log_line_carries_the_email() {
+    let (_smtp, messenger) = unreachable_smtp();
     let (server, log) = test_server(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         ..TestServerOptions::default()
     })
     .await;
@@ -1890,8 +1895,9 @@ async fn unknown_organization_is_refused_at_the_start() {
 // still works.
 #[tokio::test]
 async fn failed_send_keeps_the_earlier_sign_in() {
+    let (_smtp, messenger) = unreachable_smtp();
     let (server, _log) = test_server(TestServerOptions {
-        messenger: Some(unreachable_smtp()),
+        messenger: Some(messenger),
         ..TestServerOptions::default()
     })
     .await;
@@ -2693,21 +2699,19 @@ fn one_email_a_day() -> RateLimiting {
     RateLimiting::from(limits)
 }
 
-/// A messenger whose SMTP server refuses every connection.
-fn unreachable_smtp() -> Messenger {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("Failed to bind");
-    let port = closed.local_addr().expect("No address").port();
-    drop(closed);
+/// A messenger whose SMTP server refuses every connection while the socket lives.
+fn unreachable_smtp() -> (TcpSocket, Messenger) {
+    let (socket, address) = refused_address();
     let smtp: JsonSmtp = serde_json::from_value(json!({
         "hostname": "127.0.0.1",
-        "port": port,
+        "port": address.port(),
         "username": "bencher",
         "secret": "an-smtp-secret",
         "from_name": "Bencher",
         "from_email": "bencher@example.com",
     }))
     .expect("Invalid SMTP config");
-    Messenger::from(Some(smtp))
+    (socket, Messenger::from(Some(smtp)))
 }
 
 fn session_exists(server: &TestServer, token: &SessionToken) -> bool {

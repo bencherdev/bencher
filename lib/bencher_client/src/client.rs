@@ -770,9 +770,11 @@ mod tests {
 
 #[cfg(test)]
 mod test_send {
+    use std::net::Ipv4Addr;
+
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
-        net::TcpListener,
+        net::{TcpListener, TcpSocket},
     };
 
     use super::{BencherClient, ClientError};
@@ -829,9 +831,10 @@ mod test_send {
     // Kills a client that reports a server it never reached as anything but a send timeout.
     #[tokio::test]
     async fn unreachable_servers_time_out() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
+        // The socket never listens, so it refuses the connection, and no other test gets its port.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        let addr = socket.local_addr().unwrap();
         let err = client(format!("http://{addr}").parse().unwrap())
             .send(|client| async move { client.server_version_get().send().await })
             .await

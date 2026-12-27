@@ -988,7 +988,12 @@ async fn daily_stats(
 #[cfg(test)]
 #[cfg(feature = "plus")]
 mod tests {
-    use std::{env::VarError, net::SocketAddr, path::Path, time::Duration};
+    use std::{
+        env::VarError,
+        net::{IpAddr, Ipv4Addr, SocketAddr},
+        path::Path,
+        time::Duration,
+    };
 
     #[cfg(feature = "test-stub")]
     use bencher_billing::{
@@ -1032,6 +1037,8 @@ mod tests {
     const TEST_LICENSE_KEY: &str =
         include_str!("../../../plus/bencher_license/src/test/private.pem");
     const DAY: i64 = 24 * 60 * 60;
+    /// Any free port of loopback, which the server picks as it binds.
+    const ANY_PORT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
     fn unreadable() -> Result<bool, HttpError> {
         Err(HttpError::for_internal_error(
@@ -1220,14 +1227,6 @@ mod tests {
         }
     }
 
-    /// An address on loopback that nothing holds now.
-    fn free_address() -> SocketAddr {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-    }
-
     /// Whether anything accepts a connection at `address`.
     fn accepts(address: SocketAddr) -> bool {
         std::net::TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok()
@@ -1283,9 +1282,8 @@ mod tests {
     #[tokio::test]
     async fn replication_starts_after_the_checks_and_before_the_server_serves() {
         let dir = tempfile::tempdir().unwrap();
-        let address = free_address();
         let mut replicated = false;
-        let refused = config(dir.path(), true, address)
+        let refused = config(dir.path(), true, ANY_PORT)
             .into_server_with::<NoApi, _, _>(|| replicated = true)
             .await;
         assert!(
@@ -1296,19 +1294,32 @@ mod tests {
         assert!(!replicated, "a refused start replicated");
 
         license_an_organization(dir.path());
-        let (server, (migrated, rows, accepted)) = config(dir.path(), true, address)
+        // A server cannot bind an address that another holds, so its start ends there.
+        let held = std::net::TcpListener::bind(ANY_PORT).unwrap();
+        let mut at_replication = None;
+        let unbound = config(dir.path(), true, held.local_addr().unwrap())
             .into_server_with::<NoApi, _, _>(|| {
                 let mut conn = connection(dir.path());
                 let migrated = !conn.has_pending_migration(MIGRATIONS).unwrap();
-                (migrated, server_rows(dir.path()), accepts(address))
+                at_replication = Some((migrated, server_rows(dir.path())));
             })
-            .await
-            .unwrap();
+            .await;
+        assert!(
+            unbound.as_ref().is_err_and(ConfigTxError::is_bind_error),
+            "{:?}",
+            unbound.err()
+        );
+        let (migrated, rows) =
+            at_replication.expect("the server bound its address before replication started");
         assert!(migrated, "replication started before the migrations");
         assert_eq!(rows, 0, "the server wrote before replication started");
-        assert!(!accepted, "the server served before replication started");
+
+        let (server, ()) = config(dir.path(), true, ANY_PORT)
+            .into_server_with::<NoApi, _, _>(|| ())
+            .await
+            .unwrap();
         assert_eq!(server_rows(dir.path()), 1);
-        assert!(accepts(address), "the server does not serve");
+        assert!(accepts(server.local_addr()), "the server does not serve");
         close(server).await;
     }
 
@@ -1336,7 +1347,7 @@ mod tests {
         let log = Logger::root(slog::Discard, slog::o!());
         let mut replicated = false;
         let (server, ()) = Box::pin(
-            config(dir.path(), true, free_address()).into_inner::<NoApi, _, _>(
+            config(dir.path(), true, ANY_PORT).into_inner::<NoApi, _, _>(
                 &log,
                 || replicated = true,
                 Box::new(new_plus),
@@ -1354,7 +1365,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_bind_failure_is_a_bind_error() {
         let dir = tempfile::tempdir().unwrap();
-        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let held = std::net::TcpListener::bind(ANY_PORT).unwrap();
         let bound = config(dir.path(), false, held.local_addr().unwrap())
             .into_server::<NoApi>()
             .await;
@@ -1363,7 +1374,7 @@ mod tests {
         };
         assert!(bound.is_bind_error(), "{bound}");
 
-        let refused = config(dir.path(), true, free_address())
+        let refused = config(dir.path(), true, ANY_PORT)
             .into_server::<NoApi>()
             .await;
         let Err(refused) = refused else {

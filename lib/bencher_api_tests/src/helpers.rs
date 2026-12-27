@@ -2,6 +2,8 @@
 //!
 //! These helpers are used by both `api_projects` and `api_runners` integration tests.
 
+use std::net::{Ipv4Addr, SocketAddr};
+
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
@@ -27,6 +29,7 @@ use diesel::{
     connection::{InstrumentationEvent, SimpleConnection as _},
 };
 use http::StatusCode;
+use tokio::net::TcpSocket;
 
 use crate::{
     TestServer,
@@ -60,6 +63,18 @@ pub async fn assert_database_locked(resp: reqwest::Response) {
         Some("Service temporarily unavailable, please retry."),
         "{body}"
     );
+}
+
+/// An address on loopback that refuses every connection while the socket lives. The socket never
+/// listens, and no other test gets its port.
+#[expect(clippy::expect_used, reason = "test helper binding to loopback")]
+pub fn refused_address() -> (TcpSocket, SocketAddr) {
+    let socket = TcpSocket::new_v4().expect("Failed to open a socket");
+    socket
+        .bind((Ipv4Addr::LOCALHOST, 0).into())
+        .expect("Failed to bind to loopback");
+    let address = socket.local_addr().expect("No address");
+    (socket, address)
 }
 
 /// Panic once, as `conn` starts its next statement that holds `sql`.

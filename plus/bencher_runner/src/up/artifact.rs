@@ -1234,12 +1234,8 @@ pub(super) mod tests {
     #[test]
     fn a_down_server_ends_at_the_cut_off() {
         // Kills a wait between tries that ignores the cut-off, for a server that is not there.
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let host: Url = format!("http://{}/", listener.local_addr().unwrap())
-            .parse()
-            .unwrap();
-        drop(listener);
-        assert_ends_at_the_cut_off(&host);
+        // Nothing listens on port 1, and no test that asks for a free port gets it.
+        assert_ends_at_the_cut_off(&"http://127.0.0.1:1/".parse().unwrap());
     }
 
     #[test]
