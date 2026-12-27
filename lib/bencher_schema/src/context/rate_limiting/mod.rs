@@ -715,7 +715,7 @@ impl RateLimiting {
     /// grow for as long as the process lives, and an abrupt termination loses all limiter state.
     ///
     /// The returned handle lets shutdown wait for an in-flight save to finish before it writes the
-    /// final snapshot, so the two never race over the same partial file.
+    /// final snapshot, since both write the same partial file.
     pub fn spawn_prune(
         rate_limiting: Arc<Self>,
         db_path: PathBuf,
@@ -740,8 +740,8 @@ impl RateLimiting {
 
     /// Compact the in-memory limiter maps and persist the resulting snapshot.
     ///
-    /// Shared by the periodic task and the shutdown path, which are serialized against each other:
-    /// shutdown awaits the periodic task before it runs its own final pass.
+    /// Shared by the periodic task and the shutdown path. Shutdown waits for the periodic task before
+    /// it runs its own final pass, but only until its deadline.
     ///
     /// Returns the number of evicted entries. Both the count and a failed save are logged here, and
     /// the failure is swallowed so that a transient write error cannot kill the periodic task.

@@ -410,6 +410,15 @@ impl JobExecutions {
             || (execution.is_profile(&self.job) && execution.is_lost(now))
     }
 
+    fn is_overdue_profile(
+        &self,
+        execution: &QueryJobExecution,
+        now: DateTime,
+        grace_period: std::time::Duration,
+    ) -> bool {
+        execution.is_profile(&self.job) && self.is_overdue(execution, now, grace_period)
+    }
+
     /// Whether the execution or the job ran past its timeout and the grace period, which for the
     /// execution that takes the job's profile is at most [`PROFILE_GRACE`].
     pub fn is_overrun(
@@ -841,7 +850,11 @@ pub fn overdue_profiles(
 ) -> QueryResult<Vec<QueryJobExecution>> {
     let mut overdue = Vec::new();
     for execution in in_flight_executions(conn)? {
-        if is_overdue_profile(conn, &execution, now, grace_period)? {
+        if JobExecutions::get(conn, execution.job_id)?.is_overdue_profile(
+            &execution,
+            now,
+            grace_period,
+        ) {
             overdue.push(execution);
         }
     }
@@ -858,24 +871,17 @@ pub async fn cancel_overdue_profile_now(
         let now = context.clock.now();
         let execution = QueryJobExecution::get(conn, execution_id)?;
         if execution.status.is_in_flight()
-            && is_overdue_profile(conn, &execution, now, context.job_timeout_grace_period)?
+            && JobExecutions::get(conn, execution.job_id)?.is_overdue_profile(
+                &execution,
+                now,
+                context.job_timeout_grace_period,
+            )
         {
             cancel_execution(conn, execution_id, now)
         } else {
             Ok(Canceled::Nothing)
         }
     })
-}
-
-fn is_overdue_profile(
-    conn: &mut DbConnection,
-    execution: &QueryJobExecution,
-    now: DateTime,
-    grace_period: std::time::Duration,
-) -> QueryResult<bool> {
-    let job_executions = JobExecutions::get(conn, execution.job_id)?;
-    Ok(execution.is_profile(&job_executions.job)
-        && job_executions.is_overdue(execution, now, grace_period))
 }
 
 /// Every job in progress with nothing in flight: between its executions, or done with them.
@@ -1025,6 +1031,7 @@ mod tests {
             completed: None,
             last_heartbeat: Some(DateTime::TEST),
             last_billed_minute: None,
+            processing_tries: 0,
             created: DateTime::TEST,
             modified: DateTime::TEST,
         }

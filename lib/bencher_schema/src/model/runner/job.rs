@@ -19,6 +19,7 @@ use diesel::{
     result::QueryResult,
 };
 use dropshot::{ClientErrorStatusCode, HttpError};
+use futures_util::FutureExt as _;
 use tokio::sync::Mutex;
 
 use slog::Logger;
@@ -50,6 +51,9 @@ use crate::{
                 QueryJobExecution, UpdateJobExecution, cancel_execution, sync_job_status,
             },
             job_outcome::{AssembleError, assemble_output, is_unparsable},
+            processing_try::{
+                RecoveryError, claim_and_read, count_try, given_up, isolate, tries_used_up,
+            },
         },
         spec::{QuerySpec, SpecId},
         user::{actor::ApiActor, public::PublicUser},
@@ -86,6 +90,8 @@ pub struct QueryJob {
     pub completed: Option<DateTime>,
     pub last_heartbeat: Option<DateTime>,
     pub last_billed_minute: Option<i32>,
+    /// The tries at processing its results that never returned, as a kill or a panic ends them.
+    pub processing_tries: i32,
     pub created: DateTime,
     pub modified: DateTime,
 }
@@ -2082,38 +2088,78 @@ async fn mark_orphaned_completed_unknown(log: &Logger, context: &ApiContext, job
 /// These are jobs whose result processing (adapter parsing, metrics, alerts) failed or was
 /// interrupted, or that a start completed unprocessed because the store could not read their
 /// executions' outputs. Reads each job's output, or rebuilds it from its executions, runs
-/// `process_results`, and transitions to `Processed` on success.
-pub async fn reprocess_completed_jobs(log: &Logger, context: &ApiContext) {
-    let loaded = schema::job::table
-        .filter(schema::job::status.eq(JobStatus::Completed))
-        .load(write_conn!(context));
-    let completed_jobs: Vec<QueryJob> = match loaded {
-        Ok(jobs) => jobs,
-        Err(e) => {
-            slog::error!(log, "Failed to query completed jobs for reprocessing"; "error" => %e);
-            return;
-        },
+/// `process_results`, and transitions to `Processed` on success. A stop of the server ends it after
+/// the job it is at.
+///
+/// It works on 1 job at a time, so a job that ends the process uses up a try of no other.
+pub async fn reprocess_completed_jobs(
+    log: &Logger,
+    context: &ApiContext,
+) -> Result<(), RecoveryError> {
+    for job_id in completed_jobs(log, context, 0).await {
+        if context.shutdown.is_cancelled() {
+            break;
+        }
+        reprocess_completed_job(log, context, job_id).await?;
+    }
+    Ok(())
+}
+
+/// The `Completed` jobs whose last try has not returned: a panic ended it, or another task is still
+/// at it.
+///
+/// A job left `Completed` by a store or a database that could not be read has no such try, so it
+/// waits for the next start.
+pub async fn interrupted_jobs(log: &Logger, context: &ApiContext) -> Vec<JobId> {
+    completed_jobs(log, context, 1).await
+}
+
+/// The `Completed` jobs that count `min_tries` or more, or none when they cannot be read.
+async fn completed_jobs(log: &Logger, context: &ApiContext, min_tries: i32) -> Vec<JobId> {
+    let loaded = async {
+        schema::job::table
+            .filter(schema::job::status.eq(JobStatus::Completed))
+            .filter(schema::job::processing_tries.ge(min_tries))
+            .select(schema::job::id)
+            .load(auth_conn!(context))
+            .map_err(|e| {
+                issue_error(
+                    "Failed to read the completed jobs",
+                    "Failed to read the completed jobs.",
+                    e,
+                )
+            })
     };
+    loaded.await.unwrap_or_else(|e| {
+        slog::error!(log, "Failed to query completed jobs for reprocessing"; "error" => %e);
+        Vec::new()
+    })
+}
 
-    let count = completed_jobs.len();
-    if count == 0 {
-        return;
-    }
-    slog::info!(log, "Reprocessing {count} completed job(s)");
-
-    for job in &completed_jobs {
-        let Some(_processing) = claim_completed(log, context, job).await else {
-            continue;
-        };
-        reprocess_single_completed_job(log, context, job).await;
-    }
+/// Reprocess a job, unless another task holds it or it is no longer `Completed`.
+pub async fn reprocess_completed_job(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+) -> Result<(), RecoveryError> {
+    let Some((_claim, job)) = claim_completed(log, context, job_id).await else {
+        return Ok(());
+    };
+    slog::info!(log, "Reprocessing a completed job"; "job_id" => ?job_id);
+    Box::pin(isolate(
+        log,
+        context,
+        job_id,
+        job.processing_tries,
+        reprocess_single_completed_job(log, context, &job),
+    ))
+    .await
 }
 
 /// Attempt to reprocess a single Completed job.
 ///
-/// A report its last try made whole needs nothing more, whatever became of the job's output.
-/// Otherwise the job's output is its stored output, or the output its executions rebuild, and its
-/// results are processed again.
+/// A report its last try made whole needs nothing more, whatever became of the job's output, and a
+/// job whose tries are used up fails without a read of its output.
 async fn reprocess_single_completed_job(log: &Logger, context: &ApiContext, job: &QueryJob) {
     let now = context.clock.now();
     match job.report_is_whole(context).await {
@@ -2137,6 +2183,36 @@ async fn reprocess_single_completed_job(log: &Logger, context: &ApiContext, job:
             return;
         },
     }
+    if tries_used_up(job) {
+        give_up_completed_job(log, context, job, now).await;
+    } else if let Err(e) = count_try(
+        log,
+        context,
+        job.id,
+        process_completed_job(log, context, job, now).boxed(),
+    )
+    .await
+    {
+        slog::error!(log, "Failed to count a try at a completed job, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+    }
+}
+
+/// Fail a `Completed` job whose tries are used up, once its report holds nothing of them.
+async fn give_up_completed_job(log: &Logger, context: &ApiContext, job: &QueryJob, now: DateTime) {
+    let error = given_up();
+    slog::error!(log, "Giving up a completed job"; "job_id" => ?job.id, "error" => &error);
+    if let Err(e) = with_retries(log, job.id, || job.clear_earlier_try(context)).await {
+        slog::error!(log, "Failed to clear a given up job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+        return;
+    }
+    if let Err(e) = finish_completed(log, context, job, UpdateJob::fail(Some(error), now)).await {
+        slog::error!(log, "Failed to give up a completed job"; "job_id" => ?job.id, "error" => %e);
+    }
+}
+
+/// Process a `Completed` job's results again, from its stored output, or the output its executions
+/// rebuild.
+async fn process_completed_job(log: &Logger, context: &ApiContext, job: &QueryJob, now: DateTime) {
     let Some(output) = completed_output(log, context, job).await else {
         return;
     };
@@ -2299,30 +2375,21 @@ async fn finish_completed(
     Ok(true)
 }
 
-/// Claim the job's processing, unless another task holds it or the job is no longer `Completed`.
+/// Claim a job, unless another task holds it or it is no longer `Completed`.
 ///
 /// The server takes requests during recovery, so the task that completed the job may be
-/// processing it, or may have given it its outcome since the startup read it.
+/// processing it, or may have given it its outcome since the caller listed it.
 async fn claim_completed(
     log: &Logger,
     context: &ApiContext,
-    job: &QueryJob,
-) -> Option<ProcessingClaim> {
-    let Some(processing) = context.processing_jobs.claim(job.id) else {
-        slog::info!(log, "Job's results are being processed by another task"; "job_id" => ?job.id);
-        return None;
-    };
-    let status = QueryJob::get(write_conn!(context), job.id).map(|current| current.status);
-    match status {
-        Ok(JobStatus::Completed) => Some(processing),
-        Ok(_) => {
-            slog::info!(log, "Job already changed state before reprocessing"; "job_id" => ?job.id);
-            None
-        },
-        Err(e) => {
-            slog::error!(log, "Failed to read a completed job for reprocessing"; "job_id" => ?job.id, "error" => %e);
-            None
-        },
+    job_id: JobId,
+) -> Option<(ProcessingClaim, QueryJob)> {
+    let (claim, job) = claim_and_read(log, context, job_id).await?;
+    if job.status == JobStatus::Completed {
+        Some((claim, job))
+    } else {
+        slog::info!(log, "Job already changed state before reprocessing"; "job_id" => ?job_id);
+        None
     }
 }
 

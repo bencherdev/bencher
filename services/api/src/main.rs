@@ -2,21 +2,31 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "plus")]
-use std::time::Duration;
+use std::{pin::pin, time::Duration};
 
 use bencher_api::api::Api;
+#[cfg(feature = "plus")]
+use bencher_config::spawn_job_recovery;
 use bencher_config::{Config, ConfigTx};
 use bencher_json::BENCHER_API_VERSION;
 #[cfg(feature = "plus")]
 use bencher_json::system::config::JsonDisasterRecovery;
 use bencher_schema::context::ApiContext;
 #[cfg(feature = "plus")]
-use bencher_schema::model::runner::settle_until_shutdown;
+use bencher_schema::{
+    context::SHUTDOWN_GRACE,
+    model::{
+        project::artifact::sweep_artifacts,
+        runner::{RecoveryError, settle_until_shutdown},
+    },
+};
 use dropshot::HttpServer;
-#[cfg(feature = "plus")]
-use futures_concurrency::future::Join as _;
 use futures_concurrency::future::Race as _;
+#[cfg(feature = "plus")]
+use futures_concurrency::future::{Join as _, TryJoin as _};
 use futures_util::FutureExt as _;
+#[cfg(feature = "plus")]
+use futures_util::future::{Either, select};
 #[cfg(all(feature = "plus", unix))]
 use nix::{
     sys::signal::{Signal, kill},
@@ -31,7 +41,12 @@ use tokio::process::Child;
 #[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 #[cfg(feature = "plus")]
-use tokio::{process::Command, sync::oneshot, task::JoinSet};
+use tokio::{
+    process::Command,
+    sync::oneshot,
+    task::JoinSet,
+    time::{Instant, timeout_at},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -59,12 +74,16 @@ pub enum ApiError {
     Sighup(std::io::Error),
     #[error("Shutting down server: {0}")]
     RunServer(String),
+    #[cfg(feature = "plus")]
+    #[error("Failed to recover or settle the server's jobs: {0}")]
+    Recovery(#[from] RecoveryError),
+    #[cfg(feature = "plus")]
+    #[error("Failed to join the task that recovers and settles the server's jobs: {0}")]
+    JoinJobs(tokio::task::JoinError),
 }
 
 fn main() -> Result<(), ApiError> {
-    bencher_api::runtime()
-        .map_err(ApiError::Runtime)?
-        .block_on(serve())
+    bencher_api::block_on(serve()).map_err(ApiError::Runtime)?
 }
 
 async fn serve() -> Result<(), ApiError> {
@@ -141,8 +160,19 @@ async fn run(
     serve_until_stopped(log, server, std::future::pending()).await
 }
 
-/// Serve until the stop signal, the server stopping, or `until`, then shut the server down. Until
-/// then, settle the jobs that wait on the clock alone.
+/// How long a stop waits for the work in hand: the grace that a job or an alert digest has, and 1
+/// second to take back the tries that the stop cut short. Only work that a long write holds up takes
+/// longer, and it ends with the process.
+///
+/// The save of the rate limits and Litestream's last sync come after this wait, so it has to leave them
+/// enough of the `kill_timeout` in `fly.toml`.
+#[cfg(feature = "plus")]
+const STOP_TIMEOUT: Duration = SHUTDOWN_GRACE.saturating_add(Duration::from_secs(1));
+
+/// Serve until the stop signal, the server stopping, or `until`, then shut the server down.
+///
+/// Recovers what the last process left while it serves, and then settles the jobs that wait on the
+/// clock alone. A task of its own does both, so the stop is heard whatever the work on a job does.
 async fn serve_until_stopped<F>(
     log: &Logger,
     server: HttpServer<ApiContext>,
@@ -159,22 +189,43 @@ where
     )
         .race();
     #[cfg(feature = "plus")]
-    let result = {
-        let context = server.app_private();
-        let stopped = async {
-            let result = stopped.await;
-            context.shutdown.cancel();
-            result
+    {
+        let server = Arc::new(server);
+        let mut jobs = JoinSet::new();
+        jobs.spawn({
+            let log = log.clone();
+            let server = Arc::clone(&server);
+            async move { keep_jobs(&log, server.app_private()).await }
+        });
+        let result = match select(pin!(stopped), pin!(jobs_ended(&mut jobs))).await {
+            Either::Left((result, _jobs)) => result,
+            Either::Right((Ok(()), stopped)) => stopped.await,
+            Either::Right((Err(e), _stopped)) => Err(e),
         };
-        let (result, ()) = (stopped, settle_until_shutdown(log, context)).join().await;
-        result
-    };
+        result.and(shutdown(log, server, jobs).await)
+    }
     #[cfg(not(feature = "plus"))]
-    let result = stopped.await;
+    {
+        let result = stopped.await;
+        close(log, server).await;
+        result
+    }
+}
 
-    shutdown(log, server).await;
-
-    result
+/// Recover the jobs that the last process left, then settle the jobs that wait on the clock alone
+/// until the shutdown, and beside that delete the artifact bytes that a restart between an artifact
+/// row's delete and theirs leaks.
+#[cfg(feature = "plus")]
+async fn keep_jobs(log: &Logger, context: &ApiContext) -> Result<(), RecoveryError> {
+    spawn_job_recovery(log, context).await?;
+    let sweep = context
+        .shutdown
+        .run_until_cancelled(sweep_artifacts(log, context))
+        .map(|_swept| Ok(()));
+    (sweep, settle_until_shutdown(log, context))
+        .try_join()
+        .await?;
+    Ok(())
 }
 
 /// The signal that stops the server: ctrl-c, the SIGTERM with which a host stops a service, or the
@@ -204,52 +255,75 @@ async fn terminated() -> Result<(), ApiError> {
     std::future::pending().await
 }
 
-async fn shutdown(log: &Logger, server: HttpServer<ApiContext>) {
-    // Everything shutdown needs out of the context, taken before `server.close()` consumes the
-    // server.
-    #[cfg(feature = "plus")]
-    let (
-        rate_limiting,
-        database_path,
-        prune_task,
-        callbacks,
-        upload_sweep,
-        changepoints,
-        alert_digests,
-    ) = {
-        let ctx = server.app_private();
-        // Signal long-lived handlers (the runner WebSocket channel), the periodic rate limiting
-        // prune, and callback deliveries to wind down, so the in-flight connection drain in
-        // `server.close()` can complete instead of hanging until the platform escalates to SIGKILL
-        // (which would skip the rate limiting save below entirely).
-        ctx.shutdown.cancel();
-        (
-            ctx.rate_limiting.clone(),
-            ctx.database.path.clone(),
-            ctx.rate_limiting_prune.take(),
-            ctx.callbacks.clone(),
-            ctx.oci_storage.close_upload_sweep(),
-            ctx.changepoints.clone(),
-            ctx.alert_digests.clone(),
-        )
-    };
-    // The commit title task stops at the shutdown signal above, at its next wait.
-    #[cfg(feature = "plus")]
-    server.app_private().commit_titles.drain(log).await;
-    if let Err(e) = server.close().await {
-        error!(log, "Server close error: {e}");
+/// Wait for the task that [`keep_jobs`] runs on.
+#[cfg(feature = "plus")]
+async fn jobs_ended(jobs: &mut JoinSet<Result<(), RecoveryError>>) -> Result<(), ApiError> {
+    while let Some(joined) = jobs.join_next().await {
+        joined.map_err(ApiError::JoinJobs)??;
     }
-    #[cfg(feature = "plus")]
-    {
-        // Let the periodic task finish any save already in flight, so it cannot race the final one
-        // over the shared partial file. It stops promptly: the shutdown signal above ends its wait
-        // for the next tick, and a save in progress is a few milliseconds of synchronous work.
-        if let Some(prune_task) = prune_task
-            && let Err(e) = prune_task.await
-        {
-            error!(log, "Rate limiting prune task failed to join: {e}");
-        }
-        rate_limiting.prune_and_save(&database_path, log);
+    Ok(())
+}
+
+/// Stop the server and its tasks, and give the error with which the work on `jobs` ended at the stop.
+///
+/// The tasks share [`STOP_TIMEOUT`]. A long write holds up more of them than its own: those that wait
+/// for the writer, and one that was about to run on the same thread.
+#[cfg(feature = "plus")]
+async fn shutdown(
+    log: &Logger,
+    server: Arc<HttpServer<ApiContext>>,
+    mut jobs: JoinSet<Result<(), RecoveryError>>,
+) -> Result<(), ApiError> {
+    // Everything that the end of shutdown needs out of the context, which the server ends with.
+    let ctx = server.app_private();
+    let rate_limiting = Arc::clone(&ctx.rate_limiting);
+    let database_path = ctx.database.path.clone();
+    let callbacks = ctx.callbacks.clone();
+    let upload_sweep = ctx.oci_storage.close_upload_sweep();
+    let changepoints = ctx.changepoints.clone();
+    let alert_digests = ctx.alert_digests.clone();
+    // Signal the work on jobs, long-lived handlers (the runner WebSocket channel), the periodic rate
+    // limiting prune, and callback deliveries to wind down, so the in-flight connection drain in
+    // `server.close()` can complete instead of hanging until the platform escalates to SIGKILL
+    // (which would skip the rate limiting save below entirely).
+    ctx.shutdown.cancel();
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    let work = async move {
+        let ctx = server.app_private();
+        // Let the periodic task finish any save already in flight, so it does not race the final one
+        // over the shared partial file unless it outlasts the deadline. It stops promptly: the
+        // shutdown signal above ends its wait for the next tick, and a save in progress is a few
+        // milliseconds of synchronous work.
+        let prune = async {
+            if let Some(prune_task) = ctx.rate_limiting_prune.take()
+                && let Err(e) = prune_task.await
+            {
+                error!(log, "Rate limiting prune task failed to join: {e}");
+            }
+        };
+        // The commit title task stops at the shutdown signal above, at its next wait.
+        let commit_titles = ctx.commit_titles.drain(log);
+        let (ended, (), ()) = (jobs_ended(&mut jobs), prune, commit_titles).join().await;
+        (ended, Arc::into_inner(server))
+    };
+    let ended = match timeout_at(deadline, work).await {
+        Ok((ended, server)) => {
+            if let Some(server) = server {
+                close(log, server).await;
+            }
+            ended
+        },
+        // The requests may wait for the writer too, so they end with the process.
+        Err(_elapsed) => {
+            error!(
+                log,
+                "The work in hand did not end within {STOP_TIMEOUT:?} of the stop, leaving it and the requests"
+            );
+            Ok(())
+        },
+    };
+    rate_limiting.prune_and_save(&database_path, log);
+    let drains = async {
         upload_sweep.stop(log).await;
         // The changepoint task stops at the shutdown signal above, at its next wait or in the scan
         // of a line; a scan cut short before its write writes nothing, and its report's row
@@ -262,6 +336,20 @@ async fn shutdown(log: &Logger, server: HttpServer<ApiContext>) {
         // callback, and a detached heartbeat timeout that fires one after the drain begins finds
         // the owner closed and leaves it pending for the next start.
         callbacks.drain(log).await;
+    };
+    if timeout_at(deadline, drains).await.is_err() {
+        error!(
+            log,
+            "The background tasks did not end within {STOP_TIMEOUT:?} of the stop, leaving their work to the next start"
+        );
+    }
+    ended
+}
+
+/// Stop accepting requests, and wait for those in flight.
+async fn close(log: &Logger, server: HttpServer<ApiContext>) {
+    if let Err(e) = server.close().await {
+        error!(log, "Server close error: {e}");
     }
 }
 
@@ -532,7 +620,11 @@ mod tests {
     use std::net::SocketAddr;
     #[cfg(all(feature = "plus", unix))]
     use std::path::Path;
+    #[cfg(feature = "plus")]
+    use std::sync::mpsc;
 
+    #[cfg(feature = "plus")]
+    use bencher_schema::model::runner::JobId;
     #[cfg(all(feature = "plus", unix))]
     use nix::sys::signal::Signal;
     #[cfg(all(feature = "plus", unix))]
@@ -591,6 +683,15 @@ mod tests {
         slog::Logger::root(slog::Discard, slog::o!())
     }
 
+    /// A server without disaster recovery, on a free port, with its database in `dir`.
+    #[cfg(feature = "plus")]
+    fn config_in(dir: &Path) -> bencher_config::Config {
+        let mut json = bencher_config::Config::default().into_inner();
+        json.server.bind_address = "127.0.0.1:0".parse().unwrap();
+        json.database.file = dir.join("bencher.db");
+        json.into()
+    }
+
     /// Start a server without disaster recovery, send this process `sent`, which the stop signal
     /// listens for as `kind`, and check that the server shuts down through `shutdown`.
     #[cfg(all(feature = "plus", unix))]
@@ -599,10 +700,9 @@ mod tests {
         use nix::{sys::signal::kill, unistd::Pid};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut json = bencher_config::Config::default().into_inner();
-        json.server.bind_address = "127.0.0.1:0".parse().unwrap();
-        json.database.file = dir.path().join("bencher.db");
-        let server = super::create_api_server(json.into()).await.unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
         let address = server.local_addr();
         let log = discard();
         // The test listens too, so a signal that the server misses fails the test rather than
@@ -655,13 +755,11 @@ mod tests {
         use bencher_schema::schema;
 
         let dir = tempfile::tempdir().unwrap();
-        let mut json = bencher_config::Config::default().into_inner();
-        json.server.bind_address = "127.0.0.1:0".parse().unwrap();
-        json.database.file = dir.path().join("bencher.db");
-        let server = super::create_api_server(json.into()).await.unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
         let connection = server.app_private().database.connection.clone();
         let job = JobUuid::new();
-        insert_job_past_its_wait(&mut *connection.lock().await, job);
         let status = async || {
             schema::job::table
                 .filter(schema::job::uuid.eq(job))
@@ -670,6 +768,9 @@ mod tests {
                 .unwrap()
         };
         let until = async {
+            // The recovery, which settles a job too, is over before the paused clock moves.
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            insert_job_past_its_wait(&mut *connection.lock().await, job, FAILED, 0);
             for _ in 0..60 {
                 if status().await != JobStatus::Running {
                     break;
@@ -692,17 +793,379 @@ mod tests {
         assert_eq!(status().await, JobStatus::Failed);
     }
 
-    /// A job in progress whose 1 iteration failed, and which waits for no runner. It stands alone,
-    /// with none of the rows it refers to.
+    // Fails if a server goes on once a panic in its own look at its jobs has left a transaction open
+    // on the writer, which every later write joins and none commits.
+    #[cfg(feature = "plus")]
+    #[tokio::test(start_paused = true)]
+    async fn a_transaction_that_a_look_leaves_open_stops_the_server() {
+        use bencher_json::JobUuid;
+        use bencher_schema::model::runner::RecoveryError;
+
+        let dir = tempfile::tempdir().unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
+        let connection = server.app_private().database.connection.clone();
+        let until = async {
+            // The recovery is over before the paused clock moves.
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            {
+                let mut conn = connection.lock().await;
+                insert_job_past_its_wait(&mut conn, JobUuid::new(), FAILED, 0);
+                panic_at_an_outcome(&mut conn);
+            }
+            tokio::time::sleep(std::time::Duration::from_mins(1)).await;
+            Ok(())
+        };
+
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let result = tokio::time::timeout(
+            std::time::Duration::from_mins(5),
+            super::serve_until_stopped(&log, server, until),
+        )
+        .await
+        .expect("the server did not stop");
+
+        assert!(
+            matches!(
+                result,
+                Err(ApiError::Recovery(RecoveryError::OpenTransaction))
+            ),
+            "{result:?}"
+        );
+    }
+
+    // Fails if a server looks at its jobs before its recovery has given up those that ended the
+    // processes before it, which the look would try once more.
+    #[cfg(feature = "plus")]
+    #[tokio::test(start_paused = true)]
+    async fn a_server_looks_at_its_jobs_once_its_recovery_is_over() {
+        use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+
+        use bencher_json::{JobStatus, JobUuid};
+        use bencher_schema::schema;
+
+        let dir = tempfile::tempdir().unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
+        let connection = server.app_private().database.connection.clone();
+        let job = JobUuid::new();
+        // The recovery waits for the writer, which the test holds until a look would have come.
+        let mut writer = connection.clone().lock_owned().await;
+        insert_job_past_its_wait(&mut writer, job, COMPLETED, 3);
+        let outcome = async || {
+            schema::job::table
+                .filter(schema::job::uuid.eq(job))
+                .select((
+                    schema::job::status,
+                    schema::job::error,
+                    schema::job::processing_tries,
+                ))
+                .first::<(JobStatus, Option<String>, i32)>(&mut *connection.lock().await)
+                .unwrap()
+        };
+        let until = async {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            drop(writer);
+            for _ in 0..60 {
+                if outcome().await.0 != JobStatus::Running {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            Ok(())
+        };
+
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        tokio::time::timeout(
+            std::time::Duration::from_mins(5),
+            super::serve_until_stopped(&log, server, until),
+        )
+        .await
+        .expect("the server did not stop")
+        .unwrap();
+
+        let given_up = "None of 3 tries at processing the results of the job finished";
+        assert_eq!(
+            outcome().await,
+            (JobStatus::Failed, Some(given_up.to_owned()), 3),
+            "no look tried the job again"
+        );
+    }
+
+    // Fails if a long write of the work on a job, which holds its thread and the writer, holds up a
+    // request, the stop, or the end of the process: if that work has the only thread of a server with 1
+    // CPU, or if the stop waits without a limit for it, or for what follows from the outcome of the job
+    // before it.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_stop_does_not_wait_for_a_long_write() {
+        set_cpus("1");
+        let (release, released) = mpsc::sync_channel::<()>(0);
+
+        bencher_api::block_on(stop_during_a_long_write(released)).unwrap();
+
+        // Only a write that still goes on takes this.
+        assert!(
+            release.try_send(()).is_ok(),
+            "the server waited for the write"
+        );
+    }
+
+    // Fails if the least number of worker threads takes any from a server with more CPUs.
+    #[test]
+    fn a_server_with_more_cpus_has_a_worker_for_each() {
+        set_cpus("5");
+
+        let workers = bencher_api::block_on(async {
+            tokio::runtime::Handle::current().metrics().num_workers()
+        })
+        .unwrap();
+
+        assert_eq!(workers, 5);
+    }
+
+    /// Give the server that the test starts next this many CPUs.
+    fn set_cpus(count: &str) {
+        #[expect(
+            unsafe_code,
+            reason = "Tokio reads the CPUs of the server from the environment"
+        )]
+        // SAFETY: nextest runs every test in its own process, so no other thread reads the environment.
+        unsafe {
+            std::env::set_var("TOKIO_WORKER_THREADS", count);
+        }
+    }
+
+    #[cfg(feature = "plus")]
+    async fn stop_during_a_long_write(released: mpsc::Receiver<()>) {
+        use diesel::{Connection as _, connection::InstrumentationEvent};
+        use tokio::{
+            io::{AsyncReadExt as _, AsyncWriteExt as _},
+            sync::oneshot,
+        };
+
+        use bencher_json::JobUuid;
+
+        let dir = tempfile::tempdir().unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
+        let address = server.local_addr();
+        let (writes, writing) = oneshot::channel();
+        {
+            let connection = server.app_private().database.connection.clone();
+            let mut conn = connection.lock().await;
+            for _ in 0..2 {
+                insert_job_past_its_wait(&mut conn, JobUuid::new(), FAILED, 0);
+            }
+            let mut writes = Some(writes);
+            let mut outcomes = 0;
+            conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+                if !is_outcome(&event) {
+                    return;
+                }
+                outcomes += 1;
+                // The outcome of the first job is on its way to its callback and its post.
+                if outcomes == 2 {
+                    writes.take().unwrap().send(()).unwrap();
+                    // Bounded, so a stop that waits for the write is late rather than hangs.
+                    released
+                        .recv_timeout(std::time::Duration::from_mins(1))
+                        .unwrap_or_default();
+                }
+            });
+        }
+        let until = async {
+            writing.await.unwrap();
+            let mut request = tokio::net::TcpStream::connect(address).await.unwrap();
+            request
+                .write_all(
+                    b"GET /v0/server/version HTTP/1.1\r\nHost: api\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            let mut answer = String::new();
+            request.read_to_string(&mut answer).await.unwrap();
+            assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+            Ok(())
+        };
+
+        super::serve_until_stopped(&discard(), server, until)
+            .await
+            .unwrap();
+
+        assert!(dir.path().join("rate_limiting.json").exists());
+    }
+
+    // Fails if a stop does not let the job in hand end within its grace, does not take back the try that
+    // it cuts short after that, or waits longer than either takes, or than the 1 limit that the job
+    // shares with a delivery beside it.
+    #[cfg(feature = "plus")]
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_waits_only_so_long_for_the_job_in_hand() {
+        use std::time::Duration;
+
+        use diesel::{QueryDsl as _, RunQueryDsl as _};
+
+        use bencher_json::JobStatus;
+        use bencher_schema::schema;
+
+        const ENDED: (JobStatus, i32) = (JobStatus::Failed, 0);
+        const CUT_SHORT: (JobStatus, i32) = (JobStatus::Running, 1);
+        const LEFT_BEHIND: (JobStatus, i32) = (JobStatus::Running, 2);
+
+        for (held, outcome, expected) in [
+            (Duration::from_secs(1), ENDED, Duration::from_secs(1)),
+            (
+                Duration::from_millis(3500),
+                CUT_SHORT,
+                Duration::from_millis(3500),
+            ),
+            (Duration::from_mins(1), LEFT_BEHIND, Duration::from_secs(4)),
+        ] {
+            let Stopped {
+                result,
+                waited,
+                connection,
+                ..
+            } = stop_with_a_job_in_hand(held, |_conn| {}).await;
+
+            result.unwrap();
+            assert_eq!(
+                schema::job::table
+                    .select((schema::job::status, schema::job::processing_tries))
+                    .first::<(JobStatus, i32)>(&mut *connection.lock().await)
+                    .unwrap(),
+                outcome,
+                "{held:?}"
+            );
+            // A timer has steps of 1 ms.
+            let late = waited.checked_sub(expected).unwrap_or(Duration::MAX);
+            assert!(late < Duration::from_millis(10), "{held:?}: {waited:?}");
+        }
+    }
+
+    // Fails if the server hides that the job in hand at its stop left a transaction open on the writer.
+    #[cfg(feature = "plus")]
+    #[tokio::test(start_paused = true)]
+    async fn a_transaction_left_open_during_the_stop_fails_the_server() {
+        use bencher_schema::model::runner::RecoveryError;
+
+        let Stopped { result, .. } =
+            stop_with_a_job_in_hand(std::time::Duration::from_secs(1), panic_at_an_outcome).await;
+
+        assert!(
+            matches!(
+                result,
+                Err(ApiError::Recovery(RecoveryError::OpenTransaction))
+            ),
+            "{result:?}"
+        );
+    }
+
+    /// How a server stopped, and its database after that.
+    #[cfg(feature = "plus")]
+    struct Stopped {
+        result: Result<(), ApiError>,
+        waited: std::time::Duration,
+        connection: std::sync::Arc<tokio::sync::Mutex<bencher_schema::context::DbConnection>>,
+        _dir: tempfile::TempDir,
+    }
+
+    /// Stop a server while it works on a job that 1 earlier try left, and that waits for the writer to
+    /// store its outcome, until `held` after the stop. A delivery waits for the writer beside it.
+    #[cfg(feature = "plus")]
+    async fn stop_with_a_job_in_hand(
+        held: std::time::Duration,
+        prepare: impl FnOnce(&mut bencher_schema::context::DbConnection),
+    ) -> Stopped {
+        use tokio::time::{Instant, sleep};
+
+        use bencher_json::JobUuid;
+
+        let dir = tempfile::tempdir().unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
+        let connection = server.app_private().database.connection.clone();
+        let callbacks = server.app_private().callbacks.clone();
+        let stopped = std::cell::Cell::new(None);
+        let until = async {
+            // The recovery is over before the paused clock moves.
+            sleep(std::time::Duration::from_secs(1)).await;
+            let mut writer = connection.clone().lock_owned().await;
+            let job_id = insert_job_past_its_wait(&mut writer, JobUuid::new(), COMPLETED, 1);
+            prepare(&mut writer);
+            // A look finds the job, whose try then waits for the writer to be counted.
+            sleep(std::time::Duration::from_secs(10)).await;
+            // The writer goes to the job for that, and then back to the test.
+            let next = tokio::spawn(connection.clone().lock_owned());
+            tokio::task::yield_now().await;
+            drop(writer);
+            let writer = next.await.unwrap();
+            callbacks.fire(&discard(), job_id);
+            tokio::spawn(async move {
+                sleep(held).await;
+                drop(writer);
+            });
+            stopped.set(Some(Instant::now()));
+            Ok(())
+        };
+
+        let result = super::serve_until_stopped(&discard(), server, until).await;
+
+        Stopped {
+            result,
+            waited: stopped.get().unwrap().elapsed(),
+            connection,
+            _dir: dir,
+        }
+    }
+
+    /// Whether the event is the write that gives a job in progress its outcome.
+    #[cfg(feature = "plus")]
+    fn is_outcome(event: &diesel::connection::InstrumentationEvent<'_>) -> bool {
+        matches!(
+            event,
+            diesel::connection::InstrumentationEvent::StartQuery { query, .. }
+                if query.to_string().contains("UPDATE `job` SET `status` = ?")
+        )
+    }
+
+    /// Make the write that gives a job its outcome panic, and its rollback too, which leaves its
+    /// transaction open.
+    #[cfg(feature = "plus")]
+    fn panic_at_an_outcome(conn: &mut bencher_schema::context::DbConnection) {
+        use diesel::{Connection as _, connection::InstrumentationEvent};
+
+        conn.set_instrumentation(|event: InstrumentationEvent<'_>| {
+            let panics = matches!(event, InstrumentationEvent::RollbackTransaction { .. })
+                || is_outcome(&event);
+            assert!(!panics, "injected panic");
+        });
+    }
+
+    /// The stored statuses of an execution that gave its result.
+    #[cfg(feature = "plus")]
+    const COMPLETED: i32 = 2;
+    #[cfg(feature = "plus")]
+    const FAILED: i32 = 3;
+
+    /// A job in progress whose 1 iteration ended with `status`, and which waits for no runner, with
+    /// `tries` at its results that never returned. It stands alone, with none of the rows it refers to.
     #[cfg(feature = "plus")]
     fn insert_job_past_its_wait(
         conn: &mut bencher_schema::context::DbConnection,
         job: bencher_json::JobUuid,
-    ) {
+        status: i32,
+        tries: i32,
+    ) -> JobId {
         use diesel::{ExpressionMethods as _, RunQueryDsl as _};
 
         use bencher_json::{JobStatus, JobUuid, Priority};
-        use bencher_schema::schema;
+        use bencher_schema::{macros::sql::last_insert_rowid, schema};
 
         let config = serde_json::json!({
             "registry": "https://registry.bencher.dev",
@@ -715,7 +1178,6 @@ mod tests {
             .unwrap();
         diesel::insert_into(schema::job::table)
             .values((
-                schema::job::id.eq(1),
                 schema::job::uuid.eq(job),
                 schema::job::report_id.eq(1),
                 schema::job::project_id.eq(1),
@@ -726,21 +1188,24 @@ mod tests {
                 schema::job::timeout.eq(3600),
                 schema::job::priority.eq(Priority::Plus),
                 schema::job::status.eq(JobStatus::Running),
+                schema::job::processing_tries.eq(tries),
                 schema::job::created.eq(0),
                 schema::job::modified.eq(0),
             ))
             .execute(conn)
             .unwrap();
+        let job_id = diesel::select(last_insert_rowid())
+            .get_result::<JobId>(conn)
+            .unwrap();
         diesel::insert_into(schema::job_execution::table)
             .values((
                 schema::job_execution::uuid.eq(JobUuid::new()),
-                schema::job_execution::job_id.eq(1),
+                schema::job_execution::job_id.eq(job_id),
                 schema::job_execution::report_id.eq(1),
                 schema::job_execution::iteration.eq(0),
                 schema::job_execution::runner_id.eq(1),
                 schema::job_execution::timeout.eq(3600),
-                // Failed
-                schema::job_execution::status.eq(3),
+                schema::job_execution::status.eq(status),
                 schema::job_execution::sent.eq(0),
                 schema::job_execution::started.eq(Some(0)),
                 schema::job_execution::ended.eq(Some(1)),
@@ -748,6 +1213,104 @@ mod tests {
             ))
             .execute(conn)
             .unwrap();
+        job_id
+    }
+
+    // Fails if a server that is recovering the jobs of its last process hears the stop signal only
+    // once the recovery ends.
+    #[cfg(all(feature = "plus", unix))]
+    #[tokio::test]
+    async fn sigterm_shuts_down_a_server_during_its_recovery() {
+        use futures_util::{FutureExt as _, future::join};
+        use nix::{sys::signal::kill, unistd::Pid};
+
+        let dir = tempfile::tempdir().unwrap();
+        let server = super::create_api_server(config_in(dir.path()))
+            .await
+            .unwrap();
+        let context = server.app_private();
+        let shutdown = context.shutdown.clone();
+        // The recovery waits for the writer, which the test holds until the stop is heard.
+        let writer = context.database.connection.clone().lock_owned().await;
+        let log = discard();
+        let _listening = signal(SignalKind::terminate()).unwrap();
+        let mut serving = std::pin::pin!(super::serve_until_stopped(
+            &log,
+            server,
+            std::future::pending()
+        ));
+        assert!(serving.as_mut().now_or_never().is_none());
+
+        kill(Pid::this(), Signal::SIGTERM).unwrap();
+        let heard = async {
+            shutdown.cancelled().await;
+            drop(writer);
+        };
+
+        tokio::time::timeout(std::time::Duration::from_secs(10), join(serving, heard))
+            .await
+            .expect("SIGTERM was not heard during the recovery")
+            .0
+            .unwrap();
+    }
+
+    // Fails if a start leaves the artifact bytes that no row holds, or if the stop waits for the sweep
+    // that deletes them.
+    #[cfg(all(feature = "plus", unix))]
+    #[tokio::test]
+    async fn a_start_sweeps_the_artifacts_until_the_stop() {
+        use futures_util::future::join;
+
+        let dir = tempfile::tempdir().unwrap();
+        let artifacts = dir
+            .path()
+            .join("registry")
+            .join(bencher_json::ProjectUuid::new().to_string())
+            .join("artifacts/sha256");
+        std::fs::create_dir_all(&artifacts).unwrap();
+        let leaked = artifacts.join("a".repeat(64));
+        // Older than any upload that may still claim it.
+        std::fs::File::create(&leaked)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+
+        let log = discard();
+        for held in [true, false] {
+            let server = super::create_api_server(config_in(dir.path()))
+                .await
+                .unwrap();
+            let context = server.app_private();
+            // The sweep waits for this lock before it deletes anything.
+            let holds = if held {
+                Some(context.oci_storage().lock_artifact_holds().await)
+            } else {
+                None
+            };
+            let stop = async {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                context.shutdown.cancel();
+            };
+
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                join(super::keep_jobs(&log, context), stop),
+            )
+            .await
+            .expect("the stop waited for the sweep")
+            .0
+            .unwrap();
+
+            drop(holds);
+            assert_eq!(leaked.exists(), held);
+            super::shutdown(
+                &log,
+                std::sync::Arc::new(server),
+                tokio::task::JoinSet::new(),
+            )
+            .await
+            .unwrap();
+        }
     }
 
     // Fails if a normal stop kills the replica, which cuts Litestream's last sync, rather than

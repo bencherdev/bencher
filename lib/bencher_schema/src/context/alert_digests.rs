@@ -11,11 +11,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use super::{Database, DbConnection, Email, Message, Messenger};
+use super::{Database, DbConnection, Email, Message, Messenger, with_grace};
 use crate::model::user::digest::Digest;
-
-/// How much longer a digest send in progress at shutdown has to finish and move its mark.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
 /// Owns the task that sends each user their daily alert digest.
 /// A server without SMTP runs no task and sends no digest.
@@ -59,8 +56,8 @@ impl AlertDigests {
         }
     }
 
-    /// Wait for the task, which the shutdown signal stops, after at most [`SHUTDOWN_GRACE`] for a
-    /// send in progress.
+    /// Wait for the task, which the shutdown signal stops, after at most
+    /// [`SHUTDOWN_GRACE`](super::SHUTDOWN_GRACE) for a send in progress.
     pub async fn drain(&self, log: &Logger) {
         let task = self
             .task
@@ -125,8 +122,8 @@ struct Sender<M> {
 impl<M: Mailer> Sender<M> {
     /// Send each digest due now, one after another, and move each user's mark past what their
     /// digest covered. Shutdown stops the wake before the next user and cuts every wait, but a
-    /// send in progress has [`SHUTDOWN_GRACE`] more to finish and move its mark, so a restart does
-    /// not send it again.
+    /// send in progress has [`SHUTDOWN_GRACE`](super::SHUTDOWN_GRACE) more to finish and move its
+    /// mark, so a restart does not send it again.
     async fn wake(&self, log: &Logger, shutdown: &CancellationToken) {
         let now = self.clock.now();
         let digests = {
@@ -216,16 +213,6 @@ impl<M: Mailer> Sender<M> {
     }
 }
 
-/// Run `work` to its end, unless `shutdown` comes first and `work` is still not done
-/// [`SHUTDOWN_GRACE`] after it.
-async fn with_grace<F: Future>(shutdown: &CancellationToken, work: F) -> Option<F::Output> {
-    let mut work = std::pin::pin!(work);
-    if let Some(output) = shutdown.run_until_cancelled(work.as_mut()).await {
-        return Some(output);
-    }
-    tokio::time::timeout(SHUTDOWN_GRACE, work).await.ok()
-}
-
 /// What the result of a send does to the user's mark, and to the rest of the wake.
 enum Sent {
     /// Move the mark: the digest went out, or a 5xx reply refused it for good.
@@ -289,9 +276,9 @@ mod tests {
     use tokio::{task::JoinHandle, time::Instant};
     use tokio_util::sync::CancellationToken;
 
-    use super::{AlertDigests, Mailer, SHUTDOWN_GRACE, Sender, run};
+    use super::{AlertDigests, Mailer, Sender, run};
     use crate::{
-        context::{Database, DbConnection, Email, Message, Messenger},
+        context::{Database, DbConnection, Email, Message, Messenger, SHUTDOWN_GRACE},
         macros::sql::last_insert_rowid,
         model::{
             organization::OrganizationId,

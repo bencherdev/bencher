@@ -22,6 +22,7 @@ plus = [
     "dep:bencher_rate_limiter",
     "dep:bencher_turnstile",
     "dep:camino",
+    "dep:futures-util",
     "dep:reqwest",
     "dep:serde",
     "dep:serde_json",
@@ -78,6 +79,7 @@ derive_more.workspace = true
 diesel = { workspace = true, features = ["chrono", "sqlite", "32-column-tables"] }
 diesel_migrations.workspace = true
 dropshot.workspace = true
+futures-util = { workspace = true, optional = true }
 hex.workspace = true
 http.workspace = true
 # The migrations mint JSONB with SQLite's own `jsonb()`, which needs SQLite 3.45

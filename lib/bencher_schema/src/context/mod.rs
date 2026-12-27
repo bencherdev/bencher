@@ -31,6 +31,8 @@ mod changepoints;
 mod commit_titles;
 mod database;
 #[cfg(feature = "plus")]
+mod grace;
+#[cfg(feature = "plus")]
 mod handouts;
 #[cfg(feature = "plus")]
 mod heartbeat_tasks;
@@ -63,6 +65,10 @@ pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
 pub use database::{Database, DbConnection, immediate_transaction};
+#[cfg(feature = "plus")]
+pub use grace::SHUTDOWN_GRACE;
+#[cfg(feature = "plus")]
+pub(crate) use grace::with_grace;
 #[cfg(feature = "plus")]
 pub use handouts::{Handouts, RunnerChannel};
 #[cfg(feature = "plus")]

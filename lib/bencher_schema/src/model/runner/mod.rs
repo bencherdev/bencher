@@ -31,6 +31,7 @@ pub mod job_execution;
 pub mod job_github;
 pub mod job_outcome;
 pub mod job_profile;
+mod processing_try;
 pub mod runner_spec;
 mod source_ip;
 pub mod status;
@@ -54,6 +55,7 @@ pub use job_outcome::{
     execution_runs, finish_failed_job, settle_between_executions, settle_job,
     settle_job_at_startup, settle_until_shutdown,
 };
+pub use processing_try::RecoveryError;
 pub use runner_spec::{InsertRunnerSpec, QueryRunnerSpec, RunnerSpecId};
 pub use source_ip::SourceIp;
 pub use status::{PAUSE_NOTICE_HOURS, QueryRunnerStatus, RunnerNotice, RunnerReport, StatusChange};

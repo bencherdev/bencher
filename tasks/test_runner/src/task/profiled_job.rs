@@ -365,7 +365,7 @@ impl Lab {
         } = self;
         let server = server.restart(server_options(job, &log, &clock)?).await;
         self.front.lead_to(&server)?;
-        bencher_config::spawn_job_recovery(&log.logger(), server.context()).await;
+        bencher_config::spawn_job_recovery(&log.logger(), server.context()).await?;
         Ok(Self {
             server,
             clock,
@@ -414,7 +414,7 @@ impl Lab {
                 bail!("the job was still {} after {JOB_WAIT:?}", json_job.status);
             }
             tokio::time::sleep(POLL).await;
-            settle_between_executions(&self.log.logger(), self.server.context()).await;
+            settle_between_executions(&self.log.logger(), self.server.context()).await?;
         }
     }
 

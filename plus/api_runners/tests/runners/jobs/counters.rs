@@ -945,9 +945,12 @@ fn rows(server: &TestServer, report_id: i32) -> i64 {
         .expect("Failed to count the report's rows")
 }
 
+#[expect(clippy::expect_used, reason = "test helper")]
 async fn reprocess(server: &TestServer) {
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
 }
 
 /// A restart after the iterations were written and before the write that makes the report whole

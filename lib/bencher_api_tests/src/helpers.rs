@@ -77,6 +77,36 @@ pub fn panic_at_the_next(conn: &mut DbConnection, sql: &'static str) {
     });
 }
 
+/// Panic every time `conn` starts a statement that holds `sql`.
+#[expect(clippy::panic, reason = "test helper that injects a panic")]
+pub fn panic_at_each(conn: &mut DbConnection, sql: &'static str) {
+    conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        if let InstrumentationEvent::StartQuery { query, .. } = event
+            && query.to_string().contains(sql)
+        {
+            panic!("injected panic");
+        }
+    });
+}
+
+/// Panic every time `conn` starts a statement that holds `sql`, and again as it rolls back the `nth`
+/// of them, counted from 1, which leaves that one's transaction open.
+pub fn panic_and_leave_open_the_nth(conn: &mut DbConnection, sql: &'static str, nth: usize) {
+    let mut started = 0;
+    conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        let starts = matches!(
+            &event,
+            InstrumentationEvent::StartQuery { query, .. } if query.to_string().contains(sql)
+        );
+        if starts {
+            started += 1;
+        }
+        let rolls_back =
+            started == nth && matches!(event, InstrumentationEvent::RollbackTransaction { .. });
+        assert!(!starts && !rolls_back, "injected panic");
+    });
+}
+
 /// Assert that no transaction is open on `conn`, which every later write would join and none commit.
 #[expect(clippy::expect_used, reason = "test helper checking a connection")]
 pub fn assert_no_open_transaction(conn: &mut DbConnection) {

@@ -22,8 +22,6 @@ use bencher_json::{
     },
 };
 use bencher_rbac::init_rbac;
-#[cfg(feature = "plus")]
-use bencher_schema::model::project::artifact::sweep_artifacts;
 use bencher_schema::{
     context::{ApiContext, Database, DbConnection, Messenger},
     model::user::sign_in::{CodeKey, CodeKeyError},
@@ -33,7 +31,7 @@ use bencher_schema::{
     context::{Callbacks, RateLimiting},
     model::{
         organization::license::any_valid_license,
-        runner::{JobTimeout, job::reprocess_completed_jobs},
+        runner::{JobTimeout, RecoveryError, job::reprocess_completed_jobs},
         server::{DailyStats, QueryServer},
     },
     write_conn,
@@ -169,6 +167,9 @@ impl ConfigTx {
     /// Start the server, running `before_serve` once every check that can refuse a start has
     /// passed, its database migrated, and before the server serves a request or writes from a
     /// task of its own, so a replicator started there misses no write.
+    ///
+    /// The server runs with the jobs of the process before it as that process left them, until its
+    /// owner runs `spawn_job_recovery`.
     pub async fn into_server_with<R, B, T>(
         self,
         before_serve: B,
@@ -273,18 +274,8 @@ impl ConfigTx {
         .map_err(ConfigTxError::CreateServer)?
         .start();
 
-        // The server is already accepting connections. Requests may arrive before job recovery
-        // completes: recovery schedules heartbeat timeouts, reprocesses completed jobs, and fires
-        // pending callbacks, and a job has at most one delivery, so a runner's resent result and
-        // recovery never send its callback twice.
-        #[cfg(feature = "plus")]
-        spawn_job_recovery(log, server.app_private()).await;
-
         #[cfg(feature = "plus")]
         daily_stats.spawn();
-        // A restart between an artifact row's delete and the delete of its bytes leaks them.
-        #[cfg(feature = "plus")]
-        sweep_artifacts(log, server.app_private()).await;
 
         Ok((server, before))
     }
@@ -885,8 +876,14 @@ fn into_if_exists(if_exists: &IfExists) -> ConfigLoggingIfExists {
     }
 }
 
+/// Recover the jobs that the process before this one left.
+///
+/// The server is already accepting connections, so requests may arrive before this completes. It
+/// schedules heartbeat timeouts, reprocesses completed jobs, and fires pending callbacks, and a job
+/// has at most one delivery, so a runner's resent result and recovery never send its callback
+/// twice. A stop of the server ends it early and leaves the rest for the next start.
 #[cfg(feature = "plus")]
-pub async fn spawn_job_recovery(log: &Logger, context: &ApiContext) {
+pub async fn spawn_job_recovery(log: &Logger, context: &ApiContext) -> Result<(), RecoveryError> {
     use bencher_schema::model::runner::{
         in_flight_executions, jobs_between_executions, mark_orphaned_sent_executions_unknown,
         settle_job_at_startup,
@@ -944,16 +941,21 @@ pub async fn spawn_job_recovery(log: &Logger, context: &ApiContext) {
     // A job between its executions goes on when a runner takes its next one, unless it is done
     // with them or out of time.
     for job_id in jobs_between_executions {
-        if let Err(e) = settle_job_at_startup(log, context, job_id).await {
-            error!(log, "Failed to settle job {job_id} for recovery: {e}");
+        if context.shutdown.is_cancelled() {
+            return Ok(());
         }
+        settle_job_at_startup(log, context, job_id).await?;
     }
 
     // Then reprocess any jobs stuck in Completed (output stored but results not parsed).
-    reprocess_completed_jobs(log, context).await;
+    reprocess_completed_jobs(log, context).await?;
 
     // Finally, fire the callbacks a previous process left pending on terminal jobs.
-    context.callbacks.fire_pending(log).await;
+    context
+        .shutdown
+        .run_until_cancelled(context.callbacks.fire_pending(log))
+        .await;
+    Ok(())
 }
 
 /// The server's daily stats loop, ready to spawn, which first records the server's ID.
