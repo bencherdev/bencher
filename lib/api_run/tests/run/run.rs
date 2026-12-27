@@ -573,11 +573,16 @@ async fn report_project_key_migration_round_trips_every_report() {
     let kept = |schema: Vec<(String, String, Option<String>)>| {
         schema
             .into_iter()
-            .filter(|(_, name, _)| name != "report" && name != "index_report_project_key")
+            .filter(|(_, name, _)| {
+                !["report", "index_report_project_key", REPORT_ORDER_INDEX].contains(&name.as_str())
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(kept(report_schema(&mut conn)), kept(reference), "up");
 }
+
+/// The index of a project's reports in the order of their list, which a later migration adds.
+const REPORT_ORDER_INDEX: &str = "index_report_project_order";
 
 /// The report columns that record how a report's results parsed.
 const PARSE_COLUMNS: [&str; 3] = ["bmf_version", "resolved_adapter", "parse_outcome"];
@@ -676,7 +681,7 @@ async fn report_parse_migration_round_trips_every_report() {
     let indexes = |schema: Vec<(String, String, Option<String>)>| {
         schema
             .into_iter()
-            .filter(|(_, name, _)| name != "report")
+            .filter(|(_, name, _)| name != "report" && name != REPORT_ORDER_INDEX)
             .collect::<Vec<_>>()
     };
     assert_eq!(
