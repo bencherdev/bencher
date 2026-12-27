@@ -3699,4 +3699,39 @@ mod tests {
         }
         assert!((3..720).contains(&cut_plots));
     }
+
+    // Kills: a plot that is said to be cut because of a line that it does not draw.
+    #[test]
+    fn a_plot_is_cut_only_for_a_line_that_it_draws() {
+        let mut plotted = Plotted::new();
+        let second = plotted.benchmark();
+        plotted.query.perf.benchmarks.push(second);
+        plotted.query.metrics = None;
+        plotted.query.formulas = vec![JsonFormula::of_measure(plotted.measure("bytes"), None)];
+        for seconds in 1..=5 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let on_second = On {
+            benchmark: 2,
+            ..On::FIRST
+        };
+        plotted.report_on(on_second, 6, &[(2, 1)]);
+        // Of the first benchmark only the oldest report has bytes, and there is no room for that.
+        plotted.also(1..=1, 2, "value", 10.0);
+        plotted.also(6..=6, 2, "value", 10.0);
+
+        let budget = Budget {
+            work: 3 * 8,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(2, &[60.0])]);
+        assert!(!perf.window.cut);
+        assert!(perf.more);
+
+        let whole = plot(&mut plotted, 10, Budget::REQUEST);
+        assert_eq!(drawn(&whole), vec![line(1, &[10.0]), line(2, &[60.0])]);
+        assert!(!whole.window.cut);
+        assert!(!whole.more);
+    }
 }

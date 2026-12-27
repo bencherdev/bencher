@@ -1384,4 +1384,29 @@ mod tests {
             );
         }
     }
+
+    // Kills: a version whose reports are walked to their end although they are more than the limit,
+    // and versions, or reports on a testbed, that cost nothing to walk.
+    #[test]
+    fn a_version_with_very_many_reports_is_walked_no_further_than_the_limit() {
+        let on = On {
+            benchmark: 2,
+            ..On::FIRST
+        };
+        let mut plotted = crowded(on, 1);
+        copy(&mut plotted, 2, 2_500);
+        plotted
+            .conn
+            .batch_execute(
+                "UPDATE report SET version_id = 2 WHERE id > 5;
+                DELETE FROM head_version WHERE version_id > 105;",
+            )
+            .unwrap();
+        let looked = Look::new(&mut plotted.conn, &wanted(100), 1 << 15).unwrap();
+        let (_, report_ids) = looked.read;
+        assert_eq!((report_ids.len(), looked.cut), (4, false));
+        // The 105 versions, 1,025 of their reports, as many on the testbed, and the 4 results: 32 for
+        // each of 68.
+        assert_eq!(looked.spent, 68);
+    }
 }
