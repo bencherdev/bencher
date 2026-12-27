@@ -12,6 +12,8 @@ interface Preloads {
 	perf: Standalone;
 	/** The embed's page, which has an entry of its own. */
 	embed: Standalone;
+	/** Every module Explore's scripts load. */
+	directory: string[];
 }
 
 interface Standalone {
@@ -65,3 +67,9 @@ export const perfPreloads = standalonePreloads("perf");
 
 /** Every module the embed's page loads, and those of the `parts` this link needs. */
 export const embedPreloads = standalonePreloads("embed");
+
+/** Every module Explore's page loads. */
+export const directoryPreloads = (): string[] =>
+	typeof BUILT === "object" && BUILT !== null
+		? (BUILT as Preloads).directory
+		: [];

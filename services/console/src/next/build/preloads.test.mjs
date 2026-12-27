@@ -71,9 +71,11 @@ describe("a lazy import's preload list", () => {
 });
 
 describe("the pages' entries", () => {
-	// Kills the public plot or its embed loading the console's entry, or none
-	// of its own, and a classic page's script taken for the public plot's.
-	test("the public plot and its embed each load their own script", async () => {
+	// Kills the public plot, its embed, or Explore loading the console's entry, or
+	// none of its own, a classic page's script taken for the public plot's, a
+	// link to a script that Astro put in Explore's page, and a docs page that
+	// keeps its placeholder or names another page's script.
+	test("the public plot, its embed, Explore, and the docs each load their own script", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "preloads-"));
 		const server = join(dir, "entry.mjs");
 		await writeFile(server, 'const BUILT = "@@BENCHER_NEXT_PRELOADS@@";');
@@ -86,10 +88,17 @@ describe("the pages' entries", () => {
 			},
 		});
 		integration.hooks["astro:config:done"]({
-			config: { build: { server: pathToFileURL(`${dir}/`) } },
+			config: {
+				build: {
+					server: pathToFileURL(`${dir}/`),
+					client: pathToFileURL(`${dir}/`),
+				},
+			},
 		});
 		const page = (/** @type {string} */ file) =>
 			`/repo/services/console/src/pages/${file}?astro&type=script&index=0&lang.ts`;
+		const component = (/** @type {string} */ name) =>
+			`/repo/services/console/src/next/${name}.astro?astro&type=script&index=0&lang.ts`;
 		/** @type {[string, string[], string | null][]} */
 		const chunks = [
 			[
@@ -104,6 +113,9 @@ describe("the pages' entries", () => {
 			],
 			["assets/embed.js", [], page("perf/[project]/embed.astro")],
 			["assets/plan.js", [], page("console/onboard/plan.astro")],
+			["assets/bar.js", ["assets/shared.js"], component("astro/BarScript")],
+			["assets/directory.js", [], component("directory/Directory")],
+			["assets/docs.js", [], component("docs/DocsShell")],
 			["assets/shared.js", [], null],
 		];
 		plugin.generateBundle.call(
@@ -116,6 +128,15 @@ describe("the pages' entries", () => {
 				]),
 			),
 		);
+		await mkdir(join(dir, "assets"));
+		for (const file of ["bar", "docs", "shared"]) {
+			await writeFile(join(dir, `assets/${file}.js`), "");
+		}
+		const docs = join(dir, "docs.html");
+		await writeFile(
+			docs,
+			'<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@">',
+		);
 		await integration.hooks["astro:build:done"]();
 		const built = JSON.parse(
 			(await readFile(server, "utf8")).replace(/^const BUILT = |;$/g, ""),
@@ -126,74 +147,15 @@ describe("the pages' entries", () => {
 			"/assets/shared.js",
 		]);
 		expect(built.embed.entry).toEqual(["/assets/embed.js"]);
-	});
-});
-
-describe("a prerendered page's links", () => {
-	// Kills a docs page or Explore that names a module of the other's, that misses
-	// one its scripts import, or that names a script Astro put in the page.
-	test("name each module of the page's own scripts and the bar's", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "preloads-"));
-		await mkdir(join(dir, "assets"));
-		/** @type {any} */
-		let plugin;
-		const integration = nextPreloads();
-		integration.hooks["astro:config:setup"]({
-			updateConfig: (/** @type {any} */ config) => {
-				[plugin] = config.vite.plugins;
-			},
-		});
-		const url = pathToFileURL(`${dir}/`);
-		integration.hooks["astro:config:done"]({
-			config: { build: { client: url } },
-		});
-		/** @type {[string, string[], string | null][]} */
-		const chunks = [
-			["bar", ["solid"], "astro/BarScript"],
-			["docs", ["reader"], "docs/DocsShell"],
-			["directory", [], "directory/Directory"],
-			["solid", [], null],
-			["reader", [], null],
-		];
-		plugin.generateBundle.call(
-			{ environment: { name: "client" } },
-			{},
-			Object.fromEntries(
-				chunks.map(([name, imports, component]) => [
-					`assets/${name}.js`,
-					{
-						type: "chunk",
-						fileName: `assets/${name}.js`,
-						imports: imports.map((file) => `assets/${file}.js`),
-						isEntry: component !== null,
-						facadeModuleId:
-							component &&
-							`/repo/services/console/src/next/${component}.astro?astro&type=script&index=0&lang.ts`,
-					},
-				]),
-			),
-		);
-		// The directory's script is small, so it is in the page and has no file.
-		for (const name of ["bar", "docs", "solid", "reader"]) {
-			await writeFile(join(dir, `assets/${name}.js`), "");
-		}
-		/** @type {(name: string) => Promise<string[]>} */
-		const named = async (name) =>
-			[
-				...(await readFile(join(dir, `${name}.html`), "utf8")).matchAll(
-					/href="\/assets\/(\w+)\.js"/g,
-				),
-			]
-				.map(([, file]) => file ?? "")
-				.sort();
-		for (const name of ["DOCS", "EXPLORE"]) {
-			await writeFile(
-				join(dir, `${name}.html`),
-				`<link rel="modulepreload" href="@@BENCHER_${name}_PRELOADS@@">`,
-			);
-		}
-		await integration.hooks["astro:build:done"]();
-		expect(await named("DOCS")).toEqual(["bar", "docs", "reader", "solid"]);
-		expect(await named("EXPLORE")).toEqual(["bar", "solid"]);
+		expect(built.directory.sort()).toEqual([
+			"/assets/bar.js",
+			"/assets/shared.js",
+		]);
+		const links = (await readFile(docs, "utf8")).matchAll(/href="([^"]+)"/g);
+		expect([...links].map(([, href]) => href ?? "").sort()).toEqual([
+			"/assets/bar.js",
+			"/assets/docs.js",
+			"/assets/shared.js",
+		]);
 	});
 });

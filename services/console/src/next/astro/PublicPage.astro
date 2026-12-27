@@ -5,6 +5,7 @@ import { skipToContent } from "../docs/labels";
 import Head from "../Head.astro";
 import PublicBar from "../shell/PublicBar";
 import type { Site } from "../shell/site";
+import { BENCHER_SITE_URL } from "../../util/ext";
 import BarScript from "./BarScript.astro";
 import Footer from "./Footer.astro";
 import ReaderMark from "./ReaderMark.astro";
@@ -21,17 +22,22 @@ interface Props {
 }
 
 const { title, description, sheet, current } = Astro.props;
+const url = `${BENCHER_SITE_URL}/${current}/`;
 ---
 
 <!doctype html>
 <html lang={defaultLang}>
 	<head>
-		<SiteHead title={title} description={description} />
+		{/* A page drawn for each request answers with and without the last slash. */}
+		<SiteHead
+			title={title}
+			description={description}
+			canonical={url}
+			url={url}
+		/>
 		<Head />
 		<ReaderMark />
 		<link rel="stylesheet" href={sheet} />
-		{/* The build swaps this for the page's scripts and each module they load (`build/preloads.mjs`). */}
-		<link rel="modulepreload" href="@@BENCHER_EXPLORE_PRELOADS@@" />
 		<slot name="head" />
 	</head>
 	<body>

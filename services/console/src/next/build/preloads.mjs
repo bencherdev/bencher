@@ -7,23 +7,12 @@ import { fileURLToPath } from "node:url";
 // on modules a page finds late, so a mismatch cannot go unnoticed.
 const PLACEHOLDER = "@@BENCHER_NEXT_PRELOADS@@";
 
-// The one link a prerendered page carries in its head, by the scripts the page
-// loads: the public bar's, and its own. The build swaps it for a link to each
-// module they load, since those pages render before the client's graph is
-// written into the server bundle.
-const PRERENDERED = [
-	// `src/next/docs/DocsShell.astro`
-	{
-		placeholder: '<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@">',
-		scripts: /\/src\/next\/(?:docs\/DocsShell|astro\/BarScript)\.astro\?/,
-	},
-	// `src/next/astro/PublicPage.astro`, which frames Explore's directory
-	{
-		placeholder:
-			'<link rel="modulepreload" href="@@BENCHER_EXPLORE_PRELOADS@@">',
-		scripts: /\/src\/next\/(?:directory\/Directory|astro\/BarScript)\.astro\?/,
-	},
-];
+// The one link a prerendered docs page carries in its head
+// (`src/next/docs/DocsShell.astro`), which the build swaps for a link to each
+// module the docs' script loads, since those pages render before the client's
+// graph is written into the server bundle.
+const DOCS_PLACEHOLDER =
+	'<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@">';
 
 // A lazy import that carries no preload list, so every page that can open it
 // spares the names of chunks it seldom needs; they load when it opens.
@@ -37,7 +26,7 @@ const LATE = /\/src\/next\/fresh\/dialog\.tsx$/;
  * @returns {import("astro").AstroIntegration}
  */
 const nextPreloads = () => {
-	/** @type {{ entry: string[], pages: Record<string, string[]>, parts: Record<string, string[]>, perf: { entry: string[], parts: Record<string, string[]> }, embed: { entry: string[], parts: Record<string, string[]> } } | undefined} */
+	/** @type {{ entry: string[], pages: Record<string, string[]>, parts: Record<string, string[]>, perf: { entry: string[], parts: Record<string, string[]> }, embed: { entry: string[], parts: Record<string, string[]> }, directory: string[] } | undefined} */
 	let preloads;
 	/** @type {URL | undefined} */
 	let serverDir;
@@ -45,8 +34,8 @@ const nextPreloads = () => {
 	let loadedBefore;
 	/** @type {Set<string> | undefined} */
 	let late;
-	/** @type {{ placeholder: string, files: string[] }[] | undefined} */
-	let prerendered;
+	/** @type {string[] | undefined} */
+	let docs;
 	/** @type {URL | undefined} */
 	let clientDir;
 
@@ -119,6 +108,10 @@ const nextPreloads = () => {
 			const perf = new Set();
 			/** @type {Set<string>} */
 			const embed = new Set();
+			/** @type {Set<string>} */
+			const docsEntry = new Set();
+			/** @type {Set<string>} */
+			const directory = new Set();
 			for (const chunk of chunks.values()) {
 				const isEmbed =
 					chunk.isEntry &&
@@ -145,20 +138,26 @@ const nextPreloads = () => {
 				if (isEmbed || isPageScript) {
 					closure(chunk.fileName, embed);
 				}
-			}
-			prerendered = PRERENDERED.map(({ placeholder, scripts }) => {
-				/** @type {Set<string>} */
-				const files = new Set();
-				for (const chunk of chunks.values()) {
-					if (
-						chunk.isEntry &&
-						(chunk.name === "page" || scripts.test(chunk.facadeModuleId ?? ""))
-					) {
-						closure(chunk.fileName, files);
-					}
+				// A docs page's scripts: the public bar's, and the docs' own.
+				const isDocs =
+					chunk.isEntry &&
+					/\/src\/next\/(?:docs\/DocsShell|astro\/BarScript)\.astro\?/.test(
+						chunk.facadeModuleId ?? "",
+					);
+				if (isDocs || isPageScript) {
+					closure(chunk.fileName, docsEntry);
 				}
-				return { placeholder, files: [...files].map((file) => `/${file}`) };
-			});
+				// Explore's scripts: the public bar's, and the directory's own.
+				const isDirectory =
+					chunk.isEntry &&
+					/\/src\/next\/(?:directory\/Directory|astro\/BarScript)\.astro\?/.test(
+						chunk.facadeModuleId ?? "",
+					);
+				if (isDirectory || isPageScript) {
+					closure(chunk.fileName, directory);
+				}
+			}
+			docs = [...docsEntry].map((file) => `/${file}`);
 			/** @type {(fileName: string, loaded?: Set<string>) => string[]} */
 			const own = (fileName, loaded = entry) =>
 				[...closure(fileName)]
@@ -201,6 +200,7 @@ const nextPreloads = () => {
 					entry: [...embed].map((file) => `/${file}`),
 					parts: embedParts,
 				},
+				directory: [...directory].map((file) => `/${file}`),
 			};
 		},
 	};
@@ -216,30 +216,30 @@ const nextPreloads = () => {
 				clientDir = config.build.client;
 			},
 			"astro:build:done": async () => {
-				if (prerendered && clientDir) {
-					const client = fileURLToPath(clientDir);
-					const swaps = await Promise.all(
-						prerendered.map(async ({ placeholder, files }) => {
-							// A script small enough for Astro to inline has no file to preload.
-							const links = await Promise.all(
-								files.map(async (href) =>
-									(await exists(join(client, href)))
-										? `<link rel="modulepreload" href="${href}">`
-										: "",
-								),
-							);
-							return { placeholder, links: links.join("") };
-						}),
-					);
+				if (!clientDir) {
+					return;
+				}
+				const client = fileURLToPath(clientDir);
+				// A script small enough for Astro to inline has no file to preload.
+				/** @type {(hrefs: string[]) => Promise<string[]>} */
+				const written = async (hrefs) =>
+					(
+						await Promise.all(
+							hrefs.map(async (href) =>
+								(await exists(join(client, href))) ? [href] : [],
+							),
+						)
+					).flat();
+				if (docs) {
+					const links = (await written(docs))
+						.map((href) => `<link rel="modulepreload" href="${href}">`)
+						.join("");
 					for (const file of await pages(client)) {
 						const html = await readFile(file, "utf8");
-						const swap = swaps.find(({ placeholder }) =>
-							html.includes(placeholder),
-						);
-						if (swap) {
+						if (html.includes(DOCS_PLACEHOLDER)) {
 							await writeFile(
 								file,
-								html.replace(swap.placeholder, () => swap.links),
+								html.replace(DOCS_PLACEHOLDER, () => links),
 							);
 						}
 					}
@@ -247,7 +247,10 @@ const nextPreloads = () => {
 				if (!(preloads && serverDir)) {
 					return;
 				}
-				const json = JSON.stringify(preloads);
+				const json = JSON.stringify({
+					...preloads,
+					directory: await written(preloads.directory),
+				});
 				const quoted = new RegExp(`["']${PLACEHOLDER}["']`, "g");
 				for (const file of await scripts(fileURLToPath(serverDir))) {
 					const code = await readFile(file, "utf8");

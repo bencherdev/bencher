@@ -80,6 +80,7 @@ test("a page that the server renders names the hash of each file of another orig
 		"/auth/login",
 		"/console",
 		"/console/onboard/key",
+		"/explore/",
 		`/console/projects/${slug}/`,
 		`/perf/${slug}`,
 		`/perf/${slug}/embed`,

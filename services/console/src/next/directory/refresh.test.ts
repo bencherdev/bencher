@@ -10,7 +10,7 @@ import {
 	readDocument,
 } from "./document";
 import type { Project } from "./projects";
-import { refresh } from "./refresh";
+import { faultOf, refresh } from "./refresh";
 
 const NOW = Date.UTC(2026, 11, 26);
 const DAY = 86_400_000;
@@ -45,13 +45,20 @@ const earlier = (slug: string): Read => ({
 	},
 });
 
-/** The plot of 3 benchmarks, the second with no point, over `days` days. */
-const perfOf = (days: number, value = (day: number) => 100 + day) =>
+/** The plot of 3 benchmarks, the second with no point, over `days` days up to `newest`. */
+const perfOf = (
+	days: number,
+	value = (day: number) => 100 + day,
+	newest = NOW - DAY,
+) =>
 	ofMeasures({
 		window: { start_time: NOW - 84 * DAY, end_time: NOW, clamped: false },
 		total: 3,
 		points: {
-			x: Array.from({ length: days }, (_, day) => NOW - (days - day) * DAY),
+			x: Array.from(
+				{ length: days },
+				(_, day) => newest - (days - 1 - day) * DAY,
+			),
 			report: Array.from({ length: days }, (_, day) => day),
 		},
 		reports: Array.from({ length: days }, (_, day) => ({
@@ -99,11 +106,20 @@ const RUNS = {
 	total: 1_234,
 	runs: [{ start_time: NOW - 2 * DAY, end_time: NOW - DAY / 2 }],
 };
+
+const workflows = (...files: [name: string, text: string | null][]) => ({
+	entries: files.map(([name, text]) => ({
+		name,
+		object: { text, isTruncated: false },
+	})),
+});
+
 const REPOSITORY = {
 	stargazerCount: 4_321,
 	description: "Reads files",
 	primaryLanguage: { name: "Zig" },
 	repositoryTopics: { nodes: [{ topic: { name: "files" } }] },
+	workflows: workflows(["bench.yaml", "- run: bencher run ./bench"]),
 };
 
 interface Answers {
@@ -131,10 +147,15 @@ const services = (
 			authorization: new Headers(init?.headers).get("authorization"),
 		});
 		if (url === "https://api.github.com/graphql") {
+			const { query } = JSON.parse(String(init?.body));
 			return Response.json({
 				data: Object.fromEntries(
-					projects.map(({ slug }, index) => [
-						`r${index}`,
+					[
+						...query.matchAll(
+							/(r\d+): repository\(owner: "owner", name: "(.+?)"/g,
+						),
+					].map(([, field, slug]) => [
+						field,
 						given("github", slug, REPOSITORY),
 					]),
 				),
@@ -268,7 +289,39 @@ describe("refresh", () => {
 			{ github: () => ({ ...REPOSITORY, stargazerCount: null }) },
 		],
 		["the plot answers 503", { perf: () => 503 }],
-		["the plot has no point", { perf: () => perfOf(0) }],
+		[
+			"GitHub gives no workflows",
+			{ github: () => ({ ...REPOSITORY, workflows: null }) },
+		],
+		[
+			"GitHub gives an empty list of workflows",
+			{ github: () => ({ ...REPOSITORY, workflows: workflows() }) },
+		],
+		[
+			"GitHub gives a workflow with no text",
+			{
+				github: () => ({
+					...REPOSITORY,
+					workflows: workflows(["ci.yml", "on: push"], ["big.yml", null]),
+				}),
+			},
+		],
+		[
+			"GitHub cuts a workflow short",
+			{
+				github: () => ({
+					...REPOSITORY,
+					workflows: {
+						entries: [
+							{
+								name: "ci.yml",
+								object: { text: "on: push", isTruncated: true },
+							},
+						],
+					},
+				}),
+			},
+		],
 		["the runs answer 401", { runs: () => 401 }],
 		["the project has no runs", { runs: () => ({ total: 0, runs: [] }) }],
 	] satisfies [string, Answers][])(
@@ -280,11 +333,12 @@ describe("refresh", () => {
 				project("newcomer"),
 			];
 			const { sources } = services(projects, answers, ["writer", "newcomer"]);
-			const { document, failures } = await refresh(
+			const { document, removed, failures } = await refresh(
 				projects,
 				documentOf(earlier("reader"), earlier("writer")),
 				sources,
 			);
+			expect(removed).toEqual([]);
 			expect(failures.map(({ slug }) => slug).sort()).toEqual([
 				"newcomer",
 				"writer",
@@ -388,6 +442,27 @@ describe("refresh", () => {
 		expect(document.projects[0]?.plot.lines).toHaveLength(2);
 	});
 
+	// Kills a repository past the first request that is not asked for, or that
+	// takes another's answer.
+	test("reads more repositories than 1 request asks for", async () => {
+		const projects = Array.from({ length: 23 }, (_, n) => project(`p${n}`));
+		const { sources } = services(projects, {
+			github: (slug) => ({
+				...REPOSITORY,
+				stargazerCount: Number(slug.slice(1)),
+			}),
+		});
+		const { document, failures } = await refresh(
+			projects,
+			documentOf(),
+			sources,
+		);
+		expect(failures).toEqual([]);
+		expect(document.projects.map(({ slug, stars }) => [slug, stars])).toEqual(
+			projects.map(({ slug }, n) => [slug, n]),
+		);
+	});
+
 	// Kills a project that stays after the list drops it, and a mirror's
 	// description over the list's own.
 	test("follows the list", async () => {
@@ -404,9 +479,176 @@ describe("refresh", () => {
 	});
 });
 
+describe("a project that stopped", () => {
+	/** CCF's, whose files kept their name after it replaced Bencher. */
+	const NAMED = `name: "Bencher"
+on: push
+jobs:
+  bencher:
+    steps:
+      - uses: actions/checkout@v5 # was: uses: bencherdev/bencher@main
+      - name: Run bencher
+        run: |
+          # bencher run --adapter json
+          python3 tests/bencher.py --file bencher.json
+      - name: bencher
+        run: ./publish.sh
+`;
+	const RUNS_IT = {
+		"the command": "- run: bencher run --project reader ./bench",
+		"the command, continued": "- run: |\n    bencher \\\n      run ./bench",
+		"the action": "- uses: bencherdev/bencher@v0.6.23 # latest",
+		"the action, in quotes": "- uses: 'bencherdev/bencher@main'",
+	};
+
+	/** What a refresh makes of a project whose newest run ended `days` ago, long after it started. */
+	const outcomeOf = async (
+		days: number,
+		{
+			workflow = NAMED,
+			points = 3,
+			plotted = days,
+			signedIn = true,
+			...more
+		}: Partial<Project> & {
+			workflow?: string;
+			points?: number;
+			/** How many days ago its plot's newest point was. */
+			plotted?: number;
+			signedIn?: boolean;
+		} = {},
+	) => {
+		const projects = [project("reader", more)];
+		const { sources } = services(projects, {
+			github: () => ({
+				...REPOSITORY,
+				workflows: workflows(
+					["README.md", "bencher run"],
+					["ci.yml", "on: push"],
+					["bencher.yml", workflow],
+				),
+			}),
+			perf: () => perfOf(points, undefined, NOW - plotted * DAY),
+			runs: () => ({
+				total: 9,
+				runs: [{ start_time: NOW - 900 * DAY, end_time: NOW - days * DAY }],
+			}),
+		});
+		const { document, removed, failures } = await refresh(
+			projects,
+			documentOf(earlier("reader")),
+			{ ...sources, bencherKey: signedIn ? KEY : undefined },
+		);
+		expect(failures).toEqual([]);
+		expect(document.projects.length + removed.length).toBe(1);
+		return removed.length === 0 ? "stays" : "leaves";
+	};
+
+	// Kills a project that stays after it removed Bencher, for the name alone of a
+	// file, a job, or a step, or for a comment, and one that leaves too soon.
+	test("leaves 7 days after its last run, once no workflow runs Bencher", async () => {
+		expect(await outcomeOf(7)).toBe("leaves");
+		expect(await outcomeOf(6.9)).toBe("stays");
+	});
+
+	// Kills a quiet project that leaves although its workflows run Bencher.
+	test.each(Object.entries(RUNS_IT))("stays with %s", async (_, workflow) => {
+		expect(await outcomeOf(90, { workflow })).toBe("stays");
+	});
+
+	// Kills a project that leaves for workflows that never named Bencher, and one
+	// that stays for good.
+	test("leaves 60 days after its last run, where only its runs show Bencher", async () => {
+		expect(await outcomeOf(59.9, { evidence: "runs" })).toBe("stays");
+		expect(await outcomeOf(60, { evidence: "runs" })).toBe("leaves");
+		expect(
+			await outcomeOf(60, {
+				evidence: "runs",
+				workflow: RUNS_IT["the command"],
+			}),
+		).toBe("leaves");
+	});
+
+	// Kills a project that leaves for the age of the commit that it benchmarks
+	// again and again, or for a newest run that misses a later report.
+	test("stays while an old commit has a new report", async () => {
+		const evidence = "runs";
+		expect(await outcomeOf(1, { evidence, plotted: 80 })).toBe("stays");
+		expect(await outcomeOf(80, { evidence, plotted: 1 })).toBe("stays");
+	});
+
+	// Kills a card with nothing but a dot, and one lost to a plot with few points.
+	test("leaves with no line of 2 points", async () => {
+		const workflow = RUNS_IT["the command"];
+		expect(await outcomeOf(1, { workflow, points: 0 })).toBe("leaves");
+		expect(await outcomeOf(1, { workflow, points: 1 })).toBe("leaves");
+		expect(await outcomeOf(1, { workflow, points: 2 })).toBe("stays");
+		expect(await outcomeOf(1, { evidence: "runs", points: 1 })).toBe("leaves");
+	});
+
+	// Kills a refresh that takes the last run it knew of for the newest.
+	test("stays where no key can read its runs", async () => {
+		expect(await outcomeOf(90, { signedIn: false })).toBe("stays");
+	});
+
+	// Kills a project that never comes back, since the last document lacks it.
+	test("returns once it runs Bencher again", async () => {
+		const projects = [project("reader")];
+		const { sources } = services(projects);
+		const { document, removed } = await refresh(
+			projects,
+			documentOf(earlier("other")),
+			sources,
+		);
+		expect(removed).toEqual([]);
+		expect(document.projects.map(({ slug }) => slug)).toEqual(["reader"]);
+	});
+});
+
+describe("what a refresh may write", () => {
+	const slugs = ["a", "b", "c", "d", "e"];
+	const list = slugs.map((slug) => project(slug));
+	const last = documentOf(...slugs.map(earlier));
+	const faultWith = (kept: string[], listed = list) =>
+		faultOf(JSON.stringify(documentOf(...kept.map(earlier))), last, listed);
+
+	// Kills a bad answer that empties the page.
+	test("is never 4 projects fewer than the last, nor none", () => {
+		expect(faultWith(["a", "b"])).toBeUndefined();
+		expect(faultWith(["a"])).toMatch(/4 projects at once: b, c, d, e/);
+		expect(faultWith(["a", "new"])).toMatch(/4 projects/);
+		expect(faultOf('{"projects":[]}', documentOf(), list)).toMatch(
+			/no project/,
+		);
+	});
+
+	// Kills a check that no refresh passes again once the list drops 4 projects.
+	test("may leave out each project that the list dropped", () => {
+		expect(faultWith(["a"], list.slice(0, 1))).toBeUndefined();
+	});
+
+	// Kills a document that the page cannot draw.
+	test("matches the schema", () => {
+		const [first] = last.projects;
+		expect(
+			faultOf(
+				JSON.stringify({ projects: [{ ...first, runs: null }] }),
+				documentOf(),
+				list,
+			),
+		).toMatch(/schema/);
+	});
+});
+
 // Kills a refresh that a missing, cut, or older document stops.
 test("a document that cannot be read is no document", () => {
-	for (const text of [undefined, "", '{"projects":[', '{"projects":[{}]}']) {
+	for (const text of [
+		undefined,
+		"",
+		'{"projects":[',
+		'{"projects":[{}]}',
+		'{"projects":[]}',
+	]) {
 		expect(readDocument(text)).toBeUndefined();
 	}
 	const document = documentOf(earlier("reader"));
