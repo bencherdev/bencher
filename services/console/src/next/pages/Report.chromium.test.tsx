@@ -17,6 +17,7 @@ import {
 import { page, userEvent } from "vitest/browser";
 import {
 	Adapter,
+	ConsoleJobStatus,
 	GitHubLinkStatus,
 	type JsonArtifact,
 	type JsonBaseProfile,
@@ -2736,6 +2737,196 @@ test.each([
 		atTop();
 	},
 );
+
+const twists = (name: RegExp) =>
+	page.getByRole("button", { name }).elements() as HTMLElement[];
+const topOf = (element: HTMLElement) => element.getBoundingClientRect().top;
+/** Scrolls up until the last 2 rows are on the screen, above the section still on it, and gives their controls. */
+const lastRows = async () => {
+	const last = () =>
+		twists(/^(Expand|Collapse) /).slice(-2) as [HTMLElement, HTMLElement];
+	window.scrollBy({ top: topOf(last()[0]) - 200, behavior: "instant" });
+	await resting();
+	return last();
+};
+
+// Kills a report that holds the section its link named in place as a row above
+// it opens or closes, which throws the row off the screen.
+test.each([
+	["warnings", 1280, 720],
+	["profile", 1280, 720],
+	["warnings", 390, 844],
+	["profile", 390, 844],
+])(
+	"on a report opened at #%s, %i px wide, a row opens and closes in its place",
+	async (id, width, height) => {
+		await page.viewport(width, height);
+		atTop();
+		const { api } = await profiledApi({ ...profiled(), warnings: WARNINGS });
+		mount(api, impatient(), `${PATH}#${id}`);
+		await expect.element(flameGraph()).toBeInTheDocument();
+		await resting();
+		const [upper, lower] = await lastRows();
+		expect(topOf(document.getElementById(id) as HTMLElement)).toBeLessThan(
+			height,
+		);
+		const press = async (twist: HTMLElement, how: "click" | "{Enter}") => {
+			const top = topOf(twist);
+			const open = twist.getAttribute("aria-expanded");
+			if (how === "click") {
+				await userEvent.click(twist);
+			} else {
+				twist.focus({ preventScroll: true });
+				await userEvent.keyboard(how);
+			}
+			await expect
+				.poll(() => twist.getAttribute("aria-expanded"))
+				.not.toBe(open);
+			await settled();
+			expect(topOf(twist)).toBeCloseTo(top, 0);
+		};
+		await press(lower, "click");
+		await press(upper, "{Enter}");
+		await press(upper, "click");
+		await press(lower, "{Enter}");
+		atTop();
+	},
+);
+
+// Kills lines that take the row the reader has just opened or closed off the
+// screen, to keep the section below it in place.
+test.each(["opened", "closed"])(
+	"a batch of lines already on its way leaves a row just %s in its place",
+	async (how) => {
+		const land = await waitingForLines();
+		if (how === "closed") {
+			await userEvent.click(twists(/^Expand /).at(-1) as HTMLElement);
+		}
+		await userEvent.click(
+			page.getByRole("link", { name: "View profile.pprof" }),
+		);
+		await expect.element(flameGraph()).toBeInTheDocument();
+		await resting();
+		const [, row] = await lastRows();
+		const top = topOf(row);
+		await userEvent.click(row);
+		await land();
+		expect(twists(/^Collapse /)).toHaveLength(how === "opened" ? 1 : 0);
+		expect(topOf(row)).toBeCloseTo(top, 0);
+		atTop();
+	},
+);
+
+/** A report whose job still runs, drawn from its section `id`, and what answers with more lines in the same batch. */
+const running = async (id: string, ...counts: [number, number]) => {
+	const [before, after] = counts.map((count) => ({
+		...profiled(longReport(count)),
+		warnings: WARNINGS,
+		job: jobReport({ status: ConsoleJobStatus.Running }).job,
+	})) as [JsonConsoleReport, JsonConsoleReport];
+	let report = before;
+	const file = await (await fetch(go)).blob();
+	const { api } = fakeApi((url) =>
+		isReport(url)
+			? { data: batchOf(report, url) }
+			: { data: isFile(url) ? file : bootstrapOf() },
+	);
+	const client = impatient();
+	mount(api, client, `${PATH}#${id}`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await resting();
+	return async () => {
+		report = after;
+		await client.invalidateQueries();
+		await settled();
+	};
+};
+
+// Kills a running job's next lines that take the row the reader has opened off
+// the screen, to keep the section below it in place.
+test.each(["warnings", "profile"])(
+	"a running job's next lines leave a row opened above its %s in its place",
+	async (id) => {
+		await page.viewport(1280, 720);
+		atTop();
+		const land = await running(id, 10, 20);
+		const [, row] = await lastRows();
+		expect(topOf(document.getElementById(id) as HTMLElement)).toBeLessThan(720);
+		const top = topOf(row);
+		await userEvent.click(row);
+		await land();
+		// An answer with other lines draws its rows anew.
+		const [opened] = twists(/^Collapse /);
+		expect(topOf(opened as HTMLElement)).toBeCloseTo(top, 0);
+		expect(twists(/^(Expand|Collapse) /)).toHaveLength(20);
+		atTop();
+	},
+);
+
+// Kills an answer with the same lines that stops a smooth scroll on its way.
+test("an answer with no new lines lets a smooth scroll go on", async () => {
+	await page.viewport(1280, 720);
+	atTop();
+	const land = await running("profile", 100, 100);
+	const from = window.scrollY;
+	window.scrollTo({ top: from - 400, behavior: "smooth" });
+	await expect.poll(() => window.scrollY).toBeLessThan(from);
+	await land();
+	await resting();
+	expect(window.scrollY).toBeCloseTo(from - 400, 0);
+	atTop();
+});
+
+// Kills a report that goes to its profile once that is drawn, though the reader
+// has opened a row since.
+test("a row opened before the profile is drawn stays in its place", async () => {
+	atTop();
+	const drawn = new MutationObserver(() => {
+		if (document.getElementById("profile")) {
+			drawn.disconnect();
+			twists(/^Expand/)[0]?.click();
+		}
+	});
+	drawn.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => drawn.disconnect());
+	const { api } = await profiledApi();
+	mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(profileSection()).toBeInTheDocument();
+	await settled();
+	expect(window.scrollY).toBe(0);
+	expect(twists(/^Collapse/)).toHaveLength(1);
+});
+
+// Kills a hold that goes by the number of batches, which does not change as a
+// job's first lines land.
+test("a job's first lines leave the warnings where the reader has them", async () => {
+	await page.viewport(1280, 200);
+	const style = document.createElement("style");
+	style.textContent = "* { overflow-anchor: none; }";
+	document.head.append(style);
+	onTestFinished(() => style.remove());
+	atTop();
+	let report: JsonConsoleReport = {
+		...jobReport({ status: ConsoleJobStatus.Running }),
+		warnings: WARNINGS,
+	};
+	const { api } = fakeApi((url) =>
+		isReport(url) ? { data: batchOf(report, url) } : { data: bootstrapOf() },
+	);
+	const client = impatient();
+	mount(api, client, `${PATH}#warnings`);
+	await expect.poll(() => window.scrollY).toBeGreaterThan(0);
+	await resting();
+	window.dispatchEvent(new Event("wheel"));
+	const top = () => topOf(document.getElementById("warnings") as HTMLElement);
+	const before = top();
+	report = warned();
+	await client.invalidateQueries();
+	await expect.element(table()).toBeInTheDocument();
+	await settled();
+	expect(top()).toBeCloseTo(before, 0);
+	atTop();
+});
 
 // Kills a report that takes the reader who already scrolls it to the profile
 // once that is drawn, and one that holds the lines they scroll through.
