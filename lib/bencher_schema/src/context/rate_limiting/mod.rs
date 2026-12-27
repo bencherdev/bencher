@@ -10,8 +10,8 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf};
 
 use bencher_json::{
-    DateTime, Email, OAuthAuthorizationUuid, OAuthGrantUuid, OrganizationUuid, ProjectUuid,
-    RunnerUuid, SessionUuid, UserUuid,
+    DateTime, Email, GitHubRepositoryId, OAuthAuthorizationUuid, OAuthGrantUuid, OrganizationUuid,
+    ProjectUuid, RunnerUuid, SessionUuid, UserUuid,
     system::config::{JsonRateLimiting, JsonRateLimits},
 };
 use bencher_license::Licensor;
@@ -83,6 +83,8 @@ pub struct RateLimiting {
     bandwidth: BandwidthRateLimiter,
     /// Refusals of a known OAuth credential, with the public request limits.
     oauth_refusals: RateLimiter<OAuthCredential>,
+    /// Jobs of one GitHub repository that ask for a CI token, with the project request limits.
+    ci_exchanges: RateLimiter<GitHubRepositoryId>,
     /// Sign-in emails to one address from one requester.
     sign_in_email: RateLimiter<EmailRequesterKey>,
     /// Sign-in emails to one address from every requester.
@@ -176,6 +178,8 @@ pub enum RateLimitingError {
 
     #[error("Too many refused requests for OAuth credential per {0}. Please, try again later.")]
     OAuthRefusals(bencher_rate_limiter::Interval),
+    #[error("Too many CI tokens for GitHub repository per {0}. Please, try again later.")]
+    CiExchanges(bencher_rate_limiter::Interval),
 }
 
 impl RateLimitingError {
@@ -208,7 +212,8 @@ impl RateLimitingError {
             | Self::UserCredentials(_)
             | Self::UserOrganizations(_)
             | Self::UserInvites(_)
-            | Self::OAuthRefusals(_) => ErrorCode::RateLimited,
+            | Self::OAuthRefusals(_)
+            | Self::CiExchanges(_) => ErrorCode::RateLimited,
         }
     }
 }
@@ -226,6 +231,7 @@ impl Default for RateLimiting {
             runner: RunnerRateLimiter::default(),
             bandwidth: BandwidthRateLimiter::default(),
             oauth_refusals: RateLimiter::new(public::request_limits(None)),
+            ci_exchanges: RateLimiter::new(project::request_limits(None)),
             sign_in_email: RateLimiter::new(email_limits(None)),
             sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(None))),
             fresh_sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(None))),
@@ -261,6 +267,7 @@ impl From<JsonRateLimiting> for RateLimiting {
             runner: runner.map_or_else(RunnerRateLimiter::default, Into::into),
             bandwidth: oci_bandwidth.map_or_else(BandwidthRateLimiter::default, Into::into),
             oauth_refusals: RateLimiter::new(public::request_limits(public)),
+            ci_exchanges: RateLimiter::new(project::request_limits(project)),
             sign_in_email: RateLimiter::new(email_limits(email)),
             sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(email))),
             fresh_sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(email))),
@@ -327,6 +334,11 @@ impl RateLimiting {
                 hour: usize::MAX,
                 day: usize::MAX,
             }),
+            ci_exchanges: RateLimiter::new(RateLimits {
+                minute: usize::MAX,
+                hour: usize::MAX,
+                day: usize::MAX,
+            }),
             sign_in_email: RateLimiter::new(RateLimits {
                 minute: usize::MAX,
                 hour: usize::MAX,
@@ -378,6 +390,7 @@ impl RateLimiting {
             + self.runner.prune()
             + self.bandwidth.prune()
             + self.oauth_refusals.prune()
+            + self.ci_exchanges.prune()
             + self.sign_in_email.prune()
             + self.sign_in_email_ceiling.prune()
             + self.fresh_sign_in_email_ceiling.prune()
@@ -585,6 +598,19 @@ impl RateLimiting {
     pub fn oauth_refusal(&self, credential: OAuthCredential) -> Result<(), HttpError> {
         if let Some(interval) = self.oauth_refusals.check(credential) {
             Err(RateLimitingError::OAuthRefusals(interval).into_http_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn ci_exchange(&self, repository_id: GitHubRepositoryId) -> Result<(), HttpError> {
+        if let Some(interval) = self.ci_exchanges.check(repository_id) {
+            #[cfg(feature = "otel")]
+            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RequestMax(
+                interval_kind(interval),
+                AuthorizationKind::Repository,
+            ));
+            Err(RateLimitingError::CiExchanges(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -995,6 +1021,44 @@ mod tests {
             assert_eq!(holds(&day_of_50, ceiling, 1, 1000).len(), 100);
             assert_eq!(holds(&RateLimiting::max(), ceiling, 1, 1000).len(), 1000);
         }
+    }
+
+    // Jobs of one repository get as many tokens as one project takes requests, by default and as
+    // configured, another repository has a limit of its own, and a self-hosted server has none.
+    // Kills a limit of a fixed size, one for every repository, or one where no limits apply.
+    #[test]
+    fn ci_exchanges_have_the_limit_of_project_requests() {
+        let exchanges = |rate_limiting: &RateLimiting, repository: u64| {
+            let repository = repository.try_into().unwrap();
+            (0..5000)
+                .take_while(|_| rate_limiting.ci_exchange(repository).is_ok())
+                .count()
+        };
+        let day_of_50: JsonRateLimiting = serde_json::from_value(serde_json::json!({
+            "project": {"requests": {"day": 50}}
+        }))
+        .unwrap();
+
+        let default = RateLimiting::default();
+        assert_eq!(exchanges(&default, 1), 2048);
+        assert_eq!(exchanges(&default, 2), 2048);
+        assert_eq!(exchanges(&RateLimiting::from(day_of_50), 1), 50);
+        assert_eq!(exchanges(&RateLimiting::max(), 1), 5000);
+    }
+
+    // Kills a prune that leaves out the exchanges, which would keep an entry for each repository that
+    // ever asked, until a restart.
+    #[test]
+    fn prune_drops_a_repository_with_no_exchange_left() {
+        let rate_limiting = RateLimiting::default();
+        let [asks, asked] = [1u64, 2].map(|id| id.try_into().unwrap());
+        rate_limiting.ci_exchange(asks).unwrap();
+        // What is given back leaves its windows as empty as an event that all of them are past.
+        let reservation = rate_limiting.ci_exchanges.reserve(asked).unwrap();
+        rate_limiting.ci_exchanges.release(asked, reservation);
+
+        assert_eq!(rate_limiting.prune(), 3, "a minute, an hour, and a day");
+        assert_eq!(rate_limiting.prune(), 0);
     }
 
     // Holds given back, as for sends that failed, give back the day's ceiling with each

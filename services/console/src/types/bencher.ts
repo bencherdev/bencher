@@ -1223,6 +1223,13 @@ export interface JsonCiAccess {
 	end_reason?: CiAccessEnd;
 }
 
+/** The token that a job sends as its credential. */
+export interface JsonCiTokenCreated {
+	token: CiToken;
+	creation: string;
+	expiration: string;
+}
+
 /** Request to claim a job (runner agent endpoint) */
 export interface JsonClaimJob {
 	/** Maximum time to wait for a job (long-poll), in seconds (1-900) */
@@ -2989,6 +2996,15 @@ export interface JsonNewCiAccess {
 	owner_id?: number;
 	/** Whether to end the project's link to another repository, and that repository's access. */
 	replace?: boolean;
+}
+
+/** The job that asks for a CI token. */
+export interface JsonNewCiToken {
+	/**
+	 * The OIDC token that GitHub gave the job, for the origin of the server's Bencher Console. A
+	 * job that has none can ask whether the project needs one.
+	 */
+	token?: Jwt;
 }
 
 export interface JsonNewClaim {

@@ -875,6 +875,12 @@
           "method": "DELETE",
           "path": "/v0/projects/{project}/ci",
           "summary": "Remove a project's CI access"
+        },
+        {
+          "operation_id": "proj_ci_token_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/ci/tokens",
+          "summary": "Create a CI token for a project"
         }
       ]
     },

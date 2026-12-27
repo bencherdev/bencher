@@ -67,7 +67,12 @@ pub const LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         tag: "ci",
         reason: "CI access",
-        operations: &["proj_ci_get", "proj_ci_put", "proj_ci_delete"],
+        operations: &[
+            "proj_ci_get",
+            "proj_ci_put",
+            "proj_ci_delete",
+            "proj_ci_token_post",
+        ],
     },
     LeftOut {
         tag: "plan",

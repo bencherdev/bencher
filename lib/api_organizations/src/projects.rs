@@ -7,7 +7,7 @@ use bencher_json::{
 };
 use bencher_rbac::organization::Permission;
 #[cfg(feature = "plus")]
-use bencher_schema::model::organization::plan::PlanKind;
+use bencher_schema::model::{organization::plan::PlanKind, user::auth::ci_token_not_allowed};
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
@@ -133,6 +133,8 @@ pub async fn get_ls_inner(
             key_organization(context, &path_params.organization, project_key).await?,
             Some(project_key.project_id),
         ),
+        #[cfg(feature = "plus")]
+        ApiActor::Ci(_) => return Err(ci_token_not_allowed()),
     };
 
     let projects = get_ls_query(

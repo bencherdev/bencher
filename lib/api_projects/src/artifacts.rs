@@ -545,7 +545,7 @@ async fn upload_project(
     )?;
     artifact::check_claimed(auth_conn!(context), context, &query_project)?;
     let allowed = match &api_actor {
-        ApiActor::Public(PublicUser::Public(_)) => Err(()),
+        ApiActor::Public(PublicUser::Public(_)) | ApiActor::Ci(_) => Err(()),
         ApiActor::Public(PublicUser::Auth(auth_user)) => query_project
             .try_allowed(&context.rbac, auth_user, Permission::Create)
             .map_err(drop),

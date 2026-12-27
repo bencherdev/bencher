@@ -164,6 +164,10 @@ pub enum ApiCounter {
 
     ProjectKeyAuthFailed(ProjectKeyAuthFailureReason),
 
+    CiTokenCreate,
+    CiTokenRefused(CiTokenRefusalReason),
+    CiTokenAuthFailed(CiTokenAuthFailureReason),
+
     OAuthGrantRevoke,
     OAuthGrantBlocked,
     OAuthTokenAuthFailed(OAuthTokenAuthFailureReason),
@@ -293,10 +297,13 @@ impl ApiCounter {
             | Self::CallbackAttempt(_) => "{attempt}",
             Self::UserCredentialMax(_)
             | Self::UserTokenRevoke
+            | Self::CiTokenCreate
             | Self::OAuthTokenIssue(_)
             | Self::OAuthRevoke(_) => "{token}",
             Self::UserKeyCreate | Self::UserKeyRevoke | Self::RunnerKeyRotate => "{key}",
             Self::ProjectKeyAuthFailed(_)
+            | Self::CiTokenRefused(_)
+            | Self::CiTokenAuthFailed(_)
             | Self::UserKeyAuthFailed(_)
             | Self::SessionAuthFailed(_)
             | Self::SignInRefused(_)
@@ -421,6 +428,11 @@ impl ApiCounter {
 
             // Project key metrics
             Self::ProjectKeyAuthFailed(_) => "project.key.auth.failed",
+
+            // CI token metrics
+            Self::CiTokenCreate => "ci.token.create",
+            Self::CiTokenRefused(_) => "ci.token.refused",
+            Self::CiTokenAuthFailed(_) => "ci.token.auth.failed",
 
             // Runner metrics
             Self::RunnerCreate => "runner.create",
@@ -598,6 +610,11 @@ impl ApiCounter {
                 "Counts the number of project key authentication failures"
             },
 
+            // CI token metrics
+            Self::CiTokenCreate => "Counts the number of CI tokens given to a job",
+            Self::CiTokenRefused(_) => "Counts the number of jobs refused a CI token",
+            Self::CiTokenAuthFailed(_) => "Counts the number of CI token authentication failures",
+
             // Runner metrics
             Self::RunnerCreate => "Counts the number of runner creations",
             Self::RunnerUpdate => "Counts the number of runner updates",
@@ -677,6 +694,7 @@ impl ApiCounter {
             | Self::UserKeyUpdateBlocked
             | Self::UserKeyRevoke
             | Self::UserKeyRevokeBlocked
+            | Self::CiTokenCreate
             | Self::OAuthGrantRevoke
             | Self::OAuthGrantBlocked
             | Self::OAuthAuthorize
@@ -714,16 +732,12 @@ impl ApiCounter {
             | Self::UserAttemptMax(interval_kind, authorization_kind) => {
                 vec![interval_kind.into(), authorization_kind.into()]
             },
-            Self::Create(authorization_kind) | Self::CreateMax(authorization_kind) => {
-                vec![authorization_kind.into()]
-            },
+            Self::Create(kind) | Self::CreateMax(kind) => vec![kind.into()],
             Self::RunnerSelfUpdateSent(update_channel_kind)
             | Self::RunnerSelfUpdateCheckFailed(update_channel_kind) => {
                 vec![update_channel_kind.into()]
             },
-            Self::CallbackSubmit(plan_kind) | Self::CallbackSkip(plan_kind) => {
-                vec![plan_kind.into()]
-            },
+            Self::CallbackSubmit(kind) | Self::CallbackSkip(kind) => vec![kind.into()],
             Self::CallbackAttempt(class) => attempt_attributes(class),
             Self::GitHubCommitTitlesFailed(reason) => vec![reason.into()],
             Self::ChangepointScanSkip(reason) => vec![reason.into()],
@@ -737,6 +751,8 @@ impl ApiCounter {
             | Self::UserOrganizationMax(interval_kind)
             | Self::UserInviteMax(interval_kind) => vec![interval_kind.into()],
             Self::ProjectKeyAuthFailed(reason) => vec![reason.into()],
+            Self::CiTokenRefused(reason) => vec![reason.into()],
+            Self::CiTokenAuthFailed(reason) => vec![reason.into()],
             Self::UserKeyAuthFailed(reason) => vec![reason.into()],
             Self::SessionAuthFailed(reason) => vec![reason.into()],
             Self::SignInRefused(reason) => vec![reason.into()],
@@ -860,6 +876,7 @@ pub enum AuthorizationKind {
     Public,
     User,
     Project,
+    Repository,
 }
 
 impl fmt::Display for AuthorizationKind {
@@ -868,6 +885,7 @@ impl fmt::Display for AuthorizationKind {
             Self::Public => write!(f, "public"),
             Self::User => write!(f, "user"),
             Self::Project => write!(f, "project"),
+            Self::Repository => write!(f, "repository"),
         }
     }
 }
@@ -1081,6 +1099,82 @@ impl From<ProjectKeyAuthFailureReason> for opentelemetry::KeyValue {
 }
 
 impl ProjectKeyAuthFailureReason {
+    const KEY: &str = "reason";
+}
+
+/// Why a job got no CI token.
+#[derive(Debug, Clone, Copy)]
+pub enum CiTokenRefusalReason {
+    /// The project needs no credential.
+    Unclaimed,
+    TokenInvalid,
+    IssuerRefused,
+    GitHubUnreachable,
+    ConsoleUrlLocal,
+    NotFound,
+    LicenseMissing,
+    EventRefused,
+    OwnerChanged,
+    NameMismatch,
+    Suspended,
+}
+
+impl fmt::Display for CiTokenRefusalReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unclaimed => write!(f, "unclaimed"),
+            Self::TokenInvalid => write!(f, "token_invalid"),
+            Self::IssuerRefused => write!(f, "issuer_refused"),
+            Self::GitHubUnreachable => write!(f, "github_unreachable"),
+            Self::ConsoleUrlLocal => write!(f, "console_url_local"),
+            Self::NotFound => write!(f, "not_found"),
+            Self::LicenseMissing => write!(f, "license_missing"),
+            Self::EventRefused => write!(f, "event_refused"),
+            Self::OwnerChanged => write!(f, "owner_changed"),
+            Self::NameMismatch => write!(f, "name_mismatch"),
+            Self::Suspended => write!(f, "suspended"),
+        }
+    }
+}
+
+impl From<CiTokenRefusalReason> for opentelemetry::KeyValue {
+    fn from(reason: CiTokenRefusalReason) -> Self {
+        Self::new(CiTokenRefusalReason::KEY, reason.to_string())
+    }
+}
+
+impl CiTokenRefusalReason {
+    const KEY: &str = "reason";
+}
+
+/// Why a CI token that a request presented is not good.
+#[derive(Debug, Clone, Copy)]
+pub enum CiTokenAuthFailureReason {
+    Invalid,
+    NotFound,
+    Expired,
+    /// The access that gave the token has ended.
+    Ended,
+}
+
+impl fmt::Display for CiTokenAuthFailureReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid => write!(f, "invalid"),
+            Self::NotFound => write!(f, "not_found"),
+            Self::Expired => write!(f, "expired"),
+            Self::Ended => write!(f, "ended"),
+        }
+    }
+}
+
+impl From<CiTokenAuthFailureReason> for opentelemetry::KeyValue {
+    fn from(reason: CiTokenAuthFailureReason) -> Self {
+        Self::new(CiTokenAuthFailureReason::KEY, reason.to_string())
+    }
+}
+
+impl CiTokenAuthFailureReason {
     const KEY: &str = "reason";
 }
 

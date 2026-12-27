@@ -625,6 +625,8 @@ impl QueryProject {
                     permission,
                 ),
                 ApiActor::ProjectKey(project_key_actor) => project_key_actor.is_of(query_project),
+                #[cfg(feature = "plus")]
+                ApiActor::Ci(ci_actor) => ci_actor.is_of(query_project),
             },
         )?;
         #[cfg(feature = "plus")]
@@ -653,6 +655,9 @@ impl QueryProject {
                     Self::is_permitted(query_project, rbac, auth_user, permission)
                 }),
                 ApiActor::ProjectKey(project_key_actor) => project_key_actor.is_of(query_project),
+                // A job has no permission. An endpoint that takes its token judges what it does.
+                #[cfg(feature = "plus")]
+                ApiActor::Ci(_) => false,
             },
         )?;
         #[cfg(feature = "plus")]
@@ -1461,10 +1466,10 @@ mod tests {
             macros::sql::last_insert_rowid,
             model::{
                 organization::OrganizationId,
-                project::{ProjectId, QueryProject, key::ProjectKeyId},
+                project::{ProjectId, QueryProject, ci_access::CiAccessId, key::ProjectKeyId},
                 user::{
                     QueryUser, UserId,
-                    actor::{ApiActor, ProjectKeyActor},
+                    actor::{ApiActor, CiActor, ProjectKeyActor},
                     auth::AuthUser,
                     public::PublicUser,
                 },
@@ -1502,6 +1507,10 @@ mod tests {
             User(Standing),
             /// A project key, for the project asked about or for another.
             Key {
+                own: bool,
+            },
+            /// A job in CI, whose access is to the project asked about or to another.
+            Ci {
                 own: bool,
             },
         }
@@ -1566,13 +1575,14 @@ mod tests {
 
         /// What the rules answer: a user may do what `Standing::may` allows; a project key
         /// passes any permission on its own project and none on another (the endpoints that need
-        /// Manage take a signed-in user, so a key never reaches them); the public may only view
-        /// a public project. A refusal is 404 for a private project, so its existence stays
+        /// Manage take a signed-in user, so a key never reaches them); a job in CI reaches its own
+        /// project alone, where the public may view it, and has no permission on any; the public
+        /// may only view a public project. A refusal is 404 for a private project, so its existence stays
         /// hidden, 401 for a public one asked anonymously, and 403 otherwise.
         fn expected(actor: &Actor, entry: Entry, project: usize) -> Outcome {
             let public = project == 0;
             let allowed = match (actor, entry) {
-                (Actor::Anonymous, Entry::Actor(_) | Entry::User(_)) => false,
+                (Actor::Anonymous | Actor::Ci { .. }, Entry::Actor(_) | Entry::User(_)) => false,
                 (Actor::Anonymous, Entry::Public) => public,
                 (Actor::User(standing), Entry::Actor(permission) | Entry::User(permission)) => {
                     standing.may(project, permission)
@@ -1580,7 +1590,7 @@ mod tests {
                 (Actor::User(standing), Entry::Public) => {
                     public || standing.may(project, Permission::View)
                 },
-                (Actor::Key { own }, _) => *own,
+                (Actor::Key { own }, _) | (Actor::Ci { own }, Entry::Public) => *own,
             };
             if allowed {
                 Outcome::Allowed
@@ -1721,7 +1731,7 @@ mod tests {
                 let (project_id, project_uuid) = self.projects[project];
                 let auth_user = match actor {
                     Actor::User(standing) => Some(self.user(conn, standing)),
-                    Actor::Anonymous | Actor::Key { .. } => None,
+                    Actor::Anonymous | Actor::Key { .. } | Actor::Ci { .. } => None,
                 };
                 let api_actor = match (actor, &auth_user) {
                     (Actor::User(_), Some(auth_user)) => {
@@ -1730,6 +1740,12 @@ mod tests {
                     (Actor::Key { own }, _) => ApiActor::ProjectKey(ProjectKeyActor {
                         key_id: ProjectKeyId::default(),
                         project_id: if *own { project_id } else { self.projects[2].0 },
+                    }),
+                    (Actor::Ci { own }, _) => ApiActor::Ci(CiActor {
+                        access_id: CiAccessId::default(),
+                        project_id: if *own { project_id } else { self.projects[2].0 },
+                        repository: "octo-cat/hello-world".parse().unwrap(),
+                        pull_request: None,
                     }),
                     _ => ApiActor::Public(PublicUser::Public(None)),
                 };
@@ -1855,7 +1871,7 @@ mod tests {
                     ProjRole::Maintainer,
                 ]))
             };
-            match tc.draw_named("kind", gs::integers::<u8>().max_value(2)) {
+            match tc.draw_named("kind", gs::integers::<u8>().max_value(3)) {
                 0 => Actor::Anonymous,
                 1 => Actor::User(Standing {
                     admin: tc.draw_named("admin", gs::booleans()),
@@ -1866,7 +1882,10 @@ mod tests {
                     ],
                     leads_b: tc.draw_named("leads_b", gs::booleans()),
                 }),
-                _ => Actor::Key {
+                2 => Actor::Key {
+                    own: tc.draw_named("own", gs::booleans()),
+                },
+                _ => Actor::Ci {
                     own: tc.draw_named("own", gs::booleans()),
                 },
             }
@@ -1887,8 +1906,14 @@ mod tests {
         // The cells HTTP tests pinned: another project's key, or a user with no role, reading,
         // creating, or editing in a public project is forbidden, and in a private one finds
         // nothing; the public reads a public project and is asked to sign in for more; a user
-        // with no role reads a public project as the public does and finds no private one.
+        // with no role reads a public project as the public does and finds no private one. A job in
+        // CI reads its own project, changes nothing there, and reads no other, also a public one.
         #[hegel::standalone_function]
+        #[hegel::explicit_test_case(actor = Actor::Ci { own: true }, entry = Entry::Public, project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Ci { own: true }, entry = Entry::Actor(Permission::View), project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Ci { own: true }, entry = Entry::Actor(Permission::Create), project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Ci { own: false }, entry = Entry::Public, project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Ci { own: false }, entry = Entry::Public, project = 1_usize)]
         #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Public, project = 0_usize)]
         #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Public, project = 1_usize)]
         #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Actor(Permission::Create), project = 0_usize)]

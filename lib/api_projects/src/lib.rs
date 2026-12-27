@@ -134,10 +134,12 @@ impl bencher_endpoint::Registrar for Api {
         {
             if http_options {
                 api_description.register(ci::proj_ci_options)?;
+                api_description.register(ci::proj_ci_tokens_options)?;
             }
             api_description.register(ci::proj_ci_get)?;
             api_description.register(ci::proj_ci_put)?;
             api_description.register(ci::proj_ci_delete)?;
+            api_description.register(ci::proj_ci_token_post)?;
         }
 
         // Console

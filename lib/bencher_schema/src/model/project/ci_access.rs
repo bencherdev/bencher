@@ -1,10 +1,13 @@
 #[cfg(feature = "plus")]
-use bencher_github_client::{GitHubApiError, GitHubAppError, GitHubHost, GitHubReadToken};
+use bencher_github_client::{
+    GitHubActionsClaims, GitHubActionsError, GitHubApiError, GitHubAppError, GitHubHost,
+    GitHubReadToken,
+};
 use bencher_json::JsonPubCiAccess;
 #[cfg(feature = "plus")]
 use bencher_json::{
-    CiAccessUuid, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubInstallationId, GitHubOwnerId,
-    GitHubRepositoryId, GitHubRepositoryName, PullRequestNumber,
+    CiAccessUuid, CiToken, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubInstallationId,
+    GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, NonEmpty, PullRequestNumber,
     project::ci::{
         CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonSetupCi, SetupCiAccess, SetupCiJob,
         SetupCiReason,
@@ -39,6 +42,18 @@ use crate::{context::DbConnection, schema};
 /// How long an access that no job uses works.
 #[cfg(feature = "plus")]
 const UNUSED_TTL: chrono::Duration = chrono::Duration::days(7);
+
+/// How long a CI token works. The CLI gets another for a job that runs longer.
+#[cfg(feature = "plus")]
+const TOKEN_TTL: chrono::Duration = chrono::Duration::minutes(15);
+
+/// The event whose token names a pull request in its ref.
+#[cfg(feature = "plus")]
+const PULL_REQUEST_EVENT: &str = "pull_request";
+/// The events that a stranger can cause, by a fork's pull request or by a comment, and whose job
+/// has the repository's own IDs all the same.
+#[cfg(feature = "plus")]
+const REFUSED_EVENTS: [&str; 2] = ["pull_request_target", "issue_comment"];
 
 crate::macros::typed_id::typed_id!(CiAccessId);
 
@@ -234,6 +249,94 @@ impl QueryCiAccess {
             by: HeldBy::Access,
             full_name: access.full_name,
         }))
+    }
+
+    /// The project's live access, if it is the repository's own.
+    pub fn live_of(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        issuer: &GitHubActionsIssuer,
+        repository_id: GitHubRepositoryId,
+        now: DateTime,
+    ) -> QueryResult<Option<Self>> {
+        // An access that has not ended is the newest one.
+        Ok(Self::newest(conn, project_id)?
+            .filter(|access| access.is_live(now) && access.is_of(issuer, repository_id)))
+    }
+
+    /// Why the access gives the job no token, if it does not. The access is live, and of the job's
+    /// repository.
+    pub fn refusal(
+        &self,
+        conn: &mut DbConnection,
+        job: &GitHubActionsClaims,
+    ) -> QueryResult<Option<NoCiToken>> {
+        let GitHubActionsClaims {
+            repository_id: _,
+            owner_id,
+            repository,
+            event_name,
+            git_ref: _,
+        } = job;
+        if REFUSED_EVENTS.contains(&event_name.as_ref()) {
+            return Ok(Some(NoCiToken::EventRefused(event_name.clone())));
+        }
+        if self.owner_id != *owner_id {
+            return Ok(Some(NoCiToken::OwnerChanged(repository.clone())));
+        }
+        // Nothing has shown yet that the approved name is the name of the ID.
+        let is_first_proof = self.proved.is_none() && self.last_used.is_none();
+        if is_first_proof && !self.full_name.names_same(repository) {
+            return Ok(Some(NoCiToken::NameMismatch {
+                approved: self.full_name.clone(),
+                repository: repository.clone(),
+            }));
+        }
+        let is_suspended = QueryLinkedRepository::get(conn, self.project_id)?
+            .is_some_and(|link| link.is_suspended());
+        Ok(is_suspended.then_some(NoCiToken::Suspended))
+    }
+
+    /// Give the job `token` through the project's access, and return when the token expires. The
+    /// access is judged as it is now, whatever a caller read before, and ends here if the
+    /// repository has another owner. So a caller wraps this in a transaction, which commits a
+    /// refusal too.
+    pub fn exchange(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        issuer: &GitHubActionsIssuer,
+        job: &GitHubActionsClaims,
+        token: &CiToken,
+        now: DateTime,
+    ) -> QueryResult<Result<DateTime, NoCiToken>> {
+        let Some(access) = Self::live_of(conn, project_id, issuer, job.repository_id, now)? else {
+            return Ok(Err(NoCiToken::not_found(job)));
+        };
+        if let Some(refusal) = access.refusal(conn, job)? {
+            if matches!(refusal, NoCiToken::OwnerChanged(_)) {
+                access.end(conn, CiAccessEnd::OwnerChanged, now)?;
+            }
+            return Ok(Err(refusal));
+        }
+        QueryCiToken::delete_expired(conn, access.id, now)?;
+        let insert_token = InsertCiToken {
+            ci_access_id: access.id,
+            token_hash: CiTokenHash::from(token),
+            pull_request: pull_request(job),
+            created: now,
+            expiration: now + TOKEN_TTL,
+        };
+        diesel::insert_into(schema::ci_token::table)
+            .values(&insert_token)
+            .execute(conn)?;
+        diesel::update(schema::ci_access::table.find(access.id))
+            .set((
+                schema::ci_access::last_used.eq(Some(now)),
+                schema::ci_access::full_name.eq(&job.repository),
+            ))
+            .execute(conn)
+            .and_then(touched)?;
+        Ok(Ok(insert_token.expiration))
     }
 
     /// The access, with a proof if it is live and has none and the link gives one now.
@@ -815,9 +918,23 @@ async fn read_link(
     }))
 }
 
+/// The number of the job's pull request, which GitHub signs for this one event alone.
+#[cfg(feature = "plus")]
+fn pull_request(job: &GitHubActionsClaims) -> Option<PullRequestNumber> {
+    if job.event_name.as_ref() != PULL_REQUEST_EVENT {
+        return None;
+    }
+    let number = job
+        .git_ref
+        .as_ref()
+        .strip_prefix("refs/pull/")?
+        .strip_suffix("/merge")?;
+    number.parse::<u64>().ok()?.try_into().ok()
+}
+
 /// Whether the URL names the server's own machine, as the console URL of many servers does.
 #[cfg(feature = "plus")]
-fn is_loopback(url: &Url) -> bool {
+pub fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(domain)) => {
             let domain = domain.trim_end_matches('.');
@@ -847,6 +964,65 @@ pub enum NoCiGrant {
     RepositoryMoved(GitHubRepositoryName),
 }
 
+/// Why the server gives a job no token.
+#[cfg(feature = "plus")]
+#[derive(Debug)]
+pub enum NoCiToken {
+    /// The project is public and nobody claimed it, so a run needs no credential.
+    Unclaimed,
+    /// The job sent no token of GitHub's.
+    TokenMissing,
+    TokenRefused(GitHubActionsError),
+    /// The console URL is a loopback address, which other servers have too.
+    ConsoleUrlLocal,
+    /// The project has no live access of the repository, or there is no such project.
+    NotFound {
+        repository: GitHubRepositoryName,
+        repository_id: GitHubRepositoryId,
+    },
+    /// A GitHub Enterprise Server needs a license.
+    LicenseMissing,
+    EventRefused(NonEmpty),
+    /// The repository, under its name now, has another owner than when a person approved it.
+    OwnerChanged(GitHubRepositoryName),
+    /// The access's first job runs in a repository with another name than the approved one.
+    NameMismatch {
+        approved: GitHubRepositoryName,
+        repository: GitHubRepositoryName,
+    },
+    /// The GitHub App of the project's link is suspended.
+    Suspended,
+}
+
+#[cfg(feature = "plus")]
+impl NoCiToken {
+    pub fn not_found(job: &GitHubActionsClaims) -> Self {
+        Self::NotFound {
+            repository: job.repository.clone(),
+            repository_id: job.repository_id,
+        }
+    }
+}
+
+#[cfg(all(feature = "plus", feature = "otel"))]
+impl From<&NoCiToken> for bencher_otel::CiTokenRefusalReason {
+    fn from(reason: &NoCiToken) -> Self {
+        match reason {
+            NoCiToken::Unclaimed => Self::Unclaimed,
+            NoCiToken::TokenRefused(GitHubActionsError::Issuer(_)) => Self::IssuerRefused,
+            NoCiToken::TokenRefused(GitHubActionsError::KeySet(_)) => Self::GitHubUnreachable,
+            NoCiToken::TokenMissing | NoCiToken::TokenRefused(_) => Self::TokenInvalid,
+            NoCiToken::ConsoleUrlLocal => Self::ConsoleUrlLocal,
+            NoCiToken::NotFound { .. } => Self::NotFound,
+            NoCiToken::LicenseMissing => Self::LicenseMissing,
+            NoCiToken::EventRefused(_) => Self::EventRefused,
+            NoCiToken::OwnerChanged(_) => Self::OwnerChanged,
+            NoCiToken::NameMismatch { .. } => Self::NameMismatch,
+            NoCiToken::Suspended => Self::Suspended,
+        }
+    }
+}
+
 #[cfg(feature = "plus")]
 crate::macros::typed_id::typed_id!(CiTokenId);
 
@@ -862,6 +1038,39 @@ pub struct QueryCiToken {
     pub pull_request: Option<PullRequestNumber>,
     pub created: DateTime,
     pub expiration: DateTime,
+}
+
+#[cfg(feature = "plus")]
+impl QueryCiToken {
+    /// The token and its access, whether either still works or not. A deleted project has none.
+    pub fn from_hash(
+        conn: &mut DbConnection,
+        token_hash: &CiTokenHash,
+    ) -> QueryResult<(Self, QueryCiAccess)> {
+        schema::ci_token::table
+            .inner_join(schema::ci_access::table.inner_join(schema::project::table))
+            .filter(schema::ci_token::token_hash.eq(token_hash))
+            .filter(schema::project::deleted.is_null())
+            .select((Self::as_select(), QueryCiAccess::as_select()))
+            .first(conn)
+    }
+
+    pub fn is_expired(&self, now: DateTime) -> bool {
+        self.expiration.timestamp() <= now.timestamp()
+    }
+
+    fn delete_expired(
+        conn: &mut DbConnection,
+        ci_access_id: CiAccessId,
+        now: DateTime,
+    ) -> QueryResult<usize> {
+        diesel::delete(
+            schema::ci_token::table
+                .filter(schema::ci_token::ci_access_id.eq(ci_access_id))
+                .filter(schema::ci_token::expiration.le(now)),
+        )
+        .execute(conn)
+    }
 }
 
 #[cfg(feature = "plus")]
