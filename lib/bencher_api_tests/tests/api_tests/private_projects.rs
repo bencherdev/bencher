@@ -503,6 +503,7 @@ impl Hidden {
             "path": "file.txt",
             "size": 1,
             "digest": DIGEST,
+            "repository": "octo-cat/hello-world",
         })
     }
 

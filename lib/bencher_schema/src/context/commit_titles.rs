@@ -1189,6 +1189,7 @@ mod tests {
             .disconnect(
                 &mut *harness.connection.lock().await,
                 LinkedRepositoryReason::Removed,
+                DateTime::TEST,
             )
             .unwrap();
         harness.report(disconnected, &hash(3000), DAY).await;

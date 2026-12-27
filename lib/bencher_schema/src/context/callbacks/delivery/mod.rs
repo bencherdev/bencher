@@ -40,7 +40,7 @@ use super::{
     governor::{Governor, Slot, rate_limit},
 };
 use crate::{
-    context::DbConnection,
+    context::{DbConnection, immediate_transaction},
     model::{
         project::{
             ProjectId,
@@ -661,7 +661,10 @@ impl Delivery {
         link: &QueryLinkedRepository,
         reason: LinkedRepositoryReason,
     ) {
-        let disconnected = link.disconnect(&mut *self.connection.lock().await, reason);
+        let now = self.clock.now();
+        let disconnected = immediate_transaction(&mut *self.connection.lock().await, |conn| {
+            link.disconnect(conn, reason, now)
+        });
         match disconnected {
             Ok(true) => {
                 slog::warn!(log, "Linked repository disconnected"; "job" => %claim.job_uuid, "project" => %claim.project, "reason" => ?reason);

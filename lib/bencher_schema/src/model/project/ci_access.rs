@@ -1,15 +1,37 @@
 #[cfg(feature = "plus")]
+use bencher_github_client::{GitHubApiError, GitHubAppError, GitHubHost, GitHubReadToken};
+#[cfg(feature = "plus")]
 use bencher_json::{
-    CiAccessUuid, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
-    GitHubRepositoryName, PullRequestNumber, project::ci::CiAccessEnd,
+    CiAccessUuid, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubInstallationId, GitHubOwnerId,
+    GitHubRepositoryId, GitHubRepositoryName, PullRequestNumber,
+    project::ci::{
+        CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonSetupCi, SetupCiAccess, SetupCiJob,
+        SetupCiReason,
+    },
 };
+#[cfg(feature = "plus")]
+use diesel::{
+    BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _,
+    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    dsl::{Eq, exists, not},
+    result::QueryResult,
+};
+#[cfg(feature = "plus")]
+use dropshot::HttpError;
+#[cfg(feature = "plus")]
+use url::{Host, Url};
 
 #[cfg(feature = "plus")]
-use super::ProjectId;
+use super::{ProjectId, github_link::GitHubLinking, linked_repository::QueryLinkedRepository};
 #[cfg(feature = "plus")]
 use crate::{
-    model::user::UserId,
-    schema::{ci_access as ci_access_table, ci_token as ci_token_table},
+    auth_conn,
+    context::{ApiContext, DbConnection},
+    error::{issue_error, resource_conflict_err, resource_not_found_err, touched},
+    macros::sql::{last_insert_rowid, lower},
+    model::user::{QueryUser, UserId},
+    schema::{self, ci_access as ci_access_table, ci_token as ci_token_table},
+    write_conn,
 };
 
 /// How long an access that no job uses works.
@@ -59,6 +81,466 @@ impl QueryCiAccess {
                 .expiration()
                 .is_none_or(|expiration| now.timestamp() < expiration.timestamp())
     }
+
+    fn is_of(&self, issuer: &GitHubActionsIssuer, repository_id: GitHubRepositoryId) -> bool {
+        self.issuer == *issuer && self.repository_id == repository_id
+    }
+
+    /// The project's newest access, live or ended.
+    pub fn newest(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<Option<Self>> {
+        schema::ci_access::table
+            .inner_join(schema::project::table)
+            .filter(schema::ci_access::project_id.eq(project_id))
+            .filter(schema::project::deleted.is_null())
+            .order(schema::ci_access::id.desc())
+            .select(Self::as_select())
+            .first(conn)
+            .optional()
+    }
+
+    /// For each project whose newest access names the repository, that access, live or ended, newest
+    /// first.
+    pub fn of_repository(
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        repository_id: GitHubRepositoryId,
+    ) -> QueryResult<Vec<Self>> {
+        let newer = diesel::alias!(ci_access_table as newer_access);
+        schema::ci_access::table
+            .inner_join(schema::project::table)
+            .filter(schema::ci_access::issuer.eq(issuer))
+            .filter(schema::ci_access::repository_id.eq(repository_id))
+            .filter(schema::project::deleted.is_null())
+            .filter(not(exists(
+                newer
+                    .filter(
+                        newer
+                            .field(schema::ci_access::project_id)
+                            .eq(schema::ci_access::project_id),
+                    )
+                    .filter(newer.field(schema::ci_access::id).gt(schema::ci_access::id)),
+            )))
+            .order(schema::ci_access::id.desc())
+            .select(Self::as_select())
+            .load(conn)
+    }
+
+    /// Both IDs of the project's newest access with this issuer and this name, live or ended. They
+    /// are claims, as in a request. None when that access ended because the owner changed: the owner
+    /// that it has is the old one.
+    pub fn claims(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        issuer: &GitHubActionsIssuer,
+        name: &GitHubRepositoryName,
+    ) -> QueryResult<Option<(GitHubRepositoryId, GitHubOwnerId)>> {
+        let access: Option<Self> = schema::ci_access::table
+            .filter(schema::ci_access::project_id.eq(project_id))
+            .filter(schema::ci_access::issuer.eq(issuer))
+            .filter(lower(schema::ci_access::full_name).eq(name.to_string().to_ascii_lowercase()))
+            .order(schema::ci_access::id.desc())
+            .select(Self::as_select())
+            .first(conn)
+            .optional()?;
+        Ok(access
+            .filter(|access| access.end_reason != Some(CiAccessEnd::OwnerChanged))
+            .map(|access| (access.repository_id, access.owner_id)))
+    }
+
+    /// The project's access that has not ended, which may have run out unused.
+    fn unended(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<Option<Self>> {
+        schema::ci_access::table
+            .filter(schema::ci_access::project_id.eq(project_id))
+            .filter(schema::ci_access::ended.is_null())
+            .select(Self::as_select())
+            .first(conn)
+            .optional()
+    }
+
+    /// Give the repository access to the project, unless another repository holds the project and
+    /// stays. A caller has judged the person who approved it, and wraps this in a transaction.
+    pub fn grant(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        grant: &CiGrant,
+        other: OtherRepository,
+        now: DateTime,
+    ) -> QueryResult<Result<Self, OtherRepositoryHeld>> {
+        let mut link = QueryLinkedRepository::get(conn, project_id)?;
+        if let Some(other_link) = link.take_if(|link| link.repository_id != grant.repository_id) {
+            match other {
+                OtherRepository::Keep => {
+                    return Ok(Err(OtherRepositoryHeld {
+                        by: HeldBy::Link,
+                        full_name: other_link.full_name,
+                    }));
+                },
+                OtherRepository::Replace => {
+                    QueryLinkedRepository::delete(conn, project_id)?;
+                },
+            }
+        }
+        let held = Self::held_by_other(conn, project_id, &grant.issuer, grant.repository_id, now)?;
+        if let (OtherRepository::Keep, Some(held)) = (other, held) {
+            return Ok(Err(held));
+        }
+
+        if let Some(access) = Self::unended(conn, project_id)? {
+            let is_same = access.is_live(now) && access.is_of(&grant.issuer, grant.repository_id);
+            let is_same_owner = access.owner_id == grant.owner_id;
+            if is_same && is_same_owner && access.last_used.is_some() {
+                return access.prove(conn, link.as_ref(), now).map(Ok);
+            }
+            let reason = if is_same && !is_same_owner {
+                CiAccessEnd::OwnerChanged
+            } else {
+                CiAccessEnd::Replaced
+            };
+            access.end(conn, reason, now)?;
+        }
+
+        let proved = link
+            .is_some_and(|link| proves(&link, grant.repository_id, &grant.full_name, None))
+            .then_some(now);
+        InsertCiAccess::new(project_id, grant.clone(), proved, now)
+            .insert(conn)
+            .map(Ok)
+    }
+
+    /// The project's live access, if it is another repository's. An access of another GitHub is.
+    pub fn held_by_other(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        issuer: &GitHubActionsIssuer,
+        repository_id: GitHubRepositoryId,
+        now: DateTime,
+    ) -> QueryResult<Option<OtherRepositoryHeld>> {
+        let access = Self::unended(conn, project_id)?
+            .filter(|access| access.is_live(now) && !access.is_of(issuer, repository_id));
+        Ok(access.map(|access| OtherRepositoryHeld {
+            by: HeldBy::Access,
+            full_name: access.full_name,
+        }))
+    }
+
+    /// The access, with a proof if it is live and has none and the link gives one now.
+    fn prove(
+        self,
+        conn: &mut DbConnection,
+        link: Option<&QueryLinkedRepository>,
+        now: DateTime,
+    ) -> QueryResult<Self> {
+        let is_proved = self.proved.is_none()
+            && self.is_live(now)
+            && link.is_some_and(|link| {
+                proves(link, self.repository_id, &self.full_name, self.last_used)
+            });
+        if !is_proved {
+            return Ok(self);
+        }
+        let proved = Some(now);
+        diesel::update(schema::ci_access::table.find(self.id))
+            .set(schema::ci_access::proved.eq(proved))
+            .execute(conn)
+            .and_then(touched)?;
+        Ok(Self { proved, ..self })
+    }
+
+    /// Prove the access of the project that was just linked.
+    pub fn prove_by(
+        conn: &mut DbConnection,
+        link: &QueryLinkedRepository,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        if let Some(access) = Self::unended(conn, link.project_id)? {
+            access.prove(conn, Some(link), now)?;
+        }
+        Ok(())
+    }
+
+    /// Prove each access whose repository the installation holds again.
+    pub(super) fn prove_in(
+        conn: &mut DbConnection,
+        installation: GitHubInstallationId,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        for (access, link) in Self::linked_in(conn, installation)? {
+            access.prove(conn, Some(&link), now)?;
+        }
+        Ok(())
+    }
+
+    /// Take the proof from the project's access, whose link is gone. The access goes on: a CLI
+    /// sign-in can remove a link, and cannot give an access again.
+    pub(super) fn disprove(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<usize> {
+        diesel::update(
+            schema::ci_access::table
+                .filter(schema::ci_access::project_id.eq(project_id))
+                .filter(schema::ci_access::ended.is_null()),
+        )
+        .set(schema::ci_access::proved.eq(None::<DateTime>))
+        .execute(conn)
+    }
+
+    /// Each access that has not ended, with the link of its project through the installation to its
+    /// repository.
+    pub(super) fn linked_in(
+        conn: &mut DbConnection,
+        installation: GitHubInstallationId,
+    ) -> QueryResult<Vec<(Self, QueryLinkedRepository)>> {
+        schema::ci_access::table
+            .inner_join(
+                schema::linked_repository::table.on(schema::linked_repository::project_id
+                    .eq(schema::ci_access::project_id)
+                    .and(
+                        schema::linked_repository::repository_id
+                            .eq(schema::ci_access::repository_id),
+                    )),
+            )
+            .filter(schema::ci_access::ended.is_null())
+            .filter(schema::linked_repository::installation_id.eq(installation))
+            .select((Self::as_select(), QueryLinkedRepository::as_select()))
+            .load(conn)
+    }
+
+    /// End the access of the link's project to the link's repository, which the app lost.
+    pub(super) fn uninstall(
+        conn: &mut DbConnection,
+        link: &QueryLinkedRepository,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        if let Some(access) = Self::unended(conn, link.project_id)?
+            && access.repository_id == link.repository_id
+        {
+            access.end(conn, CiAccessEnd::Uninstalled, now)?;
+        }
+        Ok(())
+    }
+
+    /// End the project's access for the person who removed it, if it has one.
+    pub fn remove(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        now: DateTime,
+    ) -> QueryResult<usize> {
+        diesel::update(
+            schema::ci_access::table
+                .filter(schema::ci_access::project_id.eq(project_id))
+                .filter(schema::ci_access::ended.is_null()),
+        )
+        .set(ended(CiAccessEnd::Removed, now))
+        .execute(conn)
+    }
+
+    pub(super) fn end(
+        &self,
+        conn: &mut DbConnection,
+        reason: CiAccessEnd,
+        now: DateTime,
+    ) -> QueryResult<usize> {
+        diesel::update(
+            schema::ci_access::table
+                .find(self.id)
+                .filter(schema::ci_access::ended.is_null()),
+        )
+        .set(ended(reason, now))
+        .execute(conn)
+        .and_then(touched)
+    }
+
+    /// How CI of the setup's repository reaches the project, from stored rows alone. The issuer is
+    /// none on a server that gives no access.
+    pub fn setup(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        repository: Option<&SetupRepository>,
+        issuer: Option<&GitHubActionsIssuer>,
+        github: GitHubLinking,
+        now: DateTime,
+    ) -> Result<JsonSetupCi, HttpError> {
+        let failed = |e| {
+            let message =
+                format!("Failed to query the CI access of project with ID ({project_id})");
+            issue_error(&message, &message, e)
+        };
+        let newest = Self::newest(conn, project_id).map_err(failed)?;
+        let link = QueryLinkedRepository::get(conn, project_id).map_err(failed)?;
+
+        let live = newest.as_ref().filter(|access| access.is_live(now));
+        let is_own_link = link.as_ref().is_some_and(|link| {
+            repository.is_some_and(|own| own.is(link.repository_id, &link.full_name))
+        });
+        let is_own_access = |access: &Self| {
+            issuer.is_some_and(|issuer| access.issuer == *issuer)
+                && repository.is_some_and(|own| own.is(access.repository_id, &access.full_name))
+        };
+        // An access that ended says something of its own repository alone.
+        let own_newest = newest.as_ref().filter(|access| is_own_access(access));
+
+        let (access, reason) = if repository.is_none() || issuer.is_none() {
+            (SetupCiAccess::Key, None)
+        } else if live.is_some_and(|access| !is_own_access(access))
+            || (link.is_some() && !is_own_link)
+        {
+            (SetupCiAccess::None, Some(SetupCiReason::OtherRepository))
+        } else if live.is_some() {
+            if link
+                .as_ref()
+                .is_some_and(QueryLinkedRepository::is_suspended)
+            {
+                (SetupCiAccess::None, Some(SetupCiReason::Suspended))
+            } else {
+                (SetupCiAccess::Granted, None)
+            }
+        } else {
+            match own_newest.map(|access| access.end_reason) {
+                Some(None) => (SetupCiAccess::None, Some(SetupCiReason::Unused)),
+                Some(Some(CiAccessEnd::Removed)) => {
+                    (SetupCiAccess::None, Some(SetupCiReason::Removed))
+                },
+                Some(Some(CiAccessEnd::Uninstalled)) => {
+                    (SetupCiAccess::None, Some(SetupCiReason::Uninstalled))
+                },
+                Some(Some(CiAccessEnd::OwnerChanged)) => {
+                    (SetupCiAccess::None, Some(SetupCiReason::OwnerChanged))
+                },
+                // The access that replaced one is newer, so no newest one was replaced.
+                Some(Some(CiAccessEnd::Replaced)) | None => (SetupCiAccess::Key, None),
+            }
+        };
+        // The conditions under which the server takes a detached run's post.
+        let job = if github == GitHubLinking::Available
+            && is_own_link
+            && link
+                .as_ref()
+                .is_some_and(QueryLinkedRepository::is_connected)
+        {
+            SetupCiJob::Detach
+        } else {
+            SetupCiJob::Wait
+        };
+        Ok(JsonSetupCi {
+            access,
+            reason,
+            proven: live.is_some_and(|access| access.proved.is_some()),
+            repository: live
+                .map(|access| &access.full_name)
+                .or(link.as_ref().map(|link| &link.full_name))
+                .or(own_newest.map(|access| &access.full_name))
+                .cloned(),
+            job,
+        })
+    }
+
+    pub fn into_json(
+        self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+    ) -> Result<JsonCiAccess, HttpError> {
+        let expiration = self.expiration();
+        let Self {
+            id: _,
+            uuid,
+            project_id,
+            user_id,
+            issuer: _,
+            repository_id,
+            owner_id: _,
+            full_name,
+            proved,
+            created,
+            last_used,
+            ended,
+            end_reason,
+        } = self;
+        let suspended = QueryLinkedRepository::get(conn, project_id)
+            .map_err(resource_not_found_err!(LinkedRepository, project_id))?
+            .is_some_and(|link| link.repository_id == repository_id && link.is_suspended());
+        Ok(JsonCiAccess {
+            uuid,
+            url: host.repository(&full_name),
+            repository: full_name,
+            proven: proved,
+            suspended,
+            user: QueryUser::get(conn, user_id)?.into_pub_json(),
+            created,
+            last_used,
+            expiration,
+            ended,
+            end_reason,
+        })
+    }
+}
+
+/// Whether the link shows that the repository has the name. An API key can make a link, so until a
+/// job has used the access, the name that the person approved must be the link's own.
+#[cfg(feature = "plus")]
+fn proves(
+    link: &QueryLinkedRepository,
+    repository_id: GitHubRepositoryId,
+    full_name: &GitHubRepositoryName,
+    last_used: Option<DateTime>,
+) -> bool {
+    link.is_connected()
+        && link.repository_id == repository_id
+        && (last_used.is_some() || link.full_name.names_same(full_name))
+}
+
+#[cfg(feature = "plus")]
+fn ended(reason: CiAccessEnd, now: DateTime) -> SetEnd {
+    (
+        schema::ci_access::ended.eq(Some(now)),
+        schema::ci_access::end_reason.eq(Some(reason)),
+    )
+}
+
+#[cfg(feature = "plus")]
+type SetEnd = (
+    Eq<schema::ci_access::ended, Option<DateTime>>,
+    Eq<schema::ci_access::end_reason, Option<CiAccessEnd>>,
+);
+
+/// What a grant does with another repository that holds the project.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherRepository {
+    /// It stays, and there is no grant.
+    Keep,
+    /// Its link and its access end.
+    Replace,
+}
+
+/// The repository that holds the project, which is another one.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherRepositoryHeld {
+    pub by: HeldBy,
+    pub full_name: GitHubRepositoryName,
+}
+
+/// What ties a project to a repository.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldBy {
+    Link,
+    Access,
+}
+
+/// A repository on the server's one GitHub that a project is set up for.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupRepository {
+    /// None if the caller does not know it, and then the name alone counts.
+    pub id: Option<GitHubRepositoryId>,
+    pub name: GitHubRepositoryName,
+}
+
+#[cfg(feature = "plus")]
+impl SetupRepository {
+    fn is(&self, id: GitHubRepositoryId, name: &GitHubRepositoryName) -> bool {
+        self.id
+            .map_or_else(|| self.name.names_same(name), |own| own == id)
+    }
 }
 
 #[cfg(feature = "plus")]
@@ -103,6 +585,17 @@ impl InsertCiAccess {
             created: now,
         }
     }
+
+    fn insert(self, conn: &mut DbConnection) -> QueryResult<QueryCiAccess> {
+        diesel::insert_into(schema::ci_access::table)
+            .values(self)
+            .execute(conn)?;
+        let id: CiAccessId = diesel::select(last_insert_rowid()).get_result(conn)?;
+        schema::ci_access::table
+            .find(id)
+            .select(QueryCiAccess::as_select())
+            .first(conn)
+    }
 }
 
 /// What the server knows about the repository that a person approved.
@@ -117,6 +610,212 @@ pub struct CiGrant {
     pub full_name: GitHubRepositoryName,
 }
 
+#[cfg(feature = "plus")]
+impl CiGrant {
+    /// Whose tokens the server takes, or why it gives no repository access.
+    pub async fn issuer(
+        context: &ApiContext,
+    ) -> Result<Result<GitHubActionsIssuer, NoCiGrant>, HttpError> {
+        let actions = &context.github_actions;
+        Ok(if is_loopback(&context.console_url) {
+            Err(NoCiGrant::ConsoleUrlLocal)
+        } else if context.has_github_license(actions.host()).await? {
+            Ok(actions.issuer().clone())
+        } else {
+            Err(NoCiGrant::LicenseMissing)
+        })
+    }
+
+    /// What the server knows about the approved repository, once it has asked GitHub, so no
+    /// transaction may hold this. There is no project yet for one that the caller will make.
+    pub async fn read(
+        context: &ApiContext,
+        project_id: Option<ProjectId>,
+        user_id: UserId,
+        approved: &JsonNewCiAccess,
+    ) -> Result<Result<Self, NoCiGrant>, HttpError> {
+        let issuer = match Self::issuer(context).await? {
+            Ok(issuer) => issuer,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let now = context.clock.now();
+        let actions = &context.github_actions;
+        // An access could never work on a server that cannot check a job's token.
+        if actions.read_keys(now).await.is_err() {
+            return Ok(Err(NoCiGrant::GitHubUnreachable));
+        }
+        let grant = |repository_id, owner_id, full_name| Self {
+            user_id,
+            issuer: issuer.clone(),
+            repository_id,
+            owner_id,
+            full_name,
+        };
+        // The person approved an owner by its name, and GitHub says who has the repository now.
+        let grant_as_now = |repository_id, owner_id, full_name: GitHubRepositoryName| {
+            if full_name.has_owner_of(&approved.repository) {
+                Ok(grant(repository_id, owner_id, full_name))
+            } else {
+                Err(NoCiGrant::RepositoryMoved(full_name))
+            }
+        };
+
+        let link = match project_id {
+            Some(project_id) => read_link(context, project_id, now).await?,
+            None => LinkRead::Nothing,
+        };
+        if let LinkRead::Repository(linked) = &link
+            && linked.full_name.names_same(&approved.repository)
+        {
+            linked.write_full_name(context).await?;
+            return Ok(Ok(grant(
+                linked.link.repository_id,
+                linked.owner_id,
+                linked.full_name.clone(),
+            )));
+        }
+        let Ok(read) = actions.read_repository(now, &approved.repository).await else {
+            return Ok(Err(NoCiGrant::GitHubUnreachable));
+        };
+        // Not before GitHub's answer: the person tries again after none, and the link must then
+        // still have the name that they approved.
+        if let LinkRead::Repository(linked) = &link {
+            linked.write_full_name(context).await?;
+        }
+        if let Some(read) = read {
+            return Ok(grant_as_now(read.id, read.owner_id, read.full_name));
+        }
+        // GitHub says that the repository is private or that there is none, and only then do the
+        // IDs that nobody checked count.
+        let claims = approved.repository_id.zip(approved.owner_id);
+        if let LinkRead::Repository(LinkedNow {
+            link,
+            owner_id,
+            full_name,
+        }) = &link
+        {
+            let is_claimed =
+                claims.is_none_or(|(repository_id, _)| repository_id == link.repository_id);
+            let grant = grant_as_now(link.repository_id, *owner_id, full_name.clone());
+            if is_claimed && link.full_name.names_same(&approved.repository) {
+                // GitHub gave the link the approved name with this ID, so the repository was
+                // renamed.
+                return Ok(grant);
+            }
+            if is_claimed && claims.is_some() {
+                // The approved name is an old one or a wrong one, and no job of the repository shows
+                // it. The name of a new owner is told all the same.
+                return Ok(grant.and(Err(NoCiGrant::LinkedByAnotherName)));
+            }
+        }
+        if let LinkRead::Unanswered(link) = &link
+            && claims.is_some_and(|(repository_id, _)| repository_id == link.repository_id)
+            && !link.full_name.names_same(&approved.repository)
+        {
+            // Only the app knows whether the repository has the approved name again.
+            return Ok(Err(NoCiGrant::GitHubUnreachable));
+        }
+        Ok(if let Some((repository_id, owner_id)) = claims {
+            Ok(grant(repository_id, owner_id, approved.repository.clone()))
+        } else {
+            Err(match link {
+                LinkRead::Repository(_) => NoCiGrant::LinkedByAnotherName,
+                LinkRead::Nothing => NoCiGrant::RepositoryUnreadable,
+                LinkRead::Unanswered(_) => NoCiGrant::GitHubUnreachable,
+            })
+        })
+    }
+}
+
+/// What the GitHub App says of the project's linked repository.
+#[cfg(feature = "plus")]
+enum LinkRead {
+    Repository(LinkedNow),
+    /// The app can read no repository of the project, and a retry would not change that.
+    Nothing,
+    /// GitHub did not say what this link's repository is now, and a retry may tell.
+    Unanswered(QueryLinkedRepository),
+}
+
+/// The project's linked repository as it is now.
+#[cfg(feature = "plus")]
+struct LinkedNow {
+    /// The link as it was read, with the name that it had until now.
+    link: QueryLinkedRepository,
+    owner_id: GitHubOwnerId,
+    full_name: GitHubRepositoryName,
+}
+
+#[cfg(feature = "plus")]
+impl LinkedNow {
+    /// Give the link the name that its repository has now.
+    async fn write_full_name(&self, context: &ApiContext) -> Result<(), HttpError> {
+        let Self {
+            link,
+            owner_id: _,
+            full_name,
+        } = self;
+        if link.full_name != *full_name {
+            link.write_full_name(write_conn!(context), full_name)
+                .map_err(resource_conflict_err!(LinkedRepository, link.project_id))?;
+        }
+        Ok(())
+    }
+}
+
+/// The project's linked repository as the GitHub App sees it now.
+#[cfg(feature = "plus")]
+async fn read_link(
+    context: &ApiContext,
+    project_id: ProjectId,
+    now: DateTime,
+) -> Result<LinkRead, HttpError> {
+    let Some(app) = &context.github_app else {
+        return Ok(LinkRead::Nothing);
+    };
+    let link = QueryLinkedRepository::get_connected(auth_conn!(context), project_id)
+        .map_err(resource_not_found_err!(LinkedRepository, project_id))?;
+    let Some(link) = link else {
+        return Ok(LinkRead::Nothing);
+    };
+    let minted = app
+        .mint_read(now, link.installation_id, link.repository_id)
+        .await;
+    let (owner_id, full_name) = match minted {
+        Ok(GitHubReadToken {
+            owner_id,
+            full_name,
+            ..
+        }) => (owner_id, full_name),
+        // The installation is gone, or it lost the repository or lacks the permission.
+        Err(GitHubAppError::Mint(
+            GitHubApiError::NotFound
+            | GitHubApiError::RepositoryInaccessible
+            | GitHubApiError::PermissionsNotGranted,
+        )) => return Ok(LinkRead::Nothing),
+        Err(_) => return Ok(LinkRead::Unanswered(link)),
+    };
+    Ok(LinkRead::Repository(LinkedNow {
+        link,
+        owner_id,
+        full_name,
+    }))
+}
+
+/// Whether the URL names the server's own machine, as the console URL of many servers does.
+#[cfg(feature = "plus")]
+fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => {
+            let domain = domain.trim_end_matches('.');
+            domain == "localhost" || domain.ends_with(".localhost")
+        },
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.to_canonical().is_loopback(),
+        None => false,
+    }
+}
+
 /// Why the server gives the repository no access, so that its CI needs a key.
 #[cfg(feature = "plus")]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +827,10 @@ pub enum NoCiGrant {
     GitHubUnreachable,
     /// GitHub shows no such repository, and the request does not have both of its IDs.
     RepositoryUnreadable,
-    /// GitHub answers the approved name with this repository of another owner.
+    /// The same, and the project is linked to a repository that the app can read, which has another
+    /// name.
+    LinkedByAnotherName,
+    /// GitHub has the approved repository under this name now, of another owner.
     RepositoryMoved(GitHubRepositoryName),
 }
 
@@ -163,8 +865,12 @@ pub struct InsertCiToken {
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        CiToken, CiTokenHash, DateTime, GitHubActionsIssuer, PullRequestNumber,
-        project::ci::CiAccessEnd,
+        CiToken, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubRepositoryName,
+        PullRequestNumber,
+        project::{
+            ci::{CiAccessEnd, JsonSetupCi, SetupCiAccess, SetupCiJob, SetupCiReason},
+            github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+        },
     };
     use chrono::Duration;
     use diesel::{
@@ -175,11 +881,17 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{
-        CiAccessId, CiGrant, CiTokenId, InsertCiAccess, InsertCiToken, QueryCiAccess, QueryCiToken,
+        CiAccessId, CiGrant, CiTokenId, HeldBy, InsertCiAccess, InsertCiToken, OtherRepository,
+        OtherRepositoryHeld, QueryCiAccess, QueryCiToken, SetupRepository,
     };
     use crate::{
         macros::sql::last_insert_rowid,
-        model::{project::ProjectId, user::UserId},
+        model::{
+            project::{
+                ProjectId, github_link::GitHubLinking, linked_repository::QueryLinkedRepository,
+            },
+            user::UserId,
+        },
         schema,
         test_util::{create_base_entities, setup_test_db},
     };
@@ -561,5 +1273,906 @@ mod tests {
             .select(QueryCiAccess::as_select())
             .first(&mut conn);
         assert_eq!(kept, Ok(access));
+    }
+
+    const DAY: i64 = 24 * 60 * 60;
+    const REPOSITORY: u64 = 1_296_269;
+    const OTHER_REPOSITORY: u64 = 1_296_270;
+    const OWNER: u64 = 583_231;
+    const NAME: &str = "Octo-Cat/hello.world";
+    const OTHER_NAME: &str = "octo-cat/other";
+    /// The same name under another owner.
+    const OTHER_OWNER_NAME: &str = "hubot/hello.world";
+    const GITHUB_COM: &str = "https://token.actions.githubusercontent.com";
+    const ENTERPRISE: &str = "https://github.example.com/_services/token";
+
+    const CONNECTED: Status = (LinkedRepositoryStatus::Connected, None);
+    const SUSPENDED: Status = (
+        LinkedRepositoryStatus::Disconnected,
+        Some(LinkedRepositoryReason::Suspended),
+    );
+    const UNINSTALLED: Status = (
+        LinkedRepositoryStatus::Disconnected,
+        Some(LinkedRepositoryReason::Uninstalled),
+    );
+
+    type Status = (LinkedRepositoryStatus, Option<LinkedRepositoryReason>);
+
+    fn name(name: &str) -> GitHubRepositoryName {
+        name.parse().unwrap()
+    }
+
+    fn link(
+        conn: &mut SqliteConnection,
+        project_id: ProjectId,
+        repository: u64,
+        full_name: &str,
+        (status, reason): Status,
+    ) {
+        let user_id = schema::user::table
+            .select(schema::user::id)
+            .first(conn)
+            .unwrap();
+        QueryLinkedRepository {
+            status,
+            reason,
+            ..QueryLinkedRepository::connected(
+                project_id,
+                2048.try_into().unwrap(),
+                repository.try_into().unwrap(),
+                name(full_name),
+                user_id,
+                NOW,
+            )
+        }
+        .replace(conn)
+        .unwrap();
+    }
+
+    /// Another project of the same organization.
+    fn create_project(conn: &mut SqliteConnection, uuid: &str) -> ProjectId {
+        diesel::sql_query(format!(
+            "INSERT INTO project (uuid, organization_id, name, slug, visibility, created, modified)
+             SELECT '{uuid}', organization_id, '{uuid}', '{uuid}', visibility, created, modified
+             FROM project LIMIT 1"
+        ))
+        .execute(conn)
+        .unwrap();
+        diesel::select(last_insert_rowid())
+            .get_result(conn)
+            .unwrap()
+    }
+
+    fn accesses(conn: &mut SqliteConnection) -> Vec<QueryCiAccess> {
+        schema::ci_access::table
+            .order(schema::ci_access::id)
+            .select(QueryCiAccess::as_select())
+            .load(conn)
+            .unwrap()
+    }
+
+    /// The access that the project has before a grant.
+    #[derive(Debug, Clone, Copy)]
+    struct Before {
+        issuer: &'static str,
+        repository: u64,
+        owner: u64,
+        name: &'static str,
+        age: i64,
+        used: bool,
+        proved: bool,
+    }
+
+    const UNUSED: Before = Before {
+        issuer: GITHUB_COM,
+        repository: REPOSITORY,
+        owner: OWNER,
+        name: NAME,
+        age: DAY,
+        used: false,
+        proved: false,
+    };
+    const USED: Before = Before {
+        used: true,
+        ..UNUSED
+    };
+    const EXPIRED: Before = Before {
+        age: 7 * DAY,
+        ..UNUSED
+    };
+
+    impl Before {
+        fn insert(self, conn: &mut SqliteConnection, project_id: ProjectId, user_id: UserId) {
+            let created = seconds(-self.age);
+            let grant = CiGrant {
+                user_id,
+                issuer: issuer(self.issuer),
+                repository_id: self.repository.try_into().unwrap(),
+                owner_id: self.owner.try_into().unwrap(),
+                full_name: name(self.name),
+            };
+            let access = insert_access(
+                conn,
+                InsertCiAccess::new(project_id, grant, self.proved.then_some(created), created),
+            )
+            .unwrap();
+            diesel::update(schema::ci_access::table.find(access.id))
+                .set(schema::ci_access::last_used.eq(self.used.then_some(created)))
+                .execute(conn)
+                .unwrap();
+        }
+    }
+
+    /// What a grant leaves behind.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum After {
+        /// Nothing changed, for the repository that holds the project.
+        Held(HeldBy, &'static str),
+        /// A new row, and why the one before it ended.
+        New {
+            ended: Option<CiAccessEnd>,
+            proved: bool,
+        },
+        /// The row from before, with its proof.
+        Same { proved: Option<i64> },
+    }
+
+    const fn new(ended: Option<CiAccessEnd>) -> After {
+        After::New {
+            ended,
+            proved: false,
+        }
+    }
+
+    // Kills each row of what a grant does with what the project has: a refusal that changes
+    // anything or that names the wrong repository, a grant that keeps another repository's link or
+    // access, an unused access whose 7 days do not start again, a used one that a grant replaces, a
+    // new owner that the old row keeps, and a proof by a link that proves nothing.
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "one table")]
+    fn a_grant_follows_what_the_project_has() {
+        type Link = (u64, &'static str, Status);
+        const REPLACED: Option<CiAccessEnd> = Some(CiAccessEnd::Replaced);
+        const MOVED: Option<CiAccessEnd> = Some(CiAccessEnd::OwnerChanged);
+        const SAME_LINK: Option<Link> = Some((REPOSITORY, NAME, CONNECTED));
+        const OTHER_LINK: Option<Link> = Some((OTHER_REPOSITORY, OTHER_NAME, CONNECTED));
+        const BY_LINK: After = After::Held(HeldBy::Link, OTHER_NAME);
+        const BY_ACCESS: After = After::Held(HeldBy::Access, OTHER_NAME);
+        const PROVED: After = After::New {
+            ended: None,
+            proved: true,
+        };
+        let other = |before: Before| Before {
+            repository: OTHER_REPOSITORY,
+            name: OTHER_NAME,
+            ..before
+        };
+        let other_owner = |before: Before| Before {
+            owner: OWNER + 1,
+            ..before
+        };
+        let other_issuer = |before: Before| Before {
+            issuer: ENTERPRISE,
+            name: OTHER_NAME,
+            ..before
+        };
+        let cases: [(Option<Link>, Option<Before>, After, After); 28] = [
+            (None, None, new(None), new(None)),
+            // A link to the repository, by its ID and its name.
+            (SAME_LINK, None, PROVED, PROVED),
+            (
+                Some((REPOSITORY, "octo-cat/Hello.World", CONNECTED)),
+                None,
+                PROVED,
+                PROVED,
+            ),
+            (
+                Some((REPOSITORY, OTHER_NAME, CONNECTED)),
+                None,
+                new(None),
+                new(None),
+            ),
+            (
+                Some((REPOSITORY, OTHER_OWNER_NAME, CONNECTED)),
+                None,
+                new(None),
+                new(None),
+            ),
+            (
+                Some((REPOSITORY, NAME, SUSPENDED)),
+                None,
+                new(None),
+                new(None),
+            ),
+            (
+                Some((REPOSITORY, NAME, UNINSTALLED)),
+                None,
+                new(None),
+                new(None),
+            ),
+            // A link to another repository, whatever its status and its name.
+            (OTHER_LINK, None, BY_LINK, new(None)),
+            (
+                Some((OTHER_REPOSITORY, OTHER_NAME, UNINSTALLED)),
+                None,
+                BY_LINK,
+                new(None),
+            ),
+            (
+                Some((OTHER_REPOSITORY, NAME, CONNECTED)),
+                None,
+                After::Held(HeldBy::Link, NAME),
+                new(None),
+            ),
+            // An access of another repository.
+            (None, Some(other(UNUSED)), BY_ACCESS, new(REPLACED)),
+            (None, Some(other(USED)), BY_ACCESS, new(REPLACED)),
+            (None, Some(other(EXPIRED)), new(REPLACED), new(REPLACED)),
+            (None, Some(other_issuer(UNUSED)), BY_ACCESS, new(REPLACED)),
+            (None, Some(other_issuer(USED)), BY_ACCESS, new(REPLACED)),
+            // Both, and a link to the repository beside another one's access.
+            (OTHER_LINK, Some(other(USED)), BY_LINK, new(REPLACED)),
+            (OTHER_LINK, Some(other(EXPIRED)), BY_LINK, new(REPLACED)),
+            (
+                SAME_LINK,
+                Some(other(EXPIRED)),
+                After::New {
+                    ended: REPLACED,
+                    proved: true,
+                },
+                After::New {
+                    ended: REPLACED,
+                    proved: true,
+                },
+            ),
+            // The repository of another owner.
+            (None, Some(other_owner(UNUSED)), new(MOVED), new(MOVED)),
+            (None, Some(other_owner(USED)), new(MOVED), new(MOVED)),
+            (
+                None,
+                Some(other_owner(EXPIRED)),
+                new(REPLACED),
+                new(REPLACED),
+            ),
+            // The same access.
+            (None, Some(UNUSED), new(REPLACED), new(REPLACED)),
+            (None, Some(EXPIRED), new(REPLACED), new(REPLACED)),
+            (
+                None,
+                Some(USED),
+                After::Same { proved: None },
+                After::Same { proved: None },
+            ),
+            (
+                SAME_LINK,
+                Some(USED),
+                After::Same { proved: Some(0) },
+                After::Same { proved: Some(0) },
+            ),
+            // Once a job has used the access, the link's name does not count.
+            (
+                Some((REPOSITORY, OTHER_NAME, CONNECTED)),
+                Some(USED),
+                After::Same { proved: Some(0) },
+                After::Same { proved: Some(0) },
+            ),
+            (
+                Some((REPOSITORY, NAME, SUSPENDED)),
+                Some(USED),
+                After::Same { proved: None },
+                After::Same { proved: None },
+            ),
+            (
+                SAME_LINK,
+                Some(Before {
+                    proved: true,
+                    ..USED
+                }),
+                After::Same { proved: Some(-DAY) },
+                After::Same { proved: Some(-DAY) },
+            ),
+        ];
+
+        for (index, (has_link, before, keep, replace)) in cases.into_iter().enumerate() {
+            for (other, expected) in [
+                (OtherRepository::Keep, keep),
+                (OtherRepository::Replace, replace),
+            ] {
+                let case = format!("{index} {other:?}");
+                let (mut conn, project_id, grant) = setup();
+                if let Some((repository, full_name, status)) = has_link {
+                    link(&mut conn, project_id, repository, full_name, status);
+                }
+                if let Some(before) = before {
+                    before.insert(&mut conn, project_id, grant.user_id);
+                }
+                let rows = accesses(&mut conn);
+
+                let granted =
+                    QueryCiAccess::grant(&mut conn, project_id, &grant, other, NOW).unwrap();
+
+                let after = accesses(&mut conn);
+                let linked = QueryLinkedRepository::get(&mut conn, project_id).unwrap();
+                let keeps_link = match expected {
+                    After::Held(..) => has_link.is_some(),
+                    After::New { .. } | After::Same { .. } => {
+                        has_link.is_some_and(|(repository, ..)| repository == REPOSITORY)
+                    },
+                };
+                assert_eq!(linked.is_some(), keeps_link, "{case}");
+                match expected {
+                    After::Held(by, full_name) => {
+                        let full_name = name(full_name);
+                        assert_eq!(
+                            granted,
+                            Err(OtherRepositoryHeld { by, full_name }),
+                            "{case}"
+                        );
+                        assert_eq!(after, rows, "{case}");
+                    },
+                    After::New { ended, proved } => {
+                        let granted = granted.unwrap();
+                        let before = rows.into_iter().map(|row| QueryCiAccess {
+                            ended: Some(NOW),
+                            end_reason: ended,
+                            ..row
+                        });
+                        let expected = QueryCiAccess {
+                            id: granted.id,
+                            uuid: granted.uuid,
+                            project_id,
+                            user_id: grant.user_id,
+                            issuer: grant.issuer,
+                            repository_id: grant.repository_id,
+                            owner_id: grant.owner_id,
+                            full_name: grant.full_name,
+                            proved: proved.then_some(NOW),
+                            created: NOW,
+                            last_used: None,
+                            ended: None,
+                            end_reason: None,
+                        };
+                        assert_eq!(granted, expected, "{case}");
+                        let expected: Vec<_> = before.chain([expected]).collect();
+                        assert_eq!(after, expected, "{case}");
+                    },
+                    After::Same { proved } => {
+                        let expected: Vec<_> = rows
+                            .into_iter()
+                            .map(|row| QueryCiAccess {
+                                proved: proved.map(seconds),
+                                ..row
+                            })
+                            .collect();
+                        assert_eq!(after, expected, "{case}");
+                        assert_eq!(Some(&granted.unwrap()), after.first(), "{case}");
+                    },
+                }
+            }
+        }
+    }
+
+    // Kills a proof by a link that has the name of the access and another repository's ID.
+    #[test]
+    fn a_link_proves_only_its_own_repository() {
+        for (repository, proves) in [(OTHER_REPOSITORY, false), (REPOSITORY, true)] {
+            let (mut conn, project_id, grant) = setup();
+            UNUSED.insert(&mut conn, project_id, grant.user_id);
+            link(&mut conn, project_id, repository, NAME, CONNECTED);
+            let link = QueryLinkedRepository::get(&mut conn, project_id)
+                .unwrap()
+                .unwrap();
+
+            QueryCiAccess::prove_by(&mut conn, &link, NOW).unwrap();
+
+            let access = accesses(&mut conn).pop().unwrap();
+            assert_eq!(access.proved, proves.then_some(NOW), "{repository}");
+        }
+    }
+
+    // Kills a grant of an unused access that keeps the day on which it was first given.
+    #[test]
+    fn an_approval_on_day_6_lives_until_day_13() {
+        let (mut conn, project_id, grant) = setup();
+        let mut approve = |day: i64| {
+            QueryCiAccess::grant(
+                &mut conn,
+                project_id,
+                &grant,
+                OtherRepository::Keep,
+                seconds(day * DAY),
+            )
+            .unwrap()
+            .unwrap()
+        };
+        approve(0);
+
+        let access = approve(6);
+
+        assert!(access.is_live(seconds(13 * DAY - 1)));
+        assert!(!access.is_live(seconds(13 * DAY)));
+    }
+
+    // Kills a Change repository that leaves the project with no access when its last write fails.
+    #[test]
+    fn a_replacement_that_fails_changes_nothing() {
+        let (mut conn, project_id, grant) = setup();
+        link(
+            &mut conn,
+            project_id,
+            OTHER_REPOSITORY,
+            OTHER_NAME,
+            CONNECTED,
+        );
+        Before {
+            repository: OTHER_REPOSITORY,
+            name: OTHER_NAME,
+            ..USED
+        }
+        .insert(&mut conn, project_id, grant.user_id);
+        diesel::sql_query(
+            "CREATE TRIGGER refuse BEFORE INSERT ON ci_access BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .execute(&mut conn)
+        .unwrap();
+        let rows = accesses(&mut conn);
+
+        let refused = conn.immediate_transaction(|conn| {
+            QueryCiAccess::grant(conn, project_id, &grant, OtherRepository::Replace, NOW)
+        });
+
+        refused.unwrap_err();
+        assert_eq!(accesses(&mut conn), rows);
+        assert!(
+            QueryLinkedRepository::get(&mut conn, project_id)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    // Kills IDs of an access with another issuer, another name, or another project, of an older
+    // access in place of the newest, and of one that ended because the owner changed.
+    #[test]
+    fn the_newest_access_of_a_name_claims_its_ids() {
+        let (mut conn, project_id, grant) = setup();
+        let claims = |conn: &mut SqliteConnection, issuer_url: &str, full_name: &str| {
+            QueryCiAccess::claims(conn, project_id, &issuer(issuer_url), &name(full_name))
+                .unwrap()
+                .map(|(repository, owner)| (u64::from(repository), u64::from(owner)))
+        };
+        let add = |conn: &mut SqliteConnection, repository: u64, reason: CiAccessEnd| {
+            let access = insert(
+                conn,
+                project_id,
+                &CiGrant {
+                    repository_id: repository.try_into().unwrap(),
+                    ..grant.clone()
+                },
+            )
+            .unwrap();
+            end(conn, access.id, reason);
+        };
+        let other_project = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a1");
+        assert_eq!(claims(&mut conn, GITHUB_COM, NAME), None);
+
+        add(&mut conn, REPOSITORY, CiAccessEnd::Removed);
+        assert_eq!(
+            claims(&mut conn, GITHUB_COM, "octo-cat/HELLO.world"),
+            Some((REPOSITORY, OWNER))
+        );
+        assert_eq!(claims(&mut conn, ENTERPRISE, NAME), None);
+        assert_eq!(claims(&mut conn, GITHUB_COM, "octo-cat/helloxworld"), None);
+        diesel::update(schema::ci_access::table)
+            .set(schema::ci_access::project_id.eq(other_project))
+            .execute(&mut conn)
+            .unwrap();
+        assert_eq!(claims(&mut conn, GITHUB_COM, NAME), None);
+
+        add(&mut conn, OTHER_REPOSITORY, CiAccessEnd::Uninstalled);
+        assert_eq!(
+            claims(&mut conn, GITHUB_COM, NAME),
+            Some((OTHER_REPOSITORY, OWNER))
+        );
+        add(&mut conn, OTHER_REPOSITORY, CiAccessEnd::OwnerChanged);
+        assert_eq!(claims(&mut conn, GITHUB_COM, NAME), None);
+        add(&mut conn, REPOSITORY, CiAccessEnd::Replaced);
+        assert_eq!(
+            claims(&mut conn, GITHUB_COM, NAME),
+            Some((REPOSITORY, OWNER))
+        );
+    }
+
+    /// What the setup's reader has: the repository's ID, if it knows it, and its name.
+    type Reader = (Option<u64>, &'static str);
+
+    fn read_setup(
+        conn: &mut SqliteConnection,
+        project_id: ProjectId,
+        reader: Option<Reader>,
+        issuer_url: Option<&str>,
+        github: GitHubLinking,
+    ) -> JsonSetupCi {
+        let repository = reader.map(|(id, full_name)| SetupRepository {
+            id: id.map(|id| id.try_into().unwrap()),
+            name: name(full_name),
+        });
+        QueryCiAccess::setup(
+            conn,
+            project_id,
+            repository.as_ref(),
+            issuer_url.map(issuer).as_ref(),
+            github,
+            NOW,
+        )
+        .unwrap()
+    }
+
+    // Kills each row of what a setup says of the access, for a reader that knows the repository's ID
+    // and for one that knows its name alone, and an ID that a name overrules.
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "one table")]
+    fn a_setup_says_whether_a_job_gets_a_token() {
+        type Link = (u64, &'static str, Status);
+        type Row = (Before, Option<CiAccessEnd>);
+        type State = (SetupCiAccess, Option<SetupCiReason>);
+        /// The link, the access, its state, and the repository that the setup names.
+        type Case = (Option<Link>, Option<Row>, State, Option<&'static str>);
+        const GRANTED: State = (SetupCiAccess::Granted, None);
+        const KEY: State = (SetupCiAccess::Key, None);
+        const fn none(reason: SetupCiReason) -> State {
+            (SetupCiAccess::None, Some(reason))
+        }
+        const OTHER: State = none(SetupCiReason::OtherRepository);
+        const LINKED: Option<Link> = Some((REPOSITORY, NAME, CONNECTED));
+        let other = |before: Before| Before {
+            repository: OTHER_REPOSITORY,
+            name: OTHER_NAME,
+            ..before
+        };
+        let proved = Before {
+            proved: true,
+            ..USED
+        };
+        let cases: [Case; 18] = [
+            (None, None, KEY, None),
+            (LINKED, None, KEY, Some(NAME)),
+            (Some((REPOSITORY, NAME, SUSPENDED)), None, KEY, Some(NAME)),
+            (
+                Some((OTHER_REPOSITORY, OTHER_NAME, CONNECTED)),
+                None,
+                OTHER,
+                Some(OTHER_NAME),
+            ),
+            (
+                Some((OTHER_REPOSITORY, OTHER_NAME, UNINSTALLED)),
+                None,
+                OTHER,
+                Some(OTHER_NAME),
+            ),
+            (None, Some((other(UNUSED), None)), OTHER, Some(OTHER_NAME)),
+            (None, Some((other(USED), None)), OTHER, Some(OTHER_NAME)),
+            (None, Some((UNUSED, None)), GRANTED, Some(NAME)),
+            (None, Some((USED, None)), GRANTED, Some(NAME)),
+            (LINKED, Some((proved, None)), GRANTED, Some(NAME)),
+            (
+                Some((REPOSITORY, NAME, UNINSTALLED)),
+                Some((USED, None)),
+                GRANTED,
+                Some(NAME),
+            ),
+            (
+                Some((REPOSITORY, NAME, SUSPENDED)),
+                Some((USED, None)),
+                none(SetupCiReason::Suspended),
+                Some(NAME),
+            ),
+            (
+                None,
+                Some((EXPIRED, None)),
+                none(SetupCiReason::Unused),
+                Some(NAME),
+            ),
+            (
+                LINKED,
+                Some((proved, Some(CiAccessEnd::Removed))),
+                none(SetupCiReason::Removed),
+                Some(NAME),
+            ),
+            (
+                None,
+                Some((USED, Some(CiAccessEnd::Uninstalled))),
+                none(SetupCiReason::Uninstalled),
+                Some(NAME),
+            ),
+            (
+                None,
+                Some((USED, Some(CiAccessEnd::OwnerChanged))),
+                none(SetupCiReason::OwnerChanged),
+                Some(NAME),
+            ),
+            (None, Some((other(EXPIRED), None)), KEY, None),
+            (
+                None,
+                Some((other(USED), Some(CiAccessEnd::Removed))),
+                KEY,
+                None,
+            ),
+        ];
+        for (index, (has_link, row, (access, reason), repository)) in cases.into_iter().enumerate()
+        {
+            let (mut conn, project_id, grant) = setup();
+            if let Some((repository, full_name, status)) = has_link {
+                link(&mut conn, project_id, repository, full_name, status);
+            }
+            if let Some((before, ended)) = row {
+                before.insert(&mut conn, project_id, grant.user_id);
+                if let Some(ended) = ended {
+                    let newest = accesses(&mut conn).pop().unwrap();
+                    end(&mut conn, newest.id, ended);
+                }
+            }
+            let linked = has_link.is_some_and(|(repository, _, status)| {
+                repository == REPOSITORY && status == CONNECTED
+            });
+            let expected = JsonSetupCi {
+                access,
+                reason,
+                repository: repository.map(name),
+                proven: row.is_some_and(|(before, ended)| before.proved && ended.is_none()),
+                job: if linked {
+                    SetupCiJob::Detach
+                } else {
+                    SetupCiJob::Wait
+                },
+            };
+            for reader in [
+                (Some(REPOSITORY), NAME),
+                (Some(REPOSITORY), OTHER_NAME),
+                (None, "octo-cat/HELLO.world"),
+            ] {
+                let json = read_setup(
+                    &mut conn,
+                    project_id,
+                    Some(reader),
+                    Some(GITHUB_COM),
+                    GitHubLinking::Available,
+                );
+                assert_eq!(json, expected, "{index} {reader:?}");
+            }
+        }
+    }
+
+    // Kills a setup of a repository on another host, or of a server that gives no access, that is
+    // granted anything or blocked by another repository.
+    #[test]
+    fn a_setup_with_no_access_to_give_needs_a_key() {
+        for (repository, full_name) in [(REPOSITORY, NAME), (OTHER_REPOSITORY, OTHER_NAME)] {
+            let (mut conn, project_id, grant) = setup();
+            link(&mut conn, project_id, repository, full_name, CONNECTED);
+            Before {
+                repository,
+                name: full_name,
+                proved: true,
+                ..USED
+            }
+            .insert(&mut conn, project_id, grant.user_id);
+            let is_same = repository == REPOSITORY;
+
+            for (reader, issuer_url, job) in [
+                (None, Some(GITHUB_COM), SetupCiJob::Wait),
+                (
+                    Some((Some(REPOSITORY), NAME)),
+                    None,
+                    if is_same {
+                        SetupCiJob::Detach
+                    } else {
+                        SetupCiJob::Wait
+                    },
+                ),
+            ] {
+                let json = read_setup(
+                    &mut conn,
+                    project_id,
+                    reader,
+                    issuer_url,
+                    GitHubLinking::Available,
+                );
+                assert_eq!(
+                    json,
+                    JsonSetupCi {
+                        access: SetupCiAccess::Key,
+                        reason: None,
+                        repository: Some(name(full_name)),
+                        proven: true,
+                        job,
+                    },
+                    "{full_name} {reader:?}"
+                );
+            }
+        }
+    }
+
+    // Kills a reader of a repository's name alone that finds the link or the access of another
+    // owner's repository with the same name.
+    #[test]
+    fn a_setup_tells_two_owners_apart() {
+        for by_link in [false, true] {
+            let (mut conn, project_id, grant) = setup();
+            if by_link {
+                link(&mut conn, project_id, REPOSITORY, NAME, CONNECTED);
+            } else {
+                USED.insert(&mut conn, project_id, grant.user_id);
+            }
+
+            let json = read_setup(
+                &mut conn,
+                project_id,
+                Some((None, OTHER_OWNER_NAME)),
+                Some(GITHUB_COM),
+                GitHubLinking::Available,
+            );
+
+            assert_eq!(
+                json,
+                JsonSetupCi {
+                    access: SetupCiAccess::None,
+                    reason: Some(SetupCiReason::OtherRepository),
+                    repository: Some(name(NAME)),
+                    proven: false,
+                    job: SetupCiJob::Wait,
+                },
+                "{by_link}"
+            );
+        }
+    }
+
+    // Kills an access of the GitHub that the server used before it moved, which no job of the new
+    // one can use, read as this repository's own.
+    #[test]
+    fn an_access_of_another_github_is_another_repositorys() {
+        let (mut conn, project_id, grant) = setup();
+        USED.insert(&mut conn, project_id, grant.user_id);
+        let read = |conn: &mut SqliteConnection| {
+            let json = read_setup(
+                conn,
+                project_id,
+                Some((Some(REPOSITORY), NAME)),
+                Some(ENTERPRISE),
+                GitHubLinking::Unavailable,
+            );
+            (json.access, json.reason)
+        };
+        assert_eq!(
+            read(&mut conn),
+            (SetupCiAccess::None, Some(SetupCiReason::OtherRepository))
+        );
+
+        let access = accesses(&mut conn).pop().unwrap();
+        end(&mut conn, access.id, CiAccessEnd::Removed);
+        assert_eq!(read(&mut conn), (SetupCiAccess::Key, None));
+    }
+
+    // Kills a job that detaches with no app, or that Bencher would then refuse at the submit, and
+    // one that waits because CI uses a key.
+    #[test]
+    fn a_job_detaches_only_where_bencher_can_post() {
+        for has_access in [false, true] {
+            for (status, github, job) in [
+                (CONNECTED, GitHubLinking::Available, SetupCiJob::Detach),
+                (CONNECTED, GitHubLinking::Unavailable, SetupCiJob::Wait),
+                (SUSPENDED, GitHubLinking::Available, SetupCiJob::Wait),
+                (UNINSTALLED, GitHubLinking::Available, SetupCiJob::Wait),
+            ] {
+                let (mut conn, project_id, grant) = setup();
+                link(&mut conn, project_id, REPOSITORY, NAME, status);
+                if has_access {
+                    USED.insert(&mut conn, project_id, grant.user_id);
+                }
+
+                let json = read_setup(
+                    &mut conn,
+                    project_id,
+                    Some((Some(REPOSITORY), NAME)),
+                    Some(GITHUB_COM),
+                    github,
+                );
+
+                assert_eq!(json.job, job, "{has_access} {status:?} {github:?}");
+            }
+        }
+    }
+
+    // A person moves the access from one repository to a second, and then removes it. Kills a setup
+    // that finds the first one's old row.
+    #[test]
+    fn only_the_newest_access_speaks_for_a_setup() {
+        let (mut conn, project_id, first) = setup();
+        let second = CiGrant {
+            repository_id: OTHER_REPOSITORY.try_into().unwrap(),
+            full_name: name(OTHER_NAME),
+            ..first.clone()
+        };
+        for grant in [&first, &second] {
+            QueryCiAccess::grant(&mut conn, project_id, grant, OtherRepository::Replace, NOW)
+                .unwrap()
+                .unwrap();
+        }
+        QueryCiAccess::remove(&mut conn, project_id, NOW).unwrap();
+
+        for (reader, expected) in [
+            ((REPOSITORY, NAME), (SetupCiAccess::Key, None)),
+            (
+                (OTHER_REPOSITORY, OTHER_NAME),
+                (SetupCiAccess::None, Some(SetupCiReason::Removed)),
+            ),
+        ] {
+            let json = read_setup(
+                &mut conn,
+                project_id,
+                Some((Some(reader.0), reader.1)),
+                Some(GITHUB_COM),
+                GitHubLinking::Available,
+            );
+            assert_eq!((json.access, json.reason), expected, "{reader:?}");
+        }
+    }
+
+    // Kills a project found by an access that is not its newest, by a name, or by the ID on another
+    // GitHub, one lost once its access ended, one that was deleted, and the wrong order.
+    #[test]
+    fn a_repository_finds_the_projects_whose_newest_access_names_it() {
+        let (mut conn, project_id, grant) = setup();
+        let ended = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a1");
+        let moved = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a2");
+        let deleted = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a3");
+        let elsewhere = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a4");
+        let renamed = CiGrant {
+            full_name: name("octo-cat/renamed"),
+            ..grant.clone()
+        };
+        let other = CiGrant {
+            repository_id: OTHER_REPOSITORY.try_into().unwrap(),
+            ..grant.clone()
+        };
+        let enterprise = CiGrant {
+            issuer: issuer(ENTERPRISE),
+            ..grant.clone()
+        };
+        let mut add = |project_id: ProjectId, grant: &CiGrant, reason: Option<CiAccessEnd>| {
+            let access = insert(&mut conn, project_id, grant).unwrap();
+            if let Some(reason) = reason {
+                end(&mut conn, access.id, reason);
+            }
+            access.id
+        };
+        add(project_id, &grant, Some(CiAccessEnd::Replaced));
+        let newest = add(project_id, &renamed, None);
+        add(moved, &grant, Some(CiAccessEnd::Replaced));
+        let newest_of_moved = add(moved, &other, None);
+        add(elsewhere, &enterprise, None);
+        add(deleted, &grant, None);
+        let newest_of_ended = add(ended, &grant, Some(CiAccessEnd::Removed));
+        diesel::update(schema::project::table.find(deleted))
+            .set(schema::project::deleted.eq(NOW))
+            .execute(&mut conn)
+            .unwrap();
+
+        let found: Vec<_> =
+            QueryCiAccess::of_repository(&mut conn, &grant.issuer, grant.repository_id)
+                .unwrap()
+                .into_iter()
+                .map(|access| (access.project_id, access.id))
+                .collect();
+
+        assert_eq!(found, [(ended, newest_of_ended), (project_id, newest)]);
+        for (project_id, expected) in [
+            (project_id, Some(newest)),
+            (ended, Some(newest_of_ended)),
+            (moved, Some(newest_of_moved)),
+            (deleted, None),
+        ] {
+            let newest = QueryCiAccess::newest(&mut conn, project_id).unwrap();
+            assert_eq!(newest.map(|access| access.id), expected);
+        }
     }
 }

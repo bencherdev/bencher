@@ -20,7 +20,7 @@ const SECRET: &str = "not-for-the-log";
 /// The endpoints that take no secret. The refusal of a body that one of them cannot read quotes
 /// what is wrong with it, for its sender to find. Every other endpoint that takes JSON reads it as a
 /// `SecretBody`.
-const PLAIN: [&str; 40] = [
+const PLAIN: [&str; 41] = [
     "PATCH /v0/console/projects/{project}/alerts",
     "PATCH /v0/console/projects/{project}/changepoints",
     "PATCH /v0/organizations/{organization}/members/{user}",
@@ -59,13 +59,14 @@ const PLAIN: [&str; 40] = [
     "POST /v0/runners/{runner}/specs",
     "POST /v0/specs",
     "POST /v0/users/{user}/keys",
+    "PUT /v0/projects/{project}/ci",
     "PUT /v0/projects/{project}/reports/{report}/uploads/{upload}",
     "PUT /v0/projects/{project}/thresholds/{threshold}",
 ];
 
 /// The endpoints whose handler gets no JSON that Dropshot parsed. Most take no body. The forms, the
 /// MCP server, the webhook, and the registry read their own.
-const WITHOUT_JSON: [&str; 42] = [
+const WITHOUT_JSON: [&str; 43] = [
     "DELETE /v0/auth/email",
     "DELETE /v0/auth/session",
     "DELETE /v0/organizations/{organization}",
@@ -77,6 +78,7 @@ const WITHOUT_JSON: [&str; 42] = [
     "DELETE /v0/projects/{project}/benchmarks/{benchmark}",
     "DELETE /v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
     "DELETE /v0/projects/{project}/branches/{branch}",
+    "DELETE /v0/projects/{project}/ci",
     "DELETE /v0/projects/{project}/github",
     "DELETE /v0/projects/{project}/keys/{key}",
     "DELETE /v0/projects/{project}/measures/{measure}",

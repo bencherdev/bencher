@@ -23,6 +23,7 @@ pub mod branches;
 mod budget;
 pub mod changepoints;
 mod choice;
+mod ci;
 pub mod console;
 mod console_project;
 mod github;
@@ -126,6 +127,17 @@ impl bencher_endpoint::Registrar for Api {
             api_description.register(github::proj_github_urls_get)?;
             api_description.register(github::github_exchange_post)?;
             api_description.register(github::github_webhook_post)?;
+        }
+
+        // CI access
+        #[cfg(feature = "plus")]
+        {
+            if http_options {
+                api_description.register(ci::proj_ci_options)?;
+            }
+            api_description.register(ci::proj_ci_get)?;
+            api_description.register(ci::proj_ci_put)?;
+            api_description.register(ci::proj_ci_delete)?;
         }
 
         // Console
