@@ -173,8 +173,8 @@
 		"jsBytes": 80719,
 		"deferredJsBytes": 118052,
 		"stylesheets": 1,
-		"htmlBytes": 2793,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 3028,
+		"inlineScriptBytes": 3371,
 		"lateModules": 0
 	},
 	"profiledReportColdLoad": {
@@ -302,8 +302,8 @@
 		"jsBytes": 103373,
 		"deferredJsBytes": 97886,
 		"stylesheets": 1,
-		"htmlBytes": 2803,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 3042,
+		"inlineScriptBytes": 3365,
 		"lateModules": 0
 	},
 	"profiledChangepointColdLoad": {
@@ -314,8 +314,8 @@
 		"jsBytes": 103373,
 		"deferredJsBytes": 115321,
 		"stylesheets": 1,
-		"htmlBytes": 2803,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 3039,
+		"inlineScriptBytes": 3363,
 		"lateModules": 0
 	},
 	"alertMove": {

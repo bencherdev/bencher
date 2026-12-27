@@ -1,0 +1,46 @@
+---
+interface Props {
+	/** The ids that a link to the page can name in its fragment. */
+	sections: string[];
+	/** Whether the page's search names a section, as a fragment does. */
+	named: boolean;
+}
+
+const { sections, named } = Astro.props;
+
+// Keeps a reload from scrolling back to where the page was left when it opens
+// at a section of its own. The browser scrolls back once the page has loaded,
+// smoothly, and that can take the page away from the section after it went
+// there. So this runs before the page has loaded, which no module that draws
+// the section can be sure to do. Back is left alone: there the browser may
+// scroll to where the reader was. So no history entry keeps the setting: a
+// reader who leaves an entry before the page has loaded leaves it free, and
+// only a new entry is held in its place, since on one they go back to the
+// browser has yet to scroll to where it was. Without the Navigation API nothing
+// tells of a move in time, so there the browser scrolls back as it did.
+---
+
+<script is:inline define:vars={{ sections, named }}>
+	const [visit] = performance.getEntriesByType("navigation");
+	if (
+		visit?.type === "reload" &&
+		window.navigation &&
+		(named || sections.includes(location.hash.slice(1)))
+	) {
+		const hold = () => {
+			history.scrollRestoration = "manual";
+		};
+		const free = () => {
+			history.scrollRestoration = "auto";
+		};
+		hold();
+		addEventListener("load", () => setTimeout(free));
+		addEventListener("pagehide", free);
+		navigation.addEventListener("navigate", ({ destination, navigationType }) => {
+			if (destination.sameDocument && navigationType !== "replace") free();
+		});
+		navigation.addEventListener("currententrychange", ({ navigationType }) => {
+			if (navigationType === "push" && document.readyState !== "complete") hold();
+		});
+	}
+</script>
