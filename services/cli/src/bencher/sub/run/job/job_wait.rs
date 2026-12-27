@@ -108,6 +108,7 @@ impl WaitBudget {
 pub struct FinishedJob {
     pub report: ReportUuid,
     pub outcome: JobOutcome,
+    pub is_sandboxed: bool,
     pub output: Option<JsonJobOutput>,
 }
 
@@ -123,6 +124,7 @@ impl FinishedJob {
     fn new(json_job: JsonJob) -> Option<Self> {
         let JsonJob {
             report,
+            spec,
             status,
             output,
             ..
@@ -145,6 +147,7 @@ impl FinishedJob {
         Some(Self {
             report,
             outcome,
+            is_sandboxed: spec.sandbox.is_some(),
             output,
         })
     }

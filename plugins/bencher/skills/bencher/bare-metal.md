@@ -166,8 +166,11 @@ Read the results with `bencher report view my-project <report>`:
 
 `bencher changepoint view` has the profiles before and after a changepoint's step in `profile`.
 A run with no profile keeps its results, exits as it would without the flag, and prints
-`No profile:` with the reason. If it prints `The command failed while it was profiled`, do not trust
-the comparison. With `--detach`, it prints neither: wait for the job with
+`No profile:` with the reason. If it prints `No instruction count`, some or all iterations have no
+counts, so a threshold on them can have checked nothing: run it again. If it stays on a runner that
+you manage, its CPU may have no counters that the runner can read. If it prints
+`The command failed while it was profiled`, do not trust the comparison.
+With `--detach`, it prints none of these: wait for the job with
 `bencher run --project my-project --job <uuid>`. Names need symbols, and whole stacks need frame pointers.
 For Rust, set `ENV CARGO_PROFILE_BENCH_DEBUG=1`,
 `ENV CARGO_PROFILE_BENCH_STRIP=none`, and `ENV RUSTFLAGS="-C force-frame-pointers=yes"` before the
