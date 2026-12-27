@@ -5,7 +5,9 @@ use bencher_json::{
 };
 use chrono::TimeDelta;
 use diesel::{
-    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _, dsl::exists,
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    SelectableHelper as _,
+    dsl::{exists, max},
     sqlite::Sqlite,
 };
 
@@ -87,6 +89,42 @@ impl QueryOAuthSetup {
         .get_result(conn)
     }
 
+    /// What the user chose for `repository` in their newest setup that went to a checkout and whose
+    /// code nobody exchanged, however its request ended. A checkout counts only if it came after the
+    /// user last finished a setup of the repository.
+    pub fn unfinished_choice(
+        conn: &mut DbConnection,
+        user_id: UserId,
+        repository: &RepositoryKey,
+    ) -> diesel::QueryResult<Option<JsonSetupChoice>> {
+        let finished = schema::oauth_setup::table
+            .filter(schema::oauth_setup::user_id.eq(user_id))
+            .filter(schema::oauth_setup::repository.eq(repository))
+            .select(max(schema::oauth_setup::redeemed))
+            .first::<Option<DateTime>>(conn)?;
+        let mut unfinished = schema::oauth_setup::table
+            .filter(schema::oauth_setup::user_id.eq(user_id))
+            .filter(schema::oauth_setup::repository.eq(repository))
+            .filter(schema::oauth_setup::checkout.is_not_null())
+            .filter(schema::oauth_setup::redeemed.is_null())
+            .into_boxed();
+        if let Some(finished) = finished {
+            // The end of the row says when the checkout was made
+            unfinished = unfinished.filter(schema::oauth_setup::expiration.gt(finished + CHECKOUT));
+        }
+        let choice: Option<Option<StoredJson<JsonSetupChoice>>> = unfinished
+            .order(schema::oauth_setup::id.desc())
+            .select(schema::oauth_setup::choice)
+            .first(conn)
+            .optional()?;
+        Ok(choice.flatten().map(|StoredJson(choice)| choice))
+    }
+
+    /// Whether the user can still answer the request, also with another choice than before.
+    pub fn is_open(&self, query_authorization: &QueryOAuthAuthorization, now: DateTime) -> bool {
+        self.end(query_authorization, now).is_none()
+    }
+
     /// Whether the request has no code that still works. Only a request with a setup outlives its
     /// code.
     pub fn is_code_expired(&self, now: DateTime) -> bool {
@@ -148,7 +186,7 @@ impl QueryOAuthSetup {
         project: Option<ProjectUuid>,
         now: DateTime,
     ) -> JsonOAuthSetup {
-        let is_open = self.end(query_authorization, now).is_none();
+        let is_open = self.is_open(query_authorization, now);
         JsonOAuthSetup {
             state: self.state(query_authorization, now),
             listener: self
@@ -259,7 +297,8 @@ impl QueryOAuthSetup {
         Ok(Ok(()))
     }
 
-    /// Record that the code was exchanged, for `project_id`.
+    /// Record that the code was exchanged, for `project_id`. The row stays for as long as the user's
+    /// checkouts for the same repository, whose choices it ends.
     pub fn redeem(
         conn: &mut DbConnection,
         authorization: OAuthAuthorizationUuid,
@@ -270,13 +309,22 @@ impl QueryOAuthSetup {
             Ok(open) => open,
             Err(end) => return Ok(Err(end)),
         };
+        let checkouts = schema::oauth_setup::table
+            .filter(schema::oauth_setup::user_id.eq(query_setup.user_id))
+            .filter(schema::oauth_setup::repository.eq(&query_setup.repository))
+            .filter(schema::oauth_setup::checkout.is_not_null())
+            .filter(schema::oauth_setup::redeemed.is_null())
+            .select(max(schema::oauth_setup::expiration))
+            .first::<Option<DateTime>>(conn)?;
+        let expiration = latest(query_setup.expiration, now + REDEEMED);
         diesel::update(
             schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
         )
         .set((
             schema::oauth_setup::project_id.eq(project_id),
             schema::oauth_setup::redeemed.eq(now),
-            schema::oauth_setup::expiration.eq(latest(query_setup.expiration, now + REDEEMED)),
+            schema::oauth_setup::expiration
+                .eq(checkouts.map_or(expiration, |checkouts| latest(expiration, checkouts))),
         ))
         .execute(conn)?;
         Ok(Ok(()))
@@ -430,10 +478,11 @@ mod tests {
 
     use super::{OAuthSetupEnd, OAuthSetupPromise, QueryOAuthSetup};
     use crate::{
+        macros::sql::last_insert_rowid,
         model::{
             project::ProjectId,
             user::{
-                UserId,
+                InsertUser, UserId,
                 oauth_authorization::{
                     NewOAuthAuthorization, OAuthAnswer, QueryOAuthAuthorization,
                 },
@@ -442,6 +491,9 @@ mod tests {
         schema,
         test_util::{create_base_entities, create_user, setup_test_db},
     };
+
+    const WIDGETS: &str = "https://github.com/Acme/Widgets";
+    const OTHER: &str = "https://github.com/acme/other";
 
     /// The time `minutes` after the request.
     fn at(minutes: i64) -> DateTime {
@@ -693,6 +745,67 @@ mod tests {
         assert_goes_at(&mut conn, uuid, at(20) + TimeDelta::days(7));
     }
 
+    // Kills a choice of a checkout that the user left and that comes back after they have finished
+    // another setup of the repository, at once or days later, and one that is lost to a setup of
+    // another repository, or to one that was finished before the checkout.
+    #[test]
+    fn a_finished_setup_ends_the_choice_of_an_earlier_checkout() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let project_id = create_base_entities(&mut conn).project_id;
+        let name = |name: &str| JsonSetupChoice {
+            name: Some(name.parse().unwrap()),
+            ..choice()
+        };
+        let choose = |conn: &mut SqliteConnection, choice: JsonSetupChoice, now| {
+            let uuid = request().insert_with_setup(conn, proposal(), now).unwrap();
+            QueryOAuthSetup::press(conn, uuid, user_id, now, choice, now)
+                .unwrap()
+                .unwrap();
+            uuid
+        };
+        let pay = |conn: &mut SqliteConnection, uuid, now| {
+            QueryOAuthSetup::checkout(conn, uuid, &"cs_test".parse().unwrap(), now)
+                .unwrap()
+                .unwrap();
+        };
+        let unfinished = |conn: &mut SqliteConnection| {
+            let repository = choice().repository.unwrap().key();
+            QueryOAuthSetup::unfinished_choice(conn, user_id, &repository)
+                .unwrap()
+                .and_then(|choice| choice.name)
+                .map(|name| name.to_string())
+        };
+
+        let abandoned = choose(&mut conn, name("abandoned"), at(0));
+        pay(&mut conn, abandoned, at(1));
+        assert_eq!(unfinished(&mut conn).as_deref(), Some("abandoned"));
+
+        let elsewhere = JsonSetupChoice {
+            repository: Some(OTHER.parse().unwrap()),
+            ..choice()
+        };
+        let elsewhere = choose(&mut conn, elsewhere, at(1));
+        redeem(&mut conn, elsewhere, project_id, at(1));
+        assert_eq!(unfinished(&mut conn).as_deref(), Some("abandoned"));
+
+        let finished = choose(&mut conn, choice(), at(1));
+        redeem(&mut conn, finished, project_id, at(1));
+        assert_eq!(unfinished(&mut conn), None);
+        // The setup that ended it stays for as long as it does
+        let end = at(1) + TimeDelta::days(7);
+        for uuid in [abandoned, finished] {
+            assert_eq!(left(&mut conn, uuid, before(end)), (true, true));
+        }
+        assert_eq!(unfinished(&mut conn), None);
+
+        let late = choose(&mut conn, name("late"), end);
+        let finished = choose(&mut conn, choice(), end);
+        redeem(&mut conn, finished, project_id, end);
+        pay(&mut conn, late, end + TimeDelta::seconds(1));
+        assert_eq!(unfinished(&mut conn).as_deref(), Some("late"));
+    }
+
     #[test]
     fn a_redeemed_setup_stays_for_2_hours() {
         let mut conn = setup_test_db();
@@ -708,6 +821,72 @@ mod tests {
         assert_eq!(redeemed.redeemed, Some(at(11)));
         assert_eq!(redeemed.project_id, Some(project_id));
         assert_goes_at(&mut conn, uuid, at(11 + 120));
+    }
+
+    // Kills an end that is that of the checkouts alone, and one that a checkout of another user or
+    // for another repository moves.
+    #[test]
+    fn a_redeemed_setup_stays_as_long_as_the_checkouts_that_it_ends() {
+        let redeemed = at(0) + TimeDelta::days(7);
+        let hours = |hours: i64| redeemed + TimeDelta::hours(hours);
+        for (case, is_users, repository, paid, end) in [
+            (
+                "one that ends later",
+                true,
+                WIDGETS,
+                hours(-1),
+                hours(7 * 24 - 1),
+            ),
+            (
+                "one that ends before",
+                true,
+                WIDGETS,
+                hours(1 - 7 * 24),
+                hours(2),
+            ),
+            ("another user's", false, WIDGETS, hours(-1), hours(2)),
+            ("another repository's", true, OTHER, hours(-1), hours(2)),
+        ] {
+            let mut conn = setup_test_db();
+            let user_id = create_user(&mut conn);
+            let project_id = create_base_entities(&mut conn).project_id;
+            let other = InsertUser::new(
+                &mut conn,
+                "Grace".parse().unwrap(),
+                None,
+                "grace@example.com".parse().unwrap(),
+                None,
+                at(0),
+            );
+            diesel::insert_into(schema::user::table)
+                .values(other)
+                .execute(&mut conn)
+                .unwrap();
+            let other_id = diesel::select(last_insert_rowid())
+                .get_result(&mut conn)
+                .unwrap();
+            let choose = |conn: &mut SqliteConnection, user_id, repository: &str, now| {
+                let uuid = request().insert_with_setup(conn, proposal(), now).unwrap();
+                let choice = JsonSetupChoice {
+                    repository: Some(repository.parse().unwrap()),
+                    ..choice()
+                };
+                QueryOAuthSetup::press(conn, uuid, user_id, now, choice, now)
+                    .unwrap()
+                    .unwrap();
+                uuid
+            };
+
+            let payer = if is_users { user_id } else { other_id };
+            let waiting = choose(&mut conn, payer, repository, paid);
+            QueryOAuthSetup::checkout(&mut conn, waiting, &"cs_test".parse().unwrap(), paid)
+                .unwrap()
+                .unwrap();
+            let finished = choose(&mut conn, user_id, WIDGETS, redeemed);
+            redeem(&mut conn, finished, project_id, redeemed);
+
+            assert_eq!(setup(&mut conn, finished).expiration, end, "{case}");
+        }
     }
 
     #[test]

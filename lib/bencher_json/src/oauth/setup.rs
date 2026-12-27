@@ -1,6 +1,6 @@
 use bencher_valid::{
-    BranchName, GitHubOwnerId, GitHubRepositoryId, RepositoryUrl, ResourceName, SetupAgent,
-    SetupDirectory, SetupRemoteName, is_visible, setup_line,
+    BranchName, GitHubOwnerId, GitHubRepositoryId, PlanLevel, RepositoryUrl, ResourceName,
+    SetupAgent, SetupDirectory, SetupRemoteName, is_visible, setup_line,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -8,7 +8,10 @@ use std::{collections::HashSet, hash::Hash};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::{OrganizationUuid, ProjectResourceId, ProjectUuid, project::Visibility};
+use crate::{
+    OrganizationSlug, OrganizationUuid, ProjectResourceId, ProjectSlug, ProjectUuid,
+    project::{Visibility, ci::JsonSetupCi},
+};
 
 /// The most entries in each list of a proposal.
 const MAX_ENTRIES: usize = 8;
@@ -100,6 +103,125 @@ pub struct JsonSetupChoice {
     /// Buy Pro for the organization first.
     #[serde(default)]
     pub pro: bool,
+}
+
+/// What the reader of a proposed setup can choose from.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupOptions {
+    /// The repositories, the proposed one first.
+    pub repositories: Vec<JsonSetupRepository>,
+    /// The organizations of a new project, the best one first, and then the organization of each
+    /// project where the reader cannot make another one.
+    pub organizations: Vec<JsonSetupOrganization>,
+    /// The projects that match and that the reader can manage, the best match first.
+    pub projects: Vec<JsonSetupProject>,
+    /// The projects that the proposal names and that the reader cannot manage, or that do not
+    /// exist.
+    pub no_access: Vec<ProjectResourceId>,
+    /// The name that a new project gets.
+    pub new_name: ResourceName,
+    /// What is selected at first.
+    pub selected: JsonSetupChoice,
+    /// Whether this server sells plans.
+    pub plans: bool,
+}
+
+/// A repository that a setup can be for.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupRepository {
+    pub repository: RepositoryUrl,
+    /// The names of the git remotes that lead there.
+    pub remotes: Vec<SetupRemoteName>,
+    /// Whether it is on this server's GitHub.
+    pub github: bool,
+    pub visibility: RepositoryVisibility,
+    /// Whether an approval can give its CI access without a key.
+    pub ci: bool,
+}
+
+/// Who can see a repository, as the server itself reads it.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RepositoryVisibility {
+    Public,
+    Private,
+    /// The server cannot read the repository.
+    Unknown,
+}
+
+/// An organization that a setup can be for.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupOrganization {
+    /// Absent for the personal organization that the setup makes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<OrganizationUuid>,
+    pub name: ResourceName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<OrganizationSlug>,
+    /// Whether the reader can make a project here.
+    pub create: bool,
+    /// Absent on a server that sells no plans.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanLevel>,
+    pub private: SetupPrivate,
+    /// Whether the plan that the reader can buy starts with a free trial.
+    pub trial: bool,
+}
+
+/// Whether an organization can have a private project.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SetupPrivate {
+    /// It can have one now.
+    Available,
+    /// It can once the reader buys a plan for it.
+    Upgrade,
+    /// It has a plan that is not active, as when a payment failed, so nobody can buy another one.
+    Inactive,
+    /// It cannot, and the reader cannot change that here.
+    Unavailable,
+}
+
+/// An existing project that a setup can be for.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupProject {
+    pub uuid: ProjectUuid,
+    pub name: ResourceName,
+    pub slug: ProjectSlug,
+    pub organization: OrganizationUuid,
+    pub visibility: Visibility,
+    /// The repository of the project, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<RepositoryUrl>,
+    pub matched: SetupMatch,
+    /// How CI of the proposed repository reaches the project.
+    pub ci: JsonSetupCi,
+}
+
+/// Why a project matches a proposed setup.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SetupMatch {
+    /// The command names the project.
+    Flag,
+    /// The project's repository is one of the proposed ones.
+    Repository,
+    /// A workflow of the checkout names the project, and its repository is another one, or none.
+    Workflow,
 }
 
 /// The project that a person chose for a setup.

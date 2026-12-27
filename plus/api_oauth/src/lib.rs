@@ -7,6 +7,8 @@
 //!   request, and the user's answer to it
 //! - PUT `/v0/oauth/authorizations/{authorization}/listener` - The Bencher CLI's word that it
 //!   listens for the answer to a request with a setup
+//! - GET `/v0/oauth/authorizations/{authorization}/setup` - What the consent page can offer for a
+//!   request with a setup
 //! - POST `/oauth/token` - An authorization code or refresh token exchanged for tokens
 //! - POST `/oauth/revoke` - A refresh token's grant, or an access token, revoked
 //! - GET `/.well-known/oauth-protected-resource` (also at `/mcp`) - The MCP server's metadata
@@ -34,6 +36,7 @@ mod listener;
 mod params;
 mod response;
 mod revoke;
+mod setup;
 mod token;
 mod userinfo;
 
@@ -75,6 +78,8 @@ impl Registrar for Api {
         api_description.register(authorization::oauth_authorization_post)?;
         api_description.register(listener::oauth_listener_options)?;
         api_description.register(listener::oauth_listener_put)?;
+        api_description.register(setup::oauth_setup_options)?;
+        api_description.register(setup::oauth_setup_get)?;
         api_description.register(token::oauth_token_options)?;
         api_description.register(token::oauth_token_post)?;
         api_description.register(revoke::oauth_revoke_options)?;

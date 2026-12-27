@@ -593,6 +593,22 @@ impl Biller {
             .then_some(PRO_TRIAL_PERIOD_DAYS))
     }
 
+    /// Whether a checkout of the user with this email starts a free trial. Two customers with 1 email
+    /// refuse every checkout, so none starts then.
+    pub async fn starts_trial(&self, email: &Email) -> Result<bool, BillingError> {
+        match self.get_customer(email).await {
+            Ok(Some(customer_id)) => Ok(self.trial_period_days(&customer_id).await?.is_some()),
+            Ok(None) => Ok(true),
+            Err(e) => {
+                if matches!(e.cause(), BillingCause::EmailCollision(..)) {
+                    Ok(false)
+                } else {
+                    Err(e)
+                }
+            },
+        }
+    }
+
     /// Whether the customer has ever had a subscription, in any status (including
     /// canceled and incomplete-expired). One existence check is enough, so a single
     /// result is requested.
@@ -2131,6 +2147,7 @@ mod tests {
         StubObjects {
             subscriptions: by_id(subscriptions),
             sessions: by_id(sessions),
+            ..StubObjects::default()
         }
     }
 
@@ -2148,6 +2165,51 @@ mod tests {
             .filter(|request| request.method == "POST")
             .map(|request| (request.path, request.form))
             .collect()
+    }
+
+    // Fails if a user who has had a subscription gets another trial, if one who left a checkout
+    // without paying loses theirs, or if 2 customers with 1 email fail the read.
+    #[tokio::test]
+    async fn starts_trial_only_before_the_first_subscription() {
+        let mut twin = stripe_customer();
+        twin["id"] = json!("cus_twin");
+        for (status, customers, expected) in [
+            (None, vec![], true),
+            (None, vec![stripe_customer()], true),
+            (Some("canceled"), vec![], false),
+            (None, vec![stripe_customer(), twin], false),
+        ] {
+            let subscriptions = status
+                .map(|status| {
+                    stub::subscription(
+                        "sub_first",
+                        status,
+                        "charge_automatically",
+                        vec![pro_item()],
+                        json!({}),
+                        stripe_customer(),
+                        None,
+                    )
+                })
+                .into_iter()
+                .collect();
+            let case = format!("{status:?} {}", customers.len());
+            let stub = StripeStub::new(StubObjects {
+                customers: customers
+                    .into_iter()
+                    .map(|customer| (customer["id"].to_string(), customer))
+                    .collect(),
+                ..objects(subscriptions, vec![])
+            })
+            .await;
+            let biller = stub_biller(&stub);
+            let email = "muriel@nowhere.example".parse().unwrap();
+            assert_eq!(
+                biller.starts_trial(&email).await.unwrap(),
+                expected,
+                "{case}"
+            );
+        }
     }
 
     // Fails if a plan billed by invoice, for a customer that staff made in Stripe, does

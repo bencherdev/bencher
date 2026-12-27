@@ -24,6 +24,7 @@ use serde::{
 };
 use slog::Logger;
 use url::{Origin, Url};
+use uuid::Uuid;
 
 use crate::{
     GitHubActionsIssuer, GitHubApi, GitHubApiError, GitHubHost,
@@ -263,12 +264,16 @@ impl GitHubActions {
 
     /// The repository, or none when GitHub says that it shows no such repository: it is private, or
     /// there is none. A read that fails is an error and says neither.
+    ///
+    /// `reader` is the user who asks. An answer about a public repository is held for everyone, and
+    /// any other for them alone, so its time tells nobody that somebody else asked.
     pub async fn read_repository(
         &self,
         now: DateTime,
+        reader: Uuid,
         full_name: &GitHubRepositoryName,
     ) -> Result<Option<GitHubRepositoryRead>, GitHubApiError> {
-        let held = self.repositories().get(now, full_name).cloned();
+        let held = self.repositories().get(now, reader, full_name).cloned();
         if let Some(RepositoryAnswer { read, at: _ }) = held {
             return Ok(read);
         }
@@ -281,8 +286,19 @@ impl GitHubActions {
             Err(GitHubApiError::NotFound) => None,
             Err(e) => return Err(e),
         };
-        self.repositories().insert(now, full_name, read.clone());
+        self.repositories()
+            .insert(now, reader, full_name, read.clone());
         Ok(read)
+    }
+
+    /// Whether [`Self::read_repository`] answers without a request to GitHub.
+    pub fn holds_repository(
+        &self,
+        now: DateTime,
+        reader: Uuid,
+        full_name: &GitHubRepositoryName,
+    ) -> bool {
+        self.repositories().get(now, reader, full_name).is_some()
     }
 
     /// The repository, read as the client. When GitHub refuses the client with a 401, the request is
@@ -521,7 +537,16 @@ fn signed_claims(token: &Jwt, key: &DecodingKey) -> Result<JsonClaims, GitHubAct
 
 /// The answers about the repositories that were read last.
 #[derive(Default)]
-struct Repositories(HashMap<String, RepositoryAnswer>);
+struct Repositories(HashMap<RepositoryAsked, RepositoryAnswer>);
+
+/// What an answer is held for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RepositoryAsked {
+    /// The name in lowercase, since GitHub reads it in any case.
+    full_name: String,
+    /// The one user whom the answer is held for, or `None` for everyone.
+    reader: Option<Uuid>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RepositoryAnswer {
@@ -531,19 +556,28 @@ struct RepositoryAnswer {
 }
 
 impl Repositories {
-    fn get(&self, now: DateTime, full_name: &GitHubRepositoryName) -> Option<&RepositoryAnswer> {
-        self.0
-            .get(&Self::key(full_name))
-            .filter(|answer| seconds_between(now, answer.at) < REPOSITORY_SECS)
+    fn get(
+        &self,
+        now: DateTime,
+        reader: Uuid,
+        full_name: &GitHubRepositoryName,
+    ) -> Option<&RepositoryAnswer> {
+        [None, Some(reader)].into_iter().find_map(|reader| {
+            self.0
+                .get(&RepositoryAsked::new(full_name, reader))
+                .filter(|answer| seconds_between(now, answer.at) < REPOSITORY_SECS)
+        })
     }
 
     fn insert(
         &mut self,
         now: DateTime,
+        reader: Uuid,
         full_name: &GitHubRepositoryName,
         read: Option<GitHubRepositoryRead>,
     ) {
-        let key = Self::key(full_name);
+        let is_public = read.as_ref().is_some_and(|read| !read.private);
+        let key = RepositoryAsked::new(full_name, (!is_public).then_some(reader));
         if self.0.len() >= REPOSITORIES_MAX && !self.0.contains_key(&key) {
             let oldest = self
                 .0
@@ -555,10 +589,14 @@ impl Repositories {
         }
         self.0.insert(key, RepositoryAnswer { read, at: now });
     }
+}
 
-    /// GitHub reads a name in any case.
-    fn key(full_name: &GitHubRepositoryName) -> String {
-        full_name.to_string().to_ascii_lowercase()
+impl RepositoryAsked {
+    fn new(full_name: &GitHubRepositoryName, reader: Option<Uuid>) -> Self {
+        Self {
+            full_name: full_name.to_string().to_ascii_lowercase(),
+            reader,
+        }
     }
 }
 
@@ -766,6 +804,7 @@ mod tests {
     use slog::{KV as _, Logger};
     use tokio::task::JoinSet;
     use url::Url;
+    use uuid::Uuid;
 
     use super::{
         GitHubActions, GitHubActionsClaims, GitHubActionsError, GitHubKeySetError,
@@ -1599,6 +1638,9 @@ mod tests {
         }
     }
 
+    /// Who asks for the repositories.
+    const READER: Uuid = Uuid::from_u128(1);
+
     fn hello_world() -> GitHubRepositoryName {
         "octo-cat/hello-world".parse().unwrap()
     }
@@ -1640,12 +1682,12 @@ mod tests {
         .await;
 
         let anonymous = github_com(&server.base())
-            .read_repository(at(0), &hello_world())
+            .read_repository(at(0), READER, &hello_world())
             .await
             .unwrap();
         let (as_client, _) = as_client(&server.base());
         let fork = as_client
-            .read_repository(at(0), &hello_world())
+            .read_repository(at(0), READER, &hello_world())
             .await
             .unwrap();
 
@@ -1698,7 +1740,7 @@ mod tests {
             let server = Server::start(script).await;
             let (actions, _) = as_client(&server.base());
 
-            let found = actions.read_repository(at(0), &hello_world()).await;
+            let found = actions.read_repository(at(0), READER, &hello_world()).await;
 
             assert_eq!(found.unwrap(), Some(read(1_296_269, "hello-world")));
             assert_eq!(senders(server).await, expected);
@@ -1720,7 +1762,9 @@ mod tests {
         .await;
         let (actions, lines) = as_client(&server.base());
         let read = async |name: &str| {
-            let read = actions.read_repository(at(0), &name.parse().unwrap()).await;
+            let read = actions
+                .read_repository(at(0), READER, &name.parse().unwrap())
+                .await;
             assert!(read.unwrap().is_some(), "{name}");
         };
 
@@ -1774,8 +1818,8 @@ mod tests {
                 .map(|name| name.parse().unwrap());
 
             let (first, second, ()) = tokio::join!(
-                actions.read_repository(at(0), &first),
-                actions.read_repository(at(0), &second),
+                actions.read_repository(at(0), READER, &first),
+                actions.read_repository(at(0), READER, &second),
                 async {
                     server.until_held().await;
                     lines.until_logged().await;
@@ -1790,7 +1834,7 @@ mod tests {
             if status == NO_ANSWER {
                 assert_eq!(found, 1, "{case}");
                 // Takes the answer that a second read sent again would have taken
-                let third = actions.read_repository(at(0), &third).await;
+                let third = actions.read_repository(at(0), READER, &third).await;
                 assert!(third.unwrap().is_some(), "{case}");
             } else {
                 assert_eq!(found, 2, "{case}");
@@ -1816,10 +1860,10 @@ mod tests {
         let (actions, _) = as_client(&server.base());
 
         let error = actions
-            .read_repository(at(0), &hello_world())
+            .read_repository(at(0), READER, &hello_world())
             .await
             .unwrap_err();
-        let again = actions.read_repository(at(0), &hello_world()).await;
+        let again = actions.read_repository(at(0), READER, &hello_world()).await;
 
         assert!(
             matches!(error, GitHubApiError::Status(StatusCode::UNAUTHORIZED, _)),
@@ -1853,13 +1897,13 @@ mod tests {
             let actions = actions.with_timeout(TIMEOUT).unwrap();
 
             let hello_world = hello_world();
-            let first = actions.read_repository(at(0), &hello_world);
+            let first = actions.read_repository(at(0), READER, &hello_world);
             let first = wait_out(&server, held, first).await;
             if held {
                 server.release();
             }
             let other = "octo-cat/other".parse().unwrap();
-            let next = actions.read_repository(at(0), &other).await;
+            let next = actions.read_repository(at(0), READER, &other).await;
 
             if status == 404 {
                 assert_eq!(first.unwrap(), None);
@@ -1882,7 +1926,7 @@ mod tests {
         .await;
 
         let renamed = github_com(&server.base())
-            .read_repository(at(0), &hello_world())
+            .read_repository(at(0), READER, &hello_world())
             .await
             .unwrap();
 
@@ -1928,7 +1972,7 @@ mod tests {
             let actions = github_com(&server.base()).with_timeout(TIMEOUT).unwrap();
 
             let hello_world = hello_world();
-            let first = actions.read_repository(at(0), &hello_world);
+            let first = actions.read_repository(at(0), READER, &hello_world);
             let first = wait_out(&server, held, first).await;
             if held {
                 server.release();
@@ -1939,7 +1983,7 @@ mod tests {
             } else {
                 let error = first.unwrap_err();
                 assert!(!matches!(error, GitHubApiError::NotFound), "{case}");
-                let again = actions.read_repository(at(0), &hello_world).await;
+                let again = actions.read_repository(at(0), READER, &hello_world).await;
                 assert!(again.unwrap().is_some(), "{case}");
                 server.received().await;
             }
@@ -1969,7 +2013,7 @@ mod tests {
             (600, "octo-cat/other", Some(3)),
         ] {
             let found = actions
-                .read_repository(at(seconds), &name.parse().unwrap())
+                .read_repository(at(seconds), READER, &name.parse().unwrap())
                 .await
                 .unwrap();
             assert_eq!(
@@ -1977,6 +2021,39 @@ mod tests {
                 expected,
                 "{name} at {seconds}"
             );
+        }
+        server.received().await;
+    }
+
+    // Kills an answer about a repository that is not public that is held for anybody but the user
+    // who asked, and one about a public one that is not held for everyone.
+    #[tokio::test]
+    async fn only_a_public_repository_is_held_for_everyone() {
+        let (status, private) = repository(2, "private", &Value::Null);
+        let private = private.replace("\"private\":false", "\"private\":true");
+        let server = Server::start(vec![
+            repository(1, "public", &Value::Null),
+            (status, private.clone()),
+            (status, private),
+            (404, "{}".to_owned()),
+            (404, "{}".to_owned()),
+        ])
+        .await;
+        let actions = github_com(&server.base());
+        let other = Uuid::from_u128(2);
+
+        for (name, for_other) in [("public", true), ("private", false), ("missing", false)] {
+            let name = format!("octo-cat/{name}").parse().unwrap();
+            assert!(!actions.holds_repository(at(0), READER, &name), "{name}");
+            let first = actions.read_repository(at(0), READER, &name).await.unwrap();
+            assert!(actions.holds_repository(at(0), READER, &name), "{name}");
+            assert_eq!(
+                actions.holds_repository(at(0), other, &name),
+                for_other,
+                "{name}"
+            );
+            let second = actions.read_repository(at(0), other, &name).await.unwrap();
+            assert_eq!(first, second, "{name}");
         }
         server.received().await;
     }
@@ -1990,26 +2067,26 @@ mod tests {
 
         for age in 0..512 {
             for i in [2 * age, 2 * age + 1] {
-                repositories.insert(at(age), &name(i), None);
+                repositories.insert(at(age), READER, &name(i), None);
             }
         }
         assert_eq!(repositories.0.len(), 1_024);
         // The first 2 are as old as each other, and both leave before any other.
         for i in 1_024..1_026 {
-            repositories.insert(at(512), &name(i), None);
+            repositories.insert(at(512), READER, &name(i), None);
             assert_eq!(repositories.0.len(), 1_024);
         }
 
-        assert_eq!(repositories.get(at(512), &name(0)), None);
-        assert_eq!(repositories.get(at(512), &name(1)), None);
+        assert_eq!(repositories.get(at(512), READER, &name(0)), None);
+        assert_eq!(repositories.get(at(512), READER, &name(1)), None);
         for i in [2, 3, 1_023, 1_024, 1_025] {
-            let held = repositories.get(at(512), &name(i));
+            let held = repositories.get(at(512), READER, &name(i));
             assert_eq!(held.map(|answer| &answer.read), Some(&None), "{i}");
         }
         // Reading a repository again replaces its answer and takes no room.
-        repositories.insert(at(512), &name(2), Some(read(1, "2")));
+        repositories.insert(at(512), READER, &name(2), Some(read(1, "2")));
         assert_eq!(repositories.0.len(), 1_024);
-        let held = repositories.get(at(512), &name(2));
+        let held = repositories.get(at(512), READER, &name(2));
         assert_eq!(held.map(|answer| &answer.read), Some(&Some(read(1, "2"))));
     }
 }

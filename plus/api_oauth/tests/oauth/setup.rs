@@ -747,7 +747,7 @@ impl Steps {
     }
 }
 
-fn at(timestamp: i64) -> DateTime {
+pub(super) fn at(timestamp: i64) -> DateTime {
     DateTime::try_from(timestamp).unwrap()
 }
 
@@ -822,7 +822,7 @@ fn stored(
 }
 
 /// The CLI's request with `setup`.
-async fn propose(harness: &Harness, setup: &str) -> OAuthAuthorizationUuid {
+pub(super) async fn propose(harness: &Harness, setup: &str) -> OAuthAuthorizationUuid {
     let request = cli_request_with(&[("setup", Some(setup))]);
     consent_request(&harness.authorize(&request).await)
 }
@@ -846,7 +846,7 @@ async fn setup(harness: &Harness, uuid: OAuthAuthorizationUuid) -> Value {
     view(harness, uuid).await["setup"].take()
 }
 
-async fn deny(harness: &Harness, uuid: OAuthAuthorizationUuid) -> reqwest::Response {
+pub(super) async fn deny(harness: &Harness, uuid: OAuthAuthorizationUuid) -> reqwest::Response {
     harness.decide(uuid, &json!({"approve": false}), &[]).await
 }
 
@@ -877,7 +877,7 @@ async fn listening(harness: &Harness, uuid: OAuthAuthorizationUuid, seconds: i64
     resp.json().await.unwrap()
 }
 
-async fn assert_error(resp: reqwest::Response, status: StatusCode, code: &str) {
+pub(super) async fn assert_error(resp: reqwest::Response, status: StatusCode, code: &str) {
     assert_eq!(resp.status(), status);
     let body: Value = resp.json().await.unwrap();
     assert_eq!(body["error_code"], code, "{body}");

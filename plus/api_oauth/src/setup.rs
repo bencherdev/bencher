@@ -1,0 +1,1092 @@
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet, VecDeque},
+    time::Duration,
+};
+
+use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
+use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
+use bencher_json::{
+    DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, JsonSetupChoice,
+    JsonSetupOptions, JsonSetupOrganization, JsonSetupProject, JsonSetupProposal, JsonSetupRemote,
+    JsonSetupRepository, OAuthAuthorizationUuid, PlanLevel, ProjectResourceId, ProjectUuid,
+    RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId, ResourceName, SetupMatch,
+    SetupPrivate, UserUuid, project::Visibility,
+};
+use bencher_rbac::organization;
+use bencher_schema::{
+    auth_conn,
+    context::{ApiContext, DbConnection},
+    error::{ErrorCode, api_error, issue_error, service_unavailable_error},
+    model::{
+        organization::{
+            OrganizationId, QueryOrganization,
+            license::OrganizationLicense,
+            plan::{QueryPlan, billing_unavailable, subscription_is_live},
+        },
+        project::{
+            QueryProject,
+            ci_access::{CiGrant, QueryCiAccess, SetupRepository},
+            project_setup::{ManagedProjects, ProjectRepository, github_name, github_url},
+        },
+        stored_json::StoredJson,
+        user::{
+            auth::{AuthUser, BearerToken},
+            oauth_setup::QueryOAuthSetup,
+        },
+    },
+    schema,
+};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, dsl::max};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
+use futures_concurrency::future::{Join as _, TryJoin as _};
+
+use crate::authorization::{NOT_FOUND, OAuthAuthorizationParams, with_setup};
+
+const NEEDS_A_SESSION: &str =
+    "Only a browser session can see what a setup can be for. Sign in to see it.";
+const PROJECT: &str = "Failed to view a project that a setup names";
+/// The git remote that leads to the repository that a fork is of.
+const UPSTREAM: &str = "upstream";
+/// How long the reads of Stripe may take, all together.
+const STRIPE_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[endpoint {
+    method = OPTIONS,
+    path = "/v0/oauth/authorizations/{authorization}/setup",
+    unpublished = true,
+}]
+pub async fn oauth_setup_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<OAuthAuthorizationParams>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Get.into()]))
+}
+
+/// View what a proposed setup can be for
+///
+/// View the repositories, organizations, and projects that the user of the session can choose from
+/// for the setup that the Bencher CLI proposes, and what is selected at first.
+/// Only a browser session can view them. Once a user has approved the request, nobody else can.
+#[endpoint {
+    method = GET,
+    path = "/v0/oauth/authorizations/{authorization}/setup",
+    unpublished = true,
+}]
+pub async fn oauth_setup_get(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<OAuthAuthorizationParams>,
+) -> Result<ResponseOk<JsonSetupOptions>, HttpError> {
+    let context = rqctx.context();
+    let auth_user = AuthUser::from_token(context, bearer_token).await?;
+    if !auth_user.is_session() {
+        return Err(api_error(ErrorCode::SessionRequired, NEEDS_A_SESSION));
+    }
+    let OAuthAuthorizationParams { authorization } = path_params.into_inner();
+    let json = get_inner(context, authorization, &auth_user).await?;
+    Ok(Get::auth_response_ok(json))
+}
+
+async fn get_inner(
+    context: &ApiContext,
+    authorization: OAuthAuthorizationUuid,
+    auth_user: &AuthUser,
+) -> Result<JsonSetupOptions, HttpError> {
+    let now = context.clock.now();
+    let not_found = || api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND);
+    let (query_authorization, query_setup, _) = with_setup(context, authorization).await?;
+    let query_setup = query_setup.ok_or_else(not_found)?;
+    let is_open = query_setup.is_open(&query_authorization, now);
+    let is_readers = query_setup
+        .user_id
+        .map_or(is_open, |user_id| user_id == auth_user.id);
+    if !is_readers {
+        return Err(not_found());
+    }
+    let StoredJson(proposal) = &query_setup.proposal;
+    let plans = context.biller.is_some();
+    if !is_open {
+        return Ok(JsonSetupOptions {
+            repositories: Vec::new(),
+            organizations: Vec::new(),
+            projects: Vec::new(),
+            no_access: Vec::new(),
+            new_name: proposal.name.clone(),
+            selected: nothing(None),
+            plans,
+        });
+    }
+
+    let issuer = CiGrant::issuer(context).await?.ok();
+    let remotes = proposal.repositories.clone();
+    let repositories = Repository::list(context, auth_user.uuid, remotes, now).await?;
+    let Rows {
+        matches,
+        projects,
+        organizations,
+        chosen,
+    } = auth_conn!(context, |conn| Rows::read(
+        conn,
+        context,
+        auth_user,
+        &query_setup,
+        &repositories,
+        issuer.as_ref(),
+        now,
+    ))?;
+    let organizations = tokio::time::timeout(
+        STRIPE_TIMEOUT,
+        with_plans(context, auth_user, organizations),
+    )
+    .await
+    .map_err(|elapsed| service_unavailable_error(ErrorCode::BillingUnavailable, elapsed))??;
+
+    let new_name = new_name(proposal, &matches);
+    let selected = if let Some(choice) = chosen {
+        choice
+    } else {
+        let repository = repositories.first();
+        let nothing = nothing(repository.map(|repository| repository.remote.repository.clone()));
+        match matches.selected {
+            Selected::Existing(project) => JsonSetupChoice {
+                project: Some(project),
+                ..nothing
+            },
+            Selected::New => {
+                let is_public = repository.is_some_and(|repository| {
+                    repository.visibility() == RepositoryVisibility::Public
+                });
+                new_project(nothing, new_name.clone(), &organizations, is_public)
+            },
+            Selected::Nothing => nothing,
+        }
+    };
+    Ok(JsonSetupOptions {
+        repositories: repositories
+            .into_iter()
+            .map(|repository| repository.into_json(issuer.is_some()))
+            .collect(),
+        organizations,
+        projects,
+        no_access: matches.no_access,
+        new_name,
+        selected,
+        plans,
+    })
+}
+
+/// The choice of `repository`, with no project.
+fn nothing(repository: Option<RepositoryUrl>) -> JsonSetupChoice {
+    JsonSetupChoice {
+        repository,
+        project: None,
+        organization: None,
+        name: None,
+        visibility: None,
+        pro: false,
+    }
+}
+
+/// The choice of a new project: public only for a repository that the server read as public, and
+/// else private, where the organization has a plan or the reader can buy one.
+fn new_project(
+    choice: JsonSetupChoice,
+    name: ResourceName,
+    organizations: &[JsonSetupOrganization],
+    is_public: bool,
+) -> JsonSetupChoice {
+    let first = |private: Option<SetupPrivate>| {
+        organizations.iter().find(|organization| {
+            organization.create && private.is_none_or(|private| organization.private == private)
+        })
+    };
+    let organization = if is_public {
+        first(None)
+    } else {
+        first(Some(SetupPrivate::Available))
+            .or_else(|| first(Some(SetupPrivate::Upgrade)))
+            .or_else(|| first(None))
+    };
+    let private = organization.map(|organization| organization.private);
+    let pro = !is_public && private == Some(SetupPrivate::Upgrade);
+    JsonSetupChoice {
+        organization: organization.and_then(|organization| organization.uuid),
+        name: Some(name),
+        visibility: if is_public {
+            Some(Visibility::Public)
+        } else {
+            (pro || private == Some(SetupPrivate::Available)).then_some(Visibility::Private)
+        },
+        pro,
+        ..choice
+    }
+}
+
+/// The name for a new project: the slug that the command names, if it is no project of the reader,
+/// or else the proposed one, with its directory if the repository has a project.
+fn new_name(proposal: &JsonSetupProposal, matches: &Matches) -> ResourceName {
+    let JsonSetupProposal {
+        name,
+        directory,
+        project,
+        ..
+    } = proposal;
+    if let Some(project @ ResourceId::Slug(slug)) = project
+        && matches.no_access.contains(project)
+    {
+        return slug.clone().into();
+    }
+    directory
+        .as_ref()
+        .filter(|_| matches.has_project)
+        .and_then(|directory| directory.as_ref().rsplit('/').next())
+        .and_then(|directory| format!("{name}-{directory}").parse().ok())
+        .unwrap_or_else(|| name.clone())
+}
+
+/// A repository that the reader can choose.
+#[derive(Debug, Clone)]
+struct Repository {
+    /// The repository, with what the CLI says of it. All of that is a claim.
+    remote: JsonSetupRemote,
+    /// Its name, if it is on the server's one GitHub.
+    name: Option<GitHubRepositoryName>,
+    /// What GitHub shows to anyone at that name.
+    read: Option<GitHubRepositoryRead>,
+}
+
+impl Repository {
+    /// The proposed repositories, and those that GitHub leads to from there.
+    async fn list(
+        context: &ApiContext,
+        reader: UserUuid,
+        remotes: Vec<JsonSetupRemote>,
+        now: DateTime,
+    ) -> Result<Vec<Self>, HttpError> {
+        let host = context.github_actions.host();
+        let proposed = remotes
+            .into_iter()
+            .map(|remote| Self::read(context, reader, remote, now))
+            .collect::<Vec<_>>()
+            .join()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        let keys = proposed.iter().map(Self::key).collect::<HashSet<_>>();
+        let parents = proposed
+            .iter()
+            .filter_map(|repository| repository.parent(host))
+            .map(|parent| (parent.key(), parent))
+            .filter(|(key, _)| !keys.contains(key))
+            .collect::<HashMap<_, _>>()
+            .into_values()
+            .map(|repository| {
+                let remote = JsonSetupRemote {
+                    repository,
+                    remotes: Vec::new(),
+                    github: None,
+                };
+                Self::read(context, reader, remote, now)
+            })
+            .collect::<Vec<_>>()
+            .join()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(arrange(host, proposed, parents))
+    }
+
+    /// GitHub is asked only for a repository that it can have. A failure tells no more than a
+    /// repository that GitHub does not show.
+    ///
+    /// GitHub limits the reads of the whole server, and the reader chooses the names, so each read
+    /// is charged to them first.
+    async fn read(
+        context: &ApiContext,
+        reader: UserUuid,
+        remote: JsonSetupRemote,
+        now: DateTime,
+    ) -> Result<Self, HttpError> {
+        let github = &context.github_actions;
+        let name = github_name(github.host(), &remote.repository);
+        let read = if let Some(name) = &name {
+            let asker = reader.into();
+            if !github.holds_repository(now, asker, name) {
+                context.rate_limiting.repository_read(reader)?;
+            }
+            let read = github.read_repository(now, asker, name).await;
+            read.ok().flatten()
+        } else {
+            None
+        };
+        Ok(Self { remote, name, read })
+    }
+
+    fn key(&self) -> RepositoryKey {
+        self.remote.repository.key()
+    }
+
+    fn is_upstream(&self) -> bool {
+        self.remote
+            .remotes
+            .iter()
+            .any(|remote| remote.as_ref() == UPSTREAM)
+    }
+
+    /// The parent of a fork that a git remote leads to.
+    fn parent(&self, host: &GitHubHost) -> Option<RepositoryUrl> {
+        if self.remote.remotes.is_empty() {
+            return None;
+        }
+        github_url(host, self.read.as_ref()?.parent.as_ref()?)
+    }
+
+    /// The name that the repository has now, if it belongs to another owner.
+    fn moved(&self) -> Option<&GitHubRepositoryName> {
+        let name = self.name.as_ref()?;
+        self.read
+            .as_ref()
+            .map(|read| &read.full_name)
+            .filter(|full_name| !full_name.has_owner_of(name))
+    }
+
+    /// The same repository by its new name, which no git remote has.
+    fn at_new_owner(&self, host: &GitHubHost) -> Option<Self> {
+        let name = self.moved()?;
+        Some(Self {
+            remote: JsonSetupRemote {
+                repository: github_url(host, name)?,
+                remotes: Vec::new(),
+                github: self.remote.github.clone(),
+            },
+            name: Some(name.clone()),
+            read: self.read.clone(),
+        })
+    }
+
+    /// Its ID on the server's one GitHub, which only the CLI knows for one that GitHub does not
+    /// show.
+    fn id(&self) -> Option<GitHubRepositoryId> {
+        self.name.as_ref()?;
+        self.read
+            .as_ref()
+            .map(|read| read.id)
+            .or_else(|| self.remote.github.as_ref().map(|github| github.id))
+    }
+
+    fn visibility(&self) -> RepositoryVisibility {
+        match &self.read {
+            Some(read) if read.private => RepositoryVisibility::Private,
+            Some(_) => RepositoryVisibility::Public,
+            None => RepositoryVisibility::Unknown,
+        }
+    }
+
+    fn to_project_repository(&self) -> ProjectRepository {
+        ProjectRepository {
+            url: self.remote.repository.clone(),
+            id: self.id(),
+        }
+    }
+
+    fn to_setup_repository(&self) -> Option<SetupRepository> {
+        self.name.clone().map(|name| SetupRepository {
+            id: self.id(),
+            name,
+        })
+    }
+
+    /// `gives_access` says whether this server gives any repository CI access.
+    fn into_json(self, gives_access: bool) -> JsonSetupRepository {
+        // The approval of an old name gives no access to the repository of another owner.
+        let is_known = if self.read.is_some() {
+            self.moved().is_none()
+        } else {
+            self.remote.github.is_some()
+        };
+        JsonSetupRepository {
+            github: self.name.is_some(),
+            visibility: self.visibility(),
+            ci: gives_access && self.name.is_some() && is_known,
+            repository: self.remote.repository,
+            remotes: self.remote.remotes,
+        }
+    }
+}
+
+/// The repositories, each once and in the order of the proposal, but for 2 rules. The parent of a
+/// fork comes before the fork, and never before `upstream`. A repository that moved to another
+/// owner comes by its new name before its old one.
+/// `parents` are those that the proposal does not have.
+fn arrange(
+    host: &GitHubHost,
+    proposed: Vec<Repository>,
+    parents: Vec<Repository>,
+) -> Vec<Repository> {
+    let mut pending = proposed.into_iter().chain(parents).collect::<VecDeque<_>>();
+    let mut listed = Vec::new();
+    while let Some(repository) = pending.pop_front() {
+        place(host, repository, &mut pending, &mut listed);
+    }
+    listed
+}
+
+/// List the repository, and with it each pending one that goes beside it.
+fn place(
+    host: &GitHubHost,
+    repository: Repository,
+    pending: &mut VecDeque<Repository>,
+    listed: &mut Vec<Repository>,
+) {
+    let mut take = |url: &RepositoryUrl| {
+        let key = url.key();
+        let at = pending.iter().position(|pending| pending.key() == key)?;
+        pending.remove(at)
+    };
+    let mut parent = repository.parent(host).and_then(|parent| take(&parent));
+    let moved = repository
+        .at_new_owner(host)
+        .map(|moved| take(&moved.remote.repository).unwrap_or(moved))
+        .filter(|moved| listed.iter().all(|listed| listed.key() != moved.key()));
+    if !repository.is_upstream()
+        && let Some(parent) = parent.take()
+    {
+        place(host, parent, pending, listed);
+    }
+    listed.extend(moved);
+    listed.push(repository);
+    if let Some(parent) = parent {
+        place(host, parent, pending, listed);
+    }
+}
+
+/// What the server stores that a setup can be for.
+struct Rows {
+    matches: Matches,
+    projects: Vec<JsonSetupProject>,
+    organizations: Vec<Organization>,
+    /// What the reader chose before, as long as they still can: on this request, or else for the
+    /// same repository in a setup that waits for a payment.
+    chosen: Option<JsonSetupChoice>,
+}
+
+impl Rows {
+    fn read(
+        conn: &mut DbConnection,
+        context: &ApiContext,
+        auth_user: &AuthUser,
+        query_setup: &QueryOAuthSetup,
+        repositories: &[Repository],
+        issuer: Option<&GitHubActionsIssuer>,
+        now: DateTime,
+    ) -> Result<Self, HttpError> {
+        // The sign-in of the Bencher CLI that the setup makes has no server admin.
+        let reader = &auth_user.without_admin(conn)?;
+        let managed = &ManagedProjects::new(&context.rbac, reader);
+        let StoredJson(proposal) = &query_setup.proposal;
+        let matches = Matches::read(conn, context, managed, proposal, repositories, now)?;
+        let organizations = Organization::read(conn, context, reader, &matches.projects, now)?;
+        let repository = repositories.first();
+        let recorded = query_setup.choice.clone().map(|StoredJson(choice)| choice);
+        let recorded = still_possible(conn, managed, &organizations, recorded)?;
+        let chosen = if let (None, Some(repository)) = (&recorded, repository) {
+            let unfinished = QueryOAuthSetup::unfinished_choice(conn, reader.id, &repository.key())
+                .map_err(failed("Failed to view the unfinished setup of a user"))?;
+            still_possible(conn, managed, &organizations, unfinished)?
+        } else {
+            recorded
+        };
+        let repository = repository.and_then(Repository::to_setup_repository);
+        let projects = matches
+            .projects
+            .iter()
+            .map(|(project, matched)| {
+                project_json(
+                    conn,
+                    context,
+                    project,
+                    *matched,
+                    repository.as_ref(),
+                    issuer,
+                    now,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            matches,
+            projects,
+            organizations,
+            chosen,
+        })
+    }
+}
+
+/// The projects that the proposal leads to.
+struct Matches {
+    /// Those that the reader can manage, the best match first.
+    projects: Vec<(QueryProject, SetupMatch)>,
+    /// Those that the proposal names and that the reader cannot manage. Nothing says whether such
+    /// a project exists.
+    no_access: Vec<ProjectResourceId>,
+    /// Whether a project of the reader names the proposed repository.
+    has_project: bool,
+    selected: Selected,
+}
+
+/// The project that is selected at first.
+enum Selected {
+    Existing(ProjectUuid),
+    New,
+    Nothing,
+}
+
+impl Matches {
+    fn read(
+        conn: &mut DbConnection,
+        context: &ApiContext,
+        managed: &ManagedProjects,
+        proposal: &JsonSetupProposal,
+        repositories: &[Repository],
+        now: DateTime,
+    ) -> Result<Self, HttpError> {
+        let mut no_access = Vec::new();
+        let mut find = |conn: &mut DbConnection, id: &ProjectResourceId| {
+            let project = managed.find(conn, id).map_err(failed(PROJECT))?;
+            if project.is_none() && !no_access.contains(id) {
+                no_access.push(id.clone());
+            }
+            Ok::<_, HttpError>(project)
+        };
+        let flag = proposal
+            .project
+            .as_ref()
+            .and_then(|id| find(conn, id).transpose())
+            .transpose()?;
+        let workflows = proposal
+            .workflow_projects
+            .iter()
+            .filter_map(|id| find(conn, id).transpose())
+            .collect::<Result<Vec<_>, _>>()?;
+        let github = &context.github_actions;
+        let named = repositories
+            .iter()
+            .map(|repository| {
+                repository
+                    .to_project_repository()
+                    .projects(conn, github.host(), github.issuer(), managed, now)
+                    .map_err(failed("Failed to list the projects of a repository"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let proposed = named.first().map_or(&[][..], Vec::as_slice);
+        let selected = if proposal.project.is_some() {
+            flag.as_ref().map_or(Selected::Nothing, |project| {
+                Selected::Existing(project.uuid)
+            })
+        } else if let [project] = proposed {
+            Selected::Existing(project.uuid)
+        } else if proposed.is_empty() && proposal.workflow_projects.is_empty() {
+            Selected::New
+        } else {
+            // The word of a workflow counts only between projects that name the repository, since
+            // the checkout can be a stranger's.
+            let mut both = proposed
+                .iter()
+                .filter(|project| workflows.iter().any(|named| named.id == project.id));
+            match (both.next(), both.next()) {
+                (Some(project), None) => Selected::Existing(project.uuid),
+                _ => Selected::Nothing,
+            }
+        };
+        let has_project = !proposed.is_empty();
+
+        let mut listed = HashSet::new();
+        let projects = flag
+            .into_iter()
+            .map(|project| (project, SetupMatch::Flag))
+            .chain(
+                named
+                    .into_iter()
+                    .flatten()
+                    .map(|project| (project, SetupMatch::Repository)),
+            )
+            .chain(
+                workflows
+                    .into_iter()
+                    .map(|project| (project, SetupMatch::Workflow)),
+            )
+            .filter(|(project, _)| listed.insert(project.id))
+            .collect();
+        Ok(Self {
+            projects,
+            no_access,
+            has_project,
+            selected,
+        })
+    }
+}
+
+fn project_json(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    query_project: &QueryProject,
+    matched: SetupMatch,
+    repository: Option<&SetupRepository>,
+    issuer: Option<&GitHubActionsIssuer>,
+    now: DateTime,
+) -> Result<JsonSetupProject, HttpError> {
+    let github = &context.github_actions;
+    let linking = context.github_linking(conn)?;
+    let project_id = query_project.id;
+    Ok(JsonSetupProject {
+        uuid: query_project.uuid,
+        name: query_project.name.clone(),
+        slug: query_project.slug.clone(),
+        organization: query_project.organization(conn)?.uuid,
+        visibility: query_project.visibility,
+        repository: ProjectRepository::of(conn, github.host(), github.issuer(), project_id, now)
+            .map_err(failed("Failed to view the repository of a project"))?
+            .map(|repository| repository.url),
+        matched,
+        ci: QueryCiAccess::setup(conn, project_id, repository, issuer, linking, now)?,
+    })
+}
+
+/// What the reader chose before, unless its project is deleted or they have lost the role that it
+/// needs.
+fn still_possible(
+    conn: &mut DbConnection,
+    managed: &ManagedProjects,
+    organizations: &[Organization],
+    choice: Option<JsonSetupChoice>,
+) -> Result<Option<JsonSetupChoice>, HttpError> {
+    let Some(choice) = choice else {
+        return Ok(None);
+    };
+    let is_possible = if let Some(project) = choice.project {
+        managed
+            .find(conn, &ResourceId::Uuid(project))
+            .map_err(failed(PROJECT))?
+            .is_some()
+    } else {
+        organizations
+            .iter()
+            .any(|Organization { json, plan: _ }| json.create && json.uuid == choice.organization)
+    };
+    Ok(is_possible.then_some(choice))
+}
+
+/// An organization, and its plan as the server stores it.
+struct Organization {
+    json: JsonSetupOrganization,
+    plan: Option<QueryPlan>,
+}
+
+impl Organization {
+    /// The organizations where the reader can make a project: the one with the newest report first,
+    /// then the reader's own, then by name. Those of `projects` where they cannot come after.
+    /// A reader who can make a project in none gets the personal organization that a setup makes.
+    fn read(
+        conn: &mut DbConnection,
+        context: &ApiContext,
+        reader: &AuthUser,
+        projects: &[(QueryProject, SetupMatch)],
+        now: DateTime,
+    ) -> Result<Vec<Self>, HttpError> {
+        let create = reader
+            .organizations(&context.rbac, organization::Permission::Create)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        let ids = projects
+            .iter()
+            .map(|(project, _)| project.organization_id)
+            .chain(create.iter().copied())
+            .collect::<HashSet<_>>();
+        let mut query_organizations = schema::organization::table
+            .filter(schema::organization::id.eq_any(&ids))
+            .filter(schema::organization::deleted.is_null())
+            .load::<QueryOrganization>(conn)
+            .map_err(failed("Failed to list the organizations of a user"))?;
+        let mut plans = if context.biller.is_some() {
+            schema::plan::table
+                .filter(schema::plan::organization_id.eq_any(&ids))
+                .load::<QueryPlan>(conn)
+                .map_err(failed("Failed to list the plans of a user"))?
+                .into_iter()
+                .map(|plan| (plan.organization_id, plan))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let newest_reports = newest_reports(conn, &create)?;
+        query_organizations.sort_by_cached_key(|organization| {
+            (
+                !create.contains(&organization.id),
+                Reverse(newest_reports.get(&organization.id).copied()),
+                organization.uuid != reader.uuid.into(),
+                organization.name.clone(),
+            )
+        });
+
+        let personal = create.is_empty().then(|| Self {
+            json: JsonSetupOrganization {
+                uuid: None,
+                name: reader.name.clone().into(),
+                slug: None,
+                create: true,
+                plan: None,
+                private: SetupPrivate::Unavailable,
+                trial: false,
+            },
+            plan: None,
+        });
+        Ok(personal
+            .into_iter()
+            .chain(query_organizations.into_iter().map(|organization| {
+                let license = OrganizationLicense::get_valid(&context.licensor, &organization, now);
+                Self {
+                    plan: plans.remove(&organization.id),
+                    json: JsonSetupOrganization {
+                        create: create.contains(&organization.id),
+                        uuid: Some(organization.uuid),
+                        name: organization.name,
+                        slug: Some(organization.slug),
+                        plan: None,
+                        private: if license.is_some() {
+                            SetupPrivate::Available
+                        } else {
+                            SetupPrivate::Unavailable
+                        },
+                        trial: false,
+                    },
+                }
+            }))
+            .collect())
+    }
+
+    /// The organization with its plan as Stripe has it now, on a server that sells plans.
+    async fn with_plan(self, context: &ApiContext) -> Result<JsonSetupOrganization, HttpError> {
+        let Self { json, plan } = self;
+        let Some(biller) = &context.biller else {
+            return Ok(json);
+        };
+        let live = if let Some(subscription) = plan.as_ref().and_then(QueryPlan::subscription) {
+            biller
+                .plan_level_status(subscription)
+                .await
+                .map_err(|e| billing_unavailable(&e))?
+                .filter(|(_, status)| subscription_is_live(Some(*status)))
+        } else {
+            None
+        };
+        // The plan of a Self-Hosted deal is for the organization of another server.
+        let is_metered = plan.is_some_and(|plan| plan.metered_plan.is_some());
+        Ok(JsonSetupOrganization {
+            plan: Some(live.map_or(PlanLevel::Free, |(level, _)| level)),
+            private: match live {
+                Some((_, status)) if !status.is_active() => SetupPrivate::Inactive,
+                Some(_) if is_metered => SetupPrivate::Available,
+                None if json.create => SetupPrivate::Upgrade,
+                Some(_) | None => SetupPrivate::Unavailable,
+            },
+            ..json
+        })
+    }
+}
+
+/// When the newest report of each organization that has one was made. One seek for each project.
+fn newest_reports(
+    conn: &mut DbConnection,
+    organizations: &HashSet<OrganizationId>,
+) -> Result<HashMap<OrganizationId, i64>, HttpError> {
+    let newest_report = schema::report::table
+        .filter(schema::report::project_id.eq(schema::project::id))
+        .select(max(schema::report::created))
+        .single_value();
+    let projects = schema::project::table
+        .filter(schema::project::organization_id.eq_any(organizations))
+        .filter(schema::project::deleted.is_null())
+        .select((schema::project::organization_id, newest_report))
+        .load::<(OrganizationId, Option<DateTime>)>(conn)
+        .map_err(failed("Failed to list the newest reports of a user"))?;
+    let mut newest = HashMap::new();
+    for (organization_id, created) in projects {
+        if let Some(created) = created.map(|created| created.timestamp()) {
+            let entry = newest.entry(organization_id).or_insert(created);
+            *entry = created.max(*entry);
+        }
+    }
+    Ok(newest)
+}
+
+async fn with_plans(
+    context: &ApiContext,
+    auth_user: &AuthUser,
+    organizations: Vec<Organization>,
+) -> Result<Vec<JsonSetupOrganization>, HttpError> {
+    let mut organizations = organizations
+        .into_iter()
+        .map(|organization| organization.with_plan(context))
+        .collect::<Vec<_>>()
+        .try_join()
+        .await?;
+    // The trial is of the user who buys, whichever organization it is for.
+    if let Some(biller) = &context.biller
+        && organizations
+            .iter()
+            .any(|organization| organization.private == SetupPrivate::Upgrade)
+        && biller
+            .starts_trial(&auth_user.email)
+            .await
+            .map_err(|e| billing_unavailable(&e))?
+    {
+        for organization in &mut organizations {
+            organization.trial = organization.private == SetupPrivate::Upgrade;
+        }
+    }
+    Ok(organizations)
+}
+
+fn failed(message: &'static str) -> impl Fn(diesel::result::Error) -> HttpError {
+    move |error| issue_error(message, message, error)
+}
+
+#[cfg(test)]
+mod tests {
+    use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
+    use bencher_json::{GitHubRepositoryName, JsonSetupGitHub, JsonSetupRemote};
+
+    use super::{Repository, arrange, github_url};
+
+    /// The ID of each parent, and of each fork.
+    const PARENT: u64 = 1;
+    const FORK: u64 = 2;
+
+    fn name(name: &str) -> GitHubRepositoryName {
+        name.parse().unwrap()
+    }
+
+    /// The repository at `full_name`, which the git remote `remote` leads to and which GitHub
+    /// answers as `now`, a fork of `parent`.
+    fn repository(
+        full_name: &str,
+        remote: Option<&str>,
+        now: Option<&str>,
+        parent: Option<&str>,
+    ) -> Repository {
+        let id = if parent.is_some() { FORK } else { PARENT };
+        Repository {
+            remote: JsonSetupRemote {
+                repository: github_url(&GitHubHost::default(), &name(full_name)).unwrap(),
+                remotes: remote
+                    .into_iter()
+                    .map(|remote| remote.parse().unwrap())
+                    .collect(),
+                github: None,
+            },
+            name: Some(name(full_name)),
+            read: now.map(|now| GitHubRepositoryRead {
+                id: id.try_into().unwrap(),
+                owner_id: 9.try_into().unwrap(),
+                full_name: name(now),
+                private: false,
+                parent: parent.map(name),
+            }),
+        }
+    }
+
+    /// The same, with what the GitHub CLI said of it.
+    fn claimed(repository: Repository, push: Option<bool>) -> Repository {
+        Repository {
+            remote: JsonSetupRemote {
+                github: Some(JsonSetupGitHub {
+                    id: PARENT.try_into().unwrap(),
+                    owner_id: 9.try_into().unwrap(),
+                    private: false,
+                    fork_of: None,
+                    push,
+                }),
+                ..repository.remote
+            },
+            ..repository
+        }
+    }
+
+    /// The names of the repositories in their order, each with its claim that the person can push.
+    fn listed(proposed: Vec<Repository>, parents: Vec<Repository>) -> Vec<(String, Option<bool>)> {
+        arrange(&GitHubHost::default(), proposed, parents)
+            .into_iter()
+            .map(|repository| {
+                let push = repository.remote.github.and_then(|github| github.push);
+                (repository.name.unwrap().to_string(), push)
+            })
+            .collect()
+    }
+
+    fn names(proposed: Vec<Repository>, parents: Vec<Repository>) -> Vec<String> {
+        listed(proposed, parents)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    fn plain(full_name: &str, remote: &str) -> Repository {
+        repository(full_name, Some(remote), Some(full_name), None)
+    }
+
+    fn fork(full_name: &str, remote: &str, parent: &str) -> Repository {
+        repository(full_name, Some(remote), Some(full_name), Some(parent))
+    }
+
+    /// A parent that the server found.
+    fn found(full_name: &str) -> Repository {
+        repository(full_name, None, Some(full_name), None)
+    }
+
+    // Kills a push claim that the server makes up, or that it drops.
+    #[test]
+    fn only_the_cli_says_whether_the_person_can_push() {
+        let parent = "acme/widgets";
+        let own = claimed(fork("ada/widgets", "origin", parent), Some(true));
+        let own_push = ("ada/widgets".to_owned(), Some(true));
+        assert_eq!(
+            listed(vec![own.clone()], vec![found(parent)]),
+            [(parent.to_owned(), None), own_push.clone()]
+        );
+        for push in [Some(false), None] {
+            assert_eq!(
+                listed(vec![claimed(found(parent), push), own.clone()], Vec::new()),
+                [(parent.to_owned(), push), own_push.clone()]
+            );
+        }
+        // The CLI followed the same redirect, so what it said is of the new name too
+        let moved = repository("ada/old", Some("origin"), Some("acme/new"), None);
+        assert_eq!(
+            listed(vec![claimed(moved, Some(false))], Vec::new()),
+            [
+                ("acme/new".to_owned(), Some(false)),
+                ("ada/old".to_owned(), Some(false))
+            ]
+        );
+    }
+
+    // Kills a parent before `upstream`, one before a repository that is no fork of it, one listed
+    // twice, and one that is lost.
+    #[test]
+    fn a_parent_comes_before_its_fork_and_never_before_upstream() {
+        for (case, proposed, parents, expected) in [
+            (
+                "beside others",
+                vec![
+                    plain("acme/first", "a"),
+                    fork("ada/widgets", "origin", "acme/widgets"),
+                    plain("acme/last", "z"),
+                ],
+                vec![found("acme/widgets")],
+                vec!["acme/first", "acme/widgets", "ada/widgets", "acme/last"],
+            ),
+            (
+                "below upstream",
+                vec![fork("bob/widgets", "upstream", "acme/widgets")],
+                vec![found("acme/widgets")],
+                vec!["bob/widgets", "acme/widgets"],
+            ),
+            (
+                "of 2 forks",
+                vec![
+                    fork("ada/widgets", "origin", "acme/widgets"),
+                    fork("bob/widgets", "bob", "Acme/Widgets"),
+                ],
+                vec![found("acme/widgets")],
+                vec!["acme/widgets", "ada/widgets", "bob/widgets"],
+            ),
+            (
+                "a remote that the CLI listed later",
+                vec![
+                    fork("ada/widgets", "origin", "acme/widgets"),
+                    plain("acme/widgets", "source"),
+                ],
+                vec![],
+                vec!["acme/widgets", "ada/widgets"],
+            ),
+            (
+                "that is a fork too",
+                vec![
+                    fork("ada/widgets", "origin", "bob/widgets"),
+                    fork("bob/widgets", "bob", "acme/widgets"),
+                ],
+                vec![found("acme/widgets")],
+                vec!["acme/widgets", "bob/widgets", "ada/widgets"],
+            ),
+            (
+                // The CLI added this one alone, so its own parent stays in its place
+                "of a parent that is no remote",
+                vec![
+                    repository(
+                        "bob/widgets",
+                        None,
+                        Some("bob/widgets"),
+                        Some("acme/widgets"),
+                    ),
+                    fork("ada/widgets", "origin", "bob/widgets"),
+                    plain("acme/widgets", "source"),
+                ],
+                vec![],
+                vec!["bob/widgets", "ada/widgets", "acme/widgets"],
+            ),
+        ] {
+            assert_eq!(names(proposed, parents), expected, "{case}");
+        }
+    }
+
+    // Kills a moved repository that comes after its old name, that is listed twice, or that loses
+    // the git remotes that lead to it.
+    #[test]
+    fn a_moved_repository_comes_before_its_old_name() {
+        let moved = || repository("ada/old", Some("origin"), Some("acme/new"), None);
+        let new = || plain("Acme/New", "other");
+        for (case, proposed, expected) in [
+            (
+                "alone",
+                vec![plain("acme/first", "a"), moved()],
+                vec!["acme/first", "acme/new", "ada/old"],
+            ),
+            (
+                "with the new name later",
+                vec![moved(), new()],
+                vec!["Acme/New", "ada/old"],
+            ),
+            (
+                "with the new name before",
+                vec![new(), moved()],
+                vec!["Acme/New", "ada/old"],
+            ),
+            (
+                "renamed under its owner",
+                vec![repository(
+                    "acme/old",
+                    Some("origin"),
+                    Some("Acme/new"),
+                    None,
+                )],
+                vec!["acme/old"],
+            ),
+        ] {
+            assert_eq!(names(proposed, Vec::new()), expected, "{case}");
+        }
+        let listed = arrange(&GitHubHost::default(), vec![moved(), new()], Vec::new());
+        assert_eq!(listed[0].remote.remotes[0].as_ref(), "other");
+        // A fork that moved has its parent before both of its names
+        let fork = repository(
+            "ada/old",
+            Some("origin"),
+            Some("bob/new"),
+            Some("acme/widgets"),
+        );
+        assert_eq!(
+            names(vec![fork], vec![found("acme/widgets")]),
+            ["acme/widgets", "bob/new", "ada/old"]
+        );
+    }
+}

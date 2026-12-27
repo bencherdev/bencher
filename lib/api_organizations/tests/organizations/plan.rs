@@ -570,7 +570,7 @@ mod attach {
 #[cfg(feature = "plus")]
 #[expect(clippy::expect_used, clippy::indexing_slicing, reason = "test helpers")]
 mod self_hosted {
-    use std::{collections::HashMap, sync::Arc};
+    use std::sync::Arc;
 
     use bencher_api_tests::{
         LogCapture, TestOrg, TestServer, TestServerOptions, TestUser,
@@ -664,7 +664,7 @@ mod self_hosted {
                     (id, subscription)
                 })
                 .collect(),
-            sessions: HashMap::new(),
+            ..StubObjects::default()
         })
         .await
     }
@@ -1927,11 +1927,11 @@ mod enterprise {
     #[tokio::test]
     async fn pro_becomes_enterprise_by_a_price_swap() {
         let stub = StripeStub::new(StubObjects {
-            subscriptions: HashMap::new(),
             sessions: HashMap::from([(
                 "cs_upgrade".to_owned(),
                 stub::session("cs_upgrade", "sub_plan"),
             )]),
+            ..StubObjects::default()
         })
         .await;
         // Inside the current period of every subscription in the stub.

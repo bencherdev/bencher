@@ -2,6 +2,7 @@
 
 use bencher_billing::{
     Biller, BillingError, HeldLicense, LicenseTerm, LicensedPlan, MeteredPlanBilling,
+    PlanId as SubscriptionPlanId,
 };
 use bencher_json::{
     BareMetalAmount, DateTime, JsonBareMetalAlert, JsonPlan, Jwt, LicensedPlanId, MeteredPlanId,
@@ -17,7 +18,7 @@ use crate::{
     context::{DbConnection, RateLimitingError},
     error::{
         BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
-        resource_not_found_error, resource_write_err, touched,
+        resource_not_found_error, resource_write_err, service_unavailable_error, touched,
     },
     model::{
         organization::{
@@ -51,6 +52,14 @@ pub struct QueryPlan {
 }
 
 impl QueryPlan {
+    /// The subscription that pays for the plan.
+    pub fn subscription(&self) -> Option<SubscriptionPlanId> {
+        self.metered_plan
+            .clone()
+            .map(SubscriptionPlanId::from)
+            .or_else(|| self.licensed_plan.clone().map(SubscriptionPlanId::from))
+    }
+
     pub async fn to_metered_plan(&self, biller: &Biller) -> Result<Option<JsonPlan>, HttpError> {
         let Some(metered_plan_id) = &self.metered_plan else {
             return Ok(None);
@@ -292,6 +301,16 @@ pub fn with_billing_cause(mut http_error: HttpError, error: &BillingError) -> Ht
     sentry::capture_error(cause);
     http_error.internal_message = format!("{}: {cause}", http_error.internal_message);
     http_error
+}
+
+/// The error for a request that needs to know what a plan's subscription is now, which failed with
+/// `error`.
+pub fn billing_unavailable(error: &BillingError) -> HttpError {
+    let http_error = service_unavailable_error(
+        ErrorCode::BillingUnavailable,
+        "The billing provider could not read the plan's subscription",
+    );
+    with_billing_cause(http_error, error)
 }
 
 #[derive(Debug, diesel::Insertable)]
@@ -587,6 +606,32 @@ impl PlanKind {
     }
 }
 
+/// Whether a subscription is still live in Stripe, given its status (`None` when Stripe
+/// reports it gone via a 404).
+///
+/// Live means active, trialing, or in a recoverable dunning state (`past_due` / `unpaid` /
+/// `incomplete` / `paused`): the subscription still exists in Stripe. Not live means gone
+/// (404) or *terminal* (canceled / incomplete-expired). Matched exhaustively so a new
+/// `PlanStatus` forces a decision here.
+///
+/// This answers the single question behind three separate decisions: plan creation blocks on
+/// a live subscription (otherwise it prunes the stale row so the org can re-subscribe),
+/// plan deletion cancels a live subscription (otherwise it skips, since canceling a
+/// gone/terminal one would 404), and a setup offers a plan to an organization without one.
+pub fn subscription_is_live(status: Option<PlanStatus>) -> bool {
+    match status {
+        None | Some(PlanStatus::Canceled | PlanStatus::IncompleteExpired) => false,
+        Some(
+            PlanStatus::Active
+            | PlanStatus::Trialing
+            | PlanStatus::PastDue
+            | PlanStatus::Unpaid
+            | PlanStatus::Incomplete
+            | PlanStatus::Paused,
+        ) => true,
+    }
+}
+
 /// Whether a Bencher Cloud plan at `level` in `status` makes its organization Enterprise: an
 /// Enterprise plan that is active or in its trial.
 pub fn is_enterprise_plan(level: PlanLevel, status: PlanStatus) -> bool {
@@ -614,7 +659,7 @@ mod tests {
     };
     use diesel_migrations::MigrationHarness as _;
 
-    use super::{PlanKind, is_enterprise_plan};
+    use super::{PlanKind, is_enterprise_plan, subscription_is_live};
     use crate::{
         model::organization::license::OrganizationLicense, run_migrations, test_util::setup_test_db,
     };
@@ -833,5 +878,27 @@ mod tests {
     fn every_license_is_paid() {
         assert!(PlanKind::Licensed(OrganizationLicense::test()).is_paid());
         assert!(!PlanKind::None.is_paid());
+    }
+
+    #[test]
+    fn subscription_is_live_decides() {
+        // Gone in Stripe (404) or terminal: not live, so plan creation prunes the stale row
+        // and plan deletion skips canceling.
+        assert!(!subscription_is_live(None));
+        assert!(!subscription_is_live(Some(PlanStatus::Canceled)));
+        assert!(!subscription_is_live(Some(PlanStatus::IncompleteExpired)));
+        // Active, trialing, or recoverable (dunning) still exists in Stripe: live, so plan
+        // creation blocks (never orphan a live subscription and let the org create a
+        // duplicate) and plan deletion cancels.
+        for status in [
+            PlanStatus::Active,
+            PlanStatus::Trialing,
+            PlanStatus::PastDue,
+            PlanStatus::Unpaid,
+            PlanStatus::Incomplete,
+            PlanStatus::Paused,
+        ] {
+            assert!(subscription_is_live(Some(status)));
+        }
     }
 }

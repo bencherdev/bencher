@@ -11,11 +11,11 @@
 
 use bencher_api_tests::{
     LogCapture, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
-    helpers::{insert_licensed_plan, insert_metered_plan, post_metrics},
+    helpers::{cli_authorization, insert_licensed_plan, insert_metered_plan, post_metrics},
     license::{DAY, after, sign_license, stripe_cloud},
     stripe_stub::{self as stub, ENTERPRISE_PRODUCT, StripeStub, StubObjects, pro_item},
 };
-use bencher_json::OrganizationUuid;
+use bencher_json::{OAuthAuthorizationUuid, OrganizationUuid};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -179,6 +179,8 @@ struct Cloud {
     report: String,
     /// An upload of the report that holds every byte it declared.
     upload: String,
+    /// What `bencher init` proposes to set up.
+    setup: OAuthAuthorizationUuid,
 }
 
 impl Cloud {
@@ -221,6 +223,7 @@ impl Cloud {
         let now = server.now();
         let license = sign_license(licensed.uuid, 500, now, after(now, 365 * DAY));
         insert_licensed_plan(&server, &licensed, SUBSCRIPTION, &license);
+        let setup = propose(&server);
         Self {
             server,
             log,
@@ -231,6 +234,7 @@ impl Cloud {
             project,
             report,
             upload,
+            setup,
         }
     }
 
@@ -247,6 +251,7 @@ impl Cloud {
             .map(|org| format!("/v0/organizations/{}", org.slug));
         let project = format!("/v0/projects/{}", self.project.slug);
         let uploads = format!("{project}/reports/{}/uploads", self.report);
+        let setup = format!("/v0/oauth/authorizations/{}", self.setup);
         let now = self.server.now();
         let report = json!({
             "branch": "main",
@@ -288,6 +293,7 @@ impl Cloud {
             post("/v0/run".to_owned(), run, NO_SUBSCRIPTION),
             put(format!("{uploads}/{}", self.upload), finish, NO_PLAN),
             post(uploads, upload, NO_PLAN),
+            get(format!("{setup}/setup"), UNAVAILABLE),
             delete(metered.clone(), UNAVAILABLE),
             delete(format!("{metered}/plan"), UNAVAILABLE),
         ]
@@ -348,6 +354,15 @@ impl Cloud {
         .chain(sent)
         .collect()
     }
+}
+
+/// A request of the Bencher CLI to connect, with a setup.
+fn propose(server: &TestServer) -> OAuthAuthorizationUuid {
+    let proposal = json!({ "repositories": [], "name": "widgets", "workflow_projects": [] });
+    let proposal = serde_json::from_value(proposal).expect("Invalid proposal");
+    cli_authorization()
+        .insert_with_setup(&mut server.db_conn(), proposal, server.now())
+        .expect("Failed to insert the setup")
 }
 
 /// Everything a person can read in an answer: its body, and the title and the body of the issue

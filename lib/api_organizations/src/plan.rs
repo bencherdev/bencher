@@ -1,8 +1,6 @@
 #![cfg(feature = "plus")]
 
-use bencher_billing::{
-    AttachError, Attachment, Biller, BillingError, PlanId as SubscriptionPlanId,
-};
+use bencher_billing::{AttachError, Attachment, Biller};
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
     SecretBody,
@@ -20,13 +18,15 @@ use bencher_schema::{
     context::ApiContext,
     error::{
         BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
-        resource_conflict_error, resource_not_found_err, resource_write_err,
-        service_unavailable_error, touched,
+        resource_conflict_error, resource_not_found_err, resource_write_err, touched,
     },
     model::{
         organization::{
             QueryOrganization,
-            plan::{InsertPlan, QueryPlan, with_billing_cause},
+            plan::{
+                InsertPlan, QueryPlan, billing_unavailable, subscription_is_live,
+                with_billing_cause,
+            },
         },
         user::{
             admin::AdminUser,
@@ -380,16 +380,6 @@ fn attach_http_error(error: AttachError) -> HttpError {
     }
 }
 
-/// The error for a request that needs to know what a plan's subscription is now, which failed with
-/// `error`.
-fn billing_unavailable(error: &BillingError) -> HttpError {
-    let http_error = service_unavailable_error(
-        ErrorCode::BillingUnavailable,
-        "The billing provider could not read the plan's subscription",
-    );
-    with_billing_cause(http_error, error)
-}
-
 /// Refuse a subscription that a plan row already holds, as a Bencher Cloud plan or as a
 /// Self-Hosted deal, before the attach names it for another organization in Stripe.
 async fn refuse_attached_subscription(
@@ -478,17 +468,7 @@ async fn portal_inner(
         .map_err(resource_not_found_err!(Plan, query_organization))?;
     let biller = context.biller()?;
 
-    let Some(plan_id) = query_plan
-        .metered_plan
-        .clone()
-        .map(SubscriptionPlanId::from)
-        .or_else(|| {
-            query_plan
-                .licensed_plan
-                .clone()
-                .map(SubscriptionPlanId::from)
-        })
-    else {
+    let Some(plan_id) = query_plan.subscription() else {
         return Err(issue_error(
             "Failed to find subscription for billing portal",
             &format!(
@@ -540,17 +520,7 @@ pub(crate) async fn refuse_enterprise_delete(
     else {
         return Ok(());
     };
-    let Some(plan_id) = query_plan
-        .metered_plan
-        .clone()
-        .map(SubscriptionPlanId::from)
-        .or_else(|| {
-            query_plan
-                .licensed_plan
-                .clone()
-                .map(SubscriptionPlanId::from)
-        })
-    else {
+    let Some(plan_id) = query_plan.subscription() else {
         return Ok(());
     };
     // A transient Stripe error surfaces as 503, so it never lets a contract end.
@@ -628,32 +598,6 @@ fn plan_conflict(query_organization: &QueryOrganization, query_plan: QueryPlan) 
         (query_organization.clone(), query_plan),
         "Organization already has a plan",
     )
-}
-
-/// Whether a subscription is still live in Stripe, given its status (`None` when Stripe
-/// reports it gone via a 404).
-///
-/// Live means active, trialing, or in a recoverable dunning state (`past_due` / `unpaid` /
-/// `incomplete` / `paused`): the subscription still exists in Stripe. Not live means gone
-/// (404) or *terminal* (canceled / incomplete-expired). Matched exhaustively so a new
-/// `PlanStatus` forces a decision here.
-///
-/// This answers the single question behind two separate decisions: plan creation blocks on
-/// a live subscription (otherwise it prunes the stale row so the org can re-subscribe), and
-/// plan deletion cancels a live subscription (otherwise it skips, since canceling a
-/// gone/terminal one would 404).
-fn subscription_is_live(status: Option<PlanStatus>) -> bool {
-    match status {
-        None | Some(PlanStatus::Canceled | PlanStatus::IncompleteExpired) => false,
-        Some(
-            PlanStatus::Active
-            | PlanStatus::Trialing
-            | PlanStatus::PastDue
-            | PlanStatus::Unpaid
-            | PlanStatus::Incomplete
-            | PlanStatus::Paused,
-        ) => true,
-    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -832,9 +776,7 @@ mod tests {
     use bencher_billing::{AttachError, AttachRefusal, BillingCause};
     use bencher_json::{PlanLevel, PlanStatus};
 
-    use super::{
-        attach_http_error, delete_ends_a_contract, refuse_self_serve_cancel, subscription_is_live,
-    };
+    use super::{attach_http_error, delete_ends_a_contract, refuse_self_serve_cancel};
 
     // Fails if deleting an organization goes ahead while its Enterprise plan is live in any status,
     // or is refused for a Pro plan, or for an Enterprise plan that has ended or that Stripe no
@@ -892,27 +834,5 @@ mod tests {
         );
         assert_eq!(status(AttachError::NotFound(cause())), 404);
         assert_eq!(status(AttachError::Billing(cause())), 500);
-    }
-
-    #[test]
-    fn subscription_is_live_decides() {
-        // Gone in Stripe (404) or terminal: not live, so plan creation prunes the stale row
-        // and plan deletion skips canceling.
-        assert!(!subscription_is_live(None));
-        assert!(!subscription_is_live(Some(PlanStatus::Canceled)));
-        assert!(!subscription_is_live(Some(PlanStatus::IncompleteExpired)));
-        // Active, trialing, or recoverable (dunning) still exists in Stripe: live, so plan
-        // creation blocks (never orphan a live subscription and let the org create a
-        // duplicate) and plan deletion cancels.
-        for status in [
-            PlanStatus::Active,
-            PlanStatus::Trialing,
-            PlanStatus::PastDue,
-            PlanStatus::Unpaid,
-            PlanStatus::Incomplete,
-            PlanStatus::Paused,
-        ] {
-            assert!(subscription_is_live(Some(status)));
-        }
     }
 }

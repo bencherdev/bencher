@@ -228,14 +228,18 @@ dependencies = [
  "bencher_cimd",
  "bencher_egress",
  "bencher_endpoint",
+ "bencher_github_client",
  "bencher_json",
  "bencher_otel",
+ "bencher_rbac",
  "bencher_schema",
  "bencher_token",
  "diesel",
  "dropshot",
+ "futures-concurrency",
  "http",
  "jsonwebtoken",
+ "oso",
  "reqwest",
  "rustls",
  "schemars 0.8.22",
@@ -1237,6 +1241,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]

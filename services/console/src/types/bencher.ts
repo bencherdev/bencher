@@ -4142,6 +4142,101 @@ export interface JsonSetupCi {
 	job: SetupCiJob;
 }
 
+/** Who can see a repository, as the server itself reads it. */
+export enum RepositoryVisibility {
+	Public = "public",
+	Private = "private",
+	/** The server cannot read the repository. */
+	Unknown = "unknown",
+}
+
+/** A repository that a setup can be for. */
+export interface JsonSetupRepository {
+	repository: RepositoryUrl;
+	/** The names of the git remotes that lead there. */
+	remotes: SetupRemoteName[];
+	/** Whether it is on this server's GitHub. */
+	github: boolean;
+	visibility: RepositoryVisibility;
+	/** Whether an approval can give its CI access without a key. */
+	ci: boolean;
+}
+
+/** Whether an organization can have a private project. */
+export enum SetupPrivate {
+	/** It can have one now. */
+	Available = "available",
+	/** It can once the reader buys a plan for it. */
+	Upgrade = "upgrade",
+	/** It has a plan that is not active, as when a payment failed, so nobody can buy another one. */
+	Inactive = "inactive",
+	/** It cannot, and the reader cannot change that here. */
+	Unavailable = "unavailable",
+}
+
+/** An organization that a setup can be for. */
+export interface JsonSetupOrganization {
+	/** Absent for the personal organization that the setup makes. */
+	uuid?: Uuid;
+	name: ResourceName;
+	slug?: Slug;
+	/** Whether the reader can make a project here. */
+	create: boolean;
+	/** Absent on a server that sells no plans. */
+	plan?: PlanLevel;
+	private: SetupPrivate;
+	/** Whether the plan that the reader can buy starts with a free trial. */
+	trial: boolean;
+}
+
+/** Why a project matches a proposed setup. */
+export enum SetupMatch {
+	/** The command names the project. */
+	Flag = "flag",
+	/** The project's repository is one of the proposed ones. */
+	Repository = "repository",
+	/** A workflow of the checkout names the project, and its repository is another one, or none. */
+	Workflow = "workflow",
+}
+
+/** An existing project that a setup can be for. */
+export interface JsonSetupProject {
+	uuid: Uuid;
+	name: ResourceName;
+	slug: Slug;
+	organization: Uuid;
+	visibility: Visibility;
+	/** The repository of the project, if it has one. */
+	repository?: RepositoryUrl;
+	matched: SetupMatch;
+	/** How CI of the proposed repository reaches the project. */
+	ci: JsonSetupCi;
+}
+
+/** What the reader of a proposed setup can choose from. */
+export interface JsonSetupOptions {
+	/** The repositories, the proposed one first. */
+	repositories: JsonSetupRepository[];
+	/**
+	 * The organizations of a new project, the best one first, and then the organization of each
+	 * project where the reader cannot make another one.
+	 */
+	organizations: JsonSetupOrganization[];
+	/** The projects that match and that the reader can manage, the best match first. */
+	projects: JsonSetupProject[];
+	/**
+	 * The projects that the proposal names and that the reader cannot manage, or that do not
+	 * exist.
+	 */
+	no_access: ProjectResourceId[];
+	/** The name that a new project gets. */
+	new_name: ResourceName;
+	/** What is selected at first. */
+	selected: JsonSetupChoice;
+	/** Whether this server sells plans. */
+	plans: boolean;
+}
+
 /**
  * What a link did: signed in, or, in a browser that did not ask for it, named the address it signs
  * in to and changed nothing, until the reader confirms.

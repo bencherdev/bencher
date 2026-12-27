@@ -33,6 +33,7 @@ slog.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 url.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 bencher_valid = { workspace = true, features = ["test-clock"] }

@@ -6,7 +6,14 @@
     reason = "test support, where any error fails the test"
 )]
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use aws_lc_rs::{
     encoding::{AsDer as _, Pkcs8V1Der},
@@ -21,7 +28,7 @@ use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::{TcpListener, TcpStream},
     sync::Notify,
-    task::JoinHandle,
+    task::{JoinHandle, JoinSet},
 };
 use url::Url;
 
@@ -162,6 +169,58 @@ impl Unscripted {
             held,
             release,
         }
+    }
+}
+
+/// A loopback server that answers each request by its path, for a client that sends several at once.
+/// Every path that it does not have is a 404.
+pub struct ByPath {
+    base: Url,
+    requests: Arc<AtomicUsize>,
+    _task: JoinSet<()>,
+}
+
+impl ByPath {
+    /// `answers` has the status and the JSON body for each path under the base.
+    pub async fn start(answers: HashMap<String, (u16, String)>) -> Self {
+        let Unscripted { listener, base } = Unscripted::bind().await;
+        let root = base.path().to_owned();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&requests);
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let received = read_request(&mut stream).await;
+                counted.fetch_add(1, Ordering::SeqCst);
+                let path = received.request_line().split(' ').nth(1).unwrap();
+                let (status, body) = path
+                    .strip_prefix(root.as_str())
+                    .and_then(|path| answers.get(path).cloned())
+                    .unwrap_or_else(|| (404, "{}".to_owned()));
+                let response = format!(
+                    "HTTP/1.1 {status} Status\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+        });
+        Self {
+            base,
+            requests,
+            _task: task,
+        }
+    }
+
+    /// How many requests came in.
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+
+    /// The base ends in a path with no trailing slash, so a URL built with `Url::join` misses it.
+    pub fn base(&self) -> Url {
+        self.base.clone()
     }
 }
 

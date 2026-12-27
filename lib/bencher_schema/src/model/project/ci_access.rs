@@ -110,6 +110,15 @@ impl QueryCiAccess {
                 .is_none_or(|expiration| now.timestamp() < expiration.timestamp())
     }
 
+    /// When the access stopped working, or will if no job uses it before. The end of one that had
+    /// run out unused changes nothing.
+    pub(super) fn stop(&self) -> Option<DateTime> {
+        [self.ended, self.expiration()]
+            .into_iter()
+            .flatten()
+            .min_by_key(DateTime::timestamp)
+    }
+
     fn is_of(&self, issuer: &GitHubActionsIssuer, repository_id: GitHubRepositoryId) -> bool {
         self.issuer == *issuer && self.repository_id == repository_id
     }
@@ -747,7 +756,7 @@ impl CiGrant {
     pub async fn read(
         context: &ApiContext,
         project_id: Option<ProjectId>,
-        user_id: UserId,
+        query_user: &QueryUser,
         approved: &JsonNewCiAccess,
     ) -> Result<Result<Self, NoCiGrant>, HttpError> {
         let issuer = match Self::issuer(context).await? {
@@ -761,7 +770,7 @@ impl CiGrant {
             return Ok(Err(NoCiGrant::GitHubUnreachable));
         }
         let grant = |repository_id, owner_id, full_name| Self {
-            user_id,
+            user_id: query_user.id,
             issuer: issuer.clone(),
             repository_id,
             owner_id,
@@ -790,7 +799,10 @@ impl CiGrant {
                 linked.full_name.clone(),
             )));
         }
-        let Ok(read) = actions.read_repository(now, &approved.repository).await else {
+        let Ok(read) = actions
+            .read_repository(now, query_user.uuid.into(), &approved.repository)
+            .await
+        else {
             return Ok(Err(NoCiGrant::GitHubUnreachable));
         };
         // Not before GitHub's answer: the person tries again after none, and the link must then

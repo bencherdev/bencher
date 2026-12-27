@@ -45,6 +45,9 @@ pub(super) struct UserRateLimiterSnapshot {
     pub organizations: GenericRateLimiterSnapshot<UserUuid>,
     pub invites: GenericRateLimiterSnapshot<UserUuid>,
     pub runs: GenericRateLimiterSnapshot<UserUuid>,
+    /// Missing from a snapshot saved before the limit existed.
+    #[serde(default)]
+    pub repository_reads: GenericRateLimiterSnapshot<UserUuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -112,6 +115,7 @@ mod tests {
                 organizations: empty_limiter_snapshot(),
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
+                repository_reads: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -217,6 +221,7 @@ mod tests {
                 organizations: empty_limiter_snapshot(),
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
+                repository_reads: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -304,6 +309,7 @@ mod tests {
                 organizations: window_sized_limiter_snapshot(user, now_secs),
                 invites: window_sized_limiter_snapshot(user, now_secs),
                 runs: window_sized_limiter_snapshot(user, now_secs),
+                repository_reads: window_sized_limiter_snapshot(user, now_secs),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: window_sized_limiter_snapshot(project, now_secs),
@@ -355,6 +361,7 @@ mod tests {
                 organizations: empty_limiter_snapshot(),
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
+                repository_reads: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -385,6 +392,7 @@ mod tests {
         limiter.create_organization(user).unwrap();
         limiter.user_invite(user).unwrap();
         limiter.claimed_run(user).unwrap();
+        limiter.repository_read(user).unwrap();
         limiter.project_request(project).unwrap();
         limiter.project_run(project).unwrap();
         limiter.runner_request(runner).unwrap();
@@ -422,6 +430,7 @@ mod tests {
         limiter.create_organization(user).unwrap();
         limiter.user_invite(user).unwrap();
         limiter.claimed_run(user).unwrap();
+        limiter.repository_read(user).unwrap();
         limiter.project_request(project).unwrap();
         limiter.project_run(project).unwrap();
         limiter.runner_request(RunnerUuid::new()).unwrap();
@@ -550,8 +559,65 @@ mod tests {
         assert_eq!(sent(&RateLimiting::max()), 100);
     }
 
-    // A snapshot saved before the per-address limit, or the one of browser sessions, existed still
-    // loads.
+    // Kills a limit on the reads of an hour or of a day that is another one, or that a restart
+    // forgets: 1 person could then use up what GitHub lets the whole server read.
+    #[test]
+    fn repository_reads_of_an_hour_and_a_day_survive_a_restart() {
+        use crate::context::RateLimiting;
+
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let user = UserUuid::from(uuid::Uuid::nil());
+        let now_secs = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        for (window, bucket_secs, age_secs, limit) in [
+            ("hour", 5 * 60, 2 * 60, 32),
+            ("day", 2 * 60 * 60, 2 * 60 * 60, 128),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = dir.path().join("bencher.db");
+            let snapshot_path = dir.path().join("rate_limiting.json");
+            RateLimiting::default().save(&db_path, &log).unwrap();
+            let saved = std::fs::read_to_string(&snapshot_path).unwrap();
+            let mut json: serde_json::Value = serde_json::from_str(&saved).unwrap();
+            let bucket = bencher_rate_limiter::epoch_bucket(now_secs - age_secs, bucket_secs);
+            json["user"]["repository_reads"][window]["events"][user.to_string()] =
+                serde_json::json!([[bucket, limit - 1]]);
+            std::fs::write(&snapshot_path, json.to_string()).unwrap();
+
+            let restored = RateLimiting::default();
+            restored.load(&db_path, &log).unwrap();
+            restored.repository_read(user).expect(window);
+            restored.repository_read(user).expect_err(window);
+        }
+    }
+
+    // Kills a refused read that counts: a person who tries again would use up the hour and the day
+    // with no read made.
+    #[test]
+    fn a_refused_repository_read_uses_up_nothing() {
+        use crate::context::RateLimiting;
+
+        let limiter = RateLimiting::default();
+        let user = UserUuid::from(uuid::Uuid::nil());
+        for _ in 0..16 {
+            limiter.repository_read(user).unwrap();
+        }
+        for _ in 0..100 {
+            limiter.repository_read(user).unwrap_err();
+        }
+
+        let GenericRateLimiterSnapshot { minute, hour, day } =
+            limiter.user.snapshot().repository_reads;
+        for window in [minute, hour, day] {
+            let counted: u32 = window.events[&user].iter().map(|(_, count)| count).sum();
+            assert_eq!(counted, 16);
+        }
+    }
+
+    // A snapshot saved before any 1 of the newer limits existed still loads, and so does one from
+    // before all of them.
     #[test]
     fn load_a_snapshot_without_the_newer_limits() {
         use crate::context::RateLimiting;
@@ -565,35 +631,38 @@ mod tests {
         limiter.public_request(ip).unwrap();
         limiter.save(&db_path, &log).unwrap();
         let snapshot_path = dir.path().join("rate_limiting.json");
-        let mut json: serde_json::Value =
+        let saved: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&snapshot_path).unwrap()).unwrap();
-        for limit in [
-            "sign_in_email",
-            "sign_in_email_ceiling",
-            "fresh_sign_in_email_ceiling",
-            "self_hosted_stats_email",
-        ] {
-            json.as_object_mut().unwrap().remove(limit).unwrap();
-        }
-        json["user"]
-            .as_object_mut()
-            .unwrap()
-            .remove("session_requests")
-            .unwrap();
-        std::fs::write(&snapshot_path, json.to_string()).unwrap();
+        // Each with the JSON pointer of what holds it.
+        let newer = [
+            ("", "sign_in_email"),
+            ("", "sign_in_email_ceiling"),
+            ("", "fresh_sign_in_email_ceiling"),
+            ("", "self_hosted_stats_email"),
+            ("/user", "session_requests"),
+            ("/user", "repository_reads"),
+        ];
+        for missing in newer.chunks(1).chain([newer.as_slice()]) {
+            let mut json = saved.clone();
+            for (holder, limit) in missing {
+                let holder = json.pointer_mut(holder).unwrap();
+                holder.as_object_mut().unwrap().remove(*limit).unwrap();
+            }
+            std::fs::write(&snapshot_path, json.to_string()).unwrap();
 
-        let restored = RateLimiting::default();
-        restored.load(&db_path, &log).unwrap();
-        restored.save(&db_path, &log).unwrap();
-        let snap: RateLimitingSnapshot =
-            serde_json::from_str(&std::fs::read_to_string(&snapshot_path).unwrap()).unwrap();
-        assert!(
-            snap.public
-                .requests
-                .minute
-                .events
-                .contains_key(&IpKey::from(ip))
-        );
+            let restored = RateLimiting::default();
+            restored.load(&db_path, &log).unwrap();
+            assert!(
+                restored
+                    .snapshot()
+                    .public
+                    .requests
+                    .minute
+                    .events
+                    .contains_key(&IpKey::from(ip)),
+                "{missing:?}"
+            );
+        }
     }
 
     #[test]

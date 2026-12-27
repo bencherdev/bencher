@@ -165,14 +165,9 @@ async fn put_inner(
         .map_err(resource_not_found_err!(CiAccess, query_project))?;
         (approved.repository_id, approved.owner_id) = claims.unzip();
     }
-    let grant = CiGrant::read(
-        context,
-        Some(query_project.id),
-        auth_user.user.id,
-        &approved,
-    )
-    .await?
-    .map_err(|reason| no_grant(context, &approved, reason))?;
+    let grant = CiGrant::read(context, Some(query_project.id), &auth_user.user, &approved)
+        .await?
+        .map_err(|reason| no_grant(context, &approved, reason))?;
 
     let other = if approved.replace {
         OtherRepository::Replace
