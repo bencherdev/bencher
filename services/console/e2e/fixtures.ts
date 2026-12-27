@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { Agent } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import {
 	type BrowserContext,
@@ -231,6 +232,11 @@ const setProved = (session: string, seconds: number) => {
 		db.close();
 	}
 };
+
+// A server that stalls past its limit on idle connections closes them once it goes on, with any
+// request that came meanwhile unread. Chromium sends such a request again by itself; Node does not,
+// so none of Playwright's own requests (`request`, `page.request`, `route.fetch`) uses a connection twice.
+Agent.prototype.keepSocketAlive = () => false;
 
 export const test = base.extend<{
 	freezeClock: boolean;
