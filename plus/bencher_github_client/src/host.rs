@@ -25,6 +25,19 @@ static GITHUB_COM_API: LazyLock<Url> = LazyLock::new(|| {
         .expect("Invalid GitHub API URL")
 });
 
+#[expect(
+    clippy::expect_used,
+    reason = "constant URL literal, infallible at runtime"
+)]
+static GITHUB_COM_ACTIONS: LazyLock<Url> = LazyLock::new(|| {
+    "https://token.actions.githubusercontent.com"
+        .parse()
+        .expect("Invalid GitHub Actions issuer URL")
+});
+
+/// Where an issuer publishes the keys that sign its tokens.
+pub(crate) const KEY_SET_PATH: [&str; 2] = [".well-known", "jwks"];
+
 /// The GitHub instance the server's GitHub App lives on, named by its web root: github.com, or a
 /// GitHub Enterprise Server. Every other GitHub URL derives from the root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +90,24 @@ impl GitHubHost {
         }
     }
 
+    /// Who issues the tokens of the host's GitHub Actions jobs. An enterprise on github.com can
+    /// have an issuer of its own, which is another one.
+    pub fn actions_issuer(&self) -> GitHubActionsIssuer {
+        GitHubActionsIssuer(self.actions().as_str().trim_end_matches('/').to_owned())
+    }
+
+    pub(crate) fn actions_key_set(&self) -> Url {
+        join_path(&self.actions(), &KEY_SET_PATH)
+    }
+
+    fn actions(&self) -> Url {
+        if self.is_github_com() {
+            GITHUB_COM_ACTIONS.clone()
+        } else {
+            join_path(&self.root, &["_services", "token"])
+        }
+    }
+
     pub fn authorize(&self) -> Url {
         join_path(&self.root, &["login", "oauth", "authorize"])
     }
@@ -98,6 +129,23 @@ impl GitHubHost {
         join_path(&self.root, &[full_name.owner(), full_name.name()])
     }
 
+    /// The repository of this host at `url`, if it is one. A page below a repository is none, and
+    /// `http` and `https` are the same host, since a git remote does not say which the web has.
+    pub fn repository_name(&self, url: &Url) -> Option<GitHubRepositoryName> {
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host_str() != self.root.host_str()
+            || url.port() != self.root.port()
+        {
+            return None;
+        }
+        url.path()
+            .strip_prefix(self.root.path().trim_end_matches('/'))?
+            .strip_prefix('/')?
+            .trim_end_matches('/')
+            .parse()
+            .ok()
+    }
+
     pub fn user(&self, login: &NonEmpty) -> Url {
         join_path(&self.root, &[login.as_ref()])
     }
@@ -111,6 +159,22 @@ impl GitHubHost {
 impl fmt::Display for GitHubHost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.root.as_str().trim_end_matches('/'))
+    }
+}
+
+/// The `iss` claim of every OIDC token that a host's GitHub Actions jobs get, as GitHub writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubActionsIssuer(String);
+
+impl AsRef<str> for GitHubActionsIssuer {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for GitHubActionsIssuer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -201,6 +265,95 @@ mod tests {
             "https://github.com/enterprise",
         ] {
             assert!(!host(root).is_github_com(), "{root}");
+        }
+    }
+
+    // Kills an issuer with a slash at its end, one that another spelling of the root changes, and a
+    // GitHub Enterprise Server issued for by github.com or without its port or its path.
+    #[test]
+    fn each_host_has_one_actions_issuer() {
+        for (root, expected) in [
+            (
+                "https://github.com",
+                "https://token.actions.githubusercontent.com",
+            ),
+            (
+                "https://GitHub.com:443/",
+                "https://token.actions.githubusercontent.com",
+            ),
+            (
+                "https://github.example.com/",
+                "https://github.example.com/_services/token",
+            ),
+            (
+                "http://github.example.com:8080/enterprise/",
+                "http://github.example.com:8080/enterprise/_services/token",
+            ),
+        ] {
+            assert_eq!(host(root).actions_issuer().as_ref(), expected, "{root}");
+        }
+    }
+
+    // Kills a repository of another host or port taken as this host's own, a name read from past the
+    // root or from a page below the repository, and one refused for a slash at its end or for the
+    // scheme alone, which a normal form of the URL does not keep.
+    #[test]
+    fn only_a_repository_of_the_host_has_a_name() {
+        let github_com = GitHubHost::default();
+        let enterprise = host("http://github.example.com:8080/enterprise");
+        for (url, on_github_com, on_enterprise) in [
+            (
+                "https://github.com/Octo-Cat/hello.world",
+                Some("Octo-Cat/hello.world"),
+                None,
+            ),
+            (
+                "https://GitHub.com:443/octo-cat/repo/",
+                Some("octo-cat/repo"),
+                None,
+            ),
+            (
+                "http://github.com/octo-cat/repo",
+                Some("octo-cat/repo"),
+                None,
+            ),
+            ("ssh://github.com/octo-cat/repo", None, None),
+            ("https://github.com:8443/octo-cat/repo", None, None),
+            ("https://www.github.com/octo-cat/repo", None, None),
+            ("https://gitlab.com/octo-cat/repo", None, None),
+            (
+                "https://github.com@elsewhere.example/octo-cat/repo",
+                None,
+                None,
+            ),
+            ("https://github.com/octo-cat", None, None),
+            ("https://github.com/", None, None),
+            ("https://github.com/octo-cat/repo/pull/2", None, None),
+            ("https://github.com/octo-cat//repo", None, None),
+            ("https://github.com/octo-cat/re%2Fpo", None, None),
+            ("data:text/plain,octo-cat/repo", None, None),
+            (
+                "https://github.example.com:8080/enterprise/octo-cat/repo",
+                None,
+                Some("octo-cat/repo"),
+            ),
+            ("https://github.example.com:8080/octo-cat/repo", None, None),
+            (
+                "https://github.example.com:8080/other/octo-cat/repo",
+                None,
+                None,
+            ),
+            (
+                "https://github.example.com/enterprise/octo-cat/repo",
+                None,
+                None,
+            ),
+        ] {
+            let url = url.parse().unwrap();
+            for (host, expected) in [(&github_com, on_github_com), (&enterprise, on_enterprise)] {
+                let name = host.repository_name(&url).map(String::from);
+                assert_eq!(name.as_deref(), expected, "{url} on {host}");
+            }
         }
     }
 

@@ -41,7 +41,7 @@ pub use disk::Disk;
 pub use entitlements::Entitlements;
 pub use github::{
     GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission,
-    GitHubIssueNumber, GitHubRepositoryId, GitHubRepositoryName,
+    GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName,
 };
 pub use grace_period::GracePeriod;
 pub use heartbeat_timeout::HeartbeatTimeout;

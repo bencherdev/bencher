@@ -2000,7 +2000,7 @@ fn repositories(repositories: &[(u64, bool)]) -> (u16, String) {
         .iter()
         .map(|(id, push)| {
             format!(
-                r#"{{"id": {id}, "name": "repo-{id}", "full_name": "octo-cat/repo-{id}", "owner": {{"login": "octo-cat"}}, "permissions": {{"push": {push}, "pull": true}}}}"#
+                r#"{{"id": {id}, "name": "repo-{id}", "full_name": "octo-cat/repo-{id}", "owner": {{"login": "octo-cat", "id": 1}}, "permissions": {{"push": {push}, "pull": true}}}}"#
             )
         })
         .collect();
