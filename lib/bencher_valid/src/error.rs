@@ -150,6 +150,28 @@ pub enum ValidError {
     #[error("Invalid GitHub App slug: {0}")]
     GitHubAppSlug(String),
 
+    // A git remote can hold a credential in its URL, and in a name that is a URL. So these errors
+    // leave the value out.
+    #[cfg(feature = "plus")]
+    #[error(
+        "Failed to validate repository URL: expected `https://<host>/<path>` with no credential, query, fragment, or `.git`"
+    )]
+    RepositoryUrl,
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate repository key: expected a repository URL in lowercase")]
+    RepositoryKey,
+    #[cfg(feature = "plus")]
+    #[error(
+        "Failed to validate git remote name: expected at most 64 printable ASCII characters that `git remote add` takes"
+    )]
+    SetupRemoteName,
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate coding agent: {0:?}")]
+    SetupAgent(String),
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate setup directory: {0:?}")]
+    SetupDirectory(String),
+
     #[cfg(feature = "plus")]
     #[error("Failed to validate architecture: {0}")]
     Architecture(String),

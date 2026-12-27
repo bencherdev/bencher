@@ -841,6 +841,14 @@ export type ProjectResourceId = Uuid | Slug;
 /** The state a provider's round trip carries, which finds the sign-in's row. */
 export type ProviderState = string;
 
+/**
+ * A repository on a git host, by the one URL that all of its remote URLs share.
+ * 
+ * The form is `https://<host>[:port]/<path>`: a lowercase host, no user info, no default port, no
+ * `.git`, and one percent-encoding. Any other form is refused.
+ */
+export type RepositoryUrl = string;
+
 export type RunContext = Record<string, string>;
 
 export type RunnerKey = string;
@@ -849,6 +857,28 @@ export type RunnerKey = string;
 export type RunnerResourceId = Uuid | Slug;
 
 export type Secret = string;
+
+/**
+ * The coding agent that runs `bencher init`, by its slug, such as `claude-code`: 1 to 32
+ * lowercase ASCII letters, digits, or `-`, starting with a letter.
+ */
+export type SetupAgent = string;
+
+/**
+ * The directory of a setup, relative to the root of its repository.
+ * 
+ * It has `/` separators on every system, so a `\` is refused. No part is empty, `.`, or `..`,
+ * and none has a control character. It is at most 255 bytes.
+ */
+export type SetupDirectory = string;
+
+/**
+ * The name of a git remote, such as `origin`: 1 to 64 printable ASCII characters that
+ * `git remote add` takes as a name.
+ * 
+ * Git can also keep a remote under its URL, which can hold a credential. That is no name here.
+ */
+export type SetupRemoteName = string;
 
 export type Sha256 = string;
 
@@ -3816,6 +3846,62 @@ export interface JsonSession {
 	method: SessionMethod;
 	created: string;
 	expiration: string;
+}
+
+/** What a person chose for a proposed setup. */
+export interface JsonSetupChoice {
+	/** The repository, unless the checkout has no remote. */
+	repository?: RepositoryUrl;
+	/** An existing project. Then `organization`, `name`, and `visibility` are absent. */
+	project?: Uuid;
+	/** The organization of a new project. Absent for a person who has none. */
+	organization?: Uuid;
+	/** The name of a new project. */
+	name?: ResourceName;
+	/** The visibility of a new project. */
+	visibility?: Visibility;
+	/** Buy Pro for the organization first. */
+	pro?: boolean;
+}
+
+/** What the GitHub CLI said about a repository. */
+export interface JsonSetupGitHub {
+	id: number;
+	owner_id: number;
+	private: boolean;
+	/** The parent of a fork. */
+	fork_of?: RepositoryUrl;
+	/** Whether the person can push to the repository, if GitHub said. */
+	push?: boolean;
+}
+
+/** A repository that the git remotes of a checkout lead to. */
+export interface JsonSetupRemote {
+	repository: RepositoryUrl;
+	/**
+	 * The names of the git remotes that lead there. At most 8, each once. The parent of a fork
+	 * has none if no remote leads to it.
+	 */
+	remotes: SetupRemoteName[];
+	/** What the GitHub CLI said about it, only for a repository on this server's GitHub. */
+	github?: JsonSetupGitHub;
+}
+
+/** What `bencher init` proposes to set up. Every value is a claim from the caller's machine. */
+export interface JsonSetupProposal {
+	/** The repositories of the git remotes, the proposed one first. At most 8, each once. */
+	repositories: JsonSetupRemote[];
+	default_branch?: BranchName;
+	/** The name for a new project: the repository's name, or its directory's if it has no remote. */
+	name: ResourceName;
+	/** The directory below the repository's root where the command ran, if any. */
+	directory?: SetupDirectory;
+	/** The project that the command names. */
+	project?: ProjectResourceId;
+	/** The projects that the checkout's workflows name. At most 8, each once. */
+	workflow_projects: ProjectResourceId[];
+	/** The coding agent that ran the command. */
+	agent?: SetupAgent;
 }
 
 /**

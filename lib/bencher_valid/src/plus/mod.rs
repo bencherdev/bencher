@@ -26,6 +26,7 @@ mod provider;
 mod runner_key;
 mod runner_key_hash;
 mod sandbox;
+mod setup;
 mod sha256;
 mod timeout;
 mod update_channel;
@@ -66,6 +67,7 @@ pub use provider::{
 pub use runner_key::RunnerKey;
 pub use runner_key_hash::RunnerKeyHash;
 pub use sandbox::Sandbox;
+pub use setup::{RepositoryKey, RepositoryUrl, SetupAgent, SetupDirectory, SetupRemoteName};
 pub use sha256::Sha256;
 pub use timeout::Timeout;
 pub use update_channel::UpdateChannel;

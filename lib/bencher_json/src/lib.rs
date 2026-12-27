@@ -18,13 +18,13 @@ pub use bencher_valid::{
 pub use bencher_valid::{
     CardBrand, CardCvc, CardNumber, CiId, Cpu, Disk, Entitlements, ExpirationMonth, ExpirationYear,
     GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission,
-    GitHubIssueNumber, GitHubRepositoryId, GitHubRepositoryName, GracePeriod, ImageDigest,
-    ImageReference, LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken,
+    GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, GracePeriod,
+    ImageDigest, ImageReference, LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken,
     OAuthClientId, OAuthCode, OAuthCodeChallenge, OAuthCodeHash, OAuthCodeVerifier, OAuthDevice,
     OAuthIssuer, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState,
     OAuthResource, OAuthScope, OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus,
-    PollTimeout, ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RunnerKey,
-    RunnerKeyHash, Timeout,
+    PollTimeout, ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
+    RepositoryUrl, RunnerKey, RunnerKeyHash, SetupAgent, SetupDirectory, SetupRemoteName, Timeout,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -67,6 +67,10 @@ pub use oauth::{
         JsonOAuthDecision, JsonOAuthRedirect, OAuthAuthorizationUuid,
     },
     client::{JsonOAuthClientMetadata, OAuthClientMetadata, OAuthClientMetadataError},
+    setup::{
+        JsonSetupChoice, JsonSetupGitHub, JsonSetupProposal, JsonSetupRemote, SetupTarget,
+        SetupTargetError,
+    },
 };
 pub use organization::{
     JsonNewOrganization, JsonOrganization, JsonOrganizations, OrganizationResourceId,

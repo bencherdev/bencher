@@ -1659,6 +1659,7 @@ dependencies = [
  "icu_properties",
  "jiff",
  "ordered-float",
+ "percent-encoding",
  "pretty_assertions",
  "rand 0.10.4",
  "regex",
