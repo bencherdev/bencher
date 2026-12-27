@@ -5,6 +5,8 @@
 //! `bencher_api_tests::helpers`.
 //! Runner-specific helpers live here.
 
+use std::{cell::Cell, convert::Infallible, fmt::Debug, pin::pin};
+
 use api_runners::{RunnerMessage, ServerMessage};
 pub use bencher_api_tests::helpers::{
     base_timestamp, create_test_report, expired_license_project, get_project_id, plan_project,
@@ -13,7 +15,7 @@ pub use bencher_api_tests::helpers::{
 use bencher_api_tests::{CallbackRequest, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
     DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonNewCallback, JsonRunnerKey, PollTimeout,
-    Priority, ProjectSlug, ReportUuid, RunnerUuid, SpecUuid,
+    Priority, ProjectSlug, ReportUuid, RunnerUuid, Sha256, SpecUuid,
     runner::{JobCallbackState, JsonReady, JsonRunnerMetadata},
 };
 use bencher_schema::{
@@ -21,7 +23,11 @@ use bencher_schema::{
     schema,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use futures::{SinkExt as _, StreamExt as _};
+use futures::{
+    SinkExt as _, StreamExt as _,
+    future::{Either, select},
+};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
 
 /// Build the standard `JsonRunnerMetadata` used in tests.
@@ -687,6 +693,104 @@ pub async fn recv_server_msg(ws: &mut WsStream) -> ServerMessage {
     match msg {
         Message::Text(text) => serde_json::from_str(&text).expect("Failed to parse server message"),
         other => panic!("Expected text message, got: {other:?}"),
+    }
+}
+
+/// The host that publishes the checksum of each runner release.
+pub struct ReleaseHost {
+    listener: tokio::net::TcpListener,
+}
+
+impl ReleaseHost {
+    /// A response that serves no checksum, though its body reads as one.
+    pub const UNAVAILABLE: &str = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 73\r\nconnection: close\r\n\r\na665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3  runner\n";
+
+    /// A response that serves `checksum` as a release's `.sha256` file.
+    pub fn found(checksum: &Sha256) -> String {
+        let body = format!("{checksum}  runner\n");
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    pub async fn bind() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("Failed to bind the release host");
+        Self { listener }
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    pub fn base_url(&self) -> url::Url {
+        let address = self
+            .listener
+            .local_addr()
+            .expect("Failed to read the address");
+        format!("http://{address}/")
+            .parse()
+            .expect("Invalid base URL")
+    }
+
+    /// Answer the one fetch that the server sends during `exchange` with `response`, and return what
+    /// `exchange` does.
+    ///
+    /// Every request gets an answer, however late it comes, since the server waits for its own
+    /// without a limit. A process that had this port before can send one here too, and it must not
+    /// take the only answer.
+    #[expect(clippy::panic, reason = "test helper")]
+    pub async fn answer_fetch<F>(&self, response: &str, exchange: F) -> F::Output
+    where
+        F: Future,
+        F::Output: Debug,
+    {
+        const LIMIT: std::time::Duration = std::time::Duration::from_mins(1);
+
+        let fetches = Cell::new(0);
+        let answered = async {
+            match select(pin!(self.serve(response, &fetches)), pin!(exchange)).await {
+                Either::Left((never, _exchange)) => match never {},
+                Either::Right((outcome, _serve)) => outcome,
+            }
+        };
+        let Ok(outcome) = tokio::time::timeout(LIMIT, answered).await else {
+            panic!(
+                "the server sent the runner no answer in {LIMIT:?} (checksum fetches: {})",
+                fetches.get()
+            )
+        };
+        assert_eq!(
+            fetches.get(),
+            1,
+            "checksum fetches before the server answered {outcome:?}"
+        );
+        outcome
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn serve(&self, response: &str, fetches: &Cell<u32>) -> Infallible {
+        loop {
+            let (mut stream, _) = self.listener.accept().await.expect("Failed to accept");
+            let mut request = Vec::new();
+            let mut buf = [0; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).await.expect("Failed to read");
+                assert!(read > 0, "the request ended before its headers did");
+                request.extend_from_slice(buf.get(..read).expect("read past the buffer"));
+            }
+            if String::from_utf8_lossy(&request)
+                .lines()
+                .next()
+                .is_some_and(|line| line.ends_with(".sha256 HTTP/1.1"))
+            {
+                fetches.set(fetches.get() + 1);
+            }
+            stream
+                .write_all(response.as_bytes())
+                .await
+                .expect("Failed to write");
+        }
     }
 }
 

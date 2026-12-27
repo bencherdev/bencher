@@ -22,9 +22,9 @@ use diesel::{
 use http::StatusCode;
 
 use super::common::{
-    WsStream, associate_runner_spec, connect_channel_ws, create_runner, create_sibling_report,
-    create_test_report, get_organization_id_from_project_id, get_project_id, get_runner_id,
-    insert_test_spec, recv_server_msg, runner_metadata, send_runner_msg,
+    ReleaseHost, WsStream, associate_runner_spec, connect_channel_ws, create_runner,
+    create_sibling_report, create_test_report, get_organization_id_from_project_id, get_project_id,
+    get_runner_id, insert_test_spec, recv_server_msg, runner_metadata, send_runner_msg,
 };
 
 /// The timeout of every test job, in seconds.
@@ -1106,18 +1106,10 @@ async fn a_server_restart_mid_upload_writes_the_row_once() {
 // before its `Update`.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_old_runner_gets_an_update_before_any_execution_with_a_token() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("Failed to bind the checksum server");
-    let base_url: url::Url = format!(
-        "http://{}/",
-        listener.local_addr().expect("Failed to read the address")
-    )
-    .parse()
-    .expect("Invalid base URL");
+    let host = ReleaseHost::bind().await;
     let clock = TestClock::new(DateTime::now());
     let server = TestServer::new_with_options(TestServerOptions {
-        runner_update_base_url: Some(base_url),
+        runner_update_base_url: Some(host.base_url()),
         ..options(&clock, None)
     })
     .await;
@@ -1150,13 +1142,9 @@ async fn an_old_runner_gets_an_update_before_any_execution_with_a_token() {
         version: "0.0.0".to_owned(),
         ..runner_metadata()
     };
-    let (_, answer) = tokio::join!(
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            serve_checksum(&listener, &checksum)
-        ),
-        runner.ready(old)
-    );
+    let answer = host
+        .answer_fetch(&ReleaseHost::found(&checksum), runner.ready(old))
+        .await;
     assert!(
         matches!(answer, ServerMessage::Update { .. }),
         "Expected Update, got: {answer:?}"
@@ -1168,25 +1156,6 @@ async fn an_old_runner_gets_an_update_before_any_execution_with_a_token() {
         .get_result(&mut lab.server.db_conn())
         .expect("Failed to count");
     assert_eq!(executions, 0, "no execution went to the old runner");
-}
-
-/// Answer one checksum request with `checksum`, as the release host does.
-#[expect(clippy::expect_used, reason = "test helper")]
-async fn serve_checksum(listener: &tokio::net::TcpListener, checksum: &Sha256) {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-    let (mut stream, _) = listener.accept().await.expect("Failed to accept");
-    let mut request = [0; 4096];
-    let _read = stream.read(&mut request).await.expect("Failed to read");
-    let body = format!("{checksum}  runner\n");
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    stream
-        .write_all(response.as_bytes())
-        .await
-        .expect("Failed to write");
 }
 
 /// How many finishes of one execution the measurement sends at once.

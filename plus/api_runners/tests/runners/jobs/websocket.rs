@@ -1,5 +1,5 @@
 use super::common::{
-    WsStream, assert_ws_closed, associate_runner_spec, claim_via_channel,
+    ReleaseHost, WsStream, assert_ws_closed, associate_runner_spec, claim_via_channel,
     connect_channel_ws as connect_channel, create_runner, create_sibling_report,
     create_test_report, expired_license_project, get_project_id, get_runner_id, insert_test_job,
     insert_test_job_with_optional_fields, insert_test_job_with_project,
@@ -3627,16 +3627,8 @@ async fn channel_close_reason_on_heartbeat_timeout() {
 /// the channel: the server proceeds and claims the waiting job.
 #[tokio::test]
 async fn stable_channel_checksum_fetch_failure_proceeds() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("Failed to bind the checksum server");
-    let base_url: url::Url = format!(
-        "http://{}/",
-        listener.local_addr().expect("Failed to read the address")
-    )
-    .parse()
-    .expect("Invalid base URL");
-    let server = TestServer::new_with_runner_update_base_url(base_url).await;
+    let host = ReleaseHost::bind().await;
+    let server = TestServer::new_with_runner_update_base_url(host.base_url()).await;
     let admin = server.signup("Admin", "ws-stable-fetch@example.com").await;
     let org = server.create_org(&admin, "Ws stable fetch").await;
     let project = server
@@ -3658,17 +3650,12 @@ async fn stable_channel_checksum_fetch_failure_proceeds() {
             ..runner_metadata()
         }),
     ));
-    let (fetched, response) = tokio::join!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            answer_one_request(&listener, UNAVAILABLE)
-        ),
-        async {
+    let response = host
+        .answer_fetch(ReleaseHost::UNAVAILABLE, async {
             send_msg(&mut ws, &ready).await;
             recv_msg(&mut ws).await
-        }
-    );
-    fetched.expect("the server never fetched the checksum");
+        })
+        .await;
     assert!(
         matches!(&response, ServerMessage::Job(job) if job_of(&server, job) == job_uuid),
         "Expected the waiting job, got: {response:?}"
@@ -3796,16 +3783,8 @@ async fn channel_paused_claims_no_job() {
 /// A pause runs the same update check as `Ready`: a stale stable runner gets `Update`.
 #[tokio::test]
 async fn channel_paused_stale_runner_gets_update() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("Failed to bind the checksum server");
-    let base_url: url::Url = format!(
-        "http://{}/",
-        listener.local_addr().expect("Failed to read the address")
-    )
-    .parse()
-    .expect("Invalid base URL");
-    let server = TestServer::new_with_runner_update_base_url(base_url).await;
+    let host = ReleaseHost::bind().await;
+    let server = TestServer::new_with_runner_update_base_url(host.base_url()).await;
     let admin = server.signup("Admin", "ws-paused-update@example.com").await;
     let runner = create_runner(&server, &admin.token, "Runner paused update").await;
 
@@ -3817,18 +3796,13 @@ async fn channel_paused_stale_runner_gets_update() {
         version: "0.0.0".to_owned(),
         ..runner_metadata()
     };
-    let found = checksum_found(&checksum);
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let (fetched, response) = tokio::join!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            answer_one_request(&listener, &found)
-        ),
-        async {
+    let response = host
+        .answer_fetch(&ReleaseHost::found(&checksum), async {
             send_msg(&mut ws, &paused_msg(1, Some(stale))).await;
             recv_msg(&mut ws).await
-        }
-    );
+        })
+        .await;
     match response {
         ServerMessage::Update {
             version,
@@ -3843,7 +3817,6 @@ async fn channel_paused_stale_runner_gets_update() {
         | ServerMessage::NoJob
         | ServerMessage::Cancel => panic!("Expected Update, got: {response:?}"),
     }
-    fetched.expect("the server never fetched the checksum");
 }
 
 /// A pause whose poll outlasts the heartbeat timeout still ends in `NoJob`, and the channel
@@ -3954,35 +3927,4 @@ fn paused_msg(
             runner,
         ),
     })
-}
-
-/// A response that serves `checksum` as a release's `.sha256` file.
-fn checksum_found(checksum: &bencher_json::Sha256) -> String {
-    let body = format!("{checksum}  runner\n");
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-/// A response that serves no checksum, though its body reads as one.
-const UNAVAILABLE: &str = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 73\r\nconnection: close\r\n\r\na665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3  runner\n";
-
-/// Answer one request on `listener` with `response`.
-#[expect(clippy::expect_used, reason = "test helper")]
-async fn answer_one_request(listener: &tokio::net::TcpListener, response: &str) {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-    let (mut stream, _) = listener.accept().await.expect("Failed to accept");
-    let mut request = Vec::new();
-    let mut buf = [0; 1024];
-    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-        let read = stream.read(&mut buf).await.expect("Failed to read");
-        assert!(read > 0, "the request ended before its headers did");
-        request.extend_from_slice(buf.get(..read).expect("read past the buffer"));
-    }
-    stream
-        .write_all(response.as_bytes())
-        .await
-        .expect("Failed to write");
 }
