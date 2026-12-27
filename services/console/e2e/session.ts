@@ -16,14 +16,18 @@ interface Answer<T> {
 /**
  * Ask the API through the console's relay as a page of the console does, in
  * the session or the pending sign-in `cookie` names. Node's own `fetch` keeps
- * no cookies, so each request carries only the ones it names.
+ * no cookies, so each request carries only the ones it names. It keeps no
+ * connection either: see `fixtures.ts`.
  */
 export const fromConsole = async <T>(
 	method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
 	path: string,
 	{ cookie, body }: { cookie?: [string, string]; body?: unknown } = {},
 ): Promise<Answer<T>> => {
-	const headers: Record<string, string> = { "Sec-Fetch-Site": "same-origin" };
+	const headers: Record<string, string> = {
+		"Sec-Fetch-Site": "same-origin",
+		Connection: "close",
+	};
 	if (cookie) {
 		headers.Cookie = `${cookie[0]}=${cookie[1]}`;
 	}
