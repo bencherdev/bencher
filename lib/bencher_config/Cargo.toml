@@ -52,7 +52,8 @@ url.workspace = true
 bencher_github_client = { workspace = true, features = ["test-base-url"] }
 diesel_migrations.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

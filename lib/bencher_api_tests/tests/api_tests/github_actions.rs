@@ -1,10 +1,17 @@
 #![cfg(feature = "plus")]
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
-//! Which GitHub a test server checks tokens and reads repositories on.
+//! Which GitHub a test server checks tokens and reads repositories on, and that a plain one reads no
+//! root certificates.
+
+use std::{
+    fs::File,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use bencher_api_tests::{
     TestServer,
-    github::{GitHubServer, Issuer, actions, job_claims, key_set},
+    github::{GitHubServer, Issuer, job_claims, key_set},
 };
 use bencher_json::{Clock, DateTime};
 use url::Url;
@@ -70,30 +77,47 @@ async fn a_plain_server_reaches_no_github() {
     server.close().await;
 }
 
-// Kills GitHub Actions of a plain test server that reads the machine's root certificates, which
-// takes a debug build long and is paid by every test with a server. Where there are none to read,
-// a client that wants them cannot be built. The variable is the process's, so the test runs itself
-// again in a process of its own.
-#[test]
-fn a_plain_server_reads_no_root_certificates_for_github() {
+// Kills a plain test server with any client that reads the machine's root certificates, which takes
+// a debug build long and is paid by every test with a server. A client can fail to build and keep
+// that to itself, so the certificates are a pipe, which tells its writer that someone reads it. The
+// variable is the process's, so the test runs itself again in a process of its own.
+#[tokio::test]
+async fn a_plain_server_reads_no_root_certificates() {
     const ROOTS: &str = "SSL_CERT_FILE";
-    const MISSING: &str = "/bencher/no/roots.pem";
-    if std::env::var(ROOTS).is_ok_and(|roots| roots == MISSING) {
-        drop(actions("http://127.0.0.1:1".parse().unwrap()));
+    const PIPE: &str = "bencher_no_roots.pem";
+    if std::env::var(ROOTS).is_ok_and(|roots| roots.ends_with(PIPE)) {
+        TestServer::new().await.close().await;
         return;
     }
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join(PIPE);
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
 
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "github_actions::a_plain_server_reads_no_root_certificates_for_github",
-        ])
-        .env(ROOTS, MISSING)
-        .env_remove("SSL_CERT_DIR")
-        .output()
-        .unwrap();
+    let ended = AtomicBool::new(false);
+    let (output, read) = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            // Waits for a reader.
+            let _pipe = File::options().write(true).open(&pipe).unwrap();
+            // The next client finds no file, where it would wait for a writer.
+            drop(std::fs::remove_file(&pipe));
+            !ended.load(Ordering::SeqCst)
+        });
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "github_actions::a_plain_server_reads_no_root_certificates",
+            ])
+            .env(ROOTS, &pipe)
+            .env_remove("SSL_CERT_DIR")
+            .output();
+        ended.store(true, Ordering::SeqCst);
+        let _reader = File::options().read(true).write(true).open(&pipe);
+        (output.unwrap(), writer.join().unwrap())
+    });
 
     let log = String::from_utf8_lossy(&output.stdout);
+    assert!(!read, "a client read the root certificates: {log}");
     assert!(output.status.success(), "{log}");
     assert!(log.contains("1 passed"), "{log}");
 }

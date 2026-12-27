@@ -327,12 +327,20 @@ fn github_host(server_url: Url) -> Result<GitHubHost, PlusError> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
+    #[cfg(target_os = "linux")]
+    use bencher_github_client::{
+        GitHubActionsError, GitHubApiError, GitHubClientError, GitHubKeySetError,
+        test_server::{Issuer, job_claims},
+    };
     use bencher_github_client::{
         GitHubHost,
         test_server::{Server, app_key, install_crypto_provider},
     };
     use bencher_json::DateTime;
     use bencher_json::system::config::{JsonGitHub, JsonGitHubApp, JsonTurnstile};
+
+    #[cfg(target_os = "linux")]
+    use url::Url;
 
     use super::{GitHub, Plus, PlusError, TurnstileOff, cloud_turnstile};
 
@@ -558,5 +566,128 @@ mod tests {
                 "{server_url:?}"
             );
         }
+    }
+
+    // Kills a client that the config builds for GitHub and that does not trust the machine's root
+    // certificates, where an operator adds the authority of a GitHub Enterprise Server. Octocrab,
+    // which reads the user at sign-in, brings roots of its own and is not checked here. The variable
+    // that names the machine's file is the process's, so the test runs itself again in a process of
+    // its own; macOS keeps its roots in no file.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_config_builds_github_clients_that_trust_the_machines_roots() {
+        const ROOTS: &str = "SSL_CERT_FILE";
+        const CERT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test/github_cert.pem");
+        if std::env::var(ROOTS).is_ok_and(|roots| roots == CERT) {
+            return the_clients_reach_a_server_with_the_test_certificate().await;
+        }
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "plus::tests::the_config_builds_github_clients_that_trust_the_machines_roots",
+            ])
+            .env(ROOTS, CERT)
+            .env_remove("SSL_CERT_DIR")
+            .output()
+            .unwrap();
+
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("1 passed"), "{log}");
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn the_clients_reach_a_server_with_the_test_certificate() {
+        let not_found = || (404, "{}".to_owned());
+        let exchanged = r#"{"access_token": "token", "token_type": "bearer"}"#.to_owned();
+        let github = Server::start(vec![
+            not_found(),
+            not_found(),
+            not_found(),
+            (200, exchanged),
+            not_found(),
+        ])
+        .await;
+        let mut proxy = tokio::task::JoinSet::new();
+        let (private_key, _public_key) = app_key();
+        let mut config = config(private_key.as_ref());
+        config.server_url = Some(with_tls(github.base(), &mut proxy).await.into());
+        let GitHub {
+            client,
+            app,
+            actions,
+        } = GitHub::new(&discard(), Some(config)).unwrap();
+        let now = DateTime::now();
+        let console_url = "https://bencher.example".parse().unwrap();
+        let repository = "octo-cat/hello-world".parse().unwrap();
+        let token = Issuer::new("key").token(&job_claims(
+            &actions.host().actions_issuer(),
+            "https://bencher.example",
+            now,
+        ));
+
+        let verified = actions.verify(now, &console_url, &token).await;
+        let Err(GitHubActionsError::KeySet(key_set)) = verified else {
+            panic!("{verified:?}");
+        };
+        assert!(
+            matches!(*key_set, GitHubKeySetError::Status(_)),
+            "{key_set:?}"
+        );
+        let read = actions.read_repository(now, &repository).await;
+        assert!(matches!(read, Ok(None)), "{read:?}");
+        let installation = app.unwrap().repository_installation(now, &repository).await;
+        assert!(matches!(installation, Ok(None)), "{installation:?}");
+        let repositories = client
+            .unwrap()
+            .oauth_repositories("code".parse().unwrap(), console_url)
+            .await;
+        assert!(
+            matches!(
+                repositories,
+                Err(GitHubClientError::Repositories(GitHubApiError::NotFound))
+            ),
+            "{repositories:?}"
+        );
+    }
+
+    /// `server` behind TLS with a self-signed certificate for 127.0.0.1, for this test alone, made
+    /// with `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500
+    /// -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1
+    /// -addext basicConstraints=critical,CA:FALSE -keyout github_key.pem -out github_cert.pem`.
+    #[cfg(target_os = "linux")]
+    async fn with_tls(server: Url, proxy: &mut tokio::task::JoinSet<()>) -> Url {
+        use tokio::net::{TcpListener, TcpStream};
+        use tokio_rustls::{
+            TlsAcceptor,
+            rustls::{
+                ServerConfig,
+                pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject as _},
+            },
+        };
+
+        let cert = CertificateDer::from_pem_slice(include_bytes!("test/github_cert.pem")).unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!("test/github_key.pem")).unwrap();
+        let config = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut url = server.clone();
+        url.set_scheme("https").unwrap();
+        url.set_port(Some(listener.local_addr().unwrap().port()))
+            .unwrap();
+        let address = server.socket_addrs(|| None).unwrap();
+        proxy.spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                if let Ok(mut client) = acceptor.accept(client).await {
+                    let mut server = TcpStream::connect(&*address).await.unwrap();
+                    let _ended = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                }
+            }
+        });
+        url
     }
 }
