@@ -193,6 +193,9 @@ pub struct Seed {
     /// The admin's organization, which has no license.
     #[serde(skip)]
     admin_organization: String,
+    /// Explore's query for the pinned formula in the stacked layout.
+    #[serde(skip)]
+    formula_query: String,
     last_main_hash: &'static str,
     split_hash: &'static str,
     /// The short form of the newest version 0 run's hash.
@@ -302,7 +305,7 @@ impl Seed {
         check_alerts(&api, &hashbrown, token).await?;
         pins(&api, &hashbrown, token).await?;
         iteration_history(&api, &iterations, token).await?;
-        formula_pin(&api, &iterations, token).await?;
+        let formula_query = formula_pin(&api, &iterations, token).await?;
         version_zero_history(&api, &version_zero, token).await?;
         version_zero_pin(&api, &version_zero, token).await?;
         let jobs = jobs::seed(&api, db, &organization, token, admin_token).await?;
@@ -338,6 +341,7 @@ impl Seed {
             profiles,
             admin_newest,
             admin_organization,
+            formula_query,
             last_main_hash: LAST_MAIN_HASH,
             split_hash: SPLIT_HASH,
             version_zero_hash: format!("{:07x}", V0_HASH + u64::try_from(V0_REPORTS - 1)?),
@@ -508,6 +512,17 @@ impl Seed {
             &[&format!("Open {FORMULA_PIN} in Explore")],
             Marker::labeled("section", "Plot"),
         ));
+        // A finished formula and a layout, which wandering seldom makes and then reloads.
+        routes.push(Route {
+            reload: true,
+            ..Route::new(
+                format!(
+                    "/console/projects/{}/explore?{}",
+                    projects.iterations.slug, self.formula_query
+                ),
+                Marker::element("main figure[data-layout=\"stacked\"]"),
+            )
+        });
         routes
     }
 
@@ -894,6 +909,9 @@ struct Route {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     follow: Vec<String>,
     marker: Marker,
+    /// Whether to reload the page once it is scanned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reload: bool,
 }
 
 impl Route {
@@ -903,6 +921,7 @@ impl Route {
             lookup: Vec::new(),
             follow: Vec::new(),
             marker,
+            reload: false,
         }
     }
 
@@ -1238,11 +1257,21 @@ async fn iteration_history(api: &Api, project: &JsonProject, token: &str) -> any
     Ok(())
 }
 
-/// A pin of a latency and of the bytes per second a formula calculates from it.
-async fn formula_pin(api: &Api, project: &JsonProject, token: &str) -> anyhow::Result<()> {
+/// A pin of a latency and of the bytes per second a formula calculates from it. Returns Explore's
+/// query for the same 2, stacked.
+async fn formula_pin(api: &Api, project: &JsonProject, token: &str) -> anyhow::Result<String> {
     let uuid = async |dimension: &str, field: &str, value: &str| {
         dimension_uuid(api, project, token, (dimension, field, value)).await
     };
+    let branch = uuid("branches", "name", MAIN).await?;
+    let testbed = uuid("testbeds", "name", TESTBED).await?;
+    let benchmark = uuid("benchmarks", "name", ALERTING.benchmark).await?;
+    let latency = uuid("measures", "slug", "latency").await?;
+    let formula = serde_json::json!({
+        "name": "Hash rate",
+        "expression": "1e9 * input_bytes / latency",
+        "units": "bytes / second (B/s)",
+    });
     let body = serde_json::json!({
         "title": FORMULA_PIN,
         "lower_value": false,
@@ -1251,19 +1280,27 @@ async fn formula_pin(api: &Api, project: &JsonProject, token: &str) -> anyhow::R
         "upper_boundary": false,
         "x_axis": "date_time",
         "window": 28 * 24 * 60 * 60,
-        "branches": [uuid("branches", "name", MAIN).await?],
-        "testbeds": [uuid("testbeds", "name", TESTBED).await?],
-        "benchmarks": [uuid("benchmarks", "name", ALERTING.benchmark).await?],
-        "measures": [uuid("measures", "slug", "latency").await?],
-        "formulas": [{
-            "name": "Hash rate",
-            "expression": "1e9 * input_bytes / latency",
-            "units": "bytes / second (B/s)",
-        }],
+        "branches": [branch],
+        "testbeds": [testbed],
+        "benchmarks": [benchmark],
+        "measures": [latency],
+        "formulas": [formula],
     });
     let path = format!("/v0/projects/{}/plots", project.slug);
     let _plot: serde_json::Value = api.send(Method::Post, &path, token, &body).await?;
-    Ok(())
+    let link = reqwest::Url::parse_with_params(
+        &api.url,
+        [
+            ("branches", branch),
+            ("testbeds", testbed),
+            ("benchmarks", benchmark),
+            ("measures", latency),
+            ("formulas", formula.to_string()),
+            ("metrics", "value".to_owned()),
+            ("layout", "stacked".to_owned()),
+        ],
+    )?;
+    Ok(link.query().context("No query")?.to_owned())
 }
 
 /// A version 1 payload: every variant with its latency and throughput.
