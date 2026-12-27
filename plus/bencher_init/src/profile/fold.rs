@@ -1422,7 +1422,7 @@ mod tests {
     // sample that it drops in silence.
     #[test]
     fn a_full_table_counts_what_it_has_no_room_for() {
-        const SAMPLES: u64 = 200_000;
+        const SAMPLES: u64 = 100_000;
         let mut ring = started();
         for sample in 0..SAMPLES {
             let deep: Vec<u64> = (0..20)

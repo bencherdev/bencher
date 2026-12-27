@@ -226,6 +226,8 @@ where
     A: Fn(Request) -> F,
     F: Future<Output = Response>,
 {
+    // A response is 2 writes, and the second would wait for the client to acknowledge the first.
+    socket.set_nodelay(true).unwrap();
     let (reader, mut writer) = socket.into_split();
     let mut reader = BufReader::new(reader);
     while let Some(request) = read_request(&mut reader).await {

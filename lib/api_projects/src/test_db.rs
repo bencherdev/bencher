@@ -15,8 +15,7 @@ use bencher_schema::{
     run_migrations, schema,
 };
 use diesel::{
-    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    connection::SimpleConnection as _,
+    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
 };
 
 /// Projects of one organization, made as a test asks for them.
@@ -28,7 +27,7 @@ pub struct Projects {
 impl Projects {
     /// A new database with one organization.
     pub fn new() -> (DbConnection, Self) {
-        let mut conn = DbConnection::establish(":memory:").unwrap();
+        let mut conn = bencher_schema::test_db::in_memory().unwrap();
         run_migrations(&mut conn).unwrap();
         diesel::insert_into(schema::organization::table)
             .values((

@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 
 use bencher_api_tests::{
     TestServer, TestUser,
-    helpers::{base_timestamp, create_empty_variant, create_metric, get_project_id},
+    helpers::{
+        GROWN_METRICS, base_timestamp, create_empty_variant, create_metric, get_project_id,
+        grow_metrics,
+    },
 };
 use bencher_json::{
     AlertUuid, BenchmarkUuid, BoundaryUuid, BranchUuid, HeadUuid, JobStatus, JobUuid, JsonPerf,
@@ -4700,11 +4703,16 @@ async fn perf_queries_a_repeated_permutation_once() {
 }
 
 // Kills: a query that returns however many metrics its window holds, one that stops at the oldest
-// or without a sign, and one that spends its limit on the line it reads first.
+// or without a sign, one that spends its limit on the line it reads first, and one that reads
+// another number of them.
 #[tokio::test]
 async fn perf_stops_at_the_metrics_one_request_reads() {
-    const READ: usize = 1 << 17;
-    const ITERATIONS: u32 = 131_100;
+    const READ: u32 = 1 << 17;
+    const REPORTS: u32 = 46;
+    const ITERATIONS: u32 = 89;
+    // With the results of the 2 quiet lines, which are the oldest, as many metrics as a request
+    // reads. The first iteration of the grown line has 1 more.
+    const { assert!((REPORTS * ITERATIONS + 2) * GROWN_METRICS == READ) };
     let server = perf_server().await;
     let user = server.signup("Test User", "perfbudget@example.com").await;
     let org = server.create_org(&user, "Perf Budget Org").await;
@@ -4713,28 +4721,10 @@ async fn perf_stops_at_the_metrics_one_request_reads() {
         .await;
     let project_id = get_project_id(&server, project.slug.as_ref());
     let data = create_perf_data(&server, project_id);
-    create_variant(&server, &data, data.benchmark_id, r#"{"size_mb": 16}"#, 1.0);
-    let mut conn = server.db_conn();
-    for sql in [
-        format!(
-            "WITH RECURSIVE ran(n) AS (
-                SELECT 1 UNION ALL SELECT n + 1 FROM ran WHERE n < {ITERATIONS}
-            )
-            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
-            SELECT printf('00000000-0000-4000-8000-%012x', n), report_id, n, benchmark_id,
-                variant_id
-            FROM (SELECT * FROM report_benchmark ORDER BY id LIMIT 1), ran"
-        ),
-        "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
-        SELECT uuid, id, (SELECT measure_id FROM metric LIMIT 1), 'value', iteration
-        FROM report_benchmark WHERE iteration > 0"
-            .to_owned(),
-    ] {
-        diesel::sql_query(sql)
-            .execute(&mut conn)
-            .expect("Failed to grow the iterations");
+    for parameters in [r#"{"size_mb": 16}"#, r#"{"size_mb": 32}"#] {
+        create_variant(&server, &data, data.benchmark_id, parameters, 1.0);
     }
-    drop(conn);
+    grow_metrics(&server, REPORTS, ITERATIONS);
 
     let perf = async |parameters: Option<&[&str]>| {
         let query = fixture_query(&data, vec![data.benchmark_uuid], parameters);
@@ -4773,11 +4763,15 @@ async fn perf_stops_at_the_metrics_one_request_reads() {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    assert_eq!(iterations.len(), 2, "each variant keeps its line");
-    let grown = iterations.first().expect("the grown line");
-    let newest = u64::from(ITERATIONS);
-    let read = u64::try_from(grown.len()).expect("a count");
-    assert_eq!(*grown, (newest + 1 - read..=newest).collect::<Vec<_>>());
-    assert!(grown.len() < READ && grown.len() >= READ.div_euclid(2));
-    assert_eq!(iterations.last().map(Vec::len), Some(1));
+    assert_eq!(
+        iterations,
+        [
+            vec![0],
+            vec![0],
+            (0..REPORTS)
+                .flat_map(|_| 1..=u64::from(ITERATIONS))
+                .collect(),
+        ],
+        "each variant keeps its line, and the grown one its newest metrics"
+    );
 }

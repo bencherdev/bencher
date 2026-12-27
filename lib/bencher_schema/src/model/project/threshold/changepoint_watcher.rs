@@ -675,9 +675,16 @@ mod tests {
                 )
             });
         let fixture = create_changepoint_fixture(&mut conn, base.project_id, main, 0);
+        let filter = keyed(MAX_THRESHOLDS >> 1);
         let report_ids = [(main, 1), (feature, 2), (other, 3)].map(|(branch, tail)| {
-            let filter = keyed(MAX_THRESHOLDS >> 1);
-            watch(&mut conn, branch, &fixture, Some(filter), None, tail);
+            watch(
+                &mut conn,
+                branch,
+                &fixture,
+                Some(filter.clone()),
+                None,
+                tail,
+            );
             create_report(
                 &mut conn,
                 &uuid(40 + tail),
@@ -695,12 +702,22 @@ mod tests {
         assert_eq!(held(&mut conn, &report_ids), 2);
     }
 
-    /// A filter of 1 set that has so many keys.
+    /// A filter whose sets have so many keys together. A debug build takes long to sort the keys of
+    /// a set, so each set has few of them, of 1 character each.
     fn keyed(keys: usize) -> ParameterFilter {
-        let set = (0..keys)
-            .map(|key| (key.to_string(), 0.into()))
-            .collect::<serde_json::Map<_, _>>();
-        ParameterFilter::new(vec![serde_json::from_value(set.into()).expect("a set")])
+        let keys = (0..keys).collect::<Vec<_>>();
+        let sets = keys
+            .chunks(1 << 10)
+            .enumerate()
+            .map(|(value, keys)| {
+                let set = ('\u{4e00}'..)
+                    .zip(keys)
+                    .map(|(key, _)| (key.to_string(), value.into()))
+                    .collect::<serde_json::Map<_, _>>();
+                serde_json::from_value(set.into()).expect("a set")
+            })
+            .collect();
+        ParameterFilter::new(sets)
     }
 
     /// How many changepoint models the reports have together.

@@ -10,7 +10,10 @@
 //! Every report here is posted through the API with a fixed time, so the
 //! thresholds compute real boundaries and alerts from a known history.
 
-use bencher_api_tests::TestServer;
+use bencher_api_tests::{
+    TestServer,
+    helpers::{GROWN_METRICS, grow_metrics},
+};
 #[cfg(feature = "plus")]
 use bencher_json::{ChangepointUuid, ParameterSet, project::changepoint::ChangepointStatus};
 use bencher_json::{
@@ -1619,8 +1622,9 @@ async fn console_report_histories_stop_at_what_one_request_holds() {
     const ITERATIONS: u32 = 33_000;
     let server = TestServer::new_at(at(NOW)).await;
     let fixture = fixture(&server, "points").await;
+    // A measure with no scale, since a debug build takes long to read one again with each metric.
     let sizes = (0..64)
-        .map(|size| (size, serde_json::json!({ "latency": { "value": 1.0 } })))
+        .map(|size| (size, serde_json::json!({ "calls": { "value": 1.0 } })))
         .collect::<Vec<_>>();
     let subject = post(
         &server,
@@ -1646,12 +1650,11 @@ async fn console_report_histories_stop_at_what_one_request_holds() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{text}");
-    let json: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse");
-    assert_eq!(json["window"]["cut"], true);
-    assert_eq!(json["window"]["clamped"], false);
-    assert_eq!(json.get("cut"), None, "the report's own lines are all read");
-
     let report: JsonConsoleReport = serde_json::from_str(&text).expect("Failed to parse");
+    assert!(report.window.cut);
+    assert!(!report.window.clamped);
+    assert!(!report.cut, "the report's own lines are all read");
+    assert!(!text.contains(r#""cut":false"#), "left out when nothing is");
     assert_eq!(report.lines.len(), 64);
     assert_eq!(report.points.x.len(), POINTS);
     let grown = report
@@ -1668,20 +1671,22 @@ async fn console_report_histories_stop_at_what_one_request_holds() {
     assert_eq!(last, Some(&Iteration(ITERATIONS)));
 }
 
-// Kills: a report of more metrics than one request reads that does not say so.
+// Kills: a report of more metrics than one request reads that does not say so, one read to another
+// number of them, and one that leaves out its last iterations.
 #[tokio::test]
 async fn console_report_says_when_it_is_cut() {
-    const ITERATIONS: u32 = 1 << 18;
+    const READ: u32 = 1 << 18;
     let server = TestServer::new_at(at(NOW)).await;
     let fixture = fixture(&server, "cutreport").await;
+    // Benchmarks with no parameters and a measure with no scale, since a debug build takes long to
+    // read these again with each metric.
+    let results = serde_json::json!([{ "measures": { "calls": { "value": 1.0 } } }]);
     let subject = post(
         &server,
         &fixture,
         Post {
-            iterations: vec![alpha(&[(
-                1,
-                serde_json::json!({ "latency": { "value": 1.0 } }),
-            )])],
+            iterations: vec![serde_json::json!({ "alpha": results, "beta": results }).to_string()],
+            thresholds: None,
             ..Post::main(
                 "2024-02-20T00:00:00Z",
                 "7000000000000000000000000000000000000001",
@@ -1690,14 +1695,19 @@ async fn console_report_says_when_it_is_cut() {
         },
     )
     .await;
-    grow_iterations(&server, ITERATIONS);
+    // With the result of the first benchmark, as many metrics as a request reads, and 1 more.
+    let iterations = READ.div_euclid(GROWN_METRICS);
+    grow_metrics(&server, 1, iterations - 1);
 
-    let (status, text) =
-        try_console_report(&server, &fixture.slug, &subject, "", Some(&fixture.token)).await;
-    assert_eq!(status, StatusCode::OK, "{text}");
-    let report: JsonConsoleReport = serde_json::from_str(&text).expect("Failed to parse");
+    // A page with no line, so the request reads no history.
+    let report = console_report(&server, &fixture, &subject, "?per_page=0").await;
     assert!(report.cut);
-    assert_eq!(report.counts.iterations, ITERATIONS + 1);
+    assert_eq!(report.counts.iterations, iterations);
+    assert_eq!(
+        report.total,
+        2 * GROWN_METRICS - 1,
+        "each line is read but 1 of those that only the first iteration has"
+    );
 }
 
 /// One report of `alpha` alone, built from its variants' measures.

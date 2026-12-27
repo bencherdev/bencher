@@ -788,11 +788,9 @@ async fn console_perf_points_stop_at_what_one_request_holds() {
     let (status, text) =
         try_console_perf(&server, &fixture.slug, &query, Some(&fixture.token)).await;
     assert_eq!(status, StatusCode::OK, "{text}");
-    let json: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse");
-    assert_eq!(json["window"]["cut"], true);
-    assert_eq!(json["window"]["clamped"], false);
-
     let perf: JsonConsolePerf = serde_json::from_str(&text).expect("Failed to parse");
+    assert!(perf.window.cut);
+    assert!(!perf.window.clamped);
     assert_eq!(perf.lines.len(), MAX_CONSOLE_PLOT_LINES);
     assert_eq!(perf.points.x.len(), POINTS);
     let drawn = |name_of: &str| {
