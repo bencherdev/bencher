@@ -105,13 +105,13 @@ impl Bombadil {
         api_bin: &Utf8Path,
         console_dir: &Utf8Path,
     ) -> anyhow::Result<()> {
-        let api_url = format!("http://127.0.0.1:{}", free_port()?);
-        let console_url = format!("http://127.0.0.1:{}", free_port()?);
+        let (api_port, api_url) = free_port()?;
+        let (console_port, console_url) = free_port()?;
 
         servers.api = Some(spawn_api(
             api_bin,
             dir,
-            &api_url,
+            api_port,
             &console_url,
             &servers.api_log,
         )?);
@@ -132,7 +132,7 @@ impl Bombadil {
 
         servers.console = Some(spawn_console(
             console_dir,
-            &console_url,
+            console_port,
             &[
                 ("BENCHER_API_URL", &api_url),
                 ("BENCHER_RELAY_SECRET", RELAY_SECRET),

@@ -1,10 +1,11 @@
+import { once } from "node:events";
 import {
 	type IncomingMessage,
 	type Server,
 	type ServerResponse,
 	createServer,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type RelayConfig, relay } from "./relay";
@@ -71,14 +72,20 @@ const api = async (answer: Answer = (_, response) => response.end()) => {
 	return { url: `http://127.0.0.1:${port}`, received };
 };
 
-/** A port nothing listens on. */
-const closedPort = async () => {
-	const server = createServer();
-	await new Promise<void>((resolve) =>
-		server.listen(0, "127.0.0.1", () => resolve()),
-	);
-	const { port } = server.address() as AddressInfo;
-	await new Promise((resolve) => server.close(resolve));
+/**
+ * A port that refuses every connection until the test ends: an open connection
+ * starts from it, so nothing listens there, and no server that asks for a free
+ * port is given it.
+ */
+const refusedPort = async () => {
+	const { url } = await api();
+	const socket = connect({
+		host: "127.0.0.1",
+		port: Number(new URL(url).port),
+		localAddress: "127.0.0.1",
+	});
+	await once(socket, "connect");
+	const { port } = socket.address() as AddressInfo;
 	return port;
 };
 
@@ -425,7 +432,7 @@ describe("relay", () => {
 	// throws instead of answering.
 	test("an unreachable API is a 502 that names no upstream", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const port = await closedPort();
+		const port = await refusedPort();
 		const internal = `http://127.0.0.1:${port}`;
 		const response = await relay(
 			reader("/api/v0/x"),
