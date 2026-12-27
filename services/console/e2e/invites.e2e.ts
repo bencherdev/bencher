@@ -37,10 +37,14 @@ const sentUrls = (page: Page) => {
 	return urls;
 };
 
-/** The organizations the session's reader belongs to. */
-const organizationsOf = async (session: string) =>
+/** The organizations a search for `name` finds among those of the session's reader. */
+const organizationsNamed = async (session: string, name: string) =>
 	(
-		await inSession<JsonOrganization[]>({ session }, "GET", "/v0/organizations")
+		await inSession<JsonOrganization[]>(
+			{ session },
+			"GET",
+			`/v0/organizations?search=${encodeURIComponent(name)}`,
+		)
 	).data.map(({ slug }) => slug);
 
 test.describe("signed out", () => {
@@ -75,7 +79,9 @@ test.describe("signed out", () => {
 		const session =
 			(await context.cookies()).find(({ name }) => name === SESSION_COOKIE)
 				?.value ?? "";
-		expect(await organizationsOf(session)).toContain(organization.slug);
+		expect(await organizationsNamed(session, organization.name)).toContain(
+			organization.slug,
+		);
 	});
 
 	// Kills an old link that still works once the invitation was sent again, a
@@ -168,9 +174,9 @@ test.describe("signed in", () => {
 			heading(page, `Join ${organization.name} as Leader`),
 		).toBeVisible();
 		await expect(page).toHaveURL("/auth/login");
-		expect(await organizationsOf(reader.session)).not.toContain(
-			organization.slug,
-		);
+		expect(
+			await organizationsNamed(reader.session, organization.name),
+		).not.toContain(organization.slug);
 		await expect(page.getByRole("link", { name: "Cancel" })).toHaveAttribute(
 			"href",
 			"/console",
@@ -180,7 +186,9 @@ test.describe("signed in", () => {
 		await expect(page).toHaveURL(
 			`/console/organizations/${organization.slug}/settings`,
 		);
-		expect(await organizationsOf(reader.session)).toContain(organization.slug);
+		expect(
+			await organizationsNamed(reader.session, organization.name),
+		).toContain(organization.slug);
 	});
 
 	// Kills an invitation for another address that joins the reader, signs
@@ -211,9 +219,9 @@ test.describe("signed in", () => {
 		expect((await inSession(reader, "GET", "/v0/auth/session")).status).toBe(
 			401,
 		);
-		expect(await organizationsOf(seed.member.session)).toContain(
-			organization.slug,
-		);
+		expect(
+			await organizationsNamed(seed.member.session, organization.name),
+		).toContain(organization.slug);
 	});
 
 	// Kills a hint of a reader whose session has ended that leaves the door
