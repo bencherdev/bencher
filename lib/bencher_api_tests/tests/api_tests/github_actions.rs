@@ -4,7 +4,7 @@
 
 use bencher_api_tests::{
     TestServer,
-    github::{GitHubServer, Issuer, job_claims, key_set},
+    github::{GitHubServer, Issuer, actions, job_claims, key_set},
 };
 use bencher_json::{Clock, DateTime};
 use url::Url;
@@ -68,4 +68,32 @@ async fn a_plain_server_reaches_no_github() {
         "{read:?}"
     );
     server.close().await;
+}
+
+// Kills GitHub Actions of a plain test server that reads the machine's root certificates, which
+// takes a debug build long and is paid by every test with a server. Where there are none to read,
+// a client that wants them cannot be built. The variable is the process's, so the test runs itself
+// again in a process of its own.
+#[test]
+fn a_plain_server_reads_no_root_certificates_for_github() {
+    const ROOTS: &str = "SSL_CERT_FILE";
+    const MISSING: &str = "/bencher/no/roots.pem";
+    if std::env::var(ROOTS).is_ok_and(|roots| roots == MISSING) {
+        drop(actions("http://127.0.0.1:1".parse().unwrap()));
+        return;
+    }
+
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "github_actions::a_plain_server_reads_no_root_certificates_for_github",
+        ])
+        .env(ROOTS, MISSING)
+        .env_remove("SSL_CERT_DIR")
+        .output()
+        .unwrap();
+
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{log}");
+    assert!(log.contains("1 passed"), "{log}");
 }

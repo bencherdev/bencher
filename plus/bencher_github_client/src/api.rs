@@ -6,7 +6,7 @@ use bencher_valid::{
 };
 use oauth2::AccessToken;
 use reqwest::{
-    RequestBuilder, Response, StatusCode,
+    ClientBuilder, RequestBuilder, Response, StatusCode,
     header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, LOCATION},
     redirect,
 };
@@ -68,19 +68,33 @@ impl GitHubApi {
     /// The REST API at `base`, with GraphQL under it, as on github.com.
     pub(crate) fn new(base: Url, timeout: Duration) -> Result<Self, reqwest::Error> {
         let graphql = join_path(&base, &["graphql"]);
-        Self::new_with_graphql(base, graphql, timeout)
+        Self::new_with_graphql(reqwest::Client::builder(), base, graphql, timeout)
     }
 
-    pub(crate) fn for_host(host: &GitHubHost) -> Result<Self, reqwest::Error> {
-        Self::new_with_graphql(host.api(), host.graphql(), TIMEOUT)
+    pub(crate) fn for_host(
+        client: ClientBuilder,
+        host: &GitHubHost,
+    ) -> Result<Self, reqwest::Error> {
+        Self::new_with_graphql(client, host.api(), host.graphql(), TIMEOUT)
+    }
+
+    /// The same client, sending every request to `base`, with GraphQL under it.
+    #[cfg(any(test, feature = "test-base-url"))]
+    pub(crate) fn with_base_url(self, base: Url) -> Self {
+        Self {
+            graphql: join_path(&base, &["graphql"]),
+            base,
+            ..self
+        }
     }
 
     /// The same API, with each request waiting `timeout` for its answer.
     pub(crate) fn with_timeout(self, timeout: Duration) -> Result<Self, reqwest::Error> {
-        Self::new_with_graphql(self.base, self.graphql, timeout)
+        Self::new_with_graphql(reqwest::Client::builder(), self.base, self.graphql, timeout)
     }
 
     fn new_with_graphql(
+        client: ClientBuilder,
         base: Url,
         graphql: Url,
         timeout: Duration,
@@ -95,7 +109,7 @@ impl GitHubApi {
                 HeaderValue::from_static("2022-11-28"),
             ),
         ]);
-        let http = reqwest::Client::builder()
+        let http = client
             .default_headers(headers)
             .user_agent(USER_AGENT)
             .redirect(redirect::Policy::none())
