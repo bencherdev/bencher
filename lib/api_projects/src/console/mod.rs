@@ -10,8 +10,7 @@ use std::{
 use bencher_json::project::console::JsonConsoleLineChangepoint;
 use bencher_json::{
     AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, BranchName, MeasureBetter, MeasureSlug,
-    MeasureUuid, MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, Scale,
-    VariantUuid, Window,
+    MeasureUuid, ParameterSet, ResourceName, SampleSize, Scale, VariantUuid, Window,
 };
 use bencher_json::{
     BenchmarkUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, ModelTest, ModelUuid,
@@ -33,25 +32,21 @@ use bencher_schema::{
     error::resource_not_found_err,
     model::{
         project::{
-            ProjectId,
-            benchmark::BenchmarkId,
-            branch::BranchId,
-            commit,
-            measure::MeasureId,
-            report::ReportId,
-            testbed::TestbedId,
-            threshold::{ThresholdDimensions, ThresholdId},
-            variant::VariantId,
+            ProjectId, benchmark::BenchmarkId, branch::BranchId, commit, measure::MeasureId,
+            report::ReportId, threshold::ThresholdId, variant::VariantId,
         },
         user::actor::ApiActor,
     },
     schema,
 };
 use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _,
+    BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
+    NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteExpressionMethods as _,
+    query_dsl::LoadQuery,
 };
 use dropshot::HttpError;
+
+use crate::search::read_by_id;
 
 pub mod alerts;
 pub mod changepoints;
@@ -59,9 +54,12 @@ pub mod dimensions;
 mod formula;
 pub mod perf;
 pub mod plots;
+mod readings;
 pub mod report;
 pub mod runs;
 pub mod thresholds;
+#[cfg(feature = "plus")]
+mod watchers;
 
 diesel::alias!(
     schema::head as start_head: StartHead,
@@ -429,66 +427,68 @@ struct Limits {
     upper_limit: Option<f64>,
 }
 
-/// The dimensions of the thresholds a read drew boundaries from, so a line that follows one
-/// threshold also draws the limits of its counterparts: the thresholds on other branches that
-/// check the same testbed, parameters, measure, and metric, such as the thresholds a branch
-/// cloned from its start point, whose boundaries the history it inherited carries.
+/// The thresholds that lines follow, each with those of its counterparts that checked its lines, so
+/// that a line also draws their limits. A counterpart is a threshold on another branch that checks
+/// the same testbed, parameters, measure, and metric, such as one that a branch cloned from its
+/// start point, whose boundaries the history it inherited carries.
 #[derive(Default)]
-struct Counterparts(HashMap<ThresholdId, ThresholdDimensions>);
-
-type DimensionsRow = (
-    ThresholdId,
-    BranchId,
-    TestbedId,
-    Option<ParameterFilter>,
-    MeasureId,
-    Option<MetricName>,
-);
+struct Counterparts(HashSet<(ThresholdId, ThresholdId)>);
 
 impl Counterparts {
-    /// Each threshold by its primary key, read only when there are two to tell apart.
-    fn read<I: Iterator<Item = ThresholdId>>(
+    /// Those among the `checks`, each the threshold that a line follows and one that checked it.
+    fn read<I: Iterator<Item = (ThresholdId, ThresholdId)>>(
         conn: &mut DbConnection,
-        threshold_ids: I,
+        checks: I,
     ) -> diesel::QueryResult<Self> {
-        let threshold_ids = unique(threshold_ids);
-        if threshold_ids.len() < 2 {
-            return Ok(Self::default());
+        let mut checked: HashMap<_, HashSet<_>> = HashMap::new();
+        for (followed, threshold_id) in checks {
+            if threshold_id != followed {
+                checked.entry(followed).or_default().insert(threshold_id);
+            }
         }
-        Ok(Self(
-            schema::threshold::table
-                .filter(schema::threshold::id.eq_any(threshold_ids))
-                .select((
-                    schema::threshold::id,
-                    schema::threshold::branch_id,
-                    schema::threshold::testbed_id,
-                    schema::threshold::parameters,
-                    schema::threshold::measure_id,
-                    schema::threshold::metric,
-                ))
-                .load::<DimensionsRow>(conn)?
-                .into_iter()
-                .map(
-                    |(id, branch_id, testbed_id, parameters, measure_id, metric)| {
-                        (
-                            id,
-                            ThresholdDimensions::new(
-                                branch_id, testbed_id, parameters, measure_id, metric,
-                            ),
-                        )
-                    },
-                )
-                .collect(),
-        ))
+        let mut counterparts = HashSet::new();
+        for (followed, threshold_ids) in checked {
+            let found: Vec<_> = read_by_id(threshold_ids, |ids| {
+                counterparts_of(followed, ids).load::<ThresholdId>(conn)
+            })?;
+            counterparts.extend(found.into_iter().map(|id| (followed, id)));
+        }
+        Ok(Self(counterparts))
     }
 
-    /// Whether `other` is a counterpart of `followed`: the same dimensions on any branch.
+    /// Whether `other` is a counterpart of `followed`.
     fn of(&self, followed: ThresholdId, other: ThresholdId) -> bool {
-        let (Some(followed), Some(other)) = (self.0.get(&followed), self.0.get(&other)) else {
-            return false;
-        };
-        other.clone().on_branch(followed.branch_id) == *followed
+        self.0.contains(&(followed, other))
     }
+}
+
+/// Compared in SQL, since nothing limits how many thresholds checked a line or how wide they are.
+fn counterparts_of(
+    followed_id: ThresholdId,
+    threshold_ids: &[ThresholdId],
+) -> impl LoadQuery<'_, DbConnection, ThresholdId> {
+    let followed = diesel::alias!(schema::threshold as followed);
+    schema::threshold::table
+        .inner_join(
+            followed.on(
+                // Each threshold is read by its identifier, and never all of those of a testbed or
+                // a measure.
+                (schema::threshold::testbed_id + 0)
+                    .eq(followed.field(schema::threshold::testbed_id))
+                    .and(
+                        (schema::threshold::measure_id + 0)
+                            .eq(followed.field(schema::threshold::measure_id)),
+                    )
+                    .and(schema::threshold::metric.is(followed.field(schema::threshold::metric)))
+                    .and(
+                        schema::threshold::parameters
+                            .is(followed.field(schema::threshold::parameters)),
+                    ),
+            ),
+        )
+        .filter(followed.field(schema::threshold::id).eq(followed_id))
+        .filter(schema::threshold::id.eq_any(threshold_ids))
+        .select(schema::threshold::id)
 }
 
 /// One threshold's check of one value: the boundary it computed, the model it

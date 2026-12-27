@@ -807,6 +807,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 				<Controls
 					query={query()}
 					total={answer()?.total}
+					more={answer()?.more}
 					chosen={chosen()}
 					steady={steady()}
 					now={Date.now}

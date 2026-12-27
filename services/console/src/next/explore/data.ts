@@ -12,10 +12,14 @@ import { plotMeasures } from "./columns";
 
 /** The plot query's answer as the plot draws it, each line named by its key. */
 export const plotData = (perf: JsonConsolePerf): PlotData => ({
-	x: perf.points.x,
-	report: perf.points.report,
-	...(perf.points.iteration && { iteration: perf.points.iteration }),
+	...perf.points,
 	reports: perf.reports,
+	note: [
+		perf.window.clamped && "Cut to 3 months",
+		perf.window.cut && "Newest points",
+	]
+		.filter(Boolean)
+		.join(" · "),
 	measures: plotMeasures(perf),
 	lines: perf.lines.flatMap((line): PlotLine[] => {
 		const branch = perf.branches[line.branch];
@@ -30,8 +34,7 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 		const measure =
 			line.measure === undefined ? undefined : perf.measures[line.measure];
 		const { series } = line;
-		const model =
-			line.model === undefined ? undefined : perf.models[line.model];
+		const model = perf.models[line.model ?? -1];
 		return [
 			{
 				id: lineKey({
@@ -54,10 +57,7 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 				),
 				...(model && { model: modelText(model) }),
 				watched: line.changepoint_model !== undefined,
-				y: series.y,
-				...(series.baseline && { baseline: series.baseline }),
-				...(series.lower && { lower: series.lower }),
-				...(series.upper && { upper: series.upper }),
+				...series,
 				alerts: series.alerts.map(({ index }) => index),
 				raised: series.alerts.map(({ index, uuid, status }) => ({
 					index,
@@ -74,10 +74,12 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 
 const modelText = (model: JsonConsoleModel): string => {
 	const sides = [
-		model.lower_boundary == null ? undefined : "lower",
-		model.upper_boundary == null ? undefined : "upper",
-	].filter((side) => side !== undefined);
-	return [TESTS[model.test], sides.join(" and ")].join(" ").trim();
+		model.lower_boundary != null && "lower",
+		model.upper_boundary != null && "upper",
+	]
+		.filter(Boolean)
+		.join(" and ");
+	return [TESTS[model.test], sides].filter(Boolean).join(" ");
 };
 
 const TESTS: Record<ModelTest, string> = {

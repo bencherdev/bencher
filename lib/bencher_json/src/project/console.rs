@@ -148,6 +148,10 @@ pub struct JsonConsoleReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parse_outcome: Option<ParseOutcome>,
     pub counts: JsonConsoleReportCounts,
+    /// Whether the report has more metrics than one request reads. The counts, the groups, and
+    /// the lines are then those of its last iterations. Absent when every metric is read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     /// Its runner job, until the job's results are in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<JsonConsoleJob>,
@@ -325,6 +329,11 @@ pub struct JsonConsoleWindow {
     /// bounded number of reports, and an unauthenticated plot reads at most
     /// three months.
     pub clamped: bool,
+    /// Whether the lines may leave out points of the window, since one request reads a limited
+    /// number of them and looks for them in a limited number of reports. The points that a line has
+    /// are its newest. Absent when no point is left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// A group of lines and its totals, which hold whichever page is loaded.
@@ -370,7 +379,9 @@ pub struct JsonConsoleReportLine {
     pub model: Option<u32>,
     /// The changepoint model that watches the line now, an index into `models`, the first by
     /// threshold UUID when several do.
-    /// Absent when a threshold checked the line or when no changepoint model watches it.
+    /// Absent when a threshold checked the line, when no changepoint model watches it, or when
+    /// the lines' branches and testbeds have more thresholds, or filters of more keys, than one
+    /// request reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changepoint_model: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1085,6 +1096,11 @@ pub struct JsonConsolePerf {
     /// The number of lines the query names: the product of its boxes.
     /// More than `lines` holds when the line cap cut some off.
     pub total: u32,
+    /// Whether the query may name more lines than `total`: its benchmarks have more variants, or
+    /// its window more metrics or reports, than one request reads. Absent when `total` is every
+    /// line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The lines in the order the boxes name them: branch, testbed, benchmark,
     /// variant, formula, and metric. A line with no point in the window has only
     /// nulls.
@@ -1154,7 +1170,9 @@ pub struct JsonConsolePerfLine {
     pub model: Option<u32>,
     /// The changepoint model that watches the line now, an index into `models`, the first by
     /// threshold UUID when several do.
-    /// Absent when a threshold checked the line or when no changepoint model watches it.
+    /// Absent when a threshold checked the line, when no changepoint model watches it, or when
+    /// the lines' branches and testbeds have more thresholds, or filters of more keys, than one
+    /// request reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changepoint_model: Option<u32>,
     pub series: JsonConsoleSeries,

@@ -46,10 +46,9 @@ export const alertLinesOf = (batch: JsonConsoleAlerts): AlertLine[] =>
 			return [];
 		}
 		const points = {
-			x: group.points.x,
-			report: group.points.report,
-			...(group.points.iteration && { iteration: group.points.iteration }),
+			...group.points,
 			reports: batch.reports,
+			note: group.window.cut ? "Newest points" : "",
 		};
 		const report: AlertReport = {
 			uuid: group.uuid,
@@ -82,6 +81,7 @@ export const alertLinesOf = (batch: JsonConsoleAlerts): AlertLine[] =>
 				points.x,
 				points.report,
 				points.reports,
+				points.note,
 				...Object.values(drawn),
 			];
 			const known = resolved.get(entry);

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use bencher_valid::MetricName;
 use ordered_float::OrderedFloat;
@@ -434,6 +434,10 @@ pub struct JsonPerf {
     pub start_time: Option<DateTime>,
     /// The end of the window the query named, if it named one.
     pub end_time: Option<DateTime>,
+    /// Whether the query may name more than one request reads. The metrics that a line has are
+    /// then its newest, by when their reports ended. Absent when nothing is left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     pub results: Vec<JsonPerfLine>,
 }
 
@@ -477,7 +481,7 @@ pub struct JsonPerfMetrics {
     pub metric: Option<JsonMetricTriple>,
     /// Deprecated. The threshold that checked the `value` row, if any.
     // The threshold model is necessary for each metric as it may change over time
-    pub threshold: Option<JsonThresholdModel>,
+    pub threshold: Option<Arc<JsonThresholdModel>>,
     /// Deprecated. The boundary computed for the `value` row, if any.
     pub boundary: Option<JsonBoundary>,
     /// Deprecated. The alert raised on the `value` row's boundary, if any.
@@ -503,7 +507,8 @@ pub struct JsonMetricEntry {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonPerfBoundary {
-    pub threshold: JsonThresholdModel,
+    // Shared by all that it checked, which can be very many.
+    pub threshold: Arc<JsonThresholdModel>,
     pub boundary: JsonBoundary,
     pub alert: Option<JsonPerfAlert>,
 }

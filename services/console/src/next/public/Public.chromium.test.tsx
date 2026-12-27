@@ -297,19 +297,24 @@ test("a window the API cut says so in the plot's axes row, and its arrival moves
 			root,
 		);
 		const figure = page.getByRole("figure");
-		const cut = page.getByText(/3 months/);
 		await expect.element(figure).toHaveAccessibleName("3 lines");
-		expect(cut.query()).toBeNull();
 		const place = () => {
 			const { x, y, height } = figure.element().getBoundingClientRect();
 			return { x, y, height };
 		};
 		const before = place();
-		setAnswer({ ...PERF, window: { ...PERF.window, clamped: true } });
-		await expect.element(cut).toBeVisible();
-		expect(place()).toEqual(before);
-		setAnswer(PERF);
-		await expect.poll(() => cut.query()).toBeNull();
+		for (const [window, text] of [
+			[{ clamped: true }, "Cut to 3 months"],
+			[{ clamped: false, cut: true }, "Newest points"],
+		] as const) {
+			const cut = page.getByText(text, { exact: true });
+			expect(cut.query()).toBeNull();
+			setAnswer({ ...PERF, window: { ...PERF.window, ...window } });
+			await expect.element(cut).toBeVisible();
+			expect(place()).toEqual(before);
+			setAnswer(PERF);
+			await expect.poll(() => cut.query()).toBeNull();
+		}
 		dispose();
 		dispose = undefined;
 		document.body.replaceChildren();

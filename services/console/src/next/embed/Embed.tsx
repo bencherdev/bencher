@@ -126,11 +126,6 @@ const Embed = (props: EmbedProps) => {
 										{...(props.links && { reportHref: props.links.report })}
 										github={publicGitHub(() => props.url)}
 										alerts={props.links && { href: props.links.alert }}
-										note={
-											props.answer?.window.clamped
-												? "Cut to 3 months"
-												: undefined
-										}
 									/>
 								);
 							}}

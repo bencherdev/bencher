@@ -83,6 +83,8 @@ export interface PlotData {
 	/** The iteration of each point, counting from 0; absent when every point is the first. */
 	iteration?: readonly number[];
 	reports: readonly PlotReport[];
+	/** What the points leave out of their window; empty or absent when they are all there. */
+	note?: string;
 	measures: readonly PlotMeasure[];
 	lines: readonly PlotLine[];
 }

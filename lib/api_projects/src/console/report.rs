@@ -2,22 +2,16 @@ use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet, hash_map::Entry},
     hash::Hash,
+    rc::Rc,
     time::Duration,
 };
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
-#[cfg(feature = "plus")]
 use bencher_json::{
-    Architecture, ChangepointUuid, Cpu, Disk, JsonArtifact, Memory, OperatingSystem, SpecSlug,
-    project::{
-        console::{JsonConsoleJob, JsonConsoleLineChangepoint, JsonConsoleSpec},
-        profile::JsonReportProfile,
-    },
-};
-use bencher_json::{
-    BranchName, BranchSlug, BranchUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, HeadUuid,
-    MeasureUuid, MetricName, ParameterSet, ParameterSetInput, ProjectResourceId, ReportUuid,
-    ResourceName, TestbedSlug, TestbedUuid, ThresholdUuid, VersionUuid,
+    AlertUuid, BranchName, BranchSlug, BranchUuid, CommitTitle, DateTime, DateTimeMillis, GitHash,
+    HeadUuid, MeasureUuid, MetricName, ParameterSet, ParameterSetInput, ProjectResourceId,
+    ReportBenchmarkUuid, ReportUuid, ResourceName, TestbedSlug, TestbedUuid, ThresholdUuid,
+    VersionUuid,
     project::{
         alert::AlertStatus,
         console::{
@@ -33,13 +27,20 @@ use bencher_json::{
         report::{Iteration, JsonReportAlertsCounts, JsonReportWarning},
     },
 };
+#[cfg(feature = "plus")]
+use bencher_json::{
+    Architecture, ChangepointUuid, Cpu, Disk, JsonArtifact, Memory, OperatingSystem, SpecSlug,
+    project::{
+        console::{JsonConsoleJob, JsonConsoleLineChangepoint, JsonConsoleSpec},
+        profile::JsonReportProfile,
+    },
+};
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
 use bencher_schema::model::project::{
-    branch::head::HeadId,
     profile::ProfiledReport,
     testbed::TestbedId,
-    threshold::{changepoint::ChangepointState, changepoint_watcher::ChangepointWatchers},
+    threshold::{changepoint::ChangepointState, changepoint_watcher::UncheckedLine},
 };
 use bencher_schema::{
     actor_conn,
@@ -49,7 +50,7 @@ use bencher_schema::{
         project::{
             QueryProject,
             benchmark::BenchmarkId,
-            branch::BranchId,
+            branch::{BranchId, head::HeadId},
             commit,
             measure::MeasureId,
             metric::MetricId,
@@ -64,24 +65,38 @@ use bencher_schema::{
 #[cfg(feature = "plus")]
 use diesel::OptionalExtension as _;
 use diesel::{
-    BoolExpressionMethods as _, BoxableExpression, ExpressionMethods as _, JoinOnDsl as _,
-    NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableExpression,
-    SelectableHelper as _, sql_types::Bool, sqlite::Sqlite,
+    BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
+    NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    connection::DefaultLoadingMode, query_dsl::LoadQuery,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-#[cfg(feature = "plus")]
-use super::runs::{JobRow, console_job};
 use super::{
     AlertRow, BenchmarkRow, Check, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
     PointReport, Points, PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json,
-    before, runs::report_rows, start_points, thin, unique,
+    before,
+    formula::LineValue,
+    readings::{
+        BoundaryRow, LineRead, Reading, Readings, followed_and_checked, hold, newest_of_each,
+        point_check,
+    },
+    runs::report_rows,
+    start_points, thin, unique,
 };
 #[cfg(feature = "plus")]
-use super::{LineSteps, perf::plot_models};
-use crate::perf::DEFAULT_REPORT_HISTORY;
+use super::{
+    LineSteps,
+    perf::plot_models,
+    runs::{JobRow, console_job},
+    watchers::first_watchers,
+};
+use crate::{
+    budget::Budget,
+    perf::DEFAULT_REPORT_HISTORY,
+    search::{ReportWindow, Way, metrics_of_result, to_i64},
+};
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsoleReportParams {
@@ -166,16 +181,16 @@ async fn get_inner(
     let requested = requested_start(&report, query_params.start_time, query_params.window)?;
     let points = history_points(query_params.points)?;
     let filters = Filters::new(&query_params)?;
-    let (window_reports, window) = history_window(conn, &report, requested)
+    let budget = Budget::REQUEST;
+    let (history_window, mut window) = history_window(conn, &report, requested, budget)
         .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
     let (run, warnings) = first_batch(conn, &report, version_uuid, &query_params)
         .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
     #[cfg(feature = "plus")]
     let (artifacts, profile) = first_batch_artifacts(conn, &project, &report, &query_params)?;
 
-    let rows = line_rows(conn, report.id)
+    let ReportLines { lines, alerts, cut } = ReportLines::read(conn, report.id, budget.rows)
         .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
-    let ReportLines { lines, alerts } = ReportLines::new(rows);
     let counts = report_counts(&lines, alerts);
     let lines = search(lines, query_params.search.as_deref())
         .into_iter()
@@ -197,10 +212,12 @@ async fn get_inner(
 
     let page_lines = page(ordered, query_params.page, query_params.per_page);
     #[cfg(feature = "plus")]
-    let page_lines = with_changepoint_models(conn, &report, page_lines)
+    let page_lines = with_changepoint_models(conn, &report, page_lines, budget)
         .map_err(resource_not_found_err!(Threshold, (&project, report.uuid)))?;
-    let history = page_history(conn, &window_reports, &page_lines, &report, points)
-        .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
+    let (history, history_cut) =
+        page_history(conn, &history_window, &page_lines, &report, points, budget)
+            .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
+    window.cut |= history_cut;
     let (lines, history_points, history_reports) =
         page_lines_json(&mut tables, page_lines, history);
 
@@ -224,6 +241,7 @@ async fn get_inner(
         resolved_adapter: report.resolved_adapter,
         parse_outcome: report.parse_outcome,
         counts,
+        cut,
         job,
         #[cfg(feature = "plus")]
         spec,
@@ -277,30 +295,29 @@ fn with_changepoint_models(
     conn: &mut DbConnection,
     report: &QueryReport,
     mut lines: Vec<Line>,
+    budget: Budget,
 ) -> diesel::QueryResult<Vec<Line>> {
-    if lines.iter().all(|line| line.check.is_some()) {
-        return Ok(lines);
-    }
-    let (head_id, testbed_id) = (report.head_id, report.testbed_id);
-    let measures = unique(lines.iter().map(|line| line.measure.0));
-    let watchers = ChangepointWatchers::load(conn, &[head_id], &[testbed_id], Some(&measures))?;
-    let model_ids = lines
+    let unchecked = lines
         .iter()
         .map(|line| {
-            if line.check.is_some() {
-                return None;
-            }
-            let (_, measure, ..) = line.measure;
-            let (_, _, parameters) = &line.variant;
-            watchers
-                .of_line(head_id, testbed_id, measure, parameters, &line.metric)
-                .next()
-                .map(|watcher| watcher.model_id)
+            line.check.is_none().then(|| {
+                let (_, _, variant) = &*line.variant;
+                let (measure_id, measure, ..) = *line.measure;
+                UncheckedLine {
+                    head_id: report.head_id,
+                    testbed_id: report.testbed_id,
+                    measure: (measure_id, measure),
+                    variant,
+                    metric: &line.metric,
+                }
+            })
         })
         .collect::<Vec<_>>();
+    let model_ids = first_watchers(conn, &[unchecked], budget)?.concat();
     let models = plot_models(conn, &unique(model_ids.iter().flatten().copied()))?;
     for (line, model_id) in lines.iter_mut().zip(model_ids) {
-        line.changepoint_model = model_id.and_then(|model_id| models.get(&model_id).copied());
+        line.changepoint_model =
+            model_id.and_then(|model_id| models.get(&model_id).copied().map(Box::new));
     }
     Ok(lines)
 }
@@ -394,7 +411,8 @@ fn history_window(
     conn: &mut DbConnection,
     report: &QueryReport,
     start_time: Option<DateTime>,
-) -> diesel::QueryResult<(Vec<PointReport>, JsonConsoleWindow)> {
+    budget: Budget,
+) -> diesel::QueryResult<(HistoryWindow, JsonConsoleWindow)> {
     let requested = start_time
         .or_else(|| before(report.start_time, DEFAULT_REPORT_HISTORY))
         .unwrap_or(report.start_time);
@@ -403,19 +421,70 @@ fn history_window(
     } else {
         requested
     };
-    let (reports, capped) = window_reports(conn, report, start_time)?;
-    let start_time = reports
-        .iter()
-        .map(|report| report.start_time)
-        .min_by_key(DateTime::timestamp)
-        .filter(|_| capped)
-        .unwrap_or(start_time);
-    let window = JsonConsoleWindow {
-        start_time: start_time.into(),
-        end_time: report.end_time.into(),
-        clamped: capped,
-    };
-    Ok((reports, window))
+    let reports = report_window(report, start_time)
+        .walked(conn, budget.reports)?
+        .read;
+    let newest = window_reports(conn, report.head_id, &reports)?;
+    Ok(HistoryWindow::new(report, start_time, reports, newest))
+}
+
+/// The reports on a report's testbed that its window may hold: those that started in it and ended
+/// by the report.
+pub(super) fn report_window(report: &QueryReport, start_time: DateTime) -> ReportWindow {
+    let QueryReport {
+        id,
+        testbed_id,
+        end_time,
+        ..
+    } = *report;
+    ReportWindow::new(vec![testbed_id], start_time, Some(end_time), Some(id))
+}
+
+/// The window of a report's histories.
+pub(super) struct HistoryWindow {
+    pub head_id: HeadId,
+    /// The window cut to the reports that the histories hold.
+    pub reports: ReportWindow,
+    /// Those reports, newest first and at most [`MAX_CONSOLE_HISTORY_REPORTS`] of them.
+    pub held: Vec<PointReport>,
+}
+
+impl HistoryWindow {
+    /// The window of a report that starts at `start_time`, from its `newest` reports: every one
+    /// that `reports` holds, or one more than the histories do.
+    pub fn new(
+        report: &QueryReport,
+        start_time: DateTime,
+        reports: ReportWindow,
+        newest: Vec<PointReport>,
+    ) -> (Self, JsonConsoleWindow) {
+        let mut held = newest;
+        let left_out = held.get(MAX_CONSOLE_HISTORY_REPORTS).cloned();
+        held.truncate(MAX_CONSOLE_HISTORY_REPORTS);
+        let clamped = left_out.is_some();
+        let start_time = held
+            .iter()
+            .map(|report| report.start_time)
+            .min_by_key(DateTime::timestamp)
+            .filter(|_| clamped)
+            .unwrap_or(start_time);
+        let json = JsonConsoleWindow {
+            start_time: start_time.into(),
+            end_time: report.end_time.into(),
+            clamped,
+            cut: !clamped && reports.is_cut(),
+        };
+        let reports = match left_out {
+            Some(report) => reports.newer_than(report.end_time, report.id),
+            None => reports,
+        };
+        let window = Self {
+            head_id: report.head_id,
+            reports,
+            held,
+        };
+        (window, json)
+    }
 }
 
 /// The lines whose benchmark, variant parameters, measure, or metric hold the
@@ -427,9 +496,9 @@ fn search(lines: Vec<Line>, search: Option<&str>) -> Vec<Line> {
     lines
         .into_iter()
         .filter(|line| {
-            let (_, _, benchmark, _) = &line.benchmark;
-            let (_, _, parameters) = &line.variant;
-            let (_, _, measure, _, _, _, _) = &line.measure;
+            let (_, _, benchmark, _) = &*line.benchmark;
+            let (_, _, parameters) = &*line.variant;
+            let (_, _, measure, _, _, _, _) = &*line.measure;
             let mut row = AsRef::<str>::as_ref(benchmark).to_owned();
             for tag in parameters.tags() {
                 row.push(' ');
@@ -709,27 +778,27 @@ fn report_run(
     }))
 }
 
-/// The window's reports on the report's own head and testbed, up to and
-/// including the report itself, newest first and at most
-/// [`MAX_CONSOLE_HISTORY_REPORTS`] of them, with whether there were more.
+/// The window's reports on the report's own head, up to and including the report
+/// itself, newest first and at most one more than [`MAX_CONSOLE_HISTORY_REPORTS`].
 ///
 /// A report comes before another when it ended first, which is the order the
 /// `(testbed_id, end_time)` index can walk.
 fn window_reports(
     conn: &mut DbConnection,
-    report: &QueryReport,
-    window_start: DateTime,
-) -> diesel::QueryResult<(Vec<PointReport>, bool)> {
-    let mut reports = schema::report::table
+    head_id: HeadId,
+    reports: &ReportWindow,
+) -> diesel::QueryResult<Vec<PointReport>> {
+    Ok(schema::report::table
         .inner_join(
             schema::head_version::table
                 .on(schema::head_version::version_id.eq(schema::report::version_id)),
         )
         .inner_join(schema::version::table.on(schema::version::id.eq(schema::report::version_id)))
         .left_join(schema::commit::table.on(commit::of_version()))
-        .filter(window_holds(report, window_start))
+        .filter(schema::head_version::head_id.eq(head_id))
+        .filter(reports.holds(Way::Newest))
         .order((schema::report::end_time.desc(), schema::report::id.desc()))
-        .limit(i64::try_from(MAX_CONSOLE_HISTORY_REPORTS + 1).unwrap_or(i64::MAX))
+        .limit(to_i64(MAX_CONSOLE_HISTORY_REPORTS + 1))
         .select((
             schema::report::id,
             schema::report::uuid,
@@ -763,46 +832,7 @@ fn window_reports(
                 title,
             },
         )
-        .collect::<Vec<_>>();
-    let capped = reports.len() > MAX_CONSOLE_HISTORY_REPORTS;
-    reports.truncate(MAX_CONSOLE_HISTORY_REPORTS);
-    Ok((reports, capped))
-}
-
-/// The reports a report's window holds: on its head and testbed, started inside the window,
-/// and ended by the report.
-pub(super) fn window_holds<QS>(
-    report: &QueryReport,
-    window_start: DateTime,
-) -> Box<dyn BoxableExpression<QS, Sqlite, SqlType = Bool>>
-where
-    schema::head_version::head_id: SelectableExpression<QS>,
-    schema::report::id: SelectableExpression<QS>,
-    schema::report::testbed_id: SelectableExpression<QS>,
-    schema::report::start_time: SelectableExpression<QS>,
-    schema::report::end_time: SelectableExpression<QS>,
-{
-    let QueryReport {
-        id,
-        head_id,
-        testbed_id,
-        end_time,
-        ..
-    } = *report;
-    Box::new(
-        schema::head_version::head_id
-            .eq(head_id)
-            .and(schema::report::testbed_id.eq(testbed_id))
-            .and(schema::report::start_time.ge(window_start))
-            // Implied by the start, and what bounds the index range from below.
-            .and(schema::report::end_time.ge(window_start))
-            .and(schema::report::end_time.le(end_time))
-            .and(
-                schema::report::end_time
-                    .lt(end_time)
-                    .or(schema::report::id.le(id)),
-            ),
-    )
+        .collect())
 }
 
 /// A report joined to the heads that hold its version, and to its version.
@@ -827,13 +857,18 @@ type LineRow = (
     VariantRow,
     MeasureRow,
     (MetricId, MetricName, f64),
-    Option<(BoundaryRow, ThresholdUuid, ModelRow, Option<AlertRow>)>,
+    Option<(CheckRow, ThresholdUuid, ModelRow, Option<AlertRow>)>,
 );
 
-pub(super) type BoundaryRow = (ThresholdId, Option<f64>, Option<f64>, Option<f64>);
+pub(super) type CheckRow = (ThresholdId, Option<f64>, Option<f64>, Option<f64>);
 
-fn line_rows(conn: &mut DbConnection, report_id: ReportId) -> diesel::QueryResult<Vec<LineRow>> {
-    schema::report_benchmark::table
+/// The report's metrics, or, when it has more than are read, those of its last iterations first.
+fn line_rows(
+    report_id: ReportId,
+    limit: usize,
+    newest: bool,
+) -> impl LoadQuery<'static, DbConnection, LineRow> {
+    let query = schema::report_benchmark::table
         .inner_join(
             schema::benchmark::table
                 .on(schema::benchmark::id.eq(schema::report_benchmark::benchmark_id)),
@@ -900,7 +935,21 @@ fn line_rows(conn: &mut DbConnection, report_id: ReportId) -> diesel::QueryResul
             )
                 .nullable(),
         ))
-        .load::<LineRow>(conn)
+        .limit(to_i64(limit))
+        .into_boxed();
+    if newest {
+        // Every column is one an index already walks, so the limit ends the read.
+        query.order((
+            schema::report_benchmark::iteration.desc(),
+            schema::report_benchmark::benchmark_id.desc(),
+            schema::report_benchmark::variant_id.desc(),
+            schema::metric::measure_id.desc(),
+            schema::metric::name.desc(),
+            schema::boundary::threshold_id.desc(),
+        ))
+    } else {
+        query
+    }
 }
 
 /// A line: one metric name of one measure of one variant.
@@ -911,37 +960,28 @@ pub(super) struct LineKey {
     metric: MetricName,
 }
 
-impl LineKey {
-    pub(super) fn of_row(row: &HistoryRow) -> Self {
-        let (_, _, variant, measure, metric, ..) = row;
-        Self {
-            variant: *variant,
-            measure: *measure,
-            metric: metric.clone(),
-        }
-    }
-}
-
 /// A line as its row shows it in this report.
 pub(super) struct Line {
-    benchmark: BenchmarkRow,
-    variant: VariantRow,
-    measure: MeasureRow,
+    // Shared by the lines of a report, which can have very many.
+    benchmark: Rc<BenchmarkRow>,
+    variant: Rc<VariantRow>,
+    measure: Rc<MeasureRow>,
     metric: MetricName,
     iteration: Iteration,
     /// How many iterations of the report ran the line: one past the highest.
     iterations: u32,
     value: f64,
     check: Option<Check>,
-    /// The changepoint model that watches a line no threshold checked, once read.
-    changepoint_model: Option<JsonConsoleModel>,
+    /// The changepoint model that watches a line no threshold checked, once read, which few of
+    /// them are.
+    changepoint_model: Option<Box<JsonConsoleModel>>,
 }
 
 impl Line {
     pub(super) fn new(
-        benchmark: BenchmarkRow,
-        variant: VariantRow,
-        measure: MeasureRow,
+        benchmark: Rc<BenchmarkRow>,
+        variant: Rc<VariantRow>,
+        measure: Rc<MeasureRow>,
         metric: MetricName,
         iteration: Iteration,
         value: f64,
@@ -990,12 +1030,12 @@ impl Line {
     /// Benchmark, variant parameters, measure, and metric name, with the row
     /// identifiers last so the order is total.
     pub(super) fn cmp_name(&self, other: &Self) -> Ordering {
-        let (benchmark_id, _, benchmark_name, _) = &self.benchmark;
-        let (variant_id, _, parameters) = &self.variant;
-        let (measure_id, _, measure_name, _, _, _, _) = &self.measure;
-        let (other_benchmark_id, _, other_benchmark_name, _) = &other.benchmark;
-        let (other_variant_id, _, other_parameters) = &other.variant;
-        let (other_measure_id, _, other_measure_name, _, _, _, _) = &other.measure;
+        let (benchmark_id, _, benchmark_name, _) = &*self.benchmark;
+        let (variant_id, _, parameters) = &*self.variant;
+        let (measure_id, _, measure_name, _, _, _, _) = &*self.measure;
+        let (other_benchmark_id, _, other_benchmark_name, _) = &*other.benchmark;
+        let (other_variant_id, _, other_parameters) = &*other.variant;
+        let (other_measure_id, _, other_measure_name, _, _, _, _) = &*other.measure;
         AsRef::<str>::as_ref(benchmark_name)
             .cmp(AsRef::<str>::as_ref(other_benchmark_name))
             .then_with(|| parameters.cmp(other_parameters))
@@ -1014,15 +1054,15 @@ impl Line {
     fn cmp_group(&self, other: &Self, group: ConsoleLineGroup) -> Ordering {
         match group {
             ConsoleLineGroup::Benchmark => {
-                let (id, _, name, _) = &self.benchmark;
-                let (other_id, _, other_name, _) = &other.benchmark;
+                let (id, _, name, _) = &*self.benchmark;
+                let (other_id, _, other_name, _) = &*other.benchmark;
                 AsRef::<str>::as_ref(name)
                     .cmp(AsRef::<str>::as_ref(other_name))
                     .then_with(|| id.cmp(other_id))
             },
             ConsoleLineGroup::Measure => {
-                let (id, _, name, _, _, _, _) = &self.measure;
-                let (other_id, _, other_name, _, _, _, _) = &other.measure;
+                let (id, _, name, _, _, _, _) = &*self.measure;
+                let (other_id, _, other_name, _, _, _, _) = &*other.measure;
                 AsRef::<str>::as_ref(name)
                     .cmp(AsRef::<str>::as_ref(other_name))
                     .then_with(|| id.cmp(other_id))
@@ -1040,53 +1080,30 @@ enum GroupKey {
 struct ReportLines {
     lines: Vec<Line>,
     alerts: JsonReportAlertsCounts,
+    /// Whether the report has more metrics than were read.
+    cut: bool,
 }
 
 impl ReportLines {
-    fn new(rows: Vec<LineRow>) -> Self {
-        let mut alert_statuses = HashMap::new();
-        let mut metrics: Vec<(Line, Vec<Check>)> = Vec::new();
-        let mut metric_index: HashMap<MetricId, usize> = HashMap::new();
-        for (iteration, benchmark, variant, measure, (metric_id, metric, value), check) in rows {
-            let position = *metric_index.entry(metric_id).or_insert_with(|| {
-                metrics.push((
-                    Line {
-                        benchmark,
-                        variant,
-                        measure,
-                        metric,
-                        iteration,
-                        iterations: iteration.0.saturating_add(1),
-                        value,
-                        check: None,
-                        changepoint_model: None,
-                    },
-                    Vec::new(),
-                ));
-                metrics.len() - 1
-            });
-            let Some((boundary, threshold_uuid, model, alert)) = check else {
-                continue;
-            };
-            if let Some((uuid, _, status)) = alert {
-                alert_statuses.insert(uuid, status);
-            }
-            let (threshold_id, baseline, lower_limit, upper_limit) = boundary;
-            if let Some((_, checks)) = metrics.get_mut(position) {
-                checks.push(Check {
-                    threshold_id,
-                    threshold_uuid,
-                    model,
-                    limits: Limits {
-                        baseline,
-                        lower_limit,
-                        upper_limit,
-                    },
-                    alert: alert_json(alert),
-                });
-            }
+    /// The lines of the report, from at most `limit` of its rows. A report with more has the lines
+    /// of its last iterations.
+    fn read(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        limit: usize,
+    ) -> diesel::QueryResult<Self> {
+        if let Some(metrics) = ReportMetrics::every(conn, report_id, limit)? {
+            return Ok(Self::new(metrics, false));
         }
+        ReportMetrics::newest(conn, report_id, limit).map(|metrics| Self::new(metrics, true))
+    }
 
+    fn new(metrics: ReportMetrics, cut: bool) -> Self {
+        let ReportMetrics {
+            metrics,
+            alert_statuses,
+            ..
+        } = metrics;
         // A line's row is the iteration that alerted, and otherwise its last.
         let mut lines: HashMap<LineKey, Line> = HashMap::new();
         for (mut line, checks) in metrics {
@@ -1116,8 +1133,128 @@ impl ReportLines {
                 total: to_u32(alert_statuses.len()),
                 active: to_u32(active),
             },
+            cut,
         }
     }
+}
+
+/// A report's metrics, each with the checks of the thresholds that checked it.
+#[derive(Default)]
+struct ReportMetrics {
+    metrics: Vec<(Line, Vec<Check>)>,
+    index: HashMap<MetricId, usize>,
+    benchmarks: HashMap<BenchmarkId, Rc<BenchmarkRow>>,
+    variants: HashMap<VariantId, Rc<VariantRow>>,
+    measures: HashMap<MeasureId, Rc<MeasureRow>>,
+    alert_statuses: HashMap<AlertUuid, AlertStatus>,
+}
+
+impl ReportMetrics {
+    /// Every metric of the report, or `None` when it has more than `limit` rows.
+    fn every(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        limit: usize,
+    ) -> diesel::QueryResult<Option<Self>> {
+        let mut metrics = Self::default();
+        let rows = line_rows(report_id, limit.saturating_add(1), false)
+            .load_iter::<LineRow, DefaultLoadingMode>(conn)?;
+        for (read, row) in rows.enumerate() {
+            if read == limit {
+                return Ok(None);
+            }
+            metrics.push(row?);
+        }
+        Ok(Some(metrics))
+    }
+
+    /// The metrics of the report's last iterations whose rows fit in `limit`, each with every
+    /// check.
+    fn newest(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        limit: usize,
+    ) -> diesel::QueryResult<Self> {
+        let mut metrics = Self::default();
+        let rows = line_rows(report_id, limit.saturating_add(1), true)
+            .load_iter::<LineRow, DefaultLoadingMode>(conn)?;
+        for (read, row) in rows.enumerate() {
+            let row = row?;
+            if read == limit {
+                let (.., (metric_id, ..), _) = row;
+                metrics.leave_out(metric_id);
+                break;
+            }
+            metrics.push(row);
+        }
+        Ok(metrics)
+    }
+
+    fn push(
+        &mut self,
+        (iteration, benchmark, variant, measure, (metric_id, metric, value), check): LineRow,
+    ) {
+        let Self {
+            metrics,
+            index,
+            benchmarks,
+            variants,
+            measures,
+            alert_statuses,
+        } = self;
+        let position = *index.entry(metric_id).or_insert_with(|| {
+            metrics.push((
+                Line {
+                    benchmark: shared(benchmarks, benchmark.0, benchmark),
+                    variant: shared(variants, variant.0, variant),
+                    measure: shared(measures, measure.0, measure),
+                    metric,
+                    iteration,
+                    iterations: iteration.0.saturating_add(1),
+                    value,
+                    check: None,
+                    changepoint_model: None,
+                },
+                Vec::new(),
+            ));
+            metrics.len() - 1
+        });
+        let Some((boundary, threshold_uuid, model, alert)) = check else {
+            return;
+        };
+        if let Some((uuid, _, status)) = alert {
+            alert_statuses.insert(uuid, status);
+        }
+        let (threshold_id, baseline, lower_limit, upper_limit) = boundary;
+        if let Some((_, checks)) = metrics.get_mut(position) {
+            checks.push(Check {
+                threshold_id,
+                threshold_uuid,
+                model,
+                limits: Limits {
+                    baseline,
+                    lower_limit,
+                    upper_limit,
+                },
+                alert: alert_json(alert),
+            });
+        }
+    }
+
+    /// Leave out the last metric if it is this one, which has more checks than were read.
+    fn leave_out(&mut self, metric_id: MetricId) {
+        if self.index.contains_key(&metric_id)
+            && let Some((_, checks)) = self.metrics.pop()
+        {
+            for alert in checks.into_iter().filter_map(|check| check.alert) {
+                self.alert_statuses.remove(&alert.uuid);
+            }
+        }
+    }
+}
+
+fn shared<K: Eq + Hash, V>(rows: &mut HashMap<K, Rc<V>>, id: K, row: V) -> Rc<V> {
+    Rc::clone(rows.entry(id).or_insert_with(|| Rc::new(row)))
 }
 
 /// The lines in drawing order, cut into their groups.
@@ -1213,7 +1350,7 @@ fn group_measures(tables: &mut Tables, lines: &[Line]) -> Vec<u32> {
     let mut seen = HashSet::new();
     let mut measures = lines
         .iter()
-        .map(|line| &line.measure)
+        .map(|line| &*line.measure)
         .filter(|(id, ..)| seen.insert(*id))
         .collect::<Vec<_>>();
     measures.sort_by(|(_, _, a, ..), (_, _, b, ..)| a.as_ref().cmp(b.as_ref()));
@@ -1244,7 +1381,7 @@ pub(super) fn line_json(
     let variant = tables.variant(&variant, benchmark);
     let measure = tables.measure(&measure);
     let model = check.as_ref().map(|check| tables.model(check));
-    let changepoint_model = changepoint_model.map(|model| tables.model_json(model));
+    let changepoint_model = changepoint_model.map(|model| tables.model_json(*model));
     let (limits, alert) = check.map_or(
         (
             Limits {
@@ -1281,12 +1418,10 @@ pub(super) fn line_json(
     }
 }
 
-/// Each metric of the page's lines in the window's reports, once per threshold
+/// Each metric of the lines in the windows' reports, once per threshold
 /// that checked it, with that threshold's boundary and alert.
-pub(super) type HistoryRow = (
-    ReportId,
-    Iteration,
-    VariantId,
+type HistoryRow = (
+    (ReportId, Iteration, VariantId, ReportBenchmarkUuid),
     MeasureId,
     MetricName,
     f64,
@@ -1294,22 +1429,121 @@ pub(super) type HistoryRow = (
     Option<AlertRow>,
 );
 
-/// One statement for every line of the page: the window's reports crossed with
-/// the page's variants and measures, each pair an index seek.
-pub(super) fn history_rows(
+/// The readings of each window's lines, by the line's position in its window, with every window's
+/// lines sharing one budget.
+pub(super) fn history_readings(
     conn: &mut DbConnection,
-    window_reports: &[PointReport],
-    lines: &[Line],
-) -> diesel::QueryResult<Vec<HistoryRow>> {
-    windows_history_rows(conn, &[(window_reports, lines)])
+    windows: &[(&HistoryWindow, &[Line])],
+    budget: Budget,
+) -> diesel::QueryResult<Vec<Readings>> {
+    let readings = if let Some(crossed) = crossed_readings(conn, windows, budget.rows)? {
+        crossed
+    } else {
+        let lines = windows
+            .iter()
+            .enumerate()
+            .flat_map(|(window, (history, lines))| {
+                let lines = lines.iter().enumerate();
+                lines.map(move |(position, line)| {
+                    let read = LineRead {
+                        window: history.reports.clone(),
+                        head_id: history.head_id,
+                        spec_id: None,
+                        variant_id: line.variant.0,
+                        value: LineValue::Metric(line.measure.0, line.metric.clone()),
+                    };
+                    ((window, position), read)
+                })
+            })
+            .collect();
+        newest_of_each(conn, windows.len(), lines, budget)?
+    };
+    let mut windows = windows
+        .iter()
+        .map(|(_, lines)| lines.len())
+        .zip(readings)
+        .collect::<Vec<_>>();
+    hold(&mut windows, budget.points);
+    Ok(windows.into_iter().map(|(_, readings)| readings).collect())
 }
 
-/// One statement for the lines of many windows: each window's reports crossed
-/// with the variants of its own lines.
-pub(super) fn windows_history_rows(
+/// The readings from one statement for every line: each window's reports crossed with the variants
+/// of its own lines, each pair an index seek. `None` once these, or the rows behind them, are more
+/// than `limit`.
+fn crossed_readings(
     conn: &mut DbConnection,
-    windows: &[(&[PointReport], &[Line])],
-) -> diesel::QueryResult<Vec<HistoryRow>> {
+    windows: &[(&HistoryWindow, &[Line])],
+    limit: usize,
+) -> diesel::QueryResult<Option<Vec<Readings>>> {
+    // The windows of nearby reports overlap, and two alerts can raise on one line, so one row can
+    // be a reading of many lines.
+    let mut line_index: HashMap<LineKey, Vec<(usize, usize)>> = HashMap::new();
+    for (window, (_, lines)) in windows.iter().enumerate() {
+        for (position, line) in lines.iter().enumerate() {
+            line_index
+                .entry(line.key())
+                .or_default()
+                .push((window, position));
+        }
+    }
+    let ended = windows
+        .iter()
+        .map(|(window, _)| {
+            window
+                .held
+                .iter()
+                .map(|report| (report.id, report.end_time))
+                .collect::<HashMap<_, _>>()
+        })
+        .collect::<Vec<_>>();
+    let mut readings = windows
+        .iter()
+        .map(|_| Readings::default())
+        .collect::<Vec<_>>();
+    let mut spent = 0;
+    let rows = history_rows(windows, limit.saturating_add(1))
+        .load_iter::<HistoryRow, DefaultLoadingMode>(conn)?;
+    for row in rows {
+        let ((report, iteration, variant, _), measure, metric, value, boundary, alert) = row?;
+        let check = boundary.map(|boundary| point_check(boundary, alert));
+        // The variants and measures cross, so keep only the rows of a line.
+        let key = LineKey {
+            variant,
+            measure,
+            metric,
+        };
+        let mut points = 0;
+        for (window, position) in line_index.get(&key).into_iter().flatten() {
+            if let Some((end_time, readings)) = ended
+                .get(*window)
+                .and_then(|ended| ended.get(&report))
+                .zip(readings.get_mut(*window))
+            {
+                points += 1;
+                readings.rows.push((
+                    *position,
+                    Reading {
+                        report,
+                        end_time: *end_time,
+                        iteration,
+                        value,
+                        check,
+                    },
+                ));
+            }
+        }
+        spent += points.max(1);
+        if spent > limit {
+            return Ok(None);
+        }
+    }
+    Ok(Some(readings))
+}
+
+fn history_rows<'q>(
+    windows: &[(&HistoryWindow, &[Line])],
+    limit: usize,
+) -> impl LoadQuery<'q, DbConnection, HistoryRow> + use<'q> {
     let measure_ids = unique(
         windows
             .iter()
@@ -1317,24 +1551,27 @@ pub(super) fn windows_history_rows(
             .map(|line| line.measure.0),
     );
     let mut query = schema::metric::table
-        .inner_join(
-            schema::report_benchmark::table
-                .on(schema::report_benchmark::id.eq(schema::metric::report_benchmark_id)),
-        )
+        .inner_join(schema::report_benchmark::table.on(metrics_of_result()))
         // Every threshold's boundary of a metric, since a line also draws the limits of
         // its threshold's counterparts. Flat, with explicit `ON` clauses, so SQLite
         // seeks each metric's few boundaries instead of scanning the boundary table.
         .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
         .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
         .select((
-            schema::report_benchmark::report_id,
-            schema::report_benchmark::iteration,
-            schema::report_benchmark::variant_id,
+            (
+                schema::report_benchmark::report_id,
+                schema::report_benchmark::iteration,
+                schema::report_benchmark::variant_id,
+                // Outside the covering report index, so SQLite seeks each variant of a report
+                // rather than scanning all of the report's rows.
+                schema::report_benchmark::uuid,
+            ),
             schema::metric::measure_id,
             schema::metric::name,
             schema::metric::value,
             (
                 schema::boundary::threshold_id,
+                schema::boundary::model_id,
                 schema::boundary::baseline,
                 schema::boundary::lower_limit,
                 schema::boundary::upper_limit,
@@ -1348,8 +1585,9 @@ pub(super) fn windows_history_rows(
                 .nullable(),
         ))
         .into_boxed();
-    for (window_reports, lines) in windows {
-        let report_ids = window_reports
+    for (window, lines) in windows {
+        let report_ids = window
+            .held
             .iter()
             .map(|report| report.id)
             .collect::<Vec<_>>();
@@ -1361,50 +1599,49 @@ pub(super) fn windows_history_rows(
         );
     }
     query
-        // SQLite would otherwise drive the read off `index_metric_measure`,
-        // which spans every report the measure was ever in.
+        // SQLite would otherwise read every metric the measure ever had for each result.
         .filter((schema::metric::measure_id + 0).eq_any(measure_ids))
-        .load::<HistoryRow>(conn)
+        .limit(to_i64(limit))
 }
 
-/// The page's lines over the window that ends at the report, each thinned to `points`.
+/// The page's lines over the window that ends at the report, each thinned to `points`, and whether
+/// the budget left out any of their points.
 fn page_history(
     conn: &mut DbConnection,
-    window_reports: &[PointReport],
+    window: &HistoryWindow,
     lines: &[Line],
     report: &QueryReport,
     points: usize,
-) -> diesel::QueryResult<Thinned> {
-    let history = if lines.is_empty() {
-        History::default()
-    } else {
-        let rows = history_rows(conn, window_reports, lines)?;
-        let counterparts = history_counterparts(conn, lines, &rows)?;
-        let history = History::new(window_reports, lines, rows, &counterparts);
-        #[cfg(feature = "plus")]
-        let history = {
-            let line = (report.head_id, report.testbed_id);
-            let rows = history_changepoint_rows(conn, &[(line, window_reports)], lines)?;
-            history.with_changepoints(lines, line, &rows)
-        };
-        history
+    budget: Budget,
+) -> diesel::QueryResult<(Thinned, bool)> {
+    if lines.is_empty() {
+        return Ok((History::default().thin(report.id, points), false));
+    }
+    let Readings {
+        rows: readings,
+        cut,
+    } = history_readings(conn, &[(window, lines)], budget)?
+        .pop()
+        .unwrap_or_default();
+    let counterparts = Counterparts::read(conn, history_checks(lines, &readings))?;
+    let history = History::new(&window.held, lines, readings, &counterparts);
+    #[cfg(feature = "plus")]
+    let history = {
+        let line = (report.head_id, report.testbed_id);
+        let rows = history_changepoint_rows(conn, &[(line, &window.held)], lines)?;
+        history.with_changepoints(lines, line, &rows)
     };
-    Ok(history.thin(report.id, points))
+    Ok((history.thin(report.id, points), cut))
 }
 
-/// The thresholds the lines follow and those that drew a boundary on the rows.
-pub(super) fn history_counterparts(
-    conn: &mut DbConnection,
+/// The checks of the lines' readings, each under the threshold that its line follows.
+pub(super) fn history_checks(
     lines: &[Line],
-    rows: &[HistoryRow],
-) -> diesel::QueryResult<Counterparts> {
-    let followed = lines
-        .iter()
-        .filter_map(|line| line.check.as_ref().map(|check| check.threshold_id));
-    let checked = rows
-        .iter()
-        .filter_map(|(.., boundary, _)| boundary.map(|(threshold_id, ..)| threshold_id));
-    Counterparts::read(conn, followed.chain(checked))
+    readings: &[(usize, Reading)],
+) -> impl Iterator<Item = (ThresholdId, ThresholdId)> {
+    followed_and_checked(readings, |line| {
+        Some(lines.get(line)?.check.as_ref()?.threshold_id)
+    })
 }
 
 #[derive(Default)]
@@ -1422,32 +1659,17 @@ impl History {
     pub(super) fn new(
         window_reports: &[PointReport],
         lines: &[Line],
-        rows: Vec<HistoryRow>,
+        readings: Vec<(usize, Reading)>,
         counterparts: &Counterparts,
     ) -> Self {
         let reports = window_reports
             .iter()
             .map(|report| (report.id, report))
             .collect::<HashMap<_, _>>();
-        // Two alerts can raise on one line, and each is its own row.
-        let mut line_index: HashMap<LineKey, Vec<usize>> = HashMap::new();
-        for (position, line) in lines.iter().enumerate() {
-            line_index.entry(line.key()).or_default().push(position);
-        }
-        // The variants and measures cross, so keep only the rows of a page line.
-        let rows = rows
-            .into_iter()
-            .filter_map(|row| {
-                line_index
-                    .get(&LineKey::of_row(&row))
-                    .map(|positions| (positions, row))
-            })
-            .collect::<Vec<_>>();
-
         let mut points = PointsBuilder::default();
-        for (_, (report_id, iteration, ..)) in &rows {
-            if let Some(report) = reports.get(report_id) {
-                points.add(report, *iteration);
+        for (_, reading) in &readings {
+            if let Some(report) = reports.get(&reading.report) {
+                points.add(report, reading.iteration);
             }
         }
         let points = points.build();
@@ -1456,31 +1678,29 @@ impl History {
             .iter()
             .map(|_| SeriesBuilder::new(points.json.x.len()))
             .collect::<Vec<_>>();
-        for (positions, (report_id, iteration, _, _, _, value, boundary, alert)) in rows {
-            let Some(point) = points.index.get(&(report_id, iteration)).copied() else {
+        for (position, reading) in readings {
+            let Reading {
+                report,
+                end_time: _,
+                iteration,
+                value,
+                check,
+            } = reading;
+            let (Some(point), Some(builder), Some(line)) = (
+                points.index.get(&(report, iteration)).copied(),
+                series.get_mut(position),
+                lines.get(position),
+            ) else {
                 continue;
             };
-            for position in positions {
-                let (Some(builder), Some(line)) = (series.get_mut(*position), lines.get(*position))
-                else {
-                    continue;
-                };
-                builder.value(point, value);
-                let (Some(check), Some((threshold_id, baseline, lower_limit, upper_limit))) =
-                    (&line.check, boundary)
-                else {
-                    continue;
-                };
-                let limits = Limits {
-                    baseline,
-                    lower_limit,
-                    upper_limit,
-                };
-                if threshold_id == check.threshold_id {
-                    builder.limits(point, limits, alert_json(alert));
-                } else if counterparts.of(check.threshold_id, threshold_id) {
-                    builder.counterpart_limits(point, limits);
-                }
+            builder.value(point, value);
+            let (Some(followed), Some(check)) = (&line.check, check) else {
+                continue;
+            };
+            if check.threshold_id == followed.threshold_id {
+                builder.limits(point, check.limits, check.alert);
+            } else if counterparts.of(followed.threshold_id, check.threshold_id) {
+                builder.counterpart_limits(point, check.limits);
             }
         }
 
@@ -1630,4 +1850,247 @@ fn count<T: Eq + Hash, I: Iterator<Item = T>>(items: I) -> u32 {
 
 fn to_u32(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use bencher_json::{ReportUuid, project::console::JsonConsoleWindow};
+    use bencher_schema::{model::project::report::QueryReport, schema};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+        connection::SimpleConnection as _,
+    };
+
+    #[cfg(feature = "plus")]
+    use super::with_changepoint_models;
+    use super::{
+        Budget, Line, MAX_CONSOLE_HISTORY_REPORTS, ReportLines, Thinned, history_window,
+        page_history,
+    };
+    use crate::test_db::Plotted;
+
+    fn query_report(plotted: &mut Plotted, report: ReportUuid) -> QueryReport {
+        schema::report::table
+            .filter(schema::report::uuid.eq(report))
+            .select(QueryReport::as_select())
+            .first(&mut plotted.conn)
+            .unwrap()
+    }
+
+    fn by_name(mut lines: Vec<Line>) -> Vec<Line> {
+        lines.sort_by(Line::cmp_name);
+        lines
+    }
+
+    /// The histories of the report's lines, in name order, and their window.
+    fn histories(
+        plotted: &mut Plotted,
+        report: ReportUuid,
+        budget: Budget,
+    ) -> (Thinned, bool, JsonConsoleWindow) {
+        let report = query_report(plotted, report);
+        let conn = &mut plotted.conn;
+        let lines = ReportLines::read(conn, report.id, Budget::REQUEST.rows).unwrap();
+        let (window, json) = history_window(conn, &report, None, budget).unwrap();
+        let (history, cut) =
+            page_history(conn, &window, &by_name(lines.lines), &report, 256, budget).unwrap();
+        (history, cut, json)
+    }
+
+    fn values(history: &Thinned) -> Vec<Vec<f64>> {
+        history
+            .series
+            .iter()
+            .map(|series| series.y.iter().copied().flatten().collect())
+            .collect()
+    }
+
+    // Kills: a row limit that ends with whichever rows SQLite reads first, one that a busy line
+    // spends whole, and one that leaves out the report's own points.
+    #[test]
+    fn histories_over_the_budget_leave_each_line_its_newest() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=8 {
+            plotted.report(seconds, &[(1, 2)]);
+        }
+        let report = plotted.report(9, &[(1, 2), (2, 1)]);
+
+        let budget = Budget {
+            rows: 8,
+            ..Budget::REQUEST
+        };
+        let (history, cut, json) = histories(&mut plotted, report, budget);
+        assert_eq!(
+            values(&history),
+            vec![vec![6.001, 7.0, 7.001, 8.0, 8.001, 9.0, 9.001], vec![9.0]]
+        );
+        assert!(cut);
+        assert!(!json.clamped);
+
+        let (history, cut, _) = histories(&mut plotted, report, Budget::REQUEST);
+        assert_eq!(values(&history)[0].len(), 18);
+        assert!(!cut);
+    }
+
+    // Kills: rows that are of no line on the page left uncounted, which would end the read before
+    // its lines without a sign.
+    #[test]
+    fn a_history_counts_the_rows_that_no_line_of_the_page_has() {
+        let mut plotted = Plotted::new();
+        let report = plotted.report(1, &[(1, 1)]);
+        plotted
+            .conn
+            .batch_execute(
+                "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+                VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 'p50', 0.5),
+                    ('00000000-0000-4000-8000-000000000002', 1, 1, 'p99', 0.99);",
+            )
+            .unwrap();
+        let report = query_report(&mut plotted, report);
+        let conn = &mut plotted.conn;
+        let lines = ReportLines::read(conn, report.id, 3).unwrap().lines;
+        let value = &by_name(lines)[2..];
+
+        for rows in 1..=3 {
+            let budget = Budget {
+                rows,
+                ..Budget::REQUEST
+            };
+            let (window, _) = history_window(conn, &report, None, budget).unwrap();
+            let (history, cut) = page_history(conn, &window, value, &report, 256, budget).unwrap();
+            assert_eq!((values(&history), cut), (vec![vec![1.0]], false), "{rows}");
+        }
+    }
+
+    // Kills: a window walked to its start however many reports its testbed has, and one cut
+    // without a sign.
+    #[test]
+    fn a_history_of_more_reports_than_the_budget_keeps_the_newest() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=5 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let report = plotted.report(6, &[(1, 1)]);
+
+        let budget = Budget {
+            reports: 3,
+            ..Budget::REQUEST
+        };
+        let (history, _, json) = histories(&mut plotted, report, budget);
+        assert_eq!(values(&history), vec![vec![4.0, 5.0, 6.0]]);
+        assert!(json.cut);
+        assert!(!json.clamped, "the window holds fewer reports than its cap");
+    }
+
+    // Kills: a window that says its budget cut it when it already starts at the first of the reports
+    // that a history holds, and one whose lines are read past these once they are over the budget,
+    // which takes from the other lines.
+    #[test]
+    fn a_history_over_its_cap_reads_no_report_past_it() {
+        const REPORTS: usize = MAX_CONSOLE_HISTORY_REPORTS + 44;
+        let mut plotted = Plotted::new();
+        for seconds in 1..REPORTS {
+            plotted.report(i64::try_from(seconds).unwrap(), &[(1, 1)]);
+        }
+        let report = plotted.report(REPORTS.try_into().unwrap(), &[(1, 1), (2, 300)]);
+        let report = query_report(&mut plotted, report);
+        let conn = &mut plotted.conn;
+        let lines = ReportLines::read(conn, report.id, Budget::REQUEST.rows).unwrap();
+
+        let budget = Budget {
+            reports: REPORTS - 1,
+            ..Budget::REQUEST
+        };
+        let (_, json) = history_window(conn, &report, None, budget).unwrap();
+        assert!(json.clamped);
+        assert!(!json.cut);
+
+        let budget = Budget {
+            rows: 2 * (MAX_CONSOLE_HISTORY_REPORTS + 4),
+            ..Budget::REQUEST
+        };
+        let (window, _) = history_window(conn, &report, None, budget).unwrap();
+        let lines = by_name(lines.lines);
+        let (history, cut) = page_history(conn, &window, &lines, &report, 1_000, budget).unwrap();
+        assert_eq!(
+            values(&history).iter().map(Vec::len).collect::<Vec<_>>(),
+            [MAX_CONSOLE_HISTORY_REPORTS, MAX_CONSOLE_HISTORY_REPORTS + 8],
+            "the second has what the first leaves of its half"
+        );
+        assert!(cut);
+    }
+
+    // Kills: a report read whole however many metrics it has, one cut to the first iterations or
+    // without a sign, and a metric or its alerts counted with only some of its checks.
+    #[test]
+    fn a_report_over_the_budget_has_the_lines_of_its_last_iterations() {
+        let mut plotted = Plotted::new();
+        plotted.threshold();
+        plotted.threshold();
+        let report = plotted.report(1, &[(1, 3), (2, 2), (3, 1)]);
+        plotted.alert();
+        let id = query_report(&mut plotted, report).id;
+        let conn = &mut plotted.conn;
+
+        let ReportLines { lines, alerts, cut } = ReportLines::read(conn, id, 7).unwrap();
+        assert_eq!(
+            (alerts.total, alerts.active),
+            (6, 6),
+            "two on each of three"
+        );
+        let read = by_name(lines)
+            .iter()
+            .map(|line| (line.variant.2.to_string(), line.iteration.0))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            read,
+            vec![
+                (r#"{"size":1}"#.to_owned(), 2),
+                (r#"{"size":2}"#.to_owned(), 1)
+            ]
+        );
+        assert!(cut);
+
+        let whole = ReportLines::read(conn, id, 12).unwrap();
+        assert_eq!((whole.lines.len(), whole.alerts.total), (3, 12));
+        assert!(!whole.cut);
+    }
+
+    // Kills: a report that looks at every threshold on its branch and testbed, or holds every
+    // changepoint model, however many they are, to learn which watch its lines, and one that names
+    // none within its budget.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_report_looks_at_a_limited_number_of_thresholds() {
+        let mut plotted = Plotted::new();
+        let report = plotted.report(1, &[(1, 1)]);
+        for _ in 0..4 {
+            plotted.watch(1);
+        }
+        let report = query_report(&mut plotted, report);
+        let conn = &mut plotted.conn;
+
+        let mut watched = |budget: Budget| {
+            let lines = ReportLines::read(conn, report.id, budget.rows).unwrap();
+            with_changepoint_models(conn, &report, lines.lines, budget)
+                .unwrap()
+                .iter()
+                .map(|line| line.changepoint_model.is_some())
+                .collect::<Vec<_>>()
+        };
+        let request = Budget::REQUEST;
+        let thresholds = |thresholds| Budget {
+            thresholds,
+            ..request
+        };
+        assert_eq!(watched(thresholds(4)), [true]);
+        assert_eq!(watched(thresholds(3)), [false]);
+        // The filter of each of the 4 names 2 keys.
+        let watchers = |watchers| Budget {
+            watchers,
+            ..request
+        };
+        assert_eq!(watched(watchers(12)), [true]);
+        assert_eq!(watched(watchers(11)), [false]);
+    }
 }

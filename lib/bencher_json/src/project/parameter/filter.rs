@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt, str::FromStr};
+use std::{collections::HashMap, fmt, str::FromStr, sync::Arc};
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -30,7 +30,10 @@ pub const MAX_FILTER_SETS: usize = 8;
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
 #[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Jsonb))]
-pub struct ParameterFilter(Vec<ParameterSet>);
+pub struct ParameterFilter(
+    // Shared by every clone, since a filter goes with each value that its threshold checked.
+    Arc<[ParameterSet]>,
+);
 
 impl ParameterFilter {
     /// The canonical filter over these sets.
@@ -39,7 +42,7 @@ impl ParameterFilter {
         // The empty set is a subset of every variant, so a list holding it
         // matches everything the rest of the list could have narrowed.
         if sets.iter().any(ParameterSet::is_empty) {
-            return Self(Vec::new());
+            return Self::default();
         }
         let mut canonical = sets
             .into_iter()
@@ -110,7 +113,7 @@ impl ParameterFilter {
     #[cfg(feature = "db")]
     pub fn to_jsonb(&self) -> Result<Vec<u8>, jsonb::JsonbError> {
         let mut array = jsonb::Array::default();
-        for set in &self.0 {
+        for set in self.0.iter() {
             array.push(&set.to_jsonb()?);
         }
         array.into_blob()
@@ -130,16 +133,19 @@ pub struct ParameterFilters {
 }
 
 impl ParameterFilters {
-    pub fn push(&mut self, filter: ParameterFilter) {
-        let ParameterFilter(mut sets) = filter;
+    pub fn push(&mut self, filter: &ParameterFilter) {
         // The empty set matches what the empty list does.
-        if sets.is_empty() {
-            sets.push(ParameterSet::default());
-        }
+        let every = [ParameterSet::default()];
+        let sets = if filter.is_match_all() {
+            every.as_slice()
+        } else {
+            filter.sets()
+        };
         for ParameterSet(set) in sets {
             let index = self.sets.len();
             self.sets.push((self.filters, set.len()));
-            for entry in set {
+            for (key, value) in set {
+                let entry = (key.clone(), value.clone());
                 self.having.entry(entry).or_default().push(index);
             }
         }
@@ -429,7 +435,7 @@ mod tests {
         );
         let variant = tc.draw(small_set());
         let mut at_once = ParameterFilters::default();
-        for filter in filters.clone() {
+        for filter in &filters {
             at_once.push(filter);
         }
         let alone: Vec<_> = filters
@@ -457,7 +463,7 @@ mod tests {
             .collect::<Vec<_>>()
             .chunks(MAX_FILTER_SETS)
         {
-            filters.push(filter(&format!("[{}]", sets.join(","))));
+            filters.push(&filter(&format!("[{}]", sets.join(","))));
         }
         let variant: ParameterSet = set(0).parse().expect("Invalid parameter set");
         for _ in 0..VARIANTS {

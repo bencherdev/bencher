@@ -26,4 +26,20 @@ describe("alertLinesOf", () => {
 			{ uuid: "c1", version: 23, before: 19.4, after: 20.6, status: "active" },
 		]);
 	});
+
+	// Kills a report's points that were cut drawn as if they were whole, a note on
+	// another report's, and a batch read again that keeps the note it had.
+	test("says what a report's points leave out of its window", () => {
+		const batch = alertsFixture([
+			{ report: 0, alerts: [{ alert: 1 }] },
+			{ report: 1, alerts: [{ alert: 2 }] },
+		]);
+		const notes = () =>
+			alertLinesOf(batch).map(
+				(line) => plotOf(line, "main", "ubuntu-latest").note,
+			);
+		expect(notes()).toEqual(["", ""]);
+		Object.assign(batch.groups[0]?.window ?? {}, { cut: true });
+		expect(notes()).toEqual(["Newest points", ""]);
+	});
 });

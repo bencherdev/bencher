@@ -169,8 +169,9 @@ Notes:
   start time in milliseconds, and `points.report` indexes into `reports`, which
   carry each report's version number, and its git hash and commit title when
   it has them. A plot holds at most 64 lines, and `total` counts every line
-  the query names. The result also carries the `project` and a `url` that opens
-  the plot in Bencher.
+  the query names, or with `more` only those that one request reads. With
+  `window.cut`, older points are left out: query an earlier window for them. The
+  result also carries the `project` and a `url` that opens the plot in Bencher.
   An optional `points` of `median` draws the median of each version as the line,
   the points changepoint detection reads; `reports` (the default) draws each report.
 - `create_measure` and `update_measure` take a `scale`, the units that values print in

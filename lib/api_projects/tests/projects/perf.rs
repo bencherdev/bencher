@@ -2719,6 +2719,46 @@ async fn perf_spec_filters_results() {
     let perf: JsonPerf = resp.json().await.expect("parse response");
     assert_eq!(perf.results.len(), 1);
     assert_eq!(perf.results[0].metrics.len(), 2);
+
+    // Query the testbed with spec_a and with spec_b, on the branch by its current head and by the
+    // head itself → each branch has a line for each spec
+    let url = build_perf_url(
+        project.slug.as_ref(),
+        &[data1.branch_uuid, data1.branch_uuid],
+        &[data1.testbed_uuid, data1.testbed_uuid],
+        &[data1.benchmark_uuid],
+        &[data1.measure_uuid],
+        &format!(
+            "&heads=,{}&specs={spec_a_uuid},{spec_b_uuid}",
+            data1.head_uuid
+        ),
+    );
+    let resp = server
+        .client
+        .get(server.api_url(&url))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&user.token),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let perf: JsonPerf = resp.json().await.expect("parse response");
+    let reports: Vec<Vec<_>> = perf
+        .results
+        .iter()
+        .map(|line| line.metrics.iter().map(|metric| metric.report).collect())
+        .collect();
+    assert_eq!(
+        reports,
+        [
+            [data1.report_uuid],
+            [report2_uuid],
+            [data1.report_uuid],
+            [report2_uuid]
+        ]
+    );
 }
 
 #[tokio::test]
@@ -4617,4 +4657,127 @@ async fn perf_window_runs_back_from_the_end_time() {
     );
     let perf = get_perf(&server, &user.token, &perf_query_url(&project_slug, &query)).await;
     assert!(perf.results.is_empty());
+}
+
+// Kills: a permutation named twice that is read and returned twice, and one told apart by its
+// branch alone, which drops a second head of it.
+#[tokio::test]
+async fn perf_queries_a_repeated_permutation_once() {
+    let server = perf_server().await;
+    let user = server.signup("Test User", "perfrepeated@example.com").await;
+    let org = server.create_org(&user, "Perf Repeated Org").await;
+    let project = server
+        .create_project(&user, &org, "Perf Repeated Project")
+        .await;
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let data = create_perf_data(&server, project_id);
+    let query = fixture_query(&data, vec![data.benchmark_uuid], None);
+    let lines = async |query: JsonPerfQuery| {
+        let url = perf_query_url(project.slug.as_ref(), &query);
+        get_perf(&server, &user.token, &url).await.results.len()
+    };
+
+    assert_eq!(
+        lines(JsonPerfQuery {
+            branches: vec![data.branch_uuid, data.branch_uuid],
+            heads: vec![None, None],
+            measures: vec![data.measure_uuid, data.measure_uuid],
+            ..query.clone()
+        })
+        .await,
+        1
+    );
+    assert_eq!(
+        lines(JsonPerfQuery {
+            branches: vec![data.branch_uuid, data.branch_uuid],
+            heads: vec![Some(data.head_uuid), None],
+            ..query
+        })
+        .await,
+        2,
+        "a branch by its current head, and by one it names"
+    );
+}
+
+// Kills: a query that returns however many metrics its window holds, one that stops at the oldest
+// or without a sign, and one that spends its limit on the line it reads first.
+#[tokio::test]
+async fn perf_stops_at_the_metrics_one_request_reads() {
+    const READ: usize = 1 << 17;
+    const ITERATIONS: u32 = 131_100;
+    let server = perf_server().await;
+    let user = server.signup("Test User", "perfbudget@example.com").await;
+    let org = server.create_org(&user, "Perf Budget Org").await;
+    let project = server
+        .create_project(&user, &org, "Perf Budget Project")
+        .await;
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let data = create_perf_data(&server, project_id);
+    create_variant(&server, &data, data.benchmark_id, r#"{"size_mb": 16}"#, 1.0);
+    let mut conn = server.db_conn();
+    for sql in [
+        format!(
+            "WITH RECURSIVE ran(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM ran WHERE n < {ITERATIONS}
+            )
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), report_id, n, benchmark_id,
+                variant_id
+            FROM (SELECT * FROM report_benchmark ORDER BY id LIMIT 1), ran"
+        ),
+        "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+        SELECT uuid, id, (SELECT measure_id FROM metric LIMIT 1), 'value', iteration
+        FROM report_benchmark WHERE iteration > 0"
+            .to_owned(),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the iterations");
+    }
+    drop(conn);
+
+    let perf = async |parameters: Option<&[&str]>| {
+        let query = fixture_query(&data, vec![data.benchmark_uuid], parameters);
+        let url = perf_query_url(project.slug.as_ref(), &query);
+        let response = server
+            .client
+            .get(server.api_url(&url))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        response
+            .json::<serde_json::Value>()
+            .await
+            .expect("parse response")
+    };
+    let whole = perf(Some(&[r#"{"size_mb":16}"#])).await;
+    assert_eq!(whole["results"].as_array().map(Vec::len), Some(1));
+    assert_eq!(whole.get("cut"), None, "left out when nothing is");
+
+    let json = perf(None).await;
+    assert_eq!(json["cut"], true);
+    let iterations = json["results"]
+        .as_array()
+        .expect("the lines")
+        .iter()
+        .map(|line| {
+            line["metrics"]
+                .as_array()
+                .expect("the metrics")
+                .iter()
+                .map(|metric| metric["iteration"].as_u64().expect("an iteration"))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(iterations.len(), 2, "each variant keeps its line");
+    let grown = iterations.first().expect("the grown line");
+    let newest = u64::from(ITERATIONS);
+    let read = u64::try_from(grown.len()).expect("a count");
+    assert_eq!(*grown, (newest + 1 - read..=newest).collect::<Vec<_>>());
+    assert!(grown.len() < READ && grown.len() >= READ.div_euclid(2));
+    assert_eq!(iterations.last().map(Vec::len), Some(1));
 }

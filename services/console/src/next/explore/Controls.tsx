@@ -30,6 +30,8 @@ const Controls = (props: {
 	query: ExploreQuery;
 	/** The lines the query names, from the plot's last answer. */
 	total: number | undefined;
+	/** Whether the query may name more lines than `total`. */
+	more?: boolean | undefined;
 	/** The lines a link chose that the plot drew, while it drew fewer than all of them. */
 	chosen?: { drew: number; of: number } | undefined;
 	/** A formula is typed under this, so the layout holds its place. */
@@ -48,7 +50,9 @@ const Controls = (props: {
 			? "over"
 			: props.total === undefined
 				? undefined
-				: lineCapWarning(props.total);
+				: props.more
+					? "over"
+					: lineCapWarning(props.total);
 	const set = (change: Partial<ExploreQuery>) =>
 		props.onQuery({ ...props.query, ...change });
 	const pick = (choice: WindowChoice) => {
@@ -141,7 +145,7 @@ const Controls = (props: {
 						{props.chosen
 							? `${formatCount(props.chosen.drew)} of ${formatCount(props.chosen.of)} lines`
 							: cap() === "over"
-								? `${LINE_CAP} of ${formatCount(props.total)} lines`
+								? `${formatCount(Math.min(props.total ?? 0, LINE_CAP))} of ${formatCount(props.total)}${props.more ? "+" : ""} lines`
 								: `${formatCount(props.total)} of ${LINE_CAP} lines`}
 					</b>
 				</p>
