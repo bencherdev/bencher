@@ -102,6 +102,8 @@ The page of a [changepoint][changepoints] draws the profiles before and after it
 With the `--profile` flag, your Report also has the Measures `instructions` and `cycles`, each with the Metric `value`.
 A CPU has only a few hardware counters, so `branches`, `branch-misses`, and `cache-misses` are there only on some Runners.
 A Report has none of them if its Runner cannot count, or has not measured an empty Sandbox yet, as in the first Job of a new Spec.
+Without `--detach`, `bencher run` then prints a line that starts with `No instruction count`, also if only some iterations have no counts: run it again.
+If the line stays on a Runner that you manage, its CPU may have no counters that the Runner can read.
 
 Compare the counts only between runs that do the same work, so not with a harness that runs each benchmark for a set time, as Criterion does.
 The counts are of the whole Job, not of each benchmark in it.

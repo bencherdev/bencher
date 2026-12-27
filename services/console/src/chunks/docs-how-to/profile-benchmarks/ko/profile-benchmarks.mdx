@@ -102,6 +102,8 @@ Runner는 벤치마크가 실행되는 동안 카운트합니다.
 `--profile` 플래그를 사용하면 보고서에 `instructions`와 `cycles` 측정도 있으며, 각각 `value` 메트릭을 가집니다.
 CPU에는 하드웨어 카운터가 몇 개뿐이므로, `branches`, `branch-misses`, `cache-misses`는 일부 Runner에만 있습니다.
 Runner가 카운트할 수 없거나, 새 Spec의 첫 Job에서처럼 빈 Sandbox를 아직 측정하지 않았다면 보고서에는 이 중 아무것도 없습니다.
+그러면 `--detach` 없이 실행한 `bencher run`은 `No instruction count`로 시작하는 줄을 출력합니다. 일부 반복에만 카운트가 없을 때도 마찬가지입니다. 다시 실행하세요.
+직접 관리하는 Runner에서 이 줄이 계속 나오면, 그 CPU에 Runner가 읽을 수 있는 카운터가 없을 수 있습니다.
 
 카운트는 같은 작업을 하는 실행끼리만 비교하세요. 따라서 Criterion처럼 각 벤치마크를 정해진 시간 동안 실행하는 하네스에서는 비교하지 마세요.
 카운트는 Job 전체의 것이며, 그 안의 각 벤치마크의 것이 아닙니다.
