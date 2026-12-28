@@ -119,7 +119,8 @@ cargo test-console e2e
 
 Run from the repository root. It builds the API, the CLI, and the console (Node adapter),
 starts both on free ports against a fresh SQLite database in a temporary
-directory, seeds it (`tasks/test_console/src/task/e2e/seed.rs`), and runs
+directory (in `/dev/shm`, so in memory, on Linux), seeds it
+(`tasks/test_console/src/task/e2e/seed.rs`), and runs
 Playwright in Chromium over `e2e/*.e2e.ts`. `--skip-console-build` serves the
 build in `dist`, and builds it again when it is missing or was not built with the
 test Sentry DSN; arguments after `--` go to Playwright. It needs the

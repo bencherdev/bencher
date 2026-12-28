@@ -10,7 +10,7 @@ use futures_concurrency::future::Race as _;
 use serde::Serialize;
 
 use super::{
-    RELAY_SECRET, Servers, build, build_bin, free_port, seed, spawn_api, spawn_console,
+    RELAY_SECRET, Servers, build, build_bin, free_port, run_dir, seed, spawn_api, spawn_console,
     stop_signal, wait_until_up, workspace_root,
 };
 use crate::parser::TaskBombadil;
@@ -80,7 +80,7 @@ impl Bombadil {
             build_bin(&root, "bencher_api", "api")
         })?;
 
-        let temp_dir = tempfile::tempdir()?;
+        let temp_dir = run_dir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
             .context("The temporary directory is not UTF-8")?
             .to_owned();
