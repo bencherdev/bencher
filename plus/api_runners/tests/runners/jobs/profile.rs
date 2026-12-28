@@ -1887,12 +1887,12 @@ impl Lossy {
 #[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 30i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
 #[hegel::explicit_test_case(loss = Loss::Outage, down = 20i64, back = 31i64, heartbeat = 5i64, grace = 10i64, timeout = 50i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
 // Its time runs out on a channel that is still open.
-#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 30i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 39i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = false, jobs = LOST_JOBS.to_vec())]
 #[hegel::explicit_test_case(loss = Loss::Disconnect, down = 0i64, back = 39i64, heartbeat = 40i64, grace = 0i64, timeout = 30i32, used = 10i64, earlier = true, jobs = LOST_JOBS.to_vec())]
 // Its runner is back once the heartbeat timeout closed the silent channel, within the grace period,
 // and past it. The second closes in the first second past, before the server's look ends a profile.
 #[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 5i64, heartbeat = 4i64, grace = 5i64, timeout = 30i32, used = 60i64, earlier = false, jobs = LOST_JOBS.to_vec())]
-#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 7i64, heartbeat = 6i64, grace = 5i64, timeout = 30i32, used = 60i64, earlier = true, jobs = LOST_JOBS.to_vec())]
+#[hegel::explicit_test_case(loss = Loss::Silence, down = 0i64, back = 6i64, heartbeat = 6i64, grace = 5i64, timeout = 30i32, used = 60i64, earlier = true, jobs = LOST_JOBS.to_vec())]
 fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Option<Lossy>) {
     let loss = tc.draw(gs::sampled_from(vec![
         Loss::Outage,
