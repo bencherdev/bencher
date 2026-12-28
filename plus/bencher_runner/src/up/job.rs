@@ -2194,21 +2194,21 @@ pub(crate) mod tests {
         for _ in 0..2 {
             local_execute(&discard(), &config, &image, &mut host, None, deadline).unwrap();
             assert_eq!(
-                files_in(image.work_dir()),
+                files_in(image.work_dir().path()),
                 ["oci-image"],
                 "only the pull outlives a run"
             );
         }
-        let work_dir = image.work_dir().to_owned();
+        let work_dir = image.work_dir().path().to_owned();
         drop(image);
         registry.stop();
         assert!(!work_dir.exists(), "{work_dir} outlived its image");
     }
 
     #[test]
-    fn an_unpacking_that_ends_early_leaves_nothing_and_the_image_as_it_was() {
-        // Kills an unpacking that runs on once the Job's time is up or the Job
-        // is canceled, a part of a tree left behind, and an image that is of no
+    fn no_unpacking_begins_past_the_cutoff_and_the_image_stays_as_it_was() {
+        // Kills a run that unpacks its image although the Job's time is up or
+        // the Job is canceled, a tree left behind, and an image that is of no
         // use to the next run.
         let registry = TestRegistry::start(None);
         let config = host_config(&registry.job(false));
@@ -2244,7 +2244,7 @@ pub(crate) mod tests {
                 panic!("{expected}: {result:?}");
             };
             assert_eq!(message, expected);
-            assert_eq!(files_in(image.work_dir()), ["oci-image"]);
+            assert_eq!(files_in(image.work_dir().path()), ["oci-image"]);
         }
 
         let output = local_execute(&discard(), &config, &image, &mut host, None, in_time).unwrap();

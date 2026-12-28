@@ -199,9 +199,8 @@ fn run_on(
     mut host: crate::jail::HostPreparation,
 ) -> Result<(), RunnerError> {
     let ran = run_image(log, args, config, &mut host);
-    #[cfg(target_os = "linux")]
     if let Err(error) = &ran
-        && !host.leftovers().are_gone()
+        && host.leftovers().hold_files()
     {
         warn!(log, "Run failed, and its files are still being removed";
             "error" => bencher_logger::capped(error),
@@ -434,25 +433,14 @@ impl PreparedImage {
 
     /// Removes the image and what was unpacked of it, and waits for that until
     /// the Job's cutoff.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(
-            unused_variables,
-            clippy::needless_pass_by_ref_mut,
-            reason = "only Linux keeps what a removal leaves"
-        )
-    )]
     pub(crate) fn discard(
         self,
         host: &mut crate::jail::HostPreparation,
         cancel_flag: Option<&AtomicBool>,
         deadline: JobDeadline,
     ) {
-        #[cfg(target_os = "linux")]
         host.leftovers()
             .discard(Cutoff::local(cancel_flag, deadline), self);
-        #[cfg(not(target_os = "linux"))]
-        drop(self);
     }
 
     /// Runs one iteration, which has only what is left of `deadline`.
@@ -504,7 +492,7 @@ impl PreparedImage {
         cancel_flag: Option<&AtomicBool>,
         deadline: JobDeadline,
     ) -> Result<GuestProfile, NoProfile> {
-        let profiled = match &self {
+        let profiled: Result<GuestProfile, NoProfile> = match &self {
             #[cfg(target_os = "linux")]
             Self::Sandboxed(tree) => {
                 crate::vm::vm_profile(log, config, tree, host, cancel_flag, deadline)
@@ -529,6 +517,9 @@ impl PreparedImage {
 /// An image pulled and parsed into a work directory, which lives as long as the
 /// image and holds every tree unpacked from it, with its config and layer blobs
 /// in the config's blob store or, without one, beside its manifests.
+///
+/// A clone holds a share of the work directory, for a step that works in it.
+#[derive(Clone)]
 pub(crate) struct PulledImage {
     work_dir: WorkDir,
     image_dir: Utf8PathBuf,
@@ -579,29 +570,29 @@ impl PulledImage {
         })
     }
 
-    /// Unpacks the image's layers, which hold at most `limit`, into `tree`, which
-    /// a run that ends at its cutoff leaves in part.
+    /// Unpacks the image's layers, which hold at most `limit`, into `tree`, for a
+    /// [step](crate::leftovers::Leftovers::run_until) that is told when it
+    /// `should_stop`, and then leaves the tree in part.
     pub(crate) fn unpack(
         &self,
         log: &Logger,
         tree: &Utf8Path,
         limit: Option<LayersLimit>,
-        cutoff: Cutoff<'_>,
+        should_stop: &AtomicBool,
     ) -> Result<Rootfs, RunnerError> {
         info!(log, "Unpacking OCI image"; "unpack_dir" => tree.as_str());
-        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, limit, &|| {
-            cutoff.is_reached()
-        })
-        .map_err(|e| {
-            cutoff
-                .error("the image was unpacked")
-                .unwrap_or_else(|| e.into())
-        })
+        Ok(bencher_oci::unpack_with_store(
+            &self.image_dir,
+            &self.store,
+            tree,
+            limit,
+            &|| should_stop.load(Ordering::SeqCst),
+        )?)
     }
 
-    /// The work directory, removed with the image.
-    pub(crate) fn work_dir(&self) -> &Utf8Path {
-        self.work_dir.path()
+    /// The work directory, removed with the last clone of the image.
+    pub(crate) fn work_dir(&self) -> &WorkDir {
+        &self.work_dir
     }
 
     /// Where the pull wrote the blobs it missed.
@@ -690,6 +681,7 @@ pub fn resolve_oci_image(
 }
 
 /// Resolved OCI image configuration (entrypoint, cmd, env, working directory).
+#[derive(Clone)]
 pub struct ResolvedOciConfig {
     /// The full command to execute (entrypoint + cmd merged).
     pub command: Vec<String>,
@@ -761,12 +753,15 @@ pub(crate) mod tests {
 
     use super::*;
 
+    /// What a failed run says that still has files.
+    #[cfg(target_os = "linux")]
+    const FILES_LEFT: &str = "Run failed, and its files are still being removed";
+
     // Kills a cut `runner run` that says why it failed only once all its files are gone, and one that
     // exits before they are, or before the image is.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failed_run_says_why_before_it_waits_for_its_files_to_be_gone() {
-        const RECORD: &str = "Run failed, and its files are still being removed";
         let dir = tempfile::tempdir().unwrap();
         let config = local_image(dir.path());
         let messages = crate::log::Messages::default();
@@ -778,14 +773,14 @@ pub(crate) mod tests {
         std::thread::scope(|scope| {
             let run = scope.spawn(|| run_on(&log, &no_time_args(), &config, host));
             let started = Instant::now();
-            while !messages.contains(RECORD) && started.elapsed() < Duration::from_secs(10) {
+            while !messages.contains(FILES_LEFT) && started.elapsed() < Duration::from_secs(10) {
                 std::thread::sleep(Duration::from_millis(5));
             }
             let has_ended = run.is_finished();
             drop(held);
             let ran = run.join().unwrap();
 
-            assert!(messages.contains(RECORD), "{ran:?}");
+            assert!(messages.contains(FILES_LEFT), "{ran:?}");
             assert!(!has_ended, "it left its files");
             assert!(
                 matches!(
@@ -797,6 +792,30 @@ pub(crate) mod tests {
                 "{ran:?}"
             );
         });
+    }
+
+    // Kills the record of a run that failed and left no files, whether nothing at all is left of it or
+    // only a step that holds none, for which no exit waits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_run_says_nothing_of_files_that_are_gone() {
+        use crate::leftovers::tests::leave_bare_step;
+
+        for has_step in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = local_image(dir.path());
+            let messages = crate::log::Messages::default();
+            let mut host = crate::jail::HostPreparation::new();
+            let _never = has_step.then(|| leave_bare_step(host.leftovers()));
+            let args = RunArgs {
+                timeout_secs: u64::MAX,
+                ..no_time_args()
+            };
+
+            run_on(&messages.logger(), &args, &config, host).unwrap_err();
+
+            assert!(!messages.contains(FILES_LEFT), "a step: {has_step}");
+        }
     }
 
     // Kills a run for a profile that waits past its cutoff until its image is removed.
@@ -847,6 +866,74 @@ pub(crate) mod tests {
             state_dir: Utf8PathBuf::new(),
             jail_user: crate::jail::JailUser::default(),
         }
+    }
+
+    /// Cuts a `run` of an image whose layer the disk holds, and returns the run's error. Fails if the run
+    /// waits for the disk, if its files go while the unpacking still works in them, if the unpacking goes
+    /// on once the disk lets it, or if the runner exits before the files are gone. A FIFO stands in for
+    /// the layer, and holds the call that opens it until something writes to it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn cut_held_unpacking<R>(run: R) -> RunnerError
+    where
+        R: FnOnce(
+                &crate::Config,
+                PulledImage,
+                &mut crate::jail::HostPreparation,
+                JobDeadline,
+            ) -> Result<(), RunnerError>
+            + Send
+            + 'static,
+    {
+        use nix::sys::stat::Mode;
+        use nix::unistd::mkfifo;
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let in_time = JobDeadline::start(Duration::MAX);
+        let image =
+            PulledImage::pull(&crate::log::discard(), &config, in_time, work.path()).unwrap();
+        // Each other blob is JSON.
+        let layer = std::fs::read_dir(dir.path().join("blobs/sha256"))
+            .unwrap()
+            .map(|blob| blob.unwrap().path())
+            .find(|blob| !std::fs::read(blob).unwrap().starts_with(b"{"))
+            .unwrap();
+        std::fs::remove_file(&layer).unwrap();
+        mkfifo(&layer, Mode::S_IRWXU).unwrap();
+        let (sender, ended) = mpsc::sync_channel(0);
+        let (exit, exits) = mpsc::sync_channel::<()>(0);
+
+        let runner = std::thread::spawn(move || {
+            let mut host = crate::jail::HostPreparation::new();
+            let soon = JobDeadline::start(Duration::from_millis(200));
+            sender.send(run(&config, image, &mut host, soon)).unwrap();
+            exits.recv().unwrap_err();
+        });
+
+        let ran = ended.recv_timeout(Duration::from_secs(10));
+        let left = || std::fs::read_dir(work.path()).unwrap().count();
+        let error = ran.expect("the layer held the run").unwrap_err();
+        assert_eq!(left(), 1, "the files went beside the unpacking");
+        drop(exit);
+        // Far more than a pipe holds, so only an unpacking that goes on takes all of it.
+        let len = 1 << 20;
+        let mut rest = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(len);
+        header.set_mode(0o644);
+        rest.append_data(&mut header, "rest", io::repeat(0).take(len))
+            .unwrap();
+        let mut layer = std::fs::File::options().write(true).open(layer).unwrap();
+        let fed = layer.write_all(&rest.into_inner().unwrap());
+        assert_eq!(
+            fed.map_err(|e| e.kind()),
+            Err(io::ErrorKind::BrokenPipe),
+            "it unpacked on after the cutoff"
+        );
+        runner.join().unwrap();
+        assert_eq!(left(), 0, "the runner's exit left the files");
+        error
     }
 
     /// For the image that this lays out in `dir`, with 1 file.

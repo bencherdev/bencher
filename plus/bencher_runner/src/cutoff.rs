@@ -36,11 +36,6 @@ impl<'a> Cutoff<'a> {
         }
     }
 
-    /// Once true, true for good.
-    pub(crate) fn is_reached(self) -> bool {
-        self.is_out_of_time() || self.is_canceled()
-    }
-
     /// The error of a step that the cutoff ended, or none before the cutoff. `done` says what the step
     /// had yet to do, as in "the image was unpacked".
     pub(crate) fn error(self, done: &str) -> Option<RunnerError> {
@@ -95,7 +90,6 @@ mod tests {
 
             let message = cutoff.error("it ended").map(|e| e.to_string());
 
-            assert_eq!(cutoff.is_reached(), error.is_some(), "{error:?}");
             assert_eq!(message.as_deref(), error);
         }
     }

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bencher_oci::Rootfs;
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8PathBuf;
 use slog::{Logger, info, warn};
 
 use crate::JobDeadline;
@@ -50,16 +50,24 @@ pub fn local_execute(
 
     // The command writes to its tree and its output files are collected from
     // it, so no tree outlives its run and no two runs share one.
-    let tree_dir = WorkDir::create_in(log, image.work_dir().as_std_path())?;
-    let unpack_dir = tree_dir.path().join("rootfs");
-    let ran = execute_in(log, config, image, &unpack_dir, host, cancel_flag, deadline);
-    #[cfg(target_os = "linux")]
-    host.leftovers()
-        .discard(Cutoff::local(cancel_flag, deadline), tree_dir);
+    let cutoff = Cutoff::local(cancel_flag, deadline);
+    let (tree_dir, rootfs) = host
+        .leftovers()
+        .run_until(cutoff, "the image was unpacked", {
+            let (log, image) = (log.clone(), image.clone());
+            move |should_stop| {
+                let tree_dir = WorkDir::create_in(&log, image.work_dir().path().as_std_path())?;
+                let rootfs =
+                    image.unpack(&log, &tree_dir.path().join("rootfs"), None, should_stop)?;
+                Ok((tree_dir, rootfs))
+            }
+        })?;
+    let ran = execute_in(log, config, image, &rootfs, host, cancel_flag, deadline);
+    host.leftovers().discard(cutoff, tree_dir);
     ran
 }
 
-/// Unpacks the image into `unpack_dir` and runs its command from there.
+/// Runs the image's command from its unpacked `rootfs`.
 #[cfg_attr(
     not(target_os = "linux"),
     expect(
@@ -72,13 +80,11 @@ fn execute_in(
     log: &Logger,
     config: &crate::Config,
     image: &PulledImage,
-    unpack_dir: &Utf8Path,
+    rootfs: &Rootfs,
     host: &mut HostPreparation,
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
-    let cutoff = Cutoff::local(cancel_flag, deadline);
-    let rootfs = image.unpack(log, unpack_dir, None, cutoff)?;
     // A cancel during the unpack ends the job here rather than after a spawn.
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(crate::error::ExecutionError::Canceled("job was canceled".to_owned()).into());
@@ -88,8 +94,11 @@ fn execute_in(
     #[cfg(target_os = "linux")]
     crate::flush::flush_until(
         log,
-        vec![unpack_dir.to_owned(), image.store_dir().to_owned()],
-        cutoff,
+        vec![
+            image.work_dir().path().to_owned(),
+            image.store_dir().to_owned(),
+        ],
+        Cutoff::local(cancel_flag, deadline),
         host.leftovers(),
     )?;
     let oci_config = image.oci_config();
@@ -105,7 +114,7 @@ fn execute_in(
     // Resolve program path within the unpacked rootfs.
     // Absolute paths are resolved directly; relative/bare names are searched
     // in PATH directories (mirroring how a container runtime resolves commands).
-    let resolved_program = resolve_program(program, &oci_config.env, &rootfs, config.max_symlinks)?;
+    let resolved_program = resolve_program(program, &oci_config.env, rootfs, config.max_symlinks)?;
 
     let mut cmd = Command::new(resolved_program);
     cmd.args(args);
@@ -163,12 +172,12 @@ fn execute_in(
     let output_files = collect_output_files(
         log,
         config.file_paths.as_deref(),
-        &rootfs,
+        rootfs,
         config.max_symlinks,
     );
 
     // Opened before the tree goes, so each stays readable for its upload.
-    let artifacts = collect_artifacts(&config.artifact_paths, &rootfs, config.max_symlinks);
+    let artifacts = collect_artifacts(&config.artifact_paths, rootfs, config.max_symlinks);
 
     Ok(RunOutput {
         exit_code: output.exit_code,
@@ -538,9 +547,9 @@ mod tests {
     use super::*;
     use crate::deadline::timeout_message::assert_names_the_time_left;
     use crate::error::ExecutionError;
-    #[cfg(target_os = "linux")]
-    use crate::run::tests::local_image;
     use crate::run::tests::local_image_of;
+    #[cfg(target_os = "linux")]
+    use crate::run::tests::{cut_held_unpacking, local_image};
 
     // Kills a run that waits past its cutoff until its tree is removed.
     #[cfg(target_os = "linux")]
@@ -548,24 +557,41 @@ mod tests {
     fn a_run_out_of_time_does_not_wait_for_its_tree_to_be_gone() {
         let dir = tempfile::tempdir().unwrap();
         let config = local_image(dir.path());
-        let over = JobDeadline::start(Duration::ZERO);
-        let image = PulledImage::pull(&crate::log::discard(), &config, over, dir.path()).unwrap();
+        let log = crate::log::discard();
+        let in_time = JobDeadline::start(Duration::MAX);
+        let image = PulledImage::pull(&log, &config, in_time, dir.path()).unwrap();
         let mut host = HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
 
-        local_execute(
-            &crate::log::discard(),
-            &config,
-            &image,
-            &mut host,
-            None,
-            over,
-        )
-        .unwrap_err();
+        // Longer until the image is unpacked in time, however slow the disk. Its command cannot run.
+        let has_left = (0..10).any(|doublings| {
+            let soon = JobDeadline::start(Duration::from_millis(100 << doublings));
+            local_execute(&log, &config, &image, &mut host, None, soon).unwrap_err();
+            !host.leftovers().are_gone()
+        });
 
-        assert!(!host.leftovers().are_gone());
+        assert!(has_left);
         drop(held);
+    }
+
+    // Kills an unpacking on the thread that has to end at the cutoff, and one whose image is removed while
+    // it still unpacks.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unpacking_that_the_disk_holds_ends_at_the_cutoff_and_leaves_nothing() {
+        let error = cut_held_unpacking(|config, image, host, deadline| {
+            let log = crate::log::discard();
+            let ran = local_execute(&log, config, &image, host, None, deadline);
+            let cutoff = Cutoff::local(None, deadline);
+            host.leftovers().discard(cutoff, image);
+            ran.map(drop)
+        });
+
+        assert_eq!(
+            error.to_string(),
+            "Execution error: Benchmark timeout: the timeout ran out before the image was unpacked (timeout 200ms)"
+        );
     }
 
     #[test]
