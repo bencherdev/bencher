@@ -1,0 +1,189 @@
+#![expect(
+    clippy::expect_used,
+    clippy::tests_outside_test_module,
+    reason = "integration test file"
+)]
+//! What the checks of 1 report compare with: each at most the newest 8,192 results of its line.
+
+use bencher_api_tests::TestServer;
+use bencher_json::{JsonReport, ProjectSlug};
+use bencher_schema::schema;
+use diesel::{
+    QueryDsl as _, RunQueryDsl as _,
+    sql_types::{Double, Integer},
+};
+use http::StatusCode;
+
+struct Project {
+    server: TestServer,
+    token: String,
+    slug: ProjectSlug,
+}
+
+impl Project {
+    async fn new(label: &str) -> Self {
+        let server = TestServer::new().await;
+        let user = server
+            .signup("Test User", &format!("history{label}@example.com"))
+            .await;
+        let org = server
+            .create_org(&user, &format!("History Org {label}"))
+            .await;
+        let project = server
+            .create_project(&user, &org, &format!("History {label}"))
+            .await;
+        Self {
+            server,
+            token: user.token,
+            slug: project.slug,
+        }
+    }
+
+    /// Post a report of `day` with these results, checked by these models.
+    async fn report(&self, day: u8, results: &[String], models: &serde_json::Value) -> JsonReport {
+        let resp = self
+            .server
+            .client
+            .post(
+                self.server
+                    .api_url(&format!("/v0/projects/{}/reports", self.slug)),
+            )
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&self.token),
+            )
+            .json(&serde_json::json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": format!("2024-01-{day:02}T00:00:00Z"),
+                "end_time": format!("2024-01-{day:02}T00:01:00Z"),
+                "bmf_version": 1,
+                "results": results,
+                "thresholds": { "models": models },
+            }))
+            .send()
+            .await
+            .expect("Request failed");
+        let status = resp.status();
+        let body = resp.text().await.expect("Failed to read the response");
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        serde_json::from_str(&body).expect("Failed to parse the report")
+    }
+
+    /// Give each line of the project's only report `count` more results of `value`, each in an
+    /// iteration of its own, after its first one.
+    fn add_results(&self, count: i32, value: f64) {
+        let mut conn = self.server.db_conn();
+        diesel::sql_query(
+            "WITH RECURSIVE result (iteration) AS ( \
+                SELECT 1 UNION ALL SELECT iteration + 1 FROM result WHERE iteration < ? \
+            ) \
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id) \
+            SELECT 'result-' || result.iteration || '-' || first.id, first.report_id, \
+                result.iteration, first.benchmark_id, first.variant_id \
+            FROM report_benchmark AS first CROSS JOIN result WHERE first.iteration = 0",
+        )
+        .bind::<Integer, _>(count)
+        .execute(&mut conn)
+        .expect("Failed to add the results");
+        diesel::sql_query(
+            "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value) \
+            SELECT 'metric-' || result.id, result.id, metric.measure_id, metric.name, ? \
+            FROM report_benchmark AS result \
+            INNER JOIN report_benchmark AS first ON first.report_id = result.report_id \
+                AND first.variant_id = result.variant_id AND first.iteration = 0 \
+            INNER JOIN metric ON metric.report_benchmark_id = first.id \
+            WHERE result.iteration > 0",
+        )
+        .bind::<Double, _>(value)
+        .execute(&mut conn)
+        .expect("Failed to add the metrics");
+    }
+
+    /// The iteration, the baseline, and the upper limit of each check, in the order of the checks.
+    fn checks(&self) -> Vec<(i32, Option<f64>, Option<f64>)> {
+        schema::boundary::table
+            .inner_join(schema::metric::table.inner_join(schema::report_benchmark::table))
+            .order(schema::boundary::id)
+            .select((
+                schema::report_benchmark::iteration,
+                schema::boundary::baseline,
+                schema::boundary::upper_limit,
+            ))
+            .load(&mut self.server.db_conn())
+            .expect("Failed to load the checks")
+    }
+
+    fn alerts(&self) -> i64 {
+        schema::alert::table
+            .count()
+            .get_result(&mut self.server.db_conn())
+            .expect("Failed to count the alerts")
+    }
+}
+
+/// The results of 1 iteration, with 1 value of each benchmark.
+fn iteration(benchmarks: &[(&str, f64)]) -> String {
+    let results = benchmarks
+        .iter()
+        .map(|(benchmark, value)| {
+            let measures = serde_json::json!({ "latency": { "value": value } });
+            let entries = serde_json::json!([{ "measures": measures }]);
+            ((*benchmark).to_owned(), entries)
+        })
+        .collect();
+    serde_json::Value::Object(results).to_string()
+}
+
+/// A model that alerts on anything more than twice the mean of its line.
+fn twice_the_mean() -> serde_json::Value {
+    serde_json::json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "percentage", "upper_boundary": 1.0 },
+    }])
+}
+
+// The oldest of the 8,193 results would raise the mean far above the others.
+//
+// Kills a check with no limit when its model has no maximum.
+#[tokio::test]
+async fn a_check_compares_with_the_newest_8_192_results() {
+    let project = Project::new("newest").await;
+    project
+        .report(1, &[iteration(&[("a", 1e9)])], &serde_json::json!([]))
+        .await;
+    project.add_results(8_192, 1.0);
+
+    let report = project
+        .report(2, &[iteration(&[("a", 1.0)])], &twice_the_mean())
+        .await;
+
+    assert_eq!(report.warnings, None);
+    assert_eq!(project.checks(), [(0, Some(1.0), Some(2.0))]);
+}
+
+// Kills a refusal of a minimum that no check reaches, a check that runs without it, and a new model
+// each time that the same one is sent.
+#[tokio::test]
+async fn a_minimum_that_no_check_reaches_switches_a_threshold_off() {
+    let project = Project::new("off").await;
+    let off = serde_json::json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "percentage", "min_sample_size": 100_000, "upper_boundary": 1.0 },
+    }]);
+    for (day, value) in (1..).zip([1.0, 1.0, 1e9]) {
+        let report = project
+            .report(day, &[iteration(&[("a", value)])], &off)
+            .await;
+        assert_eq!(report.warnings, None);
+    }
+
+    assert_eq!(project.checks(), [(0, None, None); 3]);
+    assert_eq!(project.alerts(), 0);
+    let models = schema::model::table
+        .select(schema::model::min_sample_size)
+        .load::<Option<i64>>(&mut project.server.db_conn());
+    assert_eq!(models, Ok(vec![Some(100_000)]));
+}

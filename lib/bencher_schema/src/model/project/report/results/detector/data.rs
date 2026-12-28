@@ -57,7 +57,7 @@ pub fn metrics_data(
         metric_name: detector.threshold.metric.clone(),
         spec_id: detector.spec_id,
         start_time,
-        max_sample_size: model.max_sample_size.map(i64::from),
+        limit: i64::try_from(model.history_limit()).unwrap_or(i64::MAX),
     }
     .load::<f64>(conn)
     .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
@@ -75,7 +75,7 @@ struct HistoryQuery {
     metric_name: MetricName,
     spec_id: Option<SpecId>,
     start_time: Option<i64>,
-    max_sample_size: Option<i64>,
+    limit: i64,
 }
 
 impl Query for HistoryQuery {
@@ -103,7 +103,7 @@ impl QueryFragment<Sqlite> for HistoryQuery {
             metric_name,
             spec_id,
             start_time,
-            max_sample_size,
+            limit,
         } = self;
         pass.push_sql(
             "SELECT metric.value FROM head_version \
@@ -144,13 +144,10 @@ impl QueryFragment<Sqlite> for HistoryQuery {
         pass.push_sql(&whole_report("report.id"));
         pass.push_sql(")");
         pass.push_sql(
-            " ORDER BY head_version.version_id DESC, report.start_time DESC, report_benchmark.iteration DESC",
+            " ORDER BY head_version.version_id DESC, report.start_time DESC, report_benchmark.iteration DESC \
+             LIMIT ",
         );
-        if let Some(max_sample_size) = max_sample_size {
-            pass.push_sql(" LIMIT ");
-            pass.push_bind_param::<BigInt, _>(max_sample_size)?;
-        }
-        Ok(())
+        pass.push_bind_param::<BigInt, _>(limit)
     }
 }
 
@@ -159,7 +156,10 @@ mod tests {
     use bencher_json::{
         DateTime, MetricName, ModelTest, ParameterSet, SampleSize, ThresholdUuid, Window,
     };
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
+        sql_types::{BigInt, Integer},
+    };
     use pretty_assertions::assert_eq;
 
     use super::metrics_data;
@@ -405,6 +405,38 @@ mod tests {
         window: Option<u32>,
         max_sample_size: Option<u32>,
     ) -> Vec<f64> {
+        let model = ThresholdModel {
+            window: window.map(|window| Window::try_from(window).expect("window")),
+            ..model(ModelTest::TTest, None, max_sample_size)
+        };
+        history_for(fixture, report_id, head_id, spec, model)
+    }
+
+    fn model(
+        test: ModelTest,
+        min_sample_size: Option<u32>,
+        max_sample_size: Option<u32>,
+    ) -> ThresholdModel {
+        let sample_size = |size| SampleSize::try_from(size).expect("sample size");
+        ThresholdModel {
+            id: ModelId::default(),
+            test,
+            min_sample_size: min_sample_size.map(sample_size),
+            max_sample_size: max_sample_size.map(sample_size),
+            window: None,
+            lower_boundary: None,
+            upper_boundary: None,
+        }
+    }
+
+    /// The history that a check of `report_id` by `model` reads.
+    fn history_for(
+        fixture: &mut Fixture,
+        report_id: ReportId,
+        head_id: HeadId,
+        spec: bool,
+        model: ThresholdModel,
+    ) -> Vec<f64> {
         let detector = Detector {
             report_id,
             head_id,
@@ -417,16 +449,7 @@ mod tests {
                 project_id: ProjectId::default(),
                 parameters: None,
                 metric: MetricName::value(),
-                model: ThresholdModel {
-                    id: ModelId::default(),
-                    test: ModelTest::TTest,
-                    min_sample_size: None,
-                    max_sample_size: max_sample_size
-                        .map(|size| SampleSize::try_from(size).expect("sample size")),
-                    window: window.map(|window| Window::try_from(window).expect("window")),
-                    lower_boundary: None,
-                    upper_boundary: None,
-                },
+                model,
             },
             family: None,
         };
@@ -479,6 +502,83 @@ mod tests {
         assert_eq!(history(&mut fixture, feature, true, day, None), [3.0, 1.0]);
         assert_eq!(history(&mut fixture, feature, true, day, Some(1)), [3.0]);
         assert_eq!(history(&mut fixture, main, true, day, Some(8)), [1.0]);
+    }
+
+    /// Another report, newer than every one of main, with `count` results on the line, each with its
+    /// iteration as its value.
+    fn add_results(fixture: &mut Fixture, count: i32) {
+        let Fixture {
+            conn,
+            checked,
+            benchmark,
+            variant,
+            measure,
+            ..
+        } = fixture;
+        diesel::sql_query(
+            "INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, adapter, start_time, end_time, created) \
+            SELECT 'many', project_id, head_id, version_id, testbed_id, adapter, ?, end_time, created \
+            FROM report WHERE id = ?",
+        )
+        .bind::<BigInt, _>(FUTURE)
+        .bind::<Integer, _>(*checked)
+        .execute(conn)
+        .expect("Failed to add the report");
+        diesel::sql_query(
+            "WITH RECURSIVE result (iteration) AS ( \
+                SELECT 0 UNION ALL SELECT iteration + 1 FROM result WHERE iteration + 1 < ? \
+            ) \
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id) \
+            SELECT 'result-' || iteration, report.id, iteration, ?, ? \
+            FROM report CROSS JOIN result WHERE report.uuid = 'many'",
+        )
+        .bind::<Integer, _>(count)
+        .bind::<Integer, _>(*benchmark)
+        .bind::<Integer, _>(*variant)
+        .execute(conn)
+        .expect("Failed to add the results");
+        diesel::sql_query(
+            "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value) \
+            SELECT 'metric-' || iteration, id, ?, 'value', iteration \
+            FROM report_benchmark WHERE uuid LIKE 'result-%'",
+        )
+        .bind::<Integer, _>(*measure)
+        .execute(conn)
+        .expect("Failed to add the metrics");
+    }
+
+    /// Kills: a model with no maximum, or a larger one, that reads every result, a limit of 1 more
+    /// or less, a smaller maximum that is lost, a static model that reads more than it needs or too
+    /// little for its minimum, and a read for a model that never has enough results.
+    #[test]
+    fn metrics_data_is_at_most_the_newest_8_192() {
+        let mut fixture = fixture();
+        add_results(&mut fixture, 8_200);
+        let (checked, main) = (fixture.checked, fixture.main_head);
+
+        for (test, min, max, expected) in [
+            (ModelTest::TTest, None, None, 8_192),
+            (ModelTest::TTest, None, Some(10_000), 8_192),
+            (ModelTest::TTest, None, Some(8_191), 8_191),
+            (ModelTest::TTest, Some(8_192), None, 8_192),
+            (ModelTest::TTest, Some(8_193), None, 0),
+            (ModelTest::Iqr, Some(u32::MAX), Some(u32::MAX), 0),
+            (ModelTest::Static, None, None, 1),
+            (ModelTest::Static, Some(3), None, 3),
+            (ModelTest::Static, Some(8_193), None, 0),
+            // A model from before the maximum had to be at least the minimum.
+            (ModelTest::Static, Some(3), Some(2), 0),
+        ] {
+            let model = model(test, min, max);
+            let history = history_for(&mut fixture, checked, main, false, model);
+            let newest: Vec<_> = (0..8_200).rev().take(expected).map(f64::from).collect();
+            assert!(
+                history == newest,
+                "{test:?} {min:?} {max:?}: {} results from {:?}, not {expected}",
+                history.len(),
+                history.first()
+            );
+        }
     }
 
     // A job's report joins other reports' history once whole, since a job that fails clears what
