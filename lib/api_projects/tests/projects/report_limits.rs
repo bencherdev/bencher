@@ -193,14 +193,17 @@ async fn a_report_stores_its_first_65_536_metrics() {
     assert_eq!(variants, Ok(65));
 }
 
-// Each variant has 32 metrics and a threshold on each of them, which is 64 rows, so 1,024 variants
-// fit. The checks of the last one are not made, so they are in no family: each of the 32,768 that
-// are made has 1 of 32,768 equal shares of the chance that the boundary leaves.
+// A variant with no measures takes 1 row and stores nothing, so the first iteration leaves room for
+// just the 16 variants of the second: each has 32 metrics and a threshold on each of them, which is
+// 64 rows. The checks of the third are not made, so they are in no family: each of the 512 that are
+// made has 1 of 512 equal shares of the chance that the boundary leaves.
 //
-// Kills a limit on the metrics alone, a boundary with no metric or a metric with no boundary at
-// the cut, and a family that counts what is not stored.
+// Kills a limit on the metrics alone or on one check of each measure, a limit of 1 row more or less,
+// and a family that counts what is not stored.
 #[tokio::test]
-async fn a_report_stores_65_536_metrics_and_boundaries() {
+async fn each_boundary_takes_1_of_the_65_536_rows_of_a_report() {
+    const VARIANTS: usize = 16;
+    const CHECKS: usize = VARIANTS * NAMES;
     let project = Project::new("boundaries").await;
     let models = (0..NAMES - 1)
         .map(|name| format!("m{name:02}"))
@@ -213,18 +216,25 @@ async fn a_report_stores_65_536_metrics_and_boundaries() {
             })
         })
         .collect::<Vec<_>>();
+    let mut cut = serde_json::from_str::<serde_json::Value>(&iteration(0..1, 1))
+        .expect("Failed to read the iteration");
+    cut["bench"][0]["measures"]["a"] = serde_json::json!({ "value": 1 });
 
     let report = project
         .report(
-            &[iteration(0..1_025, 1)],
+            &[
+                iteration(0..(1 << 16) - 2 * CHECKS, 0),
+                iteration(0..VARIANTS, 1),
+                cut.to_string(),
+            ],
             serde_json::json!({ "thresholds": { "models": models } }),
         )
         .await;
 
-    assert_eq!(report.warnings, Some(skipped(32)));
+    assert_eq!(report.warnings, Some(skipped(33)));
     let mut conn = project.server.db_conn();
     let metrics = schema::metric::table.count().get_result::<i64>(&mut conn);
-    assert_eq!(metrics, Ok(1 << 15));
+    assert_eq!(metrics, Ok(512));
     let checks = schema::boundary::table
         .group_by(schema::boundary::upper_level)
         .select((
@@ -233,8 +243,7 @@ async fn a_report_stores_65_536_metrics_and_boundaries() {
         ))
         .load::<(Option<f64>, i64)>(&mut conn)
         .expect("Failed to load the levels");
-    let level = 1.0 - 0.25 / f64::from(1 << 15);
-    assert_eq!(checks, [(Some(level), 1 << 15)]);
+    assert_eq!(checks, [(Some(1.0 - 0.25 / 512.0), 512)]);
 }
 
 // The metrics of a measure that the report does not list take no room, so the listed measure keeps
