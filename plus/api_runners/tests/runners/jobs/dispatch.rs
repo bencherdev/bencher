@@ -53,7 +53,7 @@ use bencher_schema::{
             threshold::alert::QueryAlert,
         },
         runner::{JobId, RecoveryError, settle_between_executions},
-        user::digest::Digest,
+        user::digest::DueDigest,
     },
     schema,
 };
@@ -4300,7 +4300,10 @@ impl Lab {
             .expect("Invalid timestamp");
         let mut conn = self.server.db_conn();
         let mut sent = Vec::new();
-        for digest in Digest::select(&mut conn, now).expect("Failed to select the digests") {
+        for due in DueDigest::all(&mut conn, now).expect("Failed to read the due digests") {
+            let digest = due
+                .and_then(|due| due.select(&mut conn))
+                .expect("Failed to select a digest");
             if digest.user.uuid == self.admin.uuid {
                 sent.extend(
                     digest
