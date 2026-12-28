@@ -30,6 +30,7 @@
 
 mod authorization;
 mod authorize;
+mod checkout;
 mod client;
 mod code;
 mod discovery;

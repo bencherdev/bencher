@@ -17,7 +17,11 @@ use bencher_api_tests::{
 };
 use bencher_json::{OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OrganizationUuid};
 use bencher_schema::{
-    model::user::{UserId, oauth_setup::QueryOAuthSetup},
+    model::user::{
+        UserId,
+        oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
+        oauth_setup::QueryOAuthSetup,
+    },
     schema,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
@@ -191,6 +195,10 @@ struct Cloud {
     setup: OAuthAuthorizationUuid,
     /// The same, once the payer has approved it, and its code.
     approved: (OAuthAuthorizationUuid, OAuthCode),
+    /// An organization on no plan, with 2 setups of the payer that have a checkout for it. The payer
+    /// has denied the second one since.
+    buying: TestOrg,
+    checkouts: [OAuthAuthorizationUuid; 2],
 }
 
 impl Cloud {
@@ -235,6 +243,11 @@ impl Cloud {
         insert_licensed_plan(&server, &licensed, SUBSCRIPTION, &license);
         let setup = propose(&server);
         let approved = approve(&server, &payer, private_project(&metered));
+        let buying = server.create_org(&payer, "Buying Org").await;
+        let checkouts = [(); 2].map(|()| buy(&server, &payer, &buying));
+        let denied = QueryOAuthAuthorization::deny(&mut server.db_conn(), checkouts[1], now)
+            .expect("Failed to deny the setup");
+        assert!(matches!(denied, OAuthAnswer::Recorded(_)), "{denied:?}");
         Self {
             server,
             log,
@@ -247,6 +260,8 @@ impl Cloud {
             upload,
             setup,
             approved,
+            buying,
+            checkouts,
         }
     }
 
@@ -267,6 +282,10 @@ impl Cloud {
         let uploads = format!("{project}/reports/{}/uploads", self.report);
         let setup = format!("/v0/oauth/authorizations/{}", self.setup);
         let (approved, code) = &self.approved;
+        let [checkout_setup, denied] = self
+            .checkouts
+            .map(|setup| format!("/v0/oauth/authorizations/{setup}"));
+        let press_again = json!({ "approve": true, "setup": pro_project(&self.buying) });
         let press = json!({ "approve": true, "setup": private_project(&self.metered) });
         let exchange = json!({
             "grant_type": "authorization_code",
@@ -324,6 +343,9 @@ impl Cloud {
                 UNAVAILABLE,
             ),
             post(TOKEN.to_owned(), exchange, NO_TOKEN),
+            post(checkout_setup, press_again, UNAVAILABLE),
+            get(format!("{denied}/setup"), UNAVAILABLE),
+            self.setup_checkout(UNAVAILABLE),
             delete(metered.clone(), UNAVAILABLE),
             delete(format!("{metered}/plan"), UNAVAILABLE),
         ]
@@ -335,6 +357,16 @@ impl Cloud {
             "/v0/checkout".to_owned(),
             json!({ "organization": self.free.slug }),
             (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+        )
+    }
+
+    /// The checkout of a setup, which asks Stripe for nothing before the payer's customer.
+    fn setup_checkout(&self, answer: (StatusCode, &'static str)) -> Case {
+        Case::new(
+            Method::POST,
+            format!("/v0/oauth/authorizations/{}", self.setup),
+            json!({ "approve": true, "setup": pro_project(&self.free) }),
+            answer,
         )
     }
 
@@ -369,6 +401,7 @@ impl Cloud {
             self.free.uuid.to_string(),
             self.metered.uuid.to_string(),
             self.licensed.uuid.to_string(),
+            self.buying.uuid.to_string(),
         ];
         [
             PAYER_NAME,
@@ -402,12 +435,40 @@ fn private_project(org: &TestOrg) -> Value {
     json!({ "organization": org.uuid, "name": "widgets", "visibility": "private" })
 }
 
+/// The same, with Pro for `org`, which has no plan.
+fn pro_project(org: &TestOrg) -> Value {
+    let mut choice = private_project(org);
+    choice["pro"] = json!(true);
+    choice
+}
+
+/// A setup that `user` has a checkout for, to buy Pro for `org`.
+fn buy(server: &TestServer, user: &TestUser, org: &TestOrg) -> OAuthAuthorizationUuid {
+    let setup = press(server, user, pro_project(org));
+    let session = CHECKOUT.parse().expect("Invalid checkout session");
+    QueryOAuthSetup::checkout(&mut server.db_conn(), setup, &session, server.now())
+        .expect("Failed to keep the checkout session")
+        .expect("The setup has ended");
+    setup
+}
+
 /// A setup that `user` has approved with `choice`, and the code for it.
 fn approve(
     server: &TestServer,
     user: &TestUser,
     choice: Value,
 ) -> (OAuthAuthorizationUuid, OAuthCode) {
+    let setup = press(server, user, choice);
+    let code = OAuthCode::generate();
+    let code_hash = OAuthCodeHash::from(&code);
+    QueryOAuthSetup::code(&mut server.db_conn(), setup, &code_hash, server.now())
+        .expect("Failed to make a code")
+        .expect("The setup has ended");
+    (setup, code)
+}
+
+/// A setup that `user` has approved with `choice`, and that has no code yet.
+fn press(server: &TestServer, user: &TestUser, choice: Value) -> OAuthAuthorizationUuid {
     let setup = propose(server);
     let choice = serde_json::from_value(choice).expect("Invalid choice");
     let now = server.now();
@@ -420,11 +481,7 @@ fn approve(
     QueryOAuthSetup::press(conn, setup, user_id, now, choice, now)
         .expect("Failed to approve the setup")
         .expect("The setup has ended");
-    let code = OAuthCode::generate();
-    QueryOAuthSetup::code(conn, setup, &OAuthCodeHash::from(&code), now)
-        .expect("Failed to make a code")
-        .expect("The setup has ended");
-    (setup, code)
+    setup
 }
 
 /// Everything a person can read in an answer: its body, and the title and the body of the issue
@@ -474,7 +531,8 @@ fn a_failed_request_to_stripe_keeps_its_cause_to_the_log() {
         let _stub = failure.start(stub);
         let cases = if matches!(failure, Failure::TwoCustomers) {
             // Only a checkout looks for the payer's customer.
-            vec![cloud.checkout()]
+            let internal = (StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
+            vec![cloud.checkout(), cloud.setup_checkout(internal)]
         } else {
             cloud.cases()
         };

@@ -1,6 +1,6 @@
 use bencher_valid::{
-    BranchName, GitHubOwnerId, GitHubRepositoryId, PlanLevel, RepositoryUrl, ResourceName,
-    SetupAgent, SetupDirectory, SetupRemoteName, is_visible, setup_line,
+    BranchName, GitHubOwnerId, GitHubRepositoryId, NonEmpty, PlanLevel, RepositoryUrl,
+    ResourceName, SetupAgent, SetupDirectory, SetupRemoteName, is_visible, setup_line,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -124,8 +124,27 @@ pub struct JsonSetupOptions {
     pub new_name: ResourceName,
     /// What is selected at first.
     pub selected: JsonSetupChoice,
+    /// A checkout that the reader has paid and whose plan is not recorded yet, also one of another
+    /// setup of theirs, or else the one of this setup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<JsonSetupCheckout>,
     /// Whether this server sells plans.
     pub plans: bool,
+}
+
+/// The checkout of a plan that a setup needs.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupCheckout {
+    /// The Stripe checkout session.
+    pub session: NonEmpty,
+    /// The organization that the plan is for.
+    pub organization: OrganizationUuid,
+    /// Whether the reader has paid, and the subscription has not ended since.
+    pub paid: bool,
+    /// Whether the organization has a plan.
+    pub recorded: bool,
 }
 
 /// A repository that a setup can be for.

@@ -303,12 +303,12 @@ pub fn with_billing_cause(mut http_error: HttpError, error: &BillingError) -> Ht
     http_error
 }
 
-/// The error for a request that needs to know what a plan's subscription is now, which failed with
-/// `error`.
+/// The error for a request that needs a plan's subscription or checkout as Stripe has it now, which
+/// failed with `error`.
 pub fn billing_unavailable(error: &BillingError) -> HttpError {
     let http_error = service_unavailable_error(
         ErrorCode::BillingUnavailable,
-        "The billing provider could not read the plan's subscription",
+        "The billing provider could not read or change what pays for the plan",
     );
     with_billing_cause(http_error, error)
 }

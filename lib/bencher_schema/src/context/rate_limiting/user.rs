@@ -29,12 +29,28 @@ const DEFAULT_RUNS_PER_MINUTE_LIMIT: usize = 1 << 6;
 const DEFAULT_RUNS_PER_HOUR_LIMIT: usize = 1 << 10;
 const DEFAULT_RUNS_PER_DAY_LIMIT: usize = 1 << 12;
 
-/// No setting changes this one: every user shares what GitHub lets the server read, which is 60 an
-/// hour for a server that reads as nobody.
-const REPOSITORY_READS: RateLimits = RateLimits {
-    minute: 1 << 4,
-    hour: 1 << 5,
-    day: 1 << 7,
+/// The limits that no setting changes.
+#[derive(Clone, Copy)]
+pub(super) struct FixedLimits {
+    repository_reads: RateLimits,
+    checkouts: RateLimits,
+}
+
+const FIXED_LIMITS: FixedLimits = FixedLimits {
+    // Every user shares what GitHub lets the server read, which is 60 an hour for a server that
+    // reads as nobody
+    repository_reads: RateLimits {
+        minute: 1 << 4,
+        hour: 1 << 5,
+        day: 1 << 7,
+    },
+    // A press that goes to a checkout reads from Stripe every session of the last 35 minutes for
+    // its organization, so what 1 person has pressed makes each press of all its Leaders slower
+    checkouts: RateLimits {
+        minute: 1 << 3,
+        hour: 1 << 4,
+        day: 1 << 5,
+    },
 };
 
 pub(super) struct UserRateLimiter {
@@ -48,6 +64,7 @@ pub(super) struct UserRateLimiter {
     invites: RateLimiter<UserUuid>,
     runs: RateLimiter<UserUuid>,
     repository_reads: RateLimiter<UserUuid>,
+    checkouts: RateLimiter<UserUuid>,
 }
 
 impl Default for UserRateLimiter {
@@ -95,7 +112,7 @@ impl Default for UserRateLimiter {
             organizations,
             invites,
             runs,
-            REPOSITORY_READS,
+            FIXED_LIMITS,
         )
     }
 }
@@ -190,7 +207,7 @@ impl From<JsonUserRateLimiter> for UserRateLimiter {
             organizations,
             invites,
             runs,
-            REPOSITORY_READS,
+            FIXED_LIMITS,
         )
     }
 }
@@ -203,8 +220,12 @@ impl UserRateLimiter {
         organizations: RateLimits,
         invites: RateLimits,
         runs: RateLimits,
-        repository_reads: RateLimits,
+        fixed: FixedLimits,
     ) -> Self {
+        let FixedLimits {
+            repository_reads,
+            checkouts,
+        } = fixed;
         Self {
             requests: RateLimiter::new(requests),
             session_requests: RateLimiter::new(requests),
@@ -214,6 +235,7 @@ impl UserRateLimiter {
             invites: RateLimiter::new(invites),
             runs: RateLimiter::new(runs),
             repository_reads: RateLimiter::new(repository_reads),
+            checkouts: RateLimiter::new(checkouts),
         }
     }
 
@@ -224,7 +246,12 @@ impl UserRateLimiter {
             day: usize::MAX,
         };
 
-        Self::new(max, max, max, max, max, max, max)
+        let fixed = FixedLimits {
+            repository_reads: max,
+            checkouts: max,
+        };
+
+        Self::new(max, max, max, max, max, max, fixed)
     }
 
     pub fn prune(&self) -> usize {
@@ -236,6 +263,7 @@ impl UserRateLimiter {
             + self.invites.prune()
             + self.runs.prune()
             + self.repository_reads.prune()
+            + self.checkouts.prune()
     }
 
     pub fn snapshot(&self) -> UserRateLimiterSnapshot {
@@ -248,6 +276,7 @@ impl UserRateLimiter {
             invites: self.invites.snapshot(),
             runs: self.runs.snapshot(),
             repository_reads: self.repository_reads.snapshot(),
+            checkouts: self.checkouts.snapshot(),
         }
     }
 
@@ -261,6 +290,7 @@ impl UserRateLimiter {
             invites,
             runs,
             repository_reads,
+            checkouts,
         } = snapshot;
         self.requests.restore(requests);
         self.session_requests.restore(session_requests);
@@ -270,6 +300,7 @@ impl UserRateLimiter {
         self.invites.restore(invites);
         self.runs.restore(runs);
         self.repository_reads.restore(repository_reads);
+        self.checkouts.restore(checkouts);
     }
 
     pub fn check_request(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
@@ -368,6 +399,15 @@ impl UserRateLimiter {
                 RateLimitingError::UserRepositoryReads(wait.as_secs()).into_http_error()
             })
     }
+
+    /// Counts no press over the limit, so whoever tries again does not wait longer.
+    pub fn reserve_checkout(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
+        self.checkouts.reserve(user_uuid).map(drop).map_err(|wait| {
+            #[cfg(feature = "otel")]
+            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserCheckoutMax);
+            RateLimitingError::UserCheckouts(wait.as_secs()).into_http_error()
+        })
+    }
 }
 
 #[cfg(test)]
@@ -389,6 +429,7 @@ mod tests {
             invites,
             runs,
             repository_reads,
+            checkouts,
         } = &user;
         let user_uuid = UserUuid::new();
         for limiter in [
@@ -400,12 +441,13 @@ mod tests {
             invites,
             runs,
             repository_reads,
+            checkouts,
         ] {
             assert_eq!(limiter.wait(user_uuid), None);
         }
 
-        // Each of the 8 has a minute, an hour, and a day.
-        assert_eq!(user.prune(), 24);
+        // Each of the 9 has a minute, an hour, and a day.
+        assert_eq!(user.prune(), 27);
         assert_eq!(user.prune(), 0);
     }
 }

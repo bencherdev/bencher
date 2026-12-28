@@ -1,3 +1,4 @@
+use bencher_billing::PlanId;
 use bencher_json::{
     DateTime, JsonSetupChoice, OrganizationUuid, ProjectSlug, ProjectUuid, ResourceId,
     ResourceName, SetupPrivate, SetupRefusalReason, SetupTarget, project::Visibility,
@@ -103,11 +104,41 @@ pub(crate) struct Judged {
     pub place: SetupPlace,
     /// The organization of a new project, for a later [`judge`]. None if the person has none.
     pub organization: Option<OrganizationUuid>,
+    /// Whether the organization has the plan that the setup needs, if it needs one.
+    pub private: SetupPrivate,
+    /// The subscription that `private` was judged by.
+    pub subscription: Option<PlanId>,
+}
+
+impl Judged {
+    /// The organization whose plan the setup needs, if it needs one, and has.
+    pub fn paying(&self) -> Option<OrganizationUuid> {
+        self.organization
+            .filter(|_| self.private == SetupPrivate::Available && self.subscription.is_some())
+    }
+}
+
+/// Where the choice goes, unless its organization lacks a plan that the setup needs.
+pub(crate) async fn place(
+    context: &ApiContext,
+    auth_user: &AuthUser,
+    query_setup: &QueryOAuthSetup,
+    choice: &JsonSetupChoice,
+    now: DateTime,
+) -> Result<Result<Judged, SetupRefusal>, HttpError> {
+    let judged = place_with_plan(context, auth_user, query_setup, choice, now).await?;
+    Ok(judged.and_then(|judged| {
+        if judged.private == SetupPrivate::Available {
+            Ok(judged)
+        } else {
+            Err(SetupRefusal::PlanEnded(judged.private))
+        }
+    }))
 }
 
 /// Where the choice goes, with the plan of its organization as Stripe has it now, so no transaction
 /// may hold this.
-pub(crate) async fn place(
+pub(crate) async fn place_with_plan(
     context: &ApiContext,
     auth_user: &AuthUser,
     query_setup: &QueryOAuthSetup,
@@ -117,6 +148,7 @@ pub(crate) async fn place(
     let Home {
         organization,
         private,
+        subscription,
     } = match target(choice)? {
         SetupTarget::Existing(_) => Home::default(),
         SetupTarget::New {
@@ -132,14 +164,12 @@ pub(crate) async fn place(
         let reader = auth_user.without_admin(conn)?;
         judge(conn, context, &reader, query_setup, choice, organization)
     })?;
-    Ok(match (judged, private) {
-        (Ok(place), SetupPrivate::Available) => Ok(Judged {
-            place,
-            organization,
-        }),
-        (Ok(_), private) => Err(SetupRefusal::PlanEnded(private)),
-        (Err(refusal), _) => Err(refusal),
-    })
+    Ok(judged.map(|place| Judged {
+        place,
+        organization,
+        private,
+        subscription,
+    }))
 }
 
 /// Where the choice goes, from stored rows alone and without a look at the plan. A new project goes

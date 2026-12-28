@@ -190,6 +190,7 @@ pub enum ApiCounter {
     UserOrganizationMax(IntervalKind),
     UserInviteMax(IntervalKind),
     UserRepositoryReadMax,
+    UserCheckoutMax,
 
     Create(AuthorizationKind),
     CreateMax(AuthorizationKind),
@@ -285,7 +286,7 @@ impl ApiCounter {
             Self::UserAccept(_) => "{accept}",
             Self::UserClaim => "{claim}",
             Self::UserSsoJoin(_) => "{join}",
-            Self::UserCheckout => "{checkout}",
+            Self::UserCheckout | Self::UserCheckoutMax => "{checkout}",
 
             Self::UserAttemptMax(_, _)
             | Self::UserTokenRevokedUse
@@ -409,6 +410,7 @@ impl ApiCounter {
             Self::UserOrganizationMax(_) => "user.organization.max",
             Self::UserInviteMax(_) => "user.invite.max",
             Self::UserRepositoryReadMax => "user.repository_read.max",
+            Self::UserCheckoutMax => "user.checkout.max",
 
             Self::Create(_) => "resource.create",
             Self::CreateMax(_) => "resource.create.max",
@@ -589,6 +591,7 @@ impl ApiCounter {
             Self::UserRepositoryReadMax => {
                 "Counts the number of user repository read maximums reached"
             },
+            Self::UserCheckoutMax => "Counts the number of user checkout maximums reached",
 
             Self::Create(_) => "Counts the number of resource creations",
             Self::CreateMax(_) => "Counts the number of resource creation maximums reached",
@@ -689,6 +692,7 @@ impl ApiCounter {
             | Self::UserIp
             | Self::UserIpNotFound
             | Self::UserRepositoryReadMax
+            | Self::UserCheckoutMax
             | Self::GitHubWebhookRefused
             | Self::UserInvite
             | Self::UserClaim
@@ -740,9 +744,8 @@ impl ApiCounter {
                 vec![interval_kind.into(), authorization_kind.into()]
             },
             Self::Create(kind) | Self::CreateMax(kind) => vec![kind.into()],
-            Self::RunnerSelfUpdateSent(update_channel_kind)
-            | Self::RunnerSelfUpdateCheckFailed(update_channel_kind) => {
-                vec![update_channel_kind.into()]
+            Self::RunnerSelfUpdateSent(kind) | Self::RunnerSelfUpdateCheckFailed(kind) => {
+                vec![kind.into()]
             },
             Self::CallbackSubmit(kind) | Self::CallbackSkip(kind) => vec![kind.into()],
             Self::CallbackAttempt(class) => attempt_attributes(class),

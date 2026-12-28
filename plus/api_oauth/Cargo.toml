@@ -9,6 +9,8 @@ publish = false
 [features]
 default = []
 plus = [
+    "dep:bencher_billing",
+    "bencher_billing/plus",
     "dep:bencher_cimd",
     "bencher_cimd/plus",
     "dep:bencher_egress",
@@ -38,6 +40,7 @@ plus = [
 otel = ["dep:bencher_otel"]
 
 [dependencies]
+bencher_billing = { workspace = true, optional = true }
 bencher_cimd = { workspace = true, optional = true }
 bencher_egress = { workspace = true, optional = true }
 bencher_endpoint = { workspace = true, optional = true }

@@ -1,7 +1,7 @@
-use std::{collections::HashMap, fmt};
+use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use bencher_json::{
-    DateTime, Email, Entitlements, JsonPriceTier, Jwt, LicensedPlanId, MeteredPlanId,
+    DateTime, Email, Entitlements, JsonPriceTier, Jwt, LicensedPlanId, MeteredPlanId, NonEmpty,
     OrganizationUuid, PlanLevel, PlanStatus,
     organization::plan::{
         ACTIVE_SERIES_METER_NAME, CollectionMethod, JsonCardDetails, JsonNewPlan, JsonPlan,
@@ -13,7 +13,10 @@ use bencher_json::{
     },
 };
 use bencher_license::{LicenseClaims, LicenseError, Licensor};
-use stripe::Client as StripeClient;
+use sha2::{Digest as _, Sha256};
+use stripe::{
+    Client as StripeClient, IdempotencyKey, IdempotentKeyError, RequestStrategy, StripeRequest as _,
+};
 use stripe_billing::{
     BillingMeterEvent, Subscription, SubscriptionId, SubscriptionItem, SubscriptionStatus,
     billing_meter_event::CreateBillingMeterEvent,
@@ -29,7 +32,7 @@ use stripe_checkout::{
         CreateCheckoutSession, CreateCheckoutSessionConsentCollection,
         CreateCheckoutSessionConsentCollectionTermsOfService, CreateCheckoutSessionLineItems,
         CreateCheckoutSessionPaymentMethodTypes, CreateCheckoutSessionSubscriptionData,
-        RetrieveCheckoutSession,
+        ExpireCheckoutSession, RetrieveCheckoutSession,
     },
 };
 use stripe_core::customer::{CreateCustomer, ListCustomer};
@@ -42,9 +45,12 @@ use stripe_payment::{
 };
 use stripe_product::Price;
 use stripe_shared::{
-    Customer, CustomerId, PriceTiersMode, RecurringInterval, SubscriptionCollectionMethod,
+    CheckoutSessionStatus, Customer, CustomerId, PriceTiersMode, RecurringInterval,
+    SubscriptionCollectionMethod,
 };
 use stripe_types::{Currency, Expandable};
+use tokio::sync::{Mutex, OwnedMutexGuard};
+use url::Url;
 
 use crate::{
     AttachError, AttachRefusal, BillingCause, BillingError, LicenseTermError, PlanItemError,
@@ -80,10 +86,47 @@ const METER_VALUE_KEY: &str = "value";
 /// so canceling and re-subscribing cannot restart the trial.
 const PRO_TRIAL_PERIOD_DAYS: u32 = 30;
 
+/// How long Stripe may take to make a customer. A request to it has no limit of its own.
+const NEW_CUSTOMER_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Clone)]
 pub struct Biller {
     client: StripeClient,
     products: Products,
+    new_customers: NewCustomers,
+}
+
+/// A lock for each email that a customer is made for, so that 2 checkouts at once make 1 customer
+/// for a user. Stripe takes 2 with 1 email, and that user could then never buy a plan.
+#[derive(Clone, Default)]
+struct NewCustomers(Arc<Mutex<HashMap<Email, Arc<Mutex<FailedCustomers>>>>>);
+
+/// How often Stripe has answered that it did not make the customer.
+type FailedCustomers = u32;
+
+impl NewCustomers {
+    async fn lock(&self, email: &Email) -> OwnedMutexGuard<FailedCustomers> {
+        let lock = {
+            let mut locks = self.0.lock().await;
+            // One that somebody holds or waits for stays, as does one that knows of a failure
+            locks.retain(|_, lock| {
+                Arc::strong_count(lock) > 1 || lock.try_lock().is_ok_and(|failed| *failed > 0)
+            });
+            Arc::clone(locks.entry(email.clone()).or_default())
+        };
+        lock.lock_owned().await
+    }
+}
+
+/// The idempotency key of a customer, by which Stripe makes 1 of all the tries, also of one that
+/// nobody waits for any more. Stripe answers a key as it did the first time for a day, with an error
+/// too, so a try after a failure has another key. The email is hashed, since Stripe logs its keys.
+fn new_customer_key(
+    customer: &JsonCustomer,
+    failed: FailedCustomers,
+) -> Result<IdempotencyKey, IdempotentKeyError> {
+    let email = hex::encode(Sha256::digest(customer.email.as_ref()));
+    IdempotencyKey::new(format!("customer-{}-{email}-{failed}", customer.uuid))
 }
 
 /// A metered subscription's current billing snapshot, fetched in one call.
@@ -101,7 +144,7 @@ pub struct MeteredPlanBilling {
     pub price_facts: Result<PriceFacts, PriceFactsError>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanId {
     Metered(MeteredPlanId),
     Licensed(LicensedPlanId),
@@ -134,6 +177,76 @@ impl fmt::Display for PlanId {
             Self::Metered(metered_plan_id) => write!(f, "{metered_plan_id}"),
             Self::Licensed(licensed_plan_id) => write!(f, "{licensed_plan_id}"),
         }
+    }
+}
+
+/// Where a checkout leads the browser, and how long it can be paid.
+#[derive(Debug, Clone)]
+pub struct CheckoutReturn {
+    /// Where the browser goes once the person has paid. Stripe puts the session's ID in place of
+    /// `{CHECKOUT_SESSION_ID}`.
+    pub success: Url,
+    /// Where the browser goes back to. Stripe shows no way back without one.
+    pub cancel: Option<Url>,
+    /// When nobody can pay any more, which Stripe takes from 30 minutes to a day ahead. A day
+    /// without one.
+    pub expires_at: Option<DateTime>,
+}
+
+/// A checkout session as Stripe has it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutSession {
+    pub status: CheckoutStatus,
+    /// Where the person pays, while the session is open.
+    pub url: Option<String>,
+    /// The subscription that it paid for.
+    pub subscription: Option<SubscriptionId>,
+    /// Whether the subscription has ended since.
+    pub ended: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckoutStatus {
+    /// The person can pay.
+    Open,
+    /// The person has paid.
+    Complete,
+    /// Nobody can pay any more.
+    Expired,
+}
+
+impl TryFrom<stripe_shared::CheckoutSession> for CheckoutSession {
+    type Error = BillingError;
+
+    fn try_from(session: stripe_shared::CheckoutSession) -> Result<Self, Self::Error> {
+        let status = match &session.status {
+            Some(CheckoutSessionStatus::Open) => CheckoutStatus::Open,
+            Some(CheckoutSessionStatus::Complete) => CheckoutStatus::Complete,
+            Some(CheckoutSessionStatus::Expired) => CheckoutStatus::Expired,
+            // Whether anybody can still pay such a session is unknown
+            Some(_) | None => return Err(BillingCause::CheckoutStatus(Box::new(session)).into()),
+        };
+        let subscription = session.subscription.as_ref();
+        Ok(Self {
+            status,
+            subscription: subscription.map(|subscription| subscription.id().clone()),
+            ended: subscription
+                .and_then(Expandable::as_object)
+                .is_some_and(|subscription| is_terminal(Biller::map_status(&subscription.status))),
+            url: session.url,
+        })
+    }
+}
+
+impl CheckoutSession {
+    /// Whether the person has paid for a subscription that has not ended.
+    pub fn is_paid(&self) -> bool {
+        self.status == CheckoutStatus::Complete && !self.ended
+    }
+
+    /// Whether the session paid for the subscription of the plan.
+    pub fn pays_for(&self, plan_id: PlanId) -> bool {
+        self.subscription == Some(plan_id.into())
     }
 }
 
@@ -221,7 +334,11 @@ impl Biller {
         let client = StripeClient::new(secret_key);
         let products = Products::new(&client, products).await?;
 
-        Ok(Self { client, products })
+        Ok(Self {
+            client,
+            products,
+            new_customers: NewCustomers::default(),
+        })
     }
 
     /// A biller that sends every Stripe request to `stub`, for the stub's products. A rustls
@@ -233,6 +350,7 @@ impl Biller {
                 .url(stub.url())
                 .build()?,
             products: crate::stripe_stub::products(),
+            new_customers: NewCustomers::default(),
         })
     }
 
@@ -243,8 +361,13 @@ impl Biller {
         organization: OrganizationUuid,
         customer: &JsonCustomer,
         price_name: &str,
-        return_url: &str,
+        checkout_return: CheckoutReturn,
     ) -> Result<JsonCheckout, BillingError> {
+        let CheckoutReturn {
+            success,
+            cancel,
+            expires_at,
+        } = checkout_return;
         let customer = self.get_or_create_customer(customer).await?;
 
         let pro_price = self.products.pro.price(price_name)?;
@@ -275,7 +398,7 @@ impl Biller {
         // a per-price default. No charge during the trial; billing starts at trial end.
         sub_data.trial_period_days = trial_period_days;
 
-        let create_checkout_session = CreateCheckoutSession::new()
+        let mut create_checkout_session = CreateCheckoutSession::new()
             .ui_mode(CheckoutSessionUiMode::HostedPage)
             .customer(customer.to_string())
             .payment_method_types(vec![CreateCheckoutSessionPaymentMethodTypes::Card])
@@ -284,7 +407,13 @@ impl Biller {
             .line_items(line_items)
             .consent_collection(consent)
             .subscription_data(sub_data)
-            .success_url(return_url);
+            .success_url(success);
+        if let Some(cancel) = cancel {
+            create_checkout_session = create_checkout_session.cancel_url(cancel);
+        }
+        if let Some(expires_at) = expires_at {
+            create_checkout_session = create_checkout_session.expires_at(expires_at.timestamp());
+        }
         let mut checkout_session = create_checkout_session.send(&self.client).await?;
 
         Ok(JsonCheckout {
@@ -294,6 +423,52 @@ impl Biller {
                 .take()
                 .ok_or(BillingCause::NoCheckoutUrl(Box::new(checkout_session)))?,
         })
+    }
+
+    /// The checkout session as Stripe has it now, or `None` when Stripe reports none with this ID
+    /// (404).
+    pub async fn checkout_session(
+        &self,
+        session: &NonEmpty,
+    ) -> Result<Option<CheckoutSession>, BillingError> {
+        let session_id: CheckoutSessionId = session.as_ref().into();
+        match RetrieveCheckoutSession::new(session_id)
+            .expand(["subscription".to_owned()])
+            .send(&self.client)
+            .await
+        {
+            Ok(session) => session.try_into().map(Some),
+            Err(stripe::StripeError::Stripe(_, 404)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// End a checkout session, so that nobody can pay it any more, and answer how it is then, or
+    /// `None` when Stripe reports none with this ID (404). Stripe ends only an open one, so one that
+    /// somebody has just paid stays complete.
+    pub async fn expire_checkout_session(
+        &self,
+        session: &NonEmpty,
+    ) -> Result<Option<CheckoutSession>, BillingError> {
+        let session_id: CheckoutSessionId = session.as_ref().into();
+        match ExpireCheckoutSession::new(session_id)
+            .send(&self.client)
+            .await
+        {
+            Ok(session) => return session.try_into().map(Some),
+            // Stripe refuses, and its reason is how the session is now
+            Err(stripe::StripeError::Stripe(_, 400..=499)) => {},
+            Err(e) => return Err(e.into()),
+        }
+        let current = self.checkout_session(session).await?;
+        if current
+            .as_ref()
+            .is_some_and(|current| current.status == CheckoutStatus::Open)
+        {
+            Err(BillingCause::NotExpired(session.clone()).into())
+        } else {
+            Ok(current)
+        }
     }
 
     /// Attach the subscription that `plan` names to `organization`: a checkout return must
@@ -477,10 +652,31 @@ impl Biller {
         customer: &JsonCustomer,
     ) -> Result<CustomerId, BillingError> {
         if let Some(customer) = self.get_customer(&customer.email).await? {
-            Ok(customer)
-        } else {
-            self.create_customer(customer).await
+            return Ok(customer);
         }
+        let mut failed = self.new_customers.lock(&customer.email).await;
+        let made = tokio::time::timeout(NEW_CUSTOMER_TIMEOUT, async {
+            // Another checkout may have made it since
+            if let Some(customer) = self.get_customer(&customer.email).await? {
+                Ok(customer)
+            } else {
+                self.create_customer(customer, *failed).await
+            }
+        })
+        .await?;
+        match &made {
+            Ok(_) => *failed = 0,
+            Err(e) => {
+                // The answer is final. After any other error Stripe may still make the customer.
+                if matches!(
+                    e.cause(),
+                    BillingCause::Stripe(stripe::StripeError::Stripe(_, 400 | 500))
+                ) {
+                    *failed = failed.saturating_add(1);
+                }
+            },
+        }
+        made
     }
 
     pub async fn get_customer(&self, email: &Email) -> Result<Option<CustomerId>, BillingError> {
@@ -502,7 +698,11 @@ impl Biller {
 
     // WARNING: Use caution when calling this directly as multiple users with the same email can be created
     // Use `get_or_create_customer` instead!
-    async fn create_customer(&self, customer: &JsonCustomer) -> Result<CustomerId, BillingError> {
+    async fn create_customer(
+        &self,
+        customer: &JsonCustomer,
+        failed: FailedCustomers,
+    ) -> Result<CustomerId, BillingError> {
         CreateCustomer::new()
             .name(customer.name.as_ref())
             .email(customer.email.as_ref())
@@ -510,6 +710,10 @@ impl Biller {
                 METADATA_UUID.to_owned(),
                 customer.uuid.to_string(),
             )]))
+            .customize()
+            .request_strategy(RequestStrategy::Idempotent(new_customer_key(
+                customer, failed,
+            )?))
             .send(&self.client)
             .await
             .map(|customer| customer.id)
@@ -1128,6 +1332,11 @@ fn check_attach(
     Ok(Attachable { level, named })
 }
 
+/// Whether a subscription has ended for good.
+fn is_terminal(status: PlanStatus) -> bool {
+    matches!(status, PlanStatus::Canceled | PlanStatus::IncompleteExpired)
+}
+
 /// The plan level of a subscription that still exists in Stripe (not canceled or expired), and
 /// the price of its one plan item, which the plan can show.
 fn live_plan_level<'a>(
@@ -1135,7 +1344,7 @@ fn live_plan_level<'a>(
     status: PlanStatus,
     items: &'a [SubscriptionItem],
 ) -> Result<(PlanLevel, &'a Price), AttachRefusal> {
-    if matches!(status, PlanStatus::Canceled | PlanStatus::IncompleteExpired) {
+    if is_terminal(status) {
         return Err(AttachRefusal::Terminal(status));
     }
     let (level, item) = plan_item(products, items).map_err(AttachRefusal::PlanItem)?;
@@ -1282,7 +1491,7 @@ fn into_payment_card(card: JsonCard) -> CreatePaymentMethodCardDetailsParams {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{collections::HashMap, str::FromStr as _, time::Duration};
 
     use bencher_json::{
         DateTime, Entitlements, LicensedPlanId, MeteredPlanId, OrganizationUuid, PlanLevel,
@@ -1313,16 +1522,17 @@ mod tests {
     use stripe_types::{Currency, Expandable};
 
     use rustls::crypto::aws_lc_rs::default_provider;
+    use tokio::task::JoinSet;
 
     use bencher_license::{Audience, GRACE_PERIOD, LicenseClaims, Licensor};
 
     use crate::{
-        AttachError, AttachRefusal, Attachment, Biller, BillingCause, HeldLicense, LicenseTerm,
-        LicenseTermError, PlanId, PlanItemError, PriceFacts, PriceFactsError, RenewalError,
-        SeriesPrice, SeriesTier,
+        AttachError, AttachRefusal, Attachment, Biller, BillingCause, CheckoutSession,
+        CheckoutStatus, HeldLicense, LicenseTerm, LicenseTermError, PlanId, PlanItemError,
+        PriceFacts, PriceFactsError, RenewalError, SeriesPrice, SeriesTier,
         stripe_stub::{
             self as stub, BARE_METAL_PRODUCT, DAY, ENTERPRISE_PRODUCT, NOW, PRO_PRODUCT,
-            StripeStub, StubObjects, bare_metal_item, deal_item, pro_item,
+            StripeStub, StubObjects, bare_metal_item, configured_price, deal_item, pro_item,
         },
     };
 
@@ -1483,7 +1693,7 @@ mod tests {
             [(Some(1_000), None, Some(250_000)), (None, Some(40), None)]
         );
 
-        let mut volume = make_price("price_pro", PRO_PRODUCT);
+        let mut volume = configured_price("price_pro", PRO_PRODUCT);
         volume.unit_amount = None;
         volume.tiers_mode = Some(stripe_shared::PriceTiersMode::Volume);
         volume.tiers = Some(vec![price_tier(Some(250), None, Some(10_000))]);
@@ -1492,7 +1702,7 @@ mod tests {
             Some(TiersMode::Volume)
         );
 
-        let mut flat = make_price("price_flat_deal", ENTERPRISE_PRODUCT);
+        let mut flat = configured_price("price_flat_deal", ENTERPRISE_PRODUCT);
         flat.unit_amount = Some(1_234);
         let PlanPrice {
             unit_amount,
@@ -1503,7 +1713,7 @@ mod tests {
         assert!(tiers.is_none());
         assert!(tiers_mode.is_none());
 
-        let mut unpriced = make_price("price_unpriced", ENTERPRISE_PRODUCT);
+        let mut unpriced = configured_price("price_unpriced", ENTERPRISE_PRODUCT);
         unpriced.unit_amount = None;
         assert!(matches!(
             plan_price(&unpriced).unwrap_err().cause(),
@@ -1515,13 +1725,13 @@ mod tests {
     // quantity transform, or is made up for a price without a per unit amount.
     #[test]
     fn runner_minute_reads_the_bare_metal_price() {
-        let mut per_minute = make_price("price_bare_metal", BARE_METAL_PRODUCT);
+        let mut per_minute = configured_price("price_bare_metal", BARE_METAL_PRODUCT);
         per_minute.unit_amount = None;
         per_minute.unit_amount_decimal = Some("1.6666666667".to_owned());
         let rate = runner_minute(&per_minute).unwrap();
         assert!((rate - 1.666_666_666_7).abs() < 1e-9, "{rate}");
 
-        let mut per_hour = make_price("price_bare_metal_hour", BARE_METAL_PRODUCT);
+        let mut per_hour = configured_price("price_bare_metal_hour", BARE_METAL_PRODUCT);
         per_hour.unit_amount = Some(200);
         per_hour.unit_amount_decimal = Some("200".to_owned());
         per_hour.transform_quantity = Some(stripe_shared::TransformQuantity {
@@ -1531,7 +1741,7 @@ mod tests {
         let rate = runner_minute(&per_hour).unwrap();
         assert!((rate - 200.0 / 60.0).abs() < 1e-9, "{rate}");
 
-        let mut tiered = make_price("price_bare_metal_tiered", BARE_METAL_PRODUCT);
+        let mut tiered = configured_price("price_bare_metal_tiered", BARE_METAL_PRODUCT);
         tiered.unit_amount = None;
         tiered.billing_scheme = stripe_shared::PriceBillingScheme::Tiered;
         assert!(runner_minute(&tiered).is_none());
@@ -2364,6 +2574,190 @@ mod tests {
                 .cause(),
             BillingCause::BadUserUuid(..)
         ));
+    }
+
+    // Fails if an end of a checkout session that somebody has just paid hides the payment, if a
+    // session that stays open reads as ended, or if one that Stripe does not have, or whose
+    // subscription has ended, reads as paid.
+    #[tokio::test]
+    async fn a_checkout_session_ends_unless_it_is_paid() {
+        let subscription = |id: &str, status: &str| {
+            stub::cloud_plan(id, status, pro_item(), &OrganizationUuid::new().to_string())
+        };
+        let with_status = |id: &str, status: &str| {
+            let mut session = stub::session(id, "sub_none");
+            session["subscription"] = Value::Null;
+            session["status"] = json!(status);
+            session["url"] = json!("https://checkout.stripe.com/c/pay/cs_test");
+            session
+        };
+        let stub = StripeStub::new(objects(
+            vec![
+                subscription("sub_live", "past_due"),
+                subscription("sub_ended", "incomplete_expired"),
+            ],
+            vec![
+                with_status("cs_open", "open"),
+                with_status("cs_stuck", "open"),
+                with_status("cs_new", "a later status"),
+                stub::session("cs_paid", "sub_live"),
+                stub::session("cs_ended", "sub_ended"),
+            ],
+        ))
+        .await;
+        let biller = stub_biller(&stub);
+        let read = async |id: &str| biller.checkout_session(&id.parse().unwrap()).await;
+        let expire = async |id: &str| biller.expire_checkout_session(&id.parse().unwrap()).await;
+
+        let open = read("cs_open").await.unwrap().unwrap();
+        assert_eq!(open.status, CheckoutStatus::Open);
+        assert_eq!(
+            open.url.as_deref(),
+            Some("https://checkout.stripe.com/c/pay/cs_test")
+        );
+        let expired = CheckoutSession {
+            status: CheckoutStatus::Expired,
+            url: None,
+            subscription: None,
+            ended: false,
+        };
+        // A second time changes nothing
+        for _ in 0..2 {
+            assert_eq!(expire("cs_open").await.unwrap(), Some(expired.clone()));
+        }
+        for (id, is_paid) in [("cs_paid", true), ("cs_ended", false)] {
+            let session = expire(id).await.unwrap().unwrap();
+            assert_eq!(session, read(id).await.unwrap().unwrap());
+            assert_eq!(session.status, CheckoutStatus::Complete);
+            assert_eq!(session.is_paid(), is_paid, "{id}");
+        }
+        let paid = read("cs_paid").await.unwrap().unwrap();
+        let pays_for = |id: &str| paid.pays_for(MeteredPlanId::from_str(id).unwrap().into());
+        assert!(pays_for("sub_live"));
+        assert!(!pays_for("sub_ended"));
+        assert_eq!(read("cs_none").await.unwrap(), None);
+        assert_eq!(expire("cs_none").await.unwrap(), None);
+        assert!(matches!(
+            read("cs_new").await.unwrap_err().cause(),
+            BillingCause::CheckoutStatus(_)
+        ));
+
+        stub.set_broken(Some(("POST", "/v1/checkout/sessions/cs_stuck/expire", 429)));
+        assert!(matches!(
+            expire("cs_stuck").await.unwrap_err().cause(),
+            BillingCause::NotExpired(session) if session.as_ref() == "cs_stuck"
+        ));
+    }
+
+    fn person(name: &str) -> JsonCustomer {
+        JsonCustomer {
+            uuid: UserUuid::new(),
+            name: name.parse().unwrap(),
+            email: format!("{name}@example.com").parse().unwrap(),
+        }
+    }
+
+    // Fails if a customer that Stripe never makes holds up the checkout of another person, or holds
+    // up a later one of the same person for good, or if Stripe makes 2 for a person who tries again
+    // before it has made the first one. The person could never buy a plan then.
+    #[tokio::test]
+    async fn a_customer_that_is_late_holds_up_nobody_else_and_is_the_only_one() {
+        let (ada, mut grace) = (person("ada"), person("grace"));
+        let stub = StripeStub::new(StubObjects::default()).await;
+        let biller = stub_biller(&stub);
+        let mut held = stub.hold_request("POST", "/v1/customers");
+        let mut stuck = JoinSet::new();
+        let (her_biller, her) = (biller.clone(), grace.clone());
+        stuck.spawn(async move { her_biller.get_or_create_customer(&her).await });
+        held.reached().await;
+
+        tokio::time::timeout(Duration::from_secs(5), biller.get_or_create_customer(&ada))
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Time is paused, so the wait for the stuck one passes in virtual time
+        tokio::time::pause();
+        let ended = tokio::time::timeout(Duration::from_mins(1), stuck.join_next()).await;
+        tokio::time::resume();
+        let ended = ended.unwrap().unwrap().unwrap();
+        assert!(
+            matches!(
+                ended.as_ref().unwrap_err().cause(),
+                BillingCause::CustomerTimeout(_)
+            ),
+            "{ended:?}"
+        );
+        // However often she tries, also on another server or after a restart
+        for biller in [&biller, &biller, &stub_biller(&stub)] {
+            let again = biller.get_or_create_customer(&grace).await;
+            assert!(
+                matches!(
+                    again.as_ref().unwrap_err().cause(),
+                    BillingCause::Stripe(stripe::StripeError::Stripe(_, 409))
+                ),
+                "{again:?}"
+            );
+            // Also under another name
+            grace.name = "Grace Hopper".parse().unwrap();
+        }
+        drop(held);
+        let made = tokio::time::timeout(Duration::from_mins(1), async {
+            loop {
+                if let Ok(made) = biller.get_or_create_customer(&grace).await {
+                    break made;
+                }
+            }
+        });
+        let made = made.await.unwrap();
+        // Which fails for 2 with 1 email
+        assert_eq!(biller.get_customer(&grace.email).await.unwrap(), Some(made));
+    }
+
+    // Fails if an error of Stripe, which it answers again to the same request for a day, keeps a
+    // person from buying a plan for as long, also when a restart has forgotten it or the person has
+    // another name since.
+    #[tokio::test]
+    async fn a_customer_that_failed_can_be_made_again() {
+        let stub = StripeStub::new(StubObjects::default()).await;
+        let [mut ada, mut grace] = [person("ada"), person("grace")];
+        let fail = async |biller: &Biller, customer: &JsonCustomer, expected: u16| {
+            let failed = biller.get_or_create_customer(customer).await;
+            assert!(
+                matches!(
+                    failed.as_ref().unwrap_err().cause(),
+                    BillingCause::Stripe(stripe::StripeError::Stripe(_, status))
+                        if *status == expected
+                ),
+                "{failed:?}"
+            );
+        };
+        stub.set_broken(Some(("POST", "/v1/customers", 500)));
+        let biller = stub_biller(&stub);
+        fail(&biller, &ada, 500).await;
+        // Another person in between leaves what is known of her
+        fail(&biller, &grace, 500).await;
+        stub.set_broken(None);
+        let restarted = stub_biller(&stub);
+        fail(&restarted, &ada, 500).await;
+        ada.name = "Ada Lovelace".parse().unwrap();
+        fail(&stub_biller(&stub), &ada, 400).await;
+
+        // The same server tries again after the 400 of a person with another name
+        grace.name = "Grace Hopper".parse().unwrap();
+        let renamed = stub_biller(&stub);
+        fail(&renamed, &grace, 400).await;
+        renamed.get_or_create_customer(&grace).await.unwrap();
+
+        let made = biller.get_or_create_customer(&ada).await.unwrap();
+        assert_eq!(restarted.get_or_create_customer(&ada).await.unwrap(), made);
+        assert_eq!(
+            biller.get_customer(&ada.email).await.unwrap(),
+            Some(made.clone())
+        );
+        // A new email needs a new customer, and has it at once
+        ada.email = "lovelace@example.com".parse().unwrap();
+        assert_ne!(biller.get_or_create_customer(&ada).await.unwrap(), made);
     }
 
     // Fails if a checkout body reaches Stripe as a subscription id, so a raw subscription
@@ -3220,7 +3614,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let create_customer_id = biller.create_customer(&json_customer).await.unwrap();
+        let create_customer_id = biller.create_customer(&json_customer, 0).await.unwrap();
         let get_customer_id = biller
             .get_customer(&json_customer.email)
             .await
@@ -3787,31 +4181,6 @@ mod tests {
         }
     }
 
-    fn make_price(price_id: &str, product_id: &str) -> stripe_shared::Price {
-        stripe_shared::Price {
-            active: false,
-            billing_scheme: stripe_shared::PriceBillingScheme::PerUnit,
-            created: 0,
-            currency: Currency::USD,
-            currency_options: None,
-            custom_unit_amount: None,
-            id: price_id.parse().unwrap(),
-            livemode: false,
-            lookup_key: None,
-            metadata: HashMap::new(),
-            nickname: None,
-            product: Expandable::Id(product_id.parse::<stripe_shared::ProductId>().unwrap()),
-            recurring: None,
-            tax_behavior: None,
-            tiers: None,
-            tiers_mode: None,
-            transform_quantity: None,
-            type_: stripe_shared::PriceType::Recurring,
-            unit_amount: Some(100),
-            unit_amount_decimal: None,
-        }
-    }
-
     fn make_plan() -> stripe_shared::Plan {
         stripe_shared::Plan {
             active: false,
@@ -3850,7 +4219,7 @@ mod tests {
             id: format!("si_test_{price_id}").parse().unwrap(),
             metadata: HashMap::new(),
             plan: make_plan(),
-            price: make_price(price_id, product_id),
+            price: configured_price(price_id, product_id),
             quantity: None,
             subscription: "sub_test".to_owned(),
             tax_rates: None,
