@@ -2,11 +2,33 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::{BenchmarkName, ValidError};
+
+/// The text that a name, slug, or UUID in a list holds, of at most 1,024 bytes.
+/// Every character means itself, and the case of an ASCII letter does not matter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[cfg_attr(feature = "db", derive(diesel::AsExpression))]
-#[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Text))]
-pub struct Search(String);
+#[serde(try_from = "String")]
+pub struct Search(
+    #[cfg_attr(feature = "schema", schemars(length(max = "Search::MAX_LEN")))] String,
+);
+
+impl Search {
+    /// The most bytes of a search, as many as the longest name in any list, a benchmark's.
+    pub const MAX_LEN: usize = BenchmarkName::MAX_LEN;
+}
+
+impl TryFrom<String> for Search {
+    type Error = ValidError;
+
+    fn try_from(search: String) -> Result<Self, Self::Error> {
+        if search.len() <= Self::MAX_LEN {
+            Ok(Self(search))
+        } else {
+            Err(ValidError::Search(search.len()))
+        }
+    }
+}
 
 impl AsRef<str> for Search {
     fn as_ref(&self) -> &str {
@@ -14,23 +36,20 @@ impl AsRef<str> for Search {
     }
 }
 
-#[cfg(feature = "db")]
-mod search_query {
+#[cfg(test)]
+mod tests {
     use super::Search;
 
-    impl<DB> diesel::serialize::ToSql<diesel::sql_types::Text, DB> for Search
-    where
-        DB: diesel::backend::Backend,
-        for<'a> String: diesel::serialize::ToSql<diesel::sql_types::Text, DB>
-            + Into<<DB::BindCollector<'a> as diesel::query_builder::BindCollector<'a, DB>>::Buffer>,
-    {
-        fn to_sql<'b>(
-            &'b self,
-            out: &mut diesel::serialize::Output<'b, '_, DB>,
-        ) -> diesel::serialize::Result {
-            // https://docs.rs/diesel/latest/diesel/serialize/trait.ToSql.html#examples
-            out.set_value(format!("%{}%", self.0));
-            Ok(diesel::serialize::IsNull::No)
+    // Fails if a search of as many bytes as the longest name is refused, if one of a byte more is
+    // taken, as a count of characters takes it, or if the refusal does not name the limit.
+    #[test]
+    fn a_search_holds_as_many_bytes_as_the_longest_name() {
+        for longest in ["a".repeat(1024), "\u{e9}".repeat(512), String::new()] {
+            assert_eq!(Search::try_from(longest.clone()).unwrap().as_ref(), longest);
+        }
+        for longer in ["a".repeat(1025), "\u{e9}".repeat(513)] {
+            let error = Search::try_from(longer).unwrap_err().to_string();
+            assert!(error.contains("at most 1024 bytes"), "{error}");
         }
     }
 }

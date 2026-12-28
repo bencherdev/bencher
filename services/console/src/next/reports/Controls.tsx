@@ -18,6 +18,7 @@ import type {
 	JsonConsoleTestbedRow,
 	JsonConsoleTestbeds,
 } from "../../types/bencher";
+import { addSearch } from "../api";
 import { useProject } from "../project";
 import { useQueryResult } from "../query";
 import {
@@ -382,9 +383,7 @@ const useNamed = (resource: "branches" | "testbeds", text: () => string) => {
 				per_page: String(OPTIONS),
 				sort: "last_used",
 			});
-			if (text()) {
-				params.set("search", text());
-			}
+			addSearch(params, text());
 			return (
 				await api.get<JsonConsoleBranches & JsonConsoleTestbeds>(
 					`/v0/console/projects/${encodeURIComponent(slug())}/${resource}?${params}`,

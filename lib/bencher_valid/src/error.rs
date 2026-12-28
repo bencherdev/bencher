@@ -1,4 +1,4 @@
-use crate::{Boundary, ExpressionError, ModelSlot, ModelTest, SampleSize, Window};
+use crate::{Boundary, ExpressionError, ModelSlot, ModelTest, SampleSize, Search, Window};
 
 #[cfg(feature = "plus")]
 pub(crate) const REGEX_ERROR: &str = "Failed to compile regex.";
@@ -59,6 +59,8 @@ pub enum ValidError {
     #[cfg(feature = "plus")]
     #[error("Failed to validate OCI image reference: {0}")]
     ImageReference(String),
+    #[error("Failed to validate search ({0} bytes): expected at most {max} bytes", max = Search::MAX_LEN)]
+    Search(usize),
     #[error("Failed to validate secret: {0}")]
     Secret(String),
     #[error("Invalid model boundary: {0}")]

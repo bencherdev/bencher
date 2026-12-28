@@ -3,6 +3,7 @@
 mod config;
 mod health;
 mod root;
+mod search;
 mod spec;
 mod stats;
 mod version;

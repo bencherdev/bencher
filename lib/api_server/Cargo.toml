@@ -42,6 +42,7 @@ slog.workspace = true
 [dev-dependencies]
 bencher_api_tests.workspace = true
 bencher_json = { workspace = true, features = ["server", "schema"] }
+bencher_rbac.workspace = true
 http.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 

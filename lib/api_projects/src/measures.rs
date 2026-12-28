@@ -14,6 +14,7 @@ use bencher_schema::{
         ErrorCode, api_error, resource_not_found_err, resource_write_err, touched, with_auth_hint,
         with_token_hint,
     },
+    macros::search::holds,
     model::{
         project::{QueryProject, measure::QueryMeasure},
         user::{
@@ -25,7 +26,7 @@ use bencher_schema::{
 };
 use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, TextExpressionMethods as _,
+    RunQueryDsl as _,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
@@ -163,10 +164,9 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::measure::name
-                .like(search)
-                .or(schema::measure::slug.like(search))
-                .or(schema::measure::uuid.like(search)),
+            holds(schema::measure::name, search)
+                .or(holds(schema::measure::slug, search))
+                .or(holds(schema::measure::uuid, search)),
         );
     }
 

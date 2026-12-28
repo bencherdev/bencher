@@ -1,5 +1,5 @@
 import type { JsonUser } from "../../types/bencher";
-import type { Api } from "../api";
+import { type Api, addSearch } from "../api";
 import { createPaged } from "../list/paged";
 import { totalOf } from "../list/pages";
 import { screenBatch } from "../list/rows";
@@ -13,9 +13,7 @@ export const usersPath = (search: string, page: number, perPage: number) => {
 		per_page: String(perPage),
 		page: String(page),
 	});
-	if (search) {
-		query.set("search", search);
-	}
+	addSearch(query, search);
 	return `/v0/users?${query}`;
 };
 

@@ -500,6 +500,48 @@ fn resources_request(method: &str, params: &Value) -> Value {
     json!({"jsonrpc": "2.0", "id": 5, "method": method, "params": params})
 }
 
+// Kills a tool that takes a search without saying how long one can be, and a refusal of a longer
+// one that does not name the limit
+#[tokio::test]
+async fn mcp_tools_say_how_long_a_search_can_be() {
+    let server = TestServer::new().await;
+    let user = server.signup("Mcp User", "mcpsearch@example.com").await;
+    let result = list_tools(&server).await;
+    let limits = result["tools"]
+        .as_array()
+        .expect("Missing tools array")
+        .iter()
+        .filter_map(|tool| {
+            let search = tool["inputSchema"]["properties"].get("search")?;
+            Some((tool["name"].as_str()?, search["maxLength"].as_u64()))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        limits,
+        [
+            "list_projects",
+            "list_branches",
+            "list_testbeds",
+            "list_benchmarks",
+            "list_measures",
+            "list_plots",
+        ]
+        .map(|tool| (tool, Some(1024)))
+    );
+
+    for (tool, _) in limits {
+        let arguments = json!({
+            "organization": "any",
+            "project": "any",
+            "search": "a".repeat(1025),
+        });
+        let request = call_tool_request(tool, &arguments);
+        let result = mcp_result(&server, Some(&user.token), &request).await;
+        let error = tool_error(&result);
+        assert!(error.contains("at most 1024 bytes"), "{tool}: {error}");
+    }
+}
+
 // tools/list returns the full tool surface with schemas, titles, and annotations, and a
 // `2026-07-28` client lists the same tools without an `initialize` handshake
 #[tokio::test]

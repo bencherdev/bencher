@@ -1,3 +1,5 @@
+import { addSearch } from "../api";
+
 export type Sort = "name" | "created" | "last_used";
 export type Direction = "asc" | "desc";
 
@@ -82,9 +84,7 @@ export const apiParams = (search: ListSearch, batch: Batch) => {
 	}
 	params.set("sort", search.sort);
 	params.set("direction", search.direction);
-	if (search.search) {
-		params.set("search", search.search);
-	}
+	addSearch(params, search.search);
 	params.set("offset", String(batch.offset));
 	params.set("per_page", String(batch.perPage));
 	return params.toString();
