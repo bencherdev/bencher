@@ -4,25 +4,25 @@
 		"apiRequests": 1,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 44632,
+		"jsBytes": 44682,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"deferredJsBytes": 112980,
-		"htmlBytes": 2577,
-		"inlineScriptBytes": 2660,
+		"cssBytes": 20590,
+		"deferredJsBytes": 113030,
+		"htmlBytes": 2627,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"warmReload": {
 		"apiRequests": 1,
 		"apiRounds": 1,
 		"cls": 0,
-		"jsBytes": 44632,
+		"jsBytes": 44682,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
 	"tabSwitch": {
 		"apiRequests": 0,
-		"jsBytes": 18192,
+		"jsBytes": 18242,
 		"scriptRounds": 1
 	},
 	"runsColdLoad": {
@@ -30,31 +30,31 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 61324,
-		"deferredJsBytes": 112980,
+		"jsBytes": 61374,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"htmlBytes": 2688,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2738,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"runsTabSwitch": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 17242,
+		"jsBytes": 17292,
 		"scriptRounds": 1
 	},
 	"runMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 27131,
-		"deferredJsBytes": 5737,
+		"jsBytes": 27181,
+		"deferredJsBytes": 5787,
 		"scriptRounds": 1
 	},
 	"runExpand": {
 		"apiRequests": 1,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 1690,
+		"jsBytes": 1740,
 		"scriptRounds": 1
 	},
 	"runExpandPrefetched": {
@@ -67,31 +67,31 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 61273,
-		"deferredJsBytes": 132886,
+		"jsBytes": 61323,
+		"deferredJsBytes": 132936,
 		"stylesheets": 1,
-		"htmlBytes": 2712,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2762,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"runToRunMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 150,
+		"jsBytes": 200,
 		"scriptRounds": 0
 	},
 	"reportToRunMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 10284,
-		"deferredJsBytes": 150,
+		"jsBytes": 10334,
+		"deferredJsBytes": 200,
 		"scriptRounds": 1
 	},
 	"reportMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 13975,
-		"deferredJsBytes": 140,
+		"jsBytes": 14025,
+		"deferredJsBytes": 190,
 		"scriptRounds": 1
 	},
 	"settingsColdLoad": {
@@ -99,8 +99,8 @@
 		"apiRequests": 1,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 62354,
-		"deferredJsBytes": 112980,
+		"jsBytes": 62404,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
@@ -109,8 +109,8 @@
 		"apiRequests": 3,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 62354,
-		"deferredJsBytes": 112980,
+		"jsBytes": 62404,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
@@ -119,8 +119,8 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 65552,
-		"deferredJsBytes": 112980,
+		"jsBytes": 65602,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
@@ -129,12 +129,12 @@
 		"apiRequests": 3,
 		"apiRounds": 2,
 		"cls": 0,
-		"jsBytes": 66537,
-		"deferredJsBytes": 112980,
+		"jsBytes": 66587,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1879,
-		"inlineScriptBytes": 1042,
+		"cssBytes": 20590,
+		"htmlBytes": 1929,
+		"inlineScriptBytes": 1092,
 		"lateModules": 0
 	},
 	"settingsSectionSwitch": {
@@ -148,10 +148,10 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 65359,
-		"deferredJsBytes": 112980,
+		"jsBytes": 65409,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"htmlBytes": 2691,
+		"htmlBytes": 2741,
 		"lateModules": 0
 	},
 	"branchColdLoad": {
@@ -159,10 +159,10 @@
 		"apiRequests": 5,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 65359,
-		"deferredJsBytes": 112980,
+		"jsBytes": 65409,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"htmlBytes": 2691,
+		"htmlBytes": 2741,
 		"lateModules": 0
 	},
 	"reportColdLoad": {
@@ -170,11 +170,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 80719,
-		"deferredJsBytes": 118052,
+		"jsBytes": 80769,
+		"deferredJsBytes": 118102,
 		"stylesheets": 1,
-		"htmlBytes": 3028,
-		"inlineScriptBytes": 3371,
+		"htmlBytes": 3078,
+		"inlineScriptBytes": 3421,
 		"lateModules": 0
 	},
 	"profiledReportColdLoad": {
@@ -182,21 +182,21 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 80719,
-		"deferredJsBytes": 116926,
+		"jsBytes": 80769,
+		"deferredJsBytes": 116976,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
 	"thresholdsTabSwitch": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 16937,
+		"jsBytes": 16987,
 		"scriptRounds": 1
 	},
 	"plotsTabSwitch": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 68098,
+		"jsBytes": 68148,
 		"scriptRounds": 1
 	},
 	"thresholdsColdLoad": {
@@ -204,11 +204,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 61019,
-		"deferredJsBytes": 112980,
+		"jsBytes": 61069,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"htmlBytes": 2678,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2728,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"thresholdColdLoad": {
@@ -216,11 +216,11 @@
 		"apiRequests": 3,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 84602,
-		"deferredJsBytes": 118031,
+		"jsBytes": 84652,
+		"deferredJsBytes": 118081,
 		"stylesheets": 1,
-		"htmlBytes": 2820,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2870,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"exploreColdLoad": {
@@ -228,10 +228,10 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 125934,
-		"deferredJsBytes": 112980,
-		"htmlBytes": 2883,
-		"inlineScriptBytes": 2660,
+		"jsBytes": 125984,
+		"deferredJsBytes": 113030,
+		"htmlBytes": 2933,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"exploreBoxEdit": {
@@ -243,7 +243,7 @@
 	"exploreLinkMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 41639,
+		"jsBytes": 41689,
 		"scriptRounds": 1
 	},
 	"blankExploreColdLoad": {
@@ -251,8 +251,8 @@
 		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 84395,
-		"deferredJsBytes": 112980,
+		"jsBytes": 84445,
+		"deferredJsBytes": 113030,
 		"lateModules": 0
 	},
 	"exploreKeyToggle": {
@@ -263,11 +263,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 83675,
-		"deferredJsBytes": 118068,
+		"jsBytes": 83725,
+		"deferredJsBytes": 118118,
 		"stylesheets": 1,
-		"htmlBytes": 2838,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2888,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"alertColdLoad": {
@@ -275,11 +275,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 100134,
-		"deferredJsBytes": 115790,
+		"jsBytes": 100184,
+		"deferredJsBytes": 115840,
 		"stylesheets": 1,
-		"htmlBytes": 2775,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2825,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"changepointsColdLoad": {
@@ -287,11 +287,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 67023,
-		"deferredJsBytes": 97886,
+		"jsBytes": 67073,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"htmlBytes": 2764,
-		"inlineScriptBytes": 2660,
+		"htmlBytes": 2814,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"changepointColdLoad": {
@@ -299,11 +299,11 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 103373,
-		"deferredJsBytes": 97886,
+		"jsBytes": 103423,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"htmlBytes": 3042,
-		"inlineScriptBytes": 3365,
+		"htmlBytes": 3092,
+		"inlineScriptBytes": 3415,
 		"lateModules": 0
 	},
 	"profiledChangepointColdLoad": {
@@ -311,18 +311,18 @@
 		"apiRequests": 4,
 		"apiRounds": 2,
 		"cls": 0.00025,
-		"jsBytes": 103373,
-		"deferredJsBytes": 115321,
+		"jsBytes": 103423,
+		"deferredJsBytes": 115371,
 		"stylesheets": 1,
-		"htmlBytes": 3039,
-		"inlineScriptBytes": 3363,
+		"htmlBytes": 3089,
+		"inlineScriptBytes": 3413,
 		"lateModules": 0
 	},
 	"alertMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 44326,
-		"deferredJsBytes": 460,
+		"jsBytes": 44376,
+		"deferredJsBytes": 510,
 		"scriptRounds": 1
 	},
 	"alertsViewSwitch": {
@@ -343,51 +343,51 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 112180,
-		"deferredJsBytes": 112980,
-		"htmlBytes": 2827,
-		"inlineScriptBytes": 2660,
+		"jsBytes": 112230,
+		"deferredJsBytes": 113030,
+		"htmlBytes": 2877,
+		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
 	"publicColdLoad": {
 		"cls": 0,
-		"jsBytes": 84767,
-		"deferredJsBytes": 112980,
-		"cssBytes": 13930,
-		"htmlBytes": 3487,
-		"inlineScriptBytes": 881
+		"jsBytes": 84817,
+		"deferredJsBytes": 113030,
+		"cssBytes": 13980,
+		"htmlBytes": 3537,
+		"inlineScriptBytes": 931
 	},
 	"embedColdLoad": {
 		"cls": 0,
-		"jsBytes": 72964,
-		"deferredJsBytes": 112980,
-		"cssBytes": 11531,
-		"htmlBytes": 1302,
-		"inlineScriptBytes": 490
+		"jsBytes": 73014,
+		"deferredJsBytes": 113030,
+		"cssBytes": 11581,
+		"htmlBytes": 1352,
+		"inlineScriptBytes": 540
 	},
 	"doorColdLoad": {
 		"apiRequests": 0,
 		"cls": 0,
-		"jsBytes": 24832,
+		"jsBytes": 24882,
 		"stylesheets": 1,
-		"cssBytes": 9674,
-		"htmlBytes": 1885,
-		"inlineScriptBytes": 781,
+		"cssBytes": 9724,
+		"htmlBytes": 1935,
+		"inlineScriptBytes": 831,
 		"lateModules": 14
 	},
 	"consentColdLoad": {
 		"apiRequests": 2,
 		"cls": 0,
-		"jsBytes": 24767,
+		"jsBytes": 24817,
 		"stylesheets": 1,
-		"cssBytes": 9674,
-		"htmlBytes": 1031,
-		"inlineScriptBytes": 492,
+		"cssBytes": 9724,
+		"htmlBytes": 1081,
+		"inlineScriptBytes": 542,
 		"lateModules": 14
 	},
 	"classicHelpColdLoad": {
-		"jsBytes": 139972,
-		"cssBytes": 68200
+		"jsBytes": 140022,
+		"cssBytes": 68250
 	},
 	"shellShift": {
 		"390": 0.0013,
@@ -398,13 +398,13 @@
 	},
 	"feedbackOpen": {
 		"apiRequests": 1,
-		"jsBytes": 4437,
+		"jsBytes": 4487,
 		"scriptRounds": 1
 	},
 	"switcherOpen": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 3494,
+		"jsBytes": 3544,
 		"scriptRounds": 1
 	},
 	"profileColdLoad": {
@@ -413,12 +413,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 49759,
-		"deferredJsBytes": 112980,
+		"jsBytes": 49809,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1652,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1702,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"organizationGeneralColdLoad": {
@@ -427,12 +427,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 1e-5,
-		"jsBytes": 50350,
-		"deferredJsBytes": 112980,
+		"jsBytes": 50400,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1771,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1821,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"usersColdLoad": {
@@ -441,12 +441,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 55338,
-		"deferredJsBytes": 97886,
+		"jsBytes": 55388,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1730,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1780,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"organizationsColdLoad": {
@@ -455,12 +455,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 57226,
-		"deferredJsBytes": 112980,
+		"jsBytes": 57276,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1734,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1784,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"userKeysColdLoad": {
@@ -469,12 +469,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 67440,
-		"deferredJsBytes": 112980,
+		"jsBytes": 67490,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1776,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1826,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"legacyTokensColdLoad": {
@@ -483,12 +483,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 68566,
-		"deferredJsBytes": 112980,
+		"jsBytes": 68616,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1799,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1849,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"connectedAppsColdLoad": {
@@ -497,12 +497,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 0,
-		"jsBytes": 54929,
-		"deferredJsBytes": 112980,
+		"jsBytes": 54979,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1725,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1775,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"newProjectColdLoad": {
@@ -511,12 +511,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 1e-5,
-		"jsBytes": 55505,
-		"deferredJsBytes": 112980,
+		"jsBytes": 55555,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1805,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1855,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"organizationMembersColdLoad": {
@@ -525,12 +525,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 1e-5,
-		"jsBytes": 59792,
-		"deferredJsBytes": 112980,
+		"jsBytes": 59842,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1850,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1900,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"organizationProjectsColdLoad": {
@@ -539,12 +539,12 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 1e-5,
-		"jsBytes": 55311,
-		"deferredJsBytes": 112980,
+		"jsBytes": 55361,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1829,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1879,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"organizationBillingColdLoad": {
@@ -553,90 +553,90 @@
 		"apiRounds": 1,
 		"cls": 0,
 		"shellShift": 1e-5,
-		"jsBytes": 58458,
-		"deferredJsBytes": 112980,
+		"jsBytes": 58508,
+		"deferredJsBytes": 113030,
 		"stylesheets": 1,
-		"cssBytes": 20540,
-		"htmlBytes": 1795,
-		"inlineScriptBytes": 772,
+		"cssBytes": 20590,
+		"htmlBytes": 1845,
+		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},
 	"metricLanding": {
 		"apiRounds": 2,
 		"apiRequests": 3,
-		"jsBytes": 126719,
+		"jsBytes": 126769,
 		"lateModules": 2
 	},
 	"docsConceptColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 19655,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 19705,
+		"inlineScriptBytes": 2504
 	},
 	"docsGuideColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 23821,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 23871,
+		"inlineScriptBytes": 2504
 	},
 	"docsApiColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 15078,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 15128,
+		"inlineScriptBytes": 2504
 	},
 	"docsHomeColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 6207,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 6257,
+		"inlineScriptBytes": 2504
 	},
 	"docsCliColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 14242,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 14292,
+		"inlineScriptBytes": 2504
 	},
 	"docsErrorColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 6202,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 6252,
+		"inlineScriptBytes": 2504
 	},
 	"docsHarnessColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 12112,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 12162,
+		"inlineScriptBytes": 2504
 	},
 	"docsLearnColdLoad": {
 		"cls": 0,
-		"jsBytes": 22485,
-		"deferredJsBytes": 97886,
+		"jsBytes": 22535,
+		"deferredJsBytes": 97936,
 		"stylesheets": 1,
-		"cssBytes": 12603,
-		"htmlBytes": 18332,
-		"inlineScriptBytes": 2454
+		"cssBytes": 12653,
+		"htmlBytes": 18382,
+		"inlineScriptBytes": 2504
 	}
 }
