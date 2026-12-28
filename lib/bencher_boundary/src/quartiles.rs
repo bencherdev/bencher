@@ -1,5 +1,3 @@
-use std::cmp;
-
 use bencher_json::IqrBoundary;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,7 +14,7 @@ impl Quartiles {
         }
 
         let mut data = data.to_vec();
-        data.sort_unstable_by(|x, y| x.partial_cmp(y).unwrap_or(cmp::Ordering::Equal));
+        data.sort_unstable_by(f64::total_cmp);
 
         Some(Self {
             q1: Self::q1(&data)?,
@@ -84,7 +82,7 @@ impl Quartiles {
     }
 
     // The percent change of the absolute deltas between adjacent results
-    // sorted from smallest delta to largest
+    // sorted from smallest delta to largest, and last those from 0 to 0, which are no number
     // https://github.com/aochagavia/rustls-bench-app/blob/c1b31a018d98547e201867b9b71df1c23e55b95c/ci-bench-runner/src/job/bench_pr.rs#L398
     // https://github.com/rust-lang/rustc-perf/blob/4f313add609f43e928e98132358e8426ed3969ae/site/src/comparison.rs#L1219
     fn percent_changes(data: &[f64]) -> Vec<f64> {
@@ -104,7 +102,7 @@ impl Quartiles {
                 Self::abs_percent_change(window[0], window[1])
             })
             .collect::<Vec<_>>();
-        changes.sort_unstable_by(|l, r| l.partial_cmp(r).unwrap_or(cmp::Ordering::Equal));
+        changes.sort_unstable_by(f64::total_cmp);
         changes
     }
 
@@ -227,6 +225,55 @@ mod tests {
             }
         });
         assert_eq!(Quartiles::new(&mapped), expected, "{data:?} as {mapped:?}");
+    }
+
+    /// Results of a line with zeros among them, some next to each other, and with values that are no
+    /// number when `nan` is set.
+    fn with_zeros(nan: bool) -> impl gs::PrintableGenerator<Vec<f64>> {
+        let mut values = vec![0.0, 0.0, 0.0, -0.0, 1.0, 2.0, -3.0];
+        if nan {
+            values.extend([f64::NAN, -f64::NAN, f64::INFINITY]);
+        }
+        gs::vecs(gs::sampled_from(values)).max_size(64)
+    }
+
+    /// Kills a sort by an order in which a value that is no number equals every other, which can
+    /// panic.
+    #[hegel::test]
+    fn property_quartiles_do_not_follow_the_order_of_values_that_are_no_number(tc: TestCase) {
+        let data: Vec<f64> = tc.draw(with_zeros(true));
+        let mut sorted = data.clone();
+        sorted.sort_by(f64::total_cmp);
+        assert_eq!(Quartiles::new(&data), Quartiles::new(&sorted), "{data:?}");
+        sorted.reverse();
+        assert_eq!(Quartiles::new(&data), Quartiles::new(&sorted), "{data:?}");
+    }
+
+    /// The step from one zero to the next is no number, and the step from a zero to anything else
+    /// has no end.
+    ///
+    /// Kills a sort by an order in which a step that is no number equals every other, which can
+    /// panic.
+    #[hegel::test]
+    fn property_the_steps_of_a_line_with_zeros_are_in_order(tc: TestCase) {
+        let data: Vec<f64> = tc.draw(with_zeros(false));
+        let mut steps = data
+            .windows(2)
+            .map(|pair| ((pair[1] - pair[0]) / pair[0]).abs())
+            .collect::<Vec<_>>();
+        let numbers = steps.iter().filter(|step| !step.is_nan()).count();
+        let changes = Quartiles::percent_changes(&data);
+        assert!(changes[..numbers].is_sorted(), "{data:?}: {changes:?}");
+        assert!(
+            changes[numbers..].iter().all(|change| change.is_nan()),
+            "{data:?}: {changes:?}"
+        );
+        steps.sort_by(f64::total_cmp);
+        assert_eq!(
+            changes[..numbers],
+            steps[..numbers],
+            "{data:?}: every step is among them"
+        );
     }
 
     /// Whole numbers that are never zero, so every percent change between neighbors is finite.

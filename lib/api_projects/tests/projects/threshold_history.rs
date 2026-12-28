@@ -4,7 +4,7 @@
     reason = "integration test file"
 )]
 //! What the checks of 1 report compare with: each at most the newest 8,192 results of its line, and
-//! all of them together at most 4,194,304 values.
+//! all of them together at most 4,194,304 values, whatever these are.
 
 use bencher_api_tests::TestServer;
 use bencher_json::{
@@ -276,4 +276,33 @@ async fn a_minimum_that_no_check_reaches_switches_a_threshold_off() {
         .select(schema::model::min_sample_size)
         .load::<Option<i64>>(&mut project.server.db_conn());
     assert_eq!(models, Ok(vec![Some(100_000)]));
+}
+
+// The step from one zero to the next is no number, and the step from a zero to anything else has no
+// end, so the steps between these results have no quartiles.
+//
+// Kills steps that are sorted by an order in which one that is no number equals every other, which
+// can panic and leave the request without an answer.
+#[tokio::test]
+async fn a_line_with_zeros_next_to_each_other_is_checked_by_its_steps() {
+    let project = Project::new("zeros").await;
+    let values = (0..32u8).map(|index| {
+        if index % 3 == 2 {
+            f64::from(index)
+        } else {
+            0.0
+        }
+    });
+    let results: Vec<_> = values.map(|value| iteration(&[("a", value)])).collect();
+    project.report(1, &results, &serde_json::json!([])).await;
+
+    let steps = serde_json::json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "delta_iqr", "upper_boundary": 1.5 },
+    }]);
+    let report = project.report(2, &[iteration(&[("a", 0.0)])], &steps).await;
+
+    assert_eq!(report.warnings, None);
+    assert_eq!(project.checks(), [(0, None, None)]);
 }
