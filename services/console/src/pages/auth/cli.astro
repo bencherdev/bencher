@@ -1,14 +1,16 @@
 ---
 export const prerender = false;
 
+import { BENCHER_API_URL } from "astro:env/server";
 import AuthPage from "../../next/astro/AuthPage.astro";
 import AuthReturn from "../../next/astro/AuthReturn.astro";
 import Frame from "../../next/auth/Frame";
+import { runHost } from "../../next/project";
 ---
 
 <AuthPage title="CLI code">
-	<AuthReturn slot="head" />
-	<div id="auth" class="console">
+	<AuthReturn slot="head" request />
+	<div id="auth" class="console" data-host={runHost(BENCHER_API_URL)}>
 		<Frame />
 	</div>
 	<script>

@@ -1,10 +1,10 @@
-const API_KEY = /bencher_(?:user|run)_[A-Za-z0-9]+/g;
+const CREDENTIAL = /bencher_(?:user|run|code)_[A-Za-z0-9]+/g;
 export const FILTERED = "[Filtered]";
 
-/** A filter of every Bencher API key, and of each of `secrets` in any case, out of every string in a value, at any depth. */
+/** A filter of every Bencher API key and authorization code, and of each of `secrets` in any case, out of every string in a value, at any depth. */
 export const scrubber = (secrets: readonly string[]) => {
 	const patterns = [
-		API_KEY,
+		CREDENTIAL,
 		...secrets.map(
 			(secret) =>
 				new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),

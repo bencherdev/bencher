@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
 import {
 	GitHubInstallationPermission,
@@ -26,11 +26,13 @@ import { type CacheStore, persistCache } from "../cache";
 import { CONSOLE_PATH, PROJECTS_PATH } from "../paths";
 import { ProjectContext } from "../project";
 import Connections, {
+	away,
 	githubQuery,
 	hold,
 	recheck,
 } from "../settings/Connections";
 import { type Sent, bootstrapOf, fakeApi } from "../settings/testing";
+import { LEFT_KEY } from "../setup/left";
 import GitHub from "./GitHub";
 
 let dispose: (() => void) | undefined;
@@ -43,6 +45,7 @@ afterEach(() => {
 	Reflect.deleteProperty(window, RETURN_KEY);
 	localStorage.clear();
 	sessionStorage.clear();
+	vi.restoreAllMocks();
 });
 
 const READER: Reader = {
@@ -76,7 +79,7 @@ const EXCHANGED: JsonGitHubRepositories = {
  * console's does, to a store that keeps it as text.
  */
 const open = (
-	kept: { code?: string; state?: string },
+	kept: { code?: string; state?: string; action?: string },
 	{
 		answer,
 		read = async () => answered({}),
@@ -133,6 +136,10 @@ const open = (
 							)}
 						/>
 						<Route
+							path="/projects/:project/setup"
+							component={() => <h1>The setup page</h1>}
+						/>
+						<Route
 							path="/projects/:project/connections"
 							component={() => {
 								const params = useParams();
@@ -170,17 +177,22 @@ const answered = (data: unknown) => ({ data, headers: new Headers() }) as never;
 
 // Kills a page that looks for the code and the state in its URL, which its
 // first script already emptied, rather than in the page's memory.
+// Kills one that takes a person who installed the app on their own trip for an
+// administrator.
 test("the exchange sends the code and the state the first script kept", async () => {
-	const { sent } = open(
-		{ code: CODE, state: STATE },
-		{ answer: () => new Promise(() => {}) },
-	);
-	await expect.poll(() => sent.length).toBe(1);
-	expect(sent[0]).toEqual({
-		method: "POST",
-		path: "/v0/github/exchange",
-		body: { code: CODE, state: STATE },
-	});
+	for (const action of [undefined, "install"]) {
+		const { sent } = open(
+			{ code: CODE, state: STATE, ...(action ? { action } : {}) },
+			{ answer: () => new Promise(() => {}) },
+		);
+		await expect.poll(() => sent.length).toBe(1);
+		expect(sent[0]).toEqual({
+			method: "POST",
+			path: "/v0/github/exchange",
+			body: { code: CODE, state: STATE },
+		});
+		dispose?.();
+	}
 });
 
 // Kills a refusal swallowed or shown without the API's message, and a page
@@ -229,6 +241,28 @@ test("a return without a state asks the API nothing", async () => {
 		.element(page.getByRole("alert"))
 		.toHaveTextContent("Bencher did not read your GitHub repositories");
 	expect(sent).toEqual([]);
+});
+
+// An administrator who approves the request of somebody else comes from GitHub
+// with no state of theirs. Kills one who is told of a failure, or who waits for
+// more, and a code of theirs that is exchanged.
+test("an administrator who approved the app is told that it is there", async () => {
+	for (const kept of [
+		{ action: "install" },
+		{ action: "update", code: CODE },
+	]) {
+		const { sent } = open(kept, { answer: async () => EXCHANGED });
+		await expect
+			.element(page.getByRole("status"))
+			.toHaveTextContent("Bencher is installed on GitHub");
+		await expect
+			.element(page.getByRole("link", { name: "Projects" }))
+			.toHaveAttribute("href", PROJECTS_PATH);
+		expect(page.getByRole("alert").query()).toBeNull();
+		expect(document.querySelector("main .ui-skeleton")).toBeNull();
+		expect(sent).toEqual([]);
+		dispose?.();
+	}
 });
 
 // Kills an exchange that does not open the project's Connections with its
@@ -329,6 +363,277 @@ test("a link the API reconnects soon after the return shows as connected", async
 	await expect.element(card()).not.toHaveTextContent("Disconnected");
 	await expect.element(card()).toHaveTextContent("Connected");
 	expect(reads).toBe(2);
+});
+
+/** A link state that the setup page started. */
+const SETUP_STATE = `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify({ sub: "u", project: "p", setup: true })).replace(/=+$/, "")}.c2ln`;
+const SETUP_PAGE = `${PROJECTS_PATH}/hashbrown/setup`;
+const SETUP = "/v0/projects/hashbrown/setup";
+const CI = "/v0/projects/hashbrown/ci";
+const NAME = "pompeii-llc/hashbrown";
+const SETUP_EXCHANGED: JsonGitHubRepositories = { ...EXCHANGED, setup: true };
+/** An API error as the console reads one. */
+const refusal = (status: number, code: string, message = "The API's reason") =>
+	new ApiError(
+		status,
+		status === 404 ? "not_found" : "client",
+		JSON.stringify({ message, error_code: code }),
+	);
+const setupPage = () => page.getByRole("heading", { name: "The setup page" });
+
+describe("a return to a setup", () => {
+	/** The return of a trip that the setup page started, over a setup of `repository`. */
+	const back = ({
+		repository = `https://github.example/${NAME}`,
+		access,
+		exchanged = SETUP_EXCHANGED,
+		refuse = {},
+		kept = { code: CODE, state: SETUP_STATE },
+	}: {
+		repository?: string | undefined;
+		/** The project's CI access, if it has one. */
+		access?: object;
+		exchanged?: JsonGitHubRepositories;
+		/** The refusals that each change still gets, by its method and path. */
+		refuse?: Record<string, ApiError[]>;
+		kept?: { code?: string; state?: string; action?: string };
+	} = {}) => {
+		const reads: string[] = [];
+		const opened = open(kept, {
+			answer: async ({ method, path }) => {
+				const refused = refuse[`${method} ${path}`]?.shift();
+				if (refused) {
+					throw refused;
+				}
+				return path === "/v0/github/exchange" ? exchanged : {};
+			},
+			read: async (path) => {
+				reads.push(path);
+				if (path === SETUP) {
+					const refused = refuse[`GET ${path}`]?.shift();
+					if (refused) {
+						throw refused;
+					}
+					return answered({ project: { slug: "hashbrown" }, repository });
+				}
+				if (path === CI) {
+					return answered({ access });
+				}
+				return answered({
+					authorize: `https://github.example/login/oauth/authorize?state=${SETUP_STATE}`,
+					install: `https://github.example/apps/bencher/installations/new?state=${SETUP_STATE}`,
+				});
+			},
+		});
+		const changes = () =>
+			opened.sent.map(({ method, path, body }) => [method, path, body]);
+		return { ...opened, reads, changes };
+	};
+	const EXCHANGE = [
+		"POST",
+		"/v0/github/exchange",
+		{ code: CODE, state: SETUP_STATE },
+	];
+	const LINKED = ["PUT", LINK, { grant: GRANT }];
+	const GRANTED = ["PUT", CI, { repository: NAME }];
+	const live = { expiration: "2099-01-01T00:00:00Z" };
+
+	// Kills a trip from the setup page that ends in Connections, or that needs
+	// a second press for the link or for the CI access.
+	test("the press links the repository, then asks once for the CI access", async () => {
+		const { changes, history } = back();
+		await expect.element(setupPage()).toBeVisible();
+		expect(history.get()).toBe(SETUP_PAGE);
+		expect(changes()).toEqual([EXCHANGE, LINKED, GRANTED]);
+	});
+
+	// Kills a second access asked for beside one that works.
+	test("a live access is not asked for again", async () => {
+		for (const access of [live, { last_used: "2026-12-28T10:00:00Z" }]) {
+			const { changes } = back({ access });
+			await expect.element(setupPage()).toBeVisible();
+			expect(changes()).toEqual([EXCHANGE, LINKED]);
+			dispose?.();
+		}
+	});
+
+	// Kills an access that ended, or that nobody used in time, taken for one
+	// that works.
+	test("an access that ended is asked for again", async () => {
+		for (const access of [
+			{ ...live, ended: "2026-12-28T10:00:00Z" },
+			{ expiration: "2026-12-01T00:00:00Z" },
+		]) {
+			const { changes } = back({ access });
+			await expect.element(setupPage()).toBeVisible();
+			expect(changes()).toEqual([EXCHANGE, LINKED, GRANTED]);
+			dispose?.();
+		}
+	});
+
+	// Kills a link to a repository that nobody approved: another one, and one
+	// of the same name on another host.
+	test("only the approved repository is linked", async () => {
+		for (const repository of [
+			"https://github.example/pompeii-llc/other",
+			`https://gitlab.com/${NAME}`,
+		]) {
+			const { changes } = back({ repository });
+			await expect.element(setupPage()).toBeVisible();
+			expect(changes()).toEqual([EXCHANGE]);
+			dispose?.();
+		}
+	});
+
+	test("its name on GitHub has no case", async () => {
+		const { changes } = back({
+			repository: "https://github.example/Pompeii-LLC/HashBrown",
+			access: live,
+		});
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([EXCHANGE, LINKED]);
+	});
+
+	// Kills a link asked for without a grant, which only an installation gives.
+	test("a repository that the app does not hold yet is not linked", async () => {
+		const [{ grant: _, ...repository } = { grant: "" }] =
+			SETUP_EXCHANGED.repositories;
+		const { changes } = back({
+			exchanged: {
+				...SETUP_EXCHANGED,
+				repositories: [repository as never],
+			},
+		});
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([EXCHANGE]);
+	});
+
+	// Kills an access asked for before the link stands, a refusal that says
+	// nothing, and a retry that cannot be pressed.
+	test("a refused link says why, asks for no access, and can be tried again", async () => {
+		const { changes } = back({
+			refuse: { [`PUT ${LINK}`]: [refusal(409, "ci_repository_mismatch")] },
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent(`Bencher did not link ${NAME}: The API's reason`);
+		expect(changes()).toEqual([EXCHANGE, LINKED]);
+		await expect
+			.element(page.getByRole("link", { name: "Back to the setup" }))
+			.toHaveAttribute("href", SETUP_PAGE);
+		await page.getByRole("button", { name: "Link repository" }).click();
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([EXCHANGE, LINKED, LINKED, GRANTED]);
+	});
+
+	// Kills a grant that expired sent again for good.
+	test("a grant that expired starts the trip again", async () => {
+		const left = vi.spyOn(away, "to").mockImplementation(() => {});
+		const { reads } = back({
+			refuse: { [`PUT ${LINK}`]: [refusal(400, "github_grant_invalid")] },
+		});
+		await page.getByRole("button", { name: "Link repository" }).click();
+		await expect.poll(() => left.mock.calls.length).toBe(1);
+		const url = left.mock.calls[0]?.[0] ?? "";
+		expect(url).toContain("/login/oauth/authorize");
+		expect(reads).toContain(`${LINK}/urls?setup=true`);
+		// GitHub names no state after some answers, so this tab keeps the new trip's.
+		expect(sessionStorage.getItem(LEFT_KEY)).toBe(
+			new URL(url).searchParams.get("state"),
+		);
+	});
+
+	// Kills a refused access that takes the link back, that hides its reason,
+	// or whose next try links again.
+	test("a refused access leaves the link, says why, and can be asked for again", async () => {
+		const { changes } = back({
+			refuse: { [`PUT ${CI}`]: [refusal(503, "github_unreachable")] },
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent(
+				`Bencher did not give ${NAME} CI access: The API's reason`,
+			);
+		expect(changes()).toEqual([EXCHANGE, LINKED, GRANTED]);
+		await page.getByRole("button", { name: "Grant CI access" }).click();
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([EXCHANGE, LINKED, GRANTED, GRANTED]);
+	});
+
+	test("a setup that does not load says why, and loads again", async () => {
+		const { changes } = back({
+			access: live,
+			refuse: { [`GET ${SETUP}`]: [refusal(503, "billing_unavailable")] },
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("The setup did not load: The API's reason");
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([EXCHANGE, LINKED]);
+	});
+
+	// Kills a code that expired with no way on but Connections.
+	test("a refused exchange starts the trip again", async () => {
+		const left = vi.spyOn(away, "to").mockImplementation(() => {});
+		back({
+			refuse: {
+				"POST /v0/github/exchange": [refusal(400, "github_state_invalid")],
+			},
+		});
+		await expect
+			.element(page.getByRole("link", { name: "Back to the setup" }))
+			.toHaveAttribute("href", `${PROJECTS_PATH}/p/setup`);
+		await page.getByRole("button", { name: "Link repository" }).click();
+		await expect.poll(() => left.mock.calls.length).toBe(1);
+	});
+
+	const INSTALL = "/v0/projects/p/setup/install-request";
+
+	// Kills a request to an administrator told as a failure, or never recorded.
+	test("a request to an administrator is recorded, and nothing is linked", async () => {
+		const { changes, history } = back({
+			kept: { state: SETUP_STATE, action: "request" },
+		});
+		await expect.element(setupPage()).toBeVisible();
+		expect(history.get()).toBe(`${PROJECTS_PATH}/p/setup`);
+		expect(changes()).toEqual([["POST", INSTALL, { state: SETUP_STATE }]]);
+	});
+
+	// Kills an answer of GitHub without its state that loses the request, and a
+	// state that stays for a later one.
+	test("a request that comes back with no state uses the one it left with", async () => {
+		sessionStorage.setItem(LEFT_KEY, SETUP_STATE);
+		const { changes } = back({ kept: { action: "request" } });
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toEqual([["POST", INSTALL, { state: SETUP_STATE }]]);
+		expect(sessionStorage.getItem(LEFT_KEY)).toBeNull();
+	});
+
+	// Kills a code from somebody else's link exchanged with this browser's state.
+	test("a code that comes back with no state is not exchanged", async () => {
+		sessionStorage.setItem(LEFT_KEY, SETUP_STATE);
+		const { sent } = back({ kept: { code: CODE } });
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Bencher did not read your GitHub repositories");
+		expect(sent).toEqual([]);
+	});
+
+	test("a request that is refused says why, and can be tried again", async () => {
+		const { changes } = back({
+			kept: { state: SETUP_STATE, action: "request" },
+			refuse: { [`POST ${INSTALL}`]: [refusal(500, "x")] },
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent(
+				"Bencher did not record the request to your administrator: The API's reason",
+			);
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect.element(setupPage()).toBeVisible();
+		expect(changes()).toHaveLength(2);
+	});
 });
 
 /** A cache store that keeps each save as the text it would write. */

@@ -36,6 +36,15 @@ test("filters every API key out of an event", () => {
 	expect(scrubbed.self).toBe(scrubbed);
 });
 
+// Kills error reporting that sends the command of a setup, whose code the page
+// that shows it may have made a moment ago.
+test("filters every authorization code out of an event", () => {
+	const code = `bencher_code_${"eF5".repeat(10)}`;
+	expect(
+		scrubber([])({ message: `bencher init --code ${code} was not copied` }),
+	).toEqual({ message: `bencher init --code ${FILTERED} was not copied` });
+});
+
 // Kills error reporting that sends a secret it was given, in any case, in an
 // event's URL, transaction, request, breadcrumbs, or spans.
 test("filters each given secret out of an event, in any case", () => {

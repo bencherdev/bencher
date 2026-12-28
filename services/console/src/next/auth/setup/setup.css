@@ -1,0 +1,500 @@
+/*
+ * The setup's own rows, plan cards, and steps, over the consent page's card.
+ * Every state keeps the room of the others, so no choice moves a control.
+ */
+
+/* The warning keeps its message in the primary text color, as an error does. */
+.au-card .ui-banner[data-status="warning"] {
+	color: var(--color-text-primary);
+}
+
+/* A closed option differs from an open one by more than its gray. */
+.au-card .ui-segment[data-off] {
+	background: var(--color-overlay-hover);
+	color: var(--color-text-faint);
+	font-weight: var(--font-weight-normal);
+	text-decoration: line-through;
+	cursor: not-allowed;
+}
+
+/* ---- the choices */
+
+.su-fill,
+.su-fill > .ui-select {
+	width: 100%;
+}
+
+/* What stands under a control. */
+.su-sub {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 8px;
+	min-height: 24px;
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+	font-weight: var(--font-weight-normal);
+}
+
+.su-sub > [data-state="no"] {
+	color: var(--color-text-red);
+	font-weight: var(--font-weight-semibold);
+}
+
+/* Room for the line about CI, also where there is none. */
+.su-can > dd {
+	min-height: 3lh;
+}
+
+.au-card .kv.su-row {
+	align-items: flex-start;
+}
+
+.au-card .kv.su-row > dt {
+	padding-top: 8px;
+}
+
+.au-card .kv.su-row > dd {
+	flex: 1;
+}
+
+/* A choice that became a fact keeps the control's height. */
+.su-fact {
+	display: flex;
+	align-items: center;
+	min-height: 36px;
+}
+
+.su-fact[data-of="segmented"] {
+	min-height: 30px;
+}
+
+/* A name over its line, together as tall as a select over its line. */
+.su-fact[data-of="name"] {
+	min-height: 27px;
+}
+
+.su-fact[data-of="name"] + .su-sub {
+	align-items: flex-start;
+	min-height: 33px;
+}
+
+/* What a row waits for, under its label. */
+.su-need {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--color-text-accent);
+	font: var(--font-weight-semibold) 12px / 14px var(--font-family-body);
+}
+
+.su-need::before {
+	content: "";
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background: currentColor;
+}
+
+.au-card .kv.su-row > dt:has(> .su-need) {
+	padding-top: 0;
+}
+
+/* ---- the plans, side by side, each a radio over its whole card */
+
+.au-card .kv.su-plans {
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* The label's line has room for a note. */
+.au-card .kv.su-plans > dt {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	min-height: 24px;
+}
+
+.su-note {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	font-family: var(--font-family-body);
+}
+
+.au-card .kv.su-plans > dd {
+	width: 100%;
+}
+
+.su-cards {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.su-plan {
+	position: relative;
+	display: block;
+	min-width: 0;
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: var(--radius-element);
+	cursor: pointer;
+}
+
+.su-plan[data-only] {
+	border-color: var(--color-border);
+	cursor: default;
+}
+
+.su-plan[data-only] > .toolbar {
+	justify-content: space-between;
+	min-height: 0;
+}
+
+.su-plan > input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: inherit;
+}
+
+.su-plan:has(> input:checked) {
+	border-color: var(--color-stroke-accent);
+	background: var(--color-accent-muted);
+	box-shadow: inset 0 0 0 1px var(--color-stroke-accent);
+}
+
+.su-plan:has(> input:focus-visible) {
+	outline: 2px solid var(--color-focus);
+	outline-offset: 2px;
+}
+
+.su-plan[data-off] {
+	border-color: var(--color-border);
+	color: var(--color-text-faint);
+	cursor: default;
+}
+
+/* The room of five lines in every state of the plan. */
+.au-card .kv dd ul.su-facts {
+	min-height: 5lh;
+	margin: 4px 0 0;
+	padding: 0;
+	color: var(--color-text-secondary);
+	font-size: 12.5px;
+	font-weight: var(--font-weight-normal);
+	line-height: 1.5;
+	list-style: none;
+}
+
+.au-card .kv .su-plan[data-off] ul.su-facts {
+	color: var(--color-text-faint);
+}
+
+.su-facts > li {
+	text-wrap: balance;
+}
+
+/* ---- the code, beside the setup's steps: a page as wide as the setup's own */
+
+.au-main:has(.su-cols) {
+	padding: 76px 24px 32px;
+}
+
+.au-card:has(> .su-cols) {
+	gap: 18px;
+	max-width: 1280px;
+	padding: 28px 32px 32px;
+	border-color: var(--color-border-accent);
+}
+
+.su-intro {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.su-cols {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.su-steps {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	border-block: var(--border-width) solid var(--color-border);
+	list-style: none;
+}
+
+/* A step has its name over its facts. */
+.su-step {
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	align-content: center;
+	align-items: center;
+	gap: 2px 12px;
+	height: 64px;
+}
+
+.su-step + .su-step {
+	border-top: var(--border-width) solid var(--color-border);
+}
+
+/* A step's mark differs by its shape as well as by its color. */
+.su-mark {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: var(--radius-full);
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+
+.su-step > .su-mark {
+	grid-area: 1 / 1 / 3 / 2;
+}
+
+.su-name {
+	grid-area: 1 / 2;
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.su-step[data-state="todo"] .su-name {
+	color: var(--color-text-muted);
+	font-weight: var(--font-weight-medium);
+}
+
+.su-meta {
+	display: flex;
+	grid-area: 2 / 2;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	min-height: 24px;
+}
+
+/* A long name is cut before the state beside it gives any room, and its title has it whole. */
+.su-data {
+	flex: 0 9999 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--color-text-secondary);
+	font: 12.5px var(--font-family-code);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.su-state {
+	flex: 0 1 auto;
+	min-width: 0;
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The state leaves room for 8 characters of the name beside it. */
+.su-data + .su-state {
+	max-width: calc(100% - 68px);
+}
+
+.su-mark[data-state="todo"] {
+	border-style: dashed;
+}
+
+.su-mark[data-state="ask"] {
+	border-color: var(--color-stroke-accent);
+	background: var(--color-accent-muted);
+	color: var(--color-text-accent);
+}
+
+.su-square {
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background: currentColor;
+}
+
+/* It follows the steps on a phone, so it grows without moving one. */
+.su-now {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	min-height: 42px;
+}
+
+/* The box holds the height of the whole command, so a code that expired moves nothing. */
+.su-code {
+	min-height: 58px;
+}
+
+.su-code[data-expired] {
+	border-color: var(--color-border-emphasized);
+	background: var(--color-background-muted);
+	color: var(--color-text-muted);
+}
+
+.su-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 14px;
+	min-height: 36px;
+	font-size: 13px;
+}
+
+/* ---- the command that starts again */
+
+.su-block {
+	min-width: 0;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: 10px;
+	background: var(--color-syntax-background);
+	overflow: hidden;
+}
+
+.su-block-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 46px;
+	padding: 0 8px 0 14px;
+	border-bottom: var(--border-width) solid var(--color-border);
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+}
+
+.su-block-head > :first-child {
+	flex: 1;
+	min-width: 0;
+}
+
+.su-block pre {
+	margin: 0;
+	padding: 14px;
+	color: var(--color-text-primary);
+	font: 12.5px / 1.65 var(--font-family-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (min-width: 1024px) {
+	.su-cols {
+		display: grid;
+		grid-template-columns: 420px minmax(0, 1fr);
+		gap: 32px;
+	}
+
+	.su-now {
+		padding-left: 32px;
+		border-left: var(--border-width) solid var(--color-border);
+	}
+}
+
+/* Beside the steps on a narrow screen, the command takes 3 lines. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+	.su-now > .su-code {
+		min-height: 67px;
+	}
+}
+
+@media (max-width: 767px) {
+	.au-card .kv.su-row > dt {
+		padding-top: 13px;
+	}
+
+	.au-card .kv.su-row > dt:has(> .su-need) {
+		padding-top: 6px;
+	}
+
+	.su-fact {
+		min-height: 44px;
+	}
+
+	.su-fact[data-of="segmented"] {
+		min-height: 46px;
+	}
+
+	.su-fact[data-of="name"] {
+		min-height: 38px;
+	}
+
+	.su-fact[data-of="name"] + .su-sub {
+		min-height: 30px;
+	}
+
+	.au-main:has(.su-cols) {
+		padding: 60px 14px 24px;
+	}
+
+	.au-card:has(> .su-cols) {
+		gap: 14px;
+		padding: 16px 14px 18px;
+		border: var(--border-width) solid var(--color-border-accent);
+		background: var(--color-background-card);
+	}
+
+	.su-data {
+		font-size: 12px;
+	}
+
+	/* A full touch target, in the room of the line that it is on. */
+	.su-note a,
+	.su-sub > .lnk {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		margin: -10px 0;
+	}
+
+	.su-block-head {
+		min-height: 60px;
+	}
+
+	.su-code {
+		flex-wrap: wrap;
+		min-height: 128px;
+	}
+
+	.su-code > span {
+		flex: 1 1 100%;
+	}
+
+	.su-code > .ui-button {
+		width: 100%;
+	}
+}
+
+/* On a narrow phone the hourly price and the line about CI wrap. */
+@media (max-width: 389px) {
+	.au-card .kv dd ul.su-facts {
+		min-height: 6lh;
+	}
+
+	.su-can > dd {
+		min-height: 4lh;
+	}
+}
+
+@media (max-width: 359px) {
+	.au-card .kv > dt {
+		width: 88px;
+	}
+
+	.su-can > dd {
+		min-height: 5lh;
+	}
+}

@@ -1,0 +1,246 @@
+import Banner from "@bencherdev/ui/Banner";
+import Button from "@bencherdev/ui/Button";
+import ButtonLink from "@bencherdev/ui/ButtonLink";
+import Skeleton from "@bencherdev/ui/Skeleton";
+import { useNavigate } from "@solidjs/router";
+import { useQueryClient } from "@tanstack/solid-query";
+import { Show, createSignal, onMount } from "solid-js";
+import type {
+	JsonGitHubRepositories,
+	JsonNewInstallRequest,
+	JsonProjectSetup,
+} from "../../types/bencher";
+import { useAccount } from "../account/context";
+import { ApiError } from "../api";
+import { failureOf } from "../pages/Settings";
+import { PROJECTS_PATH, connectionsPath } from "../paths";
+import { away, githubQuery } from "../settings/Connections";
+import { startTrip, takeLeft } from "./left";
+import { type Granted, giveAccess, grantedOf, linkRepository } from "./link";
+import type { Trip } from "./trip";
+
+const LINK = "Link repository";
+
+/** What did not happen, and the press that goes on from there. */
+interface Failure {
+	text: string;
+	label: string;
+	press: () => Promise<void>;
+}
+
+const projectPath = (project: string) =>
+	`/v0/projects/${encodeURIComponent(project)}`;
+const setupPath = (project: string) =>
+	`${PROJECTS_PATH}/${encodeURIComponent(project)}/setup`;
+
+/**
+ * The return of a trip that a project's setup page started. The press that
+ * started it goes on here: the approved repository is linked and its jobs get
+ * CI access, or the request to an administrator is recorded. Then the page goes
+ * back to the setup.
+ */
+const SetupReturn = (props: {
+	code: string | undefined;
+	state: string | undefined;
+	action: string | undefined;
+	/** What the page says when it could not read what GitHub sent. */
+	failed: string;
+	/** From the page that loads this part, since a module that both import would be 1 more file for every page. */
+	tripOf: (state: string | undefined) => Trip | undefined;
+}) => {
+	const { api } = useAccount();
+	const navigate = useNavigate();
+	const client = useQueryClient();
+	const { code, action, failed } = props;
+	const left = takeLeft();
+	const isRequest = action === "request";
+	// Without a state only a request comes here. A code with none is never
+	// exchanged: it can be from the link of somebody else.
+	const state = props.state ?? left;
+	const trip = props.tripOf(state);
+	const [project, setProject] = createSignal(trip?.project);
+	const [failure, setFailure] = createSignal<Failure>();
+	const [busy, setBusy] = createSignal(false);
+
+	const press = async (work: () => Promise<void>) => {
+		setBusy(true);
+		await work();
+		setBusy(false);
+	};
+	const goBack = (project: string) =>
+		navigate(setupPath(project), { replace: true, resolve: false });
+
+	/** GitHub sends a person who has the app straight back, so the link can start over. */
+	const restart = (project: string) => async () => {
+		try {
+			away.to(await startTrip(api, project, "authorize"));
+		} catch (error) {
+			setFailure({
+				text: failureOf(error, "Bencher did not start the link"),
+				label: LINK,
+				press: restart(project),
+			});
+		}
+	};
+
+	const grant = (project: string, repository: string) => async () => {
+		try {
+			await giveAccess(api, project, repository);
+			goBack(project);
+		} catch (error) {
+			refuse(project, repository, error);
+		}
+	};
+	const refuse = (project: string, repository: string, error: unknown) =>
+		setFailure({
+			text: failureOf(error, `Bencher did not give ${repository} CI access`),
+			label: "Grant CI access",
+			press: grant(project, repository),
+		});
+
+	const link = (project: string, granted: Granted) => async () => {
+		const { full_name } = granted;
+		try {
+			const { refused } = await linkRepository(api, project, granted);
+			if (refused === undefined) {
+				goBack(project);
+			} else {
+				refuse(project, full_name, refused);
+			}
+		} catch (error) {
+			setFailure({
+				text: failureOf(error, `Bencher did not link ${full_name}`),
+				label: LINK,
+				press: isSpent(error) ? restart(project) : link(project, granted),
+			});
+		}
+		// What the cache holds of the link predates this press.
+		client.invalidateQueries({ queryKey: githubQuery(api, project).queryKey });
+	};
+
+	const linkApproved = (returned: JsonGitHubRepositories) => async () => {
+		const { project } = returned;
+		let approved: string | undefined;
+		try {
+			const { data } = await api.get<JsonProjectSetup>(
+				`${projectPath(project)}/setup`,
+			);
+			approved = data.repository;
+		} catch (error) {
+			setFailure({
+				text: failureOf(error, "The setup did not load"),
+				label: "Try again",
+				press: linkApproved(returned),
+			});
+			return;
+		}
+		const granted = grantedOf(returned, approved);
+		await (granted ? link(project, granted)() : goBack(project));
+	};
+
+	const request = (project: string, state: string) => async () => {
+		const body: JsonNewInstallRequest = { state };
+		try {
+			await api.send(
+				"POST",
+				`${projectPath(project)}/setup/install-request`,
+				body,
+			);
+			goBack(project);
+		} catch (error) {
+			setFailure({
+				text: failureOf(
+					error,
+					"Bencher did not record the request to your administrator",
+				),
+				label: "Try again",
+				press: request(project, state),
+			});
+		}
+	};
+
+	const exchange = (project: string) => async () => {
+		const unread = (text: string) =>
+			setFailure({ text, label: LINK, press: restart(project) });
+		if (!(code && state)) {
+			unread(failed);
+			return;
+		}
+		try {
+			const { data } = await api.send<JsonGitHubRepositories>(
+				"POST",
+				"/v0/github/exchange",
+				{ code, state },
+			);
+			setProject(data.project);
+			await linkApproved(data)();
+		} catch (error) {
+			unread(failureOf(error, failed));
+		}
+	};
+
+	onMount(() => {
+		if (trip?.setup) {
+			void press(
+				isRequest && state
+					? request(trip.project, state)
+					: exchange(trip.project),
+			);
+		}
+	});
+
+	return (
+		<Show
+			when={trip?.setup}
+			fallback={
+				<Banner status="error" role="alert" class="load-error">
+					<span class="grow">{failed}</span>
+					<Show when={trip}>
+						{(trip) => (
+							<ButtonLink size="sm" href={connectionsPath(trip().project)}>
+								Back to the project
+							</ButtonLink>
+						)}
+					</Show>
+				</Banner>
+			}
+		>
+			<Show when={failure()} fallback={<Skeleton size="card" />}>
+				{(failure) => (
+					<Banner status="error" role="alert" class="load-error">
+						<span class="grow">{failure().text}</span>
+						<Button
+							variant="primary"
+							size="sm"
+							disabled={busy()}
+							onClick={() => void press(failure().press)}
+						>
+							{failure().label}
+						</Button>
+						<Show when={project()}>
+							{(project) => (
+								<ButtonLink size="sm" href={setupPath(project())}>
+									Back to the setup
+								</ButtonLink>
+							)}
+						</Show>
+					</Banner>
+				)}
+			</Show>
+		</Show>
+	);
+};
+
+export default SetupReturn;
+
+/** Whether the API refused a grant for good, as after its ten minutes. */
+const isSpent = (error: unknown) => {
+	if (!(error instanceof ApiError)) {
+		return false;
+	}
+	try {
+		return JSON.parse(error.message)?.error_code === "github_grant_invalid";
+	} catch {
+		return false;
+	}
+};

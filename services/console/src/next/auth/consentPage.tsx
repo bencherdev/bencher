@@ -14,9 +14,8 @@ import Consent, { Ended, consentEffects } from "./Consent";
 import Frame from "./Frame";
 
 const boot = (mount: HTMLElement) => {
-	const request: ConsentRequest = consentRequest(
-		new URLSearchParams(location.search),
-	);
+	const params = new URLSearchParams(location.search);
+	const request: ConsentRequest = consentRequest(params);
 	// The reports this page sends leave out the request's UUID, which is all it
 	// takes to answer it. The reporter loads later, with the page idle.
 	keepOutOfReports("uuid" in request ? [request.uuid] : []);
@@ -42,7 +41,11 @@ const boot = (mount: HTMLElement) => {
 			() => (
 				<Frame>
 					{"uuid" in request ? (
-						<Consent uuid={request.uuid} effects={effects} />
+						<Consent
+							uuid={request.uuid}
+							effects={effects}
+							isPaid={params.has("checkout")}
+						/>
 					) : (
 						<Ended text={consentErrorText(request.error)} />
 					)}
