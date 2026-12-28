@@ -146,7 +146,7 @@ pub enum RateLimitingError {
     },
 
     #[error(
-        "Too many requests with the API keys of this project per {0}. Please, try again later."
+        "Too many requests with the API keys and CI tokens of this project per {0}. Please, try again later."
     )]
     ProjectRequests(bencher_rate_limiter::Interval),
     #[error("Too many runs for project per {0}. Please, try again later.")]
@@ -588,8 +588,8 @@ impl RateLimiting {
         self.user.reserve_repository_read(user_uuid)
     }
 
-    /// Charge a request of a project key to its project, whose keys share 1 limit. A user's request
-    /// is charged to the user, and an anonymous one to its address.
+    /// Charge a request of a project key or a CI token to its project, whose credentials share 1
+    /// limit. A user's request is charged to the user, and an anonymous one to its address.
     pub fn project_request(&self, project_uuid: ProjectUuid) -> Result<(), HttpError> {
         self.project.check_request(project_uuid)
     }

@@ -79,9 +79,9 @@ Si no se especifica, se utilizarán los valores predeterminados enumerados.
 #### `project`
 
 El limitador de tasa `project` se aplica por proyecto.
-Los límites de `requests` cuentan solo las solicitudes con una clave de API de proyecto (`bencher_run_*`), todas las claves del proyecto juntas.
+Los límites de `requests` cuentan solo las solicitudes con una clave de API de proyecto (`bencher_run_*`) o un token de CI del proyecto (`bencher_ci_*`), todas juntas.
 Las solicitudes de un usuario cuentan en cambio para los límites de `user`, y las solicitudes no autenticadas para los límites de `public`.
-Los límites de `runs` cuentan cada ejecución de benchmark en el proyecto, sin importar quién la envíe, y una ejecución con una clave de API de proyecto cuenta solo para ellos.
+Los límites de `runs` cuentan cada ejecución de benchmark en el proyecto, sin importar quién la envíe, y una ejecución con una clave de API de proyecto o un token de CI cuenta solo para ellos.
 Cada subcampo contiene límites de `minute`, `hour` y `day`.
 Toda la sección es opcional.
 Si no se especifica, se utilizarán los valores predeterminados enumerados.

@@ -38,8 +38,9 @@ use crate::{
     },
     model::{
         organization::{OrganizationId, QueryOrganization, license::OrganizationLicense, plan},
-        project::{ProjectId, QueryProject, report::ReportId},
+        project::{ProjectId, QueryProject, ci_access::CiAccessId, report::ReportId},
         runner::{JobExecutionId, JobId, QueryJob, QueryJobExecution},
+        user::actor::CiActor,
     },
     schema::{self, artifact as artifact_table},
     write_transaction,
@@ -1015,6 +1016,32 @@ pub fn check_claimed(
             Some(context.console_url.clone()),
         ),
     ))
+}
+
+/// Refuses a job in CI a report that its own CI access did not send. A long run gets a new token
+/// between its report and its files, so the access decides and not the token.
+pub fn check_ci_access(
+    conn: &mut DbConnection,
+    query_project: &QueryProject,
+    report: ReportUuid,
+    ci_actor: &CiActor,
+) -> Result<(), HttpError> {
+    let sender: Option<CiAccessId> = schema::report::table
+        .filter(schema::report::project_id.eq(query_project.id))
+        .filter(schema::report::uuid.eq(report))
+        .select(schema::report::ci_access_id)
+        .first(conn)
+        .map_err(resource_not_found_err!(Report, (query_project, report)))?;
+    if sender == Some(ci_actor.access_id) {
+        Ok(())
+    } else {
+        Err(api_error(
+            ErrorCode::CiTokenNotAllowed,
+            format!(
+                "Report ({report}) was not sent through this job's CI access, so the job cannot upload artifacts to it. Use an API key."
+            ),
+        ))
+    }
 }
 
 fn per_run_error(

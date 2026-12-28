@@ -1,5 +1,6 @@
 #![cfg(feature = "plus")]
 #![expect(
+    clippy::decimal_literal_representation,
     clippy::expect_used,
     clippy::tests_outside_test_module,
     reason = "integration test file"
@@ -14,12 +15,14 @@ use bencher_api_tests::{
         self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, job_claims, key_set,
         run_out,
     },
-    helpers::{github_client, grant_project_role, seed_oauth_grant, set_visibility},
+    helpers::{github_client, grant_project_role, seed_ci_token, seed_oauth_grant, set_visibility},
+    oci::create_oci_manifest,
     session_cookie,
 };
 use bencher_json::{
-    CiToken, CiTokenHash, DateTime, GitHubInstallationId, GitHubRepositoryId, Jwt, OAuthClientId,
-    RepositoryUrl, SessionToken,
+    CiToken, CiTokenHash, DateTime, GitHubInstallationId, GitHubRepositoryId, JobStatus,
+    JsonArtifact, JsonArtifactUpload, JsonBranch, JsonBranches, JsonJob, JsonProject, JsonReport,
+    Jwt, OAuthClientId, Priority, ReportUuid, RepositoryUrl, SessionToken, Sha256,
     project::{
         Visibility,
         ci::{CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonProjectCi},
@@ -48,6 +51,7 @@ use diesel::{
 };
 use http::StatusCode;
 use reqwest::Method;
+use serde::de::DeserializeOwned;
 
 /// Long past, so only the server's own clock can say what is fresh.
 const NOW: i64 = 1_789_344_000;
@@ -75,6 +79,7 @@ struct Setup {
     github: GitHubServer,
     /// GitHub's token issuer for Actions.
     issuer: Issuer,
+    admin: TestUser,
     /// An organization Leader, who is no server admin.
     leader: TestUser,
     org: TestOrg,
@@ -123,7 +128,7 @@ where
     })
     .await;
     // The first user is a server admin, who may do anything.
-    server.signup("Admin User", "admin@example.com").await;
+    let admin = server.signup("Admin User", "admin@example.com").await;
     let leader = server.signup("Leader User", "leader@example.com").await;
     let org = server.create_org(&leader, "CI Org").await;
     let project = server.create_project(&leader, &org, "CI Project").await;
@@ -132,6 +137,7 @@ where
         clock,
         github,
         issuer,
+        admin,
         leader,
         org,
         project,
@@ -3308,4 +3314,564 @@ async fn a_refusal_needs_no_writer() {
         assert_eq!(error_code(&json), code, "{json}");
     }
     drop(hold);
+}
+
+/// The results of a run, which the CLI has from the benchmarks that it ran.
+fn run_of(project: &TestProject, branch: &str) -> serde_json::Value {
+    serde_json::json!({
+        "project": project.slug,
+        "branch": branch,
+        "testbed": "ci-runner",
+        "start_time": "2024-01-01T00:00:00Z",
+        "end_time": "2024-01-01T00:01:00Z",
+        "results": [r#"{"bench": [{"measures": {"latency": {"value": 1.0}}}]}"#],
+        "bmf_version": 1,
+    })
+}
+
+/// The same run on Bencher's bare metal, where a runner has the results.
+fn remote_run_of(project: &TestProject, branch: &str) -> serde_json::Value {
+    let run = with(run_of(project, branch), "results", serde_json::json!([]));
+    let image = format!("localhost/{}:v1", project.slug);
+    with(run, "job", serde_json::json!({ "image": image }))
+}
+
+fn sha256(data: &[u8]) -> String {
+    format!("sha256:{}", Sha256::compute(data))
+}
+
+/// What the API answers the credential.
+async fn send(
+    server: &TestServer,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let request = bearer_request(server, method, path, token);
+    answer(if let Some(body) = body {
+        request.json(body)
+    } else {
+        request
+    })
+    .await
+}
+
+async fn send_ok<T: DeserializeOwned>(
+    server: &TestServer,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+) -> T {
+    let (status, json) = send(server, method, path, token, body).await;
+    assert!(status.is_success(), "{path}: {status} {json}");
+    serde_json::from_value(json).expect("Invalid body")
+}
+
+fn path_in(project: &TestProject, rest: &str) -> String {
+    format!("/v0/projects/{}{rest}", project.slug)
+}
+
+fn uploads_path(project: &TestProject, report: ReportUuid) -> String {
+    path_in(project, &format!("/reports/{report}/uploads"))
+}
+
+fn new_file(size: usize) -> serde_json::Value {
+    serde_json::json!({ "iteration": 0, "path": "output.txt", "size": size })
+}
+
+fn chunk_request(
+    server: &TestServer,
+    upload_path: &str,
+    token: &str,
+    offset: usize,
+    data: &'static [u8],
+) -> reqwest::RequestBuilder {
+    bearer_request(server, Method::PATCH, upload_path, token)
+        .query(&[("offset", offset)])
+        .header(http::header::CONTENT_TYPE, "application/octet-stream")
+        .body(data)
+}
+
+/// A spec for every job that names none, and an image `v1` in the project's registry.
+async fn bare_metal(server: &TestServer, admin: &TestUser, user: &TestUser, project: &TestProject) {
+    let spec = serde_json::json!({
+        "name": "CI Spec",
+        "os": "linux",
+        "architecture": "x86_64",
+        "cpu": 2,
+        "memory": 4_294_967_296i64,
+        "disk": 10_737_418_240i64,
+        "fallback": true,
+    });
+    send_ok::<serde_json::Value>(server, Method::POST, "/v0/specs", &admin.token, Some(&spec))
+        .await;
+    let slug: &str = project.slug.as_ref();
+    let push = server.oci_push_token(user, project);
+    let config = server.upload_blob(slug, &push, b"config").await;
+    let layer = server.upload_blob(slug, &push, b"layer").await;
+    let response = bearer_request(
+        server,
+        Method::PUT,
+        &format!("/v2/{slug}/manifests/v1"),
+        &push,
+    )
+    .header(
+        http::header::CONTENT_TYPE,
+        "application/vnd.oci.image.manifest.v1+json",
+    )
+    .body(create_oci_manifest(&config, &layer))
+    .send()
+    .await
+    .expect("Request failed");
+    assert_eq!(response.status(), StatusCode::CREATED, "manifest");
+}
+
+// All that `bencher run` asks of the API for a private project, in its order: the project, the
+// submit, the job, the report, and a file, whose upload goes on with the token of a second exchange.
+// Kills an operation that a job needs and that refuses it, and a report that does not say which
+// access sent it.
+#[tokio::test]
+async fn a_job_sends_a_run_of_a_private_project_and_its_file() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        admin,
+        leader,
+        org,
+        project,
+        ..
+    } = &setup;
+    server.license_org(admin, org).await;
+    set_visibility(server, project, Visibility::Private);
+    bare_metal(server, admin, leader, project).await;
+    let access = setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let token = setup.exchange_ok(&[]).await;
+    let token = token.as_ref();
+
+    let shown: JsonProject = send_ok(server, Method::GET, &path_in(project, ""), token, None).await;
+    assert_eq!(shown.uuid, project.uuid);
+    let run = remote_run_of(project, "main");
+    let report: JsonReport = send_ok(server, Method::POST, "/v0/run", token, Some(&run)).await;
+    let sender = report.ci_access.map(|access| access.uuid);
+    assert_eq!(sender, Some(access.uuid));
+    assert!(report.user.is_none() && report.project_key.is_none());
+    let job = report.job.expect("No job");
+    let job: JsonJob = send_ok(
+        server,
+        Method::GET,
+        &path_in(project, &format!("/jobs/{job}")),
+        token,
+        None,
+    )
+    .await;
+    assert_eq!(job.status, JobStatus::Pending);
+    let report_path = path_in(project, &format!("/reports/{}", report.uuid));
+    let read: JsonReport = send_ok(server, Method::GET, &report_path, token, None).await;
+    assert_eq!(read.ci_access.map(|access| access.uuid), sender);
+
+    let upload: JsonArtifactUpload = send_ok(
+        server,
+        Method::POST,
+        &uploads_path(project, report.uuid),
+        token,
+        Some(&new_file(4)),
+    )
+    .await;
+    let upload_path = format!("{}/{}", uploads_path(project, report.uuid), upload.upload);
+    let (status, json) = answer(chunk_request(server, &upload_path, token, 0, b"ab")).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    // A long run gets a new token before the old one ends.
+    setup.clock.advance(14 * 60);
+    let second = setup.exchange_ok(&[]).await;
+    setup.clock.advance(60);
+    let (status, json) = send(server, Method::GET, &upload_path, token, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{json}");
+    let second = second.as_ref();
+    let upload: JsonArtifactUpload = send_ok(server, Method::GET, &upload_path, second, None).await;
+    assert_eq!(upload.offset, 2);
+    let (status, json) = answer(chunk_request(server, &upload_path, second, 2, b"cd")).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let finish = serde_json::json!({ "digest": sha256(b"abcd") });
+    let artifact: JsonArtifact =
+        send_ok(server, Method::PUT, &upload_path, second, Some(&finish)).await;
+    let read: JsonReport = send_ok(server, Method::GET, &report_path, second, None).await;
+    let stored: Vec<_> = read
+        .artifacts
+        .unwrap_or_default()
+        .into_iter()
+        .map(|artifact| artifact.uuid)
+        .collect();
+    assert_eq!(stored, [artifact.uuid]);
+}
+
+// Kills an operation that a job can use on a project that is not its own, even one that anyone may
+// view, and a refusal that shows that a private project exists.
+#[tokio::test]
+async fn a_job_reaches_no_other_project() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        admin,
+        leader,
+        org,
+        ..
+    } = &setup;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let token = setup.exchange_ok(&[]).await;
+    let token = token.as_ref();
+    let shown = server.create_project(leader, org, "Shown Project").await;
+    let hidden = server.create_project(leader, org, "Hidden Project").await;
+    bare_metal(server, admin, leader, &shown).await;
+    let mut others = Vec::new();
+    for (project, status, code) in [
+        (&shown, StatusCode::FORBIDDEN, "permission_denied"),
+        (&hidden, StatusCode::NOT_FOUND, "project_not_found"),
+    ] {
+        let run = run_of(project, "main");
+        let report: JsonReport =
+            send_ok(server, Method::POST, "/v0/run", &leader.token, Some(&run)).await;
+        let uploads = uploads_path(project, report.uuid);
+        let upload: JsonArtifactUpload = send_ok(
+            server,
+            Method::POST,
+            &uploads,
+            &leader.token,
+            Some(&new_file(4)),
+        )
+        .await;
+        let upload = format!("{uploads}/{}", upload.upload);
+        others.push((project, report, uploads, upload, status, code));
+    }
+    let remote = remote_run_of(&shown, "main");
+    let remote: JsonReport = send_ok(
+        server,
+        Method::POST,
+        "/v0/run",
+        &leader.token,
+        Some(&remote),
+    )
+    .await;
+    let job = remote.job.expect("No job");
+    set_visibility(server, &hidden, Visibility::Private);
+
+    let archive = serde_json::json!({ "archived": true });
+    let finish = serde_json::json!({ "digest": sha256(b"abcd") });
+    for (project, report, uploads, upload, status, code) in &others {
+        for (method, path, body) in [
+            (Method::GET, path_in(project, ""), None),
+            (Method::GET, path_in(project, "/branches"), None),
+            (
+                Method::PATCH,
+                path_in(project, "/branches/main"),
+                Some(&archive),
+            ),
+            (Method::GET, path_in(project, &format!("/jobs/{job}")), None),
+            (
+                Method::GET,
+                path_in(project, &format!("/reports/{}", report.uuid)),
+                None,
+            ),
+            (Method::POST, uploads.clone(), Some(&new_file(4))),
+            (Method::GET, upload.clone(), None),
+            (Method::PUT, upload.clone(), Some(&finish)),
+        ] {
+            let (answered, json) = send(server, method.clone(), &path, token, body).await;
+            let refused = (answered, error_code(&json));
+            assert_eq!(refused, (*status, *code), "{method} {path}: {json}");
+        }
+        let (answered, json) = answer(chunk_request(server, upload, token, 0, b"abcd")).await;
+        assert_eq!((answered, error_code(&json)), (*status, *code), "{json}");
+        // As for the key of another project.
+        let run = run_of(project, "from-ci");
+        let (answered, json) = send(server, Method::POST, "/v0/run", token, Some(&run)).await;
+        let refused = (answered, error_code(&json));
+        let expected = if project.uuid == hidden.uuid {
+            (*status, *code)
+        } else {
+            (StatusCode::UNAUTHORIZED, "invalid_credential")
+        };
+        assert_eq!(refused, expected, "{json}");
+
+        // Nothing has changed there.
+        let branches: JsonBranches = send_ok(
+            server,
+            Method::GET,
+            &path_in(project, "/branches"),
+            &leader.token,
+            None,
+        )
+        .await;
+        let names: Vec<_> = branches
+            .0
+            .iter()
+            .map(|branch| branch.name.as_ref())
+            .collect();
+        assert_eq!(names, ["main"], "{}", project.slug);
+        let upload: JsonArtifactUpload =
+            send_ok(server, Method::GET, upload, &leader.token, None).await;
+        assert_eq!(upload.offset, 0, "{}", project.slug);
+    }
+}
+
+// Kills a job that adds to, reads, or finishes the files of a report that somebody else sent, or
+// that a job sent through an access that has ended since, one that cancels an upload, and a report
+// that is missing and is answered as one that is not the job's own.
+#[tokio::test]
+async fn a_job_uploads_only_to_the_reports_of_its_access() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = &setup;
+    let key = server
+        .create_project_key(leader, project, "ci-key")
+        .await
+        .key;
+    let body = with_ids(NAME, REPOSITORY, OWNER);
+    setup.put_ok(body.clone()).await;
+    let ended = setup.exchange_ok(&[]).await;
+    let run = run_of(project, "main");
+    let mut others = Vec::new();
+    for token in [ended.as_ref(), key.as_ref()] {
+        let report: JsonReport = send_ok(server, Method::POST, "/v0/run", token, Some(&run)).await;
+        let uploads = uploads_path(project, report.uuid);
+        let upload: JsonArtifactUpload =
+            send_ok(server, Method::POST, &uploads, token, Some(&new_file(4))).await;
+        let upload = format!("{uploads}/{}", upload.upload);
+        others.push((uploads, upload));
+    }
+    setup.remove().await;
+    setup.put_ok(body).await;
+    let token = setup.exchange_ok(&[]).await;
+    let token = token.as_ref();
+
+    let finish = serde_json::json!({ "digest": sha256(b"abcd") });
+    let refused = (StatusCode::FORBIDDEN, "ci_token_not_allowed");
+    for (uploads, upload) in &others {
+        for (method, path, body) in [
+            (Method::POST, uploads, Some(&new_file(4))),
+            (Method::GET, upload, None),
+            (Method::PUT, upload, Some(&finish)),
+        ] {
+            let (status, json) = send(server, method.clone(), path, token, body).await;
+            assert_eq!((status, error_code(&json)), refused, "{method}: {json}");
+        }
+        let (status, json) = answer(chunk_request(server, upload, token, 0, b"abcd")).await;
+        assert_eq!((status, error_code(&json)), refused, "{json}");
+        let upload: JsonArtifactUpload =
+            send_ok(server, Method::GET, upload, &leader.token, None).await;
+        assert_eq!(upload.offset, 0);
+    }
+
+    // The report of a private project is as missing as one that does not exist.
+    let hidden = server.create_project(leader, org, "Hidden Project").await;
+    let hidden_run = run_of(&hidden, "main");
+    let hidden_report: JsonReport = send_ok(
+        server,
+        Method::POST,
+        "/v0/run",
+        &leader.token,
+        Some(&hidden_run),
+    )
+    .await;
+    set_visibility(server, &hidden, Visibility::Private);
+    let none = ReportUuid::new();
+    let mut missing = Vec::new();
+    for report in [none, hidden_report.uuid] {
+        let uploads = uploads_path(project, report);
+        let (status, json) = send(server, Method::POST, &uploads, token, Some(&new_file(4))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+        assert_eq!(error_code(&json), "report_not_found", "{json}");
+        missing.push(message(&json).replace(&report.to_string(), "the report"));
+    }
+    assert_eq!(missing[0], missing[1]);
+
+    let report: JsonReport = send_ok(server, Method::POST, "/v0/run", token, Some(&run)).await;
+    let uploads = uploads_path(project, report.uuid);
+    let own: JsonArtifactUpload =
+        send_ok(server, Method::POST, &uploads, token, Some(&new_file(4))).await;
+    let own = format!("{uploads}/{}", own.upload);
+    let (status, json) = send(server, Method::DELETE, &own, token, None).await;
+    assert_eq!((status, error_code(&json)), refused, "{json}");
+    send_ok::<JsonArtifactUpload>(server, Method::GET, &own, token, None).await;
+}
+
+// Kills a job that spends none of its project's 2 limits, for its requests and for its runs.
+#[tokio::test]
+async fn a_job_has_the_limits_of_its_project() {
+    for (limits, method) in [
+        (
+            serde_json::json!({ "requests": { "minute": 2 } }),
+            Method::GET,
+        ),
+        (serde_json::json!({ "runs": { "minute": 2 } }), Method::POST),
+    ] {
+        let rate_limiting: JsonRateLimiting =
+            serde_json::from_value(serde_json::json!({ "project": limits }))
+                .expect("Invalid rate limits");
+        let setup = setup_with(Vec::new(), |_| TestServerOptions {
+            rate_limiting: Some(RateLimiting::from(rate_limiting)),
+            ..TestServerOptions::default()
+        })
+        .await;
+        let project = &setup.project;
+        let token = seed_ci_token(&setup.server, project.uuid, setup.leader.uuid);
+        let run = run_of(project, "main");
+        let (path, body) = if method == Method::GET {
+            (path_in(project, ""), None)
+        } else {
+            ("/v0/run".to_owned(), Some(&run))
+        };
+        for _ in 0..2 {
+            send_ok::<serde_json::Value>(
+                &setup.server,
+                method.clone(),
+                &path,
+                token.as_ref(),
+                body,
+            )
+            .await;
+        }
+        let (status, json) = send(&setup.server, method.clone(), &path, token.as_ref(), body).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{method}: {json}");
+        assert_eq!(error_code(&json), "rate_limited", "{method}");
+    }
+}
+
+// Kills a bare metal job of a repository that has another priority than one by the project's key,
+// and one of an unclaimed project that goes before those that somebody claimed.
+#[tokio::test]
+async fn a_jobs_run_has_the_priority_of_its_project() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        admin,
+        leader,
+        project,
+        ..
+    } = &setup;
+    bare_metal(server, admin, leader, project).await;
+    let key = server
+        .create_project_key(leader, project, "ci-key")
+        .await
+        .key;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let token = setup.exchange_ok(&[]).await;
+    let run = remote_run_of(project, "main");
+    for priority in [Priority::Free, Priority::Unclaimed] {
+        if priority == Priority::Unclaimed {
+            diesel::delete(schema::organization_role::table)
+                .execute(&mut server.db_conn())
+                .expect("Failed to unclaim the organization");
+        }
+        for credential in [token.as_ref(), key.as_ref()] {
+            let report: JsonReport =
+                send_ok(server, Method::POST, "/v0/run", credential, Some(&run)).await;
+            let stored: Priority = schema::job::table
+                .filter(schema::job::uuid.eq(report.job.expect("No job")))
+                .select(schema::job::priority)
+                .first(&mut server.db_conn())
+                .expect("Failed to read the job");
+            assert_eq!(stored, priority);
+        }
+    }
+}
+
+// Kills a change of a branch that a job can make besides its archive, also one that comes with the
+// archive, and a branch that a job archives and that is still listed.
+#[tokio::test]
+async fn a_job_only_archives_a_branch() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = &setup;
+    let branches = path_in(project, "/branches");
+    for name in ["main", "pull-request"] {
+        let body = serde_json::json!({ "name": name, "slug": name });
+        send_ok::<JsonBranch>(server, Method::POST, &branches, &leader.token, Some(&body)).await;
+    }
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let token = setup.exchange_ok(&[]).await;
+    let token = token.as_ref();
+    let branch = format!("{branches}/pull-request");
+    let before: serde_json::Value =
+        send_ok(server, Method::GET, &branch, &leader.token, None).await;
+
+    for body in [
+        serde_json::json!({}),
+        serde_json::json!({ "name": "renamed" }),
+        serde_json::json!({ "slug": "renamed" }),
+        serde_json::json!({ "start_point": { "branch": "main" } }),
+        serde_json::json!({ "start_point": { "reset": true } }),
+        serde_json::json!({ "archived": false }),
+        serde_json::json!({ "archived": true, "name": "renamed" }),
+        serde_json::json!({ "archived": true, "slug": "renamed" }),
+        serde_json::json!({ "archived": true, "start_point": { "reset": true } }),
+    ] {
+        let (status, json) = send(server, Method::PATCH, &branch, token, Some(&body)).await;
+        let refused = (status, error_code(&json));
+        assert_eq!(
+            refused,
+            (StatusCode::FORBIDDEN, "ci_token_not_allowed"),
+            "{body}: {json}"
+        );
+        let after: serde_json::Value =
+            send_ok(server, Method::GET, &branch, &leader.token, None).await;
+        assert_eq!(after, before, "{body}");
+    }
+
+    // As `bencher archive --branch` finds the branch by its name.
+    let named = format!("{branches}?name=pull-request");
+    let found: JsonBranches = send_ok(server, Method::GET, &named, token, None).await;
+    let [found] = found.0.as_slice() else {
+        panic!("Not 1 branch: {found:?}");
+    };
+    let archived: JsonBranch = send_ok(
+        server,
+        Method::PATCH,
+        &format!("{branches}/{}", found.uuid),
+        token,
+        Some(&serde_json::json!({ "archived": true })),
+    )
+    .await;
+    assert!(archived.archived.is_some());
+    let found: JsonBranches = send_ok(server, Method::GET, &named, token, None).await;
+    assert!(found.0.is_empty());
+}
+
+// Kills a run that goes on after a person removed the access, whose token has minutes to live.
+#[tokio::test]
+async fn a_removed_access_stops_a_run_at_its_next_request() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server, project, ..
+    } = &setup;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let token = setup.exchange_ok(&[]).await;
+    let token = token.as_ref();
+    let run = run_of(project, "main");
+    let report: JsonReport = send_ok(server, Method::POST, "/v0/run", token, Some(&run)).await;
+    let uploads = uploads_path(project, report.uuid);
+    let upload: JsonArtifactUpload =
+        send_ok(server, Method::POST, &uploads, token, Some(&new_file(4))).await;
+
+    setup.remove().await;
+
+    let stopped = (StatusCode::UNAUTHORIZED, "invalid_credential");
+    let upload = format!("{uploads}/{}", upload.upload);
+    let (status, json) = answer(chunk_request(server, &upload, token, 0, b"abcd")).await;
+    assert_eq!((status, error_code(&json)), stopped, "{json}");
+    let (status, json) = send(server, Method::POST, "/v0/run", token, Some(&run)).await;
+    assert_eq!((status, error_code(&json)), stopped, "{json}");
+    // Also where the public may look, so that a job learns it from any request.
+    let (status, json) = send(server, Method::GET, &path_in(project, ""), token, None).await;
+    assert_eq!((status, error_code(&json)), stopped, "{json}");
 }

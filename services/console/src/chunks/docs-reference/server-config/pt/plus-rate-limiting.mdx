@@ -79,9 +79,9 @@ Se não especificado, os valores padrão listados serão usados.
 #### `project`
 
 O limitador de taxa `project` se aplica por projeto.
-Os limites de `requests` contam apenas as solicitações com uma chave de API de projeto (`bencher_run_*`), todas as chaves do projeto juntas.
+Os limites de `requests` contam apenas as solicitações com uma chave de API de projeto (`bencher_run_*`) ou um token de CI do projeto (`bencher_ci_*`), todas juntas.
 As solicitações de um usuário contam, em vez disso, para os limites de `user`, e as solicitações não autenticadas para os limites de `public`.
-Os limites de `runs` contam cada execução de benchmark no projeto, não importa quem a envie, e uma execução com uma chave de API de projeto conta apenas para eles.
+Os limites de `runs` contam cada execução de benchmark no projeto, não importa quem a envie, e uma execução com uma chave de API de projeto ou um token de CI conta apenas para eles.
 Cada subcampo contém limites de `minute`, `hour` e `day`.
 Toda a seção é opcional.
 Se não especificado, os valores padrão listados serão usados.

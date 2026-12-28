@@ -472,6 +472,8 @@ impl Hidden {
                     "test": "t_test",
                     "upper_boundary": 0.99,
                 })),
+                // All that a job may change of a branch.
+                Some(json!({ "archived": true })),
                 Some(json!({})),
             ]
         }

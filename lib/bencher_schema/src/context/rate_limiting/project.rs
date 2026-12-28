@@ -14,7 +14,7 @@ const DEFAULT_RUNS_PER_HOUR_LIMIT: usize = 1 << 10;
 const DEFAULT_RUNS_PER_DAY_LIMIT: usize = 1 << 12;
 
 pub(super) struct ProjectRateLimiter {
-    /// Requests with the API keys of one project, all of its keys together.
+    /// Requests with the API keys and the CI tokens of one project, all of them together.
     requests: RateLimiter<ProjectUuid>,
     /// Runs in one project, whoever sends them.
     runs: RateLimiter<ProjectUuid>,

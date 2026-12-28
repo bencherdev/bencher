@@ -137,6 +137,17 @@ impl JsonUpdateBranch {
         } = self;
         name.is_some() || slug.is_some()
     }
+
+    /// Whether the update archives the branch and changes nothing else of it.
+    pub fn is_archive_only(&self) -> bool {
+        let Self {
+            name,
+            slug,
+            start_point,
+            archived,
+        } = self;
+        name.is_none() && slug.is_none() && start_point.is_none() && *archived == Some(true)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

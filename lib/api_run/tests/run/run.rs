@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use bencher_api_tests::TestServer;
 #[cfg(feature = "plus")]
-use bencher_api_tests::oci::compute_digest;
+use bencher_api_tests::{helpers::seed_ci_token, oci::compute_digest};
 use bencher_json::{
     BmfVersion, HeadIdempotencyKey, JsonProject, JsonProjectKeyCreated, JsonReport, JsonReports,
     project::report::{JsonReportWarning, ReportWarningAction, ReportWarningResource},
@@ -557,6 +557,130 @@ async fn run_post_stores_the_repository_and_the_pull_request() {
         assert_eq!((repository, pull_request), stored, "{label}");
         assert_eq!(ci_access, None, "{label}");
     }
+}
+
+// POST /v0/run - a run from a job with a CI token stores the repository of its access, whatever its
+// context says, and names the access as its sender. Kills: a job that names another repository, one
+// that names another pull request than GitHub does, and a number that is lost when GitHub has none,
+// as in the second workflow of a pull request from a fork.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn run_post_with_a_ci_token_stores_the_repository_of_its_access() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "runci@example.com").await;
+    let org = server.create_org(&user, "Run CI Org").await;
+    let project = server.create_project(&user, &org, "Run CI Project").await;
+    let slug: &str = project.slug.as_ref();
+    let access = |server: &TestServer| {
+        schema::ci_access::table
+            .filter(schema::ci_access::ended.is_null())
+            .select((schema::ci_access::id, schema::ci_access::uuid))
+            .first::<(i32, bencher_json::CiAccessUuid)>(&mut server.db_conn())
+            .expect("Failed to read the CI access")
+    };
+    let named = |repository: &str, pull_request: u64| {
+        serde_json::json!({
+            "bencher.dev/v0/ci/repository": repository,
+            "bencher.dev/v0/ci/pull_request": pull_request.to_string(),
+        })
+    };
+    let elsewhere = "https://github.com/acme/elsewhere";
+    let nothing = serde_json::json!({ "bencher.dev/v0/repo/name": "widgets" });
+
+    for (signed, context, stored) in [
+        (Some(1842i64), named(CI_REPOSITORY, 7), Some(1842)),
+        (Some(1842), nothing.clone(), Some(1842)),
+        (None, named(elsewhere, CI_PULL_REQUEST), Some(8_675_309)),
+        (None, nothing, None),
+    ] {
+        let token = seed_ci_token(&server, project.uuid, user.uuid);
+        let (access_id, access) = access(&server);
+        diesel::update(
+            schema::ci_token::table.filter(schema::ci_token::ci_access_id.eq(access_id)),
+        )
+        .set(schema::ci_token::pull_request.eq(signed))
+        .execute(&mut server.db_conn())
+        .expect("Failed to set the token's pull request");
+
+        let answer = post_run_in_ci(&server, slug, Some(token.as_ref()), &context).await;
+
+        let report: JsonReport = serde_json::from_str(&answer).expect("Failed to parse response");
+        assert_eq!(report.ci_access.map(|ci| ci.uuid), Some(access), "{answer}");
+        assert!(report.user.is_none() && report.project_key.is_none());
+        let row = schema::report::table
+            .filter(schema::report::uuid.eq(report.uuid))
+            .select((
+                schema::report::repository,
+                schema::report::pull_request,
+                schema::report::ci_access_id,
+                schema::report::user_id,
+                schema::report::project_key_id,
+            ))
+            .first::<(
+                Option<String>,
+                Option<i64>,
+                Option<i32>,
+                Option<i32>,
+                Option<i32>,
+            )>(&mut server.db_conn())
+            .expect("Failed to read the report");
+        let repository = Some(CI_REPOSITORY.to_owned());
+        assert_eq!(
+            row,
+            (repository, stored, Some(access_id), None, None),
+            "{signed:?} {context}"
+        );
+    }
+}
+
+// POST /v0/run - a job's run lands in the project of its CI access, which it need not name. Kills: a
+// job that sends a run to another project, or creates one.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn run_post_with_a_ci_token_stays_in_its_project() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "runcistays@example.com").await;
+    let org = server.create_org(&user, "Run CI Stays Org").await;
+    let project = server
+        .create_project(&user, &org, "Run CI Stays Project")
+        .await;
+    let other = server.create_project(&user, &org, "Run CI Other").await;
+    let token = seed_ci_token(&server, project.uuid, user.uuid);
+    let run = |target: serde_json::Value| {
+        let mut body = run_body("run-ci-context");
+        body["project"] = target;
+        body["bmf_version"] = serde_json::json!(1);
+        server
+            .client
+            .post(server.api_url("/v0/run"))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token.as_ref()),
+            )
+            .json(&body)
+    };
+    let projects = || -> i64 {
+        schema::project::table
+            .count()
+            .get_result(&mut server.db_conn())
+            .expect("Failed to count the projects")
+    };
+    let before = projects();
+
+    for (target, status) in [
+        (serde_json::json!(other.slug), StatusCode::UNAUTHORIZED),
+        (serde_json::json!("run-ci-missing"), StatusCode::NOT_FOUND),
+    ] {
+        let resp = run(target.clone()).send().await.expect("Request failed");
+        assert_eq!(resp.status(), status, "{target}");
+    }
+    for target in [serde_json::json!(project.uuid), serde_json::Value::Null] {
+        let resp = run(target.clone()).send().await.expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "{target}");
+        let report: JsonReport = resp.json().await.expect("Failed to parse response");
+        assert_eq!(report.project.uuid, project.uuid, "{target}");
+    }
+    assert_eq!(projects(), before);
 }
 
 // Kills: a log line with the password, the query, or the fragment of the repository's URL, or with
@@ -2015,7 +2139,8 @@ async fn run_post_with_job_project_from_image_overrides_context() {
     );
 }
 
-// POST /v0/run with a project key rejects a job image that references a different project
+// POST /v0/run with a project key or a CI token rejects a job image that references a different
+// project
 #[cfg(feature = "plus")]
 #[tokio::test]
 async fn run_post_project_key_job_image_other_project() {
@@ -2036,6 +2161,8 @@ async fn run_post_project_key_job_image_other_project() {
         .create_project_key(&user, &key_project, "Run Key")
         .await;
 
+    let ci_token = seed_ci_token(&server, key_project.uuid, user.uuid);
+
     let body = serde_json::json!({
         "branch": "main",
         "testbed": "localhost",
@@ -2047,22 +2174,27 @@ async fn run_post_project_key_job_image_other_project() {
         }
     });
 
-    let resp = server
-        .client
-        .post(server.api_url("/v0/run"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(project_key.key.as_ref()),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(
-        resp.status(),
-        StatusCode::UNAUTHORIZED,
-        "A project key must not run a job image for a different project"
-    );
+    for (credential, token) in [
+        ("project key", project_key.key.as_ref()),
+        ("CI token", ci_token.as_ref()),
+    ] {
+        let resp = server
+            .client
+            .post(server.api_url("/v0/run"))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token),
+            )
+            .json(&body)
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "A {credential} must not run a job image for a different project"
+        );
+    }
 }
 
 // POST /v0/run with a project key skips verification when the job image repository is not a project

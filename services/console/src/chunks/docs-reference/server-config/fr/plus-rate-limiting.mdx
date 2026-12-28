@@ -78,9 +78,9 @@ Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utili
 #### `project`
 
 Le limiteur de débit `project` s'applique par projet.
-Les limites `requests` ne comptent que les requêtes avec une clé API de projet (`bencher_run_*`), toutes les clés du projet réunies.
+Les limites `requests` ne comptent que les requêtes avec une clé API de projet (`bencher_run_*`) ou un jeton CI du projet (`bencher_ci_*`), toutes réunies.
 Les requêtes d'un utilisateur comptent plutôt dans les limites `user`, et les requêtes non authentifiées dans les limites `public`.
-Les limites `runs` comptent chaque exécution de benchmark dans le projet, quel que soit celui qui l'envoie, et une exécution avec une clé API de projet ne compte que dans celles-ci.
+Les limites `runs` comptent chaque exécution de benchmark dans le projet, quel que soit celui qui l'envoie, et une exécution avec une clé API de projet ou un jeton CI ne compte que dans celles-ci.
 Chaque sous-champ contient des limites `minute`, `hour` et `day`.
 Toute la section est facultative.
 Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utilisées.

@@ -649,7 +649,7 @@ impl QueryProject {
             },
         )?;
         #[cfg(feature = "plus")]
-        if let ApiActor::ProjectKey(_) = api_actor {
+        if let ApiActor::ProjectKey(_) | ApiActor::Ci(_) = api_actor {
             rate_limiting.project_request(query_project.uuid)?;
         }
         Ok(query_project)

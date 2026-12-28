@@ -2,8 +2,8 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! A request counts toward the request limit of its credential and toward no other: one of a
 //! browser session toward the limit that all sessions of its user share, one of any other
-//! credential of a user toward the user, a project key's toward the project, and an anonymous one
-//! toward its address.
+//! credential of a user toward the user, a project key's and a CI token's toward the project, and an
+//! anonymous one toward its address.
 //! The limit of a project's runs is another one, and counts every run in it.
 
 use std::{cell::Cell, ops::Sub};
@@ -11,7 +11,7 @@ use std::{cell::Cell, ops::Sub};
 use bencher_api::api::Api;
 use bencher_api_tests::{
     TestServer, TestUser, bearer,
-    helpers::{oauth_resource, projects, seed_oauth_grant, seed_token},
+    helpers::{oauth_resource, projects, seed_ci_token, seed_oauth_grant, seed_token},
 };
 use bencher_endpoint::Registrar as _;
 use bencher_json::{DateTime, OAuthClientId, RunnerUuid};
@@ -21,8 +21,11 @@ use dropshot::ApiDescription;
 use reqwest::{Method, RequestBuilder, header::HeaderMap};
 use serde_json::{Value, json};
 
-use crate::private_projects::{
-    CALLERS, Caller, EXCHANGE, Hidden, QUERY, REGISTRY, fill, names_a_project, registry_routes,
+use crate::{
+    ci_token,
+    private_projects::{
+        CALLERS, Caller, EXCHANGE, Hidden, QUERY, REGISTRY, fill, names_a_project, registry_routes,
+    },
 };
 
 /// The address that every request comes from.
@@ -31,8 +34,8 @@ const REMOTE_IP: &str = "203.0.113.7";
 const UNCLAIMED: &str = "unclaimed-project";
 
 // Walks the API as the server registers it, so an endpoint added later is here too. Kills an
-// endpoint that counts a user's request toward the project, and one that counts a request twice or
-// toward nobody.
+// endpoint that counts a user's request toward the project, one that does not count a job's, and one
+// that counts a request twice or toward nobody.
 #[tokio::test]
 async fn every_endpoint_counts_a_request_toward_its_credential() {
     let limits = Limits::new().await;
@@ -45,7 +48,7 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
     // Some endpoints take no other credential of a user.
     let session = limits.hidden.server.fresh_session(&limits.hidden.outsider);
 
-    let (mut walked, mut open_to_keys) = (0, 0);
+    let (mut walked, mut open_to_keys, mut open_to_jobs) = (0, 0, 0);
     for (path, method, endpoint) in router.endpoints(None) {
         if path == REGISTRY || !names_a_project(&path) {
             continue;
@@ -99,9 +102,24 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
             let (_, counts) = ask(&private, &key, &bodies[sent..=sent]).await;
             assert_eq!(counts, Counts::NONE, "{method} {path} with another's key");
         }
+
+        // The walk removes and replaces the project's CI access too, so each endpoint gets a new one.
+        let job = limits.job();
+        let expected = if ci_token::ALLOWED.contains(&endpoint.operation_id.as_str()) {
+            open_to_jobs += 1;
+            Counts::PROJECT
+        } else {
+            Counts::NONE
+        };
+        let (_, counts) = ask(&own, &job, &bodies).await;
+        assert_eq!(counts, expected, "{method} {path} with a CI token");
+        let (_, counts) = ask(&private, &job, &bodies).await;
+        assert_eq!(counts, Counts::NONE, "{method} {path} with another's token");
     }
     assert!(walked > 80, "Walked only {walked} endpoints");
     assert!(open_to_keys > 60, "Only {open_to_keys} take a key");
+    // A run names its project in its body, so the walk has no path for it.
+    assert_eq!(open_to_jobs, ci_token::ALLOWED.len() - 1);
 }
 
 // Kills a credential of a user that is counted toward nobody, or toward the project it reads, and
@@ -239,9 +257,13 @@ async fn a_run_counts_toward_the_runs_of_its_project_whoever_sends_it() {
         };
         assert_eq!(counts, expected, "a run with {credential}");
     }
-    let key = limits.run(&own, bearer(&limits.hidden.key));
-    let counts = limits.count(key).await;
-    assert_eq!(counts, Counts::RUN, "a run with the project's key");
+    for (credential, headers) in [
+        ("the project's key", bearer(&limits.hidden.key)),
+        ("a CI token", limits.job()),
+    ] {
+        let counts = limits.count(limits.run(&own, headers)).await;
+        assert_eq!(counts, Counts::RUN, "a run with {credential}");
+    }
     let nobody = limits.run(UNCLAIMED, HeaderMap::new());
     let expected = Counts {
         address: 1,
@@ -278,6 +300,17 @@ impl Limits {
             ("a session", server.fresh_session(outsider), Counts::SESSION),
             ("the CLI's grant", bearer(&grant), Counts::USER),
         ]
+    }
+
+    /// A new CI token of the outsider's project, in place of its other ones.
+    fn job(&self) -> HeaderMap {
+        let Hidden {
+            server,
+            outsider,
+            own,
+            ..
+        } = &self.hidden;
+        bearer(seed_ci_token(server, own.uuid, outsider.uuid).as_ref())
     }
 
     /// The access token of a sign-in with the Bencher CLI.

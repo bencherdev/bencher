@@ -19572,7 +19572,7 @@
         "properties": {
           "requests": {
             "nullable": true,
-            "description": "Requests with the API keys of one project, all of its keys together.",
+            "description": "Requests with the API keys and the CI tokens of one project, all of them together.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/JsonRateLimits"
