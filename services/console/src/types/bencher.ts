@@ -3717,7 +3717,7 @@ export enum AlertDigest {
 
 /**
  * When a user gets usage alerts: the emails that tell an organization's Leaders that its usage
- * nears or passes a step in its price.
+ * nears or passes a price tier or the bare metal amount.
  */
 export enum UsageAlert {
 	/** As soon as usage nears or passes a price tier or the bare metal amount. */

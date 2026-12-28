@@ -1,0 +1,91 @@
+Une alerte d'utilisation est un e-mail qui prévient les Leaders d'une Organisation
+que son utilisation approche d'un palier de prix ou du montant Bare Metal, ou le dépasse.
+Elle couvre les deux types d'utilisation que facture une [offre payante][pricing] sur Bencher Cloud :
+les Benchmark Series et le [Bare Metal][bare metal].
+Elle vous aide à éviter une facture surprise et ne limite jamais votre utilisation : elle n'arrête ni une exécution ni un Job.
+
+## Benchmark Series
+
+Votre offre a des paliers de prix pour les Benchmark Series actives de chaque période de facturation.
+Une Benchmark Series est une combinaison unique de Testbed, de Variante et de Measure,
+et elle est active quand un Rapport de la période de facturation contient un résultat pour elle.
+
+Vous recevez un e-mail à chaque échelon : quand votre total atteint 80 % de la borne supérieure d'un palier et quand il la dépasse.
+Avec l'offre Pro, ces totaux sont :
+
+| Benchmark Series actives | Prix        | E-mail à 80 % | E-mail au dépassement |
+| ------------------------ | ----------- | ------------- | --------------------- |
+| 0 à 250                  | $100 / mois | 200           | 251                   |
+| 251 à 375                | $150 / mois | 300           | 376                   |
+| 376 à 500                | $200 / mois | 400           | 501                   |
+
+Chaque e-mail indique votre total, la période de facturation et le prix des Benchmark Series.
+L'e-mail à 80 % indique aussi le prix au-delà de la borne supérieure.
+Avec l'offre Pro, au-delà de 500, le prix augmente avec chaque Benchmark Series supplémentaire, et vous ne recevez plus d'e-mail sur les Benchmark Series pendant cette période de facturation.
+Avec une offre Enterprise, les échelons viennent des paliers de son propre prix.
+
+## Bare Metal
+
+Bencher compare le prix de votre temps de runner Bare Metal pendant la période de facturation à un montant en dollars.
+Vous recevez un e-mail à chaque échelon : quand le prix atteint 80 % du montant et quand il atteint le montant.
+
+Par défaut, le montant est le prix de votre palier actuel de Benchmark Series.
+Avec l'offre Pro et jusqu'à 250 Benchmark Series actives, il est de $100 : vous recevez donc un e-mail à $80 et un autre à $100.
+Si votre total passe dans un palier supérieur, le montant monte au prix de ce palier, jusqu'à $200 avec l'offre Pro.
+Chaque période de facturation repart du palier le plus bas.
+Si votre offre n'a pas de prix par palier, vous ne recevez aucun e-mail sur le Bare Metal tant qu'un Leader n'a pas fixé de montant.
+
+## Qui les reçoit
+
+Chaque Leader d'une Organisation avec une offre Pro ou Enterprise sur Bencher Cloud reçoit ses alertes d'utilisation.
+Cela comprend une Organisation en essai gratuit.
+L'e-mail dit alors que rien n'est facturé pour l'essai.
+Un e-mail sur les Benchmark Series indique aussi le prix après l'essai, sauf si l'annulation de l'offre est programmée.
+Une offre dont un paiement est en retard n'envoie aucune alerte d'utilisation jusqu'à son règlement.
+Les alertes d'utilisation ne sont envoyées qu'à une adresse e-mail vérifiée.
+Votre adresse e-mail est vérifiée quand vous vous connectez à la Console avec elle.
+
+## Quand elles sont envoyées
+
+Bencher vérifie votre utilisation après chaque Rapport et après chaque minute d'exécution d'un Job Bare Metal.
+L'e-mail est envoyé dans un délai d'environ une minute après que l'échelon est atteint.
+Chaque e-mail renvoie à la page Billing de votre Organisation, qui montre votre utilisation.
+
+Chaque échelon envoie au plus un e-mail par période de facturation, et la période de facturation suivante repart de zéro.
+Si un seul Rapport dépasse plusieurs échelons de Benchmark Series, vous recevez un seul e-mail, pour le palier le plus haut que vous avez dépassé.
+
+## Modifier le montant Bare Metal
+
+Un Leader peut modifier le montant pour toute l'Organisation.
+La page Billing de l'Organisation dans la Console a une carte **Usage alerts** avec trois choix pour **Bare metal** :
+
+- **Tier price** : Le prix de votre palier actuel de Benchmark Series. C'est la valeur par défaut.
+- **Amount** : Votre propre montant en dollars.
+- **Off** : Aucun e-mail sur le Bare Metal.
+
+La sous-commande CLI [`bencher plan update`][plan update] le règle aussi,
+avec son option `--bare-metal-alert` : `tier`, un montant en dollars comme `300`, ou `never`.
+Un nouveau montant n'envoie un e-mail que pour un échelon supérieur au dernier qui en a envoyé un.
+Vous recevez au plus 20 e-mails sur le Bare Metal par période de facturation.
+Les échelons de Benchmark Series n'ont pas de réglage, car ils viennent du prix de votre offre.
+
+## Les désactiver
+
+Votre page Profil dans la Console a un seul réglage pour vos alertes d'utilisation de toutes les Organisations :
+
+- **Usage alerts** : `Immediate` ou `Never`.
+
+La sous-commande CLI [`bencher user update`][user update] le règle aussi, avec son option `--usage-alert`.
+
+Chaque alerte d'utilisation a un lien `Unsubscribe from usage alerts`.
+Il ouvre une page avec un bouton qui désactive vos alertes d'utilisation, sans connexion.
+C'est aussi le désabonnement que votre client de messagerie peut afficher à côté de l'e-mail.
+Les autres Leaders reçoivent toujours les leurs, et votre [résumé des alertes][alert digest] quotidien reste inchangé.
+
+> 🐰 Bencher Self-Hosted n'envoie pas d'alertes d'utilisation.
+
+[pricing]: /pricing
+[bare metal]: /fr/docs/concepts/bare-metal/
+[plan update]: /fr/docs/reference/cli/plan/update/
+[user update]: /fr/docs/reference/cli/user/update/
+[alert digest]: /fr/docs/concepts/alert-digest/

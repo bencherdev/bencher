@@ -1,0 +1,91 @@
+Una alerta de uso es un correo que avisa a los Leaders de una Organización
+de que su uso se acerca a un tramo de precios o al importe de Bare Metal, o lo supera.
+Cubre los dos tipos de uso que cobra un [plan de pago][pricing] en Bencher Cloud:
+Benchmark Series y [Bare Metal][bare metal].
+Te ayuda a evitar una factura sorpresa y nunca limita tu uso: no detiene una ejecución ni un Job.
+
+## Benchmark Series
+
+Tu plan tiene tramos de precios para las Benchmark Series activas en cada período de facturación.
+Una Benchmark Series es una combinación única de Testbed, Variante y Measure,
+y está activa cuando un Informe del período de facturación tiene un resultado para ella.
+
+Recibes un correo en cada escalón: cuando tu recuento llega al 80 % del límite superior de un tramo y cuando lo supera.
+En el plan Pro, esos recuentos son:
+
+| Benchmark Series activas | Precio     | Correo al 80 % | Correo al superarlo |
+| ------------------------ | ---------- | -------------- | ------------------- |
+| 0 a 250                  | $100 / mes | 200            | 251                 |
+| 251 a 375                | $150 / mes | 300            | 376                 |
+| 376 a 500                | $200 / mes | 400            | 501                 |
+
+Cada correo indica tu recuento, el período de facturación y el precio de las Benchmark Series.
+El correo al 80 % también indica el precio por encima del límite superior.
+En el plan Pro, por encima de 500, el precio sube con cada Benchmark Series adicional, y no recibes más correos de Benchmark Series en ese período de facturación.
+En un plan Enterprise, los escalones salen de los tramos de su propio precio.
+
+## Bare Metal
+
+Bencher compara el precio de tu tiempo de runner Bare Metal en el período de facturación con un importe en dólares.
+Recibes un correo en cada escalón: cuando el precio llega al 80 % del importe y cuando llega al importe.
+
+Por defecto, el importe es el precio de tu tramo actual de Benchmark Series.
+En el plan Pro con hasta 250 Benchmark Series activas, es de $100, así que recibes un correo a los $80 y otro a los $100.
+Si tu recuento pasa a un tramo superior, el importe sube al precio de ese tramo, hasta $200 en el plan Pro.
+Cada período de facturación empieza de nuevo en el tramo más bajo.
+Si tu plan no tiene un precio por tramo, no recibes ningún correo de Bare Metal hasta que un Leader fije un importe.
+
+## Quién las recibe
+
+Cada Leader de una Organización con un plan Pro o Enterprise en Bencher Cloud recibe sus alertas de uso.
+Eso incluye a una Organización en su prueba gratuita.
+El correo dice entonces que no se cobra nada por la prueba.
+Un correo de Benchmark Series también indica el precio después de la prueba, salvo que el plan esté programado para cancelarse.
+Un plan con un pago vencido no envía alertas de uso hasta que se pague.
+Las alertas de uso solo llegan a una dirección de correo verificada.
+Tu dirección de correo queda verificada cuando inicias sesión en la Consola con ella.
+
+## Cuándo se envían
+
+Bencher comprueba tu uso después de cada Informe y después de cada minuto que se ejecuta un Job de Bare Metal.
+El correo se envía en un plazo de aproximadamente un minuto tras alcanzar el escalón.
+Cada correo enlaza a la página Billing de tu Organización, que muestra tu uso.
+
+Cada escalón envía como máximo un correo por período de facturación, y en el siguiente período de facturación se empieza de cero.
+Si un solo Informe supera varios escalones de Benchmark Series, recibes un correo, el del tramo más alto que superaste.
+
+## Cambiar el importe de Bare Metal
+
+Un Leader puede cambiar el importe para toda la Organización.
+La página Billing de la Organización en la Consola tiene una tarjeta **Usage alerts** con tres opciones para **Bare metal**:
+
+- **Tier price**: El precio de tu tramo actual de Benchmark Series. Es el valor por defecto.
+- **Amount**: Tu propio importe en dólares.
+- **Off**: Ningún correo de Bare Metal.
+
+El subcomando de CLI [`bencher plan update`][plan update] también lo establece,
+con su opción `--bare-metal-alert`: `tier`, un importe en dólares como `300`, o `never`.
+Un importe nuevo solo envía un correo por un escalón superior al último que envió uno.
+Recibes como máximo 20 correos de Bare Metal por período de facturación.
+Los escalones de Benchmark Series no tienen ajuste, porque salen del precio de tu plan.
+
+## Desactivarlas
+
+Tu página de Perfil en la Consola tiene un ajuste para tus alertas de uso de todas las Organizaciones:
+
+- **Usage alerts**: `Immediate` o `Never`.
+
+El subcomando de CLI [`bencher user update`][user update] también lo establece, con su opción `--usage-alert`.
+
+Cada alerta de uso tiene un enlace `Unsubscribe from usage alerts`.
+Abre una página con un botón que desactiva tus alertas de uso, sin iniciar sesión.
+También es la baja que tu cliente de correo puede mostrar junto al correo.
+Los demás Leaders siguen recibiendo las suyas, y tu [resumen de alertas][alert digest] diario queda como está.
+
+> 🐰 Bencher Self-Hosted no envía alertas de uso.
+
+[pricing]: /pricing
+[bare metal]: /es/docs/concepts/bare-metal/
+[plan update]: /es/docs/reference/cli/plan/update/
+[user update]: /es/docs/reference/cli/user/update/
+[alert digest]: /es/docs/concepts/alert-digest/

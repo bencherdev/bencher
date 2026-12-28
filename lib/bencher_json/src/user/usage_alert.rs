@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// When a user gets usage alerts: the emails that tell an organization's Leaders that its usage
-/// nears or passes a step in its price.
+/// nears or passes a price tier or the bare metal amount.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]

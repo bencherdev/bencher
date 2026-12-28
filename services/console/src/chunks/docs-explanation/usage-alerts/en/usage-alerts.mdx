@@ -1,0 +1,90 @@
+A usage alert is an email that tells an Organization's Leaders that its usage nears or passes a price tier or the Bare Metal amount.
+It covers the two kinds of usage that a [paid plan][pricing] on Bencher Cloud charges for:
+Benchmark Series and [Bare Metal][bare metal].
+It helps you avoid a surprise bill, and it never limits your usage: it does not stop a run or a Job.
+
+## Benchmark Series
+
+Your plan has price tiers for the active Benchmark Series in each billing period.
+A Benchmark Series is a distinct combination of Testbed, Variant, and Measure,
+and it is active when a Report in the billing period has a result for it.
+
+You get one email at each step: when your count reaches 80% of a tier's upper bound and when it passes the upper bound.
+On the Pro plan, those counts are:
+
+| Active Benchmark Series | Price        | Email at 80% | Email when passed |
+| ----------------------- | ------------ | ------------ | ----------------- |
+| 0 to 250                | $100 / month | 200          | 251               |
+| 251 to 375              | $150 / month | 300          | 376               |
+| 376 to 500              | $200 / month | 400          | 501               |
+
+Each email gives your count, the billing period, and the Benchmark Series price.
+The email at 80% also gives the price above the upper bound.
+On the Pro plan above 500, the price rises with each further Benchmark Series, and you get no more Benchmark Series emails in that billing period.
+On an Enterprise plan, the steps come from the tiers of its own price.
+
+## Bare Metal
+
+Bencher compares the price of your Bare Metal runner time in the billing period with an amount in dollars.
+You get one email at each step: when the price reaches 80% of the amount and when it reaches the amount.
+
+By default, the amount is the price of your current tier of Benchmark Series.
+On the Pro plan with up to 250 active Benchmark Series, that is $100, so you get an email at $80 and at $100.
+If your count passes into a higher tier, then the amount rises to the price of that tier, on the Pro plan up to $200.
+Each billing period starts again at the lowest tier.
+If your plan has no tier price, then you get no Bare Metal email until a Leader sets an amount.
+
+## Who Gets Them
+
+Every Leader of an Organization with a Pro or Enterprise plan on Bencher Cloud gets its usage alerts.
+That includes an Organization in its free trial.
+The email then says that nothing is charged for the trial.
+A Benchmark Series email also gives the price after the trial, unless the plan is set to cancel.
+A plan with a past due payment sends no usage alerts until it is paid.
+Usage alerts go only to a verified email address.
+Your email address is verified when you sign in to the Console with it.
+
+## When They Send
+
+Bencher checks your usage after each Report and after each minute that a Bare Metal Job runs.
+The email sends within about a minute of the step.
+Each email links to your Organization's Billing page, which shows your usage.
+
+Each step sends at most one email in a billing period, and the next billing period starts again.
+If one Report passes several Benchmark Series steps, then you get one email, for the highest tier that you passed.
+
+## Change the Bare Metal Amount
+
+A Leader can change the amount for the whole Organization.
+Its Billing page in the Console has a **Usage alerts** card with three choices for **Bare metal**:
+
+- **Tier price**: The price of your current tier of Benchmark Series. This is the default.
+- **Amount**: Your own amount in dollars.
+- **Off**: No Bare Metal emails.
+
+The [`bencher plan update`][plan update] CLI subcommand sets it too,
+with its `--bare-metal-alert` option: `tier`, an amount in dollars such as `300`, or `never`.
+A new amount sends an email only for a step above the last one that sent.
+You get at most 20 Bare Metal emails in a billing period.
+The Benchmark Series steps have no setting, because they come from the price of your plan.
+
+## Turn Them Off
+
+Your Profile page in the Console has one setting for your usage alerts from every Organization:
+
+- **Usage alerts**: `Immediate` or `Never`.
+
+The [`bencher user update`][user update] CLI subcommand sets it too, with its `--usage-alert` option.
+
+Every usage alert has an `Unsubscribe from usage alerts` link.
+It opens a page with one button that turns your usage alerts off, without signing in.
+It is also the unsubscribe that your mail client may show beside the email.
+The other Leaders still get theirs, and your daily [alert digest][alert digest] stays as it is.
+
+> 🐰 Bencher Self-Hosted does not send usage alerts.
+
+[pricing]: /pricing
+[bare metal]: /docs/concepts/bare-metal/
+[plan update]: /docs/reference/cli/plan/update/
+[user update]: /docs/reference/cli/user/update/
+[alert digest]: /docs/concepts/alert-digest/

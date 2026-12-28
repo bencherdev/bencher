@@ -1,0 +1,90 @@
+用量警报是一封邮件，当组织的用量接近或超过某个价格层级或裸机金额时，通知该组织的 Leader。
+它涵盖 Bencher Cloud 的[付费计划][pricing]收费的两种用量：
+Benchmark Series 和[裸机][bare metal]。
+它帮助你避免意外账单，并且从不限制你的用量：它不会停止运行，也不会停止 Job。
+
+## Benchmark Series
+
+你的计划按价格层级对每个计费周期内活跃的 Benchmark Series 计价。
+一个 Benchmark Series 是 Testbed、变体和 Measure 的唯一组合，
+当计费周期内的某个报告包含它的结果时，它就是活跃的。
+
+你会在每个临界点收到一封邮件：当你的数量达到某个层级上限的 80% 时，以及当它超过上限时。
+在 Pro 计划中，这些数量是：
+
+| 活跃的 Benchmark Series | 价格      | 80% 时的邮件 | 超过时的邮件 |
+| ----------------------- | --------- | ------------ | ------------ |
+| 0 至 250                | $100 / 月 | 200          | 251          |
+| 251 至 375              | $150 / 月 | 300          | 376          |
+| 376 至 500              | $200 / 月 | 400          | 501          |
+
+每封邮件都会给出你的数量、计费周期和 Benchmark Series 的价格。
+80% 时的邮件还会给出超过上限后的价格。
+在 Pro 计划中，超过 500 后，每增加一个 Benchmark Series，价格都会上升，并且在该计费周期内你不会再收到关于 Benchmark Series 的邮件。
+在 Enterprise 计划中，各临界点来自该计划自身价格的层级。
+
+## 裸机
+
+Bencher 将你在计费周期内的裸机 Runner 时间的价格与一个以美元为单位的金额进行比较。
+你会在每个临界点收到一封邮件：当价格达到该金额的 80% 时，以及当价格达到该金额时。
+
+默认情况下，该金额是你当前 Benchmark Series 层级的价格。
+在 Pro 计划中，活跃的 Benchmark Series 不超过 250 时，该金额是 $100，因此你会在 $80 和 $100 时各收到一封邮件。
+如果你的数量进入更高的层级，该金额会升至那个层级的价格，在 Pro 计划中最高为 $200。
+每个计费周期都从最低层级重新开始。
+如果你的计划没有层级价格，那么在 Leader 设置金额之前，你不会收到关于裸机的邮件。
+
+## 谁会收到
+
+在 Bencher Cloud 上使用 Pro 或 Enterprise 计划的组织，其每位 Leader 都会收到该组织的用量警报。
+处于免费试用期的组织也包括在内。
+此时邮件会说明试用期不收取任何费用。
+关于 Benchmark Series 的邮件还会给出试用期结束后的价格，除非该计划已安排取消。
+付款逾期的计划在付清之前不会发送用量警报。
+用量警报只会发送到已验证的电子邮件地址。
+当你使用某个电子邮件地址登录控制台时，该地址即通过验证。
+
+## 何时发送
+
+Bencher 在每个报告之后，以及裸机 Job 每运行一分钟之后，检查你的用量。
+邮件会在达到临界点后约一分钟内发送。
+每封邮件都有一个链接，指向显示你用量的组织 Billing 页面。
+
+每个临界点在一个计费周期内最多发送一封邮件，下一个计费周期重新开始。
+如果一个报告一次越过多个 Benchmark Series 临界点，你会收到一封邮件，内容针对你超过的最高层级。
+
+## 更改裸机金额
+
+Leader 可以为整个组织更改该金额。
+控制台中该组织的 Billing 页面有一张 **Usage alerts** 卡片，为 **Bare metal** 提供三个选项：
+
+- **Tier price**：你当前 Benchmark Series 层级的价格。这是默认值。
+- **Amount**：你自己设定的美元金额。
+- **Off**：不发送关于裸机的邮件。
+
+CLI 的 [`bencher plan update`][plan update] 子命令也可以设置它，
+使用其 `--bare-metal-alert` 选项：`tier`、以美元为单位的金额（例如 `300`）或 `never`。
+更改金额后，只有达到比上次发送邮件时更高的临界点，才会再次发送邮件。
+在一个计费周期内，你最多会收到 20 封关于裸机的邮件。
+Benchmark Series 的各临界点没有设置，因为它们来自你的计划的价格。
+
+## 关闭
+
+控制台中的个人资料页面有一项设置，适用于你来自所有组织的用量警报：
+
+- **Usage alerts**：`Immediate` 或 `Never`。
+
+CLI 的 [`bencher user update`][user update] 子命令也可以设置它，使用其 `--usage-alert` 选项。
+
+每封用量警报都有一个 `Unsubscribe from usage alerts` 链接。
+它会打开一个页面，页面上有一个关闭用量警报的按钮，无需登录。
+它也是你的邮件客户端可能在邮件旁显示的退订功能。
+其他 Leader 仍会收到他们的用量警报，你每天的[警报摘要][alert digest]也保持不变。
+
+> 🐰 Bencher Self-Hosted 不发送用量警报。
+
+[pricing]: /pricing
+[bare metal]: /zh/docs/concepts/bare-metal/
+[plan update]: /zh/docs/reference/cli/plan/update/
+[user update]: /zh/docs/reference/cli/user/update/
+[alert digest]: /zh/docs/concepts/alert-digest/

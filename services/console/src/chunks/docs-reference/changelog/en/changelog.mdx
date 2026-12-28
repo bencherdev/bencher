@@ -1,6 +1,7 @@
 ## Pending `v0.6.25`
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
 - An Organization's Billing page now shows the price of a Pro plan above its last tier, and counts it in the estimated bill, where before both said only Get in touch
+- Add [usage alerts](/docs/concepts/usage-alerts/) on Bencher Cloud: with a Pro or Enterprise plan, an Organization's Leaders get an email when its Benchmark Series reach 80% of a price tier or pass it, and when its Bare Metal reaches 80% or 100% of an amount in dollars, by default the price of the current tier. A Leader changes the amount in Billing or with `bencher plan update --bare-metal-alert`, and each Leader turns their own emails off in Profile, with `bencher user update --usage-alert`, or from the email
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
