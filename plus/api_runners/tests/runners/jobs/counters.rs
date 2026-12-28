@@ -290,6 +290,55 @@ async fn a_benchmark_prefix_leaves_the_image_s_benchmark() {
     }
 }
 
+/// A recovered job uses the submitted parameters for its own results and its runner's counts.
+#[tokio::test]
+async fn run_parameters_reach_the_job_and_its_counter_threshold() {
+    let project = Project::new("run-parameters").await;
+    project
+        .threshold(&serde_json::json!([{ "boost": true }]))
+        .await;
+    let results = vec![JsonIterationOutput {
+        stdout: Some(own(1, 1.0)),
+        ..counted_once()
+    }];
+    let config = serde_json::json!({
+        "image": IMAGE, "profile": true, "parameters": { "boost": true }
+    });
+    let job = project
+        .process(project.report_id, Some(1), config, results)
+        .await;
+    assert_eq!(get_status(&project.server, job), JobStatus::Processed);
+    let runner =
+        r#"{"bencher.command":"","bencher.ring":"user","bencher.source":"runner","boost":true}"#;
+    assert_eq!(
+        stored_variants(&project.server, project.report_id),
+        vec![
+            (
+                0,
+                "bench".to_owned(),
+                r#"{"boost":true}"#.to_owned(),
+                "latency".to_owned(),
+                1.0
+            ),
+            (
+                0,
+                "my-project/client".to_owned(),
+                runner.to_owned(),
+                "instructions".to_owned(),
+                500.0
+            ),
+        ]
+    );
+    assert_eq!(
+        project.checked(),
+        vec![(
+            "my-project/client".to_owned(),
+            runner.to_owned(),
+            Some(0.75)
+        )]
+    );
+}
+
 /// A job processed again after a restart stores its counts once, whether the first try made the
 /// report whole or stopped before its last write.
 ///

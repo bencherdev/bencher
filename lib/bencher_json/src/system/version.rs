@@ -6,4 +6,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonApiVersion {
     pub version: String,
+    /// Whether the server applies `settings.parameters` to benchmark results.
+    #[serde(default)]
+    pub run_parameters: bool,
 }

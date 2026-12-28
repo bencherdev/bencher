@@ -80,6 +80,7 @@
 	"Median of values": "値の中央値",
 	"Measure name, slug, or UUID to keep from the results, repeatable. Every other measure is dropped before it is stored. If not set, every measure is kept": "結果から残すメジャーの名前、スラッグ、またはUUID。繰り返し指定できます。それ以外のすべてのメジャーは保存前に破棄されます。指定しない場合、すべてのメジャーが残ります",
 	"Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only": "すべてのベンチマーク名の前に区切り文字なしで付加します。たとえば`--benchmark-prefix \"api \"`は`GET /users`を`api GET /users`という名前にします。BMFバージョン1でのみ読み取られます",
+	"Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total": "JSON オブジェクトでベンチマークの各バリアントにパラメーターを追加します（BMF バージョン 1）。例は `--parameters '{\"governor\":\"powersave\",\"boost\":true}'` です。ベンチマークのキーと重複しないようにし、合計 16 個以内にしてください",
 	"Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports": "レポートの日付をさかのぼらせます (エポックからの秒数)。注意: 過去のレポートの順序には影響しません",
 	"Allow benchmark test failure": "ベンチマークテストの失敗を許可します",
 	"Thresholds": "しきい値",

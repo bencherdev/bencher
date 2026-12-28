@@ -80,6 +80,7 @@
 	"Median of values": "值的中位数",
 	"Measure name, slug, or UUID to keep from the results, repeatable. Every other measure is dropped before it is stored. If not set, every measure is kept": "要从结果中保留的度量名称、slug 或 UUID，可重复使用。其他所有度量都会在存储前被丢弃。如果未设置，则保留所有度量",
 	"Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only": "加在每个基准测试名称前面，不带分隔符，因此 `--benchmark-prefix \"api \"` 会将 `GET /users` 命名为 `api GET /users`。仅在 BMF 版本 1 中读取",
+	"Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total": "用一个 JSON 对象为每个基准测试变体添加参数（BMF 版本 1）。例如 `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`。请使用与基准测试已有的键不同的键，键总数不得超过 16 个",
 	"Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports": "回溯报告日期（自纪元以来的秒数）注意：这不会影响过去报告的顺序",
 	"Allow benchmark test failure": "允许基准测试失败",
 	"Thresholds": "阈值",

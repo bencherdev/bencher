@@ -30,5 +30,6 @@ pub async fn server_version_get(
 ) -> Result<ResponseOk<JsonApiVersion>, HttpError> {
     Ok(Get::pub_response_ok(JsonApiVersion {
         version: BENCHER_API_VERSION.into(),
+        run_parameters: true,
     }))
 }

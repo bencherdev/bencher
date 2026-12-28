@@ -13,9 +13,10 @@ use bencher_adapter::{
 };
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MeasureSlug, MetricName,
-    NameId, ParameterKey, ParameterSet, ResourceName, Slug,
+    NameId, ParameterKey, ParameterSet, ParameterSetInput, ResourceName, Slug,
     project::{
         measure::MeasureUuid,
+        parameter::ParametersError,
         report::{
             Adapter, Iteration, JsonReportSettings, MAX_REPORT_COMPARISONS, MeasureFilter,
             ReportWarningResource,
@@ -232,6 +233,17 @@ impl ReportResults {
             let (counters, skipped_counters) = held.finish();
             counters::merge_counters(&mut results_array, counters);
             skipped = skipped + skipped_counters;
+        }
+        // Wait until filtering and the row limit bound the number of copies. Thresholds
+        // must see the combined parameters on both the benchmark and the runner's counts.
+        if let Some(parameters) = settings.parameters {
+            results_array =
+                on_blocking_pool(move || add_run_parameters(results_array, &parameters))
+                    .await
+                    .map_err(|error| {
+                        self.parse = Some(ParseRecord::FAILED);
+                        api_error(ErrorCode::InvalidBody, error)
+                    })?;
         }
         // Fold is a BMF v0 operation and nothing else: the mean of per iteration
         // `p99` values is not the `p99` of the pooled sample. A v1 payload with fold
@@ -777,6 +789,22 @@ impl ReportResults {
             measure_id
         })
     }
+}
+
+/// Parameters form the map key, so rebuild each map in the new key order.
+/// Check every iteration before writing metrics so a late conflict leaves no partial results.
+fn add_run_parameters(
+    mut iterations: Vec<(Iteration, AdapterResults)>,
+    parameters: &ParameterSetInput,
+) -> Result<Vec<(Iteration, AdapterResults)>, ParametersError> {
+    for (_, results) in &mut iterations {
+        for entries in results.inner.values_mut() {
+            for (variant, metrics) in std::mem::take(entries) {
+                entries.insert(parameters.add_to(variant)?, metrics);
+            }
+        }
+    }
+    Ok(iterations)
 }
 
 /// A client wrote a parameter key only Bencher writes, which the error names with every character

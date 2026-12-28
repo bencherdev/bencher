@@ -11,7 +11,8 @@ use serde::{Deserialize, Deserializer, Serialize, de, de::Visitor};
 use crate::{
     BranchNameId, JsonAlert, JsonBenchmark, JsonBoundary, JsonBranch, JsonMeasure,
     JsonMetricTriple, JsonProject, JsonPubProjectKey, JsonPubUser, JsonTestbed, MeasureNameId,
-    MetricUuid, ParameterFilterInput, ParameterSet, TestbedNameId, ThresholdUuid, VariantUuid,
+    MetricUuid, ParameterFilterInput, ParameterSet, ParameterSetInput, TestbedNameId,
+    ThresholdUuid, VariantUuid,
     urlencoded::{UrlEncodedError, from_urlencoded, to_urlencoded},
 };
 #[cfg(feature = "plus")]
@@ -513,6 +514,10 @@ pub struct JsonReportSettings {
     /// A benchmark given by UUID keeps it. The prefix is ignored at BMF version 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub benchmark_prefix: Option<BenchmarkPrefix>,
+    /// Parameters added to every benchmark variant at BMF version 1.
+    /// The keys must be distinct from the variant's own keys and together they may have at most 16 keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<ParameterSetInput>,
 }
 
 /// The most iterations a report stores.

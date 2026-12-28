@@ -80,6 +80,7 @@
 	"Median of values": "값의 중앙값",
 	"Measure name, slug, or UUID to keep from the results, repeatable. Every other measure is dropped before it is stored. If not set, every measure is kept": "결과에서 유지할 측정 이름, 슬러그 또는 UUID입니다. 반복할 수 있습니다. 다른 모든 측정은 저장되기 전에 제외됩니다. 설정하지 않으면 모든 측정이 유지됩니다",
 	"Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only": "모든 벤치마크 이름 앞에 구분자 없이 붙습니다. 따라서 `--benchmark-prefix \"api \"`는 `GET /users`를 `api GET /users`로 이름 붙입니다. BMF 버전 1에서만 읽습니다",
+	"Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total": "JSON 객체로 각 벤치마크 변형에 매개변수를 추가합니다(BMF 버전 1). 예를 들어 `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`를 사용합니다. 벤치마크의 기존 키와 다른 키를 사용하고 총 16개를 넘지 않도록 하세요",
 	"Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports": "보고서의 날짜를 이전으로 설정합니다 (epoch 이후 초) 참고: 이는 과거 보고서의 순서에 영향을 주지 않습니다",
 	"Allow benchmark test failure": "벤치마크 테스트 실패를 허용합니다",
 	"Thresholds": "임계값",

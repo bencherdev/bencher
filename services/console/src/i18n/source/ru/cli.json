@@ -80,6 +80,7 @@
 	"Median of values": "Медиана значений",
 	"Measure name, slug, or UUID to keep from the results, repeatable. Every other measure is dropped before it is stored. If not set, every measure is kept": "Имя, слаг или UUID измерения, которое нужно оставить из результатов, можно повторять. Все остальные измерения отбрасываются до сохранения. Если не задано, сохраняются все измерения",
 	"Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only": "Добавляется перед именем каждого бенчмарка без разделителя, так что `--benchmark-prefix \"api \"` называет `GET /users` как `api GET /users`. Читается только в BMF версии 1",
+	"Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total": "Добавить параметры в виде объекта JSON к каждому варианту бенчмарка (BMF версии 1). Например, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Используйте ключи, отличные от ключей бенчмарка, не более 16 ключей в сумме",
 	"Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports": "Задать отчету прошедшую дату (секунды с начала эпохи) ПРИМЕЧАНИЕ: это НЕ повлияет на порядок прошлых отчетов",
 	"Allow benchmark test failure": "Разрешить сбой теста бенчмарка",
 	"Thresholds": "Пороги",

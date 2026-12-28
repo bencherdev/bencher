@@ -223,6 +223,32 @@ impl JsonSchema for ParameterSet {
 #[derive(Debug, Clone)]
 pub struct ParameterSetInput(ParameterSet);
 
+impl ParameterSetInput {
+    /// Run parameters cannot set Bencher's keys, but a threshold can filter on them.
+    pub fn reserved_key(&self) -> Option<&str> {
+        self.0.reserved_key()
+    }
+
+    /// Add the run's parameters to a variant. Reject shared keys even when the values
+    /// agree, since adding `{"size":1}` to both `{}` and `{"size":1}` would merge their histories.
+    pub fn add_to(&self, variant: ParameterSet) -> Result<ParameterSet, ParametersError> {
+        let Self(run) = self;
+        if variant.is_empty() {
+            return Ok(run.clone());
+        }
+        let mut entries = BTreeMap::from_iter(variant.0);
+        for (key, value) in &run.0 {
+            if entries.insert(key.clone(), value.clone()).is_some() {
+                return Err(ParametersError::Duplicate(key.0.clone()));
+            }
+        }
+        if entries.len() > MAX_PARAMETER_KEYS {
+            return Err(ParametersError::TooMany(entries.len()));
+        }
+        Ok(entries.into())
+    }
+}
+
 impl From<ParameterSetInput> for ParameterSet {
     fn from(input: ParameterSetInput) -> Self {
         input.0
@@ -324,6 +350,12 @@ fn parameter_set_schema(
 pub enum ParametersError {
     #[error("Failed to parse benchmark parameters: {0}")]
     Json(serde_json::Error),
+    #[error("The run and a benchmark variant both specify the parameter `{}`.", .0.as_ref().escape_debug())]
+    Duplicate(ValidParameterKey),
+    #[error(
+        "The run and a benchmark variant together have {0} parameters, exceeding the limit of {MAX_PARAMETER_KEYS}."
+    )]
+    TooMany(usize),
 }
 
 /// A parameter set key, ordered by UTF-16 code unit as RFC 8785 requires.
@@ -536,6 +568,7 @@ mod tests {
 
     use super::{
         MAX_PARAMETER_KEYS, ParameterKey, ParameterScalar, ParameterSet, ParameterSetInput,
+        ParametersError,
     };
 
     fn parse(parameters: &str) -> ParameterSet {
@@ -788,6 +821,29 @@ mod tests {
                 .is_err(),
             "expected a key past the cap to be rejected"
         );
+    }
+
+    #[test]
+    fn run_parameters_count_towards_the_variant_limit() {
+        let run = r#"{"boost":true}"#.parse::<ParameterSetInput>().unwrap();
+        let variant = parse(&keys(MAX_PARAMETER_KEYS - 1));
+        let combined = run.add_to(variant.clone()).unwrap();
+        assert!(variant.is_subset_of(&combined));
+        assert!(parse(r#"{"boost":true}"#).is_subset_of(&combined));
+        assert!(matches!(
+            run.add_to(parse(&keys(MAX_PARAMETER_KEYS))),
+            Err(ParametersError::TooMany(count)) if count == MAX_PARAMETER_KEYS + 1
+        ));
+        assert!(matches!(
+            run.add_to(parse(r#"{"boost":true}"#)),
+            Err(ParametersError::Duplicate(key)) if key.as_ref() == "boost"
+        ));
+        // A repeated key at the limit still counts once.
+        let repeated = r#"{"k0":1}"#.parse::<ParameterSetInput>().unwrap();
+        assert!(matches!(
+            repeated.add_to(parse(&keys(MAX_PARAMETER_KEYS))),
+            Err(ParametersError::Duplicate(key)) if key.as_ref() == "k0"
+        ));
     }
 
     // The cap counts keys, not entries. Duplicates collapse to last wins before the

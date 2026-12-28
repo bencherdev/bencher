@@ -27,6 +27,7 @@
 | `--iter <n>` | | 1 | Number of run iterations |
 | `--fold <fn>` | | | Aggregate function (requires `--iter`), BMF version 0 only (ignored at version 1 with a warning on the report) |
 | `--measure <measure>` | | | Measure to keep (repeatable); every other measure is dropped before it is stored |
+| `--parameters <json>` | | | Add one JSON object of parameters to every variant (BMF version 1). Use keys distinct from the harness's, up to 16 keys combined. |
 | `--backdate <epoch>` | | | Backdate report (seconds since epoch) |
 | `--allow-failure` | | | Allow benchmark command failure |
 

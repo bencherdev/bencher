@@ -79,6 +79,7 @@ pub struct Run {
     fold: Option<JsonFold>,
     measures: Option<MeasureFilter>,
     benchmark_prefix: Option<BenchmarkPrefix>,
+    parameters: Option<bencher_client::types::ParameterSetInput>,
     backdate: Option<DateTime>,
     allow_failure: bool,
     thresholds: Thresholds,
@@ -116,6 +117,7 @@ impl TryFrom<CliRun> for Run {
             fold,
             measure,
             benchmark_prefix,
+            parameters,
             backdate,
             allow_failure,
             thresholds,
@@ -131,13 +133,11 @@ impl TryFrom<CliRun> for Run {
             backend,
         } = run;
         #[cfg(feature = "plus")]
-        let build_time = cmd.build_time;
-        #[cfg(feature = "plus")]
-        let job = Job::new(job, project.project.as_ref(), build_time)?;
+        let job = Job::new(job, project.project.as_ref(), cmd.build_time)?;
         #[cfg(feature = "plus")]
         let artifacts = artifact_paths(artifact, job.as_ref())?;
         #[cfg(feature = "plus")]
-        if build_time && job.is_none() && cmd.command.is_none() {
+        if cmd.build_time && job.is_none() && cmd.command.is_none() {
             return Err(RunError::BuildTimeNoCommandOrImage.into());
         }
         #[cfg(not(feature = "plus"))]
@@ -196,6 +196,7 @@ impl TryFrom<CliRun> for Run {
             fold: fold.map(Into::into),
             measures: measure_filter(measure),
             benchmark_prefix: benchmark_prefix.map(Into::into),
+            parameters: parameters.map(client_parameters).transpose()?,
             backdate,
             allow_failure,
             thresholds: thresholds.try_into().map_err(RunError::Thresholds)?,
@@ -212,6 +213,19 @@ impl TryFrom<CliRun> for Run {
             backend: PubBackend::try_from(backend)?.log(false),
         })
     }
+}
+
+/// Check reserved keys before running the benchmark. The generated client uses a map of
+/// JSON scalars, so convert the validated set without turning numbers or booleans into strings.
+fn client_parameters(
+    parameters: bencher_json::ParameterSetInput,
+) -> Result<bencher_client::types::ParameterSetInput, RunError> {
+    if let Some(key) = parameters.reserved_key() {
+        return Err(RunError::ReservedParameter(key.escape_debug().to_string()));
+    }
+    serde_json::to_value(parameters)
+        .and_then(serde_json::from_value)
+        .map_err(RunError::ClientParameters)
 }
 
 /// The output files a run declares, each once, which a job attached with `--job` refuses, since
@@ -271,6 +285,10 @@ impl Run {
             .map_err(RunError::ApiVersion)?;
         if let Some(mismatch) = &mismatch {
             cli_eprintln_quietable!(self.log, "Warning: {mismatch}");
+        }
+        // Older servers accept unknown settings and would mix these results into another series.
+        if self.parameters.is_some() && !self.dry_run && !self.backend.supports_run_parameters() {
+            return Err(RunError::ParametersNeedServer);
         }
         #[cfg(feature = "plus")]
         {
@@ -614,6 +632,12 @@ impl Run {
     ) -> Result<Option<JsonNewRun>, RunError> {
         let thresholds = self.thresholds.at(declared)?;
         let bmf_version = declared.version();
+        if self.parameters.is_some() && bmf_version != BmfVersion::V1 {
+            return Err(match declared {
+                DeclaredBmfVersion::Adapter(_) => RunError::ParametersWithJsonV0,
+                DeclaredBmfVersion::Project(_) => RunError::ParametersAtV0,
+            });
+        }
         #[cfg(feature = "plus")]
         if let Some(job) = self.submit_job() {
             return Ok(Some(self.generate_remote_report(
@@ -701,6 +725,7 @@ impl Run {
                 fold: self.fold,
                 measures: self.measures.clone(),
                 benchmark_prefix: self.benchmark_prefix.clone(),
+                parameters: self.parameters.clone(),
             }),
             context: Some(RunContext::current().into()),
             job: None,
@@ -743,6 +768,7 @@ impl Run {
                 fold: self.fold,
                 measures: self.measures.clone(),
                 benchmark_prefix: self.benchmark_prefix.clone(),
+                parameters: self.parameters.clone(),
             }),
             context: Some(RunContext::current().into()),
             job: Some(JsonNewRunJob {

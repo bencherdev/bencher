@@ -15,9 +15,9 @@ use super::counter::JsonCounter;
 use super::github::{JsonJobGitHub, JsonNewJobGitHub};
 use super::job_status::JobStatus;
 use super::profile::JsonMissingProfile;
-use crate::ProjectUuid;
 use crate::project::report::{Iteration, JsonAverage, JsonFold, MeasureFilter, ReportUuid};
 use crate::spec::{JsonSpec, SpecResourceId};
+use crate::{ParameterSetInput, ProjectUuid};
 
 crate::typed_uuid::typed_uuid!(JobUuid);
 
@@ -487,6 +487,7 @@ struct JsonUncheckedJobConfig {
     pub fold: Option<JsonFold>,
     pub measures: Option<MeasureFilter>,
     pub benchmark_prefix: Option<BenchmarkPrefix>,
+    pub parameters: Option<ParameterSetInput>,
     pub bmf_version: Option<BmfVersion>,
     pub allow_failure: Option<bool>,
     pub backdate: Option<DateTime>,
@@ -515,6 +516,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             fold,
             measures,
             benchmark_prefix,
+            parameters,
             bmf_version,
             allow_failure,
             backdate,
@@ -545,6 +547,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             fold,
             measures,
             benchmark_prefix,
+            parameters,
             bmf_version,
             allow_failure,
             backdate,
@@ -629,6 +632,9 @@ pub struct JsonJobConfig {
     /// The string put in front of every benchmark name at BMF version 1
     #[serde(skip_serializing_if = "Option::is_none")]
     pub benchmark_prefix: Option<BenchmarkPrefix>,
+    /// Parameters added to every benchmark variant at BMF version 1
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<ParameterSetInput>,
     /// The Bencher Metric Format (BMF) version the run's results are read as
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bmf_version: Option<BmfVersion>,

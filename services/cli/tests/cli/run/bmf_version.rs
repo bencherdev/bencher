@@ -55,6 +55,7 @@ fn a_run_declares_the_version_its_project_reads_at() {
         let sent = run.body("POST", RUN_PATH);
         assert_eq!(sent["bmf_version"], declared, "{sent}");
         assert_eq!(sent["settings"]["average"], "median", "{sent}");
+        assert!(sent["settings"].get("parameters").is_none(), "{sent}");
     }
 }
 
@@ -155,6 +156,101 @@ fn built_parts_are_written_at_the_version_read() {
             Some(names.into_iter().map(ToOwned::to_owned).collect()),
             "{results}"
         );
+    }
+}
+
+#[test]
+fn run_parameters_require_server_support_even_at_the_same_version() {
+    // Two builds can report the same version while only one understands the new setting.
+    let run_on_old_server = |input: &[&str]| {
+        bencher_in_scene(
+            StandIn {
+                version: VersionRead::Version(env!("CARGO_PKG_VERSION")),
+                ..stand_in()
+            },
+            Scene {
+                project: ProjectRead::Version(1),
+                ..Scene::default()
+            },
+            None,
+            &[],
+            &["run"],
+            &[
+                &ATTEMPTS[..],
+                &PROJECT,
+                &["--parameters", r#"{"boost":true}"#],
+                input,
+            ]
+            .concat(),
+        )
+    };
+    for input in [
+        &[MARKER_COMMAND][..],
+        &["--image", "project:v1", "--detach"],
+    ] {
+        let run = run_on_old_server(input);
+        assert_posted_nothing(&run);
+        assert!(
+            run.stderr().contains("does not support `--parameters`"),
+            "{}",
+            run.stderr()
+        );
+        assert!(!run.stdout().contains(MARKER), "{}", run.stdout());
+        assert_eq!(run.calls(), [("GET", VERSION_PATH)]);
+    }
+
+    let dry = run_on_old_server(&["--dry-run", MARKER_COMMAND]);
+    dry.assert_success();
+    assert!(
+        dry.stdout().contains(r#""boost": true"#),
+        "{}",
+        dry.stdout()
+    );
+    assert_eq!(dry.calls(), [("GET", VERSION_PATH), ("GET", PROJECT_PATH)]);
+}
+
+#[test]
+fn run_parameters_reach_local_and_remote_reports() {
+    let parameters = serde_json::json!({ "boost": true, "governor": "powersave", "scale": 1.5 });
+    let flags = ["--parameters", &parameters.to_string()];
+    for input in [&FILE[..], &["--image", "project:v1", "--detach"]] {
+        let run = run_on(
+            ProjectRead::Version(1),
+            &[&ATTEMPTS[..], &PROJECT, &flags, input].concat(),
+        );
+        run.assert_success();
+        let sent = run.body("POST", RUN_PATH);
+        assert_eq!(sent["settings"]["parameters"], parameters, "{sent}");
+    }
+}
+
+#[test]
+fn invalid_run_parameters_stop_the_run_before_the_benchmark() {
+    for (version, flags, message) in [
+        (
+            0,
+            &["--parameters", r#"{"cores":4}"#][..],
+            "--bmf-version 1",
+        ),
+        (
+            1,
+            &["--adapter", "json_v0", "--parameters", r#"{"cores":4}"#],
+            "--adapter json_v1",
+        ),
+        (
+            1,
+            &["--parameters", r#"{"bencher.ring":"user"}"#],
+            "reserved",
+        ),
+        (1, &["--parameters", r#"{"cores":[4]}"#], "--parameters"),
+    ] {
+        let run = run_on(
+            ProjectRead::Version(version),
+            &[&ATTEMPTS[..], &PROJECT, flags, &[MARKER_COMMAND]].concat(),
+        );
+        assert_posted_nothing(&run);
+        assert!(run.stderr().contains(message), "{}", run.stderr());
+        assert!(!run.stdout().contains(MARKER), "{}", run.stdout());
     }
 }
 

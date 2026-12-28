@@ -727,7 +727,8 @@ fn respond(request: &Request, stand_in: StandIn, scene: &mut Scene) -> (&'static
         ("GET", VERSION_PATH) => match version {
             VersionRead::Current => (
                 OK,
-                serde_json::json!({ "version": env!("CARGO_PKG_VERSION") }).to_string(),
+                serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "run_parameters": true })
+                    .to_string(),
             ),
             VersionRead::Version(version) => {
                 (OK, serde_json::json!({ "version": version }).to_string())

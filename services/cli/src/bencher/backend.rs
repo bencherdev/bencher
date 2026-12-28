@@ -41,7 +41,7 @@ pub struct Backend {
     #[cfg(feature = "plus")]
     sign_in: Option<Arc<HostSignIn>>,
     /// The server's version, fetched once and shared by every clone of the backend.
-    api_version: Arc<OnceLock<String>>,
+    api_version: Arc<OnceLock<JsonApiVersion>>,
 }
 
 #[derive(Clone, Copy)]
@@ -443,7 +443,7 @@ impl Backend {
 
     pub async fn check_version(&self) -> Result<Option<VersionMismatch>, BackendError> {
         let api_version = if let Some(api_version) = self.api_version.get() {
-            api_version.clone()
+            api_version
         } else {
             let json_api_version: JsonApiVersion = self
                 .client
@@ -454,15 +454,18 @@ impl Backend {
                 .send_with(|client| async move { client.server_version_get().send().await })
                 .await
                 .map_err(BackendError::ApiVersion)?;
-            self.api_version
-                .get_or_init(|| json_api_version.version)
-                .clone()
+            self.api_version.get_or_init(|| json_api_version)
         };
-        let mismatch = VersionMismatch::check(&self.client.host, api_version);
+        let mismatch = VersionMismatch::check(&self.client.host, api_version.version.clone());
         if let Some(mismatch) = &mismatch {
             cli_eprintln_quietable!(self.client.log, "Warning: {mismatch}",);
         }
         Ok(mismatch)
+    }
+
+    /// Whether the version check confirmed that the server applies run parameters.
+    pub fn supports_run_parameters(&self) -> bool {
+        self.api_version.get().is_some_and(|api| api.run_parameters)
     }
 
     pub async fn get_console_url(&self) -> Result<url::Url, BackendError> {

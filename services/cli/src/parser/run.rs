@@ -1,8 +1,8 @@
 #[cfg(feature = "plus")]
 use bencher_json::SpecResourceId;
 use bencher_json::{
-    BenchmarkPrefix, BranchNameId, DateTime, GitHash, MeasureNameId, ProjectResourceId, Secret,
-    TestbedNameId,
+    BenchmarkPrefix, BranchNameId, DateTime, GitHash, MeasureNameId, ParameterSetInput,
+    ProjectResourceId, Secret, TestbedNameId,
     project::{branch::START_POINT_MAX_VERSIONS, report::Iteration},
 };
 #[cfg(feature = "plus")]
@@ -83,6 +83,12 @@ pub struct CliRun {
     /// Read at BMF version 1 only.
     #[clap(long, env = "BENCHER_BENCHMARK_PREFIX", value_name = "PREFIX", help_heading = CONFIGURATION)]
     pub benchmark_prefix: Option<BenchmarkPrefix>,
+
+    /// Add parameters to every benchmark variant as a JSON object (BMF version 1).
+    /// For example, `--parameters '{"governor":"powersave","boost":true}'`.
+    /// Use distinct keys from the benchmark's own parameters, up to 16 keys in total.
+    #[clap(long, value_name = "JSON", help_heading = CONFIGURATION)]
+    pub parameters: Option<ParameterSetInput>,
 
     /// Backdate the report (seconds since epoch)
     /// NOTE: This will NOT affect the ordering of past reports
@@ -341,6 +347,7 @@ pub struct CliRunJob {
             "fold",
             "measure",
             "benchmark_prefix",
+            "parameters",
             "backdate",
             "allow_failure",
             "threshold_measure",
@@ -496,6 +503,7 @@ mod tests {
         ("fold", &["--fold", "min"]),
         ("measure", &["--measure", "latency"]),
         ("benchmark_prefix", &["--benchmark-prefix", "api "]),
+        ("parameters", &["--parameters", r#"{"boost":true}"#]),
         ("backdate", &["--backdate", "1700000000"]),
         ("allow_failure", &["--allow-failure"]),
         ("threshold_measure", &["--threshold-measure", "latency"]),

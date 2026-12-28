@@ -1896,6 +1896,89 @@ fn long_name() -> String {
     "n".repeat(MetricName::MAX_LEN + 1)
 }
 
+// A harness that supplies no parameters of its own still gets the run's parameters
+// on every benchmark, even when the adapter is chosen automatically.
+#[tokio::test]
+async fn reports_post_adds_run_parameters_to_harness_output() {
+    let server = TestServer::new().await;
+    let (token, slug) = ingest_project(&server, "harnessparams").await;
+    let settings = serde_json::json!({
+        "adapter": "magic", "parameters": { "cores": 4 }, "benchmark_prefix": "api "
+    });
+    let output = format!("{RUST_BENCH}test bench_two ... bench:       5,127 ns/iter (+/- 200)\n");
+    let report = settled_report(&output, 1, &settings);
+    assert_eq!(post_ingest(&server, &token, &slug, &report).await, None);
+    assert_eq!(
+        ingested(&server, &slug),
+        vec![
+            row("api bench_one", r#"{"cores":4}"#, "latency", "median"),
+            row("api bench_one", r#"{"cores":4}"#, "latency", "range"),
+            row("api bench_two", r#"{"cores":4}"#, "latency", "median"),
+            row("api bench_two", r#"{"cores":4}"#, "latency", "range"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reports_post_adds_run_parameters_to_every_variant_and_iteration() {
+    let server = TestServer::new().await;
+    let (token, slug) = ingest_project(&server, "runparams").await;
+    let results = serde_json::json!({
+        "sort": [
+            { "parameters": { "size": 1 }, "measures": { "latency": { "mean": 3 } } },
+            { "parameters": { "size": 2 }, "measures": { "latency": { "mean": 5 } } }
+        ]
+    });
+    let mut report = ingest_report(&[results.to_string(), results.to_string()], 1);
+    report["settings"]["parameters"] = serde_json::json!({"boost": true, "kernel": "7.3.5"});
+    let warnings = post_ingest(&server, &token, &slug, &report).await;
+    assert_eq!(warnings, None);
+    let small = row(
+        "sort",
+        r#"{"boost":true,"kernel":"7.3.5","size":1}"#,
+        "latency",
+        "mean",
+    );
+    let large = row(
+        "sort",
+        r#"{"boost":true,"kernel":"7.3.5","size":2}"#,
+        "latency",
+        "mean",
+    );
+    assert_eq!(
+        ingested(&server, &slug),
+        vec![small.clone(), small, large.clone(), large]
+    );
+}
+
+#[tokio::test]
+async fn reports_post_refuses_invalid_run_parameters_before_storing_metrics() {
+    let server = TestServer::new().await;
+    let (token, slug) = ingest_project(&server, "badparams").await;
+    let full = (0..MAX_PARAMETER_KEYS)
+        .map(|n| (format!("k{n}"), serde_json::json!(n)))
+        .collect::<serde_json::Map<_, _>>();
+    let sized = r#"{"sort":[{"parameters":{"size":1},"measures":{"latency":{"mean":3}}}]}"#;
+    for (version, parameters, message) in [
+        (0, serde_json::json!({"boost":true}), "BMF version 1"),
+        (1, serde_json::json!({"Bencher.cmd":"x"}), "reserved"),
+        (1, serde_json::json!({"size":2}), "size"),
+        (1, serde_json::json!(full), "16"),
+    ] {
+        // Put the conflicting variant last to catch a write of the first iteration.
+        let mut report = if version == 0 {
+            ingest_report(&[BMF_V0.to_owned()], version)
+        } else {
+            ingest_report(&[BMF_V1.to_owned(), sized.to_owned()], version)
+        };
+        report["settings"]["parameters"] = parameters;
+        let (status, body) = try_post_ingest(&server, &token, &slug, &report).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body.contains(message), "{body}");
+        assert_eq!(ingested(&server, &slug), []);
+    }
+}
+
 // POST /v0/projects/{project}/reports - a variant whose parameters fail validation is skipped
 // and warned of, whichever way they fail
 #[tokio::test]

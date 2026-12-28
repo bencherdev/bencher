@@ -1650,6 +1650,8 @@ fn build_claimed_job(
         .map(|report| claimed_artifacts(context, execution, report))
         .transpose()?;
     let mut config = job.config.clone();
+    // The server adds these labels after execution. Keep them out of the runner's copy.
+    config.parameters = None;
     config.iter = Some(Iteration(1));
     config.timeout = execution.timeout;
     let is_profile = execution.is_profile(job);

@@ -333,7 +333,7 @@ impl OAuth {
         };
         match version {
             None => OAuthError::NotBencher { host },
-            Some(JsonApiVersion { version }) if is_older(&version) => {
+            Some(JsonApiVersion { version, .. }) if is_older(&version) => {
                 OAuthError::OlderServer { host }
             },
             Some(_) => OAuthError::NoCliSignIn { host },
