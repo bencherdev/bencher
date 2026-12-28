@@ -140,7 +140,11 @@ async fn run(
         .as_ref()
         .and_then(|plus| plus.disaster_recovery.clone())
     {
-        let litestream = Litestream::new(&config, disaster_recovery)?;
+        #[cfg(debug_assertions)]
+        let config_path = PathBuf::from("etc/litestream.yml");
+        #[cfg(not(debug_assertions))]
+        let config_path = PathBuf::from("/etc/litestream.yml");
+        let litestream = Litestream::new(log, &config, disaster_recovery, config_path)?;
         litestream.restore(log).await?;
         // The server replicates once its checks pass, a license among them on Bencher
         // Self-Hosted, and before it serves.
@@ -418,10 +422,12 @@ struct Litestream {
 
 #[cfg(feature = "plus")]
 impl Litestream {
-    /// Write the Litestream config for the server's database.
+    /// Write the Litestream config for the server's database to `config_path`.
     fn new(
+        log: &Logger,
         config: &Config,
         disaster_recovery: JsonDisasterRecovery,
+        config_path: PathBuf,
     ) -> Result<Self, LitestreamError> {
         // Get the absolute database path from the config
         let db_path = if config.database.file.is_absolute() {
@@ -431,14 +437,10 @@ impl Litestream {
                 .map_err(LitestreamError::Database)?
                 .join(&config.database.file)
         };
-        #[cfg(debug_assertions)]
-        let config_path = PathBuf::from("etc/litestream.yml");
-        #[cfg(not(debug_assertions))]
-        let config_path = PathBuf::from("/etc/litestream.yml");
         let litestream_config = disaster_recovery
             .into_litestream_config(db_path.clone(), config.logging.log.level())
             .map_err(LitestreamError::Serialize)?;
-        std::fs::write(&config_path, litestream_config)
+        bencher_config::write_owner_only(log, &config_path, litestream_config.as_bytes())
             .map_err(|e| LitestreamError::WriteConfig(config_path.clone(), e))?;
         Ok(Self {
             config_path,
@@ -741,6 +743,43 @@ mod tests {
                 || matches!(&read, Err(e) if e.kind() == ErrorKind::ConnectionReset),
             "{read:?}"
         );
+    }
+
+    // Kills a Litestream config that other users of the machine can read, new or left by an earlier
+    // start, or that still holds a part of the earlier one.
+    #[cfg(all(feature = "plus", unix))]
+    #[test]
+    fn the_litestream_config_is_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let disaster_recovery: super::JsonDisasterRecovery =
+            serde_json::from_value(serde_json::json!({ "replica": {
+                "scheme": "s3",
+                "bucket": "backup",
+                "access_key_id": "backup",
+                "secret_access_key": "secret-marker",
+            } }))
+            .unwrap();
+        let new = dir.path().join("new.yml");
+        let old = dir.path().join("old.yml");
+        std::fs::write(&old, "earlier ".repeat(1024)).unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        for path in [new, old] {
+            super::Litestream::new(
+                &discard(),
+                &config_in(dir.path()),
+                disaster_recovery.clone(),
+                path.clone(),
+            )
+            .unwrap();
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+            let config = std::fs::read_to_string(&path).unwrap();
+            assert!(config.contains("secret-marker"), "{config}");
+            assert!(!config.contains("earlier"), "{config}");
+        }
     }
 
     // Fails if a server without disaster recovery does not shut down through `shutdown` on the

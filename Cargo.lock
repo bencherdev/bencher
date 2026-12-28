@@ -1159,6 +1159,7 @@ dependencies = [
  "diesel",
  "diesel_migrations",
  "dropshot",
+ "nix",
  "oso",
  "serde_json",
  "serde_path_to_error",

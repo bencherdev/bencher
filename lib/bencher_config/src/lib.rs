@@ -4,6 +4,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     num::NonZeroU32,
     ops::Deref,
+    path::Path,
 };
 
 use bencher_json::{
@@ -22,6 +23,7 @@ use diesel_migrations as _;
 use tempfile as _;
 
 mod config_tx;
+mod owner_only;
 mod plus;
 #[cfg(test)]
 mod test_log;
@@ -29,6 +31,7 @@ mod test_log;
 #[cfg(feature = "plus")]
 pub use config_tx::spawn_job_recovery;
 pub use config_tx::{ConfigTx, ConfigTxError};
+pub use owner_only::write_owner_only;
 #[cfg(feature = "plus")]
 pub use plus::{Plus, PlusError};
 
@@ -128,7 +131,7 @@ impl From<serde_path_to_error::Error<serde_json::Error>> for ParseError {
 
 impl Config {
     pub async fn load_or_default(log: &Logger) -> Result<Self, ConfigError> {
-        if let Some(config) = Self::load_env(log).await? {
+        if let Some(config) = Self::load_env(log)? {
             return Ok(config);
         }
 
@@ -149,12 +152,12 @@ impl Config {
             debug_assert!(false, "{err}");
             err
         })?;
-        Self::write(log, config_str.as_bytes()).await?;
+        Self::write(log, config_str.as_bytes())?;
 
         Ok(config)
     }
 
-    pub async fn load_env(log: &Logger) -> Result<Option<Self>, ConfigError> {
+    pub fn load_env(log: &Logger) -> Result<Option<Self>, ConfigError> {
         // If the env var is set then failing to read or parse the config is an error
         // However, if it isn't set then just return None
         let config_str = match std::env::var(BENCHER_CONFIG) {
@@ -187,7 +190,7 @@ impl Config {
         );
 
         #[cfg(debug_assertions)]
-        Self::write(log, config_str.as_bytes()).await?;
+        Self::write(log, config_str.as_bytes())?;
 
         Ok(Some(config))
     }
@@ -224,6 +227,8 @@ impl Config {
             },
         };
 
+        owner_only::keep_owner_only(log, Path::new(&path));
+
         let config = Self::parse(&config_file).map_err(|e| {
             error!(log, "Failed to parse config file at {path}: {e}");
             ConfigError::ParseFile(path.clone(), e)
@@ -254,7 +259,7 @@ impl Config {
         serde_json::json!(json_config)
     }
 
-    pub async fn write<C>(log: &Logger, config: C) -> Result<(), ConfigError>
+    pub fn write<C>(log: &Logger, config: C) -> Result<(), ConfigError>
     where
         C: AsRef<[u8]>,
     {
@@ -263,7 +268,7 @@ impl Config {
             DEFAULT_CONFIG_PATH.into()
         });
 
-        tokio::fs::write(&path, config).await.map_err(|e| {
+        write_owner_only(log, Path::new(&path), config.as_ref()).map_err(|e| {
             error!(log, "Failed to write config file at {path}: {e}");
             ConfigError::WriteFile(path, e)
         })
@@ -392,10 +397,45 @@ mod tests {
         }
     }
 
-    // Kills a log of a variable that is not Unicode, which the error of its read quotes whole.
+    // Kills a config file that other users of the machine can read: one that the server writes, new
+    // or over an old one, and one that it only reads.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_config_that_is_not_unicode_stays_out_of_the_log() {
+    async fn the_config_file_is_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bencher.json");
+        #[expect(
+            unsafe_code,
+            reason = "the config file path is read from the environment"
+        )]
+        // SAFETY: nextest runs every test in its own process, so no other thread reads the environment.
+        unsafe {
+            std::env::set_var(super::BENCHER_CONFIG_PATH, &path);
+        }
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let config = serde_json::to_vec(&Config::default().into_inner()).unwrap();
+        let open_to_all = std::fs::Permissions::from_mode(0o644);
+        let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+
+        Config::write(&log, &config).unwrap();
+        assert_eq!(mode(), 0o600, "a new file");
+
+        std::fs::set_permissions(&path, open_to_all.clone()).unwrap();
+        Config::load_file(&log).await.unwrap().unwrap();
+        assert_eq!(mode(), 0o600, "a file that is read");
+
+        std::fs::set_permissions(&path, open_to_all).unwrap();
+        Config::write(&log, &config).unwrap();
+        assert_eq!(mode(), 0o600, "a file that is written again");
+        assert_eq!(std::fs::read(&path).unwrap(), config);
+    }
+
+    // Kills a log of a variable that is not Unicode, which the error of its read quotes whole.
+    #[cfg(unix)]
+    #[test]
+    fn a_config_that_is_not_unicode_stays_out_of_the_log() {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt as _};
 
         let mut config = MARKER.as_bytes().to_vec();
@@ -407,9 +447,7 @@ mod tests {
         }
         let lines = Lines::default();
 
-        let config = Config::load_env(&lines.logger()).await.unwrap();
-
-        assert!(config.is_none());
+        assert!(Config::load_env(&lines.logger()).unwrap().is_none());
 
         let messages = lines.messages();
         assert_eq!(messages.len(), 1, "{messages:?}");

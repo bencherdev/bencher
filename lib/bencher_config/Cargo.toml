@@ -49,6 +49,10 @@ thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 
+# Unix dependencies (the owner of the config file)
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
 [dev-dependencies]
 bencher_github_client = { workspace = true, features = ["test-base-url"] }
 diesel_migrations.workspace = true
