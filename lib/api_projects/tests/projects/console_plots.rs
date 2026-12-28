@@ -17,6 +17,8 @@ use bencher_json::{
         console::{JsonConsolePerf, JsonConsolePlots},
     },
 };
+#[cfg(feature = "plus")]
+use bencher_json::{JsonTestbed, TestbedUuid};
 use bencher_rbac::project::Role;
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
@@ -784,4 +786,93 @@ async fn create_key(server: &TestServer, fixture: &Fixture) -> String {
     assert_eq!(status, StatusCode::CREATED, "create a project key: {text}");
     let key: JsonProjectKeyCreated = serde_json::from_str(&text).expect("a project key");
     key.key.as_ref().to_owned()
+}
+
+/// Give each testbed `count` more thresholds like its first one, with no model, each on a metric name
+/// of its own from `first` on.
+#[cfg(feature = "plus")]
+fn grow_thresholds(server: &TestServer, testbeds: &[TestbedUuid], first: u32, count: u32) {
+    for testbed in testbeds {
+        diesel::sql_query(format!(
+            "WITH RECURSIVE named(n) AS (
+                SELECT {first} UNION ALL SELECT n + 1 FROM named WHERE n + 1 < {first} + {count}
+            )
+            INSERT INTO threshold (uuid, project_id, branch_id, testbed_id, measure_id, metric,
+                created, modified)
+            SELECT printf('%08x-0000-4000-8000-%012x', testbed_id, n), project_id, branch_id,
+                testbed_id, measure_id, 'm' || n, created, modified
+            FROM (
+                SELECT threshold.* FROM threshold
+                JOIN testbed ON testbed.id = threshold.testbed_id
+                WHERE testbed.uuid = '{testbed}' ORDER BY threshold.id LIMIT 1
+            ), named"
+        ))
+        .execute(&mut server.db_conn())
+        .expect("Failed to grow the thresholds");
+    }
+}
+
+// Every plot of a full page looks at the 1,024 thresholds of its own testbed, which is all that 1
+// request looks at.
+//
+// Kills: a page that looks at another number of thresholds, or as many for each of its plots, and a
+// plot that loses its changepoint model although the page has room for its thresholds.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_plots_stop_at_the_thresholds_one_request_looks_at() {
+    const PLOTS: u32 = 64;
+    const THRESHOLDS: u32 = (1u32 << 16).div_euclid(PLOTS);
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "thresholds").await;
+    let report = post(&server, &fixture, "2024-02-27T00:00:00Z", 1.0).await;
+    let create = async |resource: &str, body: serde_json::Value| {
+        let path = format!("/v0/projects/{}/{resource}", fixture.slug);
+        let token = Some(fixture.token.as_str());
+        let (status, text) = send(&server, http::Method::POST, &path, token, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "POST {resource}: {text}");
+        text
+    };
+    let elsewhere = create("testbeds", serde_json::json!({ "name": "elsewhere" })).await;
+    let JsonTestbed {
+        uuid: elsewhere, ..
+    } = serde_json::from_str(&elsewhere).expect("a testbed");
+    let testbeds = [report.testbed.uuid, elsewhere];
+    for testbed in testbeds {
+        let threshold = serde_json::json!({
+            "branch": report.branch.uuid,
+            "testbed": testbed,
+            "measure": measure(&report),
+            "changepoint_model": {
+                "test": "changepoint",
+                "max_sample_size": 50,
+                "upper_boundary": 0.05,
+                "significance": 0.001,
+            },
+        });
+        create("thresholds", threshold).await;
+    }
+    grow_thresholds(&server, &testbeds, 1, THRESHOLDS - 1);
+    // The last pinned is drawn first.
+    for plot in 0..PLOTS {
+        let on = if plot == 0 {
+            elsewhere
+        } else {
+            report.testbed.uuid
+        };
+        let extra = serde_json::json!({ "testbeds": [on], "metrics": ["value"] });
+        pin(&server, &fixture, &report, "Pin", "alpha", 7, extra).await;
+    }
+
+    let watched = async || {
+        let page = plots(&server, &fixture, &format!("?per_page={PLOTS}")).await;
+        page.plots
+            .iter()
+            .map(|tile| tile.perf.lines[0].changepoint_model.is_some())
+            .collect::<Vec<_>>()
+    };
+    let mut expected = vec![true; PLOTS as usize];
+    assert_eq!(watched().await, expected);
+    grow_thresholds(&server, &[elsewhere], THRESHOLDS, 1);
+    *expected.last_mut().expect("a plot") = false;
+    assert_eq!(watched().await, expected);
 }

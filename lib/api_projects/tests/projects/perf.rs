@@ -4775,3 +4775,108 @@ async fn perf_stops_at_the_metrics_one_request_reads() {
         "each variant keeps its line, and the grown one its newest metrics"
     );
 }
+
+/// Give the fixture's report `older` older ones, each 1 second before the last, and before these
+/// `elsewhere` more on another testbed. The fixture's benchmark ran in every one of the latter and in
+/// the newest of the fixture's testbed, so that `with_result` of its reports have a result. Of all
+/// that this adds, only the oldest result on the fixture's testbed has a metric. The others are what
+/// BMF v0 writes for a benchmark with no measures.
+fn grow_reports(
+    server: &TestServer,
+    data: &PerfTestData,
+    (older, with_result): (u32, u32),
+    (elsewhere, testbed_id): (u32, i32),
+) {
+    let mut conn = server.db_conn();
+    let report_id = data.report_id;
+    for sql in [
+        format!(
+            "WITH RECURSIVE copy(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM copy WHERE n < {older} + {elsewhere}
+            )
+            INSERT INTO report (id, uuid, project_id, head_id, version_id, testbed_id, adapter,
+                start_time, end_time, created)
+            SELECT id + n, printf('00000000-0000-4000-8000-%012x', n), project_id, head_id,
+                version_id, iif(n <= {older}, testbed_id, {testbed_id}), adapter, start_time - n,
+                end_time - n, created
+            FROM report, copy WHERE id = {report_id}"
+        ),
+        format!(
+            "INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT report.uuid, report.id, iteration, benchmark_id, variant_id
+            FROM (
+                SELECT iteration, benchmark_id, variant_id FROM report_benchmark WHERE id = {result_id}
+            ), report
+            WHERE report.id > {report_id}
+                AND (report.id < {report_id} + {with_result} OR report.testbed_id = {testbed_id})",
+            result_id = data.report_benchmark_id,
+        ),
+        format!(
+            "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+            SELECT uuid, id, {measure_id}, 'value', 1.0
+            FROM report_benchmark WHERE report_id = {report_id} + {with_result} - 1",
+            measure_id = data.measure_id,
+        ),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the reports");
+    }
+}
+
+// Kills: a query that looks at another number of reports, or reads those of another cost, than the
+// changelog names, one that takes either limit for the other, one that stops at either without a
+// sign, and a report or a result that costs another amount.
+#[tokio::test]
+async fn perf_stops_at_the_reports_one_request_looks_at_and_reads() {
+    const LOOKED_AT: u32 = 1 << 15;
+    // A report counts 6 times, and 2 more times for its result.
+    const READ: u32 = (1u32 << 16).div_euclid(6 + 2);
+    let server = perf_server().await;
+    let user = server.signup("Test User", "perfreports@example.com").await;
+    let org = server.create_org(&user, "Perf Reports Org").await;
+    let project = server
+        .create_project(&user, &org, "Perf Reports Project")
+        .await;
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    // Reports share a version by its hash.
+    let options = PerfDataOptions {
+        version_hash: Some("a".repeat(40)),
+        ..PerfDataOptions::default()
+    };
+    let data = create_perf_data_with_options(&server, project_id, &options);
+    let (sibling_uuid, sibling_id) = create_sibling_benchmark(&server, project_id);
+    create_variant(&server, &data, sibling_id, r#"{"size_mb":16}"#, 1.0);
+    // The benchmark ran in more reports than a request looks at, so it looks at those of the window.
+    let (_, elsewhere) = insert_testbed(&server, project_id, 1);
+    grow_reports(
+        &server,
+        &data,
+        (LOOKED_AT, READ),
+        (LOOKED_AT + 1 - READ, elsewhere),
+    );
+
+    // How many metrics each line has in a window of so many reports, and whether it is cut.
+    let perf = async |benchmarks: &[BenchmarkUuid], reports: u32| {
+        let start_time = base_timestamp().timestamp() + 1 - i64::from(reports);
+        let query = JsonPerfQuery {
+            start_time: Some(start_time.try_into().expect("valid timestamp")),
+            ..fixture_query(&data, benchmarks.to_vec(), None)
+        };
+        let url = perf_query_url(project.slug.as_ref(), &query);
+        let perf = get_perf(&server, &user.token, &url).await;
+        let metrics = perf.results.iter().map(|line| line.metrics.len());
+        (metrics.collect::<Vec<_>>(), perf.cut)
+    };
+    let one = [data.benchmark_uuid];
+    let both = [data.benchmark_uuid, sibling_uuid];
+    assert_eq!(perf(&one, LOOKED_AT).await, (vec![2], false));
+    assert_eq!(perf(&one, LOOKED_AT + 1).await, (vec![2], true));
+    // The sibling has 1 more result, in the newest report. It counts 2, and all counts are even, so a
+    // limit of 1 more reads the same.
+    assert_eq!(
+        perf(&both, LOOKED_AT).await,
+        (vec![1, 1], true),
+        "the oldest report no longer fits"
+    );
+}
