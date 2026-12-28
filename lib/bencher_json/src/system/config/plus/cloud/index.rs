@@ -12,7 +12,17 @@ pub struct JsonIndex {
 
 impl Sanitize for JsonIndex {
     fn sanitize(&mut self) {
-        self.google.sanitize();
+        let Self {
+            bing:
+                JsonBingIndex {
+                    // The site publishes its key, which proves who owns the site.
+                    key: _,
+                    key_location,
+                },
+            google,
+        } = self;
+        key_location.sanitize();
+        google.sanitize();
     }
 }
 
@@ -33,6 +43,12 @@ pub struct JsonGoogleIndex {
 
 impl Sanitize for JsonGoogleIndex {
     fn sanitize(&mut self) {
-        self.private_key.sanitize();
+        let Self {
+            private_key,
+            client_email: _,
+            token_uri,
+        } = self;
+        private_key.sanitize();
+        token_uri.sanitize_url();
     }
 }

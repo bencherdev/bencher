@@ -60,6 +60,11 @@ impl From<UserName> for NonEmpty {
 
 impl NonEmpty {
     pub const MAX_LEN: usize = crate::MAX_LEN;
+
+    /// Drop the user name and the password of the URL that this is.
+    pub fn sanitize_url(&mut self) {
+        crate::sanitize_url(&mut self.0);
+    }
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen)]

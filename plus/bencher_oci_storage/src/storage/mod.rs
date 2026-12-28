@@ -19,6 +19,7 @@ use bencher_json::{
         DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
         DEFAULT_UPLOAD_TIMEOUT_SECS, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE, RegistryStorage,
     },
+    without_credentials,
 };
 use bytes::Bytes;
 use futures::stream::{self, BoxStream, StreamExt as _, TryStreamExt as _};
@@ -1657,7 +1658,8 @@ fn s3_store(
         .with_secret_access_key(secret_access_key.as_ref())
         .with_region(region.unwrap_or_else(|| DEFAULT_REGION.to_owned()));
     if let Some(endpoint) = endpoint {
-        builder = builder.with_endpoint(endpoint);
+        // Each error of a request holds its URL, and a signed request uses no other credentials.
+        builder = builder.with_endpoint(without_credentials(endpoint));
     }
     builder
         .build()
@@ -1958,7 +1960,7 @@ mod tests {
         Digest, ListReferrersResult, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MAX_REFERRERS,
         MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart,
         RecordingStore, RegistryStorage, Repository, SessionLocks, StoredArtifact, Sweep, UploadId,
-        UploadOwner, part_size,
+        UploadOwner, part_size, s3_client_options, s3_store, storage_error,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -3474,6 +3476,38 @@ mod tests {
             usize::try_from(MAX_CHUNK_SIZE).unwrap(),
             "above the ceiling"
         );
+    }
+
+    // Kills a store that keeps the user name or the password of its endpoint, which each error of a
+    // request would hold.
+    #[tokio::test]
+    async fn an_s3_error_holds_no_endpoint_credentials() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = format!("http://muriel:hunter2@{address}");
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(mock_s3::serve(
+            listener,
+            mock_s3::Log::default(),
+            |_request| async { Response::error(403, "AccessDenied") },
+        ));
+        let options = s3_client_options(Some(&endpoint));
+        let store = s3_store(
+            mock_s3::BUCKET.to_owned(),
+            Some(endpoint),
+            None,
+            mock_s3::ACCESS_KEY_ID.to_owned(),
+            &mock_s3::SECRET_ACCESS_KEY.parse().unwrap(),
+            options,
+        )
+        .unwrap();
+
+        let error = store.get(&copy_source()).await.unwrap_err();
+
+        let error = storage_error(&error).to_string();
+        assert!(error.contains(&format!("http://{address}/")), "{error}");
+        assert!(!error.contains("muriel"), "{error}");
+        assert!(!error.contains("hunter2"), "{error}");
     }
 
     // Kills a session with parts under S3's 5 MiB floor while the storage's own chunk size stays as

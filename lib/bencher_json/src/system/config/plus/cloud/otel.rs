@@ -1,4 +1,4 @@
-use bencher_valid::Url;
+use bencher_valid::{Sanitize, Url};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,17 @@ pub struct JsonOtel {
     /// The OTEL export interval in seconds.
     /// Defaults to 15 seconds, if not specified.
     pub interval: Option<u64>,
+}
+
+impl Sanitize for JsonOtel {
+    fn sanitize(&mut self) {
+        let Self {
+            endpoint,
+            protocol: _,
+            interval: _,
+        } = self;
+        endpoint.sanitize();
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

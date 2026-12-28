@@ -28,22 +28,9 @@ impl Sanitize for JsonGitHub {
             client_secret,
             app,
         } = self;
-        if let Some(server_url) = server_url {
-            sanitize_credentials(server_url);
-        }
+        server_url.sanitize();
         client_secret.sanitize();
         app.sanitize();
-    }
-}
-
-/// The config logs itself before it refuses a server URL with a user name or a password.
-fn sanitize_credentials(server_url: &mut Url) {
-    if let Ok(mut url) = url::Url::try_from(server_url.clone())
-        && (!url.username().is_empty() || url.password().is_some())
-        && url.set_username("").is_ok()
-        && url.set_password(None).is_ok()
-    {
-        *server_url = url.into();
     }
 }
 

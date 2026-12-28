@@ -1,4 +1,4 @@
-use bencher_valid::{Sanitize, Secret};
+use bencher_valid::{Sanitize, Secret, sanitize_url};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,15 @@ pub struct JsonSecurity {
 
 impl Sanitize for JsonSecurity {
     fn sanitize(&mut self) {
-        self.secret_key.sanitize();
-        self.relay_secret.sanitize();
+        let Self {
+            issuer,
+            secret_key,
+            relay_secret,
+        } = self;
+        if let Some(issuer) = issuer {
+            sanitize_url(issuer);
+        }
+        secret_key.sanitize();
+        relay_secret.sanitize();
     }
 }

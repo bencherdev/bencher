@@ -12,6 +12,7 @@ pub struct JsonTurnstile {
 
 impl Sanitize for JsonTurnstile {
     fn sanitize(&mut self) {
-        self.secret.sanitize();
+        let Self { secret } = self;
+        secret.sanitize();
     }
 }

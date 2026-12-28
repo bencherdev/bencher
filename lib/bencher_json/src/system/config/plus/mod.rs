@@ -54,11 +54,35 @@ pub struct JsonPlus {
 
 impl Sanitize for JsonPlus {
     fn sanitize(&mut self) {
-        self.github.sanitize();
-        self.google.sanitize();
-        self.disaster_recovery.sanitize();
-        self.cloud.sanitize();
-        self.registry.sanitize();
-        self.oauth.sanitize();
+        let Self {
+            // Numbers only: a `Copy` type holds no text.
+            rate_limiting: _,
+            github,
+            google,
+            disaster_recovery,
+            stats:
+                None
+                | Some(JsonStats {
+                    offset: _,
+                    enabled: _,
+                }),
+            cloud,
+            registry,
+            runners,
+            mcp:
+                None
+                | Some(JsonMcp {
+                    // The server publishes it.
+                    openai_apps_challenge: _,
+                }),
+            oauth,
+        } = self;
+        github.sanitize();
+        google.sanitize();
+        disaster_recovery.sanitize();
+        cloud.sanitize();
+        registry.sanitize();
+        runners.sanitize();
+        oauth.sanitize();
     }
 }

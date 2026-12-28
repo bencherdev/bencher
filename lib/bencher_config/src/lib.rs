@@ -1,12 +1,13 @@
 use std::sync::LazyLock;
 use std::{
+    env::VarError,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     num::NonZeroU32,
     ops::Deref,
 };
 
 use bencher_json::{
-    BENCHER_API_PORT, JsonConfig, sanitize_json,
+    BENCHER_API_PORT, JsonConfig, Sanitize as _,
     system::config::{
         JsonConsole, JsonDatabase, JsonLogging, JsonSecurity, JsonServer, LogLevel, ServerLog,
     },
@@ -22,6 +23,8 @@ use tempfile as _;
 
 mod config_tx;
 mod plus;
+#[cfg(test)]
+mod test_log;
 
 #[cfg(feature = "plus")]
 pub use config_tx::spawn_job_recovery;
@@ -82,15 +85,45 @@ pub struct Config(JsonConfig);
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("Failed to parse config string: {0}")]
-    ParseStr(String),
+    ParseStr(ParseError),
     #[error("Failed to open config file ({0}): {1}")]
     OpenFile(String, std::io::Error),
     #[error("Failed to parse config file ({0}): {1}")]
-    ParseFile(String, serde_json::Error),
+    ParseFile(String, ParseError),
     #[error("Failed to write config file ({0}): {1}")]
     WriteFile(String, std::io::Error),
-    #[error("Failed to parse default config ({0:?}): {1}")]
-    ParseDefault(Box<JsonConfig>, serde_json::Error),
+    #[error("Failed to serialize default config: {0}")]
+    SerializeDefault(serde_json::Error),
+}
+
+/// Where a config does not parse, and why, but never the value there, which can be a secret.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("`{path}`: {reason}")]
+pub struct ParseError {
+    path: String,
+    reason: String,
+}
+
+impl From<serde_path_to_error::Error<serde_json::Error>> for ParseError {
+    fn from(error: serde_path_to_error::Error<serde_json::Error>) -> Self {
+        let path = error.path().to_string();
+        let error = error.into_inner();
+        let reason = error.to_string();
+        // Every other error about the data quotes a value.
+        let names_a_field = ["missing field `", "duplicate field `"]
+            .into_iter()
+            .any(|named| reason.starts_with(named));
+        let reason = if names_a_field || !error.is_data() {
+            reason
+        } else {
+            format!(
+                "invalid value at line {} column {}",
+                error.line(),
+                error.column()
+            )
+        };
+        Self { path, reason }
+    }
 }
 
 impl Config {
@@ -104,14 +137,14 @@ impl Config {
         }
 
         let config = Self::default();
-        info!(log, "Using default config: {}", sanitize_json(&config.0));
+        info!(log, "Using default config: {}", config.sanitized());
         let config_str = if cfg!(debug_assertions) {
             serde_json::to_string_pretty(&config.0)
         } else {
             serde_json::to_string(&config.0)
         }
         .map_err(|e| {
-            let err = ConfigError::ParseDefault(Box::new(config.0.clone()), e);
+            let err = ConfigError::SerializeDefault(e);
             error!(log, "{err}");
             debug_assert!(false, "{err}");
             err
@@ -127,31 +160,36 @@ impl Config {
         let config_str = match std::env::var(BENCHER_CONFIG) {
             Ok(config_str) => config_str,
             Err(e) => {
+                let reason = match e {
+                    VarError::NotPresent => "environment variable not found",
+                    // The error quotes the variable, which is the config.
+                    VarError::NotUnicode(_) => "environment variable is not valid Unicode",
+                };
                 info!(
                     log,
-                    "Failed to find \"{BENCHER_CONFIG}\" environment variable: {e}"
+                    "Failed to find \"{BENCHER_CONFIG}\" environment variable: {reason}"
                 );
                 return Ok(None);
             },
         };
 
-        let json_config = serde_json::from_str(&config_str).map_err(|e| {
+        let config = Self::parse(config_str.as_bytes()).map_err(|e| {
             error!(
                 log,
                 "Failed to parse config string from \"{BENCHER_CONFIG}\": {e}"
             );
-            ConfigError::ParseStr(config_str.clone())
+            ConfigError::ParseStr(e)
         })?;
         info!(
             log,
             "Loaded config from env var \"{BENCHER_CONFIG}\": {}",
-            sanitize_json(&json_config)
+            config.sanitized()
         );
 
         #[cfg(debug_assertions)]
         Self::write(log, config_str.as_bytes()).await?;
 
-        Ok(Some(Self(json_config)))
+        Ok(Some(config))
     }
 
     pub async fn load_file(log: &Logger) -> Result<Option<Self>, ConfigError> {
@@ -186,17 +224,34 @@ impl Config {
             },
         };
 
-        let json_config = serde_json::from_slice(&config_file).map_err(|e| {
+        let config = Self::parse(&config_file).map_err(|e| {
             error!(log, "Failed to parse config file at {path}: {e}");
             ConfigError::ParseFile(path.clone(), e)
         })?;
         info!(
             log,
             "Loaded config from file {path}: {}",
-            sanitize_json(&json_config)
+            config.sanitized()
         );
 
-        Ok(Some(Self(json_config)))
+        Ok(Some(config))
+    }
+
+    fn parse(config: &[u8]) -> Result<Self, ParseError> {
+        let mut deserializer = serde_json::Deserializer::from_slice(config);
+        let json_config = serde_path_to_error::deserialize(&mut deserializer)?;
+        deserializer.end().map_err(|e| ParseError {
+            path: ".".to_owned(),
+            reason: e.to_string(),
+        })?;
+        Ok(Self(json_config))
+    }
+
+    /// The config for the log, which holds no secret.
+    fn sanitized(&self) -> serde_json::Value {
+        let mut json_config = self.0.clone();
+        json_config.sanitize();
+        serde_json::json!(json_config)
     }
 
     pub async fn write<C>(log: &Logger, config: C) -> Result<(), ConfigError>
@@ -270,5 +325,102 @@ impl Deref for Config {
 
     fn deref(&self) -> &Self::Target {
         &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, ConfigError, test_log::Lines};
+
+    const MARKER: &str = "secret-marker";
+
+    // Kills an error that holds the config it could not parse, or the value that it could not read
+    // there, since the server prints it as text and as `Debug`.
+    #[test]
+    fn a_parse_error_holds_no_value() {
+        let default = serde_json::to_value(Config::default().into_inner()).unwrap();
+        let with = |section: &str, key: &str, value: serde_json::Value| {
+            let mut config = default.clone();
+            config[section][key] = value;
+            config.to_string()
+        };
+        let whole = with("security", "issuer", MARKER.into());
+        let mut keyless = default.clone();
+        keyless["security"] = serde_json::json!({ "issuer": MARKER });
+        for (config, place) in [
+            // A value of the wrong type
+            (
+                with("server", "request_body_max_bytes", MARKER.into()),
+                "server.request_body_max_bytes",
+            ),
+            (
+                with("security", "secret_key", 5_318_008.into()),
+                "security.secret_key",
+            ),
+            (with("server", "tls", MARKER.into()), "server.tls"),
+            (
+                with(
+                    "server",
+                    "tls",
+                    serde_json::json!({ "type": "as_bytes", "certs": [], "key": MARKER }),
+                ),
+                "server.tls",
+            ),
+            // A value of the right type that is not valid
+            (with("console", "url", MARKER.into()), "console.url"),
+            (
+                with("logging", "log", serde_json::json!({ MARKER: {} })),
+                "logging.log",
+            ),
+            // No secret key
+            (keyless.to_string(), "missing field `secret_key`"),
+            // No JSON
+            (whole.trim_end_matches('}').to_owned(), "EOF"),
+            (format!("{whole},"), "trailing characters"),
+        ] {
+            let error = Config::parse(config.as_bytes()).err().unwrap();
+            for error in [
+                ConfigError::ParseStr(error.clone()),
+                ConfigError::ParseFile("bencher.json".to_owned(), error),
+            ] {
+                for text in [error.to_string(), format!("{error:?}")] {
+                    assert!(text.contains(place), "{place} is not in {text}");
+                    assert!(!text.contains(MARKER), "{text}");
+                    assert!(!text.contains("5318008"), "{text}");
+                }
+            }
+        }
+    }
+
+    // Kills a log of a variable that is not Unicode, which the error of its read quotes whole.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_config_that_is_not_unicode_stays_out_of_the_log() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt as _};
+
+        let mut config = MARKER.as_bytes().to_vec();
+        config.push(0xff);
+        #[expect(unsafe_code, reason = "the config is read from the environment")]
+        // SAFETY: nextest runs every test in its own process, so no other thread reads the environment.
+        unsafe {
+            std::env::set_var(super::BENCHER_CONFIG, OsString::from_vec(config));
+        }
+        let lines = Lines::default();
+
+        let config = Config::load_env(&lines.logger()).await.unwrap();
+
+        assert!(config.is_none());
+
+        let messages = lines.messages();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].contains("not valid Unicode"), "{messages:?}");
+        assert!(!messages[0].contains(MARKER), "{messages:?}");
+    }
+
+    #[test]
+    fn a_config_parses() {
+        let config = serde_json::to_value(Config::default().into_inner()).unwrap();
+        let read = Config::parse(config.to_string().as_bytes()).unwrap();
+        assert_eq!(serde_json::to_value(read.into_inner()).unwrap(), config);
     }
 }

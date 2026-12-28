@@ -43,6 +43,7 @@ diesel.workspace = true
 dropshot.workspace = true
 oso.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 slog.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

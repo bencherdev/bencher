@@ -18,6 +18,16 @@ pub struct JsonSmtp {
 
 impl Sanitize for JsonSmtp {
     fn sanitize(&mut self) {
-        self.secret.sanitize();
+        let Self {
+            hostname: _,
+            port: _,
+            insecure_host: _,
+            starttls: _,
+            username: _,
+            secret,
+            from_name: _,
+            from_email: _,
+        } = self;
+        secret.sanitize();
     }
 }

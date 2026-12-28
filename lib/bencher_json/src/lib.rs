@@ -25,6 +25,7 @@ pub use bencher_valid::{
     OAuthResource, OAuthScope, OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus,
     PollTimeout, ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
     RepositoryUrl, RunnerKey, RunnerKeyHash, SetupAgent, SetupDirectory, SetupRemoteName, Timeout,
+    without_credentials,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;

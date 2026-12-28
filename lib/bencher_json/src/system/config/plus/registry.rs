@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bencher_valid::{Sanitize, Secret, Url};
+use bencher_valid::{Sanitize, Secret, Url, sanitize_url};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -78,7 +78,15 @@ fn default_max_upload_memory() -> u64 {
 
 impl Sanitize for JsonRegistry {
     fn sanitize(&mut self) {
-        self.storage.sanitize();
+        let Self {
+            url,
+            storage,
+            upload_timeout: _,
+            max_body_size: _,
+            max_upload_memory: _,
+        } = self;
+        url.sanitize();
+        storage.sanitize();
     }
 }
 
@@ -121,10 +129,21 @@ pub enum RegistryStorage {
 impl Sanitize for RegistryStorage {
     fn sanitize(&mut self) {
         match self {
-            Self::File { .. } => {},
+            Self::File { path: _ } => {},
             Self::S3 {
-                secret_access_key, ..
-            } => secret_access_key.sanitize(),
+                bucket: _,
+                path: _,
+                endpoint,
+                region: _,
+                access_key_id: _,
+                secret_access_key,
+                chunk_size: _,
+            } => {
+                if let Some(endpoint) = endpoint {
+                    sanitize_url(endpoint);
+                }
+                secret_access_key.sanitize();
+            },
         }
     }
 }
