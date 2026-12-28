@@ -885,6 +885,7 @@ impl QueryReport {
 
         let mut report_results = ReportResults::new(
             self,
+            context.clock.now(),
             branch_id,
             #[cfg(feature = "plus")]
             query_project.organization_id,

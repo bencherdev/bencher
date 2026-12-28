@@ -4,8 +4,7 @@ use std::{
 };
 
 use bencher_boundary::MetricsData;
-use bencher_json::{MetricName, Window, project::report::Iteration};
-use chrono::offset::Utc;
+use bencher_json::{DateTime, MetricName, Window, project::report::Iteration};
 use diesel::{
     QueryResult, RunQueryDsl,
     query_builder::{AstPass, Query, QueryFragment, QueryId},
@@ -46,12 +45,13 @@ pub struct Histories {
 }
 
 impl Histories {
-    pub fn new(report: &QueryReport, most_comparisons: usize) -> Self {
+    pub fn new(report: &QueryReport, now: DateTime, most_comparisons: usize) -> Self {
         Self {
             report: OwnReport {
                 id: report.id,
                 version_id: report.version_id,
                 start_time: report.start_time.timestamp(),
+                now: now.timestamp(),
             },
             left: Some(most_comparisons),
             lines: HashMap::new(),
@@ -101,6 +101,8 @@ struct OwnReport {
     id: ReportId,
     version_id: VersionId,
     start_time: i64,
+    /// When it is checked, which is where the window of each model ends.
+    now: i64,
 }
 
 /// The newest results of a line, which a threshold compares the next one with.
@@ -123,7 +125,9 @@ impl History {
         variant_id: VariantId,
     ) -> Result<Self, HttpError> {
         let model = &detector.threshold.model;
-        let start_time = model.window.and_then(|window| window_start(log, window));
+        let start_time = model
+            .window
+            .and_then(|window| window_start(log, report.now, window));
         let limit = model.history_limit();
         let rows = HistoryQuery {
             report_id: report.id,
@@ -175,8 +179,7 @@ impl History {
 }
 
 /// When the window of a model starts.
-fn window_start(log: &Logger, window: Window) -> Option<i64> {
-    let now = Utc::now().timestamp();
+fn window_start(log: &Logger, now: i64, window: Window) -> Option<i64> {
     let start_time = now.checked_sub(window.into());
     if start_time.is_none() {
         debug_assert!(false, "window > i64::MIN");
@@ -368,8 +371,10 @@ mod tests {
         },
     };
 
-    const FUTURE: i64 = 4_000_000_000;
-    const PAST: i64 = 1_000_000_000;
+    const NOW: i64 = 4_000_000_000;
+    const DAY: u32 = 86_400;
+    /// The second where the window of a day starts.
+    const DAY_START: i64 = NOW - 86_400;
 
     struct Fixture {
         conn: SqliteConnection,
@@ -491,13 +496,13 @@ mod tests {
 
         let test = DateTime::TEST.timestamp();
         // The oldest version's report starts last, so version order must win.
-        let r0 = seed.report(main.head_id, v0, testbed, FUTURE + 1);
+        let r0 = seed.report(main.head_id, v0, testbed, NOW + 1);
         let r1a = seed.report(main.head_id, v1, testbed, test);
         let r1b = seed.report(main.head_id, v1, testbed, test);
-        let r1c = seed.report(main.head_id, v1, testbed, FUTURE);
-        let r2f = seed.report(feature.head_id, v2_feature, testbed, FUTURE);
+        let r1c = seed.report(main.head_id, v1, testbed, NOW);
+        let r2f = seed.report(feature.head_id, v2_feature, testbed, NOW);
         let r2m = seed.report(main.head_id, v2_main, testbed, test);
-        let r2f_other_testbed = seed.report(feature.head_id, v2_feature, other_testbed, FUTURE);
+        let r2f_other_testbed = seed.report(feature.head_id, v2_feature, other_testbed, NOW);
         for report_id in [r0, r1a, r2f] {
             set_report_spec(seed.conn, report_id, spec);
         }
@@ -632,7 +637,8 @@ mod tests {
             .filter(schema::report::id.eq(report_id))
             .first::<QueryReport>(conn)
             .expect("Failed to get the report");
-        Histories::new(&report, most_comparisons)
+        let now = DateTime::try_from(NOW).expect("now");
+        Histories::new(&report, now, most_comparisons)
     }
 
     /// The history that the next check compares with, by the only threshold.
@@ -693,7 +699,7 @@ mod tests {
     fn a_history_is_newest_version_first() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
-        let day = Some(86_400);
+        let day = Some(DAY);
 
         assert_eq!(
             history(&mut fixture, feature, false, None, None),
@@ -744,7 +750,7 @@ mod tests {
             SELECT 'many', project_id, head_id, version_id, testbed_id, adapter, ?, end_time, created \
             FROM report WHERE id = ?",
         )
-        .bind::<BigInt, _>(FUTURE)
+        .bind::<BigInt, _>(NOW)
         .bind::<Integer, _>(*checked)
         .execute(conn)
         .expect("Failed to add the report");
@@ -889,8 +895,8 @@ mod tests {
     fn a_history_has_a_jobs_report_once_whole() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
-        // Main's version 1 report that starts in the future.
-        let (future, project_id): (ReportId, ProjectId) = schema::report::table
+        // Main's version 1 report that starts now.
+        let (newest, project_id): (ReportId, ProjectId) = schema::report::table
             .inner_join(schema::report_benchmark::table.inner_join(schema::metric::table))
             .filter(schema::metric::value.eq(2.5))
             .select((schema::report::id, schema::report::project_id))
@@ -906,7 +912,7 @@ mod tests {
             crate::test_util::JobFixture {
                 project_id,
                 organization_id,
-                report_id: future,
+                report_id: newest,
                 spec_id: fixture.spec,
             },
             bencher_json::JobStatus::Completed,
@@ -921,7 +927,7 @@ mod tests {
             [4.0, 2.2]
         );
         let model = model(ModelTest::TTest, None, None);
-        let mut own = histories(&mut fixture.conn, future, usize::MAX);
+        let mut own = histories(&mut fixture.conn, newest, usize::MAX);
         let checked = check(&mut own, &mut fixture, feature, false, model)
             .expect("The report skipped the check");
         assert_eq!(checked.results().data, [3.0, 2.2, 2.1, 2.0, 1.0]);
@@ -930,7 +936,7 @@ mod tests {
 
         diesel::insert_into(schema::job_duration_by_report::table)
             .values((
-                schema::job_duration_by_report::report_id.eq(future),
+                schema::job_duration_by_report::report_id.eq(newest),
                 schema::job_duration_by_report::job_duration.eq(60),
             ))
             .execute(&mut fixture.conn)
@@ -940,7 +946,7 @@ mod tests {
             [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
         );
         assert_eq!(
-            history_of(&mut fixture, future, feature, false, None, None),
+            history_of(&mut fixture, newest, feature, false, None, None),
             [3.0, 2.2, 2.1, 2.0, 1.0]
         );
     }
@@ -1025,7 +1031,8 @@ mod tests {
     ///
     /// Kills: a result of the report's own in another place than its version, its start, and its
     /// iteration give it, or than its report gives it when others tie on all 3, one that its window
-    /// leaves out, and a maximum that counts only the results of other reports.
+    /// leaves out, a window without the second where it starts, or with the one before, and a maximum
+    /// that counts only the results of other reports.
     #[hegel::test]
     fn property_a_history_is_what_a_query_after_each_iteration_reads(tc: TestCase) {
         let mut fixture = fixture();
@@ -1044,7 +1051,7 @@ mod tests {
         let mut own_id = None;
         for index in 0..=reports {
             let version_id = tc.draw(gs::sampled_from(versions.clone()));
-            let start_time = tc.draw(gs::sampled_from(vec![PAST, FUTURE, FUTURE + 1]));
+            let start_time = tc.draw(gs::sampled_from(vec![DAY_START - 1, DAY_START, NOW]));
             let report_id = Seed {
                 conn: &mut fixture.conn,
                 project_id: fixture.project,
@@ -1064,7 +1071,7 @@ mod tests {
         }
         let own_id = own_id.expect("the report under check is one of them");
         let spec = tc.draw(gs::booleans());
-        let window = tc.draw(gs::booleans()).then_some(86_400);
+        let window = tc.draw(gs::booleans()).then_some(DAY);
         let limit = tc.draw(gs::optional(
             gs::integers::<u32>().min_value(1).max_value(8),
         ));
@@ -1075,7 +1082,7 @@ mod tests {
 
         let mut histories = histories(&mut fixture.conn, own_id, usize::MAX);
         for iteration in tc.draw(gs::subsequences(vec![0, 1, 2, 3, 4])) {
-            let expected = stored_history(&mut fixture, spec, window.map(|_| FUTURE), limit);
+            let expected = stored_history(&mut fixture, spec, window.map(|_| DAY_START), limit);
             let history = check(&mut histories, &mut fixture, main, spec, model.clone())
                 .expect("The report skipped the check");
             assert_eq!(history.results().data, expected, "iteration {iteration}");

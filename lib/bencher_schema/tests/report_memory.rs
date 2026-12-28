@@ -151,7 +151,7 @@ fn the_histories_of_a_report_take_16_bytes_for_each_value() {
     let log = slog::Logger::root(slog::Discard, slog::o!());
     let benchmark_id = id(&mut conn, 1);
 
-    let mut histories = Histories::new(&report, most_comparisons);
+    let mut histories = Histories::new(&report, DateTime::TEST, most_comparisons);
     let before = HELD.load(Ordering::Relaxed);
     for line in 1..=LINES + 1 {
         let variant_id = id(&mut conn, line);
