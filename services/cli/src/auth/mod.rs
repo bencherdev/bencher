@@ -1,13 +1,21 @@
 //! The CLI's sign-in: the OAuth tokens it keeps for each API host, where it keeps them, and how
 //! it renews them.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    path::PathBuf,
+    process::ExitStatus,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use bencher_json::{
-    OAuthAccessToken, OAuthRefreshToken, PROD_BENCHER_API_URL_STR, PROD_BENCHER_URL_STR, UserUuid,
+    OAuthAccessToken, OAuthRefreshToken, PROD_BENCHER_API_URL_STR, PROD_BENCHER_URL_STR,
+    ProjectResourceId, UserUuid,
 };
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+
+use crate::bencher::sub::CI_ACCESS_VERSION;
 
 pub mod answer;
 pub mod browser;
@@ -83,6 +91,44 @@ pub enum AuthError {
         host: String,
         err: bencher_client::ClientError,
     },
+    #[error(
+        "`bencher auth docker` needs a Bencher API server of v{CI_ACCESS_VERSION} or later with Bencher Plus, and this server is v{0}. Upgrade the server, or run `docker login` with an API key as the password."
+    )]
+    RegistryNeedsServer(String),
+    #[error(
+        "`bencher auth docker` signs in to the image registry of Bencher Plus, and this server (v{0}) has no Bencher Plus. Use a server with Bencher Plus."
+    )]
+    RegistryNeedsPlus(String),
+    /// Nothing of the answer is shown, as it may hold the password.
+    #[error("Failed to read the registry password for project ({project}) from the server's answer{}", answer::named(*.status))]
+    RegistryAnswer {
+        project: ProjectResourceId,
+        status: Option<StatusCode>,
+    },
+    #[error(
+        "Failed to read Docker's config ({path}): {err}. `docker login` would write a new one over it, without its other sign-ins. Repair the file or its permissions, then run again.", path = path.display()
+    )]
+    DockerConfigRead { path: PathBuf, err: std::io::Error },
+    #[error(
+        "Docker cannot read its config: {0}. `docker login` would write a new one over it, without its other sign-ins. Repair the file, then run again."
+    )]
+    DockerConfig(String),
+    #[error(
+        "Failed to run `docker`: {0}. Install Docker, and check that `docker` is on your `PATH`."
+    )]
+    DockerRun(std::io::Error),
+    #[error("Failed to give `docker login` the password: {0}")]
+    DockerStdin(std::io::Error),
+    #[error("`docker login` failed ({status}): {stderr}")]
+    DockerLogin { status: ExitStatus, stderr: String },
+    /// Nothing that the helper printed is shown, as it may hold the password.
+    #[error(
+        "`docker login` failed ({status}): Docker could not store the credential{}. Check the credential helper that `credsStore` or `credHelpers` names in Docker's config. What the helper printed is left out, since it can hold the password.", err.as_ref().map_or_default(|err| format!(": {err}"))
+    )]
+    DockerStore {
+        status: ExitStatus,
+        err: Option<String>,
+    },
 }
 
 impl AuthError {
@@ -100,6 +146,16 @@ impl AuthError {
             Self::Console { err, .. } | Self::User { err, .. } => crate::code::client_code(err),
             Self::ConsoleUrl { .. } => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
             Self::CloudConsole { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
+            Self::RegistryNeedsServer(..) | Self::RegistryNeedsPlus(..) => {
+                CliCode::Cli(CliErrorCode::RegistryLoginNeedsNewerServer)
+            },
+            Self::RegistryAnswer { .. } => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
+            Self::DockerConfigRead { .. }
+            | Self::DockerConfig(..)
+            | Self::DockerRun(..)
+            | Self::DockerStdin(..)
+            | Self::DockerLogin { .. }
+            | Self::DockerStore { .. } => CliCode::Cli(CliErrorCode::DockerLoginFailed),
         }
     }
 }

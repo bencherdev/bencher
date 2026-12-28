@@ -572,6 +572,7 @@ cli_error_codes! {
     ArtifactPathInvalid = "artifact_path_invalid", "An `--artifact` path is not valid.";
     ArtifactsNotStored = "artifacts_not_stored", "The CLI could not copy or store the run's artifacts.";
     ArtifactsNeedNewerServer = "artifacts_need_newer_server", "The API server is too old to store a report's artifacts.";
+    RegistryLoginNeedsNewerServer = "registry_login_needs_newer_server", "The API server is too old for `bencher auth docker`, or has no Bencher Plus.";
     ArtifactOutputNeeded = "artifact_output_needed", "The artifact's own file name is not a plain file name or starts with a dot, or a file with that name exists, so the download needs `--output`.";
     ArtifactNotWritten = "artifact_not_written", "The CLI could not write the artifact to the file or to standard output.";
     ArtifactDownloadCut = "artifact_download_cut", "The connection dropped before the end of the artifact.";
@@ -594,6 +595,7 @@ cli_error_codes! {
     DockerUnavailable = "docker_unavailable", "The CLI could not reach the Docker daemon.";
     DockerFailed = "docker_failed", "Docker could not pull, create, start, stop, or remove a container, an image, or a network.";
     DockerNetworkForeign = "docker_network_foreign", "A Docker network with the name already exists, and `bencher up` did not create it.";
+    DockerLoginFailed = "docker_login_failed", "`docker` is missing, its config cannot be read, or `docker login` did not sign in to the project's registry.";
     GitHubEventInvalid = "github_event_invalid", "The GitHub Actions event, or a field of it, is missing or not valid.";
     GitHubPwnRequest = "github_pwn_request", "The workflow runs code from a fork with secrets in reach, so the CLI does not post to it.";
     GitHubApiFailed = "github_api_failed", "The GitHub API refused or failed a request to post the check or comment.";

@@ -1779,6 +1779,14 @@
       "cause": "The API server is too old to store a report's artifacts."
     },
     {
+      "code": "registry_login_needs_newer_server",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The API server is too old for `bencher auth docker`, or has no Bencher Plus."
+    },
+    {
       "code": "artifact_output_needed",
       "raised_by": [
         "cli"
@@ -1953,6 +1961,14 @@
       ],
       "status": null,
       "cause": "A Docker network with the name already exists, and `bencher up` did not create it."
+    },
+    {
+      "code": "docker_login_failed",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "`docker` is missing, its config cannot be read, or `docker login` did not sign in to the project's registry."
     },
     {
       "code": "github_event_invalid",
