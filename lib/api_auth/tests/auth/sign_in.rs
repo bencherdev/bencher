@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions,
     helpers::{
-        assert_database_locked, insert_sso, oauth_server, refused_address, seed_cli_authorization,
-        seed_oauth_authorization, user_organizations,
+        assert_database_locked, insert_sso, oauth_server, seed_cli_authorization,
+        seed_oauth_authorization, unreachable_smtp, user_organizations,
     },
     session_cookie,
 };
@@ -29,10 +29,10 @@ use bencher_json::{
     Clock, DateTime, Email, EmailHash, InviteSecret, JsonSession, JsonSignInAs, JsonSignInEmail,
     JsonSignedIn, LinkSecret, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel, Secret,
     SessionMethod, SessionToken, SessionTokenHash, SignInCode, SignInCodeHash, TRIES_LEFT,
-    system::config::{JsonRateLimiting, JsonSmtp},
+    system::config::JsonRateLimiting,
 };
 use bencher_schema::{
-    context::{Messenger, RateLimiting, Turnstile},
+    context::{RateLimiting, Turnstile},
     model::user::{
         session::cookie::{PendingCookie, SessionCookie},
         sign_in::{CodeKey, InsertPendingSignIn, SignInContext},
@@ -46,7 +46,6 @@ use diesel::{
 use http::{HeaderMap, Method, StatusCode, header};
 use serde_json::json;
 use slog::Drain as _;
-use tokio::net::TcpSocket;
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -2697,21 +2696,6 @@ fn one_email_a_day() -> RateLimiting {
         serde_json::from_value(json!({"email": {"minute": 1, "hour": 1, "day": 1}}))
             .expect("Invalid rate limiting");
     RateLimiting::from(limits)
-}
-
-/// A messenger whose SMTP server refuses every connection while the socket lives.
-fn unreachable_smtp() -> (TcpSocket, Messenger) {
-    let (socket, address) = refused_address();
-    let smtp: JsonSmtp = serde_json::from_value(json!({
-        "hostname": "127.0.0.1",
-        "port": address.port(),
-        "username": "bencher",
-        "secret": "an-smtp-secret",
-        "from_name": "Bencher",
-        "from_email": "bencher@example.com",
-    }))
-    .expect("Invalid SMTP config");
-    (socket, Messenger::from(Some(smtp)))
 }
 
 fn session_exists(server: &TestServer, token: &SessionToken) -> bool {
