@@ -358,7 +358,7 @@ fn delete(path: &Path, should_stop: &dyn Fn() -> bool) -> Result<(), OciError> {
     Ok(())
 }
 
-fn refuse_stopped(should_stop: &dyn Fn() -> bool) -> Result<(), OciError> {
+pub(crate) fn refuse_stopped(should_stop: &dyn Fn() -> bool) -> Result<(), OciError> {
     if should_stop() {
         Err(OciError::Stopped)
     } else {

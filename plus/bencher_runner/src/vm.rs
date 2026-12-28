@@ -83,7 +83,8 @@ impl GuestTree {
         make_room(log, &state_dir, config.disk, host.leftovers(), cutoff)?;
         refuse_cancelled(cancel_flag)?;
 
-        let image = PulledImage::pull(log, config, deadline, state_dir.work().as_std_path())?;
+        let work = state_dir.work();
+        let image = PulledImage::pull(log, config, host.leftovers(), cutoff, work.as_std_path())?;
         Self::of(log, config, host.leftovers(), image, cutoff)
     }
 
@@ -1007,7 +1008,7 @@ mod tests {
 
     use super::*;
     use crate::error::ExecutionError;
-    use crate::run::tests::{cut_held_unpacking, local_image};
+    use crate::run::tests::{cut_held_unpacking, local_image, pulled};
     use crate::work_dir::PREFIX;
 
     fn powered_off() -> RunOutput {
@@ -1220,7 +1221,7 @@ mod tests {
         let config = local_image(dir.path());
         let over = JobDeadline::start(Duration::ZERO);
         let log = crate::log::discard();
-        let image = PulledImage::pull(&log, &config, over, dir.path()).unwrap();
+        let image = pulled(&config, dir.path());
         let mut leftovers = Leftovers::default();
         let gate = leftovers.gate();
         let held = gate.lock();

@@ -772,6 +772,7 @@ pub(crate) mod tests {
     use crate::deadline::timeout_message::time_named;
     use crate::local::local_execute;
     use crate::log::{Messages, discard};
+    use crate::run::tests::pulled;
     use crate::units::mib_to_bytes;
     use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
@@ -2143,21 +2144,31 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_canceled_job_does_not_wait_for_its_image_to_be_gone() {
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        let registry = TestRegistry::start(Some(Arc::clone(&cancel_flag)));
+        let cancel_flag = AtomicBool::new(false);
+        let script = b"#!/bin/sh\nexec /bin/sleep 60\n";
+        let registry = TestRegistry::serve(None, script, Duration::ZERO);
         let job = registry.job(false);
+        let messages = Messages::default();
         let mut host = crate::jail::HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
 
-        let (run, _artifacts) = run_job(
-            &discard(),
-            &job,
-            &host_config(&job),
-            &mut host,
-            JobDeadline::start(Duration::from_mins(1)),
-            &cancel_flag,
-        );
+        let (run, _artifacts) = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !messages.contains("Running the command on the host") {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                cancel_flag.store(true, Ordering::SeqCst);
+            });
+            run_job(
+                &messages.logger(),
+                &job,
+                &host_config(&job),
+                &mut host,
+                JobDeadline::start(Duration::from_mins(1)),
+                &cancel_flag,
+            )
+        });
 
         registry.stop();
         assert!(run.output.is_none());
@@ -2186,9 +2197,7 @@ pub(crate) mod tests {
         let registry = TestRegistry::start(None);
         let config = host_config(&registry.job(false));
         let deadline = JobDeadline::start(Duration::from_mins(1));
-        let image =
-            crate::run::PulledImage::pull(&discard(), &config, deadline, &std::env::temp_dir())
-                .unwrap();
+        let image = pulled(&config, &std::env::temp_dir());
         let mut host = crate::jail::HostPreparation::new();
 
         for _ in 0..2 {
@@ -2213,9 +2222,7 @@ pub(crate) mod tests {
         let registry = TestRegistry::start(None);
         let config = host_config(&registry.job(false));
         let in_time = JobDeadline::start(Duration::from_mins(1));
-        let image =
-            crate::run::PulledImage::pull(&discard(), &config, in_time, &std::env::temp_dir())
-                .unwrap();
+        let image = pulled(&config, &std::env::temp_dir());
         registry.stop();
         let mut host = crate::jail::HostPreparation::new();
         let canceled = AtomicBool::new(true);

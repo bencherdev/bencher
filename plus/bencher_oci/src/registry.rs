@@ -6,10 +6,12 @@
 //! See: <https://github.com/opencontainers/distribution-spec/blob/main/spec.md>
 
 use std::fs;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::digest::{DigestHasher, parse_digest};
 use crate::error::OciError;
+use crate::layer::refuse_stopped;
 use crate::oci_arch;
 use crate::store::BlobStore;
 use bencher_valid::ImageDigest;
@@ -28,6 +30,12 @@ pub use bencher_valid::ImageReference;
 /// Bounds connecting to the registry, TLS handshake included, so a
 /// black-holed host fails fast.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bounds the lookup of the registry's name.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a pull that waits for the registry looks for its stop.
+const STOP_POLL: Duration = Duration::from_millis(20);
 
 /// Bounds the wait for a response's headers, though not its body, so a
 /// registry that never answers fails fast.
@@ -91,6 +99,7 @@ impl RegistryClient {
         let config = ureq::Agent::config_builder()
             .user_agent("bencher-runner/1.0")
             .http_status_as_error(false)
+            .timeout_resolve(Some(RESOLVE_TIMEOUT))
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_recv_response(Some(RESPONSE_HEADERS_TIMEOUT))
             .build();
@@ -148,6 +157,48 @@ impl RegistryClient {
         image_ref: &ImageReference,
         output_dir: &Utf8Path,
         store: &BlobStore,
+    ) -> Result<PulledBlobs, OciError> {
+        self.pull_unless(image_ref, output_dir, store, &|| false)
+    }
+
+    /// Like [`Self::pull`], but ends with [`OciError::Stopped`] soon after
+    /// `should_stop` first says so, from when on it must say so for good, and
+    /// leaves no part of a blob. The client is then of no further use.
+    ///
+    /// A stop ends every wait for the registry but 2, which only their own
+    /// timeouts end: the lookup of its name, and the TCP connect.
+    pub fn pull_until(
+        &mut self,
+        image_ref: &ImageReference,
+        output_dir: &Utf8Path,
+        store: &BlobStore,
+        should_stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<PulledBlobs, OciError> {
+        let agent = self.agent.clone();
+        let (pulling, done) = mpsc::sync_channel::<()>(0);
+        std::thread::scope(|scope| {
+            // Dropped when the pull returns or panics, which ends the thread.
+            let _pulling = pulling;
+            scope.spawn(move || {
+                while done.recv_timeout(STOP_POLL) == Err(RecvTimeoutError::Timeout) {
+                    if should_stop() {
+                        agent.shutdown();
+                        return;
+                    }
+                }
+            });
+            self.pull_unless(image_ref, output_dir, store, should_stop)
+        })
+        // A stop fails a read, which ureq reports as an error of its own.
+        .map_err(|e| if should_stop() { OciError::Stopped } else { e })
+    }
+
+    fn pull_unless(
+        &self,
+        image_ref: &ImageReference,
+        output_dir: &Utf8Path,
+        store: &BlobStore,
+        should_stop: &dyn Fn() -> bool,
     ) -> Result<PulledBlobs, OciError> {
         // Create output directory structure (sha256 dir always; sha512 created on demand)
         let blobs_base = output_dir.join("blobs");
@@ -233,7 +284,7 @@ impl RegistryClient {
             {
                 pulled.reused += 1;
             } else {
-                pulled.bytes += self.download_blob(image_ref, digest, &path)?;
+                pulled.bytes += self.download_blob(image_ref, digest, &path, should_stop)?;
                 pulled.downloaded += 1;
             }
             stamp(&path)?;
@@ -346,6 +397,7 @@ impl RegistryClient {
         image_ref: &ImageReference,
         digest: &ImageDigest,
         path: &Utf8Path,
+        should_stop: &dyn Fn() -> bool,
     ) -> Result<u64, OciError> {
         use std::io::{Read as _, Write as _};
 
@@ -372,6 +424,7 @@ impl RegistryClient {
 
         let mut reader = response.body_mut().as_reader();
         loop {
+            refuse_stopped(should_stop)?;
             let n = reader
                 .read(&mut buf)
                 .map_err(|e| registry_error("Failed to read blob stream", &e.into()))?;
@@ -503,7 +556,7 @@ mod tests {
     use std::io::{self, Read as _, Write as _};
     use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, TryRecvError};
     use std::thread::JoinHandle;
 
@@ -675,6 +728,62 @@ mod tests {
             fs::read(store.blob_path(&digest(LAYER)).unwrap()).unwrap(),
             LAYER
         );
+    }
+
+    #[test]
+    fn a_stop_ends_a_pull_that_waits_for_the_registry_and_leaves_no_part_of_a_layer() {
+        // Kills a stop that a stalled registry holds off, in its answer or in
+        // the layer, a stopped download left in the store, and a store whose
+        // next pull of the image fails.
+        for layer_response in [LayerResponse::Silent, LayerResponse::Stalled] {
+            let (_dir, store) = store();
+            let registry = FakeRegistry::start(Duration::ZERO, layer_response);
+            let started = Instant::now();
+
+            let result = pull_until(&registry, &store, &|| {
+                registry.stalls.load(Ordering::SeqCst)
+            });
+
+            let elapsed = started.elapsed();
+            registry.stop();
+            assert!(matches!(result, Err(OciError::Stopped)), "{result:?}");
+            assert!(elapsed < PULL_TIMEOUT / 2, "{elapsed:?}");
+            assert_eq!(stored(&store), [hex(CONFIG)]);
+
+            let whole = FakeRegistry::start(Duration::ZERO, LayerResponse::Whole);
+            let pulled = pull(&whole, &store).unwrap();
+            whole.stop();
+            assert_eq!((pulled.reused, pulled.downloaded), (1, 1));
+        }
+    }
+
+    #[test]
+    fn a_stop_in_a_layer_ends_the_download_there() {
+        // Kills a stop that is only seen while the pull waits for the registry,
+        // which a fast one never lets it do.
+        let (_dir, store) = store();
+        let registry = FakeRegistry::start(Duration::ZERO, LayerResponse::Endless);
+        let written = AtomicU64::new(0);
+        let config_len = u64::try_from(CONFIG.len()).unwrap();
+
+        let result = pull_until(&registry, &store, &|| {
+            let layer = fs::read_dir(store.dir().join("sha256"))
+                .into_iter()
+                .flatten()
+                .map(Result::unwrap)
+                .filter_map(|file| Some(file.metadata().ok()?.len()))
+                .find(|len| *len > config_len);
+            let len = layer.unwrap_or(0);
+            _ = written.compare_exchange(0, len, Ordering::SeqCst, Ordering::SeqCst);
+            written.load(Ordering::SeqCst) > 0
+        });
+
+        registry.stop();
+        assert!(matches!(result, Err(OciError::Stopped)), "{result:?}");
+        let written = written.load(Ordering::SeqCst);
+        // The registry's first bytes, and 1 whole read after them.
+        assert!(written <= 1 << 17, "{written} bytes were written");
+        assert_eq!(stored(&store), [hex(CONFIG)]);
     }
 
     #[test]
@@ -979,6 +1088,21 @@ mod tests {
         pull_image(&registry.image, store)
     }
 
+    /// Like [`pull`], until `should_stop` says so.
+    #[expect(
+        clippy::unwrap_in_result,
+        reason = "the setup failing fails the test, while the pull's result is the test's"
+    )]
+    fn pull_until(
+        registry: &FakeRegistry,
+        store: &BlobStore,
+        should_stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<PulledBlobs, OciError> {
+        let output = tempfile::tempdir().unwrap();
+        let output = Utf8Path::from_path(output.path()).unwrap();
+        client().pull_until(&registry.image, output, store, should_stop)
+    }
+
     /// Like [`pull`], for any reference to the registry.
     #[expect(
         clippy::unwrap_in_result,
@@ -986,11 +1110,17 @@ mod tests {
     )]
     fn pull_image(image: &ImageReference, store: &BlobStore) -> Result<PulledBlobs, OciError> {
         let output = tempfile::tempdir().unwrap();
+        client().pull(image, Utf8Path::from_path(output.path()).unwrap(), store)
+    }
+
+    /// How long a pull of the fake registry's image may take.
+    const PULL_TIMEOUT: Duration = Duration::from_secs(30);
+
+    fn client() -> RegistryClient {
         RegistryClient::new()
             .unwrap()
             .with_scheme(RegistryScheme::Http)
-            .with_timeout(Duration::from_secs(30))
-            .pull(image, Utf8Path::from_path(output.path()).unwrap(), store)
+            .with_timeout(PULL_TIMEOUT)
     }
 
     /// Every file in the store's `sha256` directory, temporary or not.
@@ -1015,6 +1145,8 @@ mod tests {
     /// A registry on localhost serving one image.
     struct FakeRegistry {
         image: ImageReference,
+        /// Whether a client waits for the rest of a layer that never comes.
+        stalls: Arc<AtomicBool>,
         release: mpsc::SyncSender<()>,
         server: JoinHandle<Served>,
     }
@@ -1068,6 +1200,8 @@ mod tests {
                 ImageReference::parse(&format!("{}/bench:v1", listener.local_addr().unwrap()))
                     .unwrap();
             let (release, released) = mpsc::sync_channel(0);
+            let stalls = Arc::new(AtomicBool::new(false));
+            let stalled = Arc::clone(&stalls);
             let server = std::thread::spawn(move || {
                 let mut served = Served::default();
                 while let Err(TryRecvError::Empty) = released.try_recv() {
@@ -1090,23 +1224,19 @@ mod tests {
                     let body = if path.ends_with(&layer_digest) {
                         served.layers += 1;
                         match layer_response {
-                            LayerResponse::Cut => {
-                                write!(
-                                    stream,
-                                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                                    LAYER.len()
-                                )
-                                .unwrap();
-                                stream.write_all(&LAYER[..2]).unwrap();
-                                // Closed, partway through the body.
-                                continue;
-                            },
                             LayerResponse::Corrupt => {
                                 let mut layer = LAYER.to_vec();
                                 *layer.last_mut().unwrap() ^= 1;
                                 layer
                             },
                             LayerResponse::Whole => LAYER.to_vec(),
+                            LayerResponse::Cut
+                            | LayerResponse::Endless
+                            | LayerResponse::Silent
+                            | LayerResponse::Stalled => {
+                                layer_response.serve_part(&mut stream, &stalled);
+                                continue;
+                            },
                         }
                     } else if path.ends_with(&config_digest) {
                         served.configs += 1;
@@ -1125,6 +1255,7 @@ mod tests {
             });
             Self {
                 image,
+                stalls,
                 release,
                 server,
             }
@@ -1134,6 +1265,7 @@ mod tests {
         fn stop(self) -> Served {
             let Self {
                 image: _,
+                stalls: _,
                 release,
                 server,
             } = self;
@@ -1255,10 +1387,37 @@ mod tests {
     enum LayerResponse {
         /// A body it closes the connection on partway through.
         Cut,
+        /// A body that goes on for as long as the client reads.
+        Endless,
+        /// None at all, on a connection that stays open.
+        Silent,
+        /// A body that stops partway through, on a connection that stays open.
+        Stalled,
         /// The whole layer with one byte flipped.
         Corrupt,
         /// The whole layer.
         Whole,
+    }
+
+    impl LayerResponse {
+        /// Answers for a layer that never comes whole, and hangs up.
+        fn serve_part(&self, stream: &mut TcpStream, stalls: &AtomicBool) {
+            if !matches!(self, Self::Silent) {
+                stream
+                    .write_all(&response(&LAYER[..2], usize::MAX >> 1))
+                    .unwrap();
+            }
+            if matches!(self, Self::Endless) {
+                let part = vec![0; 1 << 16];
+                while stream.write_all(&part).is_ok() {}
+            }
+            if matches!(self, Self::Silent | Self::Stalled) {
+                stalls.store(true, Ordering::SeqCst);
+                // Until the client hangs up.
+                stream.set_read_timeout(None).unwrap();
+                drop(stream.read(&mut [0]));
+            }
+        }
     }
 
     /// Reads a request's head and returns its path, or none from a client that ran out of time

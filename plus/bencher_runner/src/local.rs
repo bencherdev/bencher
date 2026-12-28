@@ -547,9 +547,9 @@ mod tests {
     use super::*;
     use crate::deadline::timeout_message::assert_names_the_time_left;
     use crate::error::ExecutionError;
-    use crate::run::tests::local_image_of;
     #[cfg(target_os = "linux")]
     use crate::run::tests::{cut_held_unpacking, local_image};
+    use crate::run::tests::{local_image_of, pulled};
 
     // Kills a run that waits past its cutoff until its tree is removed.
     #[cfg(target_os = "linux")]
@@ -558,8 +558,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = local_image(dir.path());
         let log = crate::log::discard();
-        let in_time = JobDeadline::start(Duration::MAX);
-        let image = PulledImage::pull(&log, &config, in_time, dir.path()).unwrap();
+        let image = pulled(&config, dir.path());
         let mut host = HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
@@ -680,9 +679,7 @@ mod tests {
         header.set_mode(0o755);
         layer.append_data(&mut header, "bench", BENCH).unwrap();
         let config = local_image_of(dir.path(), &layer.into_inner().unwrap(), "/bench", "/");
-        let log = crate::log::discard();
-        let in_time = JobDeadline::start(Duration::from_mins(10));
-        let image = PulledImage::pull(&log, &config, in_time, dir.path()).unwrap();
+        let image = pulled(&config, dir.path());
 
         // Longer until the process starts in time, since its files are flushed first, however slow the disk.
         let timed_out = (0..7).find_map(|doublings| {
@@ -756,8 +753,7 @@ mod tests {
             .with_file_paths(vec!["/link/out".into()])
             .with_artifact_paths(vec!["/link/out".into()]);
         let deadline = JobDeadline::start(Duration::from_mins(10));
-        let image =
-            PulledImage::pull(&crate::log::discard(), &config, deadline, dir.path()).unwrap();
+        let image = pulled(&config, dir.path());
 
         let output = local_execute(
             &crate::log::discard(),

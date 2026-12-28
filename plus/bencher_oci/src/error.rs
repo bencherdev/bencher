@@ -44,7 +44,7 @@ pub enum OciError {
     #[error("Path traversal detected: {0}")]
     PathTraversal(String),
 
-    #[error("Stopped before the image was unpacked")]
+    #[error("Stopped before the image was ready")]
     Stopped,
 
     #[error("A file in a layer has over {0} bytes of headers")]
