@@ -29,7 +29,7 @@ where
     let mut nearest = Nearest::new(addresses);
     each_line(list, clock, |line, clock| {
         if let Some((start, name)) = kallsyms::code(line) {
-            let name = demangle::text(name);
+            let name = demangle::demangle(name);
             let wins = |known, _name: &_| start >= known;
             nearest.offer(start, Extent::ToNext, &name, wins, clock);
         }
@@ -58,7 +58,7 @@ where
         ) else {
             return;
         };
-        let name = demangle::demangle(name);
+        let name = demangle::demangle_whole(name);
         nearest.offer(start, Extent::Size(size), &name, |_, _| true, clock);
     })?;
     Ok(nearest.finish().collect())
@@ -111,8 +111,8 @@ mod tests {
             .collect()
     }
 
-    // Kills data taken for code, a module's name left on its symbol, and an address before the first
-    // symbol that takes its name.
+    // Kills data taken for code, a module's name or a compiler's suffix left on its symbol, and an
+    // address before the first symbol that takes its name.
     #[test]
     fn the_kernels_list_names_the_code_at_and_after_each_symbol() {
         let list = b"\
@@ -120,13 +120,21 @@ mod tests {
 0000000000000180 d a_table
 0000000000000200 t do_work
 0000000000000300 T finish\t[module]
+0000000000000400 t do_work.isra.0.cold\t[module]
 ";
+        let addresses = [0x80, 0x190, 0x200, 0x2ff, 0x305, 0x400];
 
-        let names = kernel_names(&list[..], &[0x80, 0x190, 0x200, 0x2ff, 0x305], &mut clock());
+        let names = kernel_names(&list[..], &addresses, &mut clock());
 
         assert_eq!(
             names.unwrap(),
-            owned(&[(1, "_text"), (2, "do_work"), (3, "do_work"), (4, "finish")])
+            owned(&[
+                (1, "_text"),
+                (2, "do_work"),
+                (3, "do_work"),
+                (4, "finish"),
+                (5, "do_work")
+            ])
         );
     }
 
@@ -157,8 +165,8 @@ mod tests {
         assert_eq!(names.unwrap(), []);
     }
 
-    // Kills a name cut at its first space, code that is named past its end, and the name of code that
-    // the runtime has since replaced.
+    // Kills a name cut at its first space or before a last word that is its own, code that is named past
+    // its end, and the name of code that the runtime has since replaced.
     #[test]
     fn a_runtimes_map_names_the_code_it_holds_last() {
         let map = b"\
@@ -167,15 +175,17 @@ mod tests {
 0x200 20 py::outer:/work.py
 not a line
 100 10 LazyCompile:*new /work.js:1
+300 10 Cache.cold
 ";
 
-        let names = runtime_names(&map[..], &[0x105, 0x110, 0x21f], &mut clock());
+        let names = runtime_names(&map[..], &[0x105, 0x110, 0x21f, 0x300], &mut clock());
 
         assert_eq!(
             names.unwrap(),
             owned(&[
                 (0, "LazyCompile:*new /work.js:1"),
-                (2, "py::outer:/work.py")
+                (2, "py::outer:/work.py"),
+                (3, "Cache.cold")
             ])
         );
     }

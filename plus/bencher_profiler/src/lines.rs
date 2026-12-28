@@ -120,16 +120,16 @@ impl<'a, 'data> Units<'a, 'data> {
             let after = self.starts.partition_point(|start| *start <= offset);
             let unit = self.unit(after.checked_sub(1)?)?;
             let entry = unit.entry(offset.to_unit_offset(&unit.header)?).ok()?;
-            let name = [
-                gimli::DW_AT_linkage_name,
-                gimli::DW_AT_MIPS_linkage_name,
-                gimli::DW_AT_name,
-            ]
-            .into_iter()
-            .find_map(|name| entry.attr_value(name));
-            if let Some(name) = name {
+            let symbol = [gimli::DW_AT_linkage_name, gimli::DW_AT_MIPS_linkage_name]
+                .into_iter()
+                .find_map(|name| entry.attr_value(name));
+            if let Some(symbol) = symbol {
+                let symbol = self.dwarf.attr_string(&unit, symbol).ok()?;
+                return Some(demangle::demangle_linkage(symbol.slice()));
+            }
+            if let Some(name) = entry.attr_value(gimli::DW_AT_name) {
                 let name = self.dwarf.attr_string(&unit, name).ok()?;
-                return Some(demangle::demangle(name.slice()));
+                return Some(demangle::demangle_whole(name.slice()));
             }
             let next = entry
                 .attr_value(gimli::DW_AT_abstract_origin)
@@ -571,6 +571,7 @@ nop
 .uleb128 2; .uleb128 0x2e; .byte 1; .uleb128 0x11; .uleb128 1; .uleb128 0x12; .uleb128 7; .uleb128 0x31; .uleb128 0x13; .byte 0,0
 .uleb128 3; .uleb128 0x1d; .byte 1; .uleb128 0x31; .uleb128 0x13; .uleb128 0x11; .uleb128 1; .uleb128 0x12; .uleb128 7; .byte 0,0
 .uleb128 4; .uleb128 0x2e; .byte 0; .uleb128 0x03; .uleb128 0x08; .byte 0,0
+.uleb128 5; .uleb128 0x2e; .byte 0; .uleb128 0x6e; .uleb128 0x08; .byte 0,0
 .byte 0
 .section .debug_info,"",@progbits
 unit: .long 2f-1f
@@ -632,6 +633,30 @@ dropped: .uleb128 4; .string \"dropped\"
         let found = resolved(&data, &addresses, LONG);
 
         assert_eq!(found, [[("second".to_owned(), String::new(), 0)]]);
+    }
+
+    // Kills a function that loses a part of the name its source gives it, such as Zig's `cold` in
+    // `bench.cold`, and one that keeps what a compiler added to its symbol.
+    #[test]
+    fn only_what_a_compiler_added_to_a_symbol_is_cut() {
+        for (entry, name) in [
+            (".uleb128 4; .string \"main.cold.1\"", "main.cold.1"),
+            (".uleb128 5; .string \"bench.cold\"", "bench.cold"),
+            (".uleb128 5; .string \"leaf.memprof.1\"", "leaf"),
+            (".uleb128 5; .string \"leaf.cfi.cold.1\"", "leaf"),
+        ] {
+            let data = written(&format!(
+                "
+name: {entry}
+.uleb128 2; .quad _start; .quad 4096; .long name-unit
+.byte 0"
+            ));
+            let addresses = [code(&data)[7]];
+
+            let found = resolved(&data, &addresses, LONG);
+
+            assert_eq!(found, [[(name.to_owned(), String::new(), 0)]], "{entry}");
+        }
     }
 
     // Kills a search for a name that never ends.
