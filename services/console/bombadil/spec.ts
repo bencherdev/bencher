@@ -1269,6 +1269,13 @@ const compareHistory = registerCustomAction(
 	},
 );
 
+/** Brings the page's profile on screen, and says whether it has one. */
+const showProfile = (document: Document) => {
+	const profile = document.querySelector("#profile");
+	profile?.scrollIntoView({ behavior: "instant" });
+	return profile !== null;
+};
+
 /** Notes what the page shows once settled, then reloads it, unless it is not the address's page. */
 const reloadPage = registerCustomAction(
 	"reloadPage",
@@ -1276,9 +1283,7 @@ const reloadPage = registerCustomAction(
 		await quiet(document);
 		// A profile draws once its reader comes near it, and stays drawn after they
 		// leave, so only a place near it brings its view back.
-		const profile = document.querySelector("#profile");
-		if (profile) {
-			profile.scrollIntoView({ behavior: "instant" });
+		if (showProfile(document)) {
 			await quiet(document);
 		}
 		if (elsewhere(document, window)) {
@@ -1308,9 +1313,13 @@ const compareReload = registerCustomAction(
 			return;
 		}
 		// A plot draws once it is on screen, a reload may start at the top, and the
-		// page may still be too short for the place it was at.
-		const goBack = () =>
-			window.scrollTo({ top: check.scroll, behavior: "instant" });
+		// page may still be too short for the place it was at. More lines that load
+		// push a report's profile down, so a page goes back to the profile itself.
+		const goBack = () => {
+			if (!showProfile(document)) {
+				window.scrollTo({ top: check.scroll, behavior: "instant" });
+			}
+		};
 		goBack();
 		const deadline = performance.now() + SETTLE_MS;
 		let after = signatureOf(document, window);
