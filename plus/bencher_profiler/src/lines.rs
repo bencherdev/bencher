@@ -541,8 +541,6 @@ mod tests {
             .collect();
         addresses.sort_unstable();
         addresses.dedup();
-        let step = addresses.len().div_euclid(1000).max(1);
-        let addresses: Vec<u64> = addresses.into_iter().step_by(step).collect();
 
         let found = resolved(&data, &addresses, LONG);
         let expected = expected(&data, &addresses);
