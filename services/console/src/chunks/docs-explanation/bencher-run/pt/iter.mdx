@@ -6,3 +6,4 @@ Opcional: Número de iterações de execução. O padrão é `1`.
 Cada iteração é verificada separadamente, primeiro contra as iterações anteriores da mesma execução.
 Por isso, não a use com `--threshold-max-sample-size 1`: só a primeira iteração seria comparada com o Branch base.
 Na versão 0 do BMF, `--fold` primeiro reúne as iterações em 1 resultado, então lá você pode usar as duas.
+Um Relatório armazena as primeiras `1024` iterações, contadas depois de um `--fold`, e ignora o restante com um aviso.

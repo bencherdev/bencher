@@ -7,7 +7,7 @@ use bencher_json::{
     project::{measure::built_in, report::Adapter},
 };
 
-use crate::{Adaptable as _, Settings, v0_parser};
+use crate::{Adaptable as _, Settings, results::adapter_results::BenchmarkEntries, v0_parser};
 
 /// Where each harness's sample is, from the workspace root.
 pub const TOOL_OUTPUT: &str = "lib/bencher_adapter/tool_output";
@@ -177,7 +177,7 @@ impl Harness {
             .inner
             .values()
             .chain(results.nameless.as_ref().map(|nameless| &nameless.entries));
-        for metrics in entries.flat_map(|entry| entry.values()) {
+        for metrics in entries.flat_map(BenchmarkEntries::values) {
             for (measure, metric) in &metrics.inner {
                 measures
                     .entry(measure.to_string())

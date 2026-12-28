@@ -120,6 +120,7 @@ mod test_rust_gungraun_stdout_v1 {
         adapters::bmf_v1::test_util::{
             Expected, assert_ignores_average, assert_units, assert_variant, convert_v1, variants,
         },
+        results::adapter_results::BenchmarkEntries,
     };
 
     use super::AdapterRustGungraunStdoutV1;
@@ -382,7 +383,7 @@ mod test_rust_gungraun_stdout_v1 {
         let metrics = results
             .inner
             .values()
-            .flat_map(|variants| variants.values())
+            .flat_map(BenchmarkEntries::values)
             .next()
             .expect("a benchmark");
         assert!(metrics.inner.contains_key(&gungraun::SysCpuTime::name_id()));

@@ -39,7 +39,12 @@ use crate::{
             linked_repository::QueryLinkedRepository,
             report::{
                 QueryReport, ReportId, clear_results,
-                results::{ReportBmfVersion, counters::RunnerCounters, parse_payloads},
+                results::{
+                    ParseRecord, ReportBmfVersion,
+                    counters::RunnerCounters,
+                    held::{HeldResults, ReportLimits},
+                    reader::ResultsReader,
+                },
                 warning::ReportWarnings,
             },
         },
@@ -456,16 +461,7 @@ impl OutputParser {
         runs: &[JsonIterationOutput],
     ) -> Result<(), String> {
         for (iteration, run) in (iteration..).zip(runs) {
-            let payloads = self.payloads(run);
-            parse_payloads(
-                &payloads,
-                self.adapter,
-                &self.settings,
-                self.report_version,
-                &mut ReportWarnings::default(),
-            )
-            .await
-            .map_err(|e| {
+            self.parse_run(run).await.map_err(|e| {
                 format!(
                     "Failed to parse the output of iteration {iteration}: {}",
                     e.external_message
@@ -473,6 +469,15 @@ impl OutputParser {
             })?;
         }
         Ok(())
+    }
+
+    async fn parse_run(&self, run: &JsonIterationOutput) -> Result<ParseRecord, HttpError> {
+        let warnings = &mut ReportWarnings::default();
+        let mut reader =
+            ResultsReader::new(self.adapter, &self.settings, self.report_version, warnings);
+        let held = HeldResults::new(ReportLimits::MAX, None, self.report_version.version);
+        drop(reader.read_all(&[self.payloads(run)], held).await?);
+        reader.record(warnings)
     }
 
     /// A run's payloads: its files in the job's file order, or else its stdout.

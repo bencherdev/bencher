@@ -30,6 +30,12 @@
 - 参数按照 [RFC 8785][rfc 8785] 进行规范化，
   因此键的顺序无关紧要，`16`、`16.0` 和 `1.6e1` 是相同的值。
 
+一份报告最多存储 `1024` 次迭代（在折叠之后计数）和 `65536` 行：
+每个指标为一行，检查该指标的每个[阈值][threshold]再加一行。
+报告按顺序存储各次迭代，并在每次迭代中始终以相同的顺序存储基准、它们的变体和度量。
+一个度量要么连同其所有指标一起存储，要么完全不存储。
+从第一个放不下的度量开始，其后的全部内容都会被跳过。
+
 超出限制的基准、度量或指标名称会被跳过，
 参数超出限制的变体也会被跳过，
 报告会在其警告中统计每一项。
@@ -41,6 +47,7 @@
 [suppressing alerts]: /zh/docs/concepts/thresholds/#suppressing-alerts
 [measure]: /zh/docs/concepts/benchmarking/#measure
 [metric]: /zh/docs/concepts/benchmarking/#metric
+[threshold]: /zh/docs/concepts/thresholds/
 [parameters]: /zh/docs/concepts/benchmarking/#parameters
 [job]: /zh/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

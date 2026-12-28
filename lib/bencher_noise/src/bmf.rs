@@ -1,6 +1,5 @@
 use bencher_adapter::{
-    JsonV0Measures, JsonV0Results, JsonV1Measures, JsonV1Results, JsonV1Variant,
-    results::adapter_metrics::NamedMap,
+    JsonV0Measures, JsonV0Results, JsonV1Measures, JsonV1Metrics, JsonV1Results, JsonV1Variant,
 };
 use bencher_json::{
     BenchmarkNameId, JsonNewMetric, MeasureNameId, MetricName, ParameterSet,
@@ -106,7 +105,7 @@ fn insert_v1(
     Ok(())
 }
 
-fn named<const N: usize>(metrics: [(&str, f64); N]) -> Result<NamedMap, NoiseError> {
+fn named<const N: usize>(metrics: [(&str, f64); N]) -> Result<JsonV1Metrics, NoiseError> {
     metrics
         .into_iter()
         .map(|(name, value)| {

@@ -30,6 +30,12 @@ Les [Métriques][metric] et les [Paramètres][parameters] ont ces limites :
 - Les Paramètres sont canonisés selon la [RFC 8785][rfc 8785],
   donc l'ordre de leurs clés n'a pas d'importance, et `16`, `16.0` et `1.6e1` sont la même valeur.
 
+Un Rapport stocke au plus `1024` itérations, comptées après un fold, et `65536` lignes :
+chaque Métrique est une ligne, et chaque [Seuil][threshold] qui la vérifie en est une de plus.
+Il prend les itérations dans l'ordre et, dans chacune, les Benchmarks, leurs Variantes et leurs Mesures, toujours dans le même ordre.
+Une Mesure est stockée avec toutes ses Métriques ou pas du tout.
+Tout est ignoré à partir de la première qui ne tient plus.
+
 Un nom de Benchmark, de Mesure ou de Métrique qui dépasse ses limites est ignoré,
 tout comme une Variante dont les Paramètres dépassent les leurs,
 et le Rapport compte chacun d'eux dans ses avertissements.
@@ -41,6 +47,7 @@ Une Métrique dont la valeur n'est pas un nombre fait échouer toute la charge u
 [suppressing alerts]: /fr/docs/concepts/thresholds/#suppressing-alerts
 [measure]: /fr/docs/concepts/benchmarking/#measure
 [metric]: /fr/docs/concepts/benchmarking/#metric
+[threshold]: /fr/docs/concepts/thresholds/
 [parameters]: /fr/docs/concepts/benchmarking/#parameters
 [job]: /fr/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

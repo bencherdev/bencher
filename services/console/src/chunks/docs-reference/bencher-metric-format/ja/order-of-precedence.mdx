@@ -30,6 +30,12 @@
 - パラメータは [RFC 8785][rfc 8785] で正規化されます。
   そのため、キーの順序は関係なく、`16`、`16.0`、`1.6e1` は同じ値です。
 
+レポートが保存するのは、フォールドの後に数えて最大 `1024` イテレーションと `65536` 行です。
+各メトリックが1行で、それをチェックする各[しきい値][threshold]がさらに1行です。
+イテレーションは順番に、各イテレーションの中ではベンチマーク、そのバリアント、そのメジャーが常に同じ順序で保存されます。
+メジャーは、すべてのメトリックとともに保存されるか、まったく保存されないかのどちらかです。
+収まらない最初のメジャー以降は、すべてスキップされます。
+
 制限を満たさないベンチマーク、メジャー、またはメトリックの名前はスキップされます。
 パラメータが制限を満たさないバリアントも同様にスキップされ、
 レポートはそれぞれを警告の件数に数えます。
@@ -41,6 +47,7 @@
 [suppressing alerts]: /ja/docs/concepts/thresholds/#suppressing-alerts
 [measure]: /ja/docs/concepts/benchmarking/#measure
 [metric]: /ja/docs/concepts/benchmarking/#metric
+[threshold]: /ja/docs/concepts/thresholds/
 [parameters]: /ja/docs/concepts/benchmarking/#parameters
 [job]: /ja/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

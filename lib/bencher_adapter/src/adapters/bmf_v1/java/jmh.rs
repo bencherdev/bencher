@@ -389,7 +389,7 @@ mod test_java_jmh_v1 {
             },
         },
         error::JmhLookalike,
-        results::adapter_results::{AdapterResults, Skipped},
+        results::adapter_results::{AdapterResults, BenchmarkEntries, Skipped},
     };
 
     /// The percentiles JMH writes, in its order.
@@ -960,7 +960,7 @@ mod test_java_jmh_v1 {
             results
                 .inner
                 .values()
-                .flat_map(|variants| variants.values())
+                .flat_map(BenchmarkEntries::values)
                 .flat_map(|metrics| metrics.inner.iter())
                 .filter(|(name, _)| name.to_string() == measure)
                 .flat_map(|(_, metric)| metric.inner.keys().map(ToString::to_string))

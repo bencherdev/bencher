@@ -6,3 +6,4 @@ Optional: Number of run iterations. The default is `1`.
 Each iteration is checked on its own, against the earlier iterations of the same run first.
 So do not use it with `--threshold-max-sample-size 1`: only the first iteration would be compared with the base Branch.
 At BMF version 0, `--fold` makes 1 result of the iterations first, so there you can use both.
+A Report stores the first `1024` iterations, counted after a `--fold`, and skips the rest with a warning.

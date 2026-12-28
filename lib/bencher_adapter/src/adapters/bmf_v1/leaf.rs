@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, MeasureNameId, MetricName, ParameterSet,
     ParameterSetInput, project::report::Adapter,
@@ -8,7 +6,9 @@ use bencher_valid::ParameterValue;
 
 use crate::results::{
     adapter_metrics::AdapterMetrics,
-    adapter_results::{AdapterResults, MeasureUnits, NamelessBenchmark, ResultsMap, Skipped},
+    adapter_results::{
+        AdapterResults, BenchmarkEntries, MeasureUnits, NamelessBenchmark, ResultsMap, Skipped,
+    },
 };
 
 /// The results one version 1 leaf builds, counting what it skips.
@@ -31,8 +31,7 @@ impl LeafResults {
             .inner
             .entry(BenchmarkNameId::new_name(benchmark))
             .or_default()
-            .entry(parameters)
-            .or_default();
+            .or_default(parameters);
         Variant {
             metrics,
             skipped: &mut self.skipped,
@@ -55,7 +54,7 @@ impl LeafResults {
             return None;
         }
         Some(Variant {
-            metrics: variants.entry(parameters).or_default(),
+            metrics: variants.or_default(parameters),
             skipped: &mut self.skipped,
             units: &mut self.units,
         })
@@ -72,11 +71,10 @@ impl LeafResults {
             .nameless
             .get_or_insert_with(|| NamelessBenchmark {
                 harness,
-                entries: BTreeMap::new(),
+                entries: BenchmarkEntries::default(),
             })
             .entries
-            .entry(parameters)
-            .or_default();
+            .or_default(parameters);
         Variant {
             metrics,
             skipped: &mut self.skipped,
@@ -153,8 +151,7 @@ impl Variant<'_> {
         };
         self.metrics
             .inner
-            .entry(measure)
-            .or_default()
+            .or_default(measure)
             .inner
             .insert(metric, value.into());
     }
@@ -214,7 +211,7 @@ mod test_leaf {
     use pretty_assertions::assert_eq;
     use serde_json::{Value, json};
 
-    use super::{LeafResults, shared_value};
+    use super::{BenchmarkEntries, LeafResults, shared_value};
 
     /// Kills a limit on a metric's name that is off by one or missing.
     #[test]
@@ -229,7 +226,7 @@ mod test_leaf {
         let names: Vec<_> = results
             .inner
             .values()
-            .flat_map(|variants| variants.values())
+            .flat_map(BenchmarkEntries::values)
             .flat_map(|metrics| metrics.inner.values())
             .flat_map(|metrics| metrics.inner.keys().map(ToString::to_string))
             .collect();

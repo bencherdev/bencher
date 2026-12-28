@@ -4,7 +4,10 @@ use bencher_json::{BenchmarkNameId, JsonNewMetric, MeasureNameId, ParameterSet};
 
 use crate::{
     Adaptable, Settings,
-    results::adapter_results::{AdapterResults, ResultsMap},
+    results::{
+        adapter_metrics::MetricsMap,
+        adapter_results::{AdapterResults, ResultsMap},
+    },
 };
 
 /// The BMF v0 wire shape: a benchmark name maps to its measures,
@@ -36,7 +39,7 @@ fn from_wire(results: JsonV0Results) -> AdapterResults {
             let metrics = measures
                 .into_iter()
                 .map(|(measure, metric)| (measure, metric.into()))
-                .collect::<HashMap<_, _>>();
+                .collect::<MetricsMap>();
             (
                 benchmark,
                 std::iter::once((ParameterSet::default(), metrics.into())).collect(),

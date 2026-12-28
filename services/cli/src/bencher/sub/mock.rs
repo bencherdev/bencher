@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
 use bencher_adapter::{
-    JsonV0Measures, JsonV0Results, JsonV1Measures, JsonV1Results, JsonV1Variant,
-    results::adapter_metrics::NamedMap,
+    JsonV0Measures, JsonV0Results, JsonV1Measures, JsonV1Metrics, JsonV1Results, JsonV1Variant,
 };
 use bencher_json::{
     BenchmarkNameId, BmfVersion, JsonNewMetric, MeasureNameId, MetricName, ParameterSet,
@@ -166,7 +165,7 @@ impl Mock {
                     let value = sampler.sample(c)?;
                     measures.insert(
                         measure.clone(),
-                        NamedMap::from([(MetricName::value(), value.into())]),
+                        JsonV1Metrics::from([(MetricName::value(), value.into())]),
                     );
                 }
                 entries.push(JsonV1Variant {

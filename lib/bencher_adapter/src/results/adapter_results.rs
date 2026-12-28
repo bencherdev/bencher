@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, btree_map};
+use std::collections::{BTreeMap, HashMap};
 
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BenchmarkPrefix, BmfVersion, JsonNewMetric, MeasureNameId,
@@ -10,8 +10,8 @@ use bencher_json::{
 };
 
 use super::{
-    adapter_metrics::{AdapterMetric, AdapterMetrics, MetricsMap},
-    foldable::{FoldableMap, FoldableResults},
+    adapter_metrics::{AdapterMetric, AdapterMetrics},
+    small_map::SmallMap,
 };
 
 /// Everything one results payload reported.
@@ -36,7 +36,7 @@ pub struct AdapterResults {
     pub units: MeasureUnits,
 }
 
-pub type ResultsMap = HashMap<BenchmarkNameId, BenchmarkEntries>;
+pub type ResultsMap = BTreeMap<BenchmarkNameId, BenchmarkEntries>;
 
 /// A benchmark with no name of its own, named by the run's benchmark prefix trimmed of trailing
 /// whitespace, else by its harness.
@@ -94,7 +94,7 @@ impl std::ops::Add for Skipped {
 ///
 /// Empty parameters are the key every BMF v0 adapter uses, since a v0
 /// payload only ever reports one variant per benchmark.
-pub type BenchmarkEntries = BTreeMap<ParameterSet, AdapterMetrics>;
+pub type BenchmarkEntries = SmallMap<ParameterSet, AdapterMetrics>;
 
 impl From<ResultsMap> for AdapterResults {
     fn from(inner: ResultsMap) -> Self {
@@ -109,28 +109,6 @@ impl From<ResultsMap> for AdapterResults {
     }
 }
 
-/// Folded results are BMF v0 again, with each metric triple spelled back out as
-/// its conventional names.
-///
-/// The round trip through [`AdapterResults::into_foldable`] and back is lossless
-/// because fold only ever runs on a v0 payload, which is exactly this shape.
-impl From<FoldableResults> for AdapterResults {
-    fn from(results: FoldableResults) -> Self {
-        let mut results_map = ResultsMap::new();
-        for ((benchmark, parameters), metrics) in results.inner {
-            let metrics = metrics
-                .into_iter()
-                .map(|(measure, metric)| (measure, AdapterMetric::from(metric)))
-                .collect::<MetricsMap>();
-            results_map
-                .entry(benchmark)
-                .or_default()
-                .insert(parameters, metrics.into());
-        }
-        results_map.into()
-    }
-}
-
 /// The metrics of a benchmark's empty variant, created if absent.
 ///
 /// Every adapter but `json_v1` reports one variant per benchmark and does not
@@ -139,8 +117,7 @@ fn empty_set(results_map: &mut ResultsMap, benchmark_name: BenchmarkName) -> &mu
     results_map
         .entry(BenchmarkNameId::new_name(benchmark_name))
         .or_default()
-        .entry(ParameterSet::default())
-        .or_default()
+        .or_default(ParameterSet::default())
 }
 
 #[derive(Debug, Clone)]
@@ -466,7 +443,9 @@ impl AdapterResults {
             .flat_map(|metrics| metrics.inner.keys())
     }
 
-    pub(crate) fn retain_measures<F>(&mut self, keep: &F)
+    /// Keep only the measures `keep` holds to, and drop each variant and benchmark that held
+    /// measures and holds none once they are gone.
+    pub fn retain_measures<F>(&mut self, keep: &F)
     where
         F: Fn(&MeasureNameId) -> bool,
     {
@@ -477,6 +456,17 @@ impl AdapterResults {
         {
             self.nameless = None;
         }
+        self.retain_units();
+    }
+
+    /// Keep only the units of the measures that these results hold, and only the room that those
+    /// take.
+    pub fn retain_units(&mut self) {
+        let mut units = std::mem::take(&mut self.units);
+        self.units = self
+            .measures()
+            .filter_map(|measure| units.remove_entry(measure))
+            .collect();
     }
 
     pub(crate) fn prefix_benchmarks(&mut self, prefix: &BenchmarkPrefix) {
@@ -509,10 +499,10 @@ impl AdapterResults {
             .entry(BenchmarkNameId::new_name(name))
             .or_default();
         for (parameters, metrics) in entries {
-            if let btree_map::Entry::Vacant(variant) = variants.entry(parameters) {
-                variant.insert(metrics);
-            } else {
+            if variants.contains_key(&parameters) {
                 self.skipped.variants += 1;
+            } else {
+                variants.insert(parameters, metrics);
             }
         }
     }
@@ -522,27 +512,6 @@ impl AdapterResults {
         self.inner
             .values()
             .chain(self.nameless.iter().map(|nameless| &nameless.entries))
-    }
-
-    /// Whether these results are a BMF v0 payload, which is what fold operates on.
-    pub(crate) fn is_foldable(&self) -> bool {
-        self.version == BmfVersion::V0
-    }
-
-    /// The BMF v0 view of these results, only ever taken once [`Self::is_foldable`] holds.
-    pub(crate) fn into_foldable(self) -> FoldableResults {
-        let mut fold_map = FoldableMap::with_capacity(self.inner.len());
-        for (benchmark, entries) in self.inner {
-            for (parameters, metrics) in entries {
-                let metrics = metrics
-                    .inner
-                    .into_iter()
-                    .filter_map(|(measure, metric)| Some((measure, metric.triple()?)))
-                    .collect();
-                fold_map.insert((benchmark.clone(), parameters), metrics);
-            }
-        }
-        fold_map.into()
     }
 
     /// Merge the results of a later payload of the same iteration into these, and return how
@@ -573,7 +542,7 @@ impl AdapterResults {
         for (benchmark, entries) in inner {
             let held_entries = self.inner.entry(benchmark).or_default();
             for (parameters, metrics) in entries {
-                let held_metrics = held_entries.entry(parameters).or_default();
+                let held_metrics = held_entries.or_default(parameters);
                 for (measure, metric) in metrics.inner {
                     let Some(held_metric) = held_metrics.inner.get_mut(&measure) else {
                         held_metrics.inner.insert(measure, metric);
@@ -595,6 +564,53 @@ impl AdapterResults {
         replaced
     }
 
+    /// Keep the first results whose rows fit in the `left` rows, and return what is cut, counted as
+    /// skipped. They are taken by benchmark, variant, and measure, and the first that does not fit
+    /// ends them, so the same results are always cut the same.
+    ///
+    /// `rows` is how many rows a measure takes, which it takes all or none of. A benchmark, a
+    /// variant, or a measure that holds nothing still takes 1, so there is no end of them either.
+    /// The benchmarks are named first, so there is no nameless one.
+    pub fn cut<F>(&mut self, left: &mut usize, rows: F) -> Skipped
+    where
+        F: Fn(&ParameterSet, &MeasureNameId, &AdapterMetric) -> usize,
+    {
+        debug_assert!(
+            self.nameless.is_none(),
+            "results are cut once their benchmarks are named"
+        );
+        let mut cut = Skipped::default();
+        self.inner.retain(|_, entries| {
+            if entries.is_empty() {
+                return takes(left, 1) || {
+                    cut.benchmarks += 1;
+                    false
+                };
+            }
+            entries.retain(|parameters, metrics| {
+                if metrics.inner.is_empty() {
+                    return takes(left, 1) || {
+                        cut.variants += 1;
+                        false
+                    };
+                }
+                metrics.inner.retain(|measure, metric| {
+                    let kept = takes(left, rows(parameters, measure, metric).max(1));
+                    if !kept && metric.inner.is_empty() {
+                        cut.measures += 1;
+                    } else if !kept {
+                        cut.metrics += metric.inner.len();
+                    }
+                    kept
+                });
+                !metrics.inner.is_empty()
+            });
+            !entries.is_empty()
+        });
+        self.retain_units();
+        cut
+    }
+
     /// Cut every measure to the per measure cap, counting each name cut as skipped.
     pub(crate) fn truncate(&mut self) {
         for metric in self
@@ -605,12 +621,20 @@ impl AdapterResults {
                     .iter_mut()
                     .map(|nameless| &mut nameless.entries),
             )
-            .flat_map(BTreeMap::values_mut)
+            .flat_map(BenchmarkEntries::values_mut)
             .flat_map(|metrics| metrics.inner.values_mut())
         {
             self.skipped.metrics += metric.truncate();
         }
     }
+}
+
+/// Take `rows` of the `left` rows, or all that is left when they do not fit. Returns whether they
+/// fit.
+fn takes(left: &mut usize, rows: usize) -> bool {
+    let rest = left.checked_sub(rows);
+    *left = rest.unwrap_or_default();
+    rest.is_some()
 }
 
 /// Keep only the measures `keep` holds to, and whether the benchmark stays: one that held variants

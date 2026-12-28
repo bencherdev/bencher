@@ -1148,7 +1148,9 @@ fn branch_keys(
             near = near.filter(near_report.field(schema::report::end_time).ge(time));
         }
         if let Some(time) = starts_before {
-            near = near.filter(near_report.field(schema::report::start_time).le(time));
+            // Of the project's reports, most start before the end of a recent run's window, and few
+            // end after its start, so SQLite should read them by their end.
+            near = near.filter((near_report.field(schema::report::start_time) + 0).le(time));
         }
         // The `+ 0` reads each candidate by its version rather than every report of the branch.
         schema::report::table

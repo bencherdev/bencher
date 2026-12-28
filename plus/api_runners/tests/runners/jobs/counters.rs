@@ -683,6 +683,94 @@ async fn a_count_that_some_execution_lacks_is_stored_with_no_fold() {
     }
 }
 
+/// The counts of a run that is past the limit of a report's iterations are skipped with the run's
+/// own results, and the warning counts both.
+///
+/// Kills: counts that are stored past the limit, and counts that are let go of in silence.
+#[tokio::test]
+async fn counts_of_runs_past_the_limit_are_skipped() {
+    let runs = 0..1_026u16;
+    let results = runs
+        .clone()
+        .map(|run| {
+            counted(
+                stdout(&v0("bench", "latency", f64::from(run))),
+                &[
+                    counter(CounterEvent::Instructions, CounterRing::User, 0, run.into()),
+                    counter(CounterEvent::Cycles, CounterRing::User, 0, run.into()),
+                ],
+            )
+        })
+        .collect();
+    let (server, report_id, job_uuid) = run_job("past-iterations", results).await;
+
+    assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
+    let expected: Vec<_> = runs
+        .take(1_024)
+        .flat_map(|run| {
+            [
+                ("bench", "latency"),
+                ("my-project/client", "cycles"),
+                ("my-project/client", "instructions"),
+            ]
+            .map(|(benchmark, measure)| value(run.into(), benchmark, measure, run.into()))
+        })
+        .collect();
+    assert_eq!(stored(&server, report_id), expected);
+    assert_eq!(
+        warnings(&server, report_id),
+        [(ReportWarningResource::Metric, ReportWarningAction::Skip, 6)]
+    );
+}
+
+/// The first measure that does not fit in a report's rows ends the report, for a count after it
+/// too, though that would fit. The job's own results take 65,520 of the 65,536 rows, and then 32
+/// more do not fit.
+///
+/// Kills: a job's own results that are cut as if no counts came after them.
+#[tokio::test]
+async fn a_count_after_the_first_measure_that_does_not_fit_is_skipped() {
+    let variant = |line: usize, metrics: Vec<usize>| {
+        let measures: serde_json::Map<_, _> = metrics
+            .into_iter()
+            .enumerate()
+            .map(|(measure, metrics)| {
+                let metrics: serde_json::Map<_, _> = (0..metrics)
+                    .map(|metric| (format!("m{metric}"), serde_json::json!(1)))
+                    .collect();
+                (format!("measure-{measure:02}"), metrics.into())
+            })
+            .collect();
+        serde_json::json!({ "parameters": { "line": format!("{line:02}") }, "measures": measures })
+    };
+    let variants: Vec<_> = (0..63)
+        .map(|line| variant(line, vec![32; 32]))
+        .chain([
+            variant(63, [vec![32; 31], vec![16]].concat()),
+            variant(64, vec![32]),
+        ])
+        .collect();
+    let own = stdout(&serde_json::json!({ "bench": variants }).to_string());
+    let count = counter(CounterEvent::Instructions, CounterRing::User, 0, 1);
+    let silent = JsonIterationOutput {
+        stdout: None,
+        ..counted(stdout(""), &[count])
+    };
+    let (server, report_id, job_uuid) = run_job_at("past-rows", Some(1), vec![own, silent]).await;
+
+    assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
+    let stored = stored(&server, report_id);
+    assert_eq!(stored.len(), (1 << 16) - 16);
+    assert!(
+        stored.iter().all(|(iteration, ..)| *iteration == 0),
+        "the count is stored"
+    );
+    assert_eq!(
+        warnings(&server, report_id),
+        [(ReportWarningResource::Metric, ReportWarningAction::Skip, 33)]
+    );
+}
+
 /// At BMF version 1, a count whose measure the creation ceiling refuses writes no row, with or
 /// without a fold, for a job that printed nothing.
 ///
@@ -763,6 +851,23 @@ async fn a_fold_at_version_1_leaves_the_counts_and_warns_once() {
             );
         }
     }
+}
+
+/// Kills: a warning of a fold at version 1 that had nothing to fold.
+#[tokio::test]
+async fn a_fold_of_nothing_warns_of_nothing() {
+    let project = Project::new("fold-nothing").await;
+    let silent = JsonIterationOutput {
+        stdout: None,
+        ..stdout("")
+    };
+    let config = serde_json::json!({ "image": IMAGE, "fold": "mean" });
+    let job_uuid = project
+        .process(project.report_id, Some(1), config, vec![silent])
+        .await;
+
+    assert_eq!(get_status(&project.server, job_uuid), JobStatus::Processed);
+    assert_eq!(warnings(&project.server, project.report_id), Vec::new());
 }
 
 /// Each line of counts is one active series, however many executions and reports hold it.

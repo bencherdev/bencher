@@ -9,7 +9,7 @@
 //! long part, such as a suite's name or a parameter's value.
 //!
 //! The work is the bytes that the parse allocates, which count every copy and are the same on
-//! every run.
+//! every run. The memory is the most of them that are held at the same time.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -17,7 +17,7 @@ use std::{
     fs,
 };
 
-use bencher_adapter::{Adaptable as _, AdapterResultsArray, Settings};
+use bencher_adapter::{Adaptable as _, AdapterResults, AdapterResultsArray, Folding, Settings};
 use bencher_json::{
     BmfVersion,
     project::report::{Adapter, JsonFold},
@@ -27,9 +27,11 @@ use serde_json::{Value, json};
 
 thread_local! {
     static ALLOCATED: Cell<usize> = const { Cell::new(0) };
+    static HELD: Cell<usize> = const { Cell::new(0) };
+    static MOST_HELD: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The system's allocator, counting the bytes each thread asks for.
+/// The system's allocator, counting the bytes each thread asks for and holds.
 struct Counting;
 
 #[expect(unsafe_code, reason = "an allocator is unsafe to implement")]
@@ -37,11 +39,15 @@ struct Counting;
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATED.set(ALLOCATED.get() + layout.size());
+        HELD.set(HELD.get() + layout.size());
+        MOST_HELD.set(MOST_HELD.get().max(HELD.get()));
         // SAFETY: the caller keeps the contract of `alloc`.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // Another thread may have asked for what this one gives back.
+        HELD.set(HELD.get().saturating_sub(layout.size()));
         // SAFETY: the caller keeps the contract of `dealloc`, and `ptr` is from `System`.
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -55,6 +61,14 @@ fn allocated<T, F: FnOnce() -> T>(work: F) -> usize {
     let before = ALLOCATED.get();
     drop(work());
     ALLOCATED.get() - before
+}
+
+/// The most bytes that `work` holds at the same time, its output among them.
+fn most_held<T, F: FnOnce() -> T>(work: F) -> usize {
+    let before = HELD.get();
+    MOST_HELD.set(before);
+    drop(work());
+    MOST_HELD.get() - before
 }
 
 /// An input with about `size` bytes of results, which all share one part.
@@ -163,6 +177,105 @@ fn shared_parts_are_not_copied_for_each_result() {
     assert_eq!(superlinear, Vec::<String>::new());
 }
 
+/// Payloads of as many results as their size has room for, in the shortest form that each takes.
+const SHORT_RESULTS: [(&str, Adapter, BmfVersion, Input); 5] = [
+    ("benchmarks", Adapter::Json, BmfVersion::V0, |_, size| {
+        let results = results(size, |index| {
+            format!(r#""{index:x}":{{"m":{{"value":1}}}}"#)
+        });
+        format!("{{{}}}", results.join(","))
+    }),
+    ("measures", Adapter::Json, BmfVersion::V0, |_, size| {
+        let results = results(size, |index| format!(r#""{index:x}":{{"value":1}}"#));
+        format!(r#"{{"b":{{{}}}}}"#, results.join(","))
+    }),
+    ("benchmarks", Adapter::Json, BmfVersion::V1, |_, size| {
+        let results = results(size, |index| {
+            format!(r#""{index:x}":[{{"measures":{{"m":{{"v":1}}}}}}]"#)
+        });
+        format!("{{{}}}", results.join(","))
+    }),
+    ("variants", Adapter::Json, BmfVersion::V1, |_, size| {
+        let results = results(size, |index| {
+            format!(r#"{{"parameters":{{"p":{index}}},"measures":{{"m":{{"v":1}}}}}}"#)
+        });
+        format!(r#"{{"b":[{}]}}"#, results.join(","))
+    }),
+    ("benchmarks", Adapter::GoBench, BmfVersion::V0, |_, size| {
+        results(size, |index| format!("BenchmarkB{index:x} 1 1 ns/op\n")).concat()
+    }),
+];
+
+/// How many times its own size a payload may hold in memory while it is parsed, its results
+/// included.
+const MAX_HELD: usize = 64;
+
+/// Kills results that hold each benchmark, variant, or measure in a map with room for many more.
+#[test]
+fn results_take_little_more_than_their_entries() {
+    let mut large = Vec::new();
+    for (part, adapter, bmf_version, input) in SHORT_RESULTS.into_iter().chain(SHARED_PARTS) {
+        let input = input("7", 1 << 17);
+        let settings = Settings::new(None, bmf_version);
+        let held = most_held(|| AdapterResultsArray::new(&[&input], adapter, settings).unwrap());
+        if held > MAX_HELD * input.len() {
+            large.push(format!(
+                "{adapter} {part} at version {bmf_version}: {} times its size",
+                held.div_euclid(input.len())
+            ));
+        }
+    }
+    assert_eq!(large, Vec::<String>::new());
+}
+
+/// Drops all of the results but 1 measure.
+type DropMost = fn(&mut AdapterResults);
+
+/// Kills the units of measures that a filter or a cut dropped, or the room that they took.
+#[test]
+fn results_hold_nothing_of_what_is_dropped() {
+    let units = results(1 << 15, |index| format!(" 1 u{index:x}")).concat();
+    let input = format!("BenchmarkB 1 1 ns/op{units}\n");
+    let drops: [(&str, DropMost); 2] = [
+        ("filter", |results| {
+            results.retain_measures(&|measure| measure.to_string() == "latency");
+        }),
+        ("cut", |results| {
+            results.cut(&mut 1, |_, _, metric| metric.inner.len());
+        }),
+    ];
+    for (part, drop_most) in drops {
+        let before = HELD.get();
+        let settings = Settings::new(None, BmfVersion::V1);
+        let mut results = Adapter::GoBench.convert(&input, settings).unwrap();
+        let whole = HELD.get() - before;
+        assert!(whole > 1 << 18, "{whole} bytes are held before the {part}");
+        drop_most(&mut results);
+        let held = HELD.get() - before;
+        assert!(held < 1 << 11, "{held} bytes are held after the {part}");
+        assert!(results.has_metrics(), "nothing is left after the {part}");
+    }
+}
+
+/// Kills a map of results that copies all that it holds for each further entry.
+#[test]
+fn results_cost_their_own_size() {
+    let mut superlinear = Vec::new();
+    for (part, adapter, bmf_version, input) in SHORT_RESULTS.into_iter().chain(SHARED_PARTS) {
+        let settings = Settings::new(None, bmf_version);
+        let [small, large] = [1 << 14, 1 << 16].map(|size| {
+            let input = input("7", size);
+            allocated(|| adapter.convert(&input, settings).unwrap())
+        });
+        if large > MAX_GROWTH * small {
+            superlinear.push(format!(
+                "{adapter} {part} at version {bmf_version}: {small} to {large}"
+            ));
+        }
+    }
+    assert_eq!(superlinear, Vec::<String>::new());
+}
+
 /// A table whose rows and columns each grow in line with `size`.
 type Table = fn(size: usize) -> String;
 
@@ -232,11 +345,14 @@ fn fold_costs_the_size_of_its_payloads() {
         let benchmarks = format!("{{{benchmarks}}}");
         let mut payloads = vec![benchmarks.as_str()];
         payloads.resize(count, "{}");
-        let results = AdapterResultsArray::new(&payloads, Adapter::JsonV0, Settings::default())
-            .unwrap()
-            .foldable()
-            .unwrap();
-        allocated(|| results.fold(JsonFold::Mean))
+        let results = AdapterResultsArray::new(&payloads, Adapter::JsonV0, Settings::default());
+        let mut folding = Folding::new(JsonFold::Mean, BmfVersion::V0, count).unwrap();
+        allocated(|| {
+            for results in results.unwrap().inner {
+                folding.add(results);
+            }
+            folding.finish()
+        })
     };
     let (small, large) = (fold(256), fold(1_024));
     assert!(

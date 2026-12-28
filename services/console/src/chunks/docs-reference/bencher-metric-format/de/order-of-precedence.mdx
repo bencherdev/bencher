@@ -30,6 +30,12 @@ Für [Metriken][metric] und [Parameter][parameters] gelten diese Grenzen:
 - Parameter werden nach [RFC 8785][rfc 8785] kanonisiert,
   daher spielt die Reihenfolge ihrer Schlüssel keine Rolle, und `16`, `16.0` und `1.6e1` sind derselbe Wert.
 
+Ein Bericht speichert höchstens `1024` Iterationen, gezählt nach einem Fold, und `65536` Zeilen:
+Jede Metrik ist eine Zeile, und jeder [Schwellenwert][threshold], der sie prüft, ist eine weitere.
+Er nimmt die Iterationen der Reihe nach und in jeder die Benchmarks, ihre Varianten und ihre Measures, immer in derselben Reihenfolge.
+Eine Measure wird mit allen ihren Metriken gespeichert oder gar nicht.
+Alles ab der ersten, die nicht mehr passt, wird übersprungen.
+
 Ein Benchmark-, Measure- oder Metrikname, der seine Grenzen verletzt, wird übersprungen,
 ebenso eine Variante, deren Parameter ihre Grenzen verletzen,
 und der Bericht zählt jeden davon in seinen Warnungen.
@@ -41,6 +47,7 @@ Eine Metrik, deren Wert keine Zahl ist, lässt die gesamte Nutzlast scheitern.
 [suppressing alerts]: /de/docs/concepts/thresholds/#alarme-unterdrücken
 [measure]: /de/docs/concepts/benchmarking/#measure
 [metric]: /de/docs/concepts/benchmarking/#metric
+[threshold]: /de/docs/concepts/thresholds/
 [parameters]: /de/docs/concepts/benchmarking/#parameters
 [job]: /de/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

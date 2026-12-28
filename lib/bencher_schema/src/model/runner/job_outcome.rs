@@ -80,7 +80,8 @@ const SETTLE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// How many jobs the server works on at the same time from its own looks, each with its whole output
 /// in memory. This is the fewest with which 1 slow job holds up no other: [`max_output_bytes`] bounds
-/// only the stored bytes of an output, and its parsed results take many times more.
+/// only the stored bytes of an output, and the iteration of it that is parsed takes many times its
+/// own bytes.
 const JOBS_AT_ONCE: usize = 2;
 
 /// Look at the server's jobs every [`SETTLE_INTERVAL`] until its shutdown, and work on those found.

@@ -440,7 +440,10 @@ pub(crate) mod test_util {
     };
     use pretty_assertions::assert_eq;
 
-    use crate::{Adaptable as _, Settings, results::adapter_results::AdapterResults};
+    use crate::{
+        Adaptable as _, Settings,
+        results::adapter_results::{AdapterResults, BenchmarkEntries},
+    };
 
     /// A measure and every metric expected under it.
     pub(crate) type Expected = (&'static str, Vec<(&'static str, f64)>);
@@ -524,7 +527,7 @@ pub(crate) mod test_util {
 
     /// How many variants the results hold across every benchmark.
     pub(crate) fn variants(results: &AdapterResults) -> usize {
-        results.inner.values().map(BTreeMap::len).sum()
+        results.inner.values().map(BenchmarkEntries::len).sum()
     }
 
     /// The variant's metric is the expected value to within floating point rounding.

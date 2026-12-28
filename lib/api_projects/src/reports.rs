@@ -41,7 +41,7 @@ use bencher_schema::{
 };
 use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
-    OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _, sqlite::Sqlite,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
@@ -153,9 +153,7 @@ pub async fn get_ls_inner(
         api_actor,
     )?;
 
-    let reports = get_ls_query(&query_project, &pagination_params, &query_params)
-        .offset(pagination_params.offset())
-        .limit(pagination_params.limit())
+    let reports = page_query(&query_project, &pagination_params, &query_params)
         .load(actor_conn!(context, api_actor))
         .map_err(resource_not_found_err!(
             Report,
@@ -239,6 +237,46 @@ async fn page_json(
     Ok(json_reports)
 }
 
+/// Sort reports by date time, and those of the same times by their ID, so that they have 1 order
+/// over all pages.
+macro_rules! order_reports {
+    ($query:expr, $pagination_params:expr) => {
+        match $pagination_params.order() {
+            ProjReportsSort::DateTime => match $pagination_params.direction {
+                Some(JsonDirection::Asc) => $query.order((
+                    schema::report::start_time.asc(),
+                    schema::report::end_time.asc(),
+                    schema::report::created.asc(),
+                    schema::report::id.asc(),
+                )),
+                Some(JsonDirection::Desc) | None => $query.order((
+                    schema::report::start_time.desc(),
+                    schema::report::end_time.desc(),
+                    schema::report::created.desc(),
+                    schema::report::id.asc(),
+                )),
+            },
+        }
+    };
+}
+
+/// The reports of a page. The index that the list is read from holds no more of a report than says
+/// where it is in the list, so only those of the page are read whole.
+fn page_query<'q>(
+    query_project: &'q QueryProject,
+    pagination_params: &ProjReportsPagination,
+    query_params: &'q JsonReportQuery,
+) -> schema::report::BoxedQuery<'q, Sqlite> {
+    let page = get_ls_query(query_project, pagination_params, query_params)
+        .select(schema::report::id)
+        .offset(pagination_params.offset())
+        .limit(pagination_params.limit());
+    let reports = schema::report::table
+        .filter(schema::report::id.eq_any(page))
+        .into_boxed();
+    order_reports!(reports, pagination_params)
+}
+
 fn get_ls_query<'q>(
     query_project: &'q QueryProject,
     pagination_params: &ProjReportsPagination,
@@ -266,7 +304,8 @@ fn get_ls_query<'q>(
         query = query.filter(schema::report::start_time.ge(start_time));
     }
     if let Some(end_time) = query_params.end_time {
-        query = query.filter(schema::report::end_time.le(end_time));
+        // By itself, an end would have SQLite read all reports before it by their end, and sort them.
+        query = query.filter((schema::report::end_time + 0).le(end_time));
     }
 
     if let Some(alerts) = query_params.alerts {
@@ -304,27 +343,13 @@ fn get_ls_query<'q>(
         );
     }
 
-    match pagination_params.order() {
-        ProjReportsSort::DateTime => match pagination_params.direction {
-            Some(JsonDirection::Asc) => query.order((
-                schema::report::start_time.asc(),
-                schema::report::end_time.asc(),
-                schema::report::created.asc(),
-            )),
-            Some(JsonDirection::Desc) | None => query.order((
-                schema::report::start_time.desc(),
-                schema::report::end_time.desc(),
-                schema::report::created.desc(),
-            )),
-        },
-    }
-    .select(QueryReport::as_select())
+    order_reports!(query, pagination_params).select(QueryReport::as_select())
 }
 
 // TODO refactor out internal types
 type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
     'q,
-    diesel::helper_types::AsSelect<QueryReport, diesel::sqlite::Sqlite>,
+    diesel::helper_types::AsSelect<QueryReport, Sqlite>,
     diesel::internal::table_macro::FromClause<
         diesel::helper_types::InnerJoinQuerySource<
             diesel::helper_types::InnerJoinQuerySource<
@@ -345,7 +370,7 @@ type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
             schema::testbed::table,
         >,
     >,
-    diesel::sqlite::Sqlite,
+    Sqlite,
 >;
 
 /// Create a report

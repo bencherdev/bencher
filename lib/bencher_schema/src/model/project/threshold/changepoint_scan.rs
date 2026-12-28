@@ -3,8 +3,9 @@
 //! A scan reads a line as one point per version, runs Otava's full analysis once for each side its
 //! changepoint model guards, and reconciles what it finds with the changepoints already on the line.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
+use bencher_adapter::results::adapter_metrics::NamedMap;
 use bencher_changepoint::{Changepoint, ChangepointError, Parameters};
 use bencher_json::{
     DateTime, MetricName, ModelTest, ModelUuid, ParameterFilter, ParameterSet,
@@ -959,10 +960,10 @@ impl ChangepointWatch {
 
     /// The watches of a measure that watch a variant with these parameters, on a metric the
     /// report named.
-    pub fn watching<'a, V>(
+    pub fn watching<'a>(
         watches: &'a [Self],
         variant: &'a ParameterSet,
-        named: &'a BTreeMap<MetricName, V>,
+        named: &'a NamedMap,
     ) -> impl Iterator<Item = &'a Self> {
         watches.iter().filter(move |watch| {
             named
@@ -2926,7 +2927,7 @@ pub(crate) mod tests {
             watch(3, Some(filter(r#"{"size": 2}"#)), "value"),
             watch(4, None, "p99"),
         ];
-        let named = std::collections::BTreeMap::from([(MetricName::value(), 1.0)]);
+        let named = std::iter::once((MetricName::value(), 1.0.into())).collect();
         let watching = |variant: &ParameterSet| {
             ChangepointWatch::watching(&watches, variant, &named)
                 .map(|watch| watch.threshold_id)

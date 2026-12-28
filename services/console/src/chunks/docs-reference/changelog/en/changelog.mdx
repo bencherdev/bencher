@@ -41,6 +41,9 @@
 - The API server now runs on at least 2 threads, so a long write no longer holds up its requests on a machine with 1 CPU
 - The [alert digest](/docs/concepts/alert-digest/) now goes only to a verified email address. Existing accounts keep getting theirs
 - Fix a reload of a Report or a changepoint opened at its profile, or of a Report opened at its warnings, that could end at another place on the page when the page was slow to load: it now stays there
+- **BREAKING CHANGE** A Report now stores at most 1,024 iterations, counted after a `--fold`, and at most 65,536 rows, where each Metric is one row and each Threshold that checks it is one more. The rest is skipped with a warning in the Report, and the Report or its Bare Metal Job still succeeds
+- The API server now takes a small part of the memory that it took for a Report or a Bare Metal Job with very many results
+- The list of a Project's Reports (`GET /v0/projects/{project}/reports`) no longer reads every Report of the Project for each page
 
 ## `v0.6.23` (2026-12-26)
 - `bencher run` without a project now always makes a Project with a free name and a slug of its own. Before, a run could fail when other Projects already had the name of its repository, or when that name was long and not in Latin letters, and 2 repositories with such a long name, or 1 on 2 machines, could share 1 Project. A repository whose long name cut the commit hash or the machine out of the slug now starts a new Project: to stay on the old one, set `--project` to its slug

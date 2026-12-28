@@ -30,6 +30,12 @@ A ordem de precedência para identificar uma [Medida][measure] é a seguinte:
 - Os Parâmetros são canonicalizados com a [RFC 8785][rfc 8785],
   então a ordem de suas chaves não importa, e `16`, `16.0` e `1.6e1` são o mesmo valor.
 
+Um Relatório armazena no máximo `1024` iterações, contadas depois de um fold, e `65536` linhas:
+cada Métrica é uma linha, e cada [Limiar][threshold] que a verifica é mais uma.
+Ele toma as iterações em ordem e, em cada uma, os Benchmarks, suas Variantes e suas Medidas, sempre na mesma ordem.
+Uma Medida é armazenada com todas as suas Métricas ou não é armazenada.
+Tudo a partir da primeira que não cabe é ignorado.
+
 Um nome de Benchmark, Medida ou Métrica que viola seus limites é ignorado,
 assim como uma Variante cujos Parâmetros violam os deles,
 e o Relatório conta cada um em seus avisos.
@@ -41,6 +47,7 @@ Uma Métrica cujo valor não é um número faz falhar toda a carga útil.
 [suppressing alerts]: /pt/docs/concepts/thresholds/#suppressing-alerts
 [measure]: /pt/docs/concepts/benchmarking/#measure
 [metric]: /pt/docs/concepts/benchmarking/#metric
+[threshold]: /pt/docs/concepts/thresholds/
 [parameters]: /pt/docs/concepts/benchmarking/#parameters
 [job]: /pt/docs/concepts/bare-metal/#job
 [rfc 8785]: https://www.rfc-editor.org/rfc/rfc8785

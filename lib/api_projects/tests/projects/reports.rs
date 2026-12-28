@@ -1544,6 +1544,77 @@ async fn reports_list_filters_by_adapter_as_listed() {
     }
 }
 
+// GET /v0/projects/{project}/reports - reports with the same times are in the order they were made
+// in, whichever way the list goes, so the pages of a list hold each report once. A window holds a
+// report that starts or ends right at its limit.
+//
+// Kills: ties in the order of the testbeds or in no order, a page sorted another way than the list
+// that it is cut from, and a window whose limits are left out.
+#[tokio::test]
+async fn reports_list_has_one_order_over_all_pages() {
+    let server = TestServer::new().await;
+    let (token, slug) = ingest_project(&server, "listorder").await;
+    let mut posted = Vec::new();
+    // The testbeds are made in turn, and later reports ran on earlier ones.
+    for (minute, testbed) in [
+        (0, "a"),
+        (1, "b"),
+        (1, "c"),
+        (1, "b"),
+        (1, "a"),
+        (1, "c"),
+        (2, "a"),
+    ] {
+        let mut report = adapted_report("json", BMF_V0, minute);
+        report["testbed"] = testbed.into();
+        posted.push(post_report_body(&server, &token, &slug, &report).await.uuid);
+    }
+    diesel::update(schema::report::table)
+        .set(schema::report::created.eq(base_timestamp()))
+        .execute(&mut server.db_conn())
+        .expect("Failed to set when the reports were created");
+    let [first, ties @ .., last] = posted.as_slice() else {
+        panic!("Expected seven reports");
+    };
+    let start = 1_704_067_200_000i64;
+    let (minute, half) = (60_000, 30_000);
+
+    for (direction, before, after) in [("asc", first, last), ("desc", last, first)] {
+        let ordered: Vec<_> = std::iter::once(before).chain(ties).chain([after]).collect();
+        for (window, expected) in [
+            (String::new(), ordered.as_slice()),
+            (
+                format!(
+                    "&start_time={}&end_time={}",
+                    start + minute,
+                    start + minute + half
+                ),
+                &ordered[1..6],
+            ),
+        ] {
+            let mut listed = Vec::new();
+            for page in 1..=4 {
+                let query = format!("?direction={direction}&per_page=2&page={page}{window}");
+                let (reports, total) = list_reports(&server, &token, &slug, &query).await;
+                assert_eq!(total, expected.len() as u64, "{query}");
+                listed.extend(reports);
+            }
+            assert!(
+                listed.iter().eq(expected.iter().copied()),
+                "{direction}{window}: {listed:?} is not {expected:?}"
+            );
+        }
+        let (listed, _) = list_reports(
+            &server,
+            &token,
+            &slug,
+            &format!("?direction={direction}&end_time={}", start + half),
+        )
+        .await;
+        assert_eq!(listed, [*first], "{direction}");
+    }
+}
+
 // GET /v0/projects/{project}/reports?alerts=active - only the reports with an alert that is still
 // active, whatever their other alerts
 #[tokio::test]
@@ -2721,6 +2792,62 @@ async fn reports_post_ignores_the_average_at_version_1() {
         let read = get_report(&server, &token, &project_slug, report.uuid).await;
         assert_eq!(read.warnings, warnings, "{bmf_version}");
     }
+}
+
+// POST /v0/projects/{project}/reports - the results keep a listed measure by its UUID, its slug,
+// or its name, however the list spells it, and a name that is the slug of another measure is that
+// measure
+//
+// Kills: a filter that misses a listed measure by one of its names, or that keeps another measure
+// whose slug is the name of a listed one.
+#[tokio::test]
+async fn reports_post_keeps_a_listed_measure_by_each_of_its_names() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "eachname").await;
+    let create = async |name: &str, slug: &str| {
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/projects/{project_slug}/measures")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&token),
+            )
+            .json(&serde_json::json!({ "name": name, "slug": slug, "units": "units" }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "{name}");
+        let measure: bencher_json::JsonMeasure =
+            resp.json().await.expect("Failed to parse the measure");
+        measure.uuid.to_string()
+    };
+    let alpha = create("Alpha One", "alpha").await;
+    create("beta", "beta-slug").await;
+    create("gamma", "gamma-slug").await;
+    create("Not Listed", "gamma").await;
+    let result = |measure: &str| serde_json::json!([{ "measures": { measure: { "value": 1.0 } } }]);
+    let results = serde_json::json!({
+        "1-uuid": result(&alpha),
+        "2-slug": result("alpha"),
+        "3-name": result("Alpha One"),
+        "4-plain-name": result("beta"),
+        "5-slug": result("gamma-slug"),
+        "6-slug-of-another": result("gamma"),
+    });
+
+    let report = keeping(&results, 1, &[&alpha, "beta", "gamma-slug"]);
+    post_report_body(&server, &token, &project_slug, &report).await;
+
+    assert_eq!(
+        ingested(&server, &project_slug),
+        vec![
+            row("1-uuid", "{}", "alpha", "value"),
+            row("2-slug", "{}", "alpha", "value"),
+            row("3-name", "{}", "alpha", "value"),
+            row("4-plain-name", "{}", "beta-slug", "value"),
+            row("5-slug", "{}", "gamma-slug", "value"),
+        ]
+    );
 }
 
 // POST /v0/projects/{project}/reports - a measure whose name makes no slug is kept when it is
