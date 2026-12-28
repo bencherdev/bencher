@@ -1,6 +1,4 @@
-$old-orange: #ed6704;
 $orange: #e26000;
-$disabled: #fdb07e;
 
 // Path to Bulma's sass folder
 @use "bulma/sass" with (
@@ -40,13 +38,6 @@ $disabled: #fdb07e;
 
 .content.is-sticky {
 	display: inline-block;
-}
-
-// source: https://codepen.io/anon/pen/xagpgd
-.has-equal-height {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
 }
 
 // Mermaid diagrams track Bulma's [data-theme] cascade by overriding the
@@ -255,18 +246,3 @@ $disabled: #fdb07e;
 	}
 }
 // biome-ignore-end lint/complexity/noImportantStyles: the mermaid overrides end here
-
-// Docs search modal
-.docs-search-results {
-	mark {
-		background-color: rgba($disabled, 0.2);
-		color: inherit;
-	}
-	a.is-active {
-		background-color: rgba($disabled, 0.15);
-		color: inherit;
-	}
-	li + li {
-		margin-top: 0.5rem;
-	}
-}

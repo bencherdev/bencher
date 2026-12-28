@@ -501,8 +501,7 @@ The redesign is internally consistent but left a few rough edges. Fix these as y
 extend the system so the rest of Bencher inherits one source of truth.
 
 1. **Three oranges.** Three brand oranges are in play:
-   - `#ed6704` as `--brand-orange` (custom CTAs, ribbons, checks) and as
-     `$old-orange` in [`styles.scss`](./src/styles/styles.scss).
+   - `#ed6704` as `--brand-orange` (custom CTAs, ribbons, checks).
    - `#e26000` as Bulma `$primary` / `$link` (so `.button.is-primary` and default
      links render this) and as the chart regression point.
    - `#ff7a1a` as the chart threshold line.
