@@ -238,22 +238,7 @@ async fn patch_inner(
     let query_user = QueryUser::from_resource_id(auth_conn!(context), &path_params.user)?;
     same_user!(auth_user, context.rbac, query_user.uuid);
 
-    let admin_only_error = |field: &str| {
-        let mut auth_user = auth_user.clone();
-        auth_user.sanitize();
-        api_error(
-            ErrorCode::NotAServerAdmin,
-            format!(
-                "Only admins can update the `{field}` field for a user. User is not an admin: {auth_user:?}",
-            ),
-        )
-    };
-    if json_user.admin.is_some() && !auth_user.is_admin(&context.rbac) {
-        return Err(admin_only_error("admin"));
-    }
-    if json_user.locked.is_some() && !auth_user.is_admin(&context.rbac) {
-        return Err(admin_only_error("locked"));
-    }
+    check_admin_fields(context, &json_user, auth_user)?;
 
     let email_changed = json_user
         .email
@@ -285,9 +270,16 @@ async fn patch_inner(
     }
 
     let mut update_user = UpdateUser::from(json_user.clone());
-    // Unchanged as read, so never written: a stale address must not land on a newer, proven one.
+    // Unchanged as read, so never written: a stale value must not land on a newer one, such as an
+    // address that was proven since. The checks above ran only for a change.
     if !email_changed {
         update_user.email = None;
+    }
+    if !admin_changed {
+        update_user.admin = None;
+    }
+    if !locked_changed {
+        update_user.locked = None;
     }
     let now = context.clock.now();
     update_user.mark_return(&query_user, now);
@@ -343,6 +335,32 @@ async fn patch_inner(
     }
 
     Ok(user.into_json())
+}
+
+/// Refuse the fields that only a server admin may send.
+fn check_admin_fields(
+    context: &ApiContext,
+    json_user: &JsonUpdateUser,
+    auth_user: &AuthUser,
+) -> Result<(), HttpError> {
+    let field = if json_user.admin.is_some() {
+        "admin"
+    } else if json_user.locked.is_some() {
+        "locked"
+    } else {
+        return Ok(());
+    };
+    if auth_user.is_admin(&context.rbac) {
+        return Ok(());
+    }
+    let mut auth_user = auth_user.clone();
+    auth_user.sanitize();
+    Err(api_error(
+        ErrorCode::NotAServerAdmin,
+        format!(
+            "Only admins can update the `{field}` field for a user. User is not an admin: {auth_user:?}",
+        ),
+    ))
 }
 
 /// Write the update to the user, and the user's own email change if they asked for one, unless
