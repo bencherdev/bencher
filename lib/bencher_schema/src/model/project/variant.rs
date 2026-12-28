@@ -1,3 +1,6 @@
+#[cfg(feature = "plus")]
+use std::num::NonZeroU32;
+
 use bencher_json::{
     DateTime, JsonVariant, ParameterSet, VariantUuid,
     project::{report::JsonReportVariant, variant::JsonUpdateVariant},
@@ -8,6 +11,8 @@ use diesel::{
 };
 use dropshot::HttpError;
 
+#[cfg(feature = "plus")]
+use crate::macros::rate_limit::CreationUsage;
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
@@ -24,8 +29,9 @@ use crate::{
 };
 
 use super::{
-    ProjectId, QueryProject,
+    ProjectId,
     benchmark::{BenchmarkId, QueryBenchmark},
+    report::creations::ReportCreations,
 };
 
 crate::macros::typed_id::typed_id!(VariantId);
@@ -90,12 +96,12 @@ impl QueryVariant {
     /// never nests inside the ingest write transaction.
     pub async fn get_or_create(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         benchmark_id: BenchmarkId,
         parameters: &ParameterSet,
     ) -> Result<VariantId, HttpError> {
         let query_variant =
-            Self::get_or_create_inner(context, project_id, benchmark_id, parameters).await?;
+            Self::get_or_create_inner(context, creations, benchmark_id, parameters).await?;
 
         if query_variant.archived.is_some() {
             let update_variant = UpdateVariant::unarchive();
@@ -111,7 +117,7 @@ impl QueryVariant {
 
     async fn get_or_create_inner(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         benchmark_id: BenchmarkId,
         parameters: &ParameterSet,
     ) -> Result<Self, HttpError> {
@@ -130,7 +136,11 @@ impl QueryVariant {
             ));
         }
 
-        match Self::create(context, project_id, benchmark_id, parameters).await {
+        #[cfg(feature = "plus")]
+        creations.variant(context).await?;
+        #[cfg(not(feature = "plus"))]
+        let _ = creations;
+        match Self::insert(context, benchmark_id, parameters).await {
             Ok(query_variant) => Ok(query_variant),
             Err(e) if crate::error::is_conflict(&e) => {
                 // Another concurrent report created this variant.
@@ -153,10 +163,20 @@ impl QueryVariant {
         parameters: &ParameterSet,
     ) -> Result<Self, HttpError> {
         #[cfg(feature = "plus")]
-        InsertVariant::rate_limit(context, project_id).await?;
+        InsertVariant::creation_usage(context, project_id)
+            .await?
+            .check(&context.rate_limiting, NonZeroU32::MIN)?;
         #[cfg(not(feature = "plus"))]
         let _ = project_id;
 
+        Self::insert(context, benchmark_id, parameters).await
+    }
+
+    async fn insert(
+        context: &ApiContext,
+        benchmark_id: BenchmarkId,
+        parameters: &ParameterSet,
+    ) -> Result<Self, HttpError> {
         let insert_variant = InsertVariant::new(benchmark_id, parameters.clone(), DateTime::now());
 
         write_transaction!(context, |conn| {
@@ -242,7 +262,8 @@ pub struct InsertVariant {
 }
 
 impl InsertVariant {
-    /// The per project ceiling on minting variants.
+    /// What the project minted of variants in the rate limit window, counted now, which the per
+    /// project ceiling holds.
     ///
     /// Hand written rather than [`fn_rate_limit`](crate::macros::rate_limit) because
     /// `variant` has no `project_id` of its own: a variant belongs to its
@@ -255,50 +276,25 @@ impl InsertVariant {
     /// variants in the same window. That is the safe direction, and it costs a
     /// project nothing that the benchmark ceiling was not already going to cost it.
     #[cfg(feature = "plus")]
-    async fn rate_limit(context: &ApiContext, project_id: ProjectId) -> Result<(), HttpError> {
-        use crate::error::BencherResource;
-
-        let query_project = QueryProject::get(auth_conn!(context), project_id)?;
-        let query_organization = query_project.organization(auth_conn!(context))?;
-        let is_claimed = query_organization.is_claimed(auth_conn!(context))?;
-
-        let (start_time, end_time) = context.rate_limiting.window();
-        let window_usage: u32 = schema::variant::table
-            .inner_join(schema::benchmark::table)
-            .filter(schema::benchmark::project_id.eq(project_id))
-            .filter(schema::variant::created.ge(start_time))
-            .filter(schema::variant::created.le(end_time))
-            .count()
-            .get_result::<i64>(auth_conn!(context))
-            .map_err(crate::error::resource_not_found_err!(
-                Variant,
-                (project_id, start_time, end_time)
-            ))?
-            .try_into()
-            .map_err(|e| {
-                issue_error(
-                    "Failed to count creation",
-                    &format!(
-                        "Failed to count variant creation for project ({project_id}) between {start_time} and {end_time}."
-                    ),
-                    e,
-                )
-            })?;
-
-        context.rate_limiting.check_claimable_limit(
-            is_claimed,
-            window_usage,
-            |rate_limit| crate::context::RateLimitingError::UnclaimedProject {
-                project: query_project.clone(),
-                resource: BencherResource::Variant,
-                rate_limit,
-            },
-            |rate_limit| crate::context::RateLimitingError::ClaimedProject {
-                project: query_project.clone(),
-                resource: BencherResource::Variant,
-                rate_limit,
+    pub async fn creation_usage(
+        context: &ApiContext,
+        project_id: ProjectId,
+    ) -> Result<CreationUsage, HttpError> {
+        CreationUsage::count(
+            context,
+            project_id,
+            BencherResource::Variant,
+            |conn, start_time, end_time| {
+                schema::variant::table
+                    .inner_join(schema::benchmark::table)
+                    .filter(schema::benchmark::project_id.eq(project_id))
+                    .filter(schema::variant::created.ge(start_time))
+                    .filter(schema::variant::created.le(end_time))
+                    .count()
+                    .get_result(conn)
             },
         )
+        .await
     }
 
     /// The empty variant that every benchmark is born with.

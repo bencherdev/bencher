@@ -388,6 +388,15 @@ impl RateLimiting {
         (start_time.into(), end_time.into())
     }
 
+    /// The most that one project or organization creates in the window, by whether it is claimed.
+    pub fn claimable_limit(&self, is_claimed: bool) -> u32 {
+        if is_claimed {
+            self.claimed_limit
+        } else {
+            self.unclaimed_limit
+        }
+    }
+
     pub fn check_claimable_limit<FUn, FCl>(
         &self,
         is_claimed: bool,

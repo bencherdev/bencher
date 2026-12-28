@@ -29,7 +29,7 @@ use crate::{
     write_conn, write_transaction,
 };
 
-use super::ProjectId;
+use super::{ProjectId, report::creations::ReportCreations};
 
 crate::macros::typed_id::typed_id!(MeasureId);
 
@@ -66,22 +66,22 @@ impl QueryMeasure {
 
     pub async fn get_or_create(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         measure: &MeasureNameId,
     ) -> Result<MeasureId, HttpError> {
-        Self::get_or_create_with_units(context, project_id, measure, None).await
+        Self::get_or_create_with_units(context, creations, measure, None).await
     }
 
     /// [`Self::get_or_create`], creating a measure that is not built in with `units` when given,
     /// and giving `units` and their default scale to a measure that still has the generic unit.
     pub async fn get_or_create_with_units(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         measure: &MeasureNameId,
         units: Option<&ResourceName>,
     ) -> Result<MeasureId, HttpError> {
         let mut query_measure =
-            Self::get_or_create_inner(context, project_id, measure, units).await?;
+            Self::get_or_create_inner(context, creations, measure, units).await?;
 
         if query_measure.archived.is_some() {
             let update_measure = UpdateMeasure::unarchive();
@@ -120,10 +120,11 @@ impl QueryMeasure {
 
     async fn get_or_create_inner(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         measure: &MeasureNameId,
         units: Option<&ResourceName>,
     ) -> Result<Self, HttpError> {
+        let project_id = creations.project_id();
         let query_measure = Self::from_name_id(auth_conn!(context), project_id, measure);
 
         let http_error = match query_measure {
@@ -135,7 +136,9 @@ impl QueryMeasure {
             return Err(http_error);
         };
 
-        match Self::create(context, project_id, json_measure).await {
+        #[cfg(feature = "plus")]
+        creations.measure(context).await?;
+        match Self::insert(context, project_id, json_measure).await {
             Ok(measure) => Ok(measure),
             Err(e) if crate::error::is_conflict(&e) => {
                 // Another concurrent request created this measure — re-lookup
@@ -159,6 +162,14 @@ impl QueryMeasure {
         #[cfg(feature = "plus")]
         InsertMeasure::rate_limit(context, project_id).await?;
 
+        Self::insert(context, project_id, json_measure).await
+    }
+
+    async fn insert(
+        context: &ApiContext,
+        project_id: ProjectId,
+        json_measure: JsonNewMeasure,
+    ) -> Result<Self, HttpError> {
         let insert_measure =
             InsertMeasure::from_json(auth_conn!(context), project_id, json_measure);
 

@@ -2738,6 +2738,55 @@ async fn variant_post_is_rate_limited() {
     assert_eq!(all.len(), 4, "no variant is minted past the ceiling");
 }
 
+// The endpoints that create a benchmark or a measure carry the ceiling too, each for its own kind.
+// Fails if one of them creates past it, or if its refusal names another kind.
+#[tokio::test]
+async fn benchmark_and_measure_posts_are_rate_limited() {
+    // The ceiling of an unclaimed project would refuse the first of each.
+    let server = TestServer::new_with_creation_limits(0, 2).await;
+    let fixture = fixture(&server, "posts-limit").await;
+    let send = async |request: reqwest::RequestBuilder| {
+        let resp = request
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&fixture.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        let status = resp.status();
+        (status, resp.text().await.expect("Failed to read the body"))
+    };
+
+    for (kind, new, resource) in [
+        ("benchmarks", serde_json::json!({}), "Benchmark"),
+        ("measures", serde_json::json!({ "units": "ns" }), "Measure"),
+    ] {
+        let url = server.api_url(&format!("/v0/projects/{}/{kind}", fixture.project_slug));
+        let post = async |name: &str| {
+            let mut new = new.clone();
+            new["name"] = name.into();
+            send(server.client.post(&url).json(&new)).await
+        };
+        for name in ["one", "two"] {
+            let (status, body) = post(name).await;
+            assert_eq!(status, StatusCode::CREATED, "{kind} {name}: {body}");
+        }
+        let (status, body) = post("three").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{kind}: {body}");
+        assert!(
+            body.contains(&format!("(2) for {resource} creation")),
+            "{kind}: {body}"
+        );
+
+        let (status, body) = send(server.client.get(&url)).await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {body}");
+        let all: Vec<serde_json::Value> =
+            serde_json::from_str(&body).expect("Failed to parse the list");
+        assert_eq!(all.len(), 2, "{kind}: {body}");
+    }
+}
+
 // Archiving sets the timestamp and unarchiving clears it, exactly as it does for a
 // benchmark.
 #[tokio::test]
