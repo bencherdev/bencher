@@ -163,6 +163,36 @@ async fn a_check_compares_with_the_newest_8_192_results() {
     assert_eq!(project.checks(), [(0, Some(1.0), Some(2.0))]);
 }
 
+// The first iteration of the report changes the result of another report as it is stored.
+//
+// Kills a history that is read again for each iteration, and one that misses the report's own
+// earlier iterations.
+#[tokio::test]
+async fn every_iteration_of_a_report_is_checked_with_one_state_of_the_history() {
+    let project = Project::new("state").await;
+    project
+        .report(1, &[iteration(&[("a", 1.0)])], &serde_json::json!([]))
+        .await;
+    diesel::sql_query(
+        "CREATE TRIGGER other_report AFTER INSERT ON metric WHEN NEW.value = 2.0 \
+        BEGIN UPDATE metric SET value = 100.0 WHERE value = 1.0; END",
+    )
+    .execute(&mut project.server.db_conn())
+    .expect("Failed to create the trigger");
+
+    let iterations = [2.0, 3.0, 4.0].map(|value| iteration(&[("a", value)]));
+    project.report(2, &iterations, &twice_the_mean()).await;
+
+    assert_eq!(
+        project.checks(),
+        [
+            (0, Some(1.0), Some(2.0)),
+            (1, Some(1.5), Some(3.0)),
+            (2, Some(2.0), Some(4.0)),
+        ]
+    );
+}
+
 // Kills a refusal of a minimum that no check reaches, a check that runs without it, and a new model
 // each time that the same one is sent.
 #[tokio::test]

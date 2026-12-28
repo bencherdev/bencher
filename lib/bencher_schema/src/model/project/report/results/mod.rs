@@ -60,7 +60,7 @@ pub mod reader;
 
 #[cfg(feature = "plus")]
 use counters::RunnerCounters;
-use detector::{Detector, Family, PreparedDetection, Threshold};
+use detector::{Detector, Family, PreparedDetection, Threshold, data::Histories};
 use held::{HeldResults, ReportLimits};
 pub use reader::ParseRecord;
 use reader::ResultsReader;
@@ -86,6 +86,8 @@ pub struct ReportResults {
     pub variant_cache: HashMap<(BenchmarkId, ParameterSet), Option<VariantId>>,
     pub measure_cache: HashMap<MeasureNameId, Option<MeasureId>>,
     pub threshold_cache: HashMap<MeasureId, Vec<Threshold>>,
+    /// What the thresholds compare the report's results with.
+    pub histories: Histories,
     /// The thresholds with a changepoint model, by the measure each watches.
     #[cfg(feature = "plus")]
     pub changepoint_cache: HashMap<MeasureId, Vec<ChangepointWatch>>,
@@ -128,6 +130,7 @@ impl ReportResults {
             variant_cache: HashMap::new(),
             measure_cache: HashMap::new(),
             threshold_cache: HashMap::new(),
+            histories: Histories::new(report),
             #[cfg(feature = "plus")]
             changepoint_cache: HashMap::new(),
             #[cfg(feature = "plus")]
@@ -144,11 +147,8 @@ impl ReportResults {
     /// Process report results by iterating over each iteration sequentially, where each
     /// iteration holds the payloads it returned, in order.
     ///
-    /// The sequential per-iteration processing is load-bearing:
-    /// each iteration performs a Phase 1 read (querying historical metrics via `metrics_data()`)
-    /// followed by a Phase 2 write (committing new metrics).
-    /// Iteration N+1's boundary detection must see iteration N's committed metrics,
-    /// so iterations cannot be collapsed into a single deferred transaction.
+    /// The sequential per-iteration processing is load-bearing: iteration N+1 is compared with the
+    /// results of iteration N too, which join the [`Histories`] as iteration N is checked.
     #[expect(
         clippy::too_many_arguments,
         reason = "cfg features add extra params, as does the report payload version"
@@ -517,7 +517,6 @@ impl ReportResults {
                 };
                 let name = threshold.metric.clone();
                 let detector = Detector {
-                    report_id: self.report_id,
                     head_id: self.head_id,
                     testbed_id: self.testbed_id,
                     spec_id: self.spec_id,
@@ -525,14 +524,17 @@ impl ReportResults {
                     threshold: threshold.clone(),
                     family: self.family,
                 };
-                let detection = detector.prepare_detection(
+                let history = self.histories.history(
                     log,
                     auth_conn!(context),
+                    &detector,
                     benchmark_id,
                     variant_id,
-                    value.into_inner(),
-                    ignore_benchmark,
                 )?;
+                let value = value.into_inner();
+                let detection =
+                    detector.prepare_detection(log, history.results(), value, ignore_benchmark)?;
+                history.add(iteration, value);
                 detections.entry(name).or_default().push(detection);
             }
 

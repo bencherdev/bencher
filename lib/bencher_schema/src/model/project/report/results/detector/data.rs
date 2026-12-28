@@ -1,5 +1,10 @@
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, hash_map::Entry},
+};
+
 use bencher_boundary::MetricsData;
-use bencher_json::MetricName;
+use bencher_json::{MetricName, Window, project::report::Iteration};
 use chrono::offset::Utc;
 use diesel::{
     QueryResult, RunQueryDsl,
@@ -10,61 +15,203 @@ use diesel::{
 use dropshot::HttpError;
 use slog::{Logger, warn};
 
+use super::Detector;
 use crate::{
     context::DbConnection,
     error::{ErrorCode, api_error},
     model::{
         project::{
             benchmark::BenchmarkId,
-            branch::head::HeadId,
+            branch::{head::HeadId, version::VersionId},
             measure::MeasureId,
-            report::{ReportId, whole_report},
+            report::{QueryReport, ReportId, whole_report},
             testbed::TestbedId,
+            threshold::ThresholdId,
             variant::VariantId,
         },
         spec::SpecId,
     },
 };
 
-pub fn metrics_data(
-    log: &Logger,
-    conn: &mut DbConnection,
-    detector: &super::Detector,
-    benchmark_id: BenchmarkId,
-    variant_id: VariantId,
-) -> Result<MetricsData, HttpError> {
-    let model = &detector.threshold.model;
-    let start_time = model.window.and_then(|window| {
-        let now = Utc::now().timestamp();
-        let start_time = now.checked_sub(window.into());
-        if start_time.is_none() {
-            debug_assert!(false, "window > i64::MIN");
-            warn!(
-                log,
-                "Window is too large, ignoring. But this should never happen: window {window} > i64::MIN for now {now}"
-            );
-        }
-        start_time
-    });
-
-    let data = HistoryQuery {
-        report_id: detector.report_id,
-        head_id: detector.head_id,
-        testbed_id: detector.testbed_id,
-        benchmark_id,
-        variant_id,
-        measure_id: detector.measure_id,
-        metric_name: detector.threshold.metric.clone(),
-        spec_id: detector.spec_id,
-        start_time,
-        limit: i64::try_from(model.history_limit()).unwrap_or(i64::MAX),
-    }
-    .load::<f64>(conn)
-    .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
-
-    Ok(MetricsData { data })
+/// The history of each line that a report checks, which it reads once for each threshold.
+///
+/// The results of other reports count as they are at that read, so all iterations of the report are
+/// compared with 1 state of them. Its own results join them here, once each is checked.
+#[derive(Debug)]
+pub struct Histories {
+    report: OwnReport,
+    histories: HashMap<(ThresholdId, VariantId), History>,
 }
 
+impl Histories {
+    pub fn new(report: &QueryReport) -> Self {
+        Self {
+            report: OwnReport {
+                id: report.id,
+                version_id: report.version_id,
+                start_time: report.start_time.timestamp(),
+            },
+            histories: HashMap::new(),
+        }
+    }
+
+    /// The history that the next check of a line compares with.
+    pub fn history(
+        &mut self,
+        log: &Logger,
+        conn: &mut DbConnection,
+        detector: &Detector,
+        benchmark_id: BenchmarkId,
+        variant_id: VariantId,
+    ) -> Result<&mut History, HttpError> {
+        match self.histories.entry((detector.threshold.id, variant_id)) {
+            Entry::Occupied(entry) => Ok(entry.into_mut()),
+            Entry::Vacant(entry) => {
+                let history =
+                    History::read(log, conn, self.report, detector, benchmark_id, variant_id)?;
+                Ok(entry.insert(history))
+            },
+        }
+    }
+}
+
+/// The report under check, by what orders its results among those of other reports.
+#[derive(Debug, Clone, Copy)]
+struct OwnReport {
+    id: ReportId,
+    version_id: VersionId,
+    start_time: i64,
+}
+
+/// The newest results of a line, which a threshold compares the next one with.
+#[derive(Debug)]
+pub struct History {
+    results: MetricsData,
+    limit: usize,
+    /// Where the report's own results go, or `None` when the window of the model leaves them out.
+    place: Option<Place>,
+}
+
+impl History {
+    fn read(
+        log: &Logger,
+        conn: &mut DbConnection,
+        report: OwnReport,
+        detector: &Detector,
+        benchmark_id: BenchmarkId,
+        variant_id: VariantId,
+    ) -> Result<Self, HttpError> {
+        let model = &detector.threshold.model;
+        let start_time = model.window.and_then(|window| window_start(log, window));
+        let limit = model.history_limit();
+        let rows = HistoryQuery {
+            report_id: report.id,
+            head_id: detector.head_id,
+            testbed_id: detector.testbed_id,
+            benchmark_id,
+            variant_id,
+            measure_id: detector.measure_id,
+            metric_name: detector.threshold.metric.clone(),
+            spec_id: detector.spec_id,
+            start_time,
+            limit: i64::try_from(limit).unwrap_or(i64::MAX),
+        }
+        .load::<HistoryRow>(conn)
+        .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
+
+        Ok(Self {
+            results: MetricsData {
+                data: rows.iter().map(|row| row.value).collect(),
+            },
+            limit,
+            place: start_time
+                .is_none_or(|start_time| report.start_time >= start_time)
+                .then(|| Place::new(report, &rows)),
+        })
+    }
+
+    pub fn results(&self) -> &MetricsData {
+        &self.results
+    }
+
+    /// Add the report's own result of an iteration, which is later than each that it added before.
+    pub fn add(&mut self, iteration: Iteration, value: f64) {
+        let Self {
+            results: MetricsData { data },
+            limit,
+            place,
+        } = self;
+        if let Some(index) = place.as_ref().map(|place| place.of(iteration))
+            && index < *limit
+        {
+            data.truncate(*limit - 1);
+            // Without this, `insert` doubles the room of the history.
+            data.reserve_exact(1);
+            data.insert(index, value);
+        }
+    }
+}
+
+/// When the window of a model starts.
+fn window_start(log: &Logger, window: Window) -> Option<i64> {
+    let now = Utc::now().timestamp();
+    let start_time = now.checked_sub(window.into());
+    if start_time.is_none() {
+        debug_assert!(false, "window > i64::MIN");
+        warn!(
+            log,
+            "Window is too large, ignoring. But this should never happen: window {window} > i64::MIN for now {now}"
+        );
+    }
+    start_time
+}
+
+/// Where the results of the report under check go among those of other reports.
+#[derive(Debug)]
+struct Place {
+    report_id: ReportId,
+    /// How many results come first for their version and start time.
+    newer: usize,
+    /// The iteration and the report of each result with the version and start time of the report
+    /// under check, in order.
+    tied: Box<[(u32, Reverse<ReportId>)]>,
+}
+
+impl Place {
+    fn new(report: OwnReport, rows: &[HistoryRow]) -> Self {
+        let own = (report.version_id, report.start_time);
+        let newer = rows.partition_point(|row| (row.version_id, row.start_time) > own);
+        let tied = rows
+            .iter()
+            .skip(newer)
+            .take_while(|row| (row.version_id, row.start_time) == own)
+            .map(|row| (row.iteration.0, Reverse(row.report_id)))
+            .collect();
+        Self {
+            report_id: report.id,
+            newer,
+            tied,
+        }
+    }
+
+    /// The index of an iteration that is later than each one added before.
+    fn of(&self, iteration: Iteration) -> usize {
+        let own = (iteration.0, Reverse(self.report_id));
+        self.newer + self.tied.partition_point(|&other| other > own)
+    }
+}
+
+/// A result of another report, with what orders it.
+#[derive(diesel::Queryable)]
+struct HistoryRow {
+    value: f64,
+    version_id: VersionId,
+    start_time: i64,
+    iteration: Iteration,
+    report_id: ReportId,
+}
+
+/// The results of a line in every whole report but `report_id`, newest first.
 struct HistoryQuery {
     report_id: ReportId,
     head_id: HeadId,
@@ -79,7 +226,7 @@ struct HistoryQuery {
 }
 
 impl Query for HistoryQuery {
-    type SqlType = Double;
+    type SqlType = (Double, Integer, BigInt, Integer, Integer);
 }
 
 impl QueryId for HistoryQuery {
@@ -106,7 +253,8 @@ impl QueryFragment<Sqlite> for HistoryQuery {
             limit,
         } = self;
         pass.push_sql(
-            "SELECT metric.value FROM head_version \
+            "SELECT metric.value, head_version.version_id, report.start_time, report_benchmark.iteration, report.id \
+             FROM head_version \
              CROSS JOIN report \
              CROSS JOIN report_benchmark INDEXED BY index_report_benchmark_variant_report \
              CROSS JOIN metric \
@@ -136,13 +284,12 @@ impl QueryFragment<Sqlite> for HistoryQuery {
             pass.push_sql(" AND report.start_time >= ");
             pass.push_bind_param::<BigInt, _>(start_time)?;
         }
-        // The report under check reads its own earlier iterations, which go where its boundaries
-        // go, whole or not.
-        pass.push_sql(" AND (report.id = ");
+        pass.push_sql(" AND report.id <> ");
         pass.push_bind_param::<Integer, _>(report_id)?;
-        pass.push_sql(" OR ");
+        pass.push_sql(" AND ");
         pass.push_sql(&whole_report("report.id"));
-        pass.push_sql(")");
+        // Results that tie on all 3 come in the order of their reports, as SQLite walks them. With a
+        // 4th term for that, it would sort the whole history, and not stop at the limit.
         pass.push_sql(
             " ORDER BY head_version.version_id DESC, report.start_time DESC, report_benchmark.iteration DESC \
              LIMIT ",
@@ -155,14 +302,16 @@ impl QueryFragment<Sqlite> for HistoryQuery {
 mod tests {
     use bencher_json::{
         DateTime, MetricName, ModelTest, ParameterSet, SampleSize, ThresholdUuid, Window,
+        project::report::Iteration,
     };
     use diesel::{
         ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
-        sql_types::{BigInt, Integer},
+        sql_types::{BigInt, Double, Integer, Nullable},
     };
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use super::metrics_data;
+    use super::{Histories, History};
     use crate::{
         model::{
             project::{
@@ -171,7 +320,7 @@ mod tests {
                 branch::{head::HeadId, version::VersionId},
                 measure::MeasureId,
                 report::{
-                    ReportId,
+                    QueryReport, ReportId,
                     results::detector::{
                         Detector,
                         threshold::{Threshold, ThresholdModel},
@@ -188,15 +337,17 @@ mod tests {
             CreateSpecArgs, create_base_entities, create_benchmark, create_branch_with_head,
             create_head_version, create_measure, create_metric, create_named_metric, create_report,
             create_report_benchmark, create_report_benchmark_for_variant, create_spec,
-            create_testbed, create_variant, create_version, get_empty_variant, set_report_spec,
-            setup_test_db,
+            create_testbed, create_variant, create_version, get_empty_variant, get_head_versions,
+            set_report_spec, setup_test_db,
         },
     };
 
     const FUTURE: i64 = 4_000_000_000;
+    const PAST: i64 = 1_000_000_000;
 
     struct Fixture {
         conn: SqliteConnection,
+        project: ProjectId,
         /// A report with no metric on the line, which each history checks but a job report's own.
         checked: ReportId,
         main_head: HeadId,
@@ -374,6 +525,7 @@ mod tests {
 
         Fixture {
             conn,
+            project: project_id,
             checked,
             main_head: main.head_id,
             feature_head: feature.head_id,
@@ -429,7 +581,7 @@ mod tests {
         }
     }
 
-    /// The history that a check of `report_id` by `model` reads.
+    /// The history that the first check of `report_id` by `model` reads.
     fn history_for(
         fixture: &mut Fixture,
         report_id: ReportId,
@@ -437,8 +589,30 @@ mod tests {
         spec: bool,
         model: ThresholdModel,
     ) -> Vec<f64> {
+        let mut histories = histories(&mut fixture.conn, report_id);
+        check(&mut histories, fixture, head_id, spec, model)
+            .results()
+            .data
+            .clone()
+    }
+
+    fn histories(conn: &mut SqliteConnection, report_id: ReportId) -> Histories {
+        let report = schema::report::table
+            .filter(schema::report::id.eq(report_id))
+            .first::<QueryReport>(conn)
+            .expect("Failed to get the report");
+        Histories::new(&report)
+    }
+
+    /// The history that the next check by `model` compares with.
+    fn check<'h>(
+        histories: &'h mut Histories,
+        fixture: &mut Fixture,
+        head_id: HeadId,
+        spec: bool,
+        model: ThresholdModel,
+    ) -> &'h mut History {
         let detector = Detector {
-            report_id,
             head_id,
             testbed_id: fixture.testbed,
             spec_id: spec.then_some(fixture.spec),
@@ -454,19 +628,19 @@ mod tests {
             family: None,
         };
         let log = slog::Logger::root(slog::Discard, slog::o!());
-        metrics_data(
-            &log,
-            &mut fixture.conn,
-            &detector,
-            fixture.benchmark,
-            fixture.variant,
-        )
-        .expect("Failed to query metrics data")
-        .data
+        histories
+            .history(
+                &log,
+                &mut fixture.conn,
+                &detector,
+                fixture.benchmark,
+                fixture.variant,
+            )
+            .expect("Failed to read the history")
     }
 
     #[test]
-    fn metrics_data_newest_version_first() {
+    fn a_history_is_newest_version_first() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
         let day = Some(86_400);
@@ -551,7 +725,7 @@ mod tests {
     /// or less, a smaller maximum that is lost, a static model that reads more than it needs or too
     /// little for its minimum, and a read for a model that never has enough results.
     #[test]
-    fn metrics_data_is_at_most_the_newest_8_192() {
+    fn a_history_is_at_most_the_newest_8_192_results() {
         let mut fixture = fixture();
         add_results(&mut fixture, 8_200);
         let (checked, main) = (fixture.checked, fixture.main_head);
@@ -582,11 +756,11 @@ mod tests {
     }
 
     // A job's report joins other reports' history once whole, since a job that fails clears what
-    // it wrote. The report under check reads its own earlier iterations either way, as its
-    // boundaries clear with them.
+    // it wrote. The report under check has its own earlier iterations either way, as its
+    // boundaries clear with them, but never reads them.
     #[cfg(feature = "plus")]
     #[test]
-    fn metrics_data_reads_a_jobs_report_once_whole() {
+    fn a_history_has_a_jobs_report_once_whole() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
         // Main's version 1 report that starts in the future.
@@ -620,10 +794,12 @@ mod tests {
             history(&mut fixture, main, false, None, Some(2)),
             [4.0, 2.2]
         );
-        assert_eq!(
-            history_of(&mut fixture, future, feature, false, None, None),
-            [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
-        );
+        let model = model(ModelTest::TTest, None, None);
+        let mut own = histories(&mut fixture.conn, future);
+        let checked = check(&mut own, &mut fixture, feature, false, model);
+        assert_eq!(checked.results().data, [3.0, 2.2, 2.1, 2.0, 1.0]);
+        checked.add(Iteration(0), 2.5);
+        assert_eq!(checked.results().data, [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]);
 
         diesel::insert_into(schema::job_duration_by_report::table)
             .values((
@@ -636,5 +812,148 @@ mod tests {
             history(&mut fixture, feature, false, None, None),
             [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
         );
+        assert_eq!(
+            history_of(&mut fixture, future, feature, false, None, None),
+            [3.0, 2.2, 2.1, 2.0, 1.0]
+        );
+    }
+
+    /// Store a result of the line, and return its value.
+    fn add_result(
+        fixture: &mut Fixture,
+        report_id: ReportId,
+        iteration: i32,
+        value: Option<f64>,
+    ) -> f64 {
+        let Fixture {
+            conn,
+            benchmark,
+            measure,
+            ..
+        } = fixture;
+        let value = value.expect("the values have no end");
+        let report_benchmark = create_report_benchmark(
+            conn,
+            &format!("result-{value}"),
+            report_id,
+            iteration,
+            *benchmark,
+        );
+        create_metric(
+            conn,
+            &format!("metric-{value}"),
+            report_benchmark,
+            *measure,
+            value,
+        );
+        value
+    }
+
+    #[derive(Debug, diesel::QueryableByName)]
+    struct Value {
+        #[diesel(sql_type = Double)]
+        value: f64,
+    }
+
+    /// The newest results of the line that are stored, those of the report under check among them,
+    /// in the order of SQLite alone when they tie on all 3 keys.
+    fn stored_history(
+        fixture: &mut Fixture,
+        spec: bool,
+        start_time: Option<i64>,
+        limit: Option<u32>,
+    ) -> Vec<f64> {
+        let spec = spec.then_some(fixture.spec);
+        diesel::sql_query(
+            "SELECT metric.value FROM head_version \
+             CROSS JOIN report ON report.version_id = head_version.version_id \
+             CROSS JOIN report_benchmark INDEXED BY index_report_benchmark_variant_report \
+                ON report_benchmark.report_id = report.id \
+             CROSS JOIN metric ON metric.report_benchmark_id = report_benchmark.id \
+             WHERE head_version.head_id = ? AND report.testbed_id = ? \
+                AND report_benchmark.variant_id = ? AND metric.measure_id = ? \
+                AND metric.name = 'value' \
+                AND report.spec_id IS coalesce(?, report.spec_id) \
+                AND report.start_time >= coalesce(?, report.start_time) \
+             ORDER BY head_version.version_id DESC, report.start_time DESC, \
+                report_benchmark.iteration DESC \
+             LIMIT coalesce(?, -1)",
+        )
+        .bind::<Integer, _>(fixture.main_head)
+        .bind::<Integer, _>(fixture.testbed)
+        .bind::<Integer, _>(fixture.variant)
+        .bind::<Integer, _>(fixture.measure)
+        .bind::<Nullable<Integer>, _>(spec)
+        .bind::<Nullable<BigInt>, _>(start_time)
+        .bind::<Nullable<BigInt>, _>(limit.map(i64::from))
+        .load::<Value>(&mut fixture.conn)
+        .expect("Failed to read the stored history")
+        .into_iter()
+        .map(|Value { value }| value)
+        .collect()
+    }
+
+    /// Every iteration of a report is compared with what a query of all stored results gives once
+    /// its earlier iterations are stored.
+    ///
+    /// Kills: a result of the report's own in another place than its version, its start, and its
+    /// iteration give it, or than its report gives it when others tie on all 3, one that its window
+    /// leaves out, and a maximum that counts only the results of other reports.
+    #[hegel::test]
+    fn property_a_history_is_what_a_query_after_each_iteration_reads(tc: TestCase) {
+        let mut fixture = fixture();
+        diesel::delete(schema::report_benchmark::table)
+            .execute(&mut fixture.conn)
+            .expect("Failed to empty the line");
+        let main = fixture.main_head;
+        let versions: Vec<_> = get_head_versions(&mut fixture.conn, main)
+            .into_iter()
+            .map(|(_, version_id)| version_id)
+            .collect();
+        let mut values = (1..).map(f64::from);
+
+        let reports = tc.draw(gs::integers::<u32>().max_value(6));
+        let own = tc.draw(gs::integers::<u32>().max_value(reports));
+        let mut own_id = None;
+        for index in 0..=reports {
+            let version_id = tc.draw(gs::sampled_from(versions.clone()));
+            let start_time = tc.draw(gs::sampled_from(vec![PAST, FUTURE, FUTURE + 1]));
+            let report_id = Seed {
+                conn: &mut fixture.conn,
+                project_id: fixture.project,
+                next: 1_000 + index,
+            }
+            .report(main, version_id, fixture.testbed, start_time);
+            if index == own || tc.draw(gs::booleans()) {
+                set_report_spec(&mut fixture.conn, report_id, fixture.spec);
+            }
+            if index == own {
+                own_id = Some(report_id);
+                continue;
+            }
+            for iteration in tc.draw(gs::subsequences(vec![0, 1, 2, 3])) {
+                add_result(&mut fixture, report_id, iteration, values.next());
+            }
+        }
+        let own_id = own_id.expect("the report under check is one of them");
+        let spec = tc.draw(gs::booleans());
+        let window = tc.draw(gs::booleans()).then_some(86_400);
+        let limit = tc.draw(gs::optional(
+            gs::integers::<u32>().min_value(1).max_value(8),
+        ));
+        let model = ThresholdModel {
+            window: window.map(|window| Window::try_from(window).expect("window")),
+            ..model(ModelTest::Percentage, None, limit)
+        };
+
+        let mut histories = histories(&mut fixture.conn, own_id);
+        for iteration in tc.draw(gs::subsequences(vec![0, 1, 2, 3, 4])) {
+            let expected = stored_history(&mut fixture, spec, window.map(|_| FUTURE), limit);
+            let history = check(&mut histories, &mut fixture, main, spec, model.clone());
+            assert_eq!(history.results().data, expected, "iteration {iteration}");
+
+            let value = add_result(&mut fixture, own_id, iteration, values.next());
+            history.add(Iteration(iteration.unsigned_abs()), value);
+        }
     }
 }
