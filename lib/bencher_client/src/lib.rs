@@ -64,6 +64,15 @@ impl From<bencher_json::AlertDigest> for types::AlertDigest {
     }
 }
 
+impl From<bencher_json::UsageAlert> for types::UsageAlert {
+    fn from(usage_alert: bencher_json::UsageAlert) -> Self {
+        match usage_alert {
+            bencher_json::UsageAlert::Immediate => Self::Immediate,
+            bencher_json::UsageAlert::Never => Self::Never,
+        }
+    }
+}
+
 impl From<bencher_json::MeasureBetter> for types::MeasureBetter {
     fn from(better: bencher_json::MeasureBetter) -> Self {
         match better {

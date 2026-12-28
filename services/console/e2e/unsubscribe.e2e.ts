@@ -8,8 +8,14 @@ test.use({ storageState: signedOut });
 
 const UNSUBSCRIBE = "/v0/auth/unsubscribe";
 
-/** An unsubscribe token for `user`, signed with `key` as the API signs one. */
-const unsubscribeToken = (user: string, key = seed.token_key) => {
+/**
+ * An unsubscribe token for `user`, signed with `key` as the API signs one, for
+ * the emails `scope` names, or with no scope.
+ */
+const unsubscribeToken = (
+	user: string,
+	{ key = seed.token_key, scope }: { key?: string; scope?: string } = {},
+) => {
 	const now = Math.floor(Date.now() / 1000);
 	const part = (json: object) =>
 		Buffer.from(JSON.stringify(json)).toString("base64url");
@@ -19,6 +25,7 @@ const unsubscribeToken = (user: string, key = seed.token_key) => {
 		iat: now,
 		iss: seed.token_issuer,
 		sub: user,
+		scope,
 	})}`;
 	const signature = createHmac("sha256", key)
 		.update(unsigned)
@@ -69,6 +76,25 @@ test("the link's press turns the digest off through the relay, and loading the p
 	expect(await digestOf(request, reader)).toBe("never");
 });
 
+// Kills a page that names the digest on a usage alert's link, and a press that
+// turns the digest off with it.
+test("a usage alert's link turns off usage alerts alone", async ({
+	page,
+	request,
+}) => {
+	const reader = await signUp();
+	const token = unsubscribeToken(reader.user.uuid, { scope: "usage_alert" });
+
+	await page.goto(`/auth/unsubscribe#token=${token}`);
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+		"Usage alerts",
+	);
+	await page.getByRole("button", { name: "Unsubscribe" }).click();
+	await expect(page.getByRole("status")).toHaveText("Unsubscribed");
+	const user = await readUser(request, reader.user.uuid, reader.key);
+	expect([user.usage_alert, user.digest]).toEqual(["never", "daily"]);
+});
+
 // Kills a refused token read as done, or as a failure to try again.
 test("a link the API refuses says so and changes nothing", async ({
 	allowErrors,
@@ -77,7 +103,9 @@ test("a link the API refuses says so and changes nothing", async ({
 }) => {
 	allowErrors(/^400 POST \/api\/v0\/auth\/unsubscribe\?token=/);
 	const reader = await signUp();
-	const token = unsubscribeToken(reader.user.uuid, "NOT_THE_APIS_KEY");
+	const token = unsubscribeToken(reader.user.uuid, {
+		key: "NOT_THE_APIS_KEY",
+	});
 
 	await page.goto(`/auth/unsubscribe#token=${token}`);
 	await page.getByRole("button", { name: "Unsubscribe" }).click();

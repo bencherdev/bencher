@@ -1,4 +1,4 @@
-import type { AlertDigest, JsonUser } from "../../types/bencher";
+import type { AlertDigest, JsonUser, UsageAlert } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
 import { messageOf } from "../apiMessage";
 
@@ -25,6 +25,7 @@ export interface Draft {
 	time_zone: string;
 	digest: `${AlertDigest}`;
 	digest_hour: number;
+	usage_alert: `${UsageAlert}`;
 }
 
 /** The fields the reader types. */
@@ -37,6 +38,7 @@ export const draftOf = ({
 	time_zone,
 	digest,
 	digest_hour,
+	usage_alert,
 }: JsonUser): Draft => ({
 	name,
 	slug,
@@ -44,6 +46,7 @@ export const draftOf = ({
 	time_zone: time_zone ?? "UTC",
 	digest: digest ?? "daily",
 	digest_hour: digest_hour ?? 0,
+	usage_alert: usage_alert ?? "immediate",
 });
 
 /** What the reader changed, or nothing when the form matches the account. */

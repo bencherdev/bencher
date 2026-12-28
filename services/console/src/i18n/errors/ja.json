@@ -169,7 +169,7 @@
 	"email_change_expired": "アカウント設定からメールアドレスの変更をもう一度要求し、最新のリンクを開いてください。",
 	"email_change_used": "そのままにしてください: 新しいメールアドレスは既に確認済みです。",
 	"email_change_elsewhere": "メールアドレスの変更を要求したブラウザで、サインインした状態で確認リンクを開いてください。",
-	"invalid_unsubscribe": "アカウント設定で、または[`bencher user update --digest never`](/ja/docs/reference/cli/user/update/#--digest)で、アラートダイジェストをオフにしてください。",
+	"invalid_unsubscribe": "アカウント設定で、または[`bencher user update --digest never`](/ja/docs/reference/cli/user/update/#--digest)か[`bencher user update --usage-alert never`](/ja/docs/reference/cli/user/update/#--usage-alert)で、アラートダイジェストまたは使用量アラートをオフにしてください。",
 	"cli_internal_error": "コマンドを再試行してください。再び失敗する場合は、メッセージを添えて問題を報告してください。",
 	"arguments_invalid": "メッセージが示すフラグまたは値を修正してください。コマンドを`--help`付きで実行すると、そのフラグが一覧表示されます。",
 	"api_unreachable": "[`--host`](/ja/docs/reference/cli/run/#--host)または`BENCHER_HOST`とネットワークを確認してから、再試行してください。接続が遅い場合は、[`--attempts`](/ja/docs/reference/cli/run/#--attempts)または[`--timeout`](/ja/docs/reference/cli/run/#--timeout)を引き上げてください。",

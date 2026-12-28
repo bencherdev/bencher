@@ -653,8 +653,8 @@ mod tests {
         let mut conn = setup_test_db();
         conn.batch_execute(
             "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
-                    digest_through, admin, locked, created, modified)
-                VALUES (1, '00000000-0000-0000-0000-000000000080', 'User', 'user', 'user@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0);
+                    digest_through, usage_alert, admin, locked, created, modified)
+                VALUES (1, '00000000-0000-0000-0000-000000000080', 'User', 'user', 'user@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0);
             INSERT INTO oauth_grant (id, uuid, user_id, client_id, client_name, device, scope, resource, created, modified, expiration)
                 VALUES (1, '00000000-0000-0000-0000-000000000082', 1, 'https://client.example/client.json', 'Client', NULL, 'projects:read', 'https://api.example.com/mcp', 0, 0, 1),
                     (2, '00000000-0000-0000-0000-000000000083', 1, 'bencher_cli', 'Bencher CLI', 'ada-macbook', 'user', 'http://bencher.lan:6610', 0, 0, 1);
@@ -710,8 +710,8 @@ mod tests {
         let mut conn = setup_test_db();
         conn.batch_execute(
             "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
-                    digest_through, admin, locked, created, modified)
-                VALUES (1, '00000000-0000-0000-0000-000000000080', 'User', 'user', 'user@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0);
+                    digest_through, usage_alert, admin, locked, created, modified)
+                VALUES (1, '00000000-0000-0000-0000-000000000080', 'User', 'user', 'user@example.com', 'UTC', 0, 0, 0, 0, 0, 0, 0, 0);
             INSERT INTO user_key (id, uuid, user_id, name, key_hash, creation, expiration)
                 VALUES (1, '00000000-0000-0000-0000-000000000081', 1, 'Key', 'hash', 0, 1);
             INSERT INTO oauth_grant (id, uuid, user_id, user_key_id, client_id, client_name, scope, resource, created, modified, expiration)

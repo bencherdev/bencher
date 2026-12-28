@@ -101,7 +101,7 @@ impl bencher_endpoint::Registrar for Api {
             api_description.register(provider::auth_provider_finish_post)?;
             api_description.register(provider::auth_fresh_provider_start_post)?;
 
-            // Unsubscribe from the alert digest
+            // Unsubscribe from the alert digest or usage alerts
             if http_options {
                 api_description.register(unsubscribe::auth_unsubscribe_options)?;
             }

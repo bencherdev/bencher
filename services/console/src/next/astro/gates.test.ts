@@ -2,6 +2,7 @@ import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { decodeBase64 } from "../../util/base64";
+import { isBencherCloud } from "../cloud";
 import { READER_KEY } from "../reader";
 import { VERSION_KEY } from "../memory";
 import { projectPath } from "../paths";
@@ -14,6 +15,7 @@ import { takeGitHubReturn } from "./githubReturn";
 import InviteReturn from "./InviteReturn.astro";
 import { takeInvite } from "./inviteReturn";
 import Landing from "./Landing.astro";
+import Mount from "./Mount.astro";
 import NextHead from "./NextHead.astro";
 import Shortcut from "./Shortcut.astro";
 import UnsubscribeReturn from "./UnsubscribeReturn.astro";
@@ -44,6 +46,20 @@ const HINT = JSON.stringify({
 const SIGNED_IN = { [READER_KEY]: HINT };
 const versions = (slug: string, version: number) => ({
 	[VERSION_KEY]: JSON.stringify({ [slug]: version }),
+});
+
+describe("Mount", () => {
+	// Kills a self-hosted server's page that reads as Bencher Cloud's, or the
+	// reverse, by what the mount writes or by how the app reads it.
+	test("the app reads whether the server is Bencher Cloud", async () => {
+		for (const cloud of [true, false]) {
+			const page = new Window().document;
+			page.body.innerHTML = await container.renderToString(Mount, {
+				props: { apiUrl: "https://bencher.example", cloud },
+			});
+			expect(isBencherCloud(page as unknown as Document)).toBe(cloud);
+		}
+	});
 });
 
 describe("NextHead", () => {

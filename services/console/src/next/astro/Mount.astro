@@ -1,0 +1,16 @@
+---
+// The element the app renders in, around the first paint in the slot. Its
+// attributes are what the server tells the app.
+interface Props {
+	apiUrl: string;
+	/** Whether this is Bencher Cloud, not a self-hosted server. */
+	cloud: boolean;
+	page?: string | undefined;
+}
+
+const { apiUrl, cloud, page } = Astro.props;
+---
+
+<div id="console" class="console" data-api-url={apiUrl} data-cloud={cloud ? "" : undefined} data-page={page}>
+	<slot />
+</div>

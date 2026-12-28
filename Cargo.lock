@@ -157,6 +157,7 @@ dependencies = [
  "diesel",
  "dropshot",
  "http",
+ "jsonwebtoken",
  "reqwest",
  "schemars 0.8.22",
  "sentry",

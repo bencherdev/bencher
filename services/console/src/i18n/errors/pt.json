@@ -169,7 +169,7 @@
 	"email_change_expired": "Peça a troca de e-mail novamente nas configurações da sua conta, depois abra o link mais recente.",
 	"email_change_used": "Deixe como está: o novo e-mail já está confirmado.",
 	"email_change_elsewhere": "Abra o link de confirmação no navegador em que você pediu a troca de e-mail, com login feito.",
-	"invalid_unsubscribe": "Desative o resumo de alertas nas configurações da sua conta, ou com [`bencher user update --digest never`](/pt/docs/reference/cli/user/update/#--digest).",
+	"invalid_unsubscribe": "Desative o resumo de alertas ou os alertas de uso nas configurações da sua conta, ou com [`bencher user update --digest never`](/pt/docs/reference/cli/user/update/#--digest) ou [`bencher user update --usage-alert never`](/pt/docs/reference/cli/user/update/#--usage-alert).",
 	"cli_internal_error": "Tente o comando novamente. Se falhar de novo, relate o problema com a mensagem.",
 	"arguments_invalid": "Corrija a flag ou o valor que a mensagem nomeia. Execute o comando com `--help` para listar suas flags.",
 	"api_unreachable": "Verifique [`--host`](/pt/docs/reference/cli/run/#--host) ou `BENCHER_HOST` e sua rede, depois tente novamente. Aumente [`--attempts`](/pt/docs/reference/cli/run/#--attempts) ou [`--timeout`](/pt/docs/reference/cli/run/#--timeout) para uma conexão lenta.",

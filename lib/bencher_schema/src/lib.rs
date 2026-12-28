@@ -450,6 +450,70 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
+    // Kills a later rebuild, up or down, that gives a deleted row's ID to a later row: one that loses
+    // the `AUTOINCREMENT` keyword, or whose new table starts from the highest ID that it copied.
+    #[test]
+    fn a_later_migration_gives_no_id_again() {
+        let mut conn = SqliteConnection::establish(":memory:")
+            .expect("Failed to create an in-memory database");
+        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
+        conn.batch_execute("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON")
+            .expect("Failed to lift the constraints");
+        let pending = conn
+            .pending_migrations(MIGRATIONS)
+            .expect("Failed to list the migrations");
+        let row_id = pending
+            .iter()
+            .position(|migration| migration.name().version().to_string() == ROW_ID_MIGRATION)
+            .expect("the migration");
+        let (earlier, later) = pending.split_at(row_id + 1);
+        for migration in earlier {
+            conn.run_migration(migration)
+                .expect("Failed to run a migration");
+        }
+        let mut last_ids = BTreeMap::<String, i64>::new();
+        let mut give_the_next_id = |conn: &mut SqliteConnection, after: &str| {
+            let tables = texts(
+                conn,
+                "SELECT name AS text FROM sqlite_master WHERE type = 'table'",
+            );
+            // A table that loses the keyword stays, and only one that is gone goes.
+            last_ids.retain(|table, _| tables.contains(table));
+            for table in texts(
+                conn,
+                "SELECT name AS text FROM sqlite_master
+                    WHERE type = 'table' AND sql LIKE '%AUTOINCREMENT%'",
+            ) {
+                last_ids.entry(table).or_default();
+            }
+            for (table, last_id) in &mut last_ids {
+                insert_row(conn, table, 1, true);
+                let id = texts(conn, "SELECT CAST(last_insert_rowid() AS TEXT) AS text")
+                    .concat()
+                    .parse()
+                    .expect("an ID");
+                assert!(id > *last_id, "{table} gave {id} again, after {after}");
+                *last_id = id;
+                conn.batch_execute(&format!("DELETE FROM \"{table}\""))
+                    .expect("Failed to delete a row");
+            }
+        };
+
+        give_the_next_id(&mut conn, "the first migration of the IDs");
+        for migration in later {
+            let name = migration.name().to_string();
+            conn.run_migration(migration)
+                .expect("Failed to run a migration");
+            give_the_next_id(&mut conn, &format!("{name} up"));
+            conn.revert_migration(migration)
+                .expect("Failed to revert a migration");
+            give_the_next_id(&mut conn, &format!("{name} down"));
+            conn.run_migration(migration)
+                .expect("Failed to run a migration again");
+            give_the_next_id(&mut conn, &format!("{name} up again"));
+        }
+    }
+
     /// A database whose newest migration is `version`'s, with foreign keys off.
     fn migrated_through(version: &str) -> SqliteConnection {
         let mut conn = setup_test_db();

@@ -1,11 +1,13 @@
 ---
 // An account page answers with the account bar and a skeleton, painted before
 // any script runs. The app routes from there.
+import { IS_BENCHER_CLOUD } from "astro:env/client";
 import { BENCHER_API_URL } from "astro:env/server";
 
 import ContentSkeleton from "../ContentSkeleton";
 import Head from "../Head.astro";
 import Main from "./Main.astro";
+import Mount from "./Mount.astro";
 import NextHead from "./NextHead.astro";
 import { accountPage } from "../account/paths";
 import { modulePreloads } from "../preloads";
@@ -41,10 +43,10 @@ const page = accountPage(Astro.url.pathname);
 		{modulePreloads(page?.page ?? "NotFound").map((href) => <link rel="modulepreload" href={href} />)}
 	</head>
 	<body>
-		<div id="console" class="console" data-api-url={BENCHER_API_URL} data-page={page?.page}>
+		<Mount apiUrl={BENCHER_API_URL} cloud={IS_BENCHER_CLOUD} page={page?.page}>
 			<Shell />
 			<ContentSkeleton />
-		</div>
+		</Mount>
 		<Main />
 	</body>
 </html>
