@@ -40,7 +40,7 @@ use bencher_json::{
     },
 };
 use bencher_schema::{
-    context::ProcessingClaim,
+    context::{DbConnection, ProcessingClaim},
     model::{
         organization::OrganizationId,
         project::{
@@ -64,6 +64,7 @@ use diesel::{
     connection::{Connection as _, InstrumentationEvent, SimpleConnection as _},
 };
 use futures::{SinkExt as _, StreamExt as _};
+use tokio::sync::OwnedMutexGuard;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{
@@ -4143,20 +4144,32 @@ impl Lab {
         );
     }
 
-    /// Stop the server during the try at the job that brings its count to `tries`.
-    fn stop_during_try(&self, job: JobUuid, tries: i32) {
-        let context = self.server.context();
-        let shutdown = context.shutdown.clone();
-        let writer = Arc::clone(&context.database.connection);
+    /// Lock the server's writer once, during the try at the job that brings its count to `tries`, and
+    /// give the lock to `locked`. The job's next write waits for it.
+    fn lock_during_try<F>(&self, job: JobUuid, tries: i32, locked: F)
+    where
+        F: FnOnce(OwnedMutexGuard<DbConnection>) + Send + 'static,
+    {
+        let writer = Arc::clone(&self.server.context().database.connection);
         let counted = self.tries_reader(job);
+        let locked = Mutex::new(Some(locked));
         self.at_clock_reads(move || {
             if counted() == tries
-                && let Ok(held) = Arc::clone(&writer).try_lock_owned()
+                && let Ok(lock) = Arc::clone(&writer).try_lock_owned()
+                && let Some(locked) = locked.lock().unwrap_or_else(PoisonError::into_inner).take()
             {
-                shutdown.cancel();
-                // The job waits for the writer when the stop comes, and this task runs only then.
-                tokio::spawn(async move { drop(held) });
+                locked(lock);
             }
+        });
+    }
+
+    /// Stop the server during the try at the job that brings its count to `tries`.
+    fn stop_during_try(&self, job: JobUuid, tries: i32) {
+        let shutdown = self.server.context().shutdown.clone();
+        self.lock_during_try(job, tries, move |lock| {
+            shutdown.cancel();
+            // The job waits for the writer when the stop comes, and this task runs only then.
+            tokio::spawn(async move { drop(lock) });
         });
     }
 
@@ -4387,25 +4400,24 @@ impl Lab {
             .flatten()
     }
 
+    /// Wait, up to 10 seconds, until the job's own output is stored.
+    async fn wait_for_output(&self, job: JobUuid) {
+        until_stored("job", async || self.output(job).await).await;
+    }
+
     /// Wait, up to 10 seconds, until the execution's own output is stored.
-    #[expect(clippy::panic, reason = "test helper")]
     async fn wait_for_execution_output(&self, execution: JobUuid) {
-        for _ in 0..1000 {
-            let stored = self
-                .server
+        until_stored("execution", async || {
+            self.server
                 .context()
                 .oci_storage()
                 .job_output()
                 .get_execution(self.project_uuid, execution, u64::MAX)
                 .await
                 .ok()
-                .flatten();
-            if stored.is_some() {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        panic!("The execution's output was never stored");
+                .flatten()
+        })
+        .await;
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
@@ -5367,6 +5379,18 @@ impl Lab {
             job_duration: self.job_duration(job),
         }
     }
+}
+
+/// Wait, up to 10 seconds, until `read` finds the output of the job or execution that `whose` names.
+#[expect(clippy::panic, reason = "test helper")]
+async fn until_stored<T>(whose: &str, read: impl AsyncFn() -> Option<T>) {
+    for _ in 0..1000 {
+        if read().await.is_some() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("The {whose}'s output was never stored");
 }
 
 fn nothing_at_clock_reads() -> AtClockReads {
