@@ -54,6 +54,7 @@ jobs:
               - 'docker/checksums/**'
               - 'services/cli/**'
               - 'services/runner/**'
+              - 'plugins/bencher/skills/**'
               - 'tasks/**'
               - 'xtask/**'
             console:

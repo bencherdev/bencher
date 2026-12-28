@@ -12,6 +12,8 @@ use tempfile as _;
 
 #[cfg(feature = "client")]
 mod client;
+#[cfg(all(feature = "client", feature = "plus"))]
+pub use client::remote::{GitCheckout, GitCheckoutError, GitRemote};
 #[cfg(feature = "server")]
 mod server;
 

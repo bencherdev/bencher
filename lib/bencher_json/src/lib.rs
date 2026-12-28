@@ -1,6 +1,8 @@
 use std::sync::LazyLock;
 
 pub use bencher_context::RunContext;
+#[cfg(all(feature = "client", feature = "plus"))]
+pub use bencher_context::{GitCheckout, GitCheckoutError, GitRemote};
 #[cfg(feature = "plus")]
 pub use bencher_valid::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize};
 pub use bencher_valid::{
@@ -26,7 +28,7 @@ pub use bencher_valid::{
     OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
     ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
     RepositoryUrl, RunnerKey, RunnerKeyHash, SetupAgent, SetupDirectory, SetupRemoteName, Timeout,
-    github_actions_audience, is_visible, without_credentials,
+    github_actions_audience, is_visible, setup_line, without_credentials,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;

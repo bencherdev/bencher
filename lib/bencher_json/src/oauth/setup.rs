@@ -13,9 +13,6 @@ use crate::{
     project::{Visibility, ci::JsonSetupCi},
 };
 
-/// The most entries in each list of a proposal.
-const MAX_ENTRIES: usize = 8;
-
 /// What `bencher init` proposes to set up. Every value is a claim from the caller's machine.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +280,13 @@ pub enum SetupTargetError {
     NoVisibility,
 }
 
+impl JsonSetupProposal {
+    /// The most bytes of a proposal in the request that carries it.
+    pub const MAX_LEN: usize = 4096;
+    /// The most entries in each list of a proposal.
+    pub const MAX_ENTRIES: usize = 8;
+}
+
 impl JsonSetupChoice {
     /// The project of this choice, which is an existing one or a new one, never both.
     pub fn target(&self) -> Result<SetupTarget, SetupTargetError> {
@@ -351,7 +355,7 @@ where
     entries_by(deserializer, T::clone)
 }
 
-/// A list of at most [`MAX_ENTRIES`], each with its own key.
+/// A list of at most [`JsonSetupProposal::MAX_ENTRIES`], each with its own key.
 fn entries_by<'de, D, T, K>(deserializer: D, key: impl Fn(&T) -> K) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -359,9 +363,10 @@ where
     K: Eq + Hash,
 {
     let entries = Vec::<T>::deserialize(deserializer)?;
-    if entries.len() > MAX_ENTRIES {
+    if entries.len() > JsonSetupProposal::MAX_ENTRIES {
         return Err(de::Error::custom(format_args!(
-            "expected at most {MAX_ENTRIES} entries, got {}",
+            "expected at most {} entries, got {}",
+            JsonSetupProposal::MAX_ENTRIES,
             entries.len()
         )));
     }
