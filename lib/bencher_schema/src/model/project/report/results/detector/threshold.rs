@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bencher_json::{
     Boundary, MetricName, ModelTest, ParameterFilter, ParameterSet, SampleSize, ThresholdUuid,
-    Window,
+    Window, project::report::MAX_CHECK_RESULTS,
 };
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
@@ -119,5 +119,26 @@ impl Threshold {
         self.parameters
             .as_ref()
             .is_none_or(|parameters| parameters.matches(variant))
+    }
+}
+
+impl ThresholdModel {
+    /// How many of a line's newest results a check reads at most.
+    ///
+    /// A static test only needs to know that there are enough. A model whose minimum is more than a
+    /// check ever compares with never has enough, so it reads none.
+    pub fn history_limit(&self) -> usize {
+        let least = self.min_sample_size.map_or(1, usize::from);
+        let most = self
+            .max_sample_size
+            .map_or(MAX_CHECK_RESULTS, usize::from)
+            .min(MAX_CHECK_RESULTS);
+        if least > most {
+            0
+        } else if self.test == ModelTest::Static {
+            least
+        } else {
+            most
+        }
     }
 }

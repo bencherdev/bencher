@@ -4,6 +4,7 @@
 
 Optional geben Sie die minimale Anzahl von historischen [Metriken][metric] an, die erforderlich sind, um einen Test durchzuführen.
 Wenn dieses Minimum nicht erreicht wird, wird der Test nicht durchgeführt.
+Ein Test verwendet höchstens die neuesten `8192` Metriken. Mit einem größeren Minimum wird er also nie durchgeführt, was den Schwellenwert abschaltet.
 Die angegebene Stichprobengröße muss größer oder gleich `1` für [den Prozenttest (`percentage`)][percentage] sein,
 und größer oder gleich `2` für varianzbasierte Tests (`z_score`, `t_test`, `log_normal`, `iqr` und `delta_iqr`).
 Diese Option kann nicht mit dem [statischen (`static`) Test][static] verwendet werden.

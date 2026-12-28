@@ -521,6 +521,12 @@ pub const MAX_REPORT_ITERATIONS: usize = 1 << 10;
 /// The most rows a report stores: its metrics, and a boundary for each threshold that checks one.
 pub const MAX_REPORT_ROWS: usize = 1 << 16;
 
+/// The most results of a line's history that a threshold compares a new result with.
+pub const MAX_CHECK_RESULTS: usize = 1 << 13;
+
+/// The most values that all the thresholds of a report compare its results with together.
+pub const MAX_REPORT_COMPARISONS: usize = 1 << 22;
+
 /// The most measures a report keeps, enough for every measure one harness reports.
 pub const MAX_MEASURE_FILTER_LEN: usize = 64;
 

@@ -2,9 +2,14 @@
 
 <br />
 
-Spécifiez éventuellement le nombre maximum de [Métriques][metric] historiques utilisées pour exécuter un Test. Si ce maximum est dépassé, les Métriques les plus anciennes seront ignorées. La taille d'échantillon spécifiée doit être supérieure ou égale à `1` pour [le Test de Pourcentage (`percentage`)][percentage], et supérieure ou égale à `2` pour les tests basés sur la variance (`z_score`, `t_test`, `log_normal`, `iqr` et `delta_iqr`). Cette option ne peut pas être utilisée avec [le Test Statique (`static`)][static]. Si [l'option `--threshold-min-sample-size`][threshold min sample size option] est également définie, alors la taille d'échantillon spécifiée doit être supérieure ou égale à `--threshold-min-sample-size`.
+Spécifiez éventuellement le nombre maximum de [Métriques][metric] historiques utilisées pour exécuter un Test. Si ce maximum est dépassé, les Métriques les plus anciennes seront ignorées. Un Test utilise au plus les `8192` Métriques les plus récentes, même si ce maximum est plus grand ou n'est pas défini. La taille d'échantillon spécifiée doit être supérieure ou égale à `1` pour [le Test de Pourcentage (`percentage`)][percentage], et supérieure ou égale à `2` pour les tests basés sur la variance (`z_score`, `t_test`, `log_normal`, `iqr` et `delta_iqr`). Cette option ne peut pas être utilisée avec [le Test Statique (`static`)][static]. Si [l'option `--threshold-min-sample-size`][threshold min sample size option] est également définie, alors la taille d'échantillon spécifiée doit être supérieure ou égale à `--threshold-min-sample-size`.
 
 Par exemple, pour utiliser un seuil avec une taille d'échantillon maximale de `100`, vous pourriez écrire `--threshold-max-sample-size 100`. S'il y avait plus de `100` Métriques, seules les `100` Métriques les plus récentes seraient incluses. Inversement, s'il y avait `100` Métriques ou moins, toutes les Métriques seraient incluses.
+
+Tous les Tests d'un Rapport utilisent ensemble au plus `4194304` Métriques historiques, et chaque Test compte toutes celles qu'il utilise.
+Le premier Test qui ne tient plus est ignoré, avec tous ceux qui le suivent, dans l'ordre où un Rapport stocke ses résultats.
+Les nouvelles Métriques sont tout de même stockées, et un avertissement de Seuil du Rapport compte les Tests ignorés.
+Une taille d'échantillon maximale plus petite laisse de la place à plus de Tests.
 
 Pour [le Test Changepoint (`changepoint`)][changepoint], elle est obligatoire :
 c'est la fenêtre, le nombre de points d'une Ligne dans chaque fenêtre d'une analyse, de `2` à `1000`.

@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use bencher_boundary::{
-    MetricsBoundary,
+    MetricsBoundary, MetricsData,
     correction::{is_corrected, per_test_level},
 };
 use bencher_json::{Boundary, BoundaryUuid};
@@ -10,12 +10,8 @@ use slog::Logger;
 
 use crate::model::spec::SpecId;
 use crate::{
-    context::DbConnection,
     error::{ErrorCode, api_error},
-    model::project::{
-        benchmark::BenchmarkId, branch::head::HeadId, measure::MeasureId, report::ReportId,
-        testbed::TestbedId, variant::VariantId,
-    },
+    model::project::{branch::head::HeadId, measure::MeasureId, testbed::TestbedId},
 };
 
 pub mod data;
@@ -24,14 +20,10 @@ pub mod threshold;
 
 pub use prepared::PreparedDetection;
 
-use data::metrics_data;
 pub use threshold::{Threshold, ThresholdModel};
 
 #[derive(Debug, Clone)]
 pub struct Detector {
-    /// The report under check, whose earlier iterations are its history whether or not it is
-    /// whole yet.
-    pub report_id: ReportId,
     pub head_id: HeadId,
     pub testbed_id: TestbedId,
     pub spec_id: Option<SpecId>,
@@ -43,20 +35,15 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// Phase 1: Read historical data and compute the boundary.
+    /// Phase 1: Compute the boundary from the history of the line.
     /// Returns a `PreparedDetection` that can be written in Phase 2.
     pub fn prepare_detection(
         &self,
         log: &Logger,
-        conn: &mut DbConnection,
-        benchmark_id: BenchmarkId,
-        variant_id: VariantId,
+        history: &MetricsData,
         metric_value: f64,
         ignore_benchmark: bool,
     ) -> Result<PreparedDetection, HttpError> {
-        // Query the historical population/sample data for the variant
-        let metrics_data = metrics_data(log, conn, self, benchmark_id, variant_id)?;
-
         let model = &self.threshold.model;
         let (lower_level, upper_level) = self
             .family
@@ -66,7 +53,7 @@ impl Detector {
         let boundary = MetricsBoundary::new(
             log,
             metric_value,
-            &metrics_data,
+            history,
             model.test,
             model.min_sample_size,
             lower_level.or(model.lower_boundary),

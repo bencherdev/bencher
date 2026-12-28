@@ -4,6 +4,7 @@
 
 Opcionalmente, especifique el número máximo de [Métricas][metric] históricas utilizadas para ejecutar una Prueba.
 Si este máximo se excede, se ignorarán las Métricas más antiguas.
+Una Prueba usa como máximo las `8192` Métricas más recientes, también cuando este máximo es mayor o no se especifica.
 El tamaño de muestra especificado debe ser mayor o igual a `1` para [la Prueba de Porcentaje (`percentage`)][percentage],
 y mayor o igual a `2` para pruebas basadas en varianza (`z_score`, `t_test`, `log_normal`, `iqr` y `delta_iqr`).
 Esta opción no se puede usar con [la Prueba Estática (`static`)][static].
@@ -14,6 +15,11 @@ Por ejemplo, para usar un Umbral con un tamaño de muestra máximo de `100`,
 podría escribir `--threshold-max-sample-size 100`.
 Si hubiera más de `100` Métricas, solo se incluirían las `100` Métricas más recientes.
 Por el contrario, si hubiera `100` o menos Métricas, todas las Métricas serían incluidas.
+
+Todas las Pruebas de un Informe usan juntas como máximo `4194304` Métricas históricas, y cada Prueba cuenta todas las que usa.
+La primera Prueba que no cabe se omite, junto con todas las que le siguen, en el orden en que un Informe guarda sus resultados.
+Las Métricas nuevas se guardan igualmente, y una advertencia de Umbral del Informe cuenta las Pruebas omitidas.
+Un tamaño de muestra máximo menor deja sitio para más Pruebas.
 
 Para [la Prueba Changepoint (`changepoint`)][changepoint] es obligatoria:
 es la ventana, el número de puntos de una Línea en cada ventana de un escaneo, de `2` a `1000`.

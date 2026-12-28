@@ -2,6 +2,9 @@
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
 - An Organization's Billing page now shows the price of a Pro plan above its last tier, and counts it in the estimated bill, where before both said only Get in touch
 - Add [usage alerts](/docs/concepts/usage-alerts/) on Bencher Cloud: with a Pro or Enterprise plan, an Organization's Leaders get an email when its Benchmark Series reach 80% of a price tier or pass it, and when its Bare Metal reaches 80% or 100% of an amount in dollars, by default the price of the current tier. A Leader changes the amount in Billing or with `bencher plan update --bare-metal-alert`, and each Leader turns their own emails off in Profile, with `bencher user update --usage-alert`, or from the email
+- **BREAKING CHANGE** A Threshold now compares a new Metric with at most the newest 8,192 Metrics of its line, also when its [`--threshold-max-sample-size`](/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size) is larger or not set. A Threshold with a larger `--threshold-min-sample-size` stays valid and never runs its test
+- All Thresholds of 1 Report together now compare its Metrics with at most 4,194,304 earlier Metrics. The first check that does not fit is skipped, with every check after it. The Report still stores its Metrics, and counts the skipped checks in a `threshold` warning
+- A Report with many iterations is now checked much faster: each Threshold reads the history of a line once, and not again for each iteration. All iterations of a Report are compared with the same results of other Reports
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

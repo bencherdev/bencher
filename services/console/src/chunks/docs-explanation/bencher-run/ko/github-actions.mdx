@@ -40,7 +40,7 @@ pull request에서 프로젝트의 분리된 작업은 Bencher의 GitHub 앱이 
 `mean_ci_lower` 같은 신뢰 구간 이름은 다른 모든 이름 뒤에 옵니다.
 보고서에 warning이 있으면 결과 뒤에 접힌 `⚠️ Warnings (N)` 섹션이 이어지며, `N`은 warning의 총수입니다.
 이 섹션은 각 warning의 Resource, Action, Count를 나열하고,
-건너뛴 임계값에 대해서는 [`--threshold-metric` 옵션](/ko/docs/concepts/thresholds/#--threshold-metric-metric)을 알려주는 Hint를 표시합니다.
+건너뛴 임계값에 대해서는 [`--threshold-metric` 옵션](/ko/docs/concepts/thresholds/#--threshold-metric-metric) 또는 [한 보고서의 모든 테스트에 대한 한도](/ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size)를 알려주는 Hint를 표시합니다.
 각 작업은 자체 GitHub Check와 작업 요약을 유지하므로,
 GitHub Check 이름과 필수 상태 검사는 변경되지 않습니다.
 커밋이 더 이상 pull request의 헤드 커밋이 아닌 작업은 댓글을 그대로 둡니다.

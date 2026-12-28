@@ -12,7 +12,8 @@ use bencher_json::{
         boundary::{BoundaryLimit, JsonBoundary},
         report::{
             JsonReportBoundary, JsonReportIteration, JsonReportMeasure, JsonReportMetric,
-            JsonReportResult, JsonReportWarning, ReportWarningAction, ReportWarningResource,
+            JsonReportResult, JsonReportWarning, MAX_CHECK_RESULTS, MAX_REPORT_COMPARISONS,
+            ReportWarningAction, ReportWarningResource,
         },
     },
 };
@@ -219,8 +220,18 @@ impl ReportComment {
                 resources = counted(warning.count, resource_noun(warning.resource)),
                 action = action_verb(warning.action),
             ));
-            if self.needs_threshold_metric(warning) {
-                text.push_str(": name the metric to check with --threshold-metric");
+            let needs_metric = self
+                .needs_threshold_metric(warning)
+                .then(|| "name the metric to check with --threshold-metric".to_owned());
+            let past_limit = self.may_be_past_comparisons(warning).then(|| {
+                format!(
+                    "all checks of a report compare at most {} results",
+                    most_comparisons()
+                )
+            });
+            let hints: Vec<_> = needs_metric.into_iter().chain(past_limit).collect();
+            if !hints.is_empty() {
+                text.push_str(&format!(": {}", hints.join(", and ")));
             }
         }
         if let Some(unread) = self.unread_warnings_line() {
@@ -954,19 +965,25 @@ impl ReportComment {
             "<table><thead><tr><th>Resource</th><th>Action</th><th>Count</th><th>Hint</th></tr></thead><tbody>",
         );
         for warning in self.warnings() {
+            let needs_metric = self.needs_threshold_metric(warning).then(|| {
+                format!(
+                    "Use the <a href=\"https://bencher.dev/docs/reference/cli/run/{utm}#--threshold-metric\"><code>--threshold-metric</code></a> option to specify a Threshold's Metric",
+                    utm = self.utm_query(),
+                )
+            });
+            let past_limit = self.may_be_past_comparisons(warning).then(|| {
+                format!(
+                    "All checks of a Report compare at most {} results",
+                    most_comparisons()
+                )
+            });
+            let hints: Vec<_> = needs_metric.into_iter().chain(past_limit).collect();
             html.push_str(&format!(
                 "<tr><td>{resource}</td><td>{action}</td><td>{count}</td><td>{hint}</td></tr>",
                 resource = capitalized(resource_noun(warning.resource)),
                 action = capitalized(action_verb(warning.action)),
                 count = warning.count,
-                hint = if self.needs_threshold_metric(warning) {
-                    format!(
-                        "Use the <a href=\"https://bencher.dev/docs/reference/cli/run/{utm}#--threshold-metric\"><code>--threshold-metric</code></a> option to specify a Threshold's Metric",
-                        utm = self.utm_query(),
-                    )
-                } else {
-                    String::new()
-                },
+                hint = hints.join(". "),
             ));
         }
         html.push_str("</tbody></table></details>");
@@ -975,9 +992,25 @@ impl ReportComment {
     /// A skipped threshold's hint, only at BMF version 1, the one version where
     /// `--threshold-metric` is accepted.
     fn needs_threshold_metric(&self, warning: &JsonReportWarning) -> bool {
-        self.json_report.bmf_version == Some(BmfVersion::V1)
-            && warning.resource == ReportWarningResource::Threshold
-            && warning.action == ReportWarningAction::Skip
+        self.json_report.bmf_version == Some(BmfVersion::V1) && is_skipped_threshold(warning)
+    }
+
+    /// Whether a threshold may be skipped because the report's checks compared as many results as
+    /// they may, which takes many checks, since each compares at most [`MAX_CHECK_RESULTS`].
+    fn may_be_past_comparisons(&self, warning: &JsonReportWarning) -> bool {
+        let checks = || {
+            self.json_report
+                .results
+                .iter()
+                .flatten()
+                .flatten()
+                .flat_map(|result| &result.measures)
+                .flat_map(|measure| &measure.metrics)
+                .map(|metric| metric.boundaries.len())
+                .sum::<usize>()
+        };
+        is_skipped_threshold(warning)
+            && checks().saturating_mul(MAX_CHECK_RESULTS) >= MAX_REPORT_COMPARISONS
     }
 
     /// The sum of the warnings' counts.
@@ -1455,6 +1488,17 @@ fn resource_noun(resource: ReportWarningResource) -> &'static str {
         ReportWarningResource::Significance => "significance",
         ReportWarningResource::Confirmations => "confirmations",
     }
+}
+
+fn is_skipped_threshold(warning: &JsonReportWarning) -> bool {
+    warning.resource == ReportWarningResource::Threshold
+        && warning.action == ReportWarningAction::Skip
+}
+
+/// [`MAX_REPORT_COMPARISONS`] as a reader reads it.
+fn most_comparisons() -> String {
+    let most = u32::try_from(MAX_REPORT_COMPARISONS).unwrap_or(u32::MAX);
+    Units::format_decimals(most.into(), 0)
 }
 
 fn action_verb(action: ReportWarningAction) -> &'static str {
@@ -2523,6 +2567,53 @@ mod tests {
                 html.contains("<tr><td>Threshold</td><td>Skipped</td><td>2</td><td></td></tr>"),
                 "{bmf_version:?}: {html}"
             );
+        }
+    }
+
+    // Kills a skipped threshold that says nothing of the limit once the report has the 512 checks
+    // that it takes to reach it, one that names it with fewer, or for another warning, and a limit
+    // that takes the place of the other hint.
+    #[test]
+    fn a_skipped_threshold_names_the_limit_once_it_can_be_the_reason() {
+        for (bmf_version, metric_hint, metric_html) in [
+            (BmfVersion::V0, "", ""),
+            (
+                BmfVersion::V1,
+                "name the metric to check with --threshold-metric, and ",
+                "option to specify a Threshold's Metric. ",
+            ),
+        ] {
+            for (checks, limit) in [(511, false), (512, true)] {
+                let mut report = with_warnings(named_alert_report());
+                report.bmf_version = Some(bmf_version);
+                let mut left = checks;
+                for metric in report
+                    .results
+                    .iter_mut()
+                    .flatten()
+                    .flatten()
+                    .flat_map(|result| &mut result.measures)
+                    .flat_map(|measure| &mut measure.metrics)
+                {
+                    if let Some(boundary) = metric.boundaries.first().cloned() {
+                        metric.boundaries = vec![boundary; std::mem::take(&mut left)];
+                    }
+                }
+                let comment = report_comment_for(report);
+
+                let human = comment.human();
+                let line = format!(
+                    "- 2 thresholds skipped: {metric_hint}all checks of a report compare at most 4,194,304 results\n"
+                );
+                assert_eq!(human.contains(&line), limit, "{checks}: {human}");
+                assert_eq!(human.matches("4,194,304").count(), usize::from(limit));
+                let html = comment.html(false, None);
+                let cell = format!(
+                    "{metric_html}All checks of a Report compare at most 4,194,304 results</td></tr></tbody>"
+                );
+                assert_eq!(html.contains(&cell), limit, "{checks}: {html}");
+                assert_eq!(html.matches("4,194,304").count(), usize::from(limit));
+            }
         }
     }
 

@@ -17046,7 +17046,7 @@
           },
           "max_sample_size": {
             "nullable": true,
-            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. The new Metric being tested is not counted towards this maximum.",
+            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. A test uses at most 8,192 of them, also when the maximum is larger or not set. The new Metric being tested is not counted towards this maximum. All the tests of a report use at most 4,194,304 historical samples together. The first test that does not fit is skipped with every test after it, and a `threshold` report warning counts them.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -17072,7 +17072,7 @@
           },
           "min_sample_size": {
             "nullable": true,
-            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. The new Metric being tested is not counted towards this minimum.",
+            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. A test uses at most 8,192 historical samples, so with a larger minimum it is never performed. The new Metric being tested is not counted towards this minimum.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -21566,7 +21566,7 @@
           },
           "max_sample_size": {
             "nullable": true,
-            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. The new Metric being tested is not counted towards this maximum.",
+            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. A test uses at most 8,192 of them, also when the maximum is larger or not set. The new Metric being tested is not counted towards this maximum. All the tests of a report use at most 4,194,304 historical samples together. The first test that does not fit is skipped with every test after it, and a `threshold` report warning counts them.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -21575,7 +21575,7 @@
           },
           "min_sample_size": {
             "nullable": true,
-            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. The new Metric being tested is not counted towards this minimum.",
+            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. A test uses at most 8,192 historical samples, so with a larger minimum it is never performed. The new Metric being tested is not counted towards this minimum.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -21652,7 +21652,7 @@
           },
           "max_sample_size": {
             "nullable": true,
-            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. The new Metric being tested is not counted towards this maximum.",
+            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. A test uses at most 8,192 of them, also when the maximum is larger or not set. The new Metric being tested is not counted towards this maximum. All the tests of a report use at most 4,194,304 historical samples together. The first test that does not fit is skipped with every test after it, and a `threshold` report warning counts them.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -21661,7 +21661,7 @@
           },
           "min_sample_size": {
             "nullable": true,
-            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. The new Metric being tested is not counted towards this minimum.",
+            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. A test uses at most 8,192 historical samples, so with a larger minimum it is never performed. The new Metric being tested is not counted towards this minimum.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -22665,7 +22665,7 @@
           },
           "max_sample_size": {
             "nullable": true,
-            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. The new Metric being tested is not counted towards this maximum.",
+            "description": "The maximum number of historical samples used to perform the test. Only the most recent samples will be used if there are more. A test uses at most 8,192 of them, also when the maximum is larger or not set. The new Metric being tested is not counted towards this maximum. All the tests of a report use at most 4,194,304 historical samples together. The first test that does not fit is skipped with every test after it, and a `threshold` report warning counts them.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
@@ -22674,7 +22674,7 @@
           },
           "min_sample_size": {
             "nullable": true,
-            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. The new Metric being tested is not counted towards this minimum.",
+            "description": "The minimum number of historical samples required to perform the test. If there are fewer historical samples, the test will not be performed. A test uses at most 8,192 historical samples, so with a larger minimum it is never performed. The new Metric being tested is not counted towards this minimum.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SampleSize"
