@@ -419,6 +419,14 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# A test reads the line tables of its own binary, also where `CARGO_PROFILE_DEV_DEBUG` turns them off.
+[profile.dev.package.bencher_profiler]
+debug = "line-tables-only"
+
 [profile.debugging]
 inherits = "dev"
+debug = true
+
+# The entry for `dev` above is inherited and would win over the `debug` of this profile.
+[profile.debugging.package.bencher_profiler]
 debug = true

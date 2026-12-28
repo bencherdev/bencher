@@ -46,7 +46,12 @@ jobs:
         with:
           cache-key: test
           mold-version: ${{ inputs.mold-version }}
+      # Without debug info the workspace builds faster, but a backtrace has no file and line.
+      # Set for this step only: the cache key hashes every `CARGO*` variable of a job, and the job
+      # for forks below restores the same cache.
       - name: Run Tests
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: ./scripts/test.sh
 
   cargo_test_fork:
