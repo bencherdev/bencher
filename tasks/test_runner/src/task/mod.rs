@@ -1,4 +1,5 @@
 mod images;
+mod lane;
 mod profile;
 #[cfg(feature = "plus")]
 mod profiled_job;
@@ -9,7 +10,7 @@ mod scenarios;
 use clap::Parser as _;
 
 use crate::parser::{TaskSub, TaskTask};
-use scenarios::Scenarios;
+use scenarios::{InLane, Scenarios};
 
 #[derive(Debug)]
 pub struct Task {
@@ -19,6 +20,7 @@ pub struct Task {
 #[derive(Debug)]
 pub enum Sub {
     Scenarios(Scenarios),
+    InLane(InLane),
 }
 
 impl TryFrom<TaskTask> for Task {
@@ -37,6 +39,7 @@ impl TryFrom<TaskSub> for Sub {
     fn try_from(sub: TaskSub) -> Result<Self, Self::Error> {
         Ok(match sub {
             TaskSub::Scenarios(scenarios) => Self::Scenarios(scenarios.try_into()?),
+            TaskSub::InLane(in_lane) => Self::InLane(in_lane.into()),
         })
     }
 }
@@ -55,6 +58,7 @@ impl Sub {
     pub fn exec(&self) -> anyhow::Result<()> {
         match self {
             Self::Scenarios(scenarios) => scenarios.exec(),
+            Self::InLane(in_lane) => in_lane.exec(),
         }
     }
 }
@@ -78,11 +82,14 @@ pub(super) fn musl_target_triple() -> anyhow::Result<&'static str> {
     }
 }
 
-/// Get the work directory for test artifacts.
+/// Everything that a run writes is in here, so 1 `chown` hands it back.
+pub(super) fn output_dir() -> camino::Utf8PathBuf {
+    camino::Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target")
+}
+
+/// Get the work directory for test artifacts, which each lane has for itself.
 pub fn work_dir() -> camino::Utf8PathBuf {
-    let dir = camino::Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join("test-runner");
+    let dir = output_dir().join("test-runner");
     std::fs::create_dir_all(&dir).expect("Failed to create work directory");
     dir
 }

@@ -869,6 +869,12 @@ pub(crate) mod tests {
         command: &str,
         work_dir: &str,
     ) -> crate::Config {
+        let config = serde_json::json!({ "Cmd": [command], "WorkingDir": work_dir });
+        local_image_with(dir, layer, &config)
+    }
+
+    /// The same for an image with this `config`.
+    fn local_image_with(dir: &Path, layer: &[u8], config: &serde_json::Value) -> crate::Config {
         let dir = Utf8Path::from_path(dir).unwrap();
         let blobs = dir.join("blobs/sha256");
         std::fs::create_dir_all(&blobs).unwrap();
@@ -884,7 +890,7 @@ pub(crate) mod tests {
         let config = serde_json::json!({
             "architecture": "amd64",
             "os": "linux",
-            "config": { "Cmd": [command], "WorkingDir": work_dir },
+            "config": config,
             "rootfs": { "type": "layers", "diff_ids": [] },
         });
         let media_type = |kind| format!("application/vnd.oci.image.{kind}");
@@ -901,6 +907,82 @@ pub(crate) mod tests {
         std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
         std::fs::write(dir.join("oci-layout"), r#"{"imageLayoutVersion":"1.0.0"}"#).unwrap();
         crate::Config::new(dir.as_str())
+    }
+
+    /// What a run executes of an image with this config, as `change` asks for it.
+    fn resolved(
+        config: &serde_json::Value,
+        change: impl FnOnce(crate::Config) -> crate::Config,
+    ) -> ResolvedOciConfig {
+        let dir = tempfile::tempdir().unwrap();
+        let config = change(local_image_with(dir.path(), &[], config));
+        let deadline = JobDeadline::start(Duration::MAX);
+        PulledImage::pull(&crate::log::discard(), &config, deadline, dir.path())
+            .unwrap()
+            .oci_config
+    }
+
+    // Kills an override that is ignored or added to what it replaces, an entrypoint of the CLI that keeps
+    // the image's command, and a command that loses its entrypoint, its arguments, or their order.
+    #[test]
+    fn a_command_is_the_entrypoint_then_the_arguments_as_docker_has_them() {
+        let words =
+            |words: &str| -> Vec<String> { words.split_whitespace().map(str::to_owned).collect() };
+        for (image, cli, expected) in [
+            (("entry -a", "arg b"), (None, None), "entry -a arg b"),
+            (("entry -a", ""), (None, None), "entry -a"),
+            (("", "cmd arg"), (None, None), "cmd arg"),
+            (("entry -a", "arg b"), (Some("new -n"), None), "new -n"),
+            (("", "cmd arg"), (Some("new -n"), None), "new -n"),
+            (("entry -a", "arg b"), (None, Some("c d")), "entry -a c d"),
+            (("", "cmd arg"), (None, Some("c d")), "c d"),
+            (
+                ("entry -a", "arg b"),
+                (Some("new -n"), Some("c d")),
+                "new -n c d",
+            ),
+        ] {
+            let config = serde_json::json!({ "Entrypoint": words(image.0), "Cmd": words(image.1) });
+
+            let resolved = resolved(&config, |config| {
+                config
+                    .with_entrypoint_opt(cli.0.map(words))
+                    .with_cmd_opt(cli.1.map(words))
+            });
+
+            assert_eq!(resolved.command, words(expected), "{image:?} with {cli:?}");
+        }
+    }
+
+    // Kills a variable of the image that is lost, cut at a space or an equals sign, or left beside the one
+    // that replaces it, and a working directory that is not the image's.
+    #[test]
+    fn a_command_has_the_images_variables_under_those_of_the_cli() {
+        let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        let config = serde_json::json!({
+            "Cmd": ["cmd"],
+            "Env": ["KEPT=image", "REPLACED=image", "SPACED=a b", "WITH_EQ=k=v", "EMPTY="],
+            "WorkingDir": "/work",
+        });
+
+        let run = resolved(&config, |config| {
+            config.with_env([pair("REPLACED", "cli"), pair("ADDED", "cli")].into())
+        });
+
+        let mut env = run.env;
+        env.sort();
+        let expected = [
+            pair("ADDED", "cli"),
+            pair("EMPTY", ""),
+            pair("KEPT", "image"),
+            pair("REPLACED", "cli"),
+            pair("SPACED", "a b"),
+            pair("WITH_EQ", "k=v"),
+        ];
+        assert_eq!(env, expected);
+        assert_eq!(run.working_dir, "/work");
+        let without = serde_json::json!({ "Cmd": ["cmd"], "WorkingDir": "" });
+        assert_eq!(resolved(&without, |config| config).working_dir, "/");
     }
 
     #[test]

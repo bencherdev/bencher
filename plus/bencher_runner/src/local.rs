@@ -644,6 +644,39 @@ mod tests {
     }
 
     #[test]
+    fn a_process_that_times_out_is_logged_as_timed_out() {
+        // Kills a run on the host whose metrics call its timeout an end of its own.
+        const BENCH: &[u8] = b"#!/bin/sh\nexec sleep 60\n";
+        let dir = tempfile::tempdir().unwrap();
+        let mut layer = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(BENCH.len() as u64);
+        header.set_mode(0o755);
+        layer.append_data(&mut header, "bench", BENCH).unwrap();
+        let config = local_image_of(dir.path(), &layer.into_inner().unwrap(), "/bench", "/");
+        let log = crate::log::discard();
+        let in_time = JobDeadline::start(Duration::from_mins(10));
+        let image = PulledImage::pull(&log, &config, in_time, dir.path()).unwrap();
+
+        // Longer until the process starts in time, since its files are flushed first, however slow the disk.
+        let timed_out = (0..7).find_map(|doublings| {
+            let messages = crate::log::Messages::default();
+            local_execute(
+                &messages.logger(),
+                &config,
+                &image,
+                &mut HostPreparation::new(),
+                None,
+                JobDeadline::start(Duration::from_millis(500 << doublings)),
+            )
+            .unwrap_err();
+            messages.field("Run metrics", "timed_out")
+        });
+
+        assert_eq!(timed_out.as_deref(), Some("true"));
+    }
+
+    #[test]
     fn output_files_are_collected_in_the_declared_order() {
         let dir = tempfile::tempdir().unwrap();
         let rootfs = Rootfs::open(dir.path()).unwrap();

@@ -1,6 +1,6 @@
 //! A remote job that asks for its profile, end to end: the API in this process, `runner up`, and a real
-//! VM for each execution. Something happens to the job, its runner, or its server, and then the same job
-//! runs without the profile, which must give the same results.
+//! VM for each execution. Whatever happens to the job, its runner, or its server, the job gives the results
+//! that it gives without the profile.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -122,24 +122,18 @@ async fn profiled_job(
     let state = lab.state.clone();
     drop(std::fs::remove_dir_all(&state));
     let ran = Box::pin(async {
-        // Last without the profile, since its runner reclaims what one that was killed left behind.
         let (lab, profiled) = Box::pin(lab.run(true)).await?;
-        let (lab, plain) = Box::pin(lab.run(false)).await?;
         lab.check_profile(&profiled)
             .await
+            .and_then(|()| profiled.check_measured(job))
             .with_context(|| profiled.output.clone())?;
-        ensure!(
-            profiled.measured == plain.measured,
-            "the job gave {:?} with its profile and {:?} without",
-            profiled.measured,
-            plain.measured
-        );
-        ensure!(
-            plain.measured.values.len() == plain.measured.completed(),
-            "the job without its profile gave {:?}\n{}",
-            plain.measured,
-            plain.output
-        );
+        if job.event == Some(Event::RunnerKilled) {
+            // The next runner reclaims what the one that was killed left behind.
+            let (_lab, plain) = Box::pin(lab.run(false)).await?;
+            plain
+                .check_measured(job)
+                .with_context(|| plain.output.clone())?;
+        }
         Ok(())
     })
     .await;
@@ -185,9 +179,28 @@ struct Measured {
     values: Vec<(i32, f64)>,
 }
 
-impl Measured {
-    fn completed(&self) -> usize {
-        self.runs.iter().filter(|(exit, ..)| *exit == 0).count()
+impl Ran {
+    /// The job measured what it always does: its command prints the same results in every iteration, but
+    /// for the first one where that has to fail.
+    fn check_measured(&self, job: ProfiledJob) -> Result<()> {
+        let failed = usize::from(job.event == Some(Event::FirstFailsOnAnotherRunner));
+        let results = "{\"bench\": {\"latency\": {\"value\": 1.0}}}\n";
+        let error = "Benchmark exited with non-zero exit code: 1";
+        let mut runs = vec![(1, None, Some(error.to_owned())); failed];
+        runs.resize(job.iterations, (0, Some(results.to_owned()), None));
+        let expected = Measured {
+            status: JobStatus::Processed,
+            runs,
+            values: (failed..job.iterations)
+                .map(|iteration| Ok((i32::try_from(iteration)?, 1.0)))
+                .collect::<Result<_>>()?,
+        };
+        ensure!(
+            self.measured == expected,
+            "the job measured {:?}, not {expected:?}",
+            self.measured
+        );
+        Ok(())
     }
 }
 
@@ -253,6 +266,7 @@ impl Lab {
             JobRequest {
                 iterations: self.job.iterations,
                 timeout: self.job.timeout,
+                file_paths: &[],
                 artifact_paths: &[],
                 env: if fails { &[("FAIL", "1")] } else { &[] },
                 allow_failure: fails,

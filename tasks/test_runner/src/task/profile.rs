@@ -64,8 +64,12 @@ fn middle(text: &str) -> usize {
 fn outer() -> usize {
     let text = "a".repeat(1_000_000);
     let mut total = 0;
-    while clock() < 2_000_000 {
+    let (mut worked, mut last) = (0, clock());
+    while worked < 2_000_000 {
         total ^= middle(black_box(&text));
+        let now = clock();
+        worked += (now - last).min(200_000);
+        last = now;
     }
     black_box(total)
 }
@@ -84,7 +88,11 @@ CMD "#,
 }
 
 pub(super) const RUST: &str = rust!(r#"["/bench"]"#);
-/// The CPU time that the Rust program uses, by its own account.
+/// The CPU time that the Rust program uses, by its own account, in which a turn has no more than 200 ms.
+///
+/// While a guest stands still with its host, its clocks go on and its sampler does not. So a program whose
+/// profile is held against its own account counts only so much of each turn. Else 1 such stall would end it
+/// with next to no work done.
 const RUST_WORKS: Duration = Duration::from_secs(2);
 
 /// Defines a Dockerfile that builds 1 C program with frame pointers in the image `$from`, whose `leaf`,
@@ -133,6 +141,7 @@ NOINLINE unsigned long deep(int depth, unsigned long n) {
 }
 NOINLINE unsigned long outer(long millis) {
     volatile unsigned long total = 0;
+    clock_t worked = 0, last = clock();
     do {
 #if defined(DEEP)
         total ^= deep(200, 20000);
@@ -146,7 +155,10 @@ NOINLINE unsigned long outer(long millis) {
             waitpid(next, 0, 0);
 #endif
         total ^= middle(20000);
-    } while (clock() < millis * (CLOCKS_PER_SEC / 1000));
+        clock_t now = clock(), turn = now - last;
+        worked += turn < CLOCKS_PER_SEC / 100 ? turn : CLOCKS_PER_SEC / 100;
+        last = now;
+    } while (worked < millis * (CLOCKS_PER_SEC / 1000));
     return total;
 }
 int main(int argc, char **argv) {
@@ -189,7 +201,8 @@ CMD ["sh", "-c", ""#,
 
 /// Debian's compiler gives a static program no index of its unwind table.
 pub(super) const C: &str = c!("rust:slim-bookworm AS build", "-g", "/bench");
-/// The CPU time that the C program uses, by its own account, unless it is told another.
+/// The CPU time that the C program uses, by its own account, in which a turn has no more than 10 ms, unless
+/// it is told another.
 const C_WORKS: Duration = Duration::from_secs(1);
 pub(super) const STRIPPED: &str = c!("-s", "/bench");
 /// The program that runs is gone before init can look at its path.
@@ -341,7 +354,7 @@ CMD ["sh", "-c", "/first 0 /other 400 && /quiet 200 && echo PROFILED_VM"]"#;
 /// Repeats 1 turn of work for 2 seconds, `first` for the first 30% of it and `last` for the rest, by
 /// the clock and not by an amount of work, so that 16 turns are the sampler's mean period,
 /// 1000000000 / 997 ns, on a machine of any speed. A sampler that keeps to that period sees each turn
-/// at the same place.
+/// at the same place. The clock gives a step no more than 100 ms.
 pub(super) const IN_STEP: &str = r#"FROM rust:alpine AS build
 COPY <<'EOF' /bench.c
 #include <stdio.h>
@@ -357,9 +370,13 @@ NOINLINE unsigned long leaf(unsigned long x) {
     return x;
 }
 static double now(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return now.tv_sec * 1e9 + now.tv_nsec;
+    static double last, worked;
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    double now = time.tv_sec * 1e9 + time.tv_nsec, step = now - last;
+    worked += step < 1e8 ? step : 1e8;
+    last = now;
+    return worked;
 }
 NOINLINE unsigned long until(double end) {
     unsigned long x = 88172645463325252ul;
@@ -391,6 +408,7 @@ RUN gcc -static -O2 -fno-omit-frame-pointer -g -o /bench /bench.c
 FROM busybox
 COPY --from=build /bench /bench
 CMD ["/bench"]"#;
+const IN_STEP_WORKS: Duration = Duration::from_secs(2);
 
 /// Runs thousands of short processes, which fills the rings with everything but samples. Only about 1
 /// sample in 20 is in the start of a program, so with fewer of them chance could leave too few to tell.
@@ -463,8 +481,8 @@ fn busy(profile: &Profile) -> Result<i64> {
 /// The profile holds enough of the CPU time that its program `used`, by the program's own account. Gives
 /// the CPU time of the whole profile.
 ///
-/// While the host does not run the guest, the guest's clocks go on and its sampler does not. So a host
-/// that is busy with something else takes from the profile alone, and can leave less than half.
+/// The limit is far off, since a host that is busy with something else takes many short times from the
+/// guest, which its program may count and its sampler does not.
 fn assert_worked(profile: &Profile, used: Duration) -> Result<i64> {
     let busy = busy(profile)?;
     ensure!(
@@ -488,8 +506,7 @@ pub(super) fn assert_in_step(profile: &Profile) -> Result<()> {
     };
     let last = of("last")?;
     let whole = of("first")? + last;
-    // It works for as long as it runs.
-    let busy = assert_worked(profile, Duration::from_nanos(profile.duration.try_into()?))?;
+    let busy = assert_worked(profile, IN_STEP_WORKS)?;
     ensure!(
         2 * whole > busy,
         "only {whole} of {busy} ns are in the program's 2 parts"
