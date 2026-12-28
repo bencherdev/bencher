@@ -52,6 +52,8 @@ Cette option indique à Bencher sur quel commit et sur quelle Pull Request publi
 
 Si le push ou la récupération de votre Image est lent, ou si vous atteignez une limite de transfert, [faites une Image plus petite][make the image smaller].
 
+Pour voir quelles fonctions sont devenues plus lentes, ajoutez [le drapeau `--profile`][profile benchmarks] à `bencher run` dans les deux workflows ci-dessous.
+
 ### Branche de base sur Bare Metal
 
 Le Seuil de pourcentage de la pull request la compare aux résultats de sa Branche de base sur le même [Testbed][testbed].
@@ -233,6 +235,7 @@ elle reçoit pour elles un second commentaire, du bot GitHub Actions.
 
 [base branch]: #branche-de-base
 [make the image smaller]: /fr/docs/concepts/images/#une-image-plus-petite
+[profile benchmarks]: /fr/docs/guides/profile-benchmarks/#afficher-les-noms-de-fonctions-dans-un-profil
 [bare metal base branch]: #branche-de-base-sur-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-depuis-des-forks

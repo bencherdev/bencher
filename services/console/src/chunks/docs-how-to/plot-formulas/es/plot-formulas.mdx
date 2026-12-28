@@ -142,6 +142,7 @@ Ningún [Umbral][threshold] ni [modelo de changepoint][changepoints] comprueba u
 Pero en cada Métrica, un throughput de `1e9 / latency` baja exactamente cuando la latencia sube,
 así que un Umbral en Latency encuentra la misma ralentización, sin ningún cambio en sus resultados.
 Dele un Límite Superior y la Métrica que dibuja el Gráfico, aquí `median`.
+1 Umbral comprueba todos los Benchmarks que tienen esta Métrica, aquí tanto `blake3` como `sha512`.
 Para comprobar una rama de características o un pull request contra el resultado más reciente de `main`:
 
 <LatencyThresholdCode />
@@ -158,8 +159,9 @@ encuentra un salto que se mantiene después de un merge, pero no genera ninguna 
 ### Informar Throughput como una Medida
 
 Para una Alerta sobre el propio throughput, informe Throughput como [una Medida propia][own measure] junto a Latency.
-Si su arnés solo informa la latencia, calcule el throughput en la Métrica que quiera comprobar, como `median`,
-y añádalo a los resultados antes de que `bencher run` los envíe, aquí para `blake3`:
+Si su arnés solo informa la latencia, déjelo como está y añada un paso después de él.
+El paso calcula el throughput en la Métrica que quiera comprobar, como `median`,
+y lo añade a los resultados antes de que `bencher run` los envíe, aquí para `blake3`:
 
 <ThroughputResults />
 

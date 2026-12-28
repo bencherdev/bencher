@@ -9,7 +9,7 @@ import DownloadCode from "../download-code.mdx";
 Un profil montre dans quelles fonctions un benchmark passe son temps CPU.
 Avec le drapeau `--profile`, <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code> prend un profil de votre exécution [Bare Metal][bare metal]
 et le dessine sous forme de flame graph, comparé au profil de votre Branche de base.
-Ainsi, quand un benchmark ralentit, vous voyez la fonction qui prend plus de temps.
+Le flame graph montre la répartition du temps par fonction : quand un benchmark ralentit, vous voyez donc quelle fonction a ralenti.
 Le drapeau compte aussi les instructions et les cycles CPU de l'exécution.
 
 Il vous faut un [Projet revendiqué][claim] et un Runner qui utilise un [Sandbox][sandbox], comme le font les Runners à la demande de Bencher Cloud.
@@ -33,7 +33,7 @@ Bencher compte ce que chaque itération du Job exécute, puis exécute le Job un
 Les résultats de cette dernière exécution ne sont pas dans votre Rapport.
 Cette exécution est facturée comme toute autre, et elle utilise ce qui reste [du `--job-timeout`][job timeout].
 Définissez donc un délai d'attente qui laisse la place à 1 exécution de plus, sinon le Job n'a pas de profil.
-Avec l'offre Free, un Job dispose d'au plus 5 minutes : vos benchmarks doivent donc prendre moins de la moitié de ce temps.
+Avec une offre payante, le délai d'attente par défaut est de 60 minutes. Avec l'offre Free, la valeur par défaut et le maximum sont de 5 minutes : vos benchmarks doivent donc prendre moins de la moitié de ce temps.
 Les décomptes sont dans votre Rapport, et ils ajoutent de 4 à 10 [Benchmark Series][pricing] à votre offre pour chaque commande de benchmark sur chaque Testbed.
 
 Quand le Job se termine, `bencher run` liste `profile.pprof` sous `Bencher Artifacts`.
@@ -85,13 +85,13 @@ Sélectionnez une boîte pour zoomer, et utilisez le champ de recherche pour tro
 Par rapport à un profil de base, une boîte avec un `+` prend plus de temps qu'avant, et une boîte avec un `-` en prend moins.
 Une boîte grise n'a pas de changement net, et une boîte avec un `±` contient des parties qui en prennent plus et des parties qui en prennent moins.
 `Time` compare le temps CPU, et `Share` compare la part de chaque fonction dans l'ensemble.
+Sélectionnez `Share` si votre harnais exécute chaque benchmark pendant une durée fixe, comme le fait Criterion :
+une fonction plus lente s'exécute alors moins de fois, et le temps CPU du Job reste à peu près le même.
 
 - **Le profil couvre tout le Job.**
   Le harnais de benchmark et la préparation de vos benchmarks s'y trouvent aussi.
 - **Il ne contient que du temps CPU.**
   Le temps pendant lequel un programme attend un disque ou un verrou n'y est pas.
-- **Comparez avec `Share` si votre harnais exécute chaque benchmark pendant une durée fixe**, comme le fait Criterion.
-  Une fonction plus lente s'exécute alors moins de fois, et le temps CPU du Job reste à peu près le même.
 - **Ne vous fiez pas à la comparaison si la page indique que la commande a échoué pendant qu'elle était profilée.**
   Ce profil ne couvre que le temps écoulé jusqu'à l'échec de la commande.
 
@@ -150,9 +150,13 @@ Une fonction que le compilateur a intégrée (inlining) a quand même sa propre 
 Utilisez les informations de débogage `1`, et non `line-tables-only` : avec les tables de lignes, une fonction que le compilateur n'a intégrée que dans 1 des 2 compilations a 2 noms, et la comparaison la montre comme 1 fonction supprimée et 1 nouvelle.
 
 Ces variables changent le programme que vous mesurez, changez donc d'abord la compilation sur votre Branche de base.
-Si cette Branche n'a pas encore de profil, la pull request qui les ajoute dessine son profil seul, et ses temps restent comparés à ceux de l'ancienne compilation.
-Après une exécution de `main` avec elles, les pull requests suivantes comparent les deux.
-Si votre `Dockerfile` contient encore `line-tables-only`, changez cela aussi d'abord sur la Branche de base : la première comparaison qui suit montre presque tout le profil comme nouveau.
+Ce que montre la première exécution avec elles dépend de cette Branche :
+
+- **Elle n'a pas encore de profil :** la page dessine le nouveau profil seul.
+- **Elle a des profils d'une compilation plus ancienne, par exemple avec `line-tables-only` ou sans frame pointers :** la comparaison peut montrer presque tout le profil comme nouveau.
+
+Dans les deux cas, les temps restent comparés à ceux de l'ancienne compilation.
+Après une exécution de `main` avec la nouvelle compilation, les pull requests suivantes y comparent leur profil et leurs temps.
 
 Pour les autres langages :
 

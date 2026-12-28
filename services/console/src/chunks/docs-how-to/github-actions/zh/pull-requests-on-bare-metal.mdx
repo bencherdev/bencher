@@ -47,6 +47,8 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 
 如果镜像的推送或拉取很慢，或者达到传输限制，请[缩小镜像][make the image smaller]。
 
+要查看哪些函数变慢了，请在下面两个工作流的 `bencher run` 中添加 [`--profile` 标志][profile benchmarks]。
+
 ### 裸机上的基础分支
 
 拉取请求的百分比阈值会将它与其基础分支在同一[测试平台][testbed]上的结果进行比较。
@@ -217,6 +219,7 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 
 [base branch]: #基础分支
 [make the image smaller]: /zh/docs/concepts/images/#缩小镜像
+[profile benchmarks]: /zh/docs/guides/profile-benchmarks/#在性能剖析中显示函数名
 [bare metal base branch]: #裸机上的基础分支
 [pull requests]: #pull-requests
 [pull requests from forks]: #从-fork-中的拉取请求

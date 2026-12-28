@@ -52,6 +52,8 @@ Bencher создает токен для связанного репозитор
 
 Если отправка или загрузка вашего образа идет медленно или вы достигли лимита передачи данных, [уменьшите образ][make the image smaller].
 
+Чтобы увидеть, какие функции стали медленнее, добавьте [флаг `--profile`][profile benchmarks] к `bencher run` в обоих workflow ниже.
+
 ### Базовая ветка на Bare Metal
 
 Процентный порог pull request сравнивает его с результатами его базовой ветки на том же [тестовом стенде][testbed].
@@ -233,6 +235,7 @@ Job без Pull Request, например от события `push`, получ
 
 [base branch]: #основная-ветка
 [make the image smaller]: /ru/docs/concepts/images/#уменьшение-образа
+[profile benchmarks]: /ru/docs/guides/profile-benchmarks/#показать-имена-функций-в-профиле
 [bare metal base branch]: #базовая-ветка-на-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #запросы-на-вытягивание-из-форков

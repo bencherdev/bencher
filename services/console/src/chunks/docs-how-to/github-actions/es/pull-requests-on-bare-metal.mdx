@@ -52,6 +52,8 @@ La opción le dice a Bencher en qué commit y en qué Pull Request publicar.
 
 Si el push o la descarga de tu Imagen es lenta, o alcanzas un límite de transferencia, [reduce la Imagen][make the image smaller].
 
+Para ver qué funciones se han vuelto más lentas, añade [la bandera `--profile`][profile benchmarks] a `bencher run` en los dos workflows de abajo.
+
 ### Rama base en Bare Metal
 
 El Umbral de porcentaje del pull request lo compara con los resultados de su Rama base en el mismo [Testbed][testbed].
@@ -233,6 +235,7 @@ obtiene un segundo comentario para ellas, del bot de GitHub Actions.
 
 [base branch]: #rama-base
 [make the image smaller]: /es/docs/concepts/images/#reducir-la-imagen
+[profile benchmarks]: /es/docs/guides/profile-benchmarks/#mostrar-los-nombres-de-las-funciones-en-un-perfil
 [bare metal base branch]: #rama-base-en-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-desde-forks

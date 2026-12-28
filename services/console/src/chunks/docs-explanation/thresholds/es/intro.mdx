@@ -12,6 +12,7 @@ usando el historial de esa Métrica para la misma [Variante][variant]. Se genera
 Cada día, Bencher también envía a cada miembro de la Organización un [resumen de alertas](/es/docs/concepts/alert-digest/) con las Alertas nuevas.
 Bencher Self-Hosted lo envía solo si tiene [SMTP](/es/docs/reference/server-config/#smtp) configurado.
 Un Umbral también puede tener un modelo de changepoint, que comprueba una Línea entera a posteriori con la [detección de changepoints](/es/docs/concepts/changepoints/).
+Un Umbral comprueba las Métricas que informan tus ejecuciones, no la Línea de [una Fórmula en un Gráfico](/es/docs/guides/plot-formulas/#recibir-una-alerta-sobre-el-throughput).
 
 Para un Proyecto con la versión 1 de BMF, un Límite de la prueba t, de la puntuación z o Log Normal cubre toda una familia de comprobaciones:
 cada comprobación que su Modelo hace en un lado de un Informe, en cada Línea, en cada iteración.

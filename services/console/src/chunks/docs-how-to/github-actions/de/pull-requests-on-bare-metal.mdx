@@ -52,6 +52,8 @@ Die Option sagt Bencher, für welchen Commit und welchen Pull Request es die Erg
 
 Wenn der Push oder der Pull Ihres Images langsam ist oder Sie ein Übertragungslimit erreichen, [verkleinern Sie das Image][make the image smaller].
 
+Um zu sehen, welche Funktionen langsamer geworden sind, fügen Sie `bencher run` in beiden Workflows unten [das Flag `--profile`][profile benchmarks] hinzu.
+
 ### Basis-Branch auf Bare Metal
 
 Der Prozentsatz-Schwellenwert des Pull Requests vergleicht ihn mit den Ergebnissen seines Basis-Branches auf demselben [Testbed][testbed].
@@ -230,6 +232,7 @@ erhält er für diese einen zweiten Kommentar, vom GitHub Actions Bot.
 
 [base branch]: #basis-branch
 [make the image smaller]: /de/docs/concepts/images/#das-image-verkleinern
+[profile benchmarks]: /de/docs/guides/profile-benchmarks/#funktionsnamen-in-einem-profil-anzeigen
 [bare metal base branch]: #basis-branch-auf-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-aus-forks
