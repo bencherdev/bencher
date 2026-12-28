@@ -1,6 +1,10 @@
-#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
-//! The memory that the results of a report take while they are read follows what the report stores,
-//! not how much its payloads hold.
+#![expect(
+    clippy::expect_used,
+    clippy::tests_outside_test_module,
+    reason = "integration test file"
+)]
+//! The memory that a report takes follows its limits: its results take what it stores, not how much
+//! its payloads hold, and the histories of its lines take what its checks may compare.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -8,16 +12,29 @@ use std::{
 };
 
 use bencher_json::{
-    BmfVersion,
-    project::report::{Adapter, JsonFold, JsonReportSettings},
+    BmfVersion, DateTime, MetricName, ModelTest, ReportUuid, ThresholdUuid,
+    project::report::{Adapter, Iteration, JsonFold, JsonReportSettings, MAX_CHECK_RESULTS},
 };
-use bencher_schema::model::project::report::{
-    results::{
-        ReportBmfVersion,
-        held::{HeldResults, ReportLimits},
-        reader::ResultsReader,
+use bencher_schema::{
+    model::project::{
+        ProjectId,
+        report::{
+            QueryReport,
+            results::{
+                ReportBmfVersion,
+                detector::{Detector, Threshold, ThresholdModel, data::Histories},
+                held::{HeldResults, ReportLimits},
+                reader::ResultsReader,
+            },
+            warning::ReportWarnings,
+        },
+        threshold::model::ModelId,
     },
-    warning::ReportWarnings,
+    run_migrations, schema,
+};
+use diesel::{
+    Connection as _, IntoSql as _, Queryable, RunQueryDsl as _, SqliteConnection,
+    connection::SimpleConnection as _, sql_types::Integer, sqlite::Sqlite,
 };
 
 static HELD: AtomicUsize = AtomicUsize::new(0);
@@ -89,4 +106,104 @@ async fn a_report_is_read_in_less_memory_than_its_payloads() {
         assert!(most < payloads, "{most} of {payloads} bytes: {case}");
         assert!(!held.finish().0.is_empty(), "{case}");
     }
+}
+
+/// Each value that a report's checks may compare takes at most 16 bytes, also when every result has
+/// the version and the start time of the report, so that the history keeps what orders them, and
+/// also once the report's own results join them.
+///
+/// Kills: a history that keeps the rows as they are read, or room for more of them, one that makes
+/// room for many results when it takes 1 more, and a limit that lets a report hold more than its
+/// checks may compare.
+#[test]
+fn the_histories_of_a_report_take_16_bytes_for_each_value() {
+    const LINES: i32 = 16;
+    // Fewer than a check compares with, so that a line grows with the report's own result.
+    const RESULTS: usize = MAX_CHECK_RESULTS.div_euclid(2);
+    let most_comparisons = RESULTS * usize::try_from(LINES).unwrap();
+    let mut conn = tied_reports(LINES + 1, RESULTS);
+    let report = schema::report::table
+        .first::<QueryReport>(&mut conn)
+        .unwrap();
+    let detector = Detector {
+        head_id: report.head_id,
+        testbed_id: report.testbed_id,
+        spec_id: None,
+        measure_id: id(&mut conn, 1),
+        threshold: Threshold {
+            id: id(&mut conn, 1),
+            uuid: ThresholdUuid::default(),
+            project_id: ProjectId::default(),
+            parameters: None,
+            metric: MetricName::value(),
+            model: ThresholdModel {
+                id: ModelId::default(),
+                test: ModelTest::Iqr,
+                min_sample_size: None,
+                max_sample_size: None,
+                window: None,
+                lower_boundary: None,
+                upper_boundary: None,
+            },
+        },
+        family: None,
+    };
+    let log = slog::Logger::root(slog::Discard, slog::o!());
+    let benchmark_id = id(&mut conn, 1);
+
+    let mut histories = Histories::new(&report, most_comparisons);
+    let before = HELD.load(Ordering::Relaxed);
+    for line in 1..=LINES + 1 {
+        let variant_id = id(&mut conn, line);
+        let history = histories
+            .next_check(&log, &mut conn, &detector, benchmark_id, variant_id)
+            .unwrap();
+        let compared = history.map(|history| {
+            let compared = history.results().data.len();
+            history.add(Iteration::default(), 1.0);
+            compared
+        });
+        assert_eq!(compared, (line <= LINES).then_some(RESULTS));
+    }
+    let held = HELD.load(Ordering::Relaxed) - before;
+
+    // Besides the values, a line takes its entry and 1 own result, and the connection caches the
+    // statement.
+    let most = 16 * most_comparisons + (1 << 14);
+    assert!(held <= most, "{held} bytes are held, not {most}");
+}
+
+/// A database with a report to check and `others` more, each of these with 1 result on every line,
+/// and all with 1 version and 1 start time.
+fn tied_reports(lines: i32, others: usize) -> SqliteConnection {
+    let mut conn = SqliteConnection::establish(":memory:").expect("Failed to open a database");
+    run_migrations(&mut conn).expect("Failed to run the migrations");
+    let uuid = ReportUuid::new();
+    let now = DateTime::TEST.timestamp();
+    // The first report is the one under check.
+    let reports = others + 1;
+    conn.batch_execute(&format!(
+        "PRAGMA foreign_keys = OFF;
+        INSERT INTO head_version (head_id, version_id) VALUES (1, 1);
+        WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < {reports})
+        INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, adapter, start_time, end_time, created)
+        SELECT iif(n = 1, '{uuid}', n), 1, 1, 1, 1, 0, {now}, {now}, {now} FROM number;
+        WITH RECURSIVE line (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM line WHERE n < {lines})
+        INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+        SELECT report.id || '-' || line.n, report.id, 0, 1, line.n
+        FROM report CROSS JOIN line WHERE report.id > 1;
+        INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+        SELECT id, id, 1, 'value', id FROM report_benchmark;"
+    ))
+    .expect("Failed to add the reports");
+    conn
+}
+
+fn id<I>(conn: &mut SqliteConnection, id: i32) -> I
+where
+    I: Queryable<Integer, Sqlite> + 'static,
+{
+    diesel::select(id.into_sql::<Integer>())
+        .get_result(conn)
+        .expect("Failed to make an ID")
 }

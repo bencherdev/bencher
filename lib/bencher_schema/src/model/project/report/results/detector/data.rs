@@ -40,38 +40,58 @@ use crate::{
 #[derive(Debug)]
 pub struct Histories {
     report: OwnReport,
-    histories: HashMap<(ThresholdId, VariantId), History>,
+    /// How many more values the checks may compare, or `None` once one did not fit.
+    left: Option<usize>,
+    lines: HashMap<(ThresholdId, VariantId), History>,
 }
 
 impl Histories {
-    pub fn new(report: &QueryReport) -> Self {
+    pub fn new(report: &QueryReport, most_comparisons: usize) -> Self {
         Self {
             report: OwnReport {
                 id: report.id,
                 version_id: report.version_id,
                 start_time: report.start_time.timestamp(),
             },
-            histories: HashMap::new(),
+            left: Some(most_comparisons),
+            lines: HashMap::new(),
         }
     }
 
-    /// The history that the next check of a line compares with.
-    pub fn history(
+    /// The history that the next check compares with, or `None` when the report skips the check: the
+    /// first one with more values than the report may still compare, and each one after it.
+    pub fn next_check(
         &mut self,
         log: &Logger,
         conn: &mut DbConnection,
         detector: &Detector,
         benchmark_id: BenchmarkId,
         variant_id: VariantId,
-    ) -> Result<&mut History, HttpError> {
-        match self.histories.entry((detector.threshold.id, variant_id)) {
-            Entry::Occupied(entry) => Ok(entry.into_mut()),
-            Entry::Vacant(entry) => {
-                let history =
-                    History::read(log, conn, self.report, detector, benchmark_id, variant_id)?;
-                Ok(entry.insert(history))
-            },
+    ) -> Result<Option<&mut History>, HttpError> {
+        let Some(left) = self.left else {
+            return Ok(None);
+        };
+        let history = match self.lines.entry((detector.threshold.id, variant_id)) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(History::read(
+                log,
+                conn,
+                self.report,
+                left,
+                detector,
+                benchmark_id,
+                variant_id,
+            )?),
+        };
+        self.left = left.checked_sub(history.results.data.len());
+        if self.left.is_none() {
+            warn!(
+                log,
+                "Skipped the checks of report ({}) that are past its limit of comparisons",
+                self.report.id
+            );
         }
+        Ok(self.left.map(|_left| history))
     }
 }
 
@@ -97,6 +117,7 @@ impl History {
         log: &Logger,
         conn: &mut DbConnection,
         report: OwnReport,
+        left: usize,
         detector: &Detector,
         benchmark_id: BenchmarkId,
         variant_id: VariantId,
@@ -114,7 +135,8 @@ impl History {
             metric_name: detector.threshold.metric.clone(),
             spec_id: detector.spec_id,
             start_time,
-            limit: i64::try_from(limit).unwrap_or(i64::MAX),
+            // 1 more than may still be compared, which tells a history that does not fit.
+            limit: i64::try_from(limit.min(left.saturating_add(1))).unwrap_or(i64::MAX),
         }
         .load::<HistoryRow>(conn)
         .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
@@ -300,12 +322,16 @@ impl QueryFragment<Sqlite> for HistoryQuery {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use bencher_json::{
         DateTime, MetricName, ModelTest, ParameterSet, SampleSize, ThresholdUuid, Window,
         project::report::Iteration,
     };
     use diesel::{
-        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
+        Connection as _, ExpressionMethods as _, IntoSql as _, QueryDsl as _, RunQueryDsl as _,
+        SqliteConnection,
+        connection::InstrumentationEvent,
         sql_types::{BigInt, Double, Integer, Nullable},
     };
     use hegel::{TestCase, generators as gs};
@@ -581,7 +607,7 @@ mod tests {
         }
     }
 
-    /// The history that the first check of `report_id` by `model` reads.
+    /// The history that the first check of `report_id` by `model` compares with.
     fn history_for(
         fixture: &mut Fixture,
         report_id: ReportId,
@@ -589,36 +615,60 @@ mod tests {
         spec: bool,
         model: ThresholdModel,
     ) -> Vec<f64> {
-        let mut histories = histories(&mut fixture.conn, report_id);
+        let mut histories = histories(&mut fixture.conn, report_id, usize::MAX);
         check(&mut histories, fixture, head_id, spec, model)
+            .expect("The report skipped the check")
             .results()
             .data
             .clone()
     }
 
-    fn histories(conn: &mut SqliteConnection, report_id: ReportId) -> Histories {
+    fn histories(
+        conn: &mut SqliteConnection,
+        report_id: ReportId,
+        most_comparisons: usize,
+    ) -> Histories {
         let report = schema::report::table
             .filter(schema::report::id.eq(report_id))
             .first::<QueryReport>(conn)
             .expect("Failed to get the report");
-        Histories::new(&report)
+        Histories::new(&report, most_comparisons)
     }
 
-    /// The history that the next check by `model` compares with.
+    /// The history that the next check compares with, by the only threshold.
     fn check<'h>(
         histories: &'h mut Histories,
         fixture: &mut Fixture,
         head_id: HeadId,
         spec: bool,
         model: ThresholdModel,
-    ) -> &'h mut History {
+    ) -> Option<&'h mut History> {
+        check_by(
+            ThresholdId::default(),
+            histories,
+            fixture,
+            head_id,
+            spec,
+            model,
+        )
+    }
+
+    /// The history that the next check compares with, by 1 of several thresholds.
+    fn check_by<'h>(
+        threshold_id: ThresholdId,
+        histories: &'h mut Histories,
+        fixture: &mut Fixture,
+        head_id: HeadId,
+        spec: bool,
+        model: ThresholdModel,
+    ) -> Option<&'h mut History> {
         let detector = Detector {
             head_id,
             testbed_id: fixture.testbed,
             spec_id: spec.then_some(fixture.spec),
             measure_id: fixture.measure,
             threshold: Threshold {
-                id: ThresholdId::default(),
+                id: threshold_id,
                 uuid: ThresholdUuid::default(),
                 project_id: ProjectId::default(),
                 parameters: None,
@@ -629,7 +679,7 @@ mod tests {
         };
         let log = slog::Logger::root(slog::Discard, slog::o!());
         histories
-            .history(
+            .next_check(
                 &log,
                 &mut fixture.conn,
                 &detector,
@@ -755,6 +805,82 @@ mod tests {
         }
     }
 
+    /// The checks of a report that may compare 9 values, of a line with 6. Each one counts what it
+    /// compares, though all but the first of a threshold read nothing.
+    ///
+    /// Kills: a check with exactly the values that are left that is skipped, or one with 1 more that
+    /// is made, a check that costs nothing when it reads nothing, one with no values that ends the
+    /// checks, one that is made after the first that does not fit, and a read of far more than may
+    /// still be compared.
+    #[test]
+    fn the_checks_end_with_the_first_that_does_not_fit() {
+        let mut fixture = fixture();
+        let (checked, main) = (fixture.checked, fixture.main_head);
+        let limits = Arc::new(Mutex::new(Vec::new()));
+        let read = Arc::clone(&limits);
+        fixture
+            .conn
+            .set_instrumentation(move |event: InstrumentationEvent<'_>| {
+                if let InstrumentationEvent::StartQuery { query, .. } = event
+                    && let query = query.to_string()
+                    && query.contains("FROM head_version")
+                    && let Some((_, limit)) = query.trim_end_matches(']').rsplit_once(", ")
+                {
+                    read.lock().unwrap().push(limit.to_owned());
+                }
+            });
+        let never = model(ModelTest::TTest, Some(8_193), None);
+        let two = model(ModelTest::TTest, None, Some(2));
+        let one = model(ModelTest::Static, None, None);
+        let all = model(ModelTest::TTest, None, None);
+
+        for (most, checks) in [
+            // 6 + 2 + 1 are the 9 values, and a check with none still fits.
+            (
+                9,
+                vec![
+                    (1, &all, Some(6)),
+                    (2, &two, Some(2)),
+                    (3, &one, Some(1)),
+                    (4, &never, Some(0)),
+                    (3, &one, None),
+                    (4, &never, None),
+                ],
+            ),
+            (
+                8,
+                vec![(1, &all, Some(6)), (1, &all, None), (3, &one, None)],
+            ),
+            (5, vec![(1, &all, None), (3, &one, None)]),
+        ] {
+            let mut histories = histories(&mut fixture.conn, checked, most);
+            for (threshold, model, expected) in checks {
+                let threshold_id = threshold_id(&mut fixture.conn, threshold);
+                let history = check_by(
+                    threshold_id,
+                    &mut histories,
+                    &mut fixture,
+                    main,
+                    false,
+                    model.clone(),
+                );
+                let compared = history.map(|history| history.results().data.len());
+                assert_eq!(compared, expected, "threshold {threshold} of {most}");
+            }
+        }
+        assert_eq!(
+            *limits.lock().unwrap(),
+            ["10", "2", "1", "0", "9", "6"],
+            "how many results each read takes at most"
+        );
+    }
+
+    fn threshold_id(conn: &mut SqliteConnection, id: i32) -> ThresholdId {
+        diesel::select(id.into_sql::<Integer>())
+            .get_result(conn)
+            .expect("Failed to make a threshold ID")
+    }
+
     // A job's report joins other reports' history once whole, since a job that fails clears what
     // it wrote. The report under check has its own earlier iterations either way, as its
     // boundaries clear with them, but never reads them.
@@ -795,8 +921,9 @@ mod tests {
             [4.0, 2.2]
         );
         let model = model(ModelTest::TTest, None, None);
-        let mut own = histories(&mut fixture.conn, future);
-        let checked = check(&mut own, &mut fixture, feature, false, model);
+        let mut own = histories(&mut fixture.conn, future, usize::MAX);
+        let checked = check(&mut own, &mut fixture, feature, false, model)
+            .expect("The report skipped the check");
         assert_eq!(checked.results().data, [3.0, 2.2, 2.1, 2.0, 1.0]);
         checked.add(Iteration(0), 2.5);
         assert_eq!(checked.results().data, [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]);
@@ -946,10 +1073,11 @@ mod tests {
             ..model(ModelTest::Percentage, None, limit)
         };
 
-        let mut histories = histories(&mut fixture.conn, own_id);
+        let mut histories = histories(&mut fixture.conn, own_id, usize::MAX);
         for iteration in tc.draw(gs::subsequences(vec![0, 1, 2, 3, 4])) {
             let expected = stored_history(&mut fixture, spec, window.map(|_| FUTURE), limit);
-            let history = check(&mut histories, &mut fixture, main, spec, model.clone());
+            let history = check(&mut histories, &mut fixture, main, spec, model.clone())
+                .expect("The report skipped the check");
             assert_eq!(history.results().data, expected, "iteration {iteration}");
 
             let value = add_result(&mut fixture, own_id, iteration, values.next());

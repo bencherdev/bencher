@@ -3,14 +3,18 @@
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
-//! What the checks of 1 report compare with: each at most the newest 8,192 results of its line.
+//! What the checks of 1 report compare with: each at most the newest 8,192 results of its line, and
+//! all of them together at most 4,194,304 values.
 
 use bencher_api_tests::TestServer;
-use bencher_json::{JsonReport, ProjectSlug};
+use bencher_json::{
+    JsonReport, ProjectSlug,
+    project::report::{JsonReportWarning, ReportWarningAction, ReportWarningResource},
+};
 use bencher_schema::schema;
 use diesel::{
-    QueryDsl as _, RunQueryDsl as _,
-    sql_types::{Double, Integer},
+    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    sql_types::{Double, Integer, Text},
 };
 use http::StatusCode;
 
@@ -70,9 +74,9 @@ impl Project {
         serde_json::from_str(&body).expect("Failed to parse the report")
     }
 
-    /// Give each line of the project's only report `count` more results of `value`, each in an
-    /// iteration of its own, after its first one.
-    fn add_results(&self, count: i32, value: f64) {
+    /// Give the line of `benchmark` in the project's only report `count` more results of `value`,
+    /// each in an iteration of its own, after its first one.
+    fn add_results(&self, benchmark: &str, count: i32, value: f64) {
         let mut conn = self.server.db_conn();
         diesel::sql_query(
             "WITH RECURSIVE result (iteration) AS ( \
@@ -81,9 +85,12 @@ impl Project {
             INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id) \
             SELECT 'result-' || result.iteration || '-' || first.id, first.report_id, \
                 result.iteration, first.benchmark_id, first.variant_id \
-            FROM report_benchmark AS first CROSS JOIN result WHERE first.iteration = 0",
+            FROM report_benchmark AS first CROSS JOIN result \
+            WHERE first.iteration = 0 \
+                AND first.benchmark_id = (SELECT id FROM benchmark WHERE name = ?)",
         )
         .bind::<Integer, _>(count)
+        .bind::<Text, _>(benchmark)
         .execute(&mut conn)
         .expect("Failed to add the results");
         diesel::sql_query(
@@ -122,13 +129,14 @@ impl Project {
     }
 }
 
-/// The results of 1 iteration, with 1 value of each benchmark.
+/// The results of 1 iteration, with 1 value of each benchmark on 1 thread.
 fn iteration(benchmarks: &[(&str, f64)]) -> String {
     let results = benchmarks
         .iter()
         .map(|(benchmark, value)| {
             let measures = serde_json::json!({ "latency": { "value": value } });
-            let entries = serde_json::json!([{ "measures": measures }]);
+            let parameters = serde_json::json!({ "threads": 1 });
+            let entries = serde_json::json!([{ "parameters": parameters, "measures": measures }]);
             ((*benchmark).to_owned(), entries)
         })
         .collect();
@@ -153,7 +161,7 @@ async fn a_check_compares_with_the_newest_8_192_results() {
     project
         .report(1, &[iteration(&[("a", 1e9)])], &serde_json::json!([]))
         .await;
-    project.add_results(8_192, 1.0);
+    project.add_results("a", 8_192, 1.0);
 
     let report = project
         .report(2, &[iteration(&[("a", 1.0)])], &twice_the_mean())
@@ -191,6 +199,58 @@ async fn every_iteration_of_a_report_is_checked_with_one_state_of_the_history() 
             (2, Some(2.0), Some(4.0)),
         ]
     );
+}
+
+// 8 thresholds check a line of 8,192 results, so 64 iterations compare exactly 4,194,304 values. The
+// 8 checks of the next iteration do not fit, though line `b` has only 1 result to compare with, which
+// is far from its new one, and neither does any after them.
+//
+// Kills a limit of 1 value more or less, one that counts only the values it reads, one that starts
+// again with each iteration, a skipped check with a boundary or an alert, one that takes its metric
+// with it, and a skip in silence.
+#[tokio::test]
+async fn the_checks_of_a_report_compare_at_most_4_194_304_values() {
+    let project = Project::new("values").await;
+    let lines = [("a", 1.0), ("b", 1.0)];
+    project
+        .report(1, &[iteration(&lines)], &serde_json::json!([]))
+        .await;
+    project.add_results("a", 8_191, 1.0);
+    let models: serde_json::Value = (2..10)
+        .map(|threads| {
+            serde_json::json!({
+                "measure": "latency",
+                "metric": "value",
+                "parameters": [{ "threads": 1 }, { "threads": threads }],
+                "model": { "test": "percentage", "upper_boundary": 1.0 },
+            })
+        })
+        .collect();
+
+    let mut iterations = vec![iteration(&[("a", 1.0)]); 64];
+    iterations.push(iteration(&[("b", 1e9)]));
+    iterations.push(iteration(&[("a", 1.0)]));
+    let report = project.report(2, &iterations, &models).await;
+
+    assert_eq!(
+        report.warnings,
+        Some(vec![JsonReportWarning {
+            resource: ReportWarningResource::Threshold,
+            action: ReportWarningAction::Skip,
+            count: 16,
+        }])
+    );
+    let made: Vec<_> = (0..64)
+        .flat_map(|iteration| [(iteration, Some(1.0), Some(2.0)); 8])
+        .collect();
+    assert_eq!(project.checks(), made);
+    assert_eq!(project.alerts(), 0);
+    let metrics = schema::metric::table
+        .inner_join(schema::report_benchmark::table.inner_join(schema::report::table))
+        .filter(schema::report::uuid.eq(report.uuid))
+        .count()
+        .get_result::<i64>(&mut project.server.db_conn());
+    assert_eq!(metrics, Ok(66));
 }
 
 // Kills a refusal of a minimum that no check reaches, a check that runs without it, and a new model

@@ -16,7 +16,10 @@ use bencher_json::{
     NameId, ParameterKey, ParameterSet, ResourceName, Slug,
     project::{
         measure::MeasureUuid,
-        report::{Adapter, Iteration, JsonReportSettings, MeasureFilter, ReportWarningResource},
+        report::{
+            Adapter, Iteration, JsonReportSettings, MAX_REPORT_COMPARISONS, MeasureFilter,
+            ReportWarningResource,
+        },
     },
 };
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
@@ -130,7 +133,7 @@ impl ReportResults {
             variant_cache: HashMap::new(),
             measure_cache: HashMap::new(),
             threshold_cache: HashMap::new(),
-            histories: Histories::new(report),
+            histories: Histories::new(report, MAX_REPORT_COMPARISONS),
             #[cfg(feature = "plus")]
             changepoint_cache: HashMap::new(),
             #[cfg(feature = "plus")]
@@ -524,13 +527,17 @@ impl ReportResults {
                     threshold: threshold.clone(),
                     family: self.family,
                 };
-                let history = self.histories.history(
+                let history = self.histories.next_check(
                     log,
                     auth_conn!(context),
                     &detector,
                     benchmark_id,
                     variant_id,
                 )?;
+                let Some(history) = history else {
+                    warnings.skip(ReportWarningResource::Threshold);
+                    continue;
+                };
                 let value = value.into_inner();
                 let detection =
                     detector.prepare_detection(log, history.results(), value, ignore_benchmark)?;
