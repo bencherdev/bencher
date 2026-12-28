@@ -8,10 +8,32 @@ pub(crate) const MAX_NAME: usize = 1024;
 /// The longest symbol read: a mangled name is often longer than its printed form.
 pub(crate) const MAX_SYMBOL: usize = 16 * 1024;
 
-/// The name of the symbol `raw`, without the hash of its build, so 2 builds of 1 function match.
+/// The name of the function whose symbol is `raw`, without the hash of its build and what a compiler
+/// added to it, so 2 builds of 1 function match.
 pub(crate) fn demangle(raw: &[u8]) -> String {
+    demangle_whole(without_suffixes(raw))
+}
+
+/// The name of the function whose symbol is `raw` by its debug info. GCC and LLVM add a word without a
+/// number only in the symbol table, so here it is the function itself, like Zig's `bench.cold`.
+pub(crate) fn demangle_linkage(raw: &[u8]) -> String {
+    if ends_in_whole_suffix(raw) {
+        demangle_whole(raw)
+    } else {
+        demangle(raw)
+    }
+}
+
+/// Whether the name of a `symbol` lost the last word of `name`, which debug info gives the function.
+pub(crate) fn is_cut(name: &str, symbol: &str) -> bool {
+    let name = name.as_bytes();
+    ends_in_whole_suffix(name) && without_suffixes(name) == symbol.as_bytes()
+}
+
+/// The name `raw` with all that it ends with, for one that no C compiler added to: the last word of
+/// Go's `main.cold` is the function.
+pub(crate) fn demangle_whole(raw: &[u8]) -> String {
     let raw = raw.get(..MAX_SYMBOL).unwrap_or(raw);
-    let raw = without_hash(raw);
     let mut name = Name::default();
     if let Ok(symbol) = std::str::from_utf8(raw)
         && let Ok(symbol) = rustc_demangle::try_demangle(symbol)
@@ -47,14 +69,45 @@ pub(crate) fn text(raw: &[u8]) -> String {
     name.finish()
 }
 
-/// `raw` without the hash that LLVM adds to a function it moved between modules.
-fn without_hash(raw: &[u8]) -> &[u8] {
-    const SUFFIX: &[u8] = b".llvm.";
-    raw.windows(SUFFIX.len())
-        .rposition(|window| window == SUFFIX)
-        .and_then(|at| raw.split_at_checked(at))
-        .filter(|(_name, suffix)| suffix.iter().skip(SUFFIX.len()).all(u8::is_ascii_hexdigit))
-        .map_or(raw, |(name, _suffix)| name)
+/// `raw` without what GCC and LLVM add to the name of a function for a copy or a part of it.
+fn without_suffixes(mut raw: &[u8]) -> &[u8] {
+    while let Some(name) = without_suffix(raw) {
+        raw = name;
+    }
+    raw
+}
+
+fn without_suffix(raw: &[u8]) -> Option<&[u8]> {
+    let (name, last) = split_last(raw)?;
+    if is_whole_suffix(last) {
+        return Some(name);
+    }
+    let (name, word) = split_last(name)?;
+    let is_digit = match word {
+        b"__uniq" | b"cold" | b"constprop" | b"isra" | b"localalias" | b"locality_clone"
+        | b"lto_priv" | b"memprof" | b"part" | b"specialized" => u8::is_ascii_digit,
+        // LLVM writes the hash of a module in decimal or in hex.
+        b"llvm" => u8::is_ascii_hexdigit,
+        _ => return None,
+    };
+    (!last.is_empty() && last.iter().all(is_digit)).then_some(name)
+}
+
+fn ends_in_whole_suffix(name: &[u8]) -> bool {
+    split_last(name).is_some_and(|(_name, last)| is_whole_suffix(last))
+}
+
+/// Whether a compiler adds `word` without a number.
+fn is_whole_suffix(word: &[u8]) -> bool {
+    matches!(word, b"cfi" | b"cold" | b"localalias")
+}
+
+/// What is before the last dot of `name`, if anything is, and what is after it.
+fn split_last(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut parts = name.rsplitn(2, |byte| *byte == b'.');
+    let last = parts.next()?;
+    let name = parts.next()?;
+    (!name.is_empty()).then_some((name, last))
 }
 
 /// A name that takes no more once it is [`MAX_NAME`] long, so a symbol that prints as gigabytes
@@ -93,8 +146,9 @@ mod tests {
 
     use super::*;
 
-    // Kills a name that keeps the hash of its build, in either of Rust's 2 forms or from LLVM, one
-    // that loses its type arguments, and a C name that is taken for a mangled one.
+    // Kills a name that keeps the hash of its build, in either of Rust's 2 forms or from LLVM, or what a
+    // compiler added for a copy or a part of a function, which another build may not have, one that
+    // loses its type arguments, and a C name that is taken for a mangled one.
     #[test]
     fn names_of_2_builds_match() {
         for (builds, name) in [
@@ -122,10 +176,79 @@ mod tests {
                 "space::foo(int, bool, char)",
             ),
             (["leaf_a", "leaf_a"], "leaf_a"),
+            (["leaf.constprop.0", "leaf.constprop.12"], "leaf"),
+            (
+                ["leaf.isra.0.cold", "leaf.part.0.constprop.1.isra.2"],
+                "leaf",
+            ),
+            (["leaf.cold", "leaf.cold.1"], "leaf"),
+            (["leaf.localalias", "leaf.localalias.3"], "leaf"),
+            (["leaf.lto_priv.0", "leaf.locality_clone.4"], "leaf"),
+            (["leaf.specialized.1", "leaf.memprof.2"], "leaf"),
+            (["leaf.cfi", "leaf.memprof.1.llvm.123.cfi"], "leaf"),
+            (["leaf.llvm.123.cold.1", "leaf.cold.1.llvm.9f"], "leaf"),
+            // A function inside another has a number of its own.
+            (["leaf.0", "leaf.0.constprop.0"], "leaf.0"),
+            (
+                [
+                    "_ZN5space3fooEibc.isra.0.cold",
+                    "_ZN5space3fooEibc.llvm.123.constprop.0",
+                ],
+                "space::foo(int, bool, char)",
+            ),
+            (
+                ["_ZL4leafi", "_ZL4leafi.__uniq.68358509610070717889"],
+                "leaf(int)",
+            ),
+            (
+                [
+                    "_ZN5bench4leaf17h0123456789abcdefE.cold",
+                    "_ZN5bench4leaf17hfedcba9876543210E.llvm.123.cold.1",
+                ],
+                "bench::leaf",
+            ),
+            (
+                [
+                    "_RNvCs1234_5bench4leaf.cold.1.llvm.123",
+                    "_RNvCsabcd_5bench4leaf.specialized.2",
+                ],
+                "bench::leaf",
+            ),
         ] {
             for build in builds {
                 assert_eq!(demangle(build.as_bytes()), name, "{build}");
             }
+        }
+    }
+
+    // Kills a name cut at a word that only looks like what a compiler adds, and one cut where the
+    // compiler made another function.
+    #[test]
+    fn a_name_loses_only_what_a_compiler_added() {
+        for name in [
+            "cold",
+            ".cold",
+            ".part.0",
+            "my.cold.start",
+            "leaf.cold.",
+            "leaf.cold_start",
+            "leafcold",
+            "v1.part",
+            "leaf.isra",
+            "leaf.constprop.",
+            "leaf.part.1a",
+            "leaf.part.-1",
+            "leaf.llvm.",
+            "leaf.llvm.xyz",
+            "leaf.cfi.0",
+            "leaf._omp_fn.0",
+            "leaf.resolver",
+            "leaf.avx2.0",
+            "leaf.resume",
+            "leaf.warm",
+            "leaf.warm.0",
+        ] {
+            assert_eq!(demangle(name.as_bytes()), name);
         }
     }
 
@@ -196,6 +319,11 @@ mod tests {
             "L",
             "dp",
             ".llvm.",
+            ".cold",
+            ".constprop",
+            ".isra",
+            ".part",
+            ".0",
             "\u{1b}",
             "9999999999",
             "i",

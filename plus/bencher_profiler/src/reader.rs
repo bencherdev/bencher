@@ -227,8 +227,13 @@ where
             }
         },
         Step::Names => {
+            let demangle = if program.is_go() {
+                demangle::demangle_whole
+            } else {
+                demangle::demangle
+            };
             for (at, name) in program.names(&addresses, clock) {
-                let name = demangle::demangle(name);
+                let name = demangle(name);
                 found(&Answer::Calls(index(at), vec![(name, String::new(), 0)]));
             }
         },
@@ -251,8 +256,8 @@ mod tests {
     use super::*;
     use crate::fixture::{NESTED, build};
 
-    /// How many places of the program at `path` get a name.
-    fn named(path: &str, build_id: &str, held: Option<HeldFile>) -> usize {
+    /// The name of each place of the program at `path` that gets one.
+    fn names(path: &str, build_id: &str, held: Option<HeldFile>) -> Vec<String> {
         let length = std::fs::metadata(path).unwrap().len();
         let task = Task {
             source: Source::Program {
@@ -267,10 +272,45 @@ mod tests {
             memory: 1 << 30,
             time: 60_000,
         };
-        let mut named = 0;
+        let mut names = Vec::new();
         // A file that is refused is an error, which costs only its own names.
-        drop(answer(&task, limits, |_answer| named += 1));
-        named
+        drop(answer(&task, limits, |answer| {
+            if let Answer::Calls(_index, calls) = answer {
+                names.extend(calls.iter().map(|(name, ..)| name.clone()));
+            }
+        }));
+        names
+    }
+
+    // Kills a function `cold` of Go's package `main` that is shown as `main`, and the cold part of C's
+    // `main` that is not.
+    #[test]
+    fn a_name_of_go_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bench");
+        let path = path.to_str().unwrap();
+        for (section, name) in [("", "main"), (".section .go.buildinfo,\"aw\"", "main.cold")] {
+            let source = format!(
+                "
+.globl _start
+.type main.cold, @function
+_start:
+main.cold:
+.rept 64
+nop
+.endr
+.size main.cold, 64
+{section}
+.quad 1
+"
+            );
+            std::fs::write(path, build(&source, "s", &["-Wl,--build-id=0xc0ffee"])).unwrap();
+
+            let mut names = names(path, "c0ffee", None);
+
+            names.dedup();
+            assert_eq!(names, [name]);
+        }
     }
 
     // Kills code that is named from a map file that a process with the same pid left in the image, or a
@@ -314,7 +354,7 @@ mod tests {
                     mapped,
                 })
             };
-            let is_named = |held| named(path.to_str().unwrap(), build_id, held) > 0;
+            let is_named = |held| !names(path.to_str().unwrap(), build_id, held).is_empty();
 
             assert_eq!(is_named(None), unheld, "not held, with {flag}");
             assert!(is_named(held(written)), "as it ran, with {flag}");

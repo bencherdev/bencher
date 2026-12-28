@@ -82,6 +82,11 @@ impl<'data> Program<'data> {
         None
     }
 
+    /// Whether Go's linker made the program.
+    pub(crate) fn is_go(&self) -> bool {
+        self.section(".go.buildinfo").is_some()
+    }
+
     /// The program's own address of what is at `offset` in its file, as its tables name it.
     pub(crate) fn address(&self, offset: u64) -> Option<u64> {
         self.segments

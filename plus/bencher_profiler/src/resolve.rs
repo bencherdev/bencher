@@ -13,6 +13,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde::de::DeserializeOwned;
 
+use crate::demangle;
 use crate::reader::{self, Limits};
 use crate::task::{Call, Source, Step, Task};
 
@@ -126,7 +127,8 @@ impl Names {
     /// Whether there was room for the calls at the frame at `index`.
     ///
     /// The outermost call is the function that a symbol names, so it keeps the symbol's name. Debug
-    /// info often has only a short one.
+    /// info often has only a short one. But only debug info tells the function `bench.cold` from the cold
+    /// part of `bench`.
     fn add(&mut self, index: u32, calls: Vec<Call>) -> bool {
         let size = calls
             .iter()
@@ -148,7 +150,9 @@ impl Names {
                 line,
             })
             .collect();
-        if let (Some(symbol), Some(outermost)) = (symbol, lines.last_mut()) {
+        if let (Some(symbol), Some(outermost)) = (symbol, lines.last_mut())
+            && !demangle::is_cut(&outermost.function, &symbol)
+        {
             outermost.function = symbol;
         }
         lines.retain(|line| !line.function.is_empty());
@@ -405,6 +409,31 @@ mod tests {
         assert!(names.add(0, vec![call("leaf", 3), call("leaf", 7)]));
         assert!(!names.add(0, vec![call("inlined", 3)]));
         assert_eq!(names.lines[0].len(), 2, "what was there stays");
+    }
+
+    // Kills Zig's function `cold` in `bench` that is shown as `bench`, as its symbol alone reads, a
+    // part that LLVM split off, which debug info can name only as if the source did, and a symbol that
+    // loses to the name of other code.
+    #[test]
+    fn only_a_last_word_that_no_compiler_adds_to_debug_info_is_kept() {
+        for (debug, symbol, name) in [
+            ("bench.cold", "bench", "bench.cold"),
+            ("leaf.cold.1", "leaf", "leaf"),
+            ("bench.cold.cfi", "bench", "bench.cold.cfi"),
+            ("bench.cold", "same_code", "same_code"),
+            ("bench.Cache.cold", "bench", "bench"),
+        ] {
+            let mut names = Names::new(1);
+            assert!(names.add(0, vec![(symbol.to_owned(), String::new(), 0)]));
+
+            assert!(names.add(0, vec![call("inlined", 3), call(debug, 7)]));
+
+            let functions: Vec<_> = names.lines[0]
+                .iter()
+                .map(|line| line.function.as_str())
+                .collect();
+            assert_eq!(functions, ["inlined", name]);
+        }
     }
 
     // Kills code that is named from the map file of a program that its process ran later, at the same
