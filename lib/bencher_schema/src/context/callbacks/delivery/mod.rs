@@ -24,7 +24,7 @@ use diesel::{
     r2d2::{ConnectionManager, Pool, PooledConnection},
     result::QueryResult,
 };
-use http::StatusCode;
+use http::{HeaderMap, StatusCode};
 use slog::Logger;
 use tokio::{
     sync::{Mutex, OwnedMutexGuard, Semaphore},
@@ -98,6 +98,14 @@ struct Claim {
     project: ProjectUuid,
     attempts: i32,
     claimed: Instant,
+}
+
+/// A pending callback, with all that its request is made of.
+struct Pending {
+    claim: Claim,
+    sealed: SealedRequest,
+    context: CallbackContext,
+    report: QueryReport,
 }
 
 /// Where preparing a request failed. Never the error itself: parsing an opened request can quote it.
@@ -187,16 +195,29 @@ impl Delivery {
         &self.connection
     }
 
-    /// Deliver a pending callback of a terminal job, then settle it. Shutdown cuts a delivery
-    /// short without a write, so the callback stays pending for the next start.
+    /// Deliver a pending callback of a terminal job, then settle it. Each attempt reads the
+    /// callback again, so a delivery that waits holds neither its request nor its report. Shutdown
+    /// cuts a delivery short without a write, so the callback stays pending for the next start.
     pub(super) async fn deliver(&self, log: &Logger, job_id: JobId) {
-        let claimed = Instant::now();
-        let Some((claim, sealed, context, report)) = self.load(log, job_id, claimed).await else {
+        let Some((mut claim, credential)) = self.claim(log, job_id).await else {
             return;
         };
-        match self.prepare(log, &claim, &sealed, &context, report).await {
-            Ok(request) => self.attempt(log, claim, request).await,
-            Err(unprepared) => self.unsent(log, &claim, unprepared).await,
+        while self.attempt(log, &mut claim, &credential).await {}
+    }
+
+    /// The job's pending callback, if it has one that opens, and the credential that paces it.
+    async fn claim(&self, log: &Logger, job_id: JobId) -> Option<(Claim, CallbackCredential)> {
+        let Pending { claim, sealed, .. } = self.load(log, job_id, Instant::now()).await?;
+        match self.open(&claim, &sealed) {
+            Ok((callback, headers)) => {
+                let credential =
+                    CallbackCredential::of(claim.organization, callback.url(), &headers);
+                Some((claim, credential))
+            },
+            Err(unprepared) => {
+                self.unsent(log, &claim, unprepared).await;
+                None
+            },
         }
     }
 
@@ -210,12 +231,7 @@ impl Delivery {
     }
 
     /// The job's pending callback, if it has one and the job is terminal.
-    async fn load(
-        &self,
-        log: &Logger,
-        job_id: JobId,
-        claimed: Instant,
-    ) -> Option<(Claim, SealedRequest, CallbackContext, QueryReport)> {
+    async fn load(&self, log: &Logger, job_id: JobId, claimed: Instant) -> Option<Pending> {
         let row = schema::job_callback::table
             .inner_join(
                 schema::job::table
@@ -288,17 +304,20 @@ impl Delivery {
             job_uuid,
             job_status,
         };
-        Some((claim, sealed, context, report))
+        Some(Pending {
+            claim,
+            sealed,
+            context,
+            report,
+        })
     }
 
-    async fn prepare(
+    /// Open a stored callback, with the headers that it is sent with.
+    fn open(
         &self,
-        log: &Logger,
         claim: &Claim,
         sealed: &SealedRequest,
-        context: &CallbackContext,
-        report: QueryReport,
-    ) -> Result<CallbackRequest, Unprepared> {
+    ) -> Result<(JsonNewCallback, HeaderMap), Unprepared> {
         let Ok(opened) = self.key.open(claim.job_uuid, sealed) else {
             return Err(Unprepared::Open);
         };
@@ -309,13 +328,24 @@ impl Delivery {
         let Ok(headers) = callback.delivery_headers(BENCHER_API_VERSION) else {
             return Err(Unprepared::Parse);
         };
+        Ok((callback, headers))
+    }
+
+    async fn prepare(&self, log: &Logger, pending: Pending) -> Result<CallbackRequest, Unprepared> {
+        let Pending {
+            claim,
+            sealed,
+            context,
+            report,
+        } = pending;
+        let (callback, headers) = self.open(&claim, &sealed)?;
         let report = if callback.sends_report() {
             Some(self.report(log, claim.job_uuid, report).await?)
         } else {
             None
         };
         // Of everything in the body, only the report can fail to serialize.
-        let Ok(body) = callback.render(context, report.as_ref()) else {
+        let Ok(body) = callback.render(&context, report.as_ref()) else {
             return Err(Unprepared::Render);
         };
         Ok(CallbackRequest {
@@ -398,82 +428,99 @@ impl Delivery {
         }
     }
 
-    async fn attempt(&self, log: &Logger, mut claim: Claim, request: CallbackRequest) {
-        let credential = CallbackCredential::of(&request);
-        let host = request.url.host_str().unwrap_or_default();
-        loop {
-            let number = claim.attempts + 1;
-            // A count at the limit, as a restart can find, never sends again.
-            if number > MAX_ATTEMPTS {
-                self.finish(
-                    log,
-                    &claim,
-                    CallbackFinish::Failed(CallbackFailure::Exhausted),
-                )
-                .await;
-                return;
-            }
-            if let Some(wait) = self.schedule.wait_before(number)
-                && self
-                    .shutdown
-                    .run_until_cancelled(tokio::time::sleep(wait))
-                    .await
-                    .is_none()
-            {
-                return;
-            }
-            let Some(Some(turn)) = self
-                .shutdown
-                .run_until_cancelled(self.governor.turn(&credential))
-                .await
-            else {
-                return;
-            };
-            let started = Instant::now();
-            let Some(attempt) = self
-                .shutdown
-                .run_until_cancelled(self.sender.send(&request))
-                .await
-            else {
-                return;
-            };
-            let pause = turn.settle(&attempt, self.clock.timestamp());
-            log_attempt(
+    /// Make the callback's next attempt, in its credential's turn, and return whether it needs
+    /// another. The request is made once the turn has come and dropped with its answer, and the
+    /// slot of its host is taken last.
+    async fn attempt(
+        &self,
+        log: &Logger,
+        claim: &mut Claim,
+        credential: &CallbackCredential,
+    ) -> bool {
+        let number = claim.attempts + 1;
+        // A count at the limit, as a restart can find, never sends again.
+        if number > MAX_ATTEMPTS {
+            self.finish(
                 log,
-                &claim,
-                Reached {
-                    host,
-                    stage: Stage::Send,
-                },
-                number,
-                &attempt,
-                started.elapsed(),
-                pause,
-            );
-            #[cfg(feature = "sentry")]
-            self.alarm(&claim, &credential, &attempt);
-            #[cfg(feature = "otel")]
-            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::CallbackAttempt(
-                attempt.class(),
-            ));
-            claim.attempts = number;
-            let finish = match verdict(&attempt) {
-                Verdict::Delivered => Some(CallbackFinish::Delivered),
-                Verdict::Retry if number < MAX_ATTEMPTS => None,
-                Verdict::Retry => Some(CallbackFinish::Failed(CallbackFailure::Exhausted)),
-                Verdict::Final(failure) => Some(CallbackFinish::Failed(failure)),
-            };
-            let recorded = QueryJobCallback::record_attempt(
-                &mut *self.connection.lock().await,
-                claim.job_id,
-                response_status(&attempt),
-                finish.map(Into::into),
-                self.clock.now(),
-            );
-            if !settled(log, &claim, recorded, finish) {
-                return;
-            }
+                claim,
+                CallbackFinish::Failed(CallbackFailure::Exhausted),
+            )
+            .await;
+            return false;
         }
+        if let Some(wait) = self.schedule.wait_before(number)
+            && self
+                .shutdown
+                .run_until_cancelled(tokio::time::sleep(wait))
+                .await
+                .is_none()
+        {
+            return false;
+        }
+        let Some(turn) = self
+            .shutdown
+            .run_until_cancelled(self.governor.turn(credential))
+            .await
+        else {
+            return false;
+        };
+        let Some(pending) = self.load(log, claim.job_id, claim.claimed).await else {
+            return false;
+        };
+        let request = match self.prepare(log, pending).await {
+            Ok(request) => request,
+            Err(unprepared) => {
+                self.unsent(log, claim, unprepared).await;
+                return false;
+            },
+        };
+        let Some(Some(slot)) = self.shutdown.run_until_cancelled(turn.slot()).await else {
+            return false;
+        };
+        let started = Instant::now();
+        let Some(attempt) = self
+            .shutdown
+            .run_until_cancelled(self.sender.send(&request))
+            .await
+        else {
+            return false;
+        };
+        let pause = slot.settle(&attempt, self.clock.timestamp());
+        let host = request.url.host_str().unwrap_or_default().to_owned();
+        drop(request);
+        log_attempt(
+            log,
+            claim,
+            Reached {
+                host: &host,
+                stage: Stage::Send,
+            },
+            number,
+            &attempt,
+            started.elapsed(),
+            pause,
+        );
+        #[cfg(feature = "sentry")]
+        self.alarm(claim, credential, &attempt);
+        #[cfg(feature = "otel")]
+        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::CallbackAttempt(
+            attempt.class(),
+        ));
+        claim.attempts = number;
+        let finish = match verdict(&attempt) {
+            Verdict::Delivered => Some(CallbackFinish::Delivered),
+            Verdict::Retry if number < MAX_ATTEMPTS => None,
+            Verdict::Retry => Some(CallbackFinish::Failed(CallbackFailure::Exhausted)),
+            Verdict::Final(failure) => Some(CallbackFinish::Failed(failure)),
+        };
+        let recorded = QueryJobCallback::record_attempt(
+            &mut *self.connection.lock().await,
+            claim.job_id,
+            response_status(&attempt),
+            finish.map(Into::into),
+            self.clock.now(),
+        );
+        settled(log, claim, recorded, finish)
     }
 
     /// The project's connected link as it stands now.
