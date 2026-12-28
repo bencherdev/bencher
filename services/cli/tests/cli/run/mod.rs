@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-const JOB: &str = "8d2b6c4e-5f3a-4b1c-9e7d-0a1b2c3d4e5f";
+pub const JOB: &str = "8d2b6c4e-5f3a-4b1c-9e7d-0a1b2c3d4e5f";
 const UUID: &str = "4f6d1b2a-3c5e-4d7f-8a9b-0c1d2e3f4a5b";
 const TIME: &str = "2026-01-01T00:00:00Z";
 const URL: &str =
@@ -1245,7 +1245,7 @@ fn json_report() -> serde_json::Value {
 }
 
 /// A finished job, so a run that waits for it stops after one poll rather than hanging a test.
-fn json_job(callback: Option<serde_json::Value>) -> serde_json::Value {
+pub fn json_job(callback: Option<serde_json::Value>) -> serde_json::Value {
     let mut json_job = serde_json::json!({
         "uuid": JOB,
         "report": UUID,

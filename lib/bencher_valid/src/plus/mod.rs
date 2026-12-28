@@ -48,7 +48,7 @@ pub use entitlements::Entitlements;
 pub use github::{
     GitHubActionsIssuer, GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId,
     GitHubInstallationPermission, GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId,
-    GitHubRepositoryName,
+    GitHubRepositoryName, github_actions_audience,
 };
 pub use grace_period::GracePeriod;
 pub use heartbeat_timeout::HeartbeatTimeout;

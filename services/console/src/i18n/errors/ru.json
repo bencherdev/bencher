@@ -248,6 +248,7 @@
 	"github_api_failed": "Проверьте, что [`--github-actions`](/ru/docs/reference/cli/run/#--github-actions) задан как `${{ secrets.GITHUB_TOKEN }}`, затем запустите снова.",
 	"github_permissions_missing": "Дайте Job разрешения `write` для `checks` и `pull-requests`. См. [GitHub Actions](/ru/docs/guides/github-actions/).",
 	"github_api_env_invalid": "Задайте в `GITHUB_API_URL` действительный URL или сбросьте переменную, чтобы использовать значение GitHub по умолчанию.",
+	"github_oidc_failed": "Дайте заданию разрешение `id-token: write` и запустите его снова. Если GitHub не ответил или ответил ошибкой сервера, подождите и запустите задание снова. Иначе используйте в CI API-ключ.",
 	"browser_sign_in_failed": "Запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/) снова. Если на этой машине нет браузера, добавьте [`--no-browser`](/ru/docs/reference/cli/auth/login/#--no-browser) и вставьте код.",
 	"sign_in_denied": "Запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/) снова и одобрите вход.",
 	"sign_in_refused": "Запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/) снова. Только администратор сервера может одобрить [`--admin`](/ru/docs/reference/cli/auth/login/#--admin).",

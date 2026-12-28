@@ -248,6 +248,7 @@
 	"The GitHub API refused or failed a request to post the check or comment.": "A API do GitHub recusou ou falhou uma requisição para publicar o check ou o comentário.",
 	"The workflow's token lacks the permissions to post the check or comment.": "O token do workflow não tem as permissões para publicar o check ou o comentário.",
 	"The GitHub API URL in `GITHUB_API_URL` is not valid.": "A URL da API do GitHub em `GITHUB_API_URL` não é válida.",
+	"GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.": "O GitHub não deu nenhum token OIDC ao job, então a CLI não conseguiu obter um token de CI para o projeto.",
 	"The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.": "O login pelo navegador não terminou: a CLI não conseguiu escutá-lo, lê-lo ou correspondê-lo, ou o tempo esgotou.",
 	"The sign-in was denied in the browser.": "O login foi negado no navegador.",
 	"The server refused the CLI's sign-in.": "O servidor recusou o login da CLI.",
@@ -258,5 +259,5 @@
 	"The OS keychain failed or did not answer.": "O chaveiro do sistema operacional falhou ou não respondeu.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "O servidor não tem login para a CLI, ou é antigo demais para dizer quem fez login.",
 	"The host is not a Bencher API server.": "O host não é um servidor da API do Bencher.",
-	"The server's answer to the sign-in is not valid.": "A resposta do servidor ao login não é válida."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "A resposta do servidor ao login não é válida, ou um servidor que não é o Bencher Cloud indica o Bencher Console do Bencher Cloud como seu."
 }

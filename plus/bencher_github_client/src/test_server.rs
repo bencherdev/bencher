@@ -359,17 +359,13 @@ pub fn key_set(keys: &[serde_json::Value]) -> (u16, String) {
 }
 
 /// The claims that GitHub gives a job of `octo-cat/hello-world` on a push, issued at `now` for 5
-/// minutes.
-pub fn job_claims(
-    issuer: &GitHubActionsIssuer,
-    audience: &str,
-    now: DateTime,
-) -> serde_json::Value {
+/// minutes, for the server with the console at this origin.
+pub fn job_claims(issuer: &GitHubActionsIssuer, console: &str, now: DateTime) -> serde_json::Value {
     let now = now.timestamp();
     serde_json::json!({
         "jti": "6f4dd9d1-0c5c-4f0e-9ec5-0c7ad8a2a0a1",
         "sub": "repo:octo-cat@583231/hello-world@1296269:ref:refs/heads/main",
-        "aud": audience,
+        "aud": format!("{console}/bencher-ci"),
         "ref": "refs/heads/main",
         "sha": "7638417db6d59f3c431d3e1f261cc637155684cd",
         "repository": "octo-cat/hello-world",

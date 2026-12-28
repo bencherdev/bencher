@@ -48,6 +48,8 @@ pub use project::{
     threshold::ThresholdError,
 };
 use run::Run;
+#[cfg(feature = "plus")]
+pub use run::{CI_ACCESS_VERSION, is_at_least};
 pub use run::{RunError, runner::output::Output};
 pub use sub_cmd::SubCmd;
 #[cfg(feature = "plus")]

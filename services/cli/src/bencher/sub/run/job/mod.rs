@@ -54,6 +54,14 @@ pub struct AttachJob {
 }
 
 impl Job {
+    /// The project whose repository holds the image, if its name can be one.
+    pub fn image_project(&self) -> Option<ProjectResourceId> {
+        match self {
+            Self::Submit(job) => job.image.project_repository()?.parse().ok(),
+            Self::Attach(..) => None,
+        }
+    }
+
     pub fn new(
         cli_job: CliRunJob,
         project: Option<&ProjectResourceId>,

@@ -26,7 +26,7 @@ pub use bencher_valid::{
     OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
     ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
     RepositoryUrl, RunnerKey, RunnerKeyHash, SetupAgent, SetupDirectory, SetupRemoteName, Timeout,
-    is_visible, without_credentials,
+    github_actions_audience, is_visible, without_credentials,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -103,6 +103,8 @@ pub use project::artifact::{
 };
 #[cfg(feature = "plus")]
 pub use project::changepoint::{ChangepointUuid, JsonChangepoint, JsonChangepoints};
+#[cfg(feature = "plus")]
+pub use project::ci::JsonCiTokenCreated;
 #[cfg(feature = "plus")]
 pub use project::registry::JsonRegistryCredential;
 pub use project::{

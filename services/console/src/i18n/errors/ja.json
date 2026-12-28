@@ -248,6 +248,7 @@
 	"github_api_failed": "[`--github-actions`](/ja/docs/reference/cli/run/#--github-actions)が`${{ secrets.GITHUB_TOKEN }}`に設定されていることを確認してから、もう一度実行してください。",
 	"github_permissions_missing": "ジョブに`checks`と`pull-requests`の`write`権限を付与してください。[GitHub Actions](/ja/docs/guides/github-actions/)を参照してください。",
 	"github_api_env_invalid": "`GITHUB_API_URL`を有効なURLに設定するか、GitHubのデフォルトを使用するには設定を解除してください。",
+	"github_oidc_failed": "ジョブに`id-token: write`権限を付与して再実行してください。GitHubが応答しなかった場合、またはサーバーエラーを返した場合は、しばらく待ってからジョブを再実行してください。それ以外の場合は、CIでAPIキーを使用してください。",
 	"browser_sign_in_failed": "[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行してください。このマシンにブラウザがない場合は、[`--no-browser`](/ja/docs/reference/cli/auth/login/#--no-browser)を追加してコードを貼り付けてください。",
 	"sign_in_denied": "[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行し、サインインを承認してください。",
 	"sign_in_refused": "[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行してください。[`--admin`](/ja/docs/reference/cli/auth/login/#--admin)を承認できるのはサーバー管理者のみです。",

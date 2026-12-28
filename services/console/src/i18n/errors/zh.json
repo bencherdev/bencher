@@ -248,6 +248,7 @@
 	"github_api_failed": "检查 [`--github-actions`](/zh/docs/reference/cli/run/#--github-actions) 是否设置为 `${{ secrets.GITHUB_TOKEN }}`，然后再次运行。",
 	"github_permissions_missing": "为该作业授予 `checks` 和 `pull-requests` 的 `write` 权限。请参阅 [GitHub Actions](/zh/docs/guides/github-actions/)。",
 	"github_api_env_invalid": "将 `GITHUB_API_URL` 设置为有效的 URL，或取消设置它以使用 GitHub 默认值。",
+	"github_oidc_failed": "为作业授予 `id-token: write` 权限并重新运行。如果 GitHub 没有响应，或返回了服务器错误，请稍等后重新运行作业。否则，请在 CI 中使用 API 密钥。",
 	"browser_sign_in_failed": "再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。如果此机器上没有浏览器，请添加 [`--no-browser`](/zh/docs/reference/cli/auth/login/#--no-browser) 并粘贴代码。",
 	"sign_in_denied": "再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/) 并批准登录。",
 	"sign_in_refused": "再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。只有服务器管理员可以批准 [`--admin`](/zh/docs/reference/cli/auth/login/#--admin)。",

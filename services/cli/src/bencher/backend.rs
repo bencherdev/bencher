@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use bencher_json::{BENCHER_API_URL, BENCHER_URL, JsonApiVersion, JsonConsole};
+use bencher_json::{BENCHER_API_URL, BENCHER_URL, JsonApiVersion, JsonConsole, ProjectResourceId};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -14,7 +14,8 @@ use crate::{
 };
 #[cfg(feature = "plus")]
 use crate::{
-    auth::{AuthError, HostSignIn, OAuth},
+    auth::{AuthError, CiExchange, CiExchangeError, HostSignIn, OAuth},
+    bencher::sub::{CI_ACCESS_VERSION, is_at_least},
     cli_eprintln,
 };
 
@@ -40,14 +41,29 @@ pub struct Backend {
     /// The stored sign-in for the host, used when no key or token is given.
     #[cfg(feature = "plus")]
     sign_in: Option<Arc<HostSignIn>>,
+    /// The sign-in of a GitHub Actions job to the command's project, which goes before the stored
+    /// one, used when no key or token is given.
+    #[cfg(feature = "plus")]
+    exchange: Option<Arc<CiExchange>>,
+    #[cfg(feature = "plus")]
+    kind: BackendKind,
     /// The server's version, fetched once and shared by every clone of the backend.
     api_version: Arc<OnceLock<String>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum BackendKind {
     Pub,
     Auth,
+}
+
+/// What a command with no credential does when the project gives a GitHub Actions job no CI access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoAccess {
+    /// It stops: a run would make a public project under a name that is wrong.
+    Stops,
+    /// It goes on, since it makes no project.
+    GoesOn,
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -86,6 +102,9 @@ pub enum BackendError {
     #[cfg(feature = "plus")]
     #[error("{0}")]
     Auth(#[from] AuthError),
+    #[cfg(feature = "plus")]
+    #[error("{0}")]
+    CiExchange(#[from] Arc<CiExchangeError>),
 }
 
 impl BackendError {
@@ -104,6 +123,8 @@ impl BackendError {
             Self::BadConsoleUrl(..) => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
             #[cfg(feature = "plus")]
             Self::Auth(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::CiExchange(err) => err.code(),
         }
     }
 }
@@ -112,7 +133,7 @@ impl TryFrom<CliBackend> for PubBackend {
     type Error = BackendError;
 
     fn try_from(backend: CliBackend) -> Result<Self, Self::Error> {
-        (backend, BackendKind::Pub)
+        (backend, BackendKind::Pub, None)
             .try_into()
             .map(|inner| Self { inner })
     }
@@ -122,16 +143,23 @@ impl TryFrom<CliBackend> for AuthBackend {
     type Error = BackendError;
 
     fn try_from(backend: CliBackend) -> Result<Self, Self::Error> {
-        (backend, BackendKind::Auth)
+        (backend, BackendKind::Auth, None)
             .try_into()
             .map(|inner| Self { inner })
     }
 }
 
-impl TryFrom<(CliBackend, BackendKind)> for Backend {
+/// With a project, a request may use the CI access that the project gives a GitHub Actions job.
+type JobProject<'p> = Option<(&'p ProjectResourceId, NoAccess)>;
+
+impl TryFrom<(CliBackend, BackendKind, JobProject<'_>)> for Backend {
     type Error = BackendError;
 
-    fn try_from((backend, kind): (CliBackend, BackendKind)) -> Result<Self, Self::Error> {
+    fn try_from(
+        (backend, kind, project): (CliBackend, BackendKind, JobProject<'_>),
+    ) -> Result<Self, Self::Error> {
+        #[cfg(not(feature = "plus"))]
+        let _project = project;
         let CliBackend {
             host,
             token,
@@ -153,12 +181,16 @@ impl TryFrom<(CliBackend, BackendKind)> for Backend {
             {
                 let client = builder.build();
                 let sign_in = stored_sign_in(&client);
-                if sign_in.is_none() && matches!(kind, BackendKind::Auth) {
+                let exchange = project
+                    .and_then(|(project, no_access)| CiExchange::from_env(project, no_access));
+                if sign_in.is_none() && exchange.is_none() && matches!(kind, BackendKind::Auth) {
                     return Err(BackendError::NoCredential);
                 }
                 return Ok(Self {
                     client,
                     sign_in: sign_in.map(Arc::new),
+                    exchange: exchange.map(Arc::new),
+                    kind,
                     api_version: Arc::default(),
                 });
             }
@@ -172,6 +204,10 @@ impl TryFrom<(CliBackend, BackendKind)> for Backend {
             client: builder.build(),
             #[cfg(feature = "plus")]
             sign_in: None,
+            #[cfg(feature = "plus")]
+            exchange: None,
+            #[cfg(feature = "plus")]
+            kind,
             api_version: Arc::default(),
         })
     }
@@ -211,6 +247,18 @@ impl Deref for PubBackend {
 }
 
 impl PubBackend {
+    /// A backend for a request that takes the CI token of a GitHub Actions job, to `project`.
+    pub fn for_job(
+        backend: CliBackend,
+        project: Option<&ProjectResourceId>,
+        no_access: NoAccess,
+    ) -> Result<Self, BackendError> {
+        let project = project.map(|project| (project, no_access));
+        (backend, BackendKind::Pub, project)
+            .try_into()
+            .map(|inner| Self { inner })
+    }
+
     pub fn log(mut self, log: bool) -> Self {
         self.inner.client.log = log;
         self
@@ -233,6 +281,15 @@ impl Deref for AuthBackend {
 }
 
 impl AuthBackend {
+    /// A backend for a request that takes the CI token of a GitHub Actions job, to `project`.
+    pub fn for_job(backend: CliBackend, project: &ProjectResourceId) -> Result<Self, BackendError> {
+        // It needs a credential in any case.
+        let project = Some((project, NoAccess::Stops));
+        (backend, BackendKind::Auth, project)
+            .try_into()
+            .map(|inner| Self { inner })
+    }
+
     pub fn log(mut self, log: bool) -> Self {
         self.inner.client.log = log;
         self
@@ -246,6 +303,8 @@ impl Backend {
         Self {
             client,
             sign_in: Some(Arc::new(sign_in)),
+            exchange: None,
+            kind: BackendKind::Auth,
             api_version: Arc::default(),
         }
     }
@@ -329,10 +388,26 @@ impl Backend {
             .await
     }
 
-    /// Whether its requests carry a credential: a key, a token, or the stored sign-in.
+    /// Whether its requests carry a credential: a key, a token, the CI token of a GitHub Actions job,
+    /// or the stored sign-in.
     #[cfg(feature = "plus")]
-    pub fn has_credential(&self) -> bool {
-        self.client.key.is_some() || self.client.token.is_some() || self.sign_in.is_some()
+    pub async fn has_credential(&self) -> bool {
+        if self.client.key.is_some() || self.client.token.is_some() || self.sign_in.is_some() {
+            return true;
+        }
+        match &self.exchange {
+            Some(exchange) => exchange.has_token().await,
+            None => false,
+        }
+    }
+
+    /// Gets the CI token of a GitHub Actions job now, if a request of the command would.
+    #[cfg(feature = "plus")]
+    pub async fn exchange(&self) -> Result<(), BackendError> {
+        if self.exchange.is_some() {
+            self.client().await?;
+        }
+        Ok(())
     }
 
     /// Sends with the backend's credential, after the version check.
@@ -344,15 +419,13 @@ impl Backend {
         let mismatch = self.check_version().await?;
         let client = self.client().await?;
         let sent = request(client.clone()).await;
+        // The server no longer takes the credential: renew it once and send again.
         #[cfg(feature = "plus")]
-        let sent = if let Some(sign_in) = &self.sign_in
-            && let Err(err) = &sent
+        let sent = if let Err(err) = &sent
             && is_unauthorized(err)
-            && let Some(used) = &client.access_token
+            && let Some(client) = self.renewed(&client).await?
         {
-            // The server no longer takes the access token: refresh once and send again.
-            let access_token = sign_in.refresh(used).await?;
-            request(self.with_access_token(access_token)).await
+            request(client).await
         } else {
             sent
         };
@@ -381,15 +454,47 @@ impl Backend {
         client.send_with(sender).await.map_err(Into::into)
     }
 
-    /// The client to send with: with the stored sign-in's access token, refreshed first if it is
-    /// past its time.
+    /// The client to send with: with the CI token of a GitHub Actions job, or else with the stored
+    /// sign-in's access token, each renewed first if it is past its time.
     #[cfg(feature = "plus")]
     async fn client(&self) -> Result<bencher_client::BencherClient, BackendError> {
+        if let Some(exchange) = &self.exchange {
+            if is_at_least(self.api_version().await?, &CI_ACCESS_VERSION)
+                && let Some(ci_token) = exchange.token(&self.client, self.sign_in.is_some()).await?
+            {
+                return Ok(self.with_ci_token(ci_token));
+            }
+            if self.sign_in.is_none() && matches!(self.kind, BackendKind::Auth) {
+                return Err(BackendError::NoCredential);
+            }
+        }
         if let Some(sign_in) = &self.sign_in {
             let access_token = sign_in.access_token().await?;
             return Ok(self.with_access_token(access_token));
         }
         Ok(self.client.clone())
+    }
+
+    /// The client to send with once more, when the server has refused the credential of `used` and
+    /// the credential can be renewed.
+    #[cfg(feature = "plus")]
+    async fn renewed(
+        &self,
+        used: &bencher_client::BencherClient,
+    ) -> Result<Option<bencher_client::BencherClient>, BackendError> {
+        if let Some(exchange) = &self.exchange
+            && let Some(ci_token) = &used.ci_token
+        {
+            let ci_token = exchange.renew(&self.client, ci_token).await?;
+            return Ok(ci_token.map(|ci_token| self.with_ci_token(ci_token)));
+        }
+        if let Some(sign_in) = &self.sign_in
+            && let Some(access_token) = &used.access_token
+        {
+            let access_token = sign_in.refresh(access_token).await?;
+            return Ok(Some(self.with_access_token(access_token)));
+        }
+        Ok(None)
     }
 
     /// The client to send with.
@@ -407,6 +512,15 @@ impl Backend {
             .clone()
             .into_builder()
             .access_token(access_token)
+            .build()
+    }
+
+    #[cfg(feature = "plus")]
+    fn with_ci_token(&self, ci_token: bencher_json::CiToken) -> bencher_client::BencherClient {
+        self.client
+            .clone()
+            .into_builder()
+            .ci_token(ci_token)
             .build()
     }
 
@@ -437,6 +551,14 @@ impl Backend {
         if self.client.host == *BENCHER_API_URL {
             return Some(BENCHER_URL.clone());
         }
+        #[cfg(feature = "plus")]
+        if let Some(console_url) = self
+            .exchange
+            .as_ref()
+            .and_then(|exchange| exchange.known_console_url())
+        {
+            return Some(console_url.clone());
+        }
         let mut client = self.client.clone();
         client.attempts = 1;
         client.log = false;
@@ -448,22 +570,7 @@ impl Backend {
     }
 
     pub async fn check_version(&self) -> Result<Option<VersionMismatch>, BackendError> {
-        let api_version = if let Some(api_version) = self.api_version.get() {
-            api_version.clone()
-        } else {
-            let json_api_version: JsonApiVersion = self
-                .client
-                .clone()
-                .into_builder()
-                .log(false)
-                .build()
-                .send_with(|client| async move { client.server_version_get().send().await })
-                .await
-                .map_err(BackendError::ApiVersion)?;
-            self.api_version
-                .get_or_init(|| json_api_version.version)
-                .clone()
-        };
+        let api_version = self.api_version().await?.to_owned();
         let mismatch = VersionMismatch::check(&self.client.host, api_version);
         if let Some(mismatch) = &mismatch {
             cli_eprintln_quietable!(self.client.log, "Warning: {mismatch}",);
@@ -471,9 +578,30 @@ impl Backend {
         Ok(mismatch)
     }
 
+    async fn api_version(&self) -> Result<&str, BackendError> {
+        if let Some(api_version) = self.api_version.get() {
+            return Ok(api_version);
+        }
+        let json_api_version: JsonApiVersion = self
+            .client
+            .clone()
+            .into_builder()
+            .log(false)
+            .build()
+            .send_with(|client| async move { client.server_version_get().send().await })
+            .await
+            .map_err(BackendError::ApiVersion)?;
+        Ok(self.api_version.get_or_init(|| json_api_version.version))
+    }
+
     pub async fn get_console_url(&self) -> Result<url::Url, BackendError> {
         if self.client.host == *BENCHER_API_URL {
             return Ok(BENCHER_URL.clone());
+        }
+        #[cfg(feature = "plus")]
+        if let Some(exchange) = &self.exchange {
+            let console_url = exchange.console_url(&self.client).await.map_err(Arc::new)?;
+            return Ok(console_url.clone());
         }
 
         let json_console: JsonConsole = self

@@ -9,11 +9,14 @@ use bencher_json::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
+pub mod answer;
 pub mod browser;
+pub mod github_actions;
 pub mod loopback;
 pub mod oauth;
 pub mod store;
 
+pub use github_actions::{CiExchange, CiExchangeError};
 pub use oauth::{OAuth, OAuthError, Pkce};
 pub use store::{KEYCHAIN_WAIT, Store, StoreError};
 

@@ -248,6 +248,7 @@
 	"github_api_failed": "Vérifiez que [`--github-actions`](/fr/docs/reference/cli/run/#--github-actions) est défini à `${{ secrets.GITHUB_TOKEN }}`, puis relancez.",
 	"github_permissions_missing": "Donnez au job les permissions `write` pour `checks` et `pull-requests`. Consultez [GitHub Actions](/fr/docs/guides/github-actions/).",
 	"github_api_env_invalid": "Définissez `GITHUB_API_URL` à une URL valide, ou supprimez-la pour utiliser la valeur par défaut de GitHub.",
+	"github_oidc_failed": "Donnez au job la permission `id-token: write` et relancez-le. Si GitHub n'a pas répondu, ou a répondu par une erreur de serveur, attendez et relancez le job. Sinon, utilisez une clé API dans la CI.",
 	"browser_sign_in_failed": "Relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/). Sans navigateur sur cette machine, ajoutez [`--no-browser`](/fr/docs/reference/cli/auth/login/#--no-browser) et collez le code.",
 	"sign_in_denied": "Relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/) et approuvez la connexion.",
 	"sign_in_refused": "Relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/). Seul un administrateur du serveur peut approuver [`--admin`](/fr/docs/reference/cli/auth/login/#--admin).",

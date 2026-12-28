@@ -59,6 +59,7 @@
 - The `bencher` CLI now sends a request again when a proxy or a load balancer answers for the API server with the status 502, 503, or 504, as it does after a server error of the API server itself. Before, `bencher run` ended at once with the error code [`api_response_invalid`](/docs/reference/errors/api_response_invalid/), and its results were lost
 - Fix a command of the `bencher` CLI that ended as a success when a proxy refused its request with a JSON body of its own: it now ends with an error that names the status
 - Fix the lists of Branches, Testbeds, Benchmarks, and Measures in a Project's settings, where a date of another year hid Unarchive or was cut itself: both now show whole
+- In a GitHub Actions job with `id-token: write` and no API key, a run now fails when its project gives the repository no CI access (`ci_access_not_found`), or when the server cannot check the job with GitHub, unless `bencher auth login` has stored a sign-in on the machine. An unclaimed project still takes runs without a key
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
