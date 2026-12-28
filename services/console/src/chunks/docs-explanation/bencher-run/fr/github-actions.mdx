@@ -42,7 +42,7 @@ ou sinon pour sa Métrique par défaut : `value`, puis `median`, puis `mean`, pu
 un nom d'intervalle de confiance comme `mean_ci_lower` venant après tous les autres noms.
 Si un Rapport a des avertissements, une section repliée `⚠️ Warnings (N)` suit ses résultats, où `N` est leur nombre total.
 Elle liste la Resource, l'Action et le Count de chaque avertissement,
-ainsi qu'un Hint qui nomme [l'option `--threshold-metric`](/fr/docs/concepts/thresholds/#--threshold-metric-metric) pour les Seuils ignorés.
+ainsi qu'un Hint qui nomme [l'option `--threshold-metric`](/fr/docs/concepts/thresholds/#--threshold-metric-metric) ou [la limite de tous les Tests d'un Rapport](/fr/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size) pour les Seuils ignorés.
 Chaque travail conserve sa propre vérification GitHub et son propre résumé du travail,
 de sorte que les noms des vérifications GitHub et les vérifications de statut requises ne changent pas.
 Un travail dont le commit n'est plus le commit de tête de la pull request laisse le commentaire tel quel.

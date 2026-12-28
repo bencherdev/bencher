@@ -81,11 +81,16 @@ pub struct JsonNewThresholdModel {
     pub test: Option<ModelTest>,
     /// The minimum number of historical samples required to perform the test.
     /// If there are fewer historical samples, the test will not be performed.
+    /// A test uses at most 8,192 historical samples, so with a larger minimum it is never performed.
     /// The new Metric being tested is not counted towards this minimum.
     pub min_sample_size: Option<SampleSize>,
     /// The maximum number of historical samples used to perform the test.
     /// Only the most recent samples will be used if there are more.
+    /// A test uses at most 8,192 of them, also when the maximum is larger or not set.
     /// The new Metric being tested is not counted towards this maximum.
+    /// All the tests of a report use at most 4,194,304 historical samples together.
+    /// The first test that does not fit is skipped with every test after it, and a `threshold`
+    /// report warning counts them.
     pub max_sample_size: Option<SampleSize>,
     /// The window of time for samples used to perform the test, in seconds.
     /// Samples outside of this window will be omitted.

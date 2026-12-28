@@ -42,7 +42,7 @@ oder andernfalls für ihre Standardmetrik: `value`, dann `median`, dann `mean`, 
 wobei der Name eines Konfidenzintervalls wie `mean_ci_lower` nach allen anderen Namen kommt.
 Wenn ein Bericht Warnungen hat, folgt auf seine Ergebnisse ein eingeklappter Abschnitt `⚠️ Warnings (N)`, wobei `N` ihre Gesamtzahl ist.
 Er listet Resource, Action und Count jeder Warnung auf,
-sowie einen Hint, der für übersprungene Schwellenwerte [die Option `--threshold-metric`](/de/docs/concepts/thresholds/#--threshold-metric-metric) nennt.
+sowie einen Hint, der für übersprungene Schwellenwerte [die Option `--threshold-metric`](/de/docs/concepts/thresholds/#--threshold-metric-metric) oder [die Grenze für alle Tests eines Berichts](/de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size) nennt.
 Jeder Job behält seine eigene GitHub-Prüfung und seine eigene Zusammenfassung des Jobs,
 sodass sich die Namen der GitHub-Prüfungen und die erforderlichen Statusprüfungen nicht ändern.
 Ein Job, dessen Commit nicht mehr der Head-Commit der Pull-Anfrage ist, lässt den Kommentar unverändert.
