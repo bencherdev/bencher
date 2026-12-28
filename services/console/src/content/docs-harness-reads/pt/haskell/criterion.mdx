@@ -6,6 +6,7 @@ Não há Parâmetros.
 - `slope` é a regressão do criterion do tempo em função das iterações.
   Você pode definir um Limiar para ela em vez de `mean`: a documentação do criterion diz que ela costuma ser mais precisa.
 - Com `--regress`, as variáveis de resposta `cpuTime`, `cycles`, `allocated`, `bytesCopied` e `numGcs` também são Medidas, mas apenas em função de `iters`.
+- Com `+RTS -T -RTS`, você pode fazer a regressão de `gcWallSeconds`, `gcCpuSeconds`, `mutatorWallSeconds` ou `mutatorCpuSeconds` em função de `iters` (por exemplo, `--regress gcWallSeconds:iters`). O Bencher converte cada inclinação e seu intervalo de confiança de segundos para nanossegundos por iteração.
 
 As medições brutas não são lidas.
 Um nome repetido é ignorado, e um arquivo com vários relatórios concatenados é recusado.

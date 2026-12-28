@@ -6,6 +6,7 @@ Il n'y a pas de Paramètres.
 - `slope` est la régression du temps sur les itérations que calcule criterion.
   Vous pouvez placer un Seuil sur elle plutôt que sur `mean` : la documentation de criterion la dit généralement plus précise.
 - Avec `--regress`, les variables expliquées `cpuTime`, `cycles`, `allocated`, `bytesCopied` et `numGcs` sont aussi des Mesures, mais seulement par rapport à `iters`.
+- Avec `+RTS -T -RTS`, vous pouvez effectuer une régression de `gcWallSeconds`, `gcCpuSeconds`, `mutatorWallSeconds` ou `mutatorCpuSeconds` en fonction de `iters` (par exemple, `--regress gcWallSeconds:iters`). Bencher convertit chaque pente et son intervalle de confiance de secondes en nanosecondes par itération.
 
 Les mesures brutes ne sont pas lues.
 Un nom répété est ignoré, et un fichier qui réunit plusieurs rapports mis bout à bout est refusé.

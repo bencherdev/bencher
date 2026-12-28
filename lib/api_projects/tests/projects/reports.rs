@@ -3821,8 +3821,7 @@ async fn reports_post_creates_the_reassure_measures_in_their_units() {
 // POST /v0/projects/{project}/reports - the Haskell criterion leaf creates its new built-in measures
 // in their units
 //
-// Kills: `gc-copied` or `gc-collections` missing from the server's built-ins, which creates it in
-// the generic unit.
+// Kills: a missing RTS built-in that the server creates in the generic unit.
 #[tokio::test]
 async fn reports_post_creates_the_haskell_criterion_measures_in_their_units() {
     let server = TestServer::new().await;
@@ -3833,7 +3832,7 @@ async fn reports_post_creates_the_haskell_criterion_measures_in_their_units() {
         &project_slug,
         &parse_report(
             "haskell_criterion",
-            &[HASKELL_CRITERION_RESPONDERS],
+            &[HASKELL_CRITERION_RESPONDERS, HASKELL_CRITERION_RTS_TIMES],
             Some(1),
         ),
     )
@@ -3841,7 +3840,14 @@ async fn reports_post_creates_the_haskell_criterion_measures_in_their_units() {
     let project_id = get_project_id(&server, &project_slug);
     let measures = schema::measure::table
         .filter(schema::measure::project_id.eq(project_id))
-        .filter(schema::measure::slug.eq_any(["gc-collections", "gc-copied"]))
+        .filter(schema::measure::slug.eq_any([
+            "gc-collections",
+            "gc-copied",
+            "gc-cpu-time",
+            "gc-wall-time",
+            "mutator-cpu-time",
+            "mutator-wall-time",
+        ]))
         .order(schema::measure::slug)
         .select((
             schema::measure::slug,
@@ -3855,6 +3861,10 @@ async fn reports_post_creates_the_haskell_criterion_measures_in_their_units() {
         [
             ("gc-collections", "GC Collections", "collections"),
             ("gc-copied", "GC Copied", "bytes (B)"),
+            ("gc-cpu-time", "GC CPU Time", "nanoseconds (ns)"),
+            ("gc-wall-time", "GC Wall Time", "nanoseconds (ns)"),
+            ("mutator-cpu-time", "Mutator CPU Time", "nanoseconds (ns)"),
+            ("mutator-wall-time", "Mutator Wall Time", "nanoseconds (ns)"),
         ]
         .map(|(slug, name, units)| (slug.to_owned(), name.to_owned(), units.to_owned()))
     );
@@ -4589,6 +4599,8 @@ const SWIFT_INFLUX_JEMALLOC: &str = include_str!(
 const HASKELL_CRITERION_RESPONDERS: &str = include_str!(
     "../../../bencher_adapter/tool_output/haskell/criterion/criterion_responders.json"
 );
+const HASKELL_CRITERION_RTS_TIMES: &str =
+    include_str!("../../../bencher_adapter/tool_output/haskell/criterion/criterion_rts_times.json");
 const DART_EMITTERS: &str =
     include_str!("../../../bencher_adapter/tool_output/dart/benchmark_harness/emitters.txt");
 const JMH_LONG_PARAM_ONLY: &str =

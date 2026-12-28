@@ -487,6 +487,41 @@ async fn migration_backfills_the_direction_of_built_in_measures() {
     assert_eq!(directions(&mut conn), expected);
 }
 
+// A migration cannot distinguish a lower direction set by the user from one it backfilled.
+#[tokio::test]
+async fn migration_preserves_custom_haskell_criterion_directions() {
+    let server = TestServer::new().await;
+    let api = Api::new(&server, "criterionbetter").await;
+    for (slug, units, better) in [
+        ("gc-wall-time", "milliseconds (ms)", None),
+        (
+            "gc-cpu-time",
+            "nanoseconds (ns)",
+            Some(MeasureBetter::Higher),
+        ),
+        (
+            "mutator-wall-time",
+            "nanoseconds (ns)",
+            Some(MeasureBetter::Lower),
+        ),
+    ] {
+        let (status, _) = api
+            .post(
+                "measures",
+                json!({ "name": slug, "slug": slug, "units": units, "better": better }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    let mut conn = server.db_conn();
+    let before = directions(&mut conn);
+    revert_to(&mut conn, CRITERION_RTS_TIMES_MIGRATION);
+    assert_eq!(directions(&mut conn), before);
+    apply_migrations(&mut conn);
+    assert_eq!(directions(&mut conn), before);
+}
+
 // The scale migration - each measure takes the default for the exact text of its units, or none,
 // keeps every other field, and loses only its scale when the migration is reverted
 // Kills: a default that drifts from the one a new measure takes, one guessed for units near those
@@ -593,6 +628,7 @@ fn directions(conn: &mut DbConnection) -> BTreeMap<(i32, String), Option<Measure
 
 const MEASURE_BETTER_MIGRATION: &str = "20261217100000";
 const MEASURE_SCALE_MIGRATION: &str = "20261222100000";
+const CRITERION_RTS_TIMES_MIGRATION: &str = "20261228153600";
 
 /// Revert every migration down to and including `migration`.
 fn revert_to(conn: &mut DbConnection, migration: &str) {
