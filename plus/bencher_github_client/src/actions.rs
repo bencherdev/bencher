@@ -52,6 +52,8 @@ const KEY_MIN_BITS: usize = 2048;
 
 /// How long an answer about a repository is held.
 const REPOSITORY_SECS: u64 = 10 * 60;
+/// How long a read that failed is held, for a page that is loaded again and again meanwhile.
+const FAILURE_SECS: u64 = 60;
 const REPOSITORIES_MAX: usize = 1024;
 
 /// GitHub Actions on the server's one GitHub: it checks the OIDC token that a job shows, and reads
@@ -274,21 +276,20 @@ impl GitHubActions {
         full_name: &GitHubRepositoryName,
     ) -> Result<Option<GitHubRepositoryRead>, GitHubApiError> {
         let held = self.repositories().get(now, reader, full_name).cloned();
-        if let Some(RepositoryAnswer { read, at: _ }) = held {
+        if let Some(read) = held {
             return Ok(read);
         }
         let read = match self.fetch_repository(full_name).await {
-            Ok(repository) => Some(
-                repository
-                    .try_into()
-                    .map_err(GitHubApiError::RepositoryName)?,
-            ),
-            Err(GitHubApiError::NotFound) => None,
-            Err(e) => return Err(e),
+            Ok(repository) => repository
+                .try_into()
+                .map(Some)
+                .map_err(GitHubApiError::RepositoryName),
+            Err(GitHubApiError::NotFound) => Ok(None),
+            Err(e) => Err(e),
         };
-        self.repositories()
-            .insert(now, reader, full_name, read.clone());
-        Ok(read)
+        let answer = read.as_ref().cloned().map_err(|_e| Failed);
+        self.repositories().insert(now, reader, full_name, answer);
+        read
     }
 
     /// Whether [`Self::read_repository`] answers without a request to GitHub.
@@ -299,6 +300,18 @@ impl GitHubActions {
         full_name: &GitHubRepositoryName,
     ) -> bool {
         self.repositories().get(now, reader, full_name).is_some()
+    }
+
+    /// Whether GitHub gave the reader no answer lately, and nobody one that is held for the reader,
+    /// for a caller that goes on without one.
+    /// [`Self::read_repository`] asks again, since somebody who presses a button again wants that.
+    pub fn failed_repository(
+        &self,
+        now: DateTime,
+        reader: Uuid,
+        full_name: &GitHubRepositoryName,
+    ) -> bool {
+        self.repositories().failed(now, reader, full_name)
     }
 
     /// The repository, read as the client. When GitHub refuses the client with a 401, the request is
@@ -551,9 +564,13 @@ struct RepositoryAsked {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RepositoryAnswer {
     /// None for a 404.
-    read: Option<GitHubRepositoryRead>,
+    read: Result<Option<GitHubRepositoryRead>, Failed>,
     at: DateTime,
 }
+
+/// GitHub gave no answer about the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Failed;
 
 impl Repositories {
     fn get(
@@ -561,12 +578,24 @@ impl Repositories {
         now: DateTime,
         reader: Uuid,
         full_name: &GitHubRepositoryName,
-    ) -> Option<&RepositoryAnswer> {
+    ) -> Option<&Option<GitHubRepositoryRead>> {
         [None, Some(reader)].into_iter().find_map(|reader| {
             self.0
                 .get(&RepositoryAsked::new(full_name, reader))
                 .filter(|answer| seconds_between(now, answer.at) < REPOSITORY_SECS)
+                .and_then(|answer| answer.read.as_ref().ok())
         })
+    }
+
+    fn failed(&self, now: DateTime, reader: Uuid, full_name: &GitHubRepositoryName) -> bool {
+        // An answer about a public repository is held for everyone, beside the failure
+        self.get(now, reader, full_name).is_none()
+            && self
+                .0
+                .get(&RepositoryAsked::new(full_name, Some(reader)))
+                .is_some_and(|answer| {
+                    answer.read.is_err() && seconds_between(now, answer.at) < FAILURE_SECS
+                })
     }
 
     fn insert(
@@ -574,9 +603,9 @@ impl Repositories {
         now: DateTime,
         reader: Uuid,
         full_name: &GitHubRepositoryName,
-        read: Option<GitHubRepositoryRead>,
+        read: Result<Option<GitHubRepositoryRead>, Failed>,
     ) {
-        let is_public = read.as_ref().is_some_and(|read| !read.private);
+        let is_public = matches!(&read, Ok(Some(read)) if !read.private);
         let key = RepositoryAsked::new(full_name, (!is_public).then_some(reader));
         if self.0.len() >= REPOSITORIES_MAX && !self.0.contains_key(&key) {
             let oldest = self
@@ -2058,6 +2087,35 @@ mod tests {
         server.received().await;
     }
 
+    // Kills a failure that is held for good, for somebody else, or in the place of an answer, one that
+    // keeps the next read from GitHub, and one that outlives a read that worked.
+    #[tokio::test]
+    async fn a_failure_is_held_for_a_minute_for_its_reader() {
+        let server = Server::start(vec![
+            (500, "{}".to_owned()),
+            (500, "{}".to_owned()),
+            repository(1, "hello-world", &Value::Null),
+        ])
+        .await;
+        let actions = github_com(&server.base());
+        let name = "octo-cat/hello-world".parse().unwrap();
+        let failed = |seconds, reader| actions.failed_repository(at(seconds), reader, &name);
+        assert!(!failed(0, READER));
+        for seconds in [0, 30] {
+            let read = actions.read_repository(at(seconds), READER, &name).await;
+            assert!(read.is_err(), "{read:?}");
+            assert!(failed(seconds + 59, READER));
+            assert!(!failed(seconds + 60, READER));
+            assert!(!failed(seconds, Uuid::from_u128(2)));
+            assert!(!actions.holds_repository(at(seconds), READER, &name));
+        }
+        let read = actions.read_repository(at(31), READER, &name).await;
+        assert_eq!(read.unwrap().map(|read| u64::from(read.id)), Some(1));
+        assert!(actions.holds_repository(at(31), READER, &name));
+        assert!(!failed(31, READER));
+        server.received().await;
+    }
+
     // Kills a cache that grows without an end, or that makes room with anything but the oldest
     // answer.
     #[test]
@@ -2067,13 +2125,13 @@ mod tests {
 
         for age in 0..512 {
             for i in [2 * age, 2 * age + 1] {
-                repositories.insert(at(age), READER, &name(i), None);
+                repositories.insert(at(age), READER, &name(i), Ok(None));
             }
         }
         assert_eq!(repositories.0.len(), 1_024);
         // The first 2 are as old as each other, and both leave before any other.
         for i in 1_024..1_026 {
-            repositories.insert(at(512), READER, &name(i), None);
+            repositories.insert(at(512), READER, &name(i), Ok(None));
             assert_eq!(repositories.0.len(), 1_024);
         }
 
@@ -2081,12 +2139,12 @@ mod tests {
         assert_eq!(repositories.get(at(512), READER, &name(1)), None);
         for i in [2, 3, 1_023, 1_024, 1_025] {
             let held = repositories.get(at(512), READER, &name(i));
-            assert_eq!(held.map(|answer| &answer.read), Some(&None), "{i}");
+            assert_eq!(held, Some(&None), "{i}");
         }
         // Reading a repository again replaces its answer and takes no room.
-        repositories.insert(at(512), READER, &name(2), Some(read(1, "2")));
+        repositories.insert(at(512), READER, &name(2), Ok(Some(read(1, "2"))));
         assert_eq!(repositories.0.len(), 1_024);
         let held = repositories.get(at(512), READER, &name(2));
-        assert_eq!(held.map(|answer| &answer.read), Some(&Some(read(1, "2"))));
+        assert_eq!(held, Some(&Some(read(1, "2"))));
     }
 }

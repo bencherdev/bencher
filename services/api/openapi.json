@@ -8781,6 +8781,98 @@
         }
       }
     },
+    "/v0/projects/{project}/setup": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "View a project's setup",
+        "description": "View what a person approved when they set the project up from a repository, with the plan, the CI access, and what a bare metal run needs. With the caller's own repository, the answer says how it stands to the project. The user must have `manage` permissions for the project.",
+        "operationId": "proj_setup_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository",
+            "description": "The caller's own repository, such as `https://github.com/acme/widgets`.",
+            "schema": {
+              "$ref": "#/components/schemas/RepositoryUrl"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository_id",
+            "description": "The ID of the caller's repository on GitHub, if it is on the server's GitHub. Without it, the server asks GitHub for the ID.",
+            "schema": {
+              "$ref": "#/components/schemas/GitHubRepositoryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonProjectSetup"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/testbeds": {
       "get": {
         "tags": [
@@ -11102,6 +11194,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonApiVersion"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v0/setups": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "List the setups of a repository",
+        "description": "List the projects that were set up from the repository and that the user can manage by a role of their own, the newest approval first and at most 64. A repository with a new name on GitHub is found by its ID.",
+        "operationId": "setups_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repository",
+            "description": "The caller's own repository, such as `https://github.com/acme/widgets`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RepositoryUrl"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository_id",
+            "description": "The ID of the caller's repository on GitHub, if it is on the server's GitHub. Without it, the server asks GitHub for the ID.",
+            "schema": {
+              "$ref": "#/components/schemas/GitHubRepositoryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonSetups"
                 }
               }
             }
@@ -19666,6 +19842,114 @@
           }
         }
       },
+      "JsonProjectSetup": {
+        "description": "A project as a person set it up from a repository, and how the caller's repository stands to it.",
+        "type": "object",
+        "properties": {
+          "approved": {
+            "description": "When a person last approved the setup.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "bare_metal": {
+            "nullable": true,
+            "description": "What a bare metal run needs. Absent on a server that has no runner for one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupBareMetal"
+              }
+            ]
+          },
+          "ci": {
+            "description": "How CI of the caller's repository reaches the project, or that of the project's own when the caller gives none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupCi"
+              }
+            ]
+          },
+          "default_branch": {
+            "nullable": true,
+            "description": "The default branch of the repository, if the approval named one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BranchName"
+              }
+            ]
+          },
+          "directory": {
+            "nullable": true,
+            "description": "The directory of the project below the repository's root, if any.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupDirectory"
+              }
+            ]
+          },
+          "lookup": {
+            "nullable": true,
+            "description": "How the caller's repository stands to the project. Absent when the caller gives none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupLookup"
+              }
+            ]
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationSlug"
+          },
+          "plan": {
+            "nullable": true,
+            "description": "Absent on a server that sells no plans.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupPlan"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/JsonProject"
+          },
+          "push": {
+            "nullable": true,
+            "description": "Whether the person who approved the setup can push to the repository, as the GitHub CLI told them. Absent when nobody knows.",
+            "type": "boolean"
+          },
+          "repository": {
+            "nullable": true,
+            "description": "The repository of the project, if it has one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryUrl"
+              }
+            ]
+          },
+          "url": {
+            "description": "The setup page of the project in the Bencher Console.",
+            "type": "string",
+            "format": "uri"
+          },
+          "wanted": {
+            "nullable": true,
+            "description": "The repository that a person approved while another one held the project. It gets the project once a person changes the repository in the project's Connections.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryUrl"
+              }
+            ]
+          }
+        },
+        "required": [
+          "approved",
+          "ci",
+          "organization",
+          "project",
+          "url"
+        ]
+      },
       "JsonProjects": {
         "type": "array",
         "items": {
@@ -21360,6 +21644,167 @@
           "server",
           "timestamp"
         ]
+      },
+      "JsonSetupBareMetal": {
+        "description": "What a bare metal run needs.",
+        "type": "object",
+        "properties": {
+          "image": {
+            "description": "The name of the project's image in the registry, with no tag.",
+            "type": "string"
+          },
+          "platform": {
+            "description": "The platform that the image is for, as Docker names it.",
+            "type": "string"
+          },
+          "registry": {
+            "description": "The registry that takes the image, with its port if it has one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NonEmpty"
+              }
+            ]
+          },
+          "spec": {
+            "description": "The spec of a run that names none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpecSlug"
+              }
+            ]
+          },
+          "testbed": {
+            "description": "The testbed of a run that names none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "image",
+          "platform",
+          "registry",
+          "spec",
+          "testbed"
+        ]
+      },
+      "JsonSetupCi": {
+        "description": "How a repository's CI reaches a project.",
+        "type": "object",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/SetupCiAccess"
+          },
+          "job": {
+            "$ref": "#/components/schemas/SetupCiJob"
+          },
+          "proven": {
+            "description": "Whether the project's linked repository proved the access.",
+            "type": "boolean"
+          },
+          "reason": {
+            "nullable": true,
+            "description": "Why no job gets a token, if a person must act first.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupCiReason"
+              }
+            ]
+          },
+          "repository": {
+            "nullable": true,
+            "description": "The repository of the project's CI access, or else its linked repository.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GitHubRepositoryName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "access",
+          "job",
+          "proven"
+        ]
+      },
+      "JsonSetupPlan": {
+        "description": "The plan of a project's organization, and what it allows of a bare metal job.",
+        "type": "object",
+        "properties": {
+          "concurrent_jobs": {
+            "nullable": true,
+            "description": "How many jobs of the organization run at once. Absent when there is no limit.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "job_timeout_seconds": {
+            "description": "How long a job can take when it asks for no time, in seconds. Free allows no more.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Timeout"
+              }
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/PlanLevel"
+          }
+        },
+        "required": [
+          "job_timeout_seconds",
+          "level"
+        ]
+      },
+      "JsonSetupSummary": {
+        "description": "One of the setups of a repository.",
+        "type": "object",
+        "properties": {
+          "approved": {
+            "description": "When a person last approved the setup.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "directory": {
+            "nullable": true,
+            "description": "The directory of the project below the repository's root, if any.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupDirectory"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/ResourceName"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationSlug"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectUuid"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/ProjectSlug"
+          }
+        },
+        "required": [
+          "approved",
+          "name",
+          "organization",
+          "project",
+          "slug"
+        ]
+      },
+      "JsonSetups": {
+        "description": "The setups of a repository.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/JsonSetupSummary"
+        }
       },
       "JsonSmtp": {
         "type": "object",
@@ -23935,6 +24380,10 @@
           "confirmations"
         ]
       },
+      "RepositoryUrl": {
+        "description": "A repository on a git host, by the one URL that all of its remote URLs share.\n\nThe form is `https://<host>[:port]/<path>`: a lowercase host, no user info, no default port, no `.git`, and one percent-encoding. Any other form is refused.",
+        "type": "string"
+      },
       "ResourceId": {
         "$ref": "#/components/schemas/Slug"
       },
@@ -24076,6 +24525,141 @@
       "ServerUuid": {
         "type": "string",
         "format": "uuid"
+      },
+      "SetupCiAccess": {
+        "oneOf": [
+          {
+            "description": "A job of the repository gets a token with no key.",
+            "type": "string",
+            "enum": [
+              "granted"
+            ]
+          },
+          {
+            "description": "CI needs a key.",
+            "type": "string",
+            "enum": [
+              "key"
+            ]
+          },
+          {
+            "description": "A person must act before a job of the repository gets a token.",
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          }
+        ]
+      },
+      "SetupCiJob": {
+        "description": "How a CI job gets its results to the pull request.",
+        "oneOf": [
+          {
+            "description": "The job waits for the results and posts them itself.",
+            "type": "string",
+            "enum": [
+              "wait"
+            ]
+          },
+          {
+            "description": "The job exits once it has submitted the benchmark, and Bencher posts the results.",
+            "type": "string",
+            "enum": [
+              "detach"
+            ]
+          }
+        ]
+      },
+      "SetupCiReason": {
+        "description": "Why a job of the repository gets no token.",
+        "oneOf": [
+          {
+            "description": "The project's CI access or its link names another repository.",
+            "type": "string",
+            "enum": [
+              "other_repository"
+            ]
+          },
+          {
+            "description": "The GitHub App is suspended.",
+            "type": "string",
+            "enum": [
+              "suspended"
+            ]
+          },
+          {
+            "description": "No job used the access in time.",
+            "type": "string",
+            "enum": [
+              "unused"
+            ]
+          },
+          {
+            "description": "A person removed the access.",
+            "type": "string",
+            "enum": [
+              "removed"
+            ]
+          },
+          {
+            "description": "The GitHub App was uninstalled, or the repository was removed from its installation.",
+            "type": "string",
+            "enum": [
+              "uninstalled"
+            ]
+          },
+          {
+            "description": "The repository belongs to another owner now.",
+            "type": "string",
+            "enum": [
+              "owner_changed"
+            ]
+          }
+        ]
+      },
+      "SetupDirectory": {
+        "description": "The directory of a setup, relative to the root of its repository.\n\nIt has `/` separators on every system, so a `\\` is refused. No part is empty, `.`, or `..`, and it is one line of visible text. It is at most 255 bytes.",
+        "type": "string"
+      },
+      "SetupLookup": {
+        "description": "How a repository stands to a project that has a setup.",
+        "oneOf": [
+          {
+            "description": "The setups of the repository are this one alone.",
+            "type": "string",
+            "enum": [
+              "only"
+            ]
+          },
+          {
+            "description": "The project names the repository, and the setups of the repository are not this one alone.",
+            "type": "string",
+            "enum": [
+              "several"
+            ]
+          },
+          {
+            "description": "Another repository holds the project, by its link or its CI access. Only a person can change that, in the project's Connections.",
+            "type": "string",
+            "enum": [
+              "held"
+            ]
+          },
+          {
+            "description": "The same, and a person has approved this repository for the project.",
+            "type": "string",
+            "enum": [
+              "wanted"
+            ]
+          },
+          {
+            "description": "The project names another repository or none, and an approval can change that.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
       },
       "Significance": {
         "description": "The chance of a false alarm a test may take, for example `0.001`.",
@@ -24814,6 +25398,10 @@
     {
       "name": "server",
       "description": "Server"
+    },
+    {
+      "name": "setup",
+      "description": "Project setup"
     },
     {
       "name": "specs",

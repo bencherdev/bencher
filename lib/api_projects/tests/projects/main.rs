@@ -38,6 +38,7 @@ mod report_license;
 mod report_limits;
 mod report_thresholds;
 mod reports;
+mod setup;
 mod testbeds;
 mod threshold_history;
 mod thresholds;

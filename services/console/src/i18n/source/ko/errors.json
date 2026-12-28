@@ -136,6 +136,7 @@
 	"The Server does not exist, or it is private and the request has no credential that can view it.": "서버가 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
 	"The Linked Repository does not exist, or it is private and the request has no credential that can view it.": "연결된 저장소가 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
 	"The CI Access does not exist, or it is private and the request has no credential that can view it.": "CI 액세스가 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
+	"The Project Setup does not exist, or it is private and the request has no credential that can view it.": "프로젝트 설정이 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
 	"The Changepoint does not exist, or it is private and the request has no credential that can view it.": "changepoint가 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
 	"The Artifact does not exist, or it is private and the request has no credential that can view it.": "아티팩트가 존재하지 않거나, 비공개이고 요청에 이를 볼 수 있는 자격 증명이 없습니다.",
 	"The write conflicts with an existing Organization.": "이미 존재하는 조직과 쓰기가 충돌합니다.",

@@ -891,6 +891,24 @@
       ]
     },
     {
+      "tag": "setup",
+      "reason": "Project setup",
+      "operations": [
+        {
+          "operation_id": "proj_setup_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/setup",
+          "summary": "View a project's setup"
+        },
+        {
+          "operation_id": "setups_get",
+          "method": "GET",
+          "path": "/v0/setups",
+          "summary": "List the setups of a repository"
+        }
+      ]
+    },
+    {
       "tag": "plan",
       "reason": "Plan",
       "operations": [

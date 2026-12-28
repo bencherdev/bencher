@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::{cmp::Reverse, collections::HashSet};
 
-use bencher_github_client::GitHubHost;
+use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
     BranchName, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, ProjectResourceId, RepositoryKey, RepositoryUrl, SetupAgent,
-    SetupDirectory,
+    SetupDirectory, UserUuid, project::setup::SetupLookup,
 };
 use bencher_rbac::{organization, project};
 use diesel::{
@@ -12,15 +12,16 @@ use diesel::{
     OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
     result::QueryResult,
 };
+use dropshot::HttpError;
 use serde::{Deserialize, Serialize};
 
 use super::{
     ProjectId, QueryProject,
-    ci_access::{CiGrant, OtherRepositoryHeld, QueryCiAccess},
+    ci_access::{CiGrant, OtherRepositoryHeld, QueryCiAccess, SetupRepository},
     linked_repository::QueryLinkedRepository,
 };
 use crate::{
-    context::{DbConnection, Rbac},
+    context::{ApiContext, DbConnection, Rbac},
     macros::sql::lower,
     model::{
         organization::OrganizationId,
@@ -213,6 +214,115 @@ impl QueryProjectSetup {
             url,
             id: access.map(|access| access.repository_id),
         }))
+    }
+
+    /// The setup with what it says of its repository only if that is the one that the project names:
+    /// a person can have linked another one since the approval.
+    pub fn for_named(
+        self,
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        named: Option<&ProjectRepository>,
+        now: DateTime,
+    ) -> QueryResult<Self> {
+        let is_named = match (self.own_repository(conn, issuer, now)?, named) {
+            (Some(own), Some(named)) => own.is(named),
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        Ok(if is_named {
+            self
+        } else {
+            Self {
+                default_branch: None,
+                directory: None,
+                push: None,
+                ..self
+            }
+        })
+    }
+
+    /// The setups whose projects are `managed` ones that name the repository, the newest approval
+    /// first. Each has the repository as its project names it.
+    pub fn of_repository(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        managed: &ManagedProjects,
+        repository: &ProjectRepository,
+        now: DateTime,
+    ) -> QueryResult<Vec<(QueryProject, ProjectRepository, Self)>> {
+        let mut setups = Vec::new();
+        for project in repository.mentions(conn, host, issuer, managed)? {
+            if let Some(named) = repository.named_by(conn, host, issuer, project.id, now)?
+                && let Some(setup) = Self::get(conn, project.id)?
+            {
+                setups.push((project, named, setup));
+            }
+        }
+        setups.sort_by_key(|(_, _, setup)| Reverse(setup.approved.timestamp()));
+        Ok(setups)
+    }
+
+    /// Whether this is the only setup whose project is a `managed` one that names the repository.
+    /// Its own project does.
+    fn is_only(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        managed: &ManagedProjects,
+        repository: &ProjectRepository,
+        now: DateTime,
+    ) -> QueryResult<bool> {
+        let mut is_managed = false;
+        for project in repository.mentions(conn, host, issuer, managed)? {
+            if project.id == self.project_id {
+                is_managed = true;
+            } else if repository
+                .named_by(conn, host, issuer, project.id, now)?
+                .is_some()
+                && Self::get(conn, project.id)?.is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(is_managed)
+    }
+
+    /// How `repository` stands to the project of this setup, for a reader who manages the `managed`
+    /// projects.
+    pub fn lookup(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        managed: &ManagedProjects,
+        repository: &ProjectRepository,
+        now: DateTime,
+    ) -> QueryResult<SetupLookup> {
+        let named = ProjectRepository::of(conn, host, issuer, self.project_id, now)?;
+        if named.is_some_and(|named| named.is(repository)) {
+            return Ok(
+                if self.is_only(conn, host, issuer, managed, repository, now)? {
+                    SetupLookup::Only
+                } else {
+                    SetupLookup::Several
+                },
+            );
+        }
+        if ProjectHold::get(conn, host, issuer, self.project_id, now)?.is_none() {
+            return Ok(SetupLookup::Other);
+        }
+        let is_wanted = self
+            .wanted
+            .as_ref()
+            .is_some_and(|StoredJson(wanted)| wanted.to_project_repository(host).is(repository));
+        Ok(if is_wanted {
+            SetupLookup::Wanted
+        } else {
+            SetupLookup::Held
+        })
     }
 
     /// Record that a person gave a repository access in the project's Connections, which ends the
@@ -485,6 +595,11 @@ impl ProjectRepository {
         )
     }
 
+    /// The repository as the CI access of a project knows it, if it is on the server's one GitHub.
+    pub fn to_setup_repository(&self, host: &GitHubHost) -> Option<SetupRepository> {
+        github_name(host, &self.url).map(|name| SetupRepository { id: self.id, name })
+    }
+
     /// The projects of `managed` that name this repository, by their names.
     pub fn projects(
         &self,
@@ -493,6 +608,41 @@ impl ProjectRepository {
         issuer: &GitHubActionsIssuer,
         managed: &ManagedProjects,
         now: DateTime,
+    ) -> QueryResult<Vec<QueryProject>> {
+        let mut named = Vec::new();
+        for project in self.mentions(conn, host, issuer, managed)? {
+            if self
+                .named_by(conn, host, issuer, project.id, now)?
+                .is_some()
+            {
+                named.push(project);
+            }
+        }
+        Ok(named)
+    }
+
+    /// This repository as the project names it, if the project does. Only one of the two may have
+    /// the ID, or the name that the repository has now.
+    fn named_by(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        now: DateTime,
+    ) -> QueryResult<Option<Self>> {
+        let named = Self::of(conn, host, issuer, project_id, now)?;
+        Ok(named.filter(|named| named.is(self)))
+    }
+
+    /// The projects of `managed` with a row that mentions this repository, by their names. It is not
+    /// always the one that decides which repository a project names.
+    fn mentions(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        managed: &ManagedProjects,
     ) -> QueryResult<Vec<QueryProject>> {
         // The name counts only while the ID is not known.
         let name = self
@@ -523,7 +673,7 @@ impl ProjectRepository {
         let by_setup = schema::project_setup::table
             .filter(schema::project_setup::repository.eq(self.url.key()))
             .select(schema::project_setup::project_id);
-        let mentions = schema::project::table
+        let mut mentions = schema::project::table
             .filter(schema::project::deleted.is_null())
             .filter(
                 schema::project::id
@@ -535,17 +685,9 @@ impl ProjectRepository {
             .load::<QueryProject>(conn)?;
 
         // Not in the query, whose time would then tell the reader that somebody else's project
-        // mentions the repository. A row that mentions it is not always the one that decides.
-        let mut named = Vec::new();
-        for project in mentions {
-            if managed.has(&project)
-                && Self::of(conn, host, issuer, project.id, now)?
-                    .is_some_and(|repository| repository.is(self))
-            {
-                named.push(project);
-            }
-        }
-        Ok(named)
+        // mentions the repository.
+        mentions.retain(|project| managed.has(project));
+        Ok(mentions)
     }
 }
 
@@ -592,6 +734,29 @@ impl ManagedProjects {
     fn has(&self, project: &QueryProject) -> bool {
         self.organizations.contains(&project.organization_id) || self.projects.contains(&project.id)
     }
+}
+
+/// What GitHub shows to anyone at the name. A failure tells no more than a repository that GitHub
+/// does not show.
+///
+/// GitHub limits the reads of the whole server, and the reader chooses the names, so each read is
+/// charged to them first. Their limit is the only error.
+pub async fn read_repository(
+    context: &ApiContext,
+    reader: UserUuid,
+    name: &GitHubRepositoryName,
+    now: DateTime,
+) -> Result<Option<GitHubRepositoryRead>, HttpError> {
+    let github = &context.github_actions;
+    let asker = reader.into();
+    if github.failed_repository(now, asker, name) {
+        return Ok(None);
+    }
+    if !github.holds_repository(now, asker, name) {
+        context.rate_limiting.repository_read(reader)?;
+    }
+    let read = github.read_repository(now, asker, name).await;
+    Ok(read.ok().flatten())
 }
 
 /// The name of the repository, if it is on the server's one GitHub.

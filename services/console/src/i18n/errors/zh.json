@@ -136,6 +136,7 @@
 	"server_not_found": "重启 API 服务器，使其记录自己的服务器行，然后重试。如果再次失败，请使用该消息报告问题。",
 	"linked_repository_not_found": "在 Bencher Console 中该项目的设置里关联项目的 GitHub 仓库。请参阅[关联仓库](/zh/docs/guides/github-app/#关联的仓库)。",
 	"ci_access_not_found": "在 Bencher Console 中该项目的 Connections 里为仓库授予 CI 访问权限，或在 CI 中使用 API 密钥。",
+	"project_setup_not_found": "检查该项目是否是您想要的项目。如果它还没有设置，请从它的仓库进行设置，并在 Bencher Console 中批准该设置。",
 	"changepoint_not_found": "检查变点 UUID，以及凭证能否查看它。使用 [`bencher changepoint list`](/zh/docs/reference/cli/changepoint/list/) 列出该项目的变点。私有项目需要将 `--key` 设置为可以查看它的 API 密钥。",
 	"artifact_not_found": "检查报告和工件的 UUID，以及凭证能否查看它。使用 [`bencher report view`](/zh/docs/reference/cli/report/view/) 查看该报告。私有项目需要将 `--key` 设置为可以查看它的 API 密钥。",
 	"organization_conflict": "为该组织另选一个名称或 slug，或使用 [`bencher organization update`](/zh/docs/reference/cli/organization/update/) 更新现有组织。",

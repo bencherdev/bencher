@@ -5,7 +5,7 @@ use bencher_json::{
     OperatingSystem, ResourceName, Sandbox, SpecResourceId, SpecSlug, SpecUuid,
 };
 use diesel::{
-    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, dsl::exists,
     result::QueryResult,
 };
 use dropshot::HttpError;
@@ -108,6 +108,17 @@ impl QuerySpec {
                 let message = "Failed to query spec table for fallback";
                 issue_error(message, message, e)
             })
+    }
+
+    /// Whether a runner that is not archived takes the jobs of this spec.
+    pub fn has_runner(&self, conn: &mut DbConnection) -> QueryResult<bool> {
+        diesel::select(exists(
+            schema::runner_spec::table
+                .inner_join(schema::runner::table)
+                .filter(schema::runner_spec::spec_id.eq(self.id))
+                .filter(schema::runner::archived.is_null()),
+        ))
+        .get_result(conn)
     }
 
     /// Clear fallback on all specs (set `fallback = NULL` where IS NOT NULL).

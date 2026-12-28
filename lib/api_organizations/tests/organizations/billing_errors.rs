@@ -17,10 +17,13 @@ use bencher_api_tests::{
 };
 use bencher_json::{OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OrganizationUuid};
 use bencher_schema::{
-    model::user::{
-        UserId,
-        oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
-        oauth_setup::QueryOAuthSetup,
+    model::{
+        project::project_setup::QueryProjectSetup,
+        user::{
+            UserId,
+            oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
+            oauth_setup::QueryOAuthSetup,
+        },
     },
     schema,
 };
@@ -186,7 +189,7 @@ struct Cloud {
     free: TestOrg,
     metered: TestOrg,
     licensed: TestOrg,
-    /// A project of the metered organization, with a report.
+    /// A project of the metered organization, with a report and a setup.
     project: TestProject,
     report: String,
     /// An upload of the report that holds every byte it declared.
@@ -241,6 +244,7 @@ impl Cloud {
         let now = server.now();
         let license = sign_license(licensed.uuid, 500, now, after(now, 365 * DAY));
         insert_licensed_plan(&server, &licensed, SUBSCRIPTION, &license);
+        set_up(&server, &payer, &project);
         let setup = propose(&server);
         let approved = approve(&server, &payer, private_project(&metered));
         let buying = server.create_org(&payer, "Buying Org").await;
@@ -335,6 +339,7 @@ impl Cloud {
             post("/v0/run".to_owned(), run, NO_SUBSCRIPTION),
             put(format!("{uploads}/{}", self.upload), finish, NO_PLAN),
             post(uploads, upload, NO_PLAN),
+            get(format!("{project}/setup"), UNAVAILABLE),
             get(format!("{setup}/setup"), UNAVAILABLE),
             post(setup, press, UNAVAILABLE),
             post(
@@ -421,6 +426,42 @@ impl Cloud {
     }
 }
 
+fn user_id(server: &TestServer, user: &TestUser) -> UserId {
+    schema::user::table
+        .filter(schema::user::uuid.eq(user.uuid))
+        .select(schema::user::id)
+        .first(&mut server.db_conn())
+        .expect("Failed to get the user")
+}
+
+/// Set `project` up, as an exchange of a code of `user` does.
+fn set_up(server: &TestServer, user: &TestUser, project: &TestProject) {
+    let conn = &mut server.db_conn();
+    let project_id = schema::project::table
+        .filter(schema::project::uuid.eq(project.uuid))
+        .select(schema::project::id)
+        .first(conn)
+        .expect("Failed to get the project");
+    let now = server.now();
+    let setup = QueryProjectSetup {
+        project_id,
+        repository: None,
+        repository_url: None,
+        default_branch: None,
+        directory: None,
+        push: None,
+        agent: None,
+        user_id: user_id(server, user),
+        grant_id: None,
+        wanted: None,
+        install_requested: None,
+        installed: None,
+        approved: now,
+        modified: now,
+    };
+    setup.replace(conn).expect("Failed to set the project up");
+}
+
 /// A request of the Bencher CLI to connect, with a setup.
 fn propose(server: &TestServer) -> OAuthAuthorizationUuid {
     let proposal = json!({ "repositories": [], "name": "widgets", "workflow_projects": [] });
@@ -473,12 +514,7 @@ fn press(server: &TestServer, user: &TestUser, choice: Value) -> OAuthAuthorizat
     let choice = serde_json::from_value(choice).expect("Invalid choice");
     let now = server.now();
     let conn = &mut server.db_conn();
-    let user_id = schema::user::table
-        .filter(schema::user::uuid.eq(user.uuid))
-        .select(schema::user::id)
-        .first::<UserId>(conn)
-        .expect("Failed to get the user");
-    QueryOAuthSetup::press(conn, setup, user_id, now, choice, now)
+    QueryOAuthSetup::press(conn, setup, user_id(server, user), now, choice, now)
         .expect("Failed to approve the setup")
         .expect("The setup has ended");
     setup

@@ -136,6 +136,7 @@
 	"server_not_found": "Перезапустите API-сервер, чтобы он записал собственную строку сервера, затем повторите. Если снова произойдет сбой, сообщите о проблеме, приложив сообщение.",
 	"linked_repository_not_found": "Свяжите репозиторий GitHub проекта в настройках проекта в Bencher Console. См. [связанные репозитории](/ru/docs/guides/github-app/#связанные-репозитории).",
 	"ci_access_not_found": "Дайте репозиторию доступ CI в разделе Connections проекта в Bencher Console или используйте в CI API-ключ.",
+	"project_setup_not_found": "Проверьте, что это нужный проект. Если у него еще нет настройки, настройте его из его репозитория и одобрите настройку в Bencher Console.",
 	"changepoint_not_found": "Проверьте UUID точки изменения и то, что учетные данные могут ее просматривать. Выведите список точек изменения проекта с помощью [`bencher changepoint list`](/ru/docs/reference/cli/changepoint/list/). Для приватного проекта в `--key` нужен API-ключ, который может его просматривать.",
 	"artifact_not_found": "Проверьте UUID отчета и артефакта и то, что учетные данные могут его просматривать. Просмотрите отчет с помощью [`bencher report view`](/ru/docs/reference/cli/report/view/). Для приватного проекта в `--key` нужен API-ключ, который может его просматривать.",
 	"organization_conflict": "Выберите другое имя или слаг для организации или обновите существующую с помощью [`bencher organization update`](/ru/docs/reference/cli/organization/update/).",

@@ -76,6 +76,11 @@ pub const LEFT_OUT: &[LeftOut] = &[
         ],
     },
     LeftOut {
+        tag: "setup",
+        reason: "Project setup",
+        operations: &["proj_setup_get", "setups_get"],
+    },
+    LeftOut {
         tag: "plan",
         reason: "Plan",
         operations: &[

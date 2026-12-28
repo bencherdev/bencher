@@ -136,6 +136,7 @@
 	"The Server does not exist, or it is private and the request has no credential that can view it.": "Сервер не существует, или он приватный, а у запроса нет учетных данных, которые могут его просматривать.",
 	"The Linked Repository does not exist, or it is private and the request has no credential that can view it.": "Связанный репозиторий не существует, или он приватный, а у запроса нет учетных данных, которые могут его просматривать.",
 	"The CI Access does not exist, or it is private and the request has no credential that can view it.": "Доступ CI не существует, или он приватный, а у запроса нет учетных данных, которые могут его просматривать.",
+	"The Project Setup does not exist, or it is private and the request has no credential that can view it.": "Настройка проекта не существует, или она приватная, а у запроса нет учетных данных, которые могут ее просматривать.",
 	"The Changepoint does not exist, or it is private and the request has no credential that can view it.": "Точка изменения не существует, или она приватная, а у запроса нет учетных данных, которые могут ее просматривать.",
 	"The Artifact does not exist, or it is private and the request has no credential that can view it.": "Артефакт не существует, или он приватный, а у запроса нет учетных данных, которые могут его просматривать.",
 	"The write conflicts with an existing Organization.": "Запись конфликтует с существующей Организацией.",

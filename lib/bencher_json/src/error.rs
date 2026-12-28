@@ -53,6 +53,8 @@ pub enum BencherResource {
     #[cfg(feature = "plus")]
     CiAccess,
     #[cfg(feature = "plus")]
+    ProjectSetup,
+    #[cfg(feature = "plus")]
     Changepoint,
     #[cfg(feature = "plus")]
     Artifact,
@@ -107,6 +109,8 @@ impl BencherResource {
         #[cfg(feature = "plus")]
         Self::CiAccess,
         #[cfg(feature = "plus")]
+        Self::ProjectSetup,
+        #[cfg(feature = "plus")]
         Self::Changepoint,
         #[cfg(feature = "plus")]
         Self::Artifact,
@@ -157,6 +161,8 @@ impl BencherResource {
         Self::LinkedRepository,
         #[cfg(feature = "plus")]
         Self::CiAccess,
+        #[cfg(feature = "plus")]
+        Self::ProjectSetup,
         #[cfg(feature = "plus")]
         Self::Changepoint,
         #[cfg(feature = "plus")]
@@ -253,6 +259,8 @@ impl BencherResource {
             #[cfg(feature = "plus")]
             Self::CiAccess => "ci_access",
             #[cfg(feature = "plus")]
+            Self::ProjectSetup => "project_setup",
+            #[cfg(feature = "plus")]
             Self::Changepoint => "changepoint",
             #[cfg(feature = "plus")]
             Self::Artifact => "artifact",
@@ -308,6 +316,8 @@ impl fmt::Display for BencherResource {
             Self::LinkedRepository => "Linked Repository",
             #[cfg(feature = "plus")]
             Self::CiAccess => "CI Access",
+            #[cfg(feature = "plus")]
+            Self::ProjectSetup => "Project Setup",
             #[cfg(feature = "plus")]
             Self::Changepoint => "Changepoint",
             #[cfg(feature = "plus")]

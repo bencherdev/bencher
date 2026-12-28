@@ -1098,6 +1098,14 @@
       "cause": "The CI Access does not exist, or it is private and the request has no credential that can view it."
     },
     {
+      "code": "project_setup_not_found",
+      "raised_by": [
+        "api"
+      ],
+      "status": 404,
+      "cause": "The Project Setup does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
       "code": "changepoint_not_found",
       "raised_by": [
         "api"

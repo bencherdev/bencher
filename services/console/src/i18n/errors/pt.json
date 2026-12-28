@@ -136,6 +136,7 @@
 	"server_not_found": "Reinicie o servidor da API para que ele registre sua própria linha de servidor, depois tente novamente. Se falhar de novo, relate o problema com a mensagem.",
 	"linked_repository_not_found": "Vincule o repositório do GitHub do projeto nas configurações do projeto no Bencher Console. Veja [repositórios vinculados](/pt/docs/guides/github-app/#repositórios-vinculados).",
 	"ci_access_not_found": "Dê acesso de CI ao repositório em Connections, no projeto do Bencher Console, ou use uma chave de API na CI.",
+	"project_setup_not_found": "Verifique se o projeto é o que você quer. Se ele ainda não tiver uma configuração, configure-o a partir do repositório dele e aprove a configuração no Bencher Console.",
 	"changepoint_not_found": "Verifique o UUID do changepoint, e se a credencial pode vê-lo. Liste os changepoints do projeto com [`bencher changepoint list`](/pt/docs/reference/cli/changepoint/list/). Um projeto privado precisa de `--key` definido como uma chave de API que possa vê-lo.",
 	"artifact_not_found": "Verifique os UUIDs do relatório e do artefato, e se a credencial pode vê-los. Veja o relatório com [`bencher report view`](/pt/docs/reference/cli/report/view/). Um projeto privado precisa de `--key` definido como uma chave de API que possa vê-lo.",
 	"organization_conflict": "Escolha outro nome ou slug para a organização, ou atualize a existente com [`bencher organization update`](/pt/docs/reference/cli/organization/update/).",
