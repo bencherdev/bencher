@@ -803,7 +803,7 @@ mod tests {
             },
             variant::VariantId,
         },
-        run_migrations, schema,
+        run_migrations, schema, test_db,
     };
 
     fn line(benchmark: i32) -> WatchedLine {
@@ -1896,6 +1896,7 @@ mod tests {
             .to_str()
             .unwrap()
             .to_owned();
+        test_db::copy_template_to(&path).unwrap();
         let mut conn = connect(&path);
         conn.batch_execute("PRAGMA journal_mode = WAL").unwrap();
         run_migrations(&mut conn).unwrap();
@@ -2173,6 +2174,17 @@ mod tests {
         }
 
         async fn with_lines(lines: usize) -> Self {
+            let mut batch = Self::unscanned(lines);
+            for _ in 0..2 {
+                batch.drain(batch.scanner()).await;
+                batch.line.level(110.0, 1);
+                batch.queue();
+            }
+            batch
+        }
+
+        /// The lines before their first scan, with 1 report queued.
+        fn unscanned(lines: usize) -> Self {
             let (dir, path, conn) = database();
             let mut line = Line::on(conn, log());
             for _ in 1..lines {
@@ -2180,18 +2192,12 @@ mod tests {
             }
             line.level(100.0, 20);
             line.level(110.0, 5);
-            let mut batch = Self {
+            let batch = Self {
                 _dir: dir,
                 connection: Arc::new(tokio::sync::Mutex::new(connect(&path))),
                 path,
                 line,
             };
-            batch.queue();
-            batch.drain(batch.scanner()).await;
-            batch.line.level(110.0, 1);
-            batch.queue();
-            batch.drain(batch.scanner()).await;
-            batch.line.level(110.0, 1);
             batch.queue();
             batch
         }
@@ -2223,7 +2229,10 @@ mod tests {
             let shutdown = CancellationToken::new();
             let changepoints = Changepoints::start(log(), scans, shutdown.clone(), backlog().0);
             let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-            while !self.state().2.is_empty() && tokio::time::Instant::now() < deadline {
+            let mut conn = connect(&self.path);
+            while !PendingReport::queued(&mut conn).is_empty()
+                && tokio::time::Instant::now() < deadline
+            {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             shutdown.cancel();
@@ -2610,19 +2619,18 @@ mod tests {
     /// Kill a task at the step `at`, once it has passed it `skip` times, with `reports` reports
     /// queued, and assert that a new task on the same database ends as a run with no kill.
     async fn kill_at(reports: usize, skip: usize, at: KillAt) {
-        kill_with_lines_at(3, reports, skip, at).await;
-    }
-
-    /// As [`kill_at`], with `lines` lines in each report.
-    async fn kill_with_lines_at(lines: usize, reports: usize, skip: usize, at: KillAt) {
-        let mut unbroken = Batch::with_lines(lines).await;
-        let mut killed = Batch::with_lines(lines).await;
-        for batch in [&mut unbroken, &mut killed] {
+        let mut batches = [Batch::new().await, Batch::new().await];
+        for batch in &mut batches {
             for _ in 1..reports {
                 batch.line.level(110.0, 1);
                 batch.queue();
             }
         }
+        kill_one_at(batches, skip, at).await;
+    }
+
+    /// As [`kill_at`], of the second of 2 equal batches.
+    async fn kill_one_at([unbroken, killed]: [Batch; 2], skip: usize, at: KillAt) {
         unbroken.drain(unbroken.scanner()).await;
         assert_eq!(unbroken.state().2, []);
 
@@ -2676,7 +2684,8 @@ mod tests {
     // page, or counts the scans of the first page twice.
     #[tokio::test]
     async fn a_kill_during_the_read_of_a_later_page_ends_as_a_run_with_no_kill() {
-        kill_with_lines_at(TURN_LINES + 1, 1, 1, KillAt::Lines).await;
+        let batches = [(); 2].map(|()| Batch::unscanned(TURN_LINES + 1));
+        kill_one_at(batches, 1, KillAt::Lines).await;
     }
 
     // Kills a read of a report's lines that holds more of them than a page.

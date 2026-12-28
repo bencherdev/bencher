@@ -7,11 +7,12 @@ use std::net::{Ipv4Addr, SocketAddr};
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
-    BranchName, BranchUuid, DateTime, HeadUuid, JobStatus, JobUuid, Jwt, JwtHash, MetricName,
-    MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid,
-    OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet,
-    ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid,
-    VersionUuid, organization::member, system::config::JsonOAuthServer,
+    BranchName, BranchUuid, DateTime, HeadUuid, JobStatus, JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES,
+    MetricName, MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid, OAuthClientId,
+    OAuthGrantUuid, OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash,
+    OrganizationUuid, ParameterSet, ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid,
+    UserKeyUuid, UserUuid, VariantUuid, VersionUuid, organization::member,
+    system::config::JsonOAuthServer,
 };
 use bencher_rbac::{organization::Role as OrganizationRole, project::Role};
 use bencher_schema::{
@@ -948,6 +949,60 @@ pub fn create_metric(
             ))
             .execute(&mut *conn)
             .expect("Failed to insert metric bound");
+    }
+}
+
+/// How many metrics [`grow_metrics`] leaves each result: as many as the server stores for a measure.
+#[expect(clippy::cast_possible_truncation, reason = "a small constant")]
+pub const GROWN_METRICS: u32 = MAX_METRIC_NAMES as u32;
+
+/// Give the last result `iterations` more iterations, in each of `reports` reports.
+///
+/// The reports are the result's own and later copies of it, which hold the new iterations alone.
+/// Every other result, new or not, then has [`GROWN_METRICS`] metrics of the same measure, its
+/// `value` and others.
+#[expect(clippy::expect_used, reason = "test helper inserting metric rows")]
+pub fn grow_metrics(server: &TestServer, reports: u32, iterations: u32) {
+    let mut conn = server.db_conn();
+    for sql in [
+        format!(
+            "WITH RECURSIVE copy(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM copy WHERE n < {reports}
+            )
+            INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, adapter,
+                start_time, end_time, created)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), project_id, head_id, version_id,
+                testbed_id, adapter, start_time + n, end_time + n, created
+            FROM (SELECT * FROM report ORDER BY id DESC LIMIT 1), copy
+            WHERE n < {reports}"
+        ),
+        format!(
+            "WITH RECURSIVE ran(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM ran WHERE n < {iterations}
+            )
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT printf('00000000-0000-4000-8%03x-%012x', report.id, n), report.id, n,
+                benchmark_id, variant_id
+            FROM (SELECT * FROM report_benchmark ORDER BY id DESC LIMIT 1) AS last
+            JOIN report ON report.id >= last.report_id
+            JOIN ran
+            ORDER BY report.id, n"
+        ),
+        format!(
+            "WITH RECURSIVE named(n) AS (
+                SELECT 0 UNION ALL SELECT n + 1 FROM named WHERE n + 1 < {GROWN_METRICS}
+            )
+            INSERT OR IGNORE INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+            SELECT printf('00000000-0000-4000-9%03x-%012x', n, report_benchmark.id),
+                report_benchmark.id, last.measure_id, iif(n = 0, 'value', 'p' || n), iteration
+            FROM (SELECT * FROM metric ORDER BY id DESC LIMIT 1) AS last
+            JOIN report_benchmark ON report_benchmark.id != last.report_benchmark_id
+            JOIN named"
+        ),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the metrics");
     }
 }
 
