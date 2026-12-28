@@ -133,6 +133,7 @@
 	"When the server counted them.": "Quand le serveur les a comptées.",
 	"The end of the paid term.": "La fin de la période payée.",
 	"The organization plan.": "L'offre de l'organisation.",
+	"The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.": "L'alerte d'utilisation bare metal. Absente quand l'offre n'a pas de prix supérieur à zéro pour une minute de runner.",
 	"Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).": "Indique si l'annulation de l'abonnement est programmée à la fin de la période en cours (l'organisation garde l'accès jusqu'à `current_period_end`, puis repasse à l'offre Free).",
 	"The card that pays for the plan. `None` when the plan is billed by invoice, or by a payment method that is not a card.": "La carte qui paie l'offre. `None` quand l'offre est facturée sur facture, ou avec un moyen de paiement qui n'est pas une carte.",
 	"How Stripe collects each payment for the plan.": "Comment Stripe encaisse chaque paiement de l'offre.",

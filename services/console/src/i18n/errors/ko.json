@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Bencher Console의 프로젝트 설정에서 GitHub 연결을 다시 시작하고, 만료되기 전에 마치세요.",
 	"github_repositories_unreadable": "Bencher Console의 프로젝트 설정에서 GitHub 연결을 다시 시작하세요. GitHub의 각 코드는 한 번만 작동합니다.",
 	"webhook_payload_invalid": "GitHub App 웹훅의 콘텐츠 유형을 `application/json`으로 설정하세요. [GitHub App](/ko/docs/guides/github-app/#연결된-저장소)을 참조하세요.",
-	"no_metered_plan": "종량제 요금제만 취소하거나 재개할 수 있습니다. 라이선스 요금제를 종료하려면 [`bencher plan delete`](/ko/docs/reference/cli/plan/delete/)를 사용하세요.",
+	"no_metered_plan": "종량제 요금제만 업데이트할 수 있습니다. 라이선스 요금제를 종료하려면 [`bencher plan delete`](/ko/docs/reference/cli/plan/delete/)를 사용하세요.",
 	"plan_attach_refused": "[`bencher plan create --subscription`](/ko/docs/reference/cli/plan/create/#--subscription)으로 이 조직만 지정하는 활성 구독을 연결하세요.",
 	"run_project_missing": "[`--project`](/ko/docs/reference/cli/run/#--project) 또는 `BENCHER_PROJECT`를 프로젝트 슬러그나 UUID로 설정하세요. API 요청은 `project` 필드에 프로젝트를 지정합니다. 아직 존재하지 않는 프로젝트를 생성하려면 `context`도 보내세요.",
 	"image_invalid": "[`--image`](/ko/docs/reference/cli/run/#--image)의 이미지 참조를 확인하고, 먼저 Bencher 레지스트리의 프로젝트 저장소에 태그를 푸시하세요. [이미지](/ko/docs/concepts/images/)를 참조하세요.",

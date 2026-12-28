@@ -266,6 +266,7 @@ mod portal {
             .values((
                 schema::plan::organization_id.eq(organization_id(server, org)),
                 schema::plan::metered_plan.eq(subscription),
+                schema::plan::bare_metal_alert.eq(0),
                 schema::plan::created.eq(&now),
                 schema::plan::modified.eq(&now),
             ))
@@ -753,6 +754,7 @@ mod self_hosted {
                 schema::plan::organization_id.eq(organization_id(server, org)),
                 schema::plan::licensed_plan.eq(subscription),
                 schema::plan::license.eq(license),
+                schema::plan::bare_metal_alert.eq(0),
                 schema::plan::created.eq(&now),
                 schema::plan::modified.eq(&now),
             ))
@@ -1804,7 +1806,9 @@ mod enterprise {
         Clock, DateTime, JsonPlan, PlanLevel, organization::plan::ACTIVE_SERIES_METER_NAME,
         project::Visibility,
     };
-    use http::StatusCode;
+    use bencher_schema::schema;
+    use diesel::{ExpressionMethods as _, RunQueryDsl as _};
+    use http::{Method, StatusCode};
     use serde_json::{Value, json};
 
     async fn send(user: &TestUser, request: reqwest::RequestBuilder) -> (StatusCode, String) {
@@ -2104,5 +2108,147 @@ mod enterprise {
         assert_eq!(stripe_changes(&stub), Vec::<(String, String)>::new());
         let (status, body) = send(&user, server.client.get(org_url(&server, &org))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    // Fails if the answer to a request that Stripe fails holds the plan's subscription or the amount
+    // it alerts on, if its status or its code changes, or if Stripe's error is not in exactly 1 of
+    // its events for Sentry.
+    #[test]
+    fn a_failed_stripe_request_keeps_the_plan_to_itself() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("Failed to build the runtime");
+        let (stub, server, admin) = runtime.block_on(async {
+            let stub = StripeStub::new(StubObjects::default()).await;
+            let server = TestServer::new_with_stripe(&stub).await;
+            let admin = server.signup("Admin", "failedstripe@example.com").await;
+            (stub, server, admin)
+        });
+        for (index, (method, path, is_licensed, status, code, events)) in [
+            (Method::GET, "", true, 404, "plan_not_found", 1),
+            (Method::PATCH, "", false, 409, "plan_conflict", 1),
+            (Method::POST, "/portal", false, 500, "internal_error", 2),
+            (Method::DELETE, "", false, 404, "plan_not_found", 2),
+            (Method::DELETE, "", true, 404, "plan_not_found", 2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let case = format!("{method} {path} licensed: {is_licensed}");
+            let subscription = format!("sub_private_{index}");
+            let org = runtime.block_on(server.create_org(&admin, &format!("Stripe Org {index}")));
+            let plan = FailingPlan {
+                stub: &stub,
+                server: &server,
+                org: &org,
+                subscription: &subscription,
+                is_licensed,
+            };
+            plan.insert();
+            let mut answer = None;
+            let captured = sentry::test::with_captured_events(|| {
+                answer = Some(runtime.block_on(plan.request(&admin, method, path)));
+            });
+
+            let (answered, body) = answer.expect("No answer");
+            assert_eq!(answered.as_u16(), status, "{case}: {body}");
+            assert!(body.contains(&format!("\"{code}\"")), "{case}: {body}");
+            for private in [subscription.as_str(), "4823917"] {
+                assert!(!body.contains(private), "{case}: {body}");
+            }
+            let missing = format!("No such subscription: '{subscription}'");
+            let with_cause = captured
+                .iter()
+                .filter(|event| {
+                    let mut values = event.exception.iter().filter_map(|e| e.value.as_deref());
+                    values.any(|value| value.contains(&missing))
+                })
+                .count();
+            assert_eq!(
+                (captured.len(), with_cause),
+                (events, 1),
+                "{case}: {captured:?}"
+            );
+        }
+    }
+
+    /// An organization's plan, whose requests to Stripe fail.
+    struct FailingPlan<'a> {
+        stub: &'a StripeStub,
+        server: &'a TestServer,
+        org: &'a TestOrg,
+        subscription: &'a str,
+        is_licensed: bool,
+    }
+
+    impl FailingPlan<'_> {
+        /// Insert the plan's row, with an amount that it alerts on.
+        fn insert(&self) {
+            let Self { server, org, .. } = self;
+            if self.is_licensed {
+                let now = server.now();
+                let license = sign_license(org.uuid, 500, now, after(now, 365 * DAY));
+                insert_licensed_plan(server, org, self.subscription, &license);
+            } else {
+                insert_metered_plan(server, org, self.subscription);
+            }
+            diesel::update(schema::plan::table)
+                .set((
+                    schema::plan::bare_metal_alert.eq(1),
+                    schema::plan::bare_metal_alert_amount.eq(4_823_917),
+                ))
+                .execute(&mut server.db_conn())
+                .expect("Failed to set the alert");
+        }
+
+        /// Send the request from the console. Stripe has the subscription only for a PATCH, where it
+        /// is canceled, and for a DELETE, where it is canceled between the read of its status and
+        /// the cancel.
+        async fn request(
+            &self,
+            user: &TestUser,
+            method: Method,
+            path: &str,
+        ) -> (StatusCode, String) {
+            let is_delete = method == Method::DELETE;
+            let is_patch = method == Method::PATCH;
+            let url = format!("{}{path}", plan_url(self.server, self.org));
+            let mut request = self.server.client.request(method, url);
+            if is_patch {
+                self.bill("canceled");
+                request = request.json(&json!({ "cancel_at_period_end": true }));
+            }
+            let answer = send_in_session(self.server, user, request);
+            if !is_delete {
+                return answer.await;
+            }
+            self.bill("active");
+            self.stub.hold();
+            let cancel = async {
+                while !self.is_read() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                self.bill("canceled");
+                self.stub.release();
+            };
+            tokio::join!(answer, cancel).0
+        }
+
+        fn bill(&self, status: &str) {
+            let organization = self.org.uuid.to_string();
+            self.stub.set_subscription(if self.is_licensed {
+                stub::self_hosted_deal(self.subscription, status, &organization)
+            } else {
+                stub::cloud_plan(self.subscription, status, pro_item(), &organization)
+            });
+        }
+
+        fn is_read(&self) -> bool {
+            let requests = self.stub.requests();
+            requests
+                .iter()
+                .any(|request| request.path.ends_with(self.subscription))
+        }
     }
 }

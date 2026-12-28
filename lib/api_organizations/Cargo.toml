@@ -38,6 +38,7 @@ bencher_json = { workspace = true, features = ["server", "schema"] }
 bencher_license = { workspace = true, features = ["plus"] }
 http.workspace = true
 reqwest.workspace = true
+sentry = { workspace = true, features = ["test"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util"] }
 

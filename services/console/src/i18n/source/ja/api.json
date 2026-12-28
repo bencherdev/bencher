@@ -133,6 +133,7 @@
 	"When the server counted them.": "サーバーがそれらを集計した日時。",
 	"The end of the paid term.": "支払い済み期間の終了日時。",
 	"The organization plan.": "組織のプラン。",
+	"The bare metal usage alert. Absent when the plan has no price above zero for a runner minute.": "ベアメタルの使用量アラート。プランにランナー1分あたりのゼロより大きい価格がない場合は含まれません。",
 	"Whether the subscription is set to cancel at the end of the current period (the org keeps access until `current_period_end`, then downgrades to Free).": "サブスクリプションが現在の期間の終了時にキャンセルされるよう設定されているかどうか (組織は`current_period_end`までアクセスを維持し、その後Freeにダウングレードされます)。",
 	"The card that pays for the plan. `None` when the plan is billed by invoice, or by a payment method that is not a card.": "プランの支払いに使用されるカード。プランが請求書で請求される場合、またはカード以外の支払い方法で請求される場合は`None`です。",
 	"How Stripe collects each payment for the plan.": "Stripeがプランの各支払いを回収する方法。",

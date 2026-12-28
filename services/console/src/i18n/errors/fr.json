@@ -26,7 +26,7 @@
 	"github_grant_invalid": "Relancez la liaison GitHub depuis les paramètres du projet dans la Console Bencher, et terminez-la avant qu'elle n'expire.",
 	"github_repositories_unreadable": "Relancez la liaison GitHub depuis les paramètres du projet dans la Console Bencher. Chaque code de GitHub ne fonctionne qu'une fois.",
 	"webhook_payload_invalid": "Définissez le type de contenu du webhook de la GitHub App à `application/json`. Consultez [GitHub App](/fr/docs/guides/github-app/#dépôts-liés).",
-	"no_metered_plan": "N'annulez ou ne reprenez qu'une offre à l'usage. Pour résilier une offre sous licence, utilisez [`bencher plan delete`](/fr/docs/reference/cli/plan/delete/).",
+	"no_metered_plan": "Ne mettez à jour qu'une offre à l'usage. Pour résilier une offre sous licence, utilisez [`bencher plan delete`](/fr/docs/reference/cli/plan/delete/).",
 	"plan_attach_refused": "Rattachez un abonnement actif qui nomme cette organisation et aucune autre, avec [`bencher plan create --subscription`](/fr/docs/reference/cli/plan/create/#--subscription).",
 	"run_project_missing": "Définissez [`--project`](/fr/docs/reference/cli/run/#--project) ou `BENCHER_PROJECT` au slug ou à l'UUID du projet. Une requête à l'API le nomme dans le champ `project`. Pour créer un projet qui n'existe pas encore, envoyez aussi `context`.",
 	"image_invalid": "Vérifiez la référence d'image dans [`--image`](/fr/docs/reference/cli/run/#--image), et poussez d'abord le tag vers le dépôt du projet dans le registre Bencher. Consultez [images](/fr/docs/concepts/images/).",

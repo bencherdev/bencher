@@ -8,6 +8,7 @@ use bencher_api_tests::{
     stripe_stub::{self as stub, NOW, StripeStub, StubObjects, pro_item},
 };
 use bencher_json::organization::plan::RUNNER_MINUTES_METER_NAME;
+use bencher_schema::model::runner::reprocess_completed_jobs;
 use futures::FutureExt as _;
 
 use super::*;
@@ -600,6 +601,49 @@ async fn a_heartbeat_for_an_execution_that_went_back_claims_nothing() {
     let billed = vec![(2, lab.now())];
     assert_eq!(lab.recorded(), billed);
     assert_eq!(posted(&stub), billed);
+}
+
+/// A job whose plan Stripe cannot read fails, once as its results land and again as a start processes
+/// them, and each log line has Stripe's own error.
+///
+/// Kills: a log line with only the message for a client.
+#[tokio::test]
+async fn a_job_whose_plan_cannot_be_read_logs_why() {
+    let log = LogCapture::default();
+    let (lab, _stub) = cloud_lab_with_log("minutes-unreadable", None, Some(&log)).await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await.uuid;
+    runner.running().await;
+    insert_metered_plan(&lab.server, &lab.org, "sub_unreadable");
+    let cause = "No such subscription: 'sub_unreadable'";
+    let causes = |message: &str| {
+        log.lines()
+            .iter()
+            .filter(|line| line.starts_with(message) && line.contains(cause))
+            .count()
+    };
+
+    runner.send(completed(execution)).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(
+        causes("Failed to process job results"),
+        1,
+        "{:?}",
+        log.lines()
+    );
+
+    set_job_status(&lab.server, job, JobStatus::Completed);
+    reprocess_completed_jobs(&log.logger(), lab.server.context())
+        .await
+        .expect("the recovery ends");
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(
+        causes("Failed to reprocess job results"),
+        1,
+        "{:?}",
+        log.lines()
+    );
 }
 
 /// A runner that was sent an execution twice: the first one went back to the queue once the runner
