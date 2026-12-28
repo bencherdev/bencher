@@ -1,7 +1,7 @@
 //! An invitation, read and accepted by the secret its link carries: the console reads one to fill
 //! in the door's address, and a signed-in reader accepts one with a press.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
 use bencher_json::{
     JsonInvitation, JsonInviteSecret, JsonOrganization, JsonOrganizationName, SignInRefusal,
 };
@@ -18,7 +18,7 @@ use bencher_schema::{
     },
     public_conn, write_transaction,
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 
 use crate::sign_in::admit;
 
@@ -49,7 +49,7 @@ pub async fn auth_invite_options(
 }]
 pub async fn auth_invite_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonInviteSecret>,
+    body: SecretBody<JsonInviteSecret>,
 ) -> Result<ResponseOk<JsonInvitation>, HttpError> {
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
@@ -117,7 +117,7 @@ pub async fn auth_invite_accept_options(
 }]
 pub async fn auth_invite_accept_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonInviteSecret>,
+    body: SecretBody<JsonInviteSecret>,
 ) -> Result<ResponseOk<JsonOrganization>, HttpError> {
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;

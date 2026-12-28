@@ -2,7 +2,9 @@
 //! address or by a provider pinned to them, which moves the session's last proof to now and makes
 //! nothing else.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk};
+use bencher_endpoint::{
+    CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
+};
 use bencher_json::{
     DateTime, Email, JsonFreshSignIn, JsonProved, JsonSignInAs, JsonSignInCode, JsonSignInEmail,
     LinkSecret, SignInRefusal,
@@ -19,7 +21,7 @@ use bencher_schema::{
     },
     public_conn, write_transaction,
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 use http::header::SET_COOKIE;
 
 use super::{
@@ -173,7 +175,7 @@ pub async fn auth_fresh_code_options(
 }]
 pub async fn auth_fresh_code_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonSignInCode>,
+    body: SecretBody<JsonSignInCode>,
 ) -> Result<ResponseOk<JsonProved>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();

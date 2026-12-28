@@ -2,6 +2,7 @@
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, Put, ResponseAccepted, ResponseDeleted, ResponseOk,
+    SecretBody,
 };
 use bencher_github_client::{
     GitHubApp, GitHubClient, GitHubInstallationChange, GitHubInstallationPermission,
@@ -30,7 +31,7 @@ use bencher_schema::{
     schema, write_conn, write_transaction,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, RequestContext, TypedBody, UntypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, UntypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -121,7 +122,7 @@ pub async fn proj_github_put(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
     path_params: Path<ProjGitHubParams>,
-    body: TypedBody<JsonNewLinkedRepository>,
+    body: SecretBody<JsonNewLinkedRepository>,
 ) -> Result<ResponseOk<JsonLinkedRepository>, HttpError> {
     let github_app = github_app(rqctx.context())?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
@@ -339,7 +340,7 @@ pub async fn github_exchange_options(
 pub async fn github_exchange_post(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
-    body: TypedBody<JsonOAuth>,
+    body: SecretBody<JsonOAuth>,
 ) -> Result<ResponseOk<JsonGitHubRepositories>, HttpError> {
     let (github_client, github_app) = github(rqctx.context())?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;

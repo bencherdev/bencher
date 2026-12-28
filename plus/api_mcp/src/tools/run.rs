@@ -1,4 +1,5 @@
 use api_run::run::post_run;
+use bencher_endpoint::Unquoted;
 use bencher_json::{JsonNewRun, JsonReport};
 use bencher_schema::{context::ApiContext, model::user::actor::ApiActor};
 use dropshot::HttpError;
@@ -31,7 +32,7 @@ pub async fn submit(
     headers: &http::HeaderMap,
     arguments: Value,
 ) -> Result<CallToolResult, HttpError> {
-    let json_run: JsonNewRun = parse_input(arguments)?;
+    let Unquoted::<JsonNewRun>(json_run) = parse_input(arguments)?;
     let json = post_run(log, context, api_actor, headers, json_run).await?;
     json_result(&json)
 }

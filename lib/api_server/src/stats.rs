@@ -1,4 +1,6 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk};
+use bencher_endpoint::{
+    CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
+};
 use bencher_json::{
     BooleanParam, JsonServerStats, JsonUuid, SelfHostedStartup, SelfHostedStats, ServerUuid,
 };
@@ -13,7 +15,7 @@ use bencher_schema::{
     public_conn,
 };
 use diesel::Connection as _;
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -71,7 +73,7 @@ async fn get_one_inner(log: &Logger, context: &ApiContext) -> Result<JsonServerS
 }]
 pub async fn root_server_stats_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonServerStats>,
+    body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
     post_inner(
         &rqctx.log,
@@ -91,7 +93,7 @@ pub async fn root_server_stats_post(
 }]
 pub async fn server_stats_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonServerStats>,
+    body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
     post_inner(
         &rqctx.log,

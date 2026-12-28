@@ -644,16 +644,27 @@ async fn channel_runner_sends_canceled() {
 // Message Handling Tests
 // =============================================================================
 
-/// Invalid JSON text is ignored; connection stays open for valid messages.
+/// Invalid JSON text, or JSON that is no message, is ignored; the connection stays open for valid
+/// messages. The log says why it is invalid and quotes none of it, since it can hold the output of
+/// a job.
 #[tokio::test]
 async fn channel_invalid_json() {
-    let server = TestServer::new().await;
+    let capture = LogCapture::default();
+    let server = TestServer::new_with_log(capture.logger()).await;
     let (mut ws, _runner_uuid, _runner_key, job_uuid) = setup_claimed_job(&server, "badjson").await;
 
     // Send invalid JSON - server should ignore it
-    ws.send(Message::Text("not valid json{{{".into()))
-        .await
-        .expect("Failed to send");
+    let output = "output-of-the-job";
+    for invalid in [
+        format!("{output}{{{{{{"),
+        serde_json::json!(output).to_string(),
+        serde_json::json!({ "event": output }).to_string(),
+        serde_json::json!({ "event": "completed", "job": job_uuid, "results": output }).to_string(),
+    ] {
+        ws.send(Message::Text(invalid.into()))
+            .await
+            .expect("Failed to send");
+    }
 
     // Connection should still be open; send a valid Running message
     send_msg(&mut ws, &RunnerMessage::Running).await;
@@ -662,6 +673,23 @@ async fn channel_invalid_json() {
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Running);
 
     ws.close(None).await.expect("Failed to close WebSocket");
+
+    let lines = capture.lines();
+    let invalid = lines
+        .iter()
+        .filter(|line| line.starts_with("Invalid message"))
+        .collect::<Vec<_>>();
+    assert_eq!(invalid.len(), 4, "{invalid:?}");
+    assert!(
+        invalid
+            .iter()
+            .any(|line| line.contains("expected a sequence")),
+        "{invalid:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains(output)),
+        "{invalid:?}"
+    );
 }
 
 /// Heartbeat timeout: open channel, claim job, send Running, then go silent.

@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    SecretBody, TotalCount,
 };
 use bencher_json::{
     JsonDirection, JsonNewOrganization, JsonOrganization, JsonOrganizations, JsonPagination,
@@ -265,7 +265,7 @@ pub async fn organization_patch(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
     path_params: Path<OrganizationParams>,
-    body: TypedBody<JsonUpdateOrganization>,
+    body: SecretBody<JsonUpdateOrganization>,
 ) -> Result<ResponseOk<JsonOrganization>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(

@@ -1202,12 +1202,17 @@ dependencies = [
 name = "bencher_endpoint"
 version = "0.6.24"
 dependencies = [
+ "async-trait",
  "bencher_schema",
  "dropshot",
+ "hegeltest",
  "http",
  "paste",
+ "pretty_assertions",
  "schemars 0.8.22",
  "serde",
+ "serde_json",
+ "serde_path_to_error",
 ]
 
 [[package]]

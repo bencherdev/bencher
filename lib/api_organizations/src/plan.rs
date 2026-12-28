@@ -3,6 +3,7 @@
 use bencher_billing::{AttachError, Attachment, Biller, PlanId as SubscriptionPlanId};
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
+    SecretBody,
 };
 use bencher_json::{
     BENCHER_CALENDLY_URL, JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty,
@@ -138,7 +139,7 @@ pub async fn org_plan_post(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
     path_params: Path<OrgPlanParams>,
-    body: TypedBody<JsonNewPlan>,
+    body: SecretBody<JsonNewPlan>,
 ) -> Result<ResponseCreated<JsonPlan>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json_plan = body.into_inner();

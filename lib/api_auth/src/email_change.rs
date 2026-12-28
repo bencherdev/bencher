@@ -2,7 +2,7 @@
 //! show both addresses, and a press confirms it, in the session that asked for it alone, since the
 //! link proves the new address and the session proves who asked.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
 use bencher_json::{JsonEmailChange, JsonEmailChangeSecret, SignInRefusal};
 #[cfg(feature = "plus")]
 use bencher_schema::model::organization::sso::QuerySso;
@@ -15,7 +15,7 @@ use bencher_schema::{
     },
     public_conn, write_transaction,
 };
-use dropshot::{HttpError, RequestContext, SharedExtractor as _, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, SharedExtractor as _, endpoint};
 
 use crate::{
     invite::session_user,
@@ -52,7 +52,7 @@ pub async fn auth_email_change_options(
 }]
 pub async fn auth_email_change_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonEmailChangeSecret>,
+    body: SecretBody<JsonEmailChangeSecret>,
 ) -> Result<ResponseOk<JsonEmailChange>, HttpError> {
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
@@ -98,7 +98,7 @@ pub async fn auth_email_change_confirm_options(
 }]
 pub async fn auth_email_change_confirm_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonEmailChangeSecret>,
+    body: SecretBody<JsonEmailChangeSecret>,
 ) -> Result<ResponseOk<JsonEmailChange>, HttpError> {
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;

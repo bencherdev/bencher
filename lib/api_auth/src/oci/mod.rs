@@ -19,7 +19,7 @@
 //! repository of its repository's project.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, Unquoted};
 use bencher_json::oci::{OCI_ERROR_DENIED, OCI_ERROR_UNAUTHORIZED};
 use bencher_json::{Email, Jwt, ProjectKey, ProjectKeyHash, ProjectResourceId, UserKey};
 use bencher_rbac::project::Permission;
@@ -199,13 +199,14 @@ async fn auth_oci_token_post_inner(
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
 
-    let form: OAuthTokenForm = serde_urlencoded::from_bytes(body.as_bytes()).map_err(|e| {
-        HttpError::for_client_error(
-            Some(OAUTH_ERROR_INVALID_REQUEST.to_owned()),
-            ClientErrorStatusCode::BAD_REQUEST,
-            format!("Invalid form body: {e}"),
-        )
-    })?;
+    let Unquoted::<OAuthTokenForm>(form) =
+        serde_urlencoded::from_bytes(body.as_bytes()).map_err(|e| {
+            HttpError::for_client_error(
+                Some(OAUTH_ERROR_INVALID_REQUEST.to_owned()),
+                ClientErrorStatusCode::BAD_REQUEST,
+                format!("Invalid form body: {e}"),
+            )
+        })?;
 
     if form.grant_type == "refresh_token" {
         return Err(HttpError::for_client_error(
@@ -219,7 +220,7 @@ async fn auth_oci_token_post_inner(
         return Err(HttpError::for_client_error(
             Some(OAUTH_ERROR_UNSUPPORTED_GRANT_TYPE.to_owned()),
             ClientErrorStatusCode::BAD_REQUEST,
-            format!("expected \"password\", got \"{}\"", form.grant_type),
+            "Expected the grant type \"password\"".to_owned(),
         ));
     }
 
