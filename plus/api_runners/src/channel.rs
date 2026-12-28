@@ -136,7 +136,7 @@ async fn handle_timeout(
         let conn = write_conn!(context);
         let now = context.clock.now();
         let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
-            slog::info!(log, "Heartbeat timeout: execution went back to the queue"; "execution" => %execution_uuid);
+            slog::info!(log, "Heartbeat timeout: execution went back to the queue, or its job was deleted"; "execution" => %execution_uuid);
             return Ok(CloseReason::HeartbeatTimeout);
         };
         let execution_id = execution.id;
@@ -277,7 +277,8 @@ fn warn_if_mismatched(
 /// Handle a Running message: transition the execution from Sent to Running, and its job from
 /// Claimed to Running on its first execution, or update the heartbeat if the execution is already
 /// Running (reconnection case). An execution whose job already has its outcome gets `Cancel`, and so
-/// does one that went back to the queue, which another runner may have by now.
+/// does one that went back to the queue, which another runner may have by now, and one whose job was
+/// deleted.
 ///
 /// Uses conditional UPDATEs with status filters to avoid TOCTOU races.
 async fn handle_running(
@@ -288,7 +289,7 @@ async fn handle_running(
     let now = context.clock.now();
     let conn = write_conn!(context);
     let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
-        slog::warn!(log, "Running for an execution that went back to the queue"; "execution" => %execution_uuid);
+        slog::warn!(log, "Running for an execution that went back to the queue, or whose job was deleted"; "execution" => %execution_uuid);
         return Ok(Some(ServerMessage::Cancel));
     };
     let execution_id = execution.id;
@@ -355,7 +356,7 @@ async fn handle_heartbeat(
     // call from advancing last_billed_minute between our read and write.
     let beat = {
         let conn = write_conn!(context);
-        // It went back to the queue, and another runner may have it by now
+        // It went back to the queue, and another runner may have it by now, or its job was deleted
         let Some(execution) = QueryJobExecution::from_uuid(conn, execution_uuid)? else {
             return Ok(Some(ServerMessage::Cancel));
         };
@@ -766,7 +767,8 @@ impl BillingState {
 /// seconds, and persists the new `last_billed_minute`. Executions that end close together
 /// bill once, since each reads the minute the other wrote. A profile still in flight, whose runner
 /// went silent, is billed to its last heartbeat. An execution that went back to the queue bills
-/// nothing: its job's minutes belong to the runs of others.
+/// nothing: its job's minutes belong to the runs of others. Neither does one whose job was deleted,
+/// which keeps the minutes that its heartbeats billed.
 ///
 /// This ensures that if a job completes mid-minute (e.g., at 90 seconds),
 /// the final partial minute is billed even when no heartbeat fires between
@@ -800,7 +802,9 @@ async fn bill_final_minutes_inner(
     // heartbeat from advancing last_billed_minute between our read and write.
     let bill_info = {
         let conn = write_conn!(context);
-        let job_executions = JobExecutions::get(conn, job_id)?;
+        let Some(job_executions) = JobExecutions::get(conn, job_id).optional()? else {
+            return Ok(());
+        };
         if !job_executions
             .executions
             .iter()
@@ -860,8 +864,9 @@ impl RunResult {
 /// the job if it has no outcome yet. An execution that takes the job's profile is never parsed, and
 /// ends only itself, whatever its runner reports. A result for an execution or job that already has
 /// its outcome is acknowledged and discarded, and so is one for an execution that went back to the
-/// queue. A result that shows that the execution [`ran`](RunResult::ran) makes it count as started also
-/// if the server never read its `Running`, as when the server restarted meanwhile.
+/// queue, or whose job was deleted. A result that shows that the execution [`ran`](RunResult::ran)
+/// makes it count as started also if the server never read its `Running`, as when the server
+/// restarted meanwhile.
 ///
 /// `sent` is the execution as its caller read it, which may have changed since.
 ///
@@ -873,7 +878,14 @@ async fn handle_result(
     result: RunResult,
 ) -> Result<(), ChannelError> {
     let now = context.clock.now();
-    let (execution, job_executions) = read_execution(log, context, sent, result.ran(), now).await?;
+    let Some((execution, job_executions)) =
+        read_execution(log, context, sent, result.ran(), now).await?
+    else {
+        slog::warn!(log, "Discarding the result of a deleted job"; "job_id" => ?sent.job_id, "execution" => %sent.uuid);
+        #[cfg(feature = "otel")]
+        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerLateResultDiscarded);
+        return Ok(());
+    };
     let job = &job_executions.job;
     let Some(execution) = execution else {
         discard_late_result(log, job.id, job.status);
@@ -977,28 +989,30 @@ fn is_too_late(
         && job_executions.is_overrun(execution, now, context.job_timeout_grace_period)
 }
 
-/// Read an execution, if it is still there, and its job, for a result of it. One that `ran` counts as
-/// started, though its runner may never have answered it, unless its result comes too late.
+/// Read an execution, if it is still there, and its job, for a result of it, or `None` once the job
+/// was deleted. One that `ran` counts as started, though its runner may never have answered it,
+/// unless its result comes too late.
 async fn read_execution(
     log: &slog::Logger,
     context: &ApiContext,
     sent: &QueryJobExecution,
     ran: bool,
     now: bencher_json::DateTime,
-) -> Result<(Option<QueryJobExecution>, JobExecutions), ChannelError> {
+) -> Result<Option<(Option<QueryJobExecution>, JobExecutions)>, ChannelError> {
     let read = |conn: &mut DbConnection| {
-        diesel::QueryResult::Ok((
-            QueryJobExecution::from_uuid(conn, sent.uuid)?,
-            JobExecutions::get(conn, sent.job_id)?,
-        ))
+        let execution = QueryJobExecution::from_uuid(conn, sent.uuid)?;
+        let job_executions = JobExecutions::get(conn, sent.job_id).optional()?;
+        diesel::QueryResult::Ok(job_executions.map(|job_executions| (execution, job_executions)))
     };
-    let (execution, job_executions) = read(auth_conn!(context))?;
+    let Some((execution, job_executions)) = read(auth_conn!(context))? else {
+        return Ok(None);
+    };
     let starts = ran
         && execution.as_ref().is_some_and(|execution| {
             execution.is_unanswered() && !is_too_late(context, &job_executions, execution, now)
         });
     if !starts {
-        return Ok((execution, job_executions));
+        return Ok(Some((execution, job_executions)));
     }
     slog::info!(log, "Result of an execution never reported running"; "job_id" => ?sent.job_id, "execution" => %sent.uuid);
     // Committed before the result is stored, so if that fails, the runner's next `Ready` does not send
