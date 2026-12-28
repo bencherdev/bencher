@@ -24,7 +24,6 @@ mod api_client;
 mod artifact;
 mod error;
 mod job;
-#[cfg(target_os = "linux")]
 mod keep_alive;
 mod state_machine;
 mod websocket;
@@ -383,7 +382,6 @@ fn execute_effect(
             checksum,
         } => {
             // The update replaces this process, and with it every thread.
-            #[cfg(target_os = "linux")]
             if !host.preparation.leftovers().settle(stopped) {
                 return EffectResult::Input(Input::SelfUpdateFailed);
             }
@@ -438,6 +436,26 @@ fn probe_host<S>(
 where
     S: Fn() -> bool,
 {
+    probe_host_then(log, run_dir, config, host, ws, stopped, |preparation| {
+        calibrate_uncalibrated(log, run_dir, config, preparation, ws, host_can_count)
+    })
+}
+
+/// [`probe_host`] with the runner's own `work` behind a clear probe as a parameter, so a test can
+/// stand in for it.
+fn probe_host_then<S, W>(
+    log: &Logger,
+    run_dir: &Utf8Path,
+    config: &UpConfig,
+    host: &mut Host,
+    ws: Option<&Mutex<JobChannel>>,
+    stopped: S,
+    mut work: W,
+) -> Probe
+where
+    S: Fn() -> bool,
+    W: FnMut(&mut crate::jail::HostPreparation) -> bool,
+{
     let Host {
         preparation,
         turn,
@@ -464,8 +482,7 @@ where
         },
         || {
             // A calibration that is cut leaves files too.
-            calibrate_uncalibrated(log, run_dir, config, preparation, ws, host_can_count)
-                && settle_leftovers(log, config, preparation, ws, &stopped)
+            work(preparation) && settle_leftovers(log, config, preparation, ws, &stopped)
         },
     )
 }
@@ -488,7 +505,6 @@ where
 
 /// Waits for what the last Job left on the disk, however long that takes, unless the runner is
 /// `stopped`, and returns whether all of it is gone.
-#[cfg(target_os = "linux")]
 fn settle_leftovers<S>(
     log: &Logger,
     config: &UpConfig,
@@ -507,23 +523,7 @@ where
     keep_channel(log, config, ws, || leftovers.settle(stopped))
 }
 
-/// Only Linux keeps what a Job leaves.
-#[cfg(not(target_os = "linux"))]
-fn settle_leftovers<S>(
-    _log: &Logger,
-    _config: &UpConfig,
-    _preparation: &mut crate::jail::HostPreparation,
-    _ws: Option<&Mutex<JobChannel>>,
-    _stopped: S,
-) -> bool
-where
-    S: Fn() -> bool,
-{
-    true
-}
-
 /// Runs `work` with a sign of life to the server, where there is a channel to it.
-#[cfg(target_os = "linux")]
 fn keep_channel<W, T>(log: &Logger, config: &UpConfig, ws: Option<&Mutex<JobChannel>>, work: W) -> T
 where
     W: FnOnce() -> T,
@@ -650,7 +650,6 @@ impl Host {
     /// Ends the runner's turn, unless what its last Job left is still on the disk, beside which host
     /// maintenance would run.
     fn release_job_lock(&mut self) {
-        #[cfg(target_os = "linux")]
         if !self.preparation.leftovers().are_gone() {
             return;
         }
@@ -1358,6 +1357,85 @@ mod tests {
                 lock: false
             }]
         );
+    }
+
+    // Kills a runner that is ready while the files of a calibration that was cut still go, and one that
+    // probes again once it is stopped as it waits for them, or for those of its last Job. The marker is
+    // there only for a second probe.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_files_of_a_cut_calibration_are_waited_for_unless_the_runner_stops() {
+        use std::cell::RefCell;
+
+        use crate::leftovers::tests::leave_files;
+
+        for (is_stopped, is_probed_again) in [(false, true), (true, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let config = probe_config(dir, false, None);
+            let mut host = host();
+            let release = RefCell::new(None);
+            let gone = RefCell::new(Arc::new(AtomicBool::new(false)));
+            // Only a wait for files asks, and the first look of a runner that goes on lets them go.
+            let stopped = || {
+                if is_stopped {
+                    release.borrow().is_some()
+                } else {
+                    release.take();
+                    false
+                }
+            };
+            let probe = |host: &mut Host| {
+                let log = crate::log::discard();
+                probe_host_then(&log, dir, &config, host, None, stopped, |preparation| {
+                    let (sender, files_gone) = leave_files(preparation.leftovers());
+                    release.replace(Some(sender));
+                    gone.replace(files_gone);
+                    std::fs::write(dir.join(crate::maintenance::MARKER), "").unwrap();
+                    true
+                })
+            };
+
+            let first = probe(&mut host);
+            let again = is_stopped.then(|| probe(&mut host));
+
+            assert_eq!(gone.borrow().load(Ordering::SeqCst), is_probed_again);
+            assert_eq!(!first.reasons.is_empty(), is_probed_again);
+            assert!(again.is_none_or(|again| again.reasons.is_empty()));
+        }
+    }
+
+    // Kills a runner that ends its turn as it exits and only then waits for its last Job's files, so
+    // host maintenance runs beside that.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exit_holds_the_job_lock_until_the_last_jobs_files_are_gone() {
+        use crate::leftovers::tests::leave_files;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let config = probe_config(dir, false, None);
+        let log = crate::log::discard();
+        let is_held =
+            || crate::job_lock::JobLock::take_at(&log, dir, crate::jail::current_euid()).is_err();
+        let mut host = host();
+        assert_eq!(
+            probe_host(&log, dir, &config, &mut host, None, || false).reasons,
+            []
+        );
+        let (release, gone) = leave_files(host.preparation.leftovers());
+
+        std::thread::scope(|scope| {
+            let exit = scope.spawn(move || drop(host));
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(10));
+                assert!(is_held(), "released beside the files");
+            }
+            assert!(!exit.is_finished());
+            drop(release);
+        });
+
+        assert!(gone.load(Ordering::SeqCst));
     }
 
     // Kills an update that replaces the runner while the files of its last Job still go, which then

@@ -15,7 +15,7 @@ pub(crate) fn flush_until(
     leftovers: &mut Leftovers,
 ) -> Result<(), RunnerError> {
     let log = log.clone();
-    leftovers.run_until(cutoff, "the run's files were flushed to disk", move |_| {
+    leftovers.run_bare_until(cutoff, "the run's files were flushed to disk", move |_| {
         Ok(flush_filesystems(&log, &written)?)
     })
 }

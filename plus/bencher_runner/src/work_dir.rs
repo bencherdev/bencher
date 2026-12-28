@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::Arc;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, warn};
@@ -10,9 +11,13 @@ use crate::error::ConfigError;
 /// Starts the name of every work directory, so a sweep knows them.
 pub(crate) const PREFIX: &str = "bencher-job-";
 
-/// A directory for the files of one Job, run, or calibration, removed on drop.
+/// A share of a directory for the files of one Job, run, or calibration, which is
+/// removed once the last share is dropped.
+#[derive(Debug, Clone)]
+pub(crate) struct WorkDir(Arc<RemovedOnDrop>);
+
 #[derive(Debug)]
-pub(crate) struct WorkDir {
+struct RemovedOnDrop {
     log: Logger,
     path: Utf8PathBuf,
 }
@@ -30,18 +35,18 @@ impl WorkDir {
             .to_owned();
         // Its own drop would not say that a removal failed.
         drop(dir.keep());
-        Ok(Self {
+        Ok(Self(Arc::new(RemovedOnDrop {
             log: log.clone(),
             path,
-        })
+        })))
     }
 
     pub(crate) fn path(&self) -> &Utf8Path {
-        &self.path
+        &self.0.path
     }
 }
 
-impl Drop for WorkDir {
+impl Drop for RemovedOnDrop {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.path)
             && e.kind() != ErrorKind::NotFound
@@ -82,5 +87,18 @@ mod tests {
         fs::write(stuck.path(), "").unwrap();
         drop(stuck);
         assert!(messages.contains("Work directory not removed"));
+    }
+
+    // Kills a directory that goes while a step still has a share of it.
+    #[test]
+    fn a_work_directory_goes_with_its_last_share() {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = WorkDir::create_in(&crate::log::discard(), parent.path()).unwrap();
+        let share = dir.clone();
+
+        drop(dir);
+        assert!(share.path().is_dir());
+        drop(share);
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
     }
 }

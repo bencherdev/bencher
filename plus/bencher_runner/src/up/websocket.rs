@@ -53,7 +53,6 @@ impl JobChannel {
     }
 
     /// Send a WebSocket ping, whose answer a later read passes over.
-    #[cfg(target_os = "linux")]
     pub fn ping(&mut self) -> Result<(), WebSocketError> {
         self.ws
             .send(Message::Ping(tungstenite::Bytes::new()))

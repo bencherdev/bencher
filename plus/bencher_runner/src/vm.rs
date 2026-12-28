@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
@@ -53,10 +54,10 @@ enum TreeSource {
 }
 
 impl TreeSource {
-    fn work_dir(&self) -> &Utf8Path {
+    fn work_dir(&self) -> &WorkDir {
         match self {
             Self::Image(image) => image.work_dir(),
-            Self::Empty(work_dir) => work_dir.path(),
+            Self::Empty(work_dir) => work_dir,
         }
     }
 
@@ -93,8 +94,13 @@ impl GuestTree {
         image: PulledImage,
         cutoff: Cutoff<'_>,
     ) -> Result<Self, RunnerError> {
-        let rootfs = image.work_dir().join("rootfs");
-        if let Err(e) = Self::fill(log, config, &image, &rootfs, cutoff) {
+        let rootfs = image.work_dir().path().join("rootfs");
+        let filled = leftovers.run_until(cutoff, "the image was unpacked", {
+            let (log, config) = (log.clone(), config.clone());
+            let (image, tree) = (image.clone(), rootfs.clone());
+            move |should_stop| Self::fill(&log, &config, &image, &tree, should_stop)
+        });
+        if let Err(e) = filled {
             leftovers.discard(cutoff, image);
             return Err(e);
         }
@@ -109,9 +115,9 @@ impl GuestTree {
         config: &crate::Config,
         image: &PulledImage,
         tree: &Utf8Path,
-        cutoff: Cutoff<'_>,
+        should_stop: &AtomicBool,
     ) -> Result<(), RunnerError> {
-        let rootfs = image.unpack(log, tree, Some(layers_limit(config.disk)), cutoff)?;
+        let rootfs = image.unpack(log, tree, Some(layers_limit(config.disk)), should_stop)?;
 
         let oci_config = image.oci_config();
         info!(log, "Writing init config");
@@ -139,24 +145,30 @@ impl GuestTree {
     ) -> Result<Self, RunnerError> {
         let state_dir = prepare_state_dir(log, config, host)?;
         make_room(log, &state_dir, config.disk, host.leftovers(), cutoff)?;
-        let work_dir = WorkDir::create_in(log, state_dir.work().as_std_path())?;
-        let tree = work_dir.path().join("rootfs");
-        std::fs::create_dir(&tree)?;
-        let rootfs = Rootfs::open(tree.as_std_path())?;
-        write_init_config(
-            &rootfs,
-            &[],
-            "/",
-            &[],
-            None,
-            &config.artifact_paths,
-            config.max_output_size,
-        )?;
-        install_init_binary(&rootfs)?;
-        Ok(Self {
-            source: TreeSource::Empty(work_dir),
-            rootfs: tree,
-        })
+        host.leftovers()
+            .run_until(cutoff, "the empty VM's tree was built", {
+                let (log, config) = (log.clone(), config.clone());
+                move |_| {
+                    let work_dir = WorkDir::create_in(&log, state_dir.work().as_std_path())?;
+                    let tree = work_dir.path().join("rootfs");
+                    std::fs::create_dir(&tree)?;
+                    let rootfs = Rootfs::open(tree.as_std_path())?;
+                    write_init_config(
+                        &rootfs,
+                        &[],
+                        "/",
+                        &[],
+                        None,
+                        &config.artifact_paths,
+                        config.max_output_size,
+                    )?;
+                    install_init_binary(&rootfs)?;
+                    Ok(Self {
+                        source: TreeSource::Empty(work_dir),
+                        rootfs: tree,
+                    })
+                }
+            })
     }
 }
 
@@ -192,8 +204,21 @@ pub(crate) fn calibrate(
     let key = cache_key(config, host)?;
     let cutoff = Cutoff::sandboxed(cancel_flag, JobDeadline::start(CALIBRATION_TIMEOUT));
     let tree = GuestTree::empty(log, config, host, cutoff)?;
+    calibrate_from(log, config, host, cancel_flag, cutoff, key, tree)
+}
+
+/// [`calibrate`] once the empty VMs have their tree, which is removed after them.
+fn calibrate_from(
+    log: &Logger,
+    config: &crate::Config,
+    host: &mut HostPreparation,
+    cancel_flag: Option<&AtomicBool>,
+    cutoff: Cutoff<'_>,
+    key: CacheKey,
+    tree: GuestTree,
+) -> Result<(), RunnerError> {
     let mut run = 0;
-    BaselineStore::new(&config.state_dir).calibrate(log, key, || {
+    let calibrated = BaselineStore::new(&config.state_dir).calibrate(log, key, || {
         run += 1;
         let log = log.new(slog::o!("calibration" => run));
         let deadline = JobDeadline::start(CALIBRATION_TIMEOUT);
@@ -206,7 +231,9 @@ pub(crate) fn calibrate(
             Ok(run_firecracker(&log, fc_config, cancel_flag, deadline)?)
         })?;
         Ok((output, counted.unwrap_or(Err(NoCounters::Nothing))))
-    })
+    });
+    host.leftovers().discard(cutoff, tree);
+    calibrated
 }
 
 /// What the baseline of `config`'s VMs is cached under.
@@ -485,7 +512,7 @@ impl Vm<'_> {
         let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
         // By now the image is there too.
         let (with_image, needed) = (state_dir.clone(), disk_size(config.disk));
-        leftovers.run_until(cutoff, "the disk was built", move |_| {
+        leftovers.run_bare_until(cutoff, "the disk was built", move |_| {
             Ok(with_image.require_space(needed)?)
         })?;
 
@@ -496,14 +523,14 @@ impl Vm<'_> {
         // Minted before any artifact exists, because the jail root is a function of
         // the VM id and the artifacts are built inside it.
         let vm_id = VmId::new();
-        let jail_dir = JailDir::create(log, state_dir, &vm_id)?;
+        let jail_dir = Arc::new(JailDir::create(log, state_dir, &vm_id)?);
         let jail = JailPaths::new(jail_dir.root());
         info!(log, "Jail built"; "jail_root" => jail.root().as_str());
 
         // The tree, with the staged binaries beside it, the jail, with the kernel
         // and both drives in it, and the blobs the pull wrote.
         let written: Vec<Utf8PathBuf> = [
-            Some(tree.source.work_dir()),
+            Some(tree.source.work_dir().path()),
             Some(jail_dir.root()),
             tree.source.store_dir(),
         ]
@@ -511,6 +538,7 @@ impl Vm<'_> {
         .flatten()
         .map(Utf8Path::to_owned)
         .collect();
+        let build_in = Arc::clone(&jail_dir);
         build_flush_boot(
             leftovers,
             cutoff,
@@ -541,8 +569,8 @@ impl Vm<'_> {
                 create_rootfs(
                     leftovers,
                     cutoff,
-                    &tree.rootfs,
-                    rootfs_dest,
+                    tree,
+                    build_in,
                     config.disk.to_mib(),
                     profile,
                 )?;
@@ -580,7 +608,7 @@ impl Vm<'_> {
             tree,
             purpose,
         } = *self;
-        let work_dir = tree.source.work_dir();
+        let work_dir = tree.source.work_dir().path();
         // Staged outside the jail under a fixed name: the jailer copies
         // `--exec-file` in itself, rejects a hardlinked one, and derives the chroot
         // layout from its base name.
@@ -692,28 +720,29 @@ where
     ran
 }
 
-/// Builds a VM's disk from `tree`, and with a `profile` deadline that of the VM that takes a
-/// profile until then.
+/// Builds a VM's disk in its `jail` from `tree`, and with a `profile` deadline that of the VM that
+/// takes a profile until then.
 ///
 /// All of it is work on the disk, which can hold a write for seconds, so none of it is done on the
-/// thread that ends at the cutoff.
+/// thread that ends at the cutoff. The step holds a share of both directories that it writes into.
 fn create_rootfs(
     leftovers: &mut Leftovers,
     cutoff: Cutoff<'_>,
-    tree: &Utf8Path,
-    dest: &Utf8Path,
+    tree: &GuestTree,
+    jail: Arc<JailDir>,
     size_mib: u64,
     profile: Option<JobDeadline>,
 ) -> Result<(), RunnerError> {
-    let tree = tree.to_owned();
-    let dest = dest.to_owned();
+    let work_dir = tree.source.work_dir().clone();
+    let tree = tree.rootfs.clone();
     leftovers.run_until(cutoff, "the disk was built", move |should_stop| {
+        let _work_dir = work_dir;
         if let Some(deadline) = profile {
             write_profile_settings(&Rootfs::open(tree.as_std_path())?, deadline)?;
         }
         Ok(bencher_rootfs::create_ext4_with_size(
             &tree,
-            &dest,
+            JailPaths::new(jail.root()).rootfs().host().as_path(),
             size_mib,
             &|| should_stop.load(Ordering::SeqCst),
         )?)
@@ -734,7 +763,7 @@ fn make_room(
     cutoff: Cutoff<'_>,
 ) -> Result<(), RunnerError> {
     let (log, state_dir, needed) = (log.clone(), state_dir.clone(), disk_size(disk));
-    leftovers.run_until(cutoff, "the state directory had room", move |_| {
+    leftovers.run_bare_until(cutoff, "the state directory had room", move |_| {
         state_dir.sweep(&log)?;
         state_dir.sweep_work(&log)?;
         Ok(state_dir.require_space(needed)?)
@@ -978,7 +1007,7 @@ mod tests {
 
     use super::*;
     use crate::error::ExecutionError;
-    use crate::run::tests::local_image;
+    use crate::run::tests::{cut_held_unpacking, local_image};
     use crate::work_dir::PREFIX;
 
     fn powered_off() -> RunOutput {
@@ -1037,42 +1066,62 @@ mod tests {
     }
 
     // Kills a write of init's config on the thread that has to end at the cutoff, whether before the
-    // disk is built or once that is cut: the disk can hold each write for seconds. A FIFO that nothing
-    // reads holds one here.
+    // disk is built or once that is cut, and a removal of the tree or the jail beside it: the disk can
+    // hold each write for seconds. A FIFO that nothing reads holds one here.
     #[test]
     fn a_profiles_disk_held_in_any_write_ends_at_the_cutoff() {
-        for held in [INIT_CONFIG, "disk"] {
+        for holds_config in [true, false] {
             let dir = tempfile::tempdir().unwrap();
-            let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
-            let tree = Rootfs::open(dir.path()).unwrap();
-            write_init_config(&tree, &[], "/", &[], None, &[], 1024).unwrap();
+            let log = crate::log::discard();
+            let state_dir =
+                StateDir::new(Utf8PathBuf::try_from(dir.path().join("state")).unwrap()).unwrap();
+            state_dir.create().unwrap();
+            let jail = Arc::new(JailDir::create(&log, &state_dir, &VmId::new()).unwrap());
+            let jail_root = jail.root().to_owned();
+            let work_dir = WorkDir::create_in(&log, dir.path()).unwrap();
+            let rootfs = work_dir.path().join("rootfs");
+            std::fs::create_dir(&rootfs).unwrap();
+            let in_tree = Rootfs::open(rootfs.as_std_path()).unwrap();
+            write_init_config(&in_tree, &[], "/", &[], None, &[], 1024).unwrap();
             let config = rootfs.join(INIT_CONFIG);
-            let held = rootfs.join(held);
-            drop(std::fs::remove_file(&held));
+            let held = if holds_config {
+                std::fs::remove_file(&config).unwrap();
+                config.clone()
+            } else {
+                JailPaths::new(&jail_root)
+                    .rootfs()
+                    .host()
+                    .as_path()
+                    .to_owned()
+            };
             mkfifo(held.as_std_path(), Mode::S_IRWXU).unwrap();
+            let tree = GuestTree {
+                source: TreeSource::Empty(work_dir),
+                rootfs: rootfs.clone(),
+            };
             let (sender, ended) = mpsc::sync_channel(1);
 
             std::thread::spawn(move || {
                 let soon = JobDeadline::start(Duration::from_millis(200));
-                let built = create_rootfs(
-                    &mut Leftovers::default(),
-                    Cutoff::sandboxed(None, soon),
-                    &rootfs,
-                    &rootfs.join("disk"),
-                    64,
-                    Some(soon),
-                );
-                sender.send(built).unwrap();
+                // Its drop waits for the write, which never ends.
+                let mut leftovers = Leftovers::default();
+                let cutoff = Cutoff::sandboxed(None, soon);
+                let built = create_rootfs(&mut leftovers, cutoff, &tree, jail, 64, Some(soon));
+                drop(tree);
+                sender.send((built, leftovers.hold_files())).unwrap();
             });
 
-            let built = ended
+            let (built, is_waited_for) = ended
                 .recv_timeout(Duration::from_secs(10))
                 .unwrap_or_else(|_| panic!("the write of {held} held the run"));
             assert_eq!(
                 built.unwrap_err().to_string(),
                 "Firecracker error: Timeout: the timeout ran out before the disk was built (timeout 200ms)"
             );
-            if held != config {
+            assert!(is_waited_for, "an exit leaves the files for good");
+            assert!(rootfs.is_dir(), "the tree went beside the write");
+            assert!(jail_root.is_dir(), "the jail went beside the write");
+            if !holds_config {
                 let config = std::fs::read_to_string(config).unwrap();
                 assert!(
                     config.contains("\"profile\""),
@@ -1140,6 +1189,28 @@ mod tests {
             assert!(!path.exists());
             std::fs::write(&path, "").unwrap();
         }
+    }
+
+    // Kills an unpacking on the thread that has to end at the cutoff, and one whose tree is removed while
+    // it still writes into it.
+    #[test]
+    fn an_unpacking_that_the_disk_holds_ends_at_the_cutoff_and_leaves_nothing() {
+        let error = cut_held_unpacking(|config, image, host, deadline| {
+            let cutoff = Cutoff::sandboxed(None, deadline);
+            GuestTree::of(
+                &crate::log::discard(),
+                config,
+                host.leftovers(),
+                image,
+                cutoff,
+            )
+            .map(drop)
+        });
+
+        assert_eq!(
+            error.to_string(),
+            "Firecracker error: Timeout: the timeout ran out before the image was unpacked (timeout 200ms)"
+        );
     }
 
     // Kills a cut preparation that holds its runner until all that it unpacked is removed.
@@ -1531,6 +1602,38 @@ mod tests {
             calibrate(false).unwrap_err();
             assert!(gone.load(Ordering::SeqCst), "calibrated beside the files");
         });
+    }
+
+    // Kills a stopped calibration that waits until the empty VM's tree is removed, and a tree that stays.
+    #[test]
+    fn a_stopped_calibration_does_not_wait_for_its_tree_to_be_gone() {
+        use crate::counter::tests::digested;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log = crate::log::discard();
+        let mut config = crate::Config::new("empty");
+        config.state_dir = Utf8PathBuf::try_from(dir.path().join("state")).unwrap();
+        let mut host = HostPreparation::new();
+        digested(host.counting());
+        let key = cache_key(&config, &mut host).unwrap();
+        let work_dir = WorkDir::create_in(&log, dir.path()).unwrap();
+        let path = work_dir.path().to_owned();
+        let tree = GuestTree {
+            source: TreeSource::Empty(work_dir),
+            rootfs: path.clone(),
+        };
+        let gate = host.leftovers().gate();
+        let held = gate.lock();
+        let stop = AtomicBool::new(true);
+        let cutoff = Cutoff::sandboxed(Some(&stop), JobDeadline::start(Duration::MAX));
+
+        // It ends before any VM, as root because of the stop, and else because it is not root.
+        calibrate_from(&log, &config, &mut host, Some(&stop), cutoff, key, tree).unwrap_err();
+
+        assert!(path.is_dir(), "removed on the caller's thread");
+        drop(held);
+        assert!(host.leftovers().settle(|| false));
+        assert!(!path.exists());
     }
 
     #[test]

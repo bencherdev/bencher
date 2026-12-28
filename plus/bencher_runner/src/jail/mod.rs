@@ -287,7 +287,6 @@ pub struct HostPreparation {
     #[cfg(target_os = "linux")]
     counting: crate::counter::Counting,
     /// What earlier runs left in the kernel as they ended.
-    #[cfg(target_os = "linux")]
     leftovers: crate::leftovers::Leftovers,
 }
 
@@ -303,7 +302,6 @@ impl HostPreparation {
         &mut self.counting
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn leftovers(&mut self) -> &mut crate::leftovers::Leftovers {
         &mut self.leftovers
     }

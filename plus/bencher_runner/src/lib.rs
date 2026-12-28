@@ -44,7 +44,7 @@ pub mod jailer_bin;
 mod job_lock;
 #[cfg(all(feature = "plus", target_os = "linux"))]
 pub mod kernel;
-#[cfg(all(feature = "plus", target_os = "linux"))]
+#[cfg(feature = "plus")]
 mod leftovers;
 #[cfg(feature = "plus")]
 mod local;
