@@ -4,8 +4,7 @@
 //! requests that commit from one generation, exactly one wins. The newest
 //! generation is the session's state.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::Arc;
 
 use bencher_json::{
     ArtifactPath, ArtifactSize, ProjectUuid, ReportUuid, project::report::Iteration,
@@ -15,8 +14,9 @@ use object_store::path::Path;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sha2::digest::common::hazmat::{SerializableState as _, SerializedState};
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::OwnedRwLockReadGuard;
 
+use crate::locks::Locks;
 use crate::types::UploadId;
 
 /// The hash state this binary reads and writes: `sha2` 0.11's serialized SHA-256.
@@ -89,33 +89,7 @@ pub(super) type InUse = OwnedRwLockReadGuard<()>;
 
 /// The locks of the sessions in use. The requests of a session share its lock, and the sweep
 /// takes it alone, so the sweep never removes what a request still needs.
-#[derive(Clone, Default)]
-pub(super) struct SessionLocks {
-    locks: Arc<Mutex<HashMap<UploadId, Weak<RwLock<()>>>>>,
-}
-
-impl SessionLocks {
-    /// Waits while the sweep holds the session.
-    pub async fn share(&self, upload_id: &UploadId) -> InUse {
-        self.lock(upload_id).read_owned().await
-    }
-
-    /// Takes the session for the sweep, unless a request uses it.
-    pub fn take(&self, upload_id: &UploadId) -> Option<OwnedRwLockWriteGuard<()>> {
-        self.lock(upload_id).try_write_owned().ok()
-    }
-
-    fn lock(&self, upload_id: &UploadId) -> Arc<RwLock<()>> {
-        let mut locks = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(lock) = locks.get(upload_id).and_then(Weak::upgrade) {
-            return lock;
-        }
-        locks.retain(|_upload_id, lock| lock.strong_count() > 0);
-        let lock = Arc::new(RwLock::new(()));
-        locks.insert(upload_id.clone(), Arc::downgrade(&lock));
-        lock
-    }
-}
+pub(super) type SessionLocks = Locks<UploadId>;
 
 /// One generation of a session's state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -245,36 +219,4 @@ pub(super) fn generation(key: &Path) -> Option<u64> {
     (name.len() == GENERATION_DIGITS)
         .then(|| name.parse().ok())
         .flatten()
-}
-
-#[cfg(test)]
-mod tests {
-    use futures::FutureExt as _;
-
-    use super::{SessionLocks, UploadId};
-
-    /// Requests share a session. The sweep takes it alone, and only once no request uses it, and
-    /// a request that comes then waits. A session that nothing uses takes no memory.
-    #[tokio::test]
-    async fn the_sweep_takes_a_session_that_no_request_uses() {
-        let locks = SessionLocks::default();
-        let upload_id = UploadId::new();
-
-        let first = locks.share(&upload_id).await;
-        let second = locks.share(&upload_id).await;
-        assert!(locks.take(&UploadId::new()).is_some(), "another session");
-        drop(first);
-        assert!(locks.take(&upload_id).is_none(), "a request uses it");
-        drop(second);
-
-        let alone = locks.take(&upload_id).expect("no request uses it");
-        let mut request = Box::pin(locks.share(&upload_id));
-        assert!((&mut request).now_or_never().is_none(), "the sweep has it");
-        drop(alone);
-        drop(request.await);
-
-        let other = locks.share(&UploadId::new()).await;
-        assert_eq!(locks.locks.lock().unwrap().len(), 1);
-        drop(other);
-    }
 }
