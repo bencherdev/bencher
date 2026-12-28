@@ -17,10 +17,13 @@ use diesel::{
 use dropshot::HttpError;
 use serde::{Deserialize, Serialize};
 
+mod email;
 mod step;
 
+pub use email::{QueuedEmail, UsageAlertEmail};
+pub(crate) use step::Usage;
+use step::bare_metal_amount;
 pub use step::{BareMetalFacts, Mark, NextTier, Recorded, SeriesFacts, UsageFacts};
-use step::{Usage, bare_metal_amount};
 
 use super::{
     OrganizationId,
@@ -42,6 +45,7 @@ use crate::{
 };
 
 crate::macros::typed_id::typed_id!(UsageAlertId);
+crate::macros::typed_id::typed_id!(UsageAlertEmailId);
 
 /// Why an organization's usage was not checked. No message holds a usage figure or a price.
 #[derive(Debug, thiserror::Error)]
@@ -60,7 +64,8 @@ pub enum UsageAlertError {
 ///
 /// After a report, `reported` is the count of active Benchmark Series that the report left. Without
 /// it, only bare metal is checked. A read decides, so a check takes the write lock only for a new
-/// mark, where the rule is applied again to what is recorded by then.
+/// mark, where the rule is applied again to what is recorded by then. Each new mark wakes the task
+/// that sends its emails.
 pub async fn check_usage(
     context: &ApiContext,
     organization_id: OrganizationId,
@@ -100,10 +105,10 @@ pub async fn check_usage(
 
     let now = context.clock.now();
     for usage in steps {
-        write_transaction!(context, |conn| {
+        let is_new = write_transaction!(context, |conn| {
             let recorded = period.recorded(conn, usage.into())?;
             let Some((mark, facts)) = usage.step(recorded) else {
-                return diesel::QueryResult::Ok(());
+                return diesel::QueryResult::Ok(false);
             };
             InsertUsageAlert {
                 organization_id,
@@ -119,8 +124,12 @@ pub async fn check_usage(
                 },
                 created: now,
             }
-            .insert(conn)
+            .insert(conn)?;
+            Ok(true)
         })?;
+        if is_new {
+            context.usage_alerts.wake();
+        }
     }
     Ok(())
 }
@@ -327,7 +336,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::{DateTime, OrganizationUuid, PlanLevel, UsageAlert, UserUuid};
+    use bencher_json::{
+        DateTime, OrganizationUuid, PlanLevel, UnsubscribeScope, UsageAlert, UserUuid,
+    };
+    use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
     use diesel::{
         ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
         connection::SimpleConnection as _,
@@ -335,10 +347,12 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{
-        BareMetalFacts, InsertUsageAlert, Mark, OrganizationId, Period, Recorded, UsageAlertFacts,
-        UsageAlertKind, UsageFacts, UserId, recipients,
+        BareMetalFacts, InsertUsageAlert, Mark, OrganizationId, Period, QueuedEmail, Recorded,
+        UsageAlertEmail, UsageAlertFacts, UsageAlertKind, UsageFacts, UserId, recipients,
     };
-    use crate::{macros::sql::last_insert_rowid, schema, test_util::setup_test_db};
+    use crate::{
+        context::FmtBody as _, macros::sql::last_insert_rowid, schema, test_util::setup_test_db,
+    };
 
     fn organization(conn: &mut SqliteConnection, slug: &str) -> OrganizationId {
         diesel::insert_into(schema::organization::table)
@@ -486,6 +500,77 @@ mod tests {
             created: at(period_start + 1),
         }
         .insert(conn)
+    }
+
+    // The same email reads each Leader's own dates, and its link and header turn usage alerts off for
+    // that Leader and nothing else.
+    // Kills: dates in UTC, the digest's token, and an email for a user who no longer gets one.
+    #[test]
+    fn an_email_is_its_readers_own() {
+        // 2026-12-03T04:00:00Z to 2027-01-03T04:00:00Z.
+        const START: i64 = 1_796_270_400;
+        const END: i64 = 1_798_948_800;
+        let mut conn = setup_test_db();
+        let acme = organization(&mut conn, "acme");
+        let leaders = [("ada", "UTC"), ("grace", "America/New_York")].map(|(slug, zone)| {
+            let id = leader(&mut conn, slug, &[acme]);
+            diesel::update(schema::user::table.filter(schema::user::id.eq(id)))
+                .set(schema::user::time_zone.eq(zone))
+                .execute(&mut conn)
+                .unwrap();
+            id
+        });
+        InsertUsageAlert {
+            organization_id: acme,
+            kind: UsageAlertKind::BareMetal,
+            period_start: at(START),
+            period_end: at(END),
+            mark: Mark::from(10_000),
+            facts: facts(),
+            created: DateTime::TEST,
+        }
+        .insert(&mut conn)
+        .unwrap();
+        let console_url = "https://bencher.example".parse().unwrap();
+        let token_key =
+            TokenKey::new("https://bencher.example/".to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+
+        let queued = QueuedEmail::all(&mut conn).unwrap();
+        for ((queued, id), dates) in queued
+            .iter()
+            .zip(leaders)
+            .zip(["Dec 3 to Jan 3", "Dec 2 to Jan 2"])
+        {
+            let email = UsageAlertEmail::read(&mut conn, *queued).unwrap().unwrap();
+            let user = email.user.clone();
+            assert_eq!(user.id, id);
+            let message = email
+                .message(&console_url, &token_key, DateTime::TEST)
+                .unwrap();
+            assert_eq!(message.to_email, user.email.to_string());
+            assert_eq!(
+                message.subject.as_deref(),
+                Some("acme has used $100 of bare metal")
+            );
+            let text = message.body.unwrap().text();
+            assert!(text.contains(&format!(" period {dates}.")), "{text}");
+            let header = message.list_unsubscribe.unwrap();
+            let token = header.query().unwrap().strip_prefix("token=").unwrap();
+            assert!(text.contains(&format!("#token={token}\n")), "{text}");
+            let claims = token_key
+                .validate_unsubscribe(&token.parse().unwrap(), DateTime::TEST)
+                .unwrap();
+            assert_eq!(
+                (claims.sub, claims.scope),
+                (user.uuid, UnsubscribeScope::UsageAlert)
+            );
+
+            diesel::update(schema::user::table.filter(schema::user::id.eq(id)))
+                .set(schema::user::usage_alert.eq(UsageAlert::Never))
+                .execute(&mut conn)
+                .unwrap();
+            assert!(UsageAlertEmail::read(&mut conn, *queued).unwrap().is_none());
+        }
     }
 
     // Kills: a mark that hides a lower one of another organization, kind of usage, or billing period,

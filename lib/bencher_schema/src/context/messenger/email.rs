@@ -98,6 +98,12 @@ impl Email {
         log: &Logger,
         message: Message,
     ) -> Result<(), mail_send::Error> {
+        self.attempt(log, message).await.map_err(|e| e.error)
+    }
+
+    /// Send the message as [`Self::send_and_wait`] does, and say of a failure whether the send had
+    /// begun.
+    pub async fn attempt(&self, log: &Logger, message: Message) -> Result<(), SendError> {
         slog::info!(
             log,
             "Sending email: from {from_email} to {to_email}",
@@ -105,10 +111,15 @@ impl Email {
             to_email = &message.to_email
         );
         let message_builder = self.message_builder(log, message);
+        let mut began = false;
         let sent = match tokio::time::timeout(CONNECTION_WAIT, self.client.lock()).await {
-            Ok(mut client) => tokio::time::timeout(SEND_TIMEOUT, client.send(log, message_builder))
-                .await
-                .unwrap_or_else(|_elapsed| Err(mail_send::Error::Timeout)),
+            Ok(mut client) => tokio::time::timeout(SEND_TIMEOUT, async {
+                let connection = client.connect(log).await?;
+                began = true;
+                client.send_on(connection, message_builder).await
+            })
+            .await
+            .unwrap_or_else(|_elapsed| Err(mail_send::Error::Timeout)),
             Err(_elapsed) => Err(mail_send::Error::Timeout),
         };
         #[cfg(feature = "otel")]
@@ -117,7 +128,7 @@ impl Email {
         } else {
             bencher_otel::ApiCounter::EmailSendFailed
         });
-        sent
+        sent.map_err(|error| SendError { error, began })
     }
 
     /// The builder writes ASCII text as it is, line breaks included, so each text in a header goes
@@ -164,6 +175,17 @@ fn header_text(text: &str) -> String {
     one_line(text).replace("=?", "= ?")
 }
 
+/// Why a send failed.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct SendError {
+    #[source]
+    pub error: mail_send::Error,
+    /// Whether a connection was open and the send had begun on it, so the server may have taken the
+    /// message.
+    pub began: bool,
+}
+
 #[derive(Debug, Clone)]
 struct ClientBuilder {
     hostname: String,
@@ -190,9 +212,11 @@ impl ClientBuilder {
     }
 }
 
+type Connection = mail_send::SmtpClient<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>;
+
 struct Client {
     builder: ClientBuilder,
-    handle: Option<mail_send::SmtpClient<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>>,
+    handle: Option<Connection>,
 }
 
 impl fmt::Debug for Client {
@@ -221,38 +245,50 @@ impl From<ClientBuilder> for Client {
 }
 
 impl Client {
-    /// The connection is kept only once a send on it succeeds. A send that fails or is cancelled
-    /// can leave a transaction open or a reply unread, which would break every send after it, so
-    /// the next send connects again.
     async fn send(
         &mut self,
         log: &Logger,
         message_builder: MessageBuilder<'_>,
     ) -> Result<(), mail_send::Error> {
-        let mut client = if let Some(mut client) = self.handle.take() {
-            if client.noop().await.is_ok() {
-                client
-            } else {
-                slog::debug!(log, "Refreshing client");
-                self.builder.build()?.connect().await?
+        let connection = self.connect(log).await?;
+        self.send_on(connection, message_builder).await
+    }
+
+    /// The connection that the last send kept, or a new one.
+    async fn connect(&mut self, log: &Logger) -> Result<Connection, mail_send::Error> {
+        if let Some(mut connection) = self.handle.take() {
+            if connection.noop().await.is_ok() {
+                return Ok(connection);
             }
+            slog::debug!(log, "Refreshing client");
         } else {
             slog::debug!(log, "Creating new client");
-            self.builder.build()?.connect().await?
-        };
+        }
+        self.builder.build()?.connect().await
+    }
 
-        client.send(message_builder).await?;
-        self.handle = Some(client);
+    /// The connection is kept only once a send on it succeeds. A send that fails or is cancelled
+    /// can leave a transaction open or a reply unread, which would break every send after it, so
+    /// the next send connects again.
+    async fn send_on(
+        &mut self,
+        mut connection: Connection,
+        message_builder: MessageBuilder<'_>,
+    ) -> Result<(), mail_send::Error> {
+        connection.send(message_builder).await?;
+        self.handle = Some(connection);
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::{sync::Arc, time::Duration};
 
+    use bencher_billing::SeriesTier;
     use bencher_json::{
-        DateTime, Email as Address, MetricName, ParameterSet, ResourceName, Scale,
+        DateTime, Email as Address, MetricName, ParameterSet, PlanLevel, ResourceName, Scale,
+        organization::plan::TiersMode,
         project::{boundary::BoundaryLimit, head::VersionNumber},
         runner::{
             HealthFindingKind, HealthState, JsonHealthFinding, JsonRunnerHealth, MdSyncAction,
@@ -260,6 +296,7 @@ mod tests {
         },
         system::config::JsonSmtp,
     };
+    use chrono::NaiveDate;
     use futures_concurrency::future::{Join as _, Race as _};
     use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
@@ -283,9 +320,10 @@ mod tests {
     use crate::{
         context::{
             AlertDigestBody, Body, Button, ButtonBody, Clipboard, Message, Messenger, NewUserBody,
-            RunnerStatusBody, ServerStatsBody,
+            RunnerStatusBody, ServerStatsBody, UsageAlertBody,
         },
         model::{
+            organization::usage_alert::{BareMetalFacts, SeriesFacts, UsageAlertFacts, UsageFacts},
             runner::RunnerNotice,
             user::digest::{DigestAlert, DigestChange, DigestProject, DigestVersion},
         },
@@ -361,6 +399,56 @@ mod tests {
         assert_eq!(seen.recv().await, None);
     }
 
+    // A failure says that its send had begun once a connection was open for it, as when a reply
+    // never comes or the connection breaks, and not when the server never greets or is gone.
+    #[tokio::test]
+    async fn a_failure_says_whether_its_send_had_begun() {
+        let log = discard();
+        for breaks in [false, true] {
+            let (server, mut seen) = SmtpServer::bind().await;
+            let email = server.email();
+            let mut serving = Box::pin(server.serve());
+            let mut sending = Box::pin(email.attempt(&log, message(STALLED)));
+            let stalled = (
+                async {
+                    serving.as_mut().await;
+                    None
+                },
+                async {
+                    drop(sending.as_mut().await);
+                    None
+                },
+                async { seen.recv().await },
+            )
+                .race()
+                .await;
+            assert!(matches!(stalled, Some(Seen::Stalled(_))), "{stalled:?}");
+            if breaks {
+                drop(serving);
+            } else {
+                tokio::time::pause();
+            }
+            let failure = sending.await.unwrap_err();
+            assert!(failure.began, "{failure:?}");
+            let timed_out = matches!(failure.error, mail_send::Error::Timeout);
+            assert_eq!(timed_out, !breaks, "{failure:?}");
+            if !breaks {
+                tokio::time::resume();
+            }
+        }
+
+        let (server, _seen) = SmtpServer::bind().await;
+        let email = server.email();
+        tokio::time::pause();
+        let never_greeted = email.attempt(&log, message(DELIVERED)).await.unwrap_err();
+        tokio::time::resume();
+        drop(server);
+        let gone = email.attempt(&log, message(DELIVERED)).await.unwrap_err();
+        for failure in [never_greeted, gone] {
+            assert!(!failure.began, "{failure:?}");
+        }
+    }
+
     // A detached send shares the client, so its refused recipient leaves the next email a new
     // connection too.
     #[tokio::test]
@@ -430,7 +518,7 @@ mod tests {
             seen.recv().await,
             Some(Seen::Delivered(DELIVERED.to_owned()))
         );
-        let logged = lines.0.lock().unwrap().clone();
+        let logged = lines.logged();
         assert!(
             logged.iter().any(|line| line.contains(DELIVERED)),
             "{logged:?}"
@@ -443,7 +531,13 @@ mod tests {
 
     /// Every line logged, its message and its key-value pairs.
     #[derive(Clone, Default)]
-    struct Lines(Arc<std::sync::Mutex<Vec<String>>>);
+    pub struct Lines(Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl Lines {
+        pub fn logged(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
 
     impl slog::Drain for Lines {
         type Ok = ();
@@ -610,7 +704,7 @@ mod tests {
 
     /// What the test server did with a recipient.
     #[derive(Debug, PartialEq, Eq)]
-    enum Seen {
+    pub enum Seen {
         Refused(String),
         Stalled(String),
         Delivered(String),
@@ -619,14 +713,14 @@ mod tests {
     /// An SMTP server over implicit TLS that serves one connection at a time. As a mail relay
     /// does, it keeps a transaction open after it refuses the recipient, so a later MAIL on the
     /// same connection is refused as nested.
-    struct SmtpServer {
+    pub struct SmtpServer {
         listener: TcpListener,
         acceptor: TlsAcceptor,
         seen: mpsc::Sender<Seen>,
     }
 
     impl SmtpServer {
-        async fn bind() -> (Self, mpsc::Receiver<Seen>) {
+        pub async fn bind() -> (Self, mpsc::Receiver<Seen>) {
             let config = ServerConfig::builder()
                 .with_no_client_auth()
                 .with_single_cert(
@@ -644,7 +738,7 @@ mod tests {
         }
 
         /// A client of this server, which takes its self-signed certificate.
-        fn email(&self) -> Email {
+        pub fn email(&self) -> Email {
             Email::from(JsonSmtp {
                 hostname: "127.0.0.1".parse().unwrap(),
                 port: Some(self.listener.local_addr().unwrap().port()),
@@ -658,7 +752,7 @@ mod tests {
         }
 
         /// Serve one connection after another, until dropped or its listener fails.
-        async fn serve(&self) {
+        pub async fn serve(&self) {
             while let Ok((tcp, _addr)) = self.listener.accept().await {
                 if let Ok(tls) = self.acceptor.accept(tcp).await {
                     self.session(BufReader::new(tls)).await;
@@ -1037,6 +1131,16 @@ mod tests {
                     ..named(name, digest.subject(), Body::AlertDigest(digest))
                 },
             ),
+            ("series alert", usage_alert(name, false, series())),
+            (
+                "series alert in the trial",
+                usage_alert(name, true, series()),
+            ),
+            ("bare metal alert", usage_alert(name, false, bare_metal())),
+            (
+                "bare metal alert in the trial",
+                usage_alert(name, true, bare_metal()),
+            ),
         ]
     }
 
@@ -1141,6 +1245,51 @@ mod tests {
             &"aaaa.bbbb.cccc".parse().unwrap(),
             DateTime::TEST,
         )
+    }
+
+    fn usage_alert(name: &str, trial: bool, usage: UsageFacts) -> Message {
+        let date = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        let body = UsageAlertBody::new(
+            &CONSOLE.parse().unwrap(),
+            &name.parse().unwrap(),
+            &"acme".parse().unwrap(),
+            [date(11, 3), date(12, 3)],
+            UsageAlertFacts {
+                level: PlanLevel::Pro,
+                trial,
+                cancel_at_period_end: false,
+                usage,
+            },
+            &"aaaa.bbbb.cccc".parse().unwrap(),
+        );
+        Message {
+            list_unsubscribe: Some(CONSOLE.parse().unwrap()),
+            ..named(name, body.subject(), Body::UsageAlert(body))
+        }
+    }
+
+    /// A count past the last bound, whose email offers an Enterprise plan too.
+    fn series() -> UsageFacts {
+        UsageFacts::Series(Box::new(SeriesFacts {
+            active_series: 512,
+            bound: 500,
+            price: 20_480,
+            price_before: Some(20_000),
+            mode: TiersMode::Volume,
+            tier: SeriesTier {
+                up_to: None,
+                unit_amount: Some("40".parse().unwrap()),
+                flat_amount: None,
+            },
+            next: None,
+        }))
+    }
+
+    fn bare_metal() -> UsageFacts {
+        UsageFacts::BareMetal(BareMetalFacts {
+            used: 8_000,
+            amount: 10_000,
+        })
     }
 
     fn named(name: &str, subject: String, body: Body) -> Message {

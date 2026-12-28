@@ -26,7 +26,7 @@ pub struct Button {
 
 impl Button {
     /// The button's HTML, with its text and its link escaped.
-    fn template(&self) -> String {
+    pub(super) fn template(&self) -> String {
         let Self { text, url } = self;
         format!(
             "

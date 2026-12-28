@@ -208,6 +208,9 @@ pub const LOCALHOST_BENCHER_URL_STR: &str = "http://localhost:3000";
 pub const DEVEL_BENCHER_URL_STR: &str = "https://dev.bencher.dev";
 pub const PROD_BENCHER_URL_STR: &str = "https://bencher.dev";
 
+/// Where to book a call about an Enterprise plan.
+pub const BENCHER_CALENDLY_URL: &str = "https://calendly.com/bencher/demo";
+
 #[cfg(debug_assertions)]
 pub const BENCHER_URL_STR: &str = LOCALHOST_BENCHER_URL_STR;
 #[cfg(not(debug_assertions))]

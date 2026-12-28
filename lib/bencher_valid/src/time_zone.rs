@@ -88,6 +88,22 @@ impl TimeZone {
         Hour::of_clock(hour)
     }
 
+    /// The date it is here at `date_time`.
+    pub fn date(&self, date_time: DateTime) -> chrono::NaiveDate {
+        let zone = known(&self.0).unwrap_or(jiff::tz::TimeZone::UTC);
+        jiff::Timestamp::from_second(date_time.timestamp())
+            .ok()
+            .map(|timestamp| timestamp.to_zoned_datetime(zone).date())
+            .and_then(|date| {
+                chrono::NaiveDate::from_ymd_opt(
+                    date.year().into(),
+                    date.month().unsigned_abs().into(),
+                    date.day().unsigned_abs().into(),
+                )
+            })
+            .unwrap_or_else(|| date_time.into_inner().date_naive())
+    }
+
     /// The latest instant at or before `date_time` when the clocks here strike `hour`.
     ///
     /// An hour that the clocks skip strikes when they resume, and an hour that they repeat
@@ -174,6 +190,28 @@ mod tests {
                 assert_eq!(
                     u8::from(time_zone.hour(date_time)),
                     hour,
+                    "{name} {date_time}"
+                );
+            }
+        }
+    }
+
+    // Kills: the date in UTC, and a zone with no daylight saving.
+    #[test]
+    fn date_follows_the_zone_and_its_daylight_saving() {
+        for (name, january, july) in [
+            ("UTC", (2026, 1, 15), (2026, 7, 15)),
+            ("Asia/Kathmandu", (2026, 1, 16), (2026, 7, 16)),
+            ("America/New_York", (2026, 1, 15), (2026, 7, 15)),
+            // An hour ahead of UTC in summer alone.
+            ("Europe/London", (2026, 1, 15), (2026, 7, 16)),
+        ] {
+            let time_zone: TimeZone = name.parse().unwrap();
+            for (timestamp, (year, month, day)) in [(JANUARY, january), (JULY, july)] {
+                let date_time = DateTime::try_from(timestamp).unwrap();
+                assert_eq!(
+                    Some(time_zone.date(date_time)),
+                    chrono::NaiveDate::from_ymd_opt(year, month, day),
                     "{name} {date_time}"
                 );
             }

@@ -42,8 +42,8 @@ const MAX_CHANGES: usize = 3;
 /// How long before the send a window ends: a report takes its time when its upload starts, so an
 /// upload still running at the send dates its alerts inside the window that just ended.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
-/// How long a digest's unsubscribe link works, in seconds: a year.
-const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
+/// How long an email's unsubscribe link works, in seconds: a year.
+pub(crate) const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
 
 /// A user whose digest is due, the window it covers, and the projects it lists.
 #[derive(Debug, Clone)]
