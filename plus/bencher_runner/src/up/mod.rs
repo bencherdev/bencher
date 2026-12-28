@@ -344,7 +344,7 @@ fn execute_effect(
         },
         Effect::Receive(timeout) => EffectResult::Input(receive_input(log, ws.as_ref(), timeout)),
         Effect::WaitForJob(timeout) => {
-            EffectResult::Input(wait_for_job_input(log, ws.as_ref(), timeout))
+            EffectResult::Input(wait_for_job_input(log, ws.as_ref(), timeout, stopped))
         },
         Effect::ExecuteJob(job) => {
             let Some(ws_ref) = ws.as_ref() else {
@@ -848,6 +848,7 @@ fn wait_for_job_input(
     log: &Logger,
     ws: Option<&Arc<Mutex<JobChannel>>>,
     timeout: Duration,
+    stopped: impl Fn() -> bool,
 ) -> Input {
     let Some(ws_ref) = ws else {
         return Input::ConnectionFailed;
@@ -855,7 +856,7 @@ fn wait_for_job_input(
     let Ok(mut ws_guard) = ws_ref.lock() else {
         return Input::ConnectionFailed;
     };
-    match ws_guard.wait_for_job(timeout) {
+    match ws_guard.wait_for_job(timeout, stopped) {
         Ok(websocket::WaitResult::Job(job)) => Input::Message(ServerMessage::Job(job)),
         Ok(websocket::WaitResult::NoJob) => Input::Message(ServerMessage::NoJob),
         Ok(websocket::WaitResult::Update(msg)) => Input::Message(msg),
@@ -1835,13 +1836,23 @@ mod tests {
 
     /// Runs one effect as the driver does, with no channel.
     fn execute(effect: Effect, host: &mut Host, stopped: impl Fn() -> bool) -> EffectResult {
+        execute_on(None, effect, host, stopped)
+    }
+
+    /// Runs one effect as the driver does, on this channel.
+    pub(super) fn execute_on(
+        channel: Option<JobChannel>,
+        effect: Effect,
+        host: &mut Host,
+        stopped: impl Fn() -> bool,
+    ) -> EffectResult {
         execute_effect(
             &crate::log::discard(),
             effect,
             &job::tests::test_up_config(),
             &Url::parse("ws://localhost/").unwrap(),
             "",
-            &mut None,
+            &mut channel.map(|channel| Arc::new(Mutex::new(channel))),
             host,
             stopped,
         )

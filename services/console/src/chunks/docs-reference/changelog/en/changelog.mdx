@@ -7,6 +7,7 @@
 - A Report with many iterations is now checked much faster: each Threshold reads the history of a line once, and not again for each iteration. All iterations of a Report are compared with the same results of other Reports
 - Docs search, in the Console and with the [Bencher MCP](/docs/agents/mcp-server/#docs-tools) tool `search_docs`, now finds a section that holds only some of the query's words, or a part of one, or a word with 1 wrong letter. The best sections come first, and in an answer for an agent each names the words it misses. Before, 1 word that a section did not hold hid it
 - [The flame graph](/docs/guides/profile-benchmarks/#read-the-flame-graph) now compares a function with itself where GCC or LLVM made a copy or a part of it in only one of the 2 builds, such as `read_all.constprop.0` or `read_all.cold`: a new profile names each of them `read_all`. Before, the function was then new in one profile and removed in the other, which can still show in a comparison with a profile from before this version
+- Fix a Self-Hosted Runner that was suspended and resumed while it waited for a Job: it now goes on with its connection, where before it logged `Channel connection lost` and connected again
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
