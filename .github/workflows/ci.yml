@@ -127,13 +127,24 @@ jobs:
               - 'plugins/bencher/skills/**'
               - 'tasks/test_console/**'
 
+  # On devel this job is apart from Build, so that Deploy First can need it. Every other run that needs the WASM builds it in Build:
+  # GitHub settles a job that it skips only after that job's needs end, so the jobs behind Deploy First would wait for the WASM there.
+  build_wasm:
+    name: Build WASM
+    if: github.ref == 'refs/heads/devel'
+    uses: ./.github/workflows/build_wasm.yml
+    with:
+      mold-version: "2.34.1"
+      wasm-pack-version: "0.12.1"
+
   # A devel run has more jobs than GitHub runs at once, and GitHub starts the waiting ones in no fixed order.
   # Jobs that Deploy does not wait for need this one, so on devel they join the queue after the jobs that it does wait for.
-  # Runner does not need it, since its scenarios take longest.
-  # Every other run skips this job. The jobs that need it start even if it fails.
+  # The last of those to join are the ones that need the WASM, so this job needs it too.
+  # Runner does not need it: a deploy would hardly gain, and the runner builds that a Cloud deploy fetches would come later.
+  # Every other run skips this job. The jobs that need it start even if it fails, or if a failed WASM build skips it.
   deploy_first:
     name: Deploy First
-    needs: changes
+    needs: [changes, build_wasm]
     if: github.ref == 'refs/heads/devel'
     runs-on: ubuntu-22.04
     steps:
@@ -453,8 +464,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-    needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
+    needs: [changes, build_wasm]
+    if: ${{ !failure() && !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/build.yml
     with:
       mold-version: "2.34.1"
@@ -463,6 +474,7 @@ jobs:
       cargo-chef-version: "0.1.77"
       sccache-version: "0.16.0"
       is-fork: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      build-wasm: ${{ github.ref != 'refs/heads/devel' }}
       build-action: ${{ needs.changes.outputs.action == 'true' || github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/') }}
       build-docker: ${{ !startsWith(github.ref, 'refs/tags/') && (needs.changes.outputs.docker == 'true' || github.ref == 'refs/heads/devel' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'deploy'))) }}
       # The console build is environment-specific, so it has to match the deploy
@@ -581,7 +593,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
     # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
-    needs: [changes, deploy_first, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
+    needs: [changes, build_wasm, deploy_first, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -591,6 +603,10 @@ jobs:
           # Every run detects changes, and a draft that skips the build passes only on that detection.
           if [[ "${{ needs.changes.result }}" != "success" ]]; then
             echo "Detect Changes failed"
+            exit 1
+          fi
+          if [[ "${{ needs.build_wasm.result }}" != "success" && ( "$GITHUB_REF" == "refs/heads/devel" || "${{ needs.build_wasm.result }}" != "skipped" ) ]]; then
+            echo "Build WASM failed"
             exit 1
           fi
           if [[ "${{ needs.deploy_first.result }}" != "success" && "${{ needs.deploy_first.result }}" != "skipped" ]]; then

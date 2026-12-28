@@ -21,6 +21,10 @@ on:
       is-fork:
         type: boolean
         required: true
+      # False on devel, where `ci.yml` builds the WASM before it calls this workflow.
+      build-wasm:
+        type: boolean
+        required: true
       build-action:
         type: boolean
         required: true
@@ -86,41 +90,20 @@ jobs:
         run: git diff --exit-code
 
   build_wasm:
-    name: Build `bencher_valid` WASM
-    runs-on: ubuntu-22.04
-    env:
-      WASM_PACK_BUILD: "wasm-pack build --target web --no-default-features --features wasm,plus"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: wasm-pack
-          mold-version: ${{ inputs.mold-version }}
-      - name: Install `wasm-pack`
-        env:
-          INPUTS_WASM_PACK_VERSION: ${{ inputs.wasm-pack-version }}
-        run: cargo install wasm-pack --version "$INPUTS_WASM_PACK_VERSION" --locked --force
-      - name: WASM pack `bencher_valid`
-        working-directory: ./lib/bencher_valid
-        run: |
-          $WASM_PACK_BUILD || \
-          $WASM_PACK_BUILD || \
-          $WASM_PACK_BUILD || \
-          $WASM_PACK_BUILD || \
-          $WASM_PACK_BUILD
-      - name: Upload Artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ env.WASM_BENCHER_VALID }}
-          path: ./lib/bencher_valid/pkg
-          if-no-files-found: error
+    name: Build WASM
+    permissions:
+      contents: read
+    if: ${{ inputs.build-wasm }}
+    uses: ./.github/workflows/build_wasm.yml
+    with:
+      mold-version: ${{ inputs.mold-version }}
+      wasm-pack-version: ${{ inputs.wasm-pack-version }}
 
   test_wasm:
     name: Test `bencher_valid` WASM
     runs-on: ubuntu-22.04
     needs: build_wasm
+    if: ${{ !failure() && !cancelled() }}
     env:
       HEGEL_DERANDOMIZE: "true"
       HEGEL_TEST_CASES: "100"
@@ -141,6 +124,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     needs: build_wasm
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,7 +166,7 @@ jobs:
     name: Build Console UI${{ matrix.artifact == 'bencher-console-prod' && ' (prod)' || '' }}
     runs-on: ubuntu-22.04
     needs: build_wasm
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !failure() && !cancelled() && !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -253,6 +237,9 @@ jobs:
           persist-credentials: false
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The machine is thrown away after the job, so removing the builder only takes time.
+          cleanup: false
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
