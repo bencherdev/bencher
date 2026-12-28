@@ -4,7 +4,7 @@ use bencher_rate_limiter::snapshot::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{EmailKey, EmailRequesterKey, IpKey};
+use super::{EmailKey, EmailRequesterKey, IpKey, SelfHostedStats};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct RateLimitingSnapshot {
@@ -22,6 +22,9 @@ pub(super) struct RateLimitingSnapshot {
     /// Missing from a snapshot saved before the limit existed.
     #[serde(default)]
     pub fresh_sign_in_email_ceiling: GenericRateLimiterSnapshot<SessionUuid>,
+    /// Missing from a snapshot saved before the limit existed.
+    #[serde(default)]
+    pub self_hosted_stats_email: GenericRateLimiterSnapshot<SelfHostedStats>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -119,6 +122,7 @@ mod tests {
             sign_in_email: empty_limiter_snapshot(),
             sign_in_email_ceiling: empty_limiter_snapshot(),
             fresh_sign_in_email_ceiling: empty_limiter_snapshot(),
+            self_hosted_stats_email: empty_limiter_snapshot(),
         };
 
         let json = serde_json::to_string(&snapshot).unwrap();
@@ -222,6 +226,7 @@ mod tests {
             sign_in_email: empty_limiter_snapshot(),
             sign_in_email_ceiling: empty_limiter_snapshot(),
             fresh_sign_in_email_ceiling: empty_limiter_snapshot(),
+            self_hosted_stats_email: empty_limiter_snapshot(),
         };
         let json = serde_json::to_string(&snapshot).unwrap();
         std::fs::write(&snapshot_path, json).unwrap();
@@ -319,6 +324,10 @@ mod tests {
             ),
             sign_in_email_ceiling: window_sized_limiter_snapshot(email, now_secs),
             fresh_sign_in_email_ceiling: window_sized_limiter_snapshot(session, now_secs),
+            self_hosted_stats_email: window_sized_limiter_snapshot(
+                SelfHostedStats::Every,
+                now_secs,
+            ),
         };
         std::fs::write(&snapshot_path, serde_json::to_string(&snapshot).unwrap()).unwrap();
 
@@ -353,6 +362,7 @@ mod tests {
             sign_in_email: empty_limiter_snapshot(),
             sign_in_email_ceiling: empty_limiter_snapshot(),
             fresh_sign_in_email_ceiling: empty_limiter_snapshot(),
+            self_hosted_stats_email: empty_limiter_snapshot(),
         };
         let saved: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&snapshot_path).unwrap()).unwrap();
@@ -376,6 +386,7 @@ mod tests {
         let _fresh = limiter
             .sign_in_email(&address, None, SignInEmailCeiling::Session(session))
             .unwrap();
+        assert!(limiter.self_hosted_stats_email());
     }
 
     // The snapshot keeps an address at its cap, keyed so that the file holds no address.
@@ -459,6 +470,32 @@ mod tests {
             .unwrap();
     }
 
+    // Fails if a restart gives the emails of self-hosted stats a new day, or if a server with no
+    // limits holds them to one.
+    #[test]
+    fn self_hosted_stats_emails_survive_a_restart() {
+        use crate::context::RateLimiting;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("bencher.db");
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let sent = |limiter: &RateLimiting| {
+            (0..100)
+                .filter(|_| limiter.self_hosted_stats_email())
+                .count()
+        };
+
+        let limiter = RateLimiting::default();
+        assert_eq!(sent(&limiter), 64);
+        limiter.save(&db_path, &log).unwrap();
+
+        let restored = RateLimiting::default();
+        restored.load(&db_path, &log).unwrap();
+        assert_eq!(sent(&restored), 0);
+
+        assert_eq!(sent(&RateLimiting::max()), 100);
+    }
+
     // A snapshot saved before the per-address limit existed still loads.
     #[test]
     fn load_a_snapshot_without_the_email_limit() {
@@ -479,6 +516,7 @@ mod tests {
             "sign_in_email",
             "sign_in_email_ceiling",
             "fresh_sign_in_email_ceiling",
+            "self_hosted_stats_email",
         ] {
             json.as_object_mut().unwrap().remove(limit).unwrap();
         }
