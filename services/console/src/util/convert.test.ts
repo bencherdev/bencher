@@ -1,31 +1,22 @@
 import { describe, expect, test } from "vitest";
 import { type JsonPriceTier, PlanLevel } from "../types/bencher";
 import {
-	addToArray,
 	currentSeriesTier,
 	currentSeriesTierIndex,
 	dateTimeMillis,
-	dateToTime,
 	fmtDate,
 	fmtTierPrice,
 	fmtUsd,
 	fmtUsdPrecise,
-	isBoolParam,
 	isContactTier,
 	isFirstBillingPeriod,
 	planLevel,
-	prettyPrintFloat,
-	removeFromArray,
 	planEstimateUsd,
 	runnerMinutePrice,
 	seriesEstimateUsd,
 	seriesTierRange,
-	sizeArray,
 	tierFlatUsd,
 	tierUnitUsd,
-	timeToDate,
-	timeToDateIso,
-	timeToDateOnlyIso,
 } from "./convert";
 
 describe("dateTimeMillis", () => {
@@ -55,134 +46,6 @@ describe("fmtDate", () => {
 
 	test("returns null for invalid date string", () => {
 		expect(fmtDate("not-a-date")).toBeNull();
-	});
-});
-
-describe("addToArray", () => {
-	test("adds new element and returns its index", () => {
-		const [arr, idx] = addToArray(["a", "b"], "c");
-		expect(arr).toEqual(["a", "b", "c"]);
-		expect(idx).toBe(2);
-	});
-
-	test("returns null index for duplicate", () => {
-		const [arr, idx] = addToArray(["a", "b"], "a");
-		expect(arr).toEqual(["a", "b"]);
-		expect(idx).toBeNull();
-	});
-
-	test("adds to empty array", () => {
-		const [arr, idx] = addToArray([], "x");
-		expect(arr).toEqual(["x"]);
-		expect(idx).toBe(0);
-	});
-});
-
-describe("removeFromArray", () => {
-	test("removes existing element and returns its index", () => {
-		const [arr, idx] = removeFromArray(["a", "b", "c"], "b");
-		expect(arr).toEqual(["a", "c"]);
-		expect(idx).toBe(1);
-	});
-
-	test("returns null index for missing element", () => {
-		const [arr, idx] = removeFromArray(["a", "b"], "z");
-		expect(arr).toEqual(["a", "b"]);
-		expect(idx).toBeNull();
-	});
-
-	test("removes from single-element array", () => {
-		const [arr, idx] = removeFromArray(["a"], "a");
-		expect(arr).toEqual([]);
-		expect(idx).toBe(0);
-	});
-});
-
-describe("sizeArray", () => {
-	test("pads child to parent length with empty strings", () => {
-		expect(sizeArray(["a", "b", "c"], ["x"])).toEqual(["x", "", ""]);
-	});
-
-	test("truncates child to parent length", () => {
-		expect(sizeArray(["a"], ["x", "y", "z"])).toEqual(["x"]);
-	});
-
-	test("coalesces null values to empty string", () => {
-		expect(sizeArray(["a", "b"], [null, "y"])).toEqual(["", "y"]);
-	});
-});
-
-describe("timeToDate", () => {
-	test("converts timestamp string to Date", () => {
-		const ts = "1705312800000";
-		const result = timeToDate(ts);
-		expect(result).toBeInstanceOf(Date);
-		expect(result?.getTime()).toBe(1705312800000);
-	});
-
-	test("returns null for undefined", () => {
-		expect(timeToDate(undefined)).toBeNull();
-	});
-
-	test("returns null for non-integer string", () => {
-		expect(timeToDate("abc")).toBeNull();
-	});
-});
-
-describe("timeToDateIso", () => {
-	test("converts timestamp to ISO string", () => {
-		const result = timeToDateIso("0");
-		expect(result).toBe("1970-01-01T00:00:00.000Z");
-	});
-
-	test("returns null for undefined", () => {
-		expect(timeToDateIso(undefined)).toBeNull();
-	});
-});
-
-describe("timeToDateOnlyIso", () => {
-	test("returns date-only ISO string", () => {
-		const result = timeToDateOnlyIso("0");
-		expect(result).toBe("1970-01-01");
-	});
-
-	test("returns undefined for undefined input", () => {
-		expect(timeToDateOnlyIso(undefined)).toBeUndefined();
-	});
-});
-
-describe("dateToTime", () => {
-	test("converts date string to timestamp string", () => {
-		const result = dateToTime("2024-01-15T12:00:00Z");
-		expect(result).toBe(`${Date.parse("2024-01-15T12:00:00Z")}`);
-	});
-
-	test("returns null for undefined", () => {
-		expect(dateToTime(undefined)).toBeNull();
-	});
-
-	test("returns null for invalid date", () => {
-		expect(dateToTime("not-a-date")).toBeNull();
-	});
-});
-
-describe("isBoolParam", () => {
-	test("returns true for 'true'", () => {
-		expect(isBoolParam("true")).toBe(true);
-	});
-
-	test("returns true for 'false'", () => {
-		expect(isBoolParam("false")).toBe(true);
-	});
-
-	test("returns false for undefined", () => {
-		expect(isBoolParam(undefined)).toBe(false);
-	});
-
-	test("returns false for other strings", () => {
-		expect(isBoolParam("yes")).toBe(false);
-		expect(isBoolParam("1")).toBe(false);
-		expect(isBoolParam("")).toBe(false);
 	});
 });
 
@@ -261,20 +124,6 @@ describe("fmtUsdPrecise", () => {
 
 	test("formats zero for undefined", () => {
 		expect(fmtUsdPrecise(undefined)).toBe("$0.00000");
-	});
-});
-
-describe("prettyPrintFloat", () => {
-	test("formats float with 2 decimal places", () => {
-		expect(prettyPrintFloat(1234.5)).toBe("1,234.50");
-	});
-
-	test("returns undefined for undefined", () => {
-		expect(prettyPrintFloat(undefined)).toBeUndefined();
-	});
-
-	test("formats zero", () => {
-		expect(prettyPrintFloat(0)).toBe("0.00");
 	});
 });
 

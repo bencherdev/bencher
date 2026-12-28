@@ -2,8 +2,6 @@ use derive_more::Display;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use std::{fmt, str::FromStr};
-#[cfg(feature = "wasm")]
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -81,7 +79,6 @@ impl Visitor<'_> for IndexVisitor {
     }
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_index(index: u8) -> bool {
     index <= MAX_INDEX
 }

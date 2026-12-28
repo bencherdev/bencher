@@ -367,10 +367,16 @@ Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 <section class="landing-section">
   <p class="landing-eyebrow">SECTION LABEL</p>
   <h2 class="title is-1">Section headline</h2>
-  <p class="subtitle is-5 landing-muted">Supporting sentence, max-width ~720px.</p>
+  <p class="subtitle is-5 section-sub">Supporting sentence, max-width ~720px.</p>
 
   <!-- content: a Bulma columns grid or a CSS grid of cards -->
 </section>
+
+<style>
+  .section-sub {
+    color: var(--landing-muted);
+  }
+</style>
 ```
 
 - Wrap content in Bulma columns (`.columns`, `.column.is-*`) or a CSS `grid`.

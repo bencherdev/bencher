@@ -1,11 +1,5 @@
-import { createMemo, createRoot, createSignal, onCleanup } from "solid-js";
-import {
-	DATA_THEME,
-	Theme,
-	getTheme,
-	themeBackground,
-	themeColor,
-} from "./theme";
+import { createRoot, createSignal, onCleanup } from "solid-js";
+import { DATA_THEME, Theme, getTheme } from "./theme";
 
 export const theme = createRoot(() => {
 	const [theme, setTheme] = createSignal(getTheme() ?? Theme.Light);
@@ -21,5 +15,3 @@ export const theme = createRoot(() => {
 
 	return theme;
 });
-export const getThemeColor = createMemo(() => themeColor(theme()));
-export const getThemeBackground = createMemo(() => themeBackground(theme()));

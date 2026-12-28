@@ -3,8 +3,6 @@ use ordered_float::OrderedFloat;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use std::{fmt, str::FromStr};
-#[cfg(feature = "wasm")]
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -258,17 +256,14 @@ impl From<IqrBoundary> for Boundary {
     }
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_boundary(boundary: f64) -> bool {
     boundary.is_finite()
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_percentage_boundary(boundary: f64) -> bool {
     boundary >= 0.0
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_cdf_boundary(boundary: f64) -> bool {
     if boundary < 0.5 {
         false
@@ -277,7 +272,6 @@ pub fn is_valid_cdf_boundary(boundary: f64) -> bool {
     }
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_iqr_boundary(boundary: f64) -> bool {
     boundary >= 0.0
 }

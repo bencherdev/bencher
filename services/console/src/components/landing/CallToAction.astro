@@ -57,8 +57,7 @@ const language = lang ?? defaultLang;
 		flex-wrap: wrap;
 	}
 
-	.cta-primary,
-	.cta-secondary {
+	.cta-primary {
 		display: inline-flex;
 		align-items: center;
 		padding: 0.75rem 1.4rem;
@@ -67,9 +66,6 @@ const language = lang ?? defaultLang;
 		font-weight: 500;
 		text-decoration: none;
 		transition: background 0.15s, border-color 0.15s, color 0.15s;
-	}
-
-	.cta-primary {
 		background: var(--brand-orange);
 		color: #ffffff;
 		border: 1px solid var(--brand-orange);
@@ -78,23 +74,5 @@ const language = lang ?? defaultLang;
 	.cta-primary:hover {
 		background: var(--brand-orange-hover);
 		border-color: var(--brand-orange-hover);
-	}
-
-	.cta-secondary {
-		background: transparent;
-		color: inherit;
-		border: 1px solid rgba(0, 0, 0, 0.2);
-	}
-
-	.cta-secondary:hover {
-		background: rgba(0, 0, 0, 0.04);
-	}
-
-	:global([data-theme="dark"]) .cta-secondary {
-		border-color: rgba(255, 255, 255, 0.2);
-	}
-
-	:global([data-theme="dark"]) .cta-secondary:hover {
-		background: rgba(255, 255, 255, 0.05);
 	}
 </style>
