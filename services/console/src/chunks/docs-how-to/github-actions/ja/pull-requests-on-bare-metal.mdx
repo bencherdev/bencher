@@ -47,6 +47,8 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 
 イメージのプッシュやプルが遅い場合、または転送量の上限に達した場合は、[イメージを小さくします][make the image smaller]。
 
+どの関数が遅くなったかを確認するには、以下の両方のワークフローの`bencher run`に[`--profile`フラグ][profile benchmarks]を追加します。
+
 ### ベアメタルのベースブランチ
 
 プルリクエストのパーセンテージのしきい値は、同じ[テストベッド][testbed]でのベースブランチの結果と比較します。
@@ -217,6 +219,7 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 
 [base branch]: #ベースブランチ
 [make the image smaller]: /ja/docs/concepts/images/#イメージを小さくする
+[profile benchmarks]: /ja/docs/guides/profile-benchmarks/#プロファイルに関数名を表示する
 [bare metal base branch]: #ベアメタルのベースブランチ
 [pull requests]: #プルリクエスト
 [pull requests from forks]: #フォークからのプルリクエスト

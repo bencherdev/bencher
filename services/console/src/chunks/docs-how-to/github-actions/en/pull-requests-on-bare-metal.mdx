@@ -52,6 +52,8 @@ The option tells Bencher which commit and pull request to post to.
 
 If the push or the pull of your Image is slow, or you reach a transfer limit, [make the Image smaller][make the image smaller].
 
+To see which functions got slower, add [the `--profile` flag][profile benchmarks] to `bencher run` in both workflows below.
+
 ### Bare Metal Base Branch
 
 The pull request's percentage Threshold compares it with the results of its base Branch on the same [Testbed][testbed].
@@ -233,6 +235,7 @@ it gets a second comment for them, from the GitHub Actions bot.
 
 [base branch]: #base-branch
 [make the image smaller]: /docs/concepts/images/#make-the-image-smaller
+[profile benchmarks]: /docs/guides/profile-benchmarks/#show-function-names-in-a-profile
 [bare metal base branch]: #bare-metal-base-branch
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-from-forks

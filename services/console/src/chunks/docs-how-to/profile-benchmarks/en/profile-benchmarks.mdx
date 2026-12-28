@@ -9,7 +9,7 @@ import DownloadCode from "../download-code.mdx";
 A profile shows which functions a benchmark spends its CPU time in.
 With the `--profile` flag, <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> takes a profile of your [Bare Metal][bare metal] run
 and draws it as a flame graph, compared with the profile of your base Branch.
-So when a benchmark gets slower, you see the function that takes longer.
+The flame graph is a breakdown per function, so when a benchmark gets slower, you see which function got slower.
 The flag also counts the instructions and the CPU cycles of the run.
 
 You need a [claimed Project][claim], and a Runner that uses a [Sandbox][sandbox], as the On-Demand Runners of Bencher Cloud do.
@@ -33,7 +33,7 @@ Bencher counts what each iteration of the Job executes, and then runs the Job on
 The results of that last run are not in your Report.
 That run is billed as any other, and it uses what is left of [the `--job-timeout`][job timeout].
 So set a timeout that has room for 1 more run, or the Job has no profile.
-On the Free plan, a Job has at most 5 minutes, so your benchmarks must take less than half of that.
+On a paid plan, the default timeout is 60 minutes. On the Free plan, the default and the maximum are 5 minutes, so your benchmarks must take less than half of that.
 The counts are in your Report, and they add 4 to 10 [Benchmark Series][pricing] to your plan for each benchmark command on each Testbed.
 
 When the Job ends, `bencher run` lists `profile.pprof` under `Bencher Artifacts`.
@@ -85,13 +85,13 @@ Select a box to zoom in, and use the search field to find a function by its name
 Compared with a base profile, a box with a `+` takes more time than before, and a box with a `-` takes less.
 A gray box has no clear change, and one with a `±` holds parts that take more and parts that take less.
 `Time` compares the CPU time, and `Share` compares each function's part of the whole.
+Select `Share` if your harness runs each benchmark for a set time, as Criterion does:
+a slower function then runs fewer times, and the CPU time of the Job stays about the same.
 
 - **The profile covers the whole Job.**
   The benchmark harness and the setup of your benchmarks are in it too.
 - **It has CPU time only.**
   The time that a program waits for a disk or a lock is not in it.
-- **Compare by `Share` if your harness runs each benchmark for a set time**, as Criterion does.
-  A slower function then runs fewer times, and the CPU time of the Job stays about the same.
 - **Do not trust the comparison if the page says that the command failed while it was profiled.**
   That profile covers only the time until the command failed.
 
@@ -150,9 +150,13 @@ A function that the compiler inlined still has a box of its own, because the `Do
 Use debug info `1`, not `line-tables-only`: with line tables, a function that is inlined in only 1 of the 2 builds has 2 names, and the comparison shows it as 1 function removed and 1 new.
 
 These variables change the program that you measure, so change the build on your base Branch first.
-If that Branch has no profile yet, the pull request that adds them draws its profile alone, and its times are still compared with the old build.
-After `main` has run once with them, later pull requests compare both.
-If your `Dockerfile` still has `line-tables-only`, change that on the base Branch first too: the first comparison after it shows almost the whole profile as new.
+What the first run with them shows depends on that Branch:
+
+- **It has no profile yet:** the page draws the new profile alone.
+- **It has profiles from an older build, such as one with `line-tables-only` or without frame pointers:** the comparison can show almost the whole profile as new.
+
+In both cases, the times are still compared with the old build.
+After `main` has run once with the new build, later pull requests compare their profile and their times with it.
 
 For other languages:
 

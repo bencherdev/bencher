@@ -142,6 +142,7 @@ No [Threshold][threshold] or [changepoint model][changepoints] checks a Derived 
 But at each Metric, a throughput of `1e9 / latency` falls exactly when the latency rises,
 so a Threshold on Latency finds the same slowdown, with no change to your results.
 Give it an Upper Boundary, and the Metric that the Plot draws, here `median`.
+1 Threshold checks every Benchmark that has this Metric, here both `blake3` and `sha512`.
 To check a feature branch or a pull request against the newest result of `main`:
 
 <LatencyThresholdCode />
@@ -158,8 +159,9 @@ it finds a step that holds after a merge, but it raises no Alert and fails no ru
 ### Report Throughput as a Measure
 
 For an Alert on the throughput itself, report Throughput as [its own Measure][own measure] beside Latency.
-If your harness reports only latency, calculate the throughput at the Metric that you want to check, such as `median`,
-and add it to the results before `bencher run` sends them, here for `blake3`:
+If your harness reports only latency, leave it as it is, and add a step after it.
+The step calculates the throughput at the Metric that you want to check, such as `median`,
+and adds it to the results before `bencher run` sends them, here for `blake3`:
 
 <ThroughputResults />
 

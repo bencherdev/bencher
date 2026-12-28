@@ -9,7 +9,7 @@ import DownloadCode from "../download-code.mdx";
 Ein Profil zeigt, in welchen Funktionen ein Benchmark seine CPU-Zeit verbringt.
 Mit dem Flag `--profile` nimmt <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> ein Profil Ihres [Bare-Metal-Laufs][bare metal] auf
 und zeichnet es als Flame Graph, verglichen mit dem Profil Ihres Basis-Branches.
-Wenn ein Benchmark langsamer wird, sehen Sie so die Funktion, die länger braucht.
+Der Flame Graph schlüsselt das Profil nach Funktionen auf. Wenn ein Benchmark langsamer wird, sehen Sie so, welche Funktion langsamer geworden ist.
 Das Flag zählt auch die Instruktionen und die CPU-Zyklen des Laufs.
 
 Sie brauchen ein [beanspruchtes Projekt][claim] und einen Runner, der eine [Sandbox][sandbox] verwendet, wie es die On-Demand-Runner von Bencher Cloud tun.
@@ -33,7 +33,7 @@ Bencher zählt, was jede Iteration des Jobs ausführt, und führt den Job dann n
 Die Ergebnisse dieses letzten Laufs stehen nicht in Ihrem Bericht.
 Dieser Lauf wird wie jeder andere abgerechnet, und er nutzt, was von [`--job-timeout`][job timeout] übrig ist.
 Setzen Sie daher ein Timeout, das Platz für 1 weiteren Lauf hat, sonst hat der Job kein Profil.
-Im Free-Plan hat ein Job höchstens 5 Minuten, Ihre Benchmarks müssen also weniger als die Hälfte davon brauchen.
+In einem bezahlten Plan beträgt der Standardwert des Timeouts 60 Minuten. Im Free-Plan sind Standardwert und Maximum 5 Minuten, Ihre Benchmarks müssen also weniger als die Hälfte davon brauchen.
 Die Zählwerte stehen in Ihrem Bericht, und sie fügen Ihrem Plan für jeden Benchmark-Befehl auf jedem Testbed 4 bis 10 [Benchmark-Serien][pricing] hinzu.
 
 Wenn der Job endet, listet `bencher run` unter `Bencher Artifacts` die Datei `profile.pprof` auf.
@@ -85,13 +85,13 @@ Wählen Sie einen Kasten aus, um hineinzuzoomen, und verwenden Sie das Suchfeld,
 Im Vergleich mit einem Basisprofil braucht ein Kasten mit einem `+` mehr Zeit als zuvor und ein Kasten mit einem `-` weniger.
 Ein grauer Kasten hat keine klare Änderung, und einer mit einem `±` enthält Teile, die mehr brauchen, und Teile, die weniger brauchen.
 `Time` vergleicht die CPU-Zeit, und `Share` vergleicht den Anteil jeder Funktion am Ganzen.
+Wählen Sie `Share`, wenn Ihr Harness jeden Benchmark für eine feste Zeit ausführt, wie Criterion es tut:
+Eine langsamere Funktion läuft dann weniger oft, und die CPU-Zeit des Jobs bleibt etwa gleich.
 
 - **Das Profil umfasst den ganzen Job.**
   Auch der Benchmark-Harness und die Vorbereitung Ihrer Benchmarks sind darin.
 - **Es enthält nur CPU-Zeit.**
   Die Zeit, in der ein Programm auf eine Festplatte oder ein Lock wartet, ist nicht darin.
-- **Vergleichen Sie nach `Share`, wenn Ihr Harness jeden Benchmark für eine feste Zeit ausführt**, wie Criterion es tut.
-  Eine langsamere Funktion läuft dann weniger oft, und die CPU-Zeit des Jobs bleibt etwa gleich.
 - **Vertrauen Sie dem Vergleich nicht, wenn die Seite sagt, dass der Befehl beim Profilieren fehlgeschlagen ist.**
   Dieses Profil umfasst nur die Zeit, bis der Befehl fehlgeschlagen ist.
 
@@ -150,9 +150,13 @@ Auch eine Funktion, die der Compiler inline eingesetzt hat, hat einen eigenen Ka
 Verwenden Sie für die Debug-Informationen `1`, nicht `line-tables-only`: Mit Zeilentabellen hat eine Funktion, die nur in 1 der 2 Builds inline eingesetzt ist, 2 Namen, und der Vergleich zeigt sie als 1 entfernte und 1 neue Funktion.
 
 Diese Variablen ändern das Programm, das Sie messen. Ändern Sie den Build daher zuerst auf Ihrem Basis-Branch.
-Wenn dieser Branch noch kein Profil hat, zeichnet der Pull Request, der sie hinzufügt, nur sein eigenes Profil, und seine Zeiten werden weiterhin mit dem alten Build verglichen.
-Sobald `main` einmal mit ihnen gelaufen ist, vergleichen spätere Pull Requests beides.
-Wenn in Ihrem `Dockerfile` noch `line-tables-only` steht, ändern Sie auch das zuerst auf dem Basis-Branch: Der erste Vergleich danach zeigt fast das ganze Profil als neu.
+Was der erste Lauf mit ihnen zeigt, hängt von diesem Branch ab:
+
+- **Er hat noch kein Profil:** Die Seite zeichnet nur das neue Profil.
+- **Er hat Profile aus einem älteren Build, etwa mit `line-tables-only` oder ohne Frame-Pointer:** Der Vergleich kann fast das ganze Profil als neu zeigen.
+
+In beiden Fällen werden die Zeiten weiterhin mit dem alten Build verglichen.
+Sobald `main` einmal mit dem neuen Build gelaufen ist, vergleichen spätere Pull Requests ihr Profil und ihre Zeiten damit.
 
 Für andere Sprachen:
 

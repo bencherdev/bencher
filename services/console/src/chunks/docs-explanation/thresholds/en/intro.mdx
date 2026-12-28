@@ -22,6 +22,7 @@ Each day, Bencher also emails every member of the Organization an [alert digest]
 Bencher Self-Hosted sends it only with [SMTP](/docs/reference/server-config/#smtp) configured.
 A Threshold can also hold a changepoint model, which checks a whole Line after the fact,
 with [changepoint detection](/docs/concepts/changepoints/).
+A Threshold does not check the Line of [a Formula](/docs/guides/plot-formulas/#get-an-alert-on-throughput).
 
 For a Project at BMF version 1, a t-test, z-score, or Log Normal Boundary covers a whole family of checks:
 every check that its Model makes on one side of a Report, on each Line, in each iteration.

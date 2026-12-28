@@ -21,6 +21,7 @@ Um alerta é gerado quando uma nova Métrica está abaixo de um Limite Inferior 
 Todos os dias, o Bencher também envia a cada membro da Organização um [resumo de alertas](/pt/docs/concepts/alert-digest/) com os Alertas novos.
 O Bencher Self-Hosted só o envia quando o [SMTP](/pt/docs/reference/server-config/#smtp) está configurado.
 Um Limiar também pode ter um modelo de changepoint, que verifica uma Linha inteira depois do fato com a [detecção de changepoints](/pt/docs/concepts/changepoints/).
+Um Limiar verifica as Métricas que as suas execuções informam, não a Linha de [uma Fórmula em um Plot](/pt/docs/guides/plot-formulas/#receber-um-alerta-sobre-o-throughput).
 
 Para um Projeto na versão 1 do BMF, um Limite t-test, z-score ou Log Normal cobre toda uma família de verificações:
 cada verificação que o seu Modelo faz em um lado de um Relatório, em cada Linha, em cada iteração.

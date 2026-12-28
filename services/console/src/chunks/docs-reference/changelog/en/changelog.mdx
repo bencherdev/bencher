@@ -294,7 +294,7 @@
 - Fix rate limit windows counting up to twice their length
 - Write API server logs to stderr as JSON
 - Add callbacks for detached Bare Metal jobs (Thank you [jkaczman](https://github.com/jkaczman))
-- **BREAKING CHANGE** `--detach` with `--github-actions` now requires `--ci-callback-token`, and no longer posts a comment or completes the GitHub Check before the job has run
+- **BREAKING CHANGE** `--detach` with `--github-actions` now requires `--ci-callback-token` (removed in `v0.6.18`), and no longer posts a comment or completes the GitHub Check before the job has run
 - **BREAKING CHANGE** An empty `--github-actions` token is now refused
 
 ## `0.6.12` (2026-08-22)

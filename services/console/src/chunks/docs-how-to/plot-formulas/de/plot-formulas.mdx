@@ -142,6 +142,7 @@ Kein [Schwellenwert][threshold] und kein [Changepoint-Modell][changepoints] prü
 Aber bei jeder Metrik fällt ein Durchsatz von `1e9 / latency` genau dann, wenn die Latenz steigt.
 Ein Schwellenwert auf Latency findet also dieselbe Verlangsamung, ohne dass Sie Ihre Ergebnisse ändern.
 Geben Sie ihm eine obere Grenze und die Metrik, die der Plot zeichnet, hier `median`.
+1 Schwellenwert prüft jeden Benchmark, der diese Metrik hat, hier sowohl `blake3` als auch `sha512`.
 So prüfen Sie einen Feature-Branch oder einen Pull Request gegen das neueste Ergebnis von `main`:
 
 <LatencyThresholdCode />
@@ -158,8 +159,9 @@ Es findet einen Sprung, der nach einem Merge bestehen bleibt, löst aber keinen 
 ### Throughput als Measure melden
 
 Für einen Alarm für den Durchsatz selbst melden Sie Throughput als [eigene Measure][own measure] neben Latency.
-Wenn Ihr Harness nur die Latenz meldet, berechnen Sie den Durchsatz bei der Metrik, die Sie prüfen möchten, etwa `median`,
-und fügen Sie ihn den Ergebnissen hinzu, bevor `bencher run` sie sendet, hier für `blake3`:
+Wenn Ihr Harness nur die Latenz meldet, lassen Sie ihn unverändert und fügen Sie danach einen Schritt hinzu.
+Der Schritt berechnet den Durchsatz bei der Metrik, die Sie prüfen möchten, etwa `median`,
+und fügt ihn den Ergebnissen hinzu, bevor `bencher run` sie sendet, hier für `blake3`:
 
 <ThroughputResults />
 

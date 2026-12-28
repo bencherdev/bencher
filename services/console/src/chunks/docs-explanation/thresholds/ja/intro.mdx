@@ -11,6 +11,7 @@ Thresholdsは、Bencherを使用してパフォーマンスの退行を検出す
 また、Bencherは毎日、組織の各メンバーに新しいアラートの[アラートダイジェスト](/ja/docs/concepts/alert-digest/)をメールで送ります。
 Bencher Self-Hostedは、[SMTP](/ja/docs/reference/server-config/#smtp)が設定されている場合にのみこのダイジェストを送信します。
 しきい値はチェンジポイントモデルも持つことができ、[チェンジポイント検出](/ja/docs/concepts/changepoints/)でライン全体を事後にチェックします。
+Thresholdがチェックするのは、実行が報告するメトリックです。[プロットの数式](/ja/docs/guides/plot-formulas/#スループットのアラートを受け取る)のラインはチェックしません。
 
 BMFバージョン1のプロジェクトでは、t検定、zスコア、または対数正規の境界は、チェックのファミリー全体をカバーします：
 そのModelがレポートの片側で、各ライン、各イテレーションで行うすべてのチェックです。

@@ -19,6 +19,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 此外，Bencher 每天会向组织的每位成员发送一封包含新警报的[警报摘要](/zh/docs/concepts/alert-digest/)。
 Bencher Self-Hosted 仅在配置了 [SMTP](/zh/docs/reference/server-config/#smtp) 时才发送。
 阈值也可以持有一个变点模型，它通过[变点检测](/zh/docs/concepts/changepoints/)在事后检查整条线。
+阈值检查的是您的运行所报告的指标，而不是[图表上的公式](/zh/docs/guides/plot-formulas/#获取吞吐量的警报)所绘制的线。
 
 对于 BMF 版本 1 的项目，t检验、z-score 或对数正态边界覆盖一整个检查族：
 其模型在报告的一侧、在每条线上、在每次迭代中进行的每一次检查。

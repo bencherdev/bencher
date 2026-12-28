@@ -9,7 +9,7 @@ import DownloadCode from "../download-code.mdx";
 Um perfil mostra em quais funções um benchmark gasta seu tempo de CPU.
 Com a flag `--profile`, o <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code> obtém um perfil da sua execução [Bare Metal][bare metal]
 e o desenha como um flame graph, comparado com o perfil do seu Branch base.
-Assim, quando um benchmark fica mais lento, você vê a função que demora mais.
+O flame graph é um detalhamento por função, então, quando um benchmark fica mais lento, você vê qual função ficou mais lenta.
 A flag também conta as instruções e os ciclos de CPU da execução.
 
 Você precisa de um [Projeto reivindicado][claim] e de um Runner que use um [Sandbox][sandbox], como fazem os Runners sob demanda do Bencher Cloud.
@@ -33,7 +33,7 @@ O Bencher conta o que cada iteração do Job executa e depois executa o Job mais
 Os resultados dessa última execução não ficam no seu Relatório.
 Essa execução é cobrada como qualquer outra, e usa o que resta [do `--job-timeout`][job timeout].
 Então defina um timeout com folga para mais 1 execução, ou o Job fica sem perfil.
-No plano Free, um Job tem no máximo 5 minutos, então seus benchmarks precisam levar menos da metade disso.
+Em um plano pago, o timeout padrão é de 60 minutos. No plano Free, o padrão e o máximo são de 5 minutos, então seus benchmarks precisam levar menos da metade disso.
 As contagens ficam no seu Relatório, e elas adicionam de 4 a 10 [Benchmark Series][pricing] ao seu plano para cada comando de benchmark em cada Testbed.
 
 Quando o Job termina, o `bencher run` lista `profile.pprof` em `Bencher Artifacts`.
@@ -85,13 +85,13 @@ Selecione uma caixa para ampliá-la, e use o campo de busca para encontrar uma f
 Na comparação com um perfil base, uma caixa com um `+` leva mais tempo do que antes, e uma caixa com um `-` leva menos.
 Uma caixa cinza não tem mudança clara, e uma com um `±` contém partes que levam mais e partes que levam menos.
 `Time` compara o tempo de CPU, e `Share` compara a parte de cada função no todo.
+Selecione `Share` se o seu harness executa cada benchmark por um tempo fixo, como faz o Criterion:
+uma função mais lenta então é executada menos vezes, e o tempo de CPU do Job fica mais ou menos igual.
 
 - **O perfil cobre o Job inteiro.**
   O harness de benchmark e a preparação dos seus benchmarks também estão nele.
 - **Ele só tem tempo de CPU.**
   O tempo que um programa espera por um disco ou por um lock não está nele.
-- **Compare por `Share` se o seu harness executa cada benchmark por um tempo fixo**, como faz o Criterion.
-  Uma função mais lenta então é executada menos vezes, e o tempo de CPU do Job fica mais ou menos igual.
 - **Não confie na comparação se a página disser que o comando falhou enquanto era perfilado.**
   Esse perfil cobre só o tempo até o comando falhar.
 
@@ -150,9 +150,13 @@ Uma função que o compilador incorporou (inlining) ainda tem uma caixa própria
 Use as informações de depuração `1`, não `line-tables-only`: com tabelas de linhas, uma função que o compilador incorporou em só 1 das 2 compilações tem 2 nomes, e a comparação a mostra como 1 função removida e 1 nova.
 
 Estas variáveis mudam o programa que você mede, então mude a compilação primeiro no seu Branch base.
-Se esse Branch ainda não tem um perfil, o pull request que as adiciona desenha só o próprio perfil, e os tempos dele ainda são comparados com a compilação antiga.
-Depois que o `main` for executado uma vez com elas, os pull requests seguintes comparam os dois.
-Se o seu `Dockerfile` ainda tem `line-tables-only`, mude isso também primeiro no Branch base: a primeira comparação depois disso mostra quase todo o perfil como novo.
+O que a primeira execução com elas mostra depende desse Branch:
+
+- **Ele ainda não tem um perfil:** a página desenha só o novo perfil.
+- **Ele tem perfis de uma compilação mais antiga, por exemplo com `line-tables-only` ou sem frame pointers:** a comparação pode mostrar quase todo o perfil como novo.
+
+Nos dois casos, os tempos ainda são comparados com a compilação antiga.
+Depois que o `main` for executado uma vez com a nova compilação, os pull requests seguintes comparam o perfil e os tempos deles com ela.
 
 Para outras linguagens:
 

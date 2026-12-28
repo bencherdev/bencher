@@ -142,6 +142,7 @@ Nenhum [Limiar][threshold] ou [modelo de changepoint][changepoints] verifica uma
 Mas em cada Métrica, um throughput de `1e9 / latency` cai exatamente quando a latência sobe,
 então um Limiar em Latency encontra a mesma lentidão, sem nenhuma mudança nos seus resultados.
 Dê a ele um Limite Superior e a Métrica que o Plot desenha, aqui `median`.
+1 Limiar verifica todos os Benchmarks que têm esta Métrica, aqui tanto `blake3` quanto `sha512`.
 Para verificar um branch de funcionalidade ou um pull request contra o resultado mais recente do `main`:
 
 <LatencyThresholdCode />
@@ -158,8 +159,9 @@ ele encontra um salto que se mantém depois de um merge, mas não gera nenhum Al
 ### Informar Throughput como uma Medida
 
 Para um Alerta no próprio throughput, informe Throughput como [uma Medida própria][own measure] ao lado de Latency.
-Se o seu harness só informa a latência, calcule o throughput na Métrica que você quer verificar, como `median`,
-e adicione-o aos resultados antes que o `bencher run` os envie, aqui para `blake3`:
+Se o seu harness só informa a latência, deixe-o como está e adicione uma etapa depois dele.
+A etapa calcula o throughput na Métrica que você quer verificar, como `median`,
+e o adiciona aos resultados antes que o `bencher run` os envie, aqui para `blake3`:
 
 <ThroughputResults />
 

@@ -142,6 +142,7 @@ Aucun [Seuil][threshold] ni [modèle de changepoint][changepoints] ne vérifie u
 Mais à chaque Métrique, un débit de `1e9 / latency` baisse exactement quand la latence augmente :
 un Seuil sur Latency trouve donc le même ralentissement, sans rien changer à vos résultats.
 Donnez-lui une Limite Supérieure et la Métrique que le Plot dessine, ici `median`.
+1 Seuil vérifie tous les Benchmarks qui ont cette Métrique, ici `blake3` et `sha512`.
 Pour vérifier une branche de fonctionnalité ou une pull request par rapport au résultat le plus récent de `main` :
 
 <LatencyThresholdCode />
@@ -158,8 +159,9 @@ il trouve un saut qui se maintient après un merge, mais il ne déclenche aucune
 ### Rapporter Throughput comme une Mesure
 
 Pour une Alerte sur le débit lui-même, rapportez Throughput comme [une Mesure à part][own measure] à côté de Latency.
-Si votre harnais ne rapporte que la latence, calculez le débit à la Métrique que vous voulez vérifier, comme `median`,
-et ajoutez-le aux résultats avant que `bencher run` ne les envoie, ici pour `blake3` :
+Si votre harnais ne rapporte que la latence, laissez-le tel quel et ajoutez une étape après celui-ci.
+Cette étape calcule le débit à la Métrique que vous voulez vérifier, comme `median`,
+et l'ajoute aux résultats avant que `bencher run` ne les envoie, ici pour `blake3` :
 
 <ThroughputResults />
 
