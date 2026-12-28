@@ -7,9 +7,16 @@ const SIGNATURE_PREFIX: &str = "sha256=";
 /// What a webhook delivery changed about an installation of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHubInstallationChange {
-    /// The app was uninstalled.
-    Uninstalled(GitHubInstallationId),
-    Suspended(GitHubInstallationId),
+    /// The app was uninstalled, with the repositories the delivery names, if any.
+    Uninstalled {
+        installation: GitHubInstallationId,
+        repositories: Vec<GitHubRepositoryId>,
+    },
+    /// The installation cannot mint, with the repositories the delivery names, if any.
+    Suspended {
+        installation: GitHubInstallationId,
+        repositories: Vec<GitHubRepositoryId>,
+    },
     /// The installation can mint again, with the repositories the delivery names, if any.
     Unsuspended {
         installation: GitHubInstallationId,
@@ -77,9 +84,13 @@ enum JsonInstallationEvent {
     },
     Deleted {
         installation: JsonInstallation,
+        #[serde(default)]
+        repositories: Vec<JsonRepository>,
     },
     Suspend {
         installation: JsonInstallation,
+        #[serde(default)]
+        repositories: Vec<JsonRepository>,
     },
     Unsuspend {
         installation: JsonInstallation,
@@ -100,10 +111,20 @@ impl JsonInstallationEvent {
                 installation: installation.id,
                 repositories: ids(repositories),
             },
-            Self::Deleted { installation } => {
-                GitHubInstallationChange::Uninstalled(installation.id)
+            Self::Deleted {
+                installation,
+                repositories,
+            } => GitHubInstallationChange::Uninstalled {
+                installation: installation.id,
+                repositories: ids(repositories),
             },
-            Self::Suspend { installation } => GitHubInstallationChange::Suspended(installation.id),
+            Self::Suspend {
+                installation,
+                repositories,
+            } => GitHubInstallationChange::Suspended {
+                installation: installation.id,
+                repositories: ids(repositories),
+            },
             Self::Unsuspend {
                 installation,
                 repositories,
@@ -283,14 +304,18 @@ mod tests {
         assert!(matches!(error, GitHubWebhookError::Json(_)), "{error:?}");
     }
 
-    // Kills reading an action as any other change, dropping or swapping the repositories it names,
-    // and failing an event or an action that changes no link.
+    /// The change that a signed delivery reads as.
+    fn change(event: &str, body: &str) -> Option<GitHubInstallationChange> {
+        let signature = sign(WEBHOOK_SECRET, body);
+        delivery(&secret(), Some(&signature), Some(event), body.as_bytes()).unwrap()
+    }
+
+    // Kills reading an action as any other change, and dropping the repositories it names.
     #[test]
-    fn each_delivery_reads_as_its_change() {
+    fn each_installation_delivery_reads_as_its_change() {
         let installation = installation(2048);
-        for (event, body, expected) in [
+        for (body, expected) in [
             (
-                "installation",
                 installation_event("created", Some(&[1, 2])),
                 Some(GitHubInstallationChange::Added {
                     installation,
@@ -298,7 +323,6 @@ mod tests {
                 }),
             ),
             (
-                "installation",
                 installation_event("created", None),
                 Some(GitHubInstallationChange::Added {
                     installation,
@@ -306,17 +330,34 @@ mod tests {
                 }),
             ),
             (
-                "installation",
                 installation_event("deleted", Some(&[1])),
-                Some(GitHubInstallationChange::Uninstalled(installation)),
+                Some(GitHubInstallationChange::Uninstalled {
+                    installation,
+                    repositories: repositories(&[1]),
+                }),
             ),
             (
-                "installation",
+                installation_event("deleted", None),
+                Some(GitHubInstallationChange::Uninstalled {
+                    installation,
+                    repositories: Vec::new(),
+                }),
+            ),
+            (
                 installation_event("suspend", None),
-                Some(GitHubInstallationChange::Suspended(installation)),
+                Some(GitHubInstallationChange::Suspended {
+                    installation,
+                    repositories: Vec::new(),
+                }),
             ),
             (
-                "installation",
+                installation_event("suspend", Some(&[2])),
+                Some(GitHubInstallationChange::Suspended {
+                    installation,
+                    repositories: repositories(&[2]),
+                }),
+            ),
+            (
                 installation_event("unsuspend", None),
                 Some(GitHubInstallationChange::Unsuspended {
                     installation,
@@ -324,13 +365,23 @@ mod tests {
                 }),
             ),
             (
-                "installation",
                 installation_event("unsuspend", Some(&[3])),
                 Some(GitHubInstallationChange::Unsuspended {
                     installation,
                     repositories: repositories(&[3]),
                 }),
             ),
+        ] {
+            assert_eq!(change("installation", &body), expected, "{body}");
+        }
+    }
+
+    // Kills reading an action as any other change, dropping or swapping the repositories it names,
+    // and failing an event or an action that changes no link.
+    #[test]
+    fn each_other_delivery_reads_as_its_change() {
+        let installation = installation(2048);
+        for (event, body, expected) in [
             (
                 "installation_repositories",
                 repositories_event("added", &[4, 5], &[6]),
@@ -364,12 +415,7 @@ mod tests {
                 None,
             ),
         ] {
-            let signature = sign(WEBHOOK_SECRET, &body);
-
-            let change =
-                delivery(&secret(), Some(&signature), Some(event), body.as_bytes()).unwrap();
-
-            assert_eq!(change, expected, "{event}: {body}");
+            assert_eq!(change(event, &body), expected, "{event}: {body}");
         }
     }
 }

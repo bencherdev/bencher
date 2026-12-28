@@ -276,7 +276,13 @@ impl Setup {
     ) -> (StatusCode, String) {
         let key = self.server.token_key();
         let state = key
-            .new_github_state(self.clock.now(), 600, self.leader.uuid, self.project.uuid)
+            .new_github_state(
+                self.clock.now(),
+                600,
+                self.leader.uuid,
+                self.project.uuid,
+                false,
+            )
             .expect("Failed to create a state");
         let state = key
             .validate_github_state(&state, self.clock.now())

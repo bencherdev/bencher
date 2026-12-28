@@ -901,6 +901,12 @@
           "summary": "View a project's setup"
         },
         {
+          "operation_id": "proj_setup_install_request_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/setup/install-request",
+          "summary": "Record that an administrator must approve the GitHub App"
+        },
+        {
           "operation_id": "setups_get",
           "method": "GET",
           "path": "/v0/setups",

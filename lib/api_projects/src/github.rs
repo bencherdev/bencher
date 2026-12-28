@@ -9,7 +9,7 @@ use bencher_github_client::{
     GitHubRepository, GitHubWebhookError,
 };
 use bencher_json::{
-    GitHubRepositoryName, ProjectResourceId, ResourceId,
+    DateTime, GitHubRepositoryName, Jwt, ProjectResourceId, ResourceId,
     project::github::{
         JsonGitHubLinkUrls, JsonGitHubRepositories, JsonGitHubRepository, JsonLinkedRepository,
         JsonNewLinkedRepository, JsonProjectGitHub,
@@ -29,13 +29,15 @@ use bencher_schema::{
             QueryProject,
             ci_access::{OtherRepositoryHeld, QueryCiAccess},
             linked_repository::QueryLinkedRepository,
+            project_setup::QueryProjectSetup,
         },
         user::auth::{AuthUser, BearerToken},
     },
     schema, write_transaction,
 };
+use bencher_token::GitHubStateClaims;
 use diesel::{ExpressionMethods as _, QueryDsl as _, QueryResult, RunQueryDsl as _};
-use dropshot::{HttpError, Path, RequestContext, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -53,6 +55,12 @@ const EVENT_HEADER: &str = "x-github-event";
 pub struct ProjGitHubParams {
     /// The slug or UUID for a project.
     pub project: ProjectResourceId,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ProjGitHubUrlsQuery {
+    /// If set to `true`, the link starts from the project's setup page, and the code exchange says so.
+    pub setup: Option<bool>,
 }
 
 #[endpoint {
@@ -199,6 +207,7 @@ async fn put_inner(
         }
         link.replace(conn)?;
         QueryCiAccess::prove_by(conn, &link, now)?;
+        QueryProjectSetup::link(conn, query_project.id, now)?;
         diesel::update(
             schema::project::table
                 .filter(schema::project::id.eq(query_project.id))
@@ -264,6 +273,7 @@ async fn delete_inner(
 pub async fn proj_github_urls_options(
     _rqctx: RequestContext<ApiContext>,
     _path_params: Path<ProjGitHubParams>,
+    _query_params: Query<ProjGitHubUrlsQuery>,
 ) -> Result<CorsResponse, HttpError> {
     Ok(Endpoint::cors(&[Get.into()]))
 }
@@ -283,6 +293,7 @@ pub async fn proj_github_urls_get(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
     path_params: Path<ProjGitHubParams>,
+    query_params: Query<ProjGitHubUrlsQuery>,
 ) -> Result<ResponseOk<JsonGitHubLinkUrls>, HttpError> {
     let (github_client, github_app) = github(rqctx.context())?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
@@ -295,6 +306,7 @@ pub async fn proj_github_urls_get(
         github_client,
         github_app,
         path_params.into_inner(),
+        query_params.into_inner(),
         &auth_user,
     )
     .await
@@ -307,6 +319,7 @@ async fn urls_inner(
     github_client: &GitHubClient,
     github_app: &GitHubApp,
     path_params: ProjGitHubParams,
+    query_params: ProjGitHubUrlsQuery,
     auth_user: &AuthUser,
 ) -> Result<JsonGitHubLinkUrls, HttpError> {
     let query_project = is_allowed(context, &path_params.project, auth_user).await?;
@@ -317,6 +330,7 @@ async fn urls_inner(
             GITHUB_TTL,
             auth_user.user.uuid,
             query_project.uuid,
+            query_params.setup.unwrap_or_default(),
         )
         .map_err(|e| {
             issue_error(
@@ -387,21 +401,7 @@ async fn exchange_inner(
     auth_user: &AuthUser,
 ) -> Result<JsonGitHubRepositories, HttpError> {
     let now = context.clock.now();
-    let state = context
-        .token_key
-        .validate_github_state(&json_oauth.state, now)
-        .map_err(|e| {
-            api_error(
-                ErrorCode::GitHubGrantInvalid,
-                format!("The GitHub link state is not valid: {e}"),
-            )
-        })?;
-    if state.sub != auth_user.user.uuid {
-        return Err(api_error(
-            ErrorCode::GitHubGrantMismatch,
-            "This GitHub link was started by another user.",
-        ));
-    }
+    let state = link_state(context, &json_oauth.state, auth_user, now)?;
     let query_project = is_allowed(context, &ResourceId::Uuid(state.project), auth_user).await?;
 
     // A code is good for one exchange, so a failure is the client's to start over, not to retry.
@@ -461,6 +461,7 @@ async fn exchange_inner(
 
     Ok(JsonGitHubRepositories {
         project: query_project.slug,
+        setup: state.setup,
         repositories,
     })
 }
@@ -511,8 +512,9 @@ async fn webhook_inner(
         })?;
     if let Some(change) = change {
         let now = context.clock.now();
+        let issuer = context.github_actions.issuer();
         write_transaction!(context, |conn| QueryLinkedRepository::apply(
-            conn, &change, now
+            conn, issuer, &change, now
         ))
         .map_err(|e| {
             issue_error(
@@ -569,6 +571,32 @@ fn github(context: &ApiContext) -> Result<(&GitHubClient, &GitHubApp), HttpError
         .as_ref()
         .ok_or_else(|| api_error(ErrorCode::GitHubNotConfigured, NO_APP))?;
     Ok((github_client, github_app))
+}
+
+/// The claims of a trip to GitHub that the user started within the last ten minutes.
+pub(crate) fn link_state(
+    context: &ApiContext,
+    state: &Jwt,
+    auth_user: &AuthUser,
+    now: DateTime,
+) -> Result<GitHubStateClaims, HttpError> {
+    let claims = context
+        .token_key
+        .validate_github_state(state, now)
+        .map_err(|e| {
+            api_error(
+                ErrorCode::GitHubGrantInvalid,
+                format!("The GitHub link state is not valid: {e}"),
+            )
+        })?;
+    if claims.sub == auth_user.user.uuid {
+        Ok(claims)
+    } else {
+        Err(api_error(
+            ErrorCode::GitHubGrantMismatch,
+            "This GitHub link was started by another user.",
+        ))
+    }
 }
 
 /// The project, if the user may change its settings.

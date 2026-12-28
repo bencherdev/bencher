@@ -11,12 +11,14 @@ default = []
 plus = [
     "dep:bencher_github_client",
     "dep:bencher_oci_storage",
+    "dep:bencher_token",
     "dep:url",
     "bencher_comment/plus",
     "bencher_endpoint/plus",
     "bencher_json/plus",
     "bencher_otel?/plus",
     "bencher_schema/plus",
+    "bencher_token/plus",
 ]
 sentry = ["dep:sentry", "bencher_schema/sentry"]
 otel = ["dep:bencher_otel", "bencher_endpoint/otel", "bencher_schema/otel"]
@@ -30,6 +32,7 @@ bencher_json = { workspace = true, features = ["server", "schema", "db"] }
 bencher_otel = { workspace = true, optional = true }
 bencher_rbac.workspace = true
 bencher_schema.workspace = true
+bencher_token = { workspace = true, optional = true }
 diesel.workspace = true
 dropshot.workspace = true
 futures.workspace = true

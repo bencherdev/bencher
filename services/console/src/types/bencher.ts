@@ -2806,6 +2806,8 @@ export interface JsonGitHubRepository {
 export interface JsonGitHubRepositories {
 	/** The project the link was started for. */
 	project: Slug;
+	/** Whether the link was started from the project's setup page. */
+	setup?: boolean;
 	/** Every repository the user can push to, in every installation of the app the user can see. */
 	repositories: JsonGitHubRepository[];
 }
@@ -3060,6 +3062,12 @@ export interface JsonNewFormula {
 	 * Maximum length is 64 characters.
 	 */
 	units?: ResourceName;
+}
+
+/** A request for the GitHub App that an administrator must approve. */
+export interface JsonNewInstallRequest {
+	/** The state that GitHub sent back with the user. */
+	state: Jwt;
 }
 
 /**

@@ -33,6 +33,9 @@ pub struct JsonGitHubLinkUrls {
 pub struct JsonGitHubRepositories {
     /// The project the link was started for.
     pub project: ProjectSlug,
+    /// Whether the link was started from the project's setup page.
+    #[serde(default)]
+    pub setup: bool,
     /// Every repository the user can push to, in every installation of the app the user can see.
     pub repositories: Vec<JsonGitHubRepository>,
 }
@@ -57,6 +60,15 @@ pub struct JsonGitHubRepository {
 pub struct JsonNewLinkedRepository {
     /// A grant from the GitHub code exchange.
     pub grant: Jwt,
+}
+
+/// A request for the GitHub App that an administrator must approve.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonNewInstallRequest {
+    /// The state that GitHub sent back with the user.
+    pub state: Jwt,
 }
 
 /// A project's link to GitHub.

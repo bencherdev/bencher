@@ -70,6 +70,9 @@ pub struct GitHubStateClaims {
     /// The user who started the trip
     pub sub: UserUuid,
     pub project: ProjectUuid,
+    /// Whether the trip started at the project's setup page. A state with no such claim did not.
+    #[serde(default)]
+    pub setup: bool,
 }
 
 /// Claims that let a user link one repository, which their own GitHub token showed they can

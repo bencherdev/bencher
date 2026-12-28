@@ -1,6 +1,6 @@
 use bencher_github_client::GitHubInstallationChange;
 use bencher_json::{
-    DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
+    DateTime, GitHubActionsIssuer, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
     project::{
         ci::CiAccessEnd,
         github::{JsonLinkedRepository, LinkedRepositoryReason, LinkedRepositoryStatus},
@@ -12,7 +12,7 @@ use diesel::{
 };
 use dropshot::HttpError;
 
-use super::{ProjectId, ci_access::QueryCiAccess};
+use super::{ProjectId, ci_access::QueryCiAccess, project_setup::QueryProjectSetup};
 use crate::{
     context::DbConnection,
     model::user::{QueryUser, UserId},
@@ -21,7 +21,7 @@ use crate::{
 
 /// A delivery can name every repository an organization has, so each write binds at most this
 /// many, well under SQLite's limit on bound parameters.
-const REPOSITORY_BATCH: usize = 1024;
+pub(super) const REPOSITORY_BATCH: usize = 1024;
 
 /// A project's one GitHub repository, which Bencher posts a detached run's check and comment to.
 #[derive(Debug, Clone, diesel::Queryable, diesel::Selectable, diesel::Insertable)]
@@ -195,15 +195,21 @@ impl QueryLinkedRepository {
         }))
     }
 
-    /// Bring every link a webhook delivery names up to date, and the CI access of its repository.
+    /// Bring every link a webhook delivery names up to date, the CI access of its repository, and
+    /// what each setup of it says of the app. `issuer` is that of the server's GitHub, which sends
+    /// every delivery.
     /// Each write sets an end state, so a duplicate of the latest delivery changes nothing.
     pub fn apply(
         conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
         change: &GitHubInstallationChange,
         now: DateTime,
     ) -> QueryResult<()> {
         match change {
-            GitHubInstallationChange::Uninstalled(installation) => {
+            GitHubInstallationChange::Uninstalled {
+                installation,
+                repositories,
+            } => {
                 end_accesses(conn, *installation, None, now)?;
                 // Uninstalling ends any other reason too, so a later unsuspend reconnects nothing.
                 diesel::update(
@@ -212,8 +218,12 @@ impl QueryLinkedRepository {
                 )
                 .set(disconnected(LinkedRepositoryReason::Uninstalled))
                 .execute(conn)?;
+                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
             },
-            GitHubInstallationChange::Suspended(installation) => {
+            GitHubInstallationChange::Suspended {
+                installation,
+                repositories,
+            } => {
                 // A link already disconnected keeps its reason, so unsuspending does not reconnect it.
                 diesel::update(
                     schema::linked_repository::table
@@ -224,6 +234,7 @@ impl QueryLinkedRepository {
                 )
                 .set(disconnected(LinkedRepositoryReason::Suspended))
                 .execute(conn)?;
+                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
             },
             GitHubInstallationChange::Unsuspended {
                 installation,
@@ -241,6 +252,7 @@ impl QueryLinkedRepository {
                 .set(connected(*installation))
                 .execute(conn)?;
                 reconnect(conn, *installation, repositories, now)?;
+                QueryProjectSetup::install(conn, issuer, repositories, now)?;
             },
             GitHubInstallationChange::Removed {
                 installation,
@@ -256,11 +268,15 @@ impl QueryLinkedRepository {
                     .set(disconnected(LinkedRepositoryReason::Removed))
                     .execute(conn)?;
                 }
+                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
             },
             GitHubInstallationChange::Added {
                 installation,
                 repositories,
-            } => reconnect(conn, *installation, repositories, now)?,
+            } => {
+                reconnect(conn, *installation, repositories, now)?;
+                QueryProjectSetup::install(conn, issuer, repositories, now)?;
+            },
         }
         Ok(())
     }

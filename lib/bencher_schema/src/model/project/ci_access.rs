@@ -148,18 +148,18 @@ impl QueryCiAccess {
             .optional()
     }
 
-    /// For each project whose newest access names the repository, that access, live or ended, newest
-    /// first.
-    pub fn of_repository(
+    /// For each project whose newest access names one of the repositories, that access, live or
+    /// ended, newest first.
+    pub fn of_repositories(
         conn: &mut DbConnection,
         issuer: &GitHubActionsIssuer,
-        repository_id: GitHubRepositoryId,
+        repositories: &[GitHubRepositoryId],
     ) -> QueryResult<Vec<Self>> {
         let newer = diesel::alias!(ci_access_table as newer_access);
         schema::ci_access::table
             .inner_join(schema::project::table)
             .filter(schema::ci_access::issuer.eq(issuer))
-            .filter(schema::ci_access::repository_id.eq(repository_id))
+            .filter(schema::ci_access::repository_id.eq_any(repositories))
             .filter(schema::project::deleted.is_null())
             .filter(not(exists(
                 newer
@@ -2405,7 +2405,7 @@ mod tests {
             .unwrap();
 
         let found: Vec<_> =
-            QueryCiAccess::of_repository(&mut conn, &grant.issuer, grant.repository_id)
+            QueryCiAccess::of_repositories(&mut conn, &grant.issuer, &[grant.repository_id])
                 .unwrap()
                 .into_iter()
                 .map(|access| (access.project_id, access.id))

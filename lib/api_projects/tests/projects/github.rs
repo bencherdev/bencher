@@ -20,9 +20,10 @@ use std::sync::Arc;
 
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Clock, DateTime, GitHubInstallationId, GitHubInstallationPermission,
-    GitHubRepositoryId, Jwt, MeasureUuid, ReportUuid, TestbedUuid,
+    GitHubRepositoryId, Jwt, MeasureUuid, ReportUuid, RepositoryUrl, TestbedUuid,
     project::{
         GitHubLinkStatus, Visibility,
+        ci::CiAccessEnd,
         github::{
             JsonGitHubLinkUrls, JsonGitHubRepositories, JsonLinkedRepository, JsonProjectGitHub,
             LinkedRepositoryReason, LinkedRepositoryStatus,
@@ -30,7 +31,15 @@ use bencher_json::{
     },
 };
 use bencher_rbac::project::Role;
-use bencher_schema::{model::project::linked_repository::QueryLinkedRepository, schema};
+use bencher_schema::{
+    model::project::{
+        ProjectId,
+        ci_access::{CiGrant, InsertCiAccess},
+        linked_repository::QueryLinkedRepository,
+        project_setup::QueryProjectSetup,
+    },
+    schema,
+};
 use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
     SelectableHelper as _,
@@ -41,6 +50,7 @@ use reqwest::Method;
 /// Long past, so only the server's frozen clock accepts a token issued then.
 const NOW: i64 = 1_789_344_000;
 const TTL: i64 = 10 * 60;
+const DAY: i64 = 24 * 60 * 60;
 const INSTALLATION: u64 = 2048;
 const REPOSITORY: u64 = 4096;
 const CODE: &str = "code-marker";
@@ -1542,6 +1552,645 @@ async fn each_project_keeps_its_own_link_in_a_shared_installation() {
     assert!(stored(&server, &other).is_some());
 }
 
+// Kills a trip that forgets or makes up that it started at the setup page, an install page and an
+// authorize page that disagree on it, and a grant from such a trip that links nothing.
+#[tokio::test]
+async fn a_trip_from_the_setup_page_says_so_when_it_returns() {
+    let trips = [("", false), ("?setup=false", false), ("?setup=true", true)];
+    let answers = trips.iter().flat_map(|_| {
+        [
+            exchanged(),
+            installations(&[(INSTALLATION, APPROVED)]),
+            repositories(&[(REPOSITORY, true)]),
+        ]
+    });
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = setup(answers.collect()).await;
+
+    for (trip, is_setup) in trips {
+        let urls: JsonGitHubLinkUrls = ok(request(
+            &server,
+            Method::GET,
+            &github_path(&project, &format!("/urls{trip}")),
+            &leader,
+        ))
+        .await;
+        let state = query(&urls.authorize, "state");
+        assert_eq!(query(&urls.install, "state"), state, "{trip}");
+        let exchange: serde_json::Value = ok(exchange_request(&server, &leader, &state)).await;
+        assert_eq!(
+            exchange.get("setup"),
+            Some(&serde_json::json!(is_setup)),
+            "{trip}"
+        );
+        let grant = exchange
+            .pointer("/repositories/0/grant")
+            .and_then(|grant| grant.as_str())
+            .expect("No grant")
+            .parse()
+            .expect("Invalid grant");
+        let linked = link(&server, &project, &leader, &grant).await;
+        assert_eq!(linked.status, LinkedRepositoryStatus::Connected, "{trip}");
+    }
+}
+
+// Kills a request that an API key can make, or a user who cannot manage the project, or one with a
+// state of somebody else, of another project, past its ten minutes, or that is none, and a refusal
+// that writes or that repeats the state. Kills one that a Maintainer cannot make, that keeps what
+// GitHub said before it, or that changes another project's setup, and one for a project that nobody
+// set up.
+#[tokio::test]
+async fn an_install_request_needs_a_session_and_a_manager_of_the_project() {
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = setup(Vec::new()).await;
+    let other = server.create_project(&leader, &org, "Other Project").await;
+    let bare = server.create_project(&leader, &org, "Bare Project").await;
+    let developer = server
+        .signup("Developer User", "developer@example.com")
+        .await;
+    let maintainer = server
+        .signup("Maintainer User", "maintainer@example.com")
+        .await;
+    grant_project_role(&server, &developer, project.slug.as_ref(), Role::Developer);
+    grant_project_role(
+        &server,
+        &maintainer,
+        project.slug.as_ref(),
+        Role::Maintainer,
+    );
+    let before = |project| QueryProjectSetup {
+        install_requested: Some(at(NOW - DAY)),
+        installed: Some(at(NOW - DAY + 1)),
+        ..approval(&server, project, &leader)
+    };
+    for project in [&project, &other] {
+        write_setup(&server, &before(project));
+    }
+    let started = |user, project| state(&server, user, project, at(NOW));
+    let own = started(&leader, &project);
+
+    let by_key = request(
+        &server,
+        Method::POST,
+        &install_request_path(&project),
+        &leader,
+    )
+    .json(&serde_json::json!({ "state": own }));
+    let by_session = |user, project, state: &str| install_request(&server, project, user, state);
+    let grant = grant(
+        &server,
+        &leader,
+        &project,
+        at(NOW),
+        INSTALLATION,
+        REPOSITORY,
+    );
+    for (case, request, status, code) in [
+        (
+            "an API key",
+            by_key,
+            StatusCode::FORBIDDEN,
+            "session_required",
+        ),
+        (
+            "a Developer",
+            by_session(&developer, &project, &started(&developer, &project)),
+            StatusCode::FORBIDDEN,
+            "permission_denied",
+        ),
+        (
+            "a state of somebody else",
+            by_session(&maintainer, &project, &own),
+            StatusCode::FORBIDDEN,
+            "github_grant_mismatch",
+        ),
+        (
+            "a state of another project",
+            by_session(&leader, &project, &started(&leader, &other)),
+            StatusCode::FORBIDDEN,
+            "github_grant_mismatch",
+        ),
+        (
+            "an old state",
+            by_session(
+                &leader,
+                &project,
+                &state(&server, &leader, &project, at(NOW - TTL - 1)),
+            ),
+            StatusCode::BAD_REQUEST,
+            "github_grant_invalid",
+        ),
+        (
+            "a grant",
+            by_session(&leader, &project, grant.as_ref()),
+            StatusCode::BAD_REQUEST,
+            "github_grant_invalid",
+        ),
+        (
+            "no setup",
+            by_session(&leader, &bare, &started(&leader, &bare)),
+            StatusCode::NOT_FOUND,
+            "project_setup_not_found",
+        ),
+    ] {
+        let response = request.send().await.expect("Request failed");
+        let actual = response.status();
+        let text = response.text().await.expect("Failed to read the body");
+        let refusal: serde_json::Value = serde_json::from_str(&text).expect("Invalid body");
+        assert_eq!(actual, status, "{case}: {text}");
+        assert_eq!(refusal["error_code"], code, "{case}: {text}");
+        assert!(!text.contains(&own), "{case}: {text}");
+        assert_eq!(stored_setup(&server, &project), Some(before(&project)));
+    }
+    assert_eq!(stored_setup(&server, &bare), None);
+
+    for user in [&leader, &maintainer] {
+        write_setup(&server, &before(&project));
+        accepted(by_session(user, &project, &started(user, &project))).await;
+        assert_eq!(
+            stored_setup(&server, &project),
+            Some(QueryProjectSetup {
+                install_requested: Some(at(NOW)),
+                installed: None,
+                modified: at(NOW),
+                ..before(&project)
+            })
+        );
+    }
+    assert_eq!(stored_setup(&server, &other), Some(before(&other)));
+}
+
+// Kills a request that erases what GitHub said since the trip started: a return page that sends it
+// again after the delivery, and an administrator who was faster than the return. Kills one that
+// keeps what GitHub said before the trip, and one that keeps it from the same second only.
+#[tokio::test]
+async fn an_install_request_keeps_what_github_said_since_the_trip_started() {
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = setup(Vec::new()).await;
+    let waiting = Waiting {
+        access: Some((REPOSITORY, NOW - DAY, None)),
+        has_no_request: true,
+        ..Waiting::default()
+    };
+    let written = wait_for_administrator(&server, &project, &leader, waiting);
+    let started = state(&server, &leader, &project, at(NOW - 2));
+    let request = || accepted(install_request(&server, &project, &leader, &started));
+    let body = installation_event("created", INSTALLATION, Some(&[REPOSITORY]));
+    let expected = QueryProjectSetup {
+        install_requested: Some(at(NOW)),
+        installed: Some(at(NOW)),
+        modified: at(NOW),
+        ..written.clone()
+    };
+
+    request().await;
+    deliver(&server, "installation", &body).await;
+    request().await;
+    assert_eq!(stored_setup(&server, &project), Some(expected.clone()));
+
+    write_setup(&server, &written);
+    deliver(&server, "installation", &body).await;
+    request().await;
+    assert_eq!(stored_setup(&server, &project), Some(expected.clone()));
+
+    let other = server.create_project(&leader, &org, "Other Project").await;
+    for (installed, stays) in [(NOW - 3, false), (NOW - 2, true), (NOW - 1, true)] {
+        write_setup(
+            &server,
+            &QueryProjectSetup {
+                installed: Some(at(installed)),
+                ..approval(&server, &other, &leader)
+            },
+        );
+        let started = state(&server, &leader, &other, at(NOW - 2));
+        accepted(install_request(&server, &other, &leader, &started)).await;
+        let stored = stored_setup(&server, &other).and_then(|setup| setup.installed);
+        assert_eq!(stored, stays.then(|| at(installed)), "{installed}");
+    }
+}
+
+/// What a project has beside its setup, which waits for an administrator.
+#[derive(Debug, Clone, Copy, Default)]
+struct Waiting {
+    /// The CI access: its repository, when a person gave it, and when a person removed it, if one
+    /// did.
+    access: Option<(u64, i64, Option<i64>)>,
+    /// Whether the access is of another GitHub.
+    is_elsewhere: bool,
+    link: Option<LinkedRepositoryStatus>,
+    has_no_request: bool,
+    is_marked: bool,
+}
+
+// One delivery names the repository of every project here. Kills a mark by the repository's name, a
+// mark of a setup whose project has a link, one by an access of another GitHub or of a repository
+// from before the approval, and one that a second delivery moves.
+// Kills a setup that is not marked before its request arrives, once its access has ended, or after a
+// project that has an access and no setup, and a webhook that makes a link.
+#[tokio::test]
+async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
+    let Setup {
+        server,
+        leader,
+        org,
+        ..
+    } = setup(Vec::new()).await;
+    let live = Waiting {
+        access: Some((REPOSITORY, NOW - DAY, None)),
+        ..Waiting::default()
+    };
+    let marked = at(NOW);
+    let cases = [
+        // The access has an old name of the repository, and the delivery has the new one
+        ("Live", live, Some(marked)),
+        (
+            "Removed since",
+            Waiting {
+                access: Some((REPOSITORY, NOW - DAY, Some(NOW - 1))),
+                ..live
+            },
+            Some(marked),
+        ),
+        // An administrator took more than the 7 days that an unused access lasts
+        (
+            "Unused",
+            Waiting {
+                access: Some((REPOSITORY, NOW - 8 * DAY, None)),
+                ..live
+            },
+            Some(marked),
+        ),
+        (
+            "Marked",
+            Waiting {
+                is_marked: true,
+                ..live
+            },
+            Some(at(NOW - 1)),
+        ),
+        (
+            "No request",
+            Waiting {
+                has_no_request: true,
+                ..live
+            },
+            Some(marked),
+        ),
+        // Its name is the one in the delivery
+        ("No access", Waiting::default(), None),
+        (
+            "Removed before",
+            Waiting {
+                access: Some((REPOSITORY, NOW - 12 * DAY, Some(NOW - 11 * DAY))),
+                ..live
+            },
+            None,
+        ),
+        (
+            "Another repository",
+            Waiting {
+                access: Some((4097, NOW - DAY, None)),
+                ..live
+            },
+            None,
+        ),
+        (
+            "Elsewhere",
+            Waiting {
+                is_elsewhere: true,
+                ..live
+            },
+            None,
+        ),
+        (
+            "Connected",
+            Waiting {
+                link: Some(LinkedRepositoryStatus::Connected),
+                ..live
+            },
+            None,
+        ),
+        (
+            "Disconnected",
+            Waiting {
+                link: Some(LinkedRepositoryStatus::Disconnected),
+                ..live
+            },
+            None,
+        ),
+    ];
+    let mut projects = Vec::new();
+    for (name, waiting, installed) in cases {
+        let project = server.create_project(&leader, &org, name).await;
+        let written = wait_for_administrator(&server, &project, &leader, waiting);
+        let modified = if installed == Some(marked) {
+            marked
+        } else {
+            written.modified
+        };
+        let expected = QueryProjectSetup {
+            installed,
+            modified,
+            ..written
+        };
+        projects.push((name, project, waiting.link, expected));
+    }
+
+    // Its access is the newest, so a delivery comes to it before the others
+    let bare = server.create_project(&leader, &org, "No setup").await;
+    let newest = Waiting {
+        access: Some((REPOSITORY, NOW - 1, None)),
+        ..live
+    };
+    wait_for_administrator(&server, &bare, &leader, newest);
+    diesel::delete(
+        schema::project_setup::table
+            .filter(schema::project_setup::project_id.eq(project_id(&server, &bare))),
+    )
+    .execute(&mut server.db_conn())
+    .expect("Failed to delete the setup");
+
+    // More repositories than one query takes, the one that matters last
+    let many: Vec<u64> = (10_000..11_024).chain([REPOSITORY]).collect();
+    for body in [
+        repositories_event("added", 8192, &many, &[]),
+        repositories_event("added", 8192, &[REPOSITORY], &[]),
+    ] {
+        deliver(&server, "installation_repositories", &body).await;
+        for (name, project, link, expected) in &projects {
+            assert_eq!(
+                stored_setup(&server, project).as_ref(),
+                Some(expected),
+                "{name}"
+            );
+            assert_eq!(stored(&server, project).is_some(), link.is_some(), "{name}");
+        }
+        assert_eq!(stored_setup(&server, &bare), None);
+    }
+}
+
+// Kills a mark that knows the repositories of github.com alone.
+#[tokio::test]
+async fn a_delivery_of_github_enterprise_server_marks_a_setup() {
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = setup_enterprise(Vec::new()).await;
+    let waiting = Waiting {
+        access: Some((REPOSITORY, NOW - DAY, None)),
+        ..Waiting::default()
+    };
+    wait_for_administrator(&server, &project, &leader, waiting);
+
+    let body = installation_event("created", INSTALLATION, Some(&[REPOSITORY]));
+    deliver(&server, "installation", &body).await;
+
+    let installed = stored_setup(&server, &project).and_then(|setup| setup.installed);
+    assert_eq!(installed, Some(at(NOW)));
+}
+
+// Kills a mark that outlives the app's hold on the repository, and one that ends with a delivery
+// that says nothing of the repository. Kills an end that also ends the wait for the administrator,
+// and one that writes to a setup with no mark.
+#[tokio::test]
+async fn a_delivery_that_takes_the_repository_away_ends_the_mark() {
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = setup(Vec::new()).await;
+    let marked = Waiting {
+        access: Some((REPOSITORY, NOW - DAY, None)),
+        is_marked: true,
+        ..Waiting::default()
+    };
+    let written = wait_for_administrator(&server, &project, &leader, marked);
+    let ended = QueryProjectSetup {
+        installed: None,
+        modified: at(NOW),
+        ..written.clone()
+    };
+    let unmarked = QueryProjectSetup {
+        installed: None,
+        ..written.clone()
+    };
+    let installation = |action, repositories: Option<&[u64]>| {
+        let body = installation_event(action, INSTALLATION, repositories);
+        ("installation", body)
+    };
+    let removed = |removed: &[u64]| {
+        let body = repositories_event("removed", INSTALLATION, &[], removed);
+        ("installation_repositories", body)
+    };
+
+    for ((event, body), is_ended) in [
+        (installation("deleted", Some(&[4097, REPOSITORY])), true),
+        (installation("suspend", Some(&[4097, REPOSITORY])), true),
+        (removed(&[4097, REPOSITORY]), true),
+        (installation("deleted", Some(&[4097])), false),
+        (installation("deleted", None), false),
+        (installation("suspend", Some(&[4097])), false),
+        (removed(&[4097]), false),
+    ] {
+        write_setup(&server, &written);
+        deliver(&server, event, &body).await;
+        let expected = if is_ended { &ended } else { &written };
+        assert_eq!(
+            stored_setup(&server, &project).as_ref(),
+            Some(expected),
+            "{body}"
+        );
+
+        write_setup(&server, &unmarked);
+        deliver(&server, event, &body).await;
+        let stored = stored_setup(&server, &project);
+        assert_eq!(stored.as_ref(), Some(&unmarked), "with no mark: {body}");
+    }
+}
+
+// Kills a link that leaves the wait for the app behind, so that an unlink brings it back, and one
+// that ends the wait of another project.
+#[tokio::test]
+async fn a_link_ends_the_wait_for_the_app() {
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = setup(Vec::new()).await;
+    let other = server.create_project(&leader, &org, "Other Project").await;
+    let link_it = || async {
+        let grant = grant(
+            &server,
+            &leader,
+            &project,
+            at(NOW),
+            INSTALLATION,
+            REPOSITORY,
+        );
+        link(&server, &project, &leader, &grant).await;
+    };
+    let requested = Some(at(NOW - 2));
+    let installed = Some(at(NOW - 1));
+    let waits = |project, install_requested, installed| QueryProjectSetup {
+        install_requested,
+        installed,
+        ..approval(&server, project, &leader)
+    };
+    write_setup(&server, &waits(&other, requested, installed));
+
+    for (install_requested, installed) in
+        [(requested, None), (None, installed), (requested, installed)]
+    {
+        write_setup(&server, &waits(&project, install_requested, installed));
+        link_it().await;
+        let ended = QueryProjectSetup {
+            modified: at(NOW),
+            ..waits(&project, None, None)
+        };
+        assert_eq!(stored_setup(&server, &project), Some(ended.clone()));
+        let unlinked = request(&server, Method::DELETE, &github_path(&project, ""), &leader)
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(unlinked.status(), StatusCode::NO_CONTENT);
+        assert_eq!(stored_setup(&server, &project), Some(ended));
+    }
+    assert_eq!(
+        stored_setup(&server, &other),
+        Some(waits(&other, requested, installed))
+    );
+}
+
+// Kills a delivery that says an installation holds the repository and marks nothing, and one that
+// marks although it says that none does, or names other repositories or none.
+#[tokio::test]
+async fn only_a_delivery_that_brings_the_repository_marks_a_setup() {
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = setup(Vec::new()).await;
+    let waiting = Waiting {
+        access: Some((REPOSITORY, NOW - DAY, None)),
+        ..Waiting::default()
+    };
+    let written = wait_for_administrator(&server, &project, &leader, waiting);
+    let repository = Some([REPOSITORY].as_slice());
+
+    for (event, body, is_marked) in [
+        (
+            "installation",
+            installation_event("created", INSTALLATION, repository),
+            true,
+        ),
+        (
+            "installation",
+            installation_event("unsuspend", INSTALLATION, repository),
+            true,
+        ),
+        (
+            "installation_repositories",
+            repositories_event("added", INSTALLATION, &[REPOSITORY], &[]),
+            true,
+        ),
+        (
+            "installation",
+            installation_event("created", INSTALLATION, Some(&[4097])),
+            false,
+        ),
+        (
+            "installation",
+            installation_event("created", INSTALLATION, None),
+            false,
+        ),
+        (
+            "installation",
+            installation_event("suspend", INSTALLATION, repository),
+            false,
+        ),
+        (
+            "installation",
+            installation_event("deleted", INSTALLATION, repository),
+            false,
+        ),
+        (
+            "installation_repositories",
+            repositories_event("removed", INSTALLATION, &[], &[REPOSITORY]),
+            false,
+        ),
+    ] {
+        write_setup(&server, &written);
+        deliver(&server, event, &body).await;
+        let installed = stored_setup(&server, &project).and_then(|setup| setup.installed);
+        assert_eq!(installed, is_marked.then(|| at(NOW)), "{body}");
+        assert!(stored(&server, &project).is_none(), "{body}");
+    }
+}
+
+// A private repository that nobody knew the ID of has no access, so no delivery can find its setup.
+// Kills a link that needs the mark.
+#[tokio::test]
+async fn a_setup_with_no_access_links_without_the_mark() {
+    let Setup {
+        server,
+        leader,
+        project,
+        ..
+    } = setup(vec![
+        exchanged(),
+        installations(&[(INSTALLATION, APPROVED)]),
+        repositories(&[(REPOSITORY, true)]),
+    ])
+    .await;
+    write_setup(&server, &approval(&server, &project, &leader));
+    let state = state(&server, &leader, &project, at(NOW));
+    accepted(install_request(&server, &project, &leader, &state)).await;
+    let body = installation_event("created", INSTALLATION, Some(&[REPOSITORY]));
+    deliver(&server, "installation", &body).await;
+    let waiting = stored_setup(&server, &project).expect("No setup");
+    assert_eq!(
+        (waiting.install_requested, waiting.installed),
+        (Some(at(NOW)), None)
+    );
+
+    let exchange: JsonGitHubRepositories = ok(exchange_request(&server, &leader, &state)).await;
+    let grant = exchange
+        .repositories
+        .first()
+        .and_then(|repository| repository.grant.clone())
+        .expect("No grant");
+    let linked = link(&server, &project, &leader, &grant).await;
+
+    assert_eq!(linked.status, LinkedRepositoryStatus::Connected);
+    assert_eq!(
+        stored_setup(&server, &project),
+        Some(QueryProjectSetup {
+            install_requested: None,
+            ..waiting
+        })
+    );
+}
+
 // The mint holds the link it read while GitHub answers, so this kills a write-back of the full name
 // or a disconnect that lands on a link replaced since, on another installation or with another
 // repository, a disconnect that overwrites another reason, a lookup that hands the mint a
@@ -1866,7 +2515,7 @@ fn query(url: &url::Url, key: &str) -> String {
 fn state(server: &TestServer, user: &TestUser, project: &TestProject, issued: DateTime) -> String {
     server
         .token_key()
-        .new_github_state(issued, 10 * 60, user.uuid, project.uuid)
+        .new_github_state(issued, 10 * 60, user.uuid, project.uuid, false)
         .expect("Failed to create a state")
         .into()
 }
@@ -1900,6 +2549,159 @@ fn grant(
             .expect("Invalid name"),
     )
     .expect("Failed to create a grant")
+}
+
+fn install_request_path(project: &TestProject) -> String {
+    format!("/v0/projects/{}/setup/install-request", project.slug)
+}
+
+/// What the console sends, in a session of `user`, when GitHub says that an administrator must
+/// approve the app.
+fn install_request(
+    server: &TestServer,
+    project: &TestProject,
+    user: &TestUser,
+    state: &str,
+) -> reqwest::RequestBuilder {
+    server
+        .client
+        .request(Method::POST, server.api_url(&install_request_path(project)))
+        .headers(server.fresh_session(user))
+        .json(&serde_json::json!({ "state": state }))
+}
+
+async fn accepted(request: reqwest::RequestBuilder) {
+    let response = request.send().await.expect("Request failed");
+    let status = response.status();
+    let text = response.text().await.expect("Failed to read the body");
+    assert_eq!(status, StatusCode::ACCEPTED, "{text}");
+}
+
+async fn deliver(server: &TestServer, event: &str, body: &str) {
+    let signature = github_signature(body);
+    let response = server.github_webhook(event, Some(&signature), body).await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED, "{body}");
+}
+
+fn project_id(server: &TestServer, project: &TestProject) -> ProjectId {
+    schema::project::table
+        .filter(schema::project::uuid.eq(project.uuid))
+        .select(schema::project::id)
+        .first(&mut server.db_conn())
+        .expect("No project")
+}
+
+/// An approval by `user`, 10 days ago, of the repository by its name in every delivery.
+fn approval(server: &TestServer, project: &TestProject, user: &TestUser) -> QueryProjectSetup {
+    let url: RepositoryUrl = format!("https://github.com/octo-cat/repo-{REPOSITORY}")
+        .parse()
+        .expect("Invalid repository");
+    let user_id = schema::user::table
+        .filter(schema::user::uuid.eq(user.uuid))
+        .select(schema::user::id)
+        .first(&mut server.db_conn())
+        .expect("No user");
+    let approved = at(NOW - 10 * DAY);
+    QueryProjectSetup {
+        project_id: project_id(server, project),
+        repository: Some(url.key()),
+        repository_url: Some(url),
+        default_branch: None,
+        directory: None,
+        push: None,
+        agent: None,
+        user_id,
+        grant_id: None,
+        wanted: None,
+        install_requested: None,
+        installed: None,
+        approved,
+        modified: approved,
+    }
+}
+
+fn write_setup(server: &TestServer, setup: &QueryProjectSetup) {
+    setup
+        .replace(&mut server.db_conn())
+        .expect("Failed to write the setup");
+}
+
+fn stored_setup(server: &TestServer, project: &TestProject) -> Option<QueryProjectSetup> {
+    QueryProjectSetup::get(&mut server.db_conn(), project_id(server, project))
+        .expect("Failed to read the setup")
+}
+
+/// Write the setup of a project and what `waiting` has beside it.
+fn wait_for_administrator(
+    server: &TestServer,
+    project: &TestProject,
+    user: &TestUser,
+    waiting: Waiting,
+) -> QueryProjectSetup {
+    let Waiting {
+        access,
+        is_elsewhere,
+        link,
+        has_no_request,
+        is_marked,
+    } = waiting;
+    let setup = approval(server, project, user);
+    let setup = QueryProjectSetup {
+        install_requested: (!has_no_request).then(|| at(NOW - 2)),
+        installed: is_marked.then(|| at(NOW - 1)),
+        ..setup
+    };
+    write_setup(server, &setup);
+    if let Some((repository_id, created, ended)) = access {
+        let issuer = if is_elsewhere {
+            "https://github.example.com/_services/token"
+                .parse()
+                .expect("Invalid issuer")
+        } else {
+            server.context().github_actions.issuer().clone()
+        };
+        let grant = CiGrant {
+            user_id: setup.user_id,
+            issuer,
+            repository_id: repository_id.try_into().expect("Invalid repository"),
+            owner_id: 1u64.try_into().expect("Invalid owner"),
+            full_name: "octo-cat/old-name".parse().expect("Invalid name"),
+        };
+        let conn = &mut server.db_conn();
+        diesel::insert_into(schema::ci_access::table)
+            .values(InsertCiAccess::new(
+                setup.project_id,
+                grant,
+                None,
+                at(created),
+            ))
+            .execute(conn)
+            .expect("Failed to write the access");
+        diesel::update(
+            schema::ci_access::table.filter(schema::ci_access::project_id.eq(setup.project_id)),
+        )
+        .set((
+            schema::ci_access::ended.eq(ended.map(at)),
+            schema::ci_access::end_reason.eq(ended.map(|_| CiAccessEnd::Removed)),
+        ))
+        .execute(conn)
+        .expect("Failed to end the access");
+    }
+    if let Some(status) = link {
+        insert_link(server, project, user);
+        diesel::update(
+            schema::linked_repository::table
+                .filter(schema::linked_repository::project_id.eq(setup.project_id)),
+        )
+        .set((
+            schema::linked_repository::status.eq(status),
+            schema::linked_repository::repository_id
+                .eq(GitHubRepositoryId::try_from(4097).expect("Invalid repository")),
+        ))
+        .execute(&mut server.db_conn())
+        .expect("Failed to change the link");
+    }
+    setup
 }
 
 fn stored(server: &TestServer, project: &TestProject) -> Option<QueryLinkedRepository> {
