@@ -89,10 +89,11 @@ export interface Searched {
  * locale's docs and learn posts (`lang`, English by default), narrowed to one
  * section with `section`, as Markdown with each URL and score, or as JSON for
  * a client that accepts it: `{ query, lang, hits }`, each hit with its `url`,
- * `path`, `title`, `heading`, `section`, `score`, `snippet`, and `markdown`.
- * Each URL is absolute on Bencher Cloud, on the request's own origin, and
- * root-relative on a self-hosted server (`searchRuntime*.ts`). A locale whose
- * index is missing or broken answers 503.
+ * `path`, `title`, `heading`, `section`, `score`, `snippet`, `markdown`, and
+ * `missing`, the query's words it does not hold. Each URL is absolute on
+ * Bencher Cloud, on the request's own origin, and root-relative on a
+ * self-hosted server (`searchRuntime*.ts`). A locale whose index is missing or
+ * broken answers 503.
  */
 export const search = async (
 	url: URL,

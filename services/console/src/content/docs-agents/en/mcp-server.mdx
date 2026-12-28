@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Connect AI agents and assistants to Bencher with the hosted MCP server to query benchmark data and submit results"
 heading: "How to Use Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:48:00Z"
+modified: "2026-12-28T14:44:00Z"
 sortOrder: 1
 ---
 
@@ -143,7 +143,7 @@ The [docs tools](#docs-tools) read these docs, and no project.
 
 ### Docs Tools
 
-`search_docs` searches these docs and returns the best sections, each with its URL.
+`search_docs` searches these docs and returns the best sections, each with its URL. Each result names the words of the query that it misses.
 A section over 4,000 characters is cut, and `read_docs` returns all of it.
 `read_docs` returns one page as Markdown, or only one section when the URL names it, such as `#docs-tools`.
 A page over 48,000 characters is cut too, and ends with a list of the sections left out. Read each one by its anchor.

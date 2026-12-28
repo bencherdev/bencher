@@ -93,6 +93,9 @@ pub struct Hit {
     pub title: String,
     pub heading: Option<String>,
     pub markdown: String,
+    /// The words of the query that the section does not hold.
+    #[serde(default)]
+    pub missing: Vec<String>,
 }
 
 #[derive(Deserialize)]

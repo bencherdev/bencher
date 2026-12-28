@@ -141,6 +141,33 @@ A [Threshold]({origin}/docs/concepts/branches/) checks each result."
     );
 }
 
+// Kills an answer that gives a section without some of the query's words as if it held them all
+#[tokio::test]
+async fn search_docs_names_the_words_a_section_misses() {
+    let hits = json!({"hits": [
+        {"path": "/docs/a/", "title": "A", "markdown": "All.", "missing": []},
+        {"path": "/docs/b/", "title": "B", "markdown": "Some.", "missing": ["per", "function"]},
+    ]});
+    let (server, console) = server_with(
+        vec![(
+            "/.well-known/search?q=per%20function&lang=en",
+            Answer::json(&hits),
+        )],
+        TestServerOptions::default(),
+    )
+    .await;
+
+    let result = call(&server, "search_docs", &json!({"query": "per function"})).await;
+
+    let origin = origin(&console);
+    assert_eq!(
+        markdown(&result),
+        format!(
+            "[A]({origin}/docs/a/)\n\nAll.\n\n---\n\n[B]({origin}/docs/b/)\n\nMissing words: `per`, `function`\n\nSome."
+        )
+    );
+}
+
 // Kills a long section that fills an agent's context, or that ends with no word of the rest
 #[tokio::test]
 async fn search_docs_cuts_a_long_section() {
@@ -185,10 +212,7 @@ async fn search_docs_searches_the_asked_language() {
     let result = call(&server, "search_docs", &arguments).await;
 
     let answer = markdown(&result);
-    assert!(
-        answer.starts_with("No section holds every word"),
-        "{answer}"
-    );
+    assert!(answer.starts_with("No section holds a word"), "{answer}");
     for arguments in [
         json!({"query": "  "}),
         json!({"query": "\u{feff}"}),
