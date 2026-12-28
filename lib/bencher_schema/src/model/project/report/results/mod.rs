@@ -532,13 +532,9 @@ impl ReportResults {
                     threshold: threshold.clone(),
                     family: self.family,
                 };
-                let history = self.histories.next_check(
-                    log,
-                    auth_conn!(context),
-                    &detector,
-                    benchmark_id,
-                    variant_id,
-                )?;
+                let history =
+                    self.histories
+                        .next_check(log, auth_conn!(context), &detector, variant_id)?;
                 let Some(history) = history else {
                     warnings.skip(ReportWarningResource::Threshold);
                     continue;
