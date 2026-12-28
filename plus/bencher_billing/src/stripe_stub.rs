@@ -5,7 +5,8 @@
 //! request did not expand collapsed to their ids, as Stripe does. It records every
 //! request, a subscription update merges its `metadata` and `cancel_at_period_end` into the
 //! stored object, a subscription cancel marks it canceled, and a meter event is answered as
-//! Stripe makes it. A test can hold every answer back for a while, as a Stripe that stalls does.
+//! Stripe makes it. A test can hold every answer back for a while, or until it releases them, as
+//! a Stripe that stalls does.
 #![expect(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -23,6 +24,7 @@ use stripe_shared::ProductId;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::{TcpListener, TcpStream},
+    sync::watch,
     task::JoinSet,
 };
 
@@ -67,6 +69,8 @@ struct StubState {
 pub struct StripeStub {
     url: String,
     state: Arc<Mutex<StubState>>,
+    /// Whether every answer waits to be released.
+    held: watch::Sender<bool>,
     _server: JoinSet<()>,
 }
 
@@ -79,6 +83,7 @@ impl StripeStub {
             requests: Vec::new(),
             delay: None,
         }));
+        let (held, mut holds) = watch::channel(false);
         let mut server = JoinSet::new();
         let shared = Arc::clone(&state);
         server.spawn(async move {
@@ -95,6 +100,9 @@ impl StripeStub {
                 if let Some(delay) = delay {
                     tokio::time::sleep(delay).await;
                 }
+                if holds.wait_for(|held| !held).await.is_err() {
+                    break;
+                }
                 let response = format!(
                     "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
                     reason = if status == 200 { "OK" } else { "Not Found" },
@@ -110,6 +118,7 @@ impl StripeStub {
         Self {
             url,
             state,
+            held,
             _server: server,
         }
     }
@@ -130,6 +139,16 @@ impl StripeStub {
     /// Hold every answer back for `delay`, as a Stripe that stalls does.
     pub fn delay(&self, delay: Duration) {
         self.state.lock().unwrap().delay = Some(delay);
+    }
+
+    /// Hold every answer back until [`release`](Self::release).
+    pub fn hold(&self) {
+        self.held.send_replace(true);
+    }
+
+    /// Send the answers held back, and those to come at once.
+    pub fn release(&self) {
+        self.held.send_replace(false);
     }
 
     /// Hold `subscription` in place of the one with its id, as Stripe does after a renewal or

@@ -5,6 +5,8 @@
 // Beside this file, and children of it, so their tests share the lab.
 #[path = "handout.rs"]
 mod handout;
+#[path = "minutes.rs"]
+mod minutes;
 #[path = "profile.rs"]
 mod profile;
 
@@ -15,7 +17,7 @@ use std::sync::{
 
 use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{
-    LogCapture, TestServer, TestServerOptions, TestUser,
+    LogCapture, TestOrg, TestServer, TestServerOptions, TestUser,
     helpers::{
         assert_no_open_transaction, panic_and_leave_open_the_nth, panic_at_each, panic_at_the_next,
     },
@@ -3690,6 +3692,7 @@ struct Lab {
     /// Whether the server runs no changepoint task, so each report keeps its row in the queue.
     changepoints_held: bool,
     admin: TestUser,
+    org: TestOrg,
     label: String,
     project_uuid: bencher_json::ProjectUuid,
     project_id: i32,
@@ -3870,6 +3873,7 @@ impl Lab {
             poll_tick: None,
             changepoints_held: false,
             admin,
+            org,
             label: label.to_owned(),
             project_uuid: project.uuid,
             project_id,
@@ -4209,6 +4213,7 @@ impl Lab {
             poll_tick,
             changepoints_held,
             admin,
+            org,
             label,
             project_uuid,
             project_id,
@@ -4234,6 +4239,7 @@ impl Lab {
             poll_tick,
             changepoints_held,
             admin,
+            org,
             label,
             project_uuid,
             project_id,

@@ -781,46 +781,41 @@ impl Biller {
         quantity: u32,
         when: DateTime,
     ) -> Result<BillingMeterEvent, BillingError> {
-        self.record_metered_usage(
-            ACTIVE_SERIES_METER_NAME,
-            customer_id,
-            quantity,
-            Some(when.timestamp()),
-        )
-        .await
+        self.record_metered_usage(ACTIVE_SERIES_METER_NAME, customer_id, quantity, when)
+            .await
     }
 
+    /// Post new runner minutes to the `runner_minutes` meter, billed with `sum` aggregation and
+    /// stamped with `when` (the time they were claimed), so they bill in the period of their
+    /// claim and not of the post's arrival.
     pub async fn record_runner_usage(
         &self,
         customer_id: &CustomerId,
         minutes: u32,
+        when: DateTime,
     ) -> Result<BillingMeterEvent, BillingError> {
-        self.record_metered_usage(RUNNER_MINUTES_METER_NAME, customer_id, minutes, None)
+        self.record_metered_usage(RUNNER_MINUTES_METER_NAME, customer_id, minutes, when)
             .await
     }
 
-    /// `timestamp` (Unix seconds) is set on the meter event only for `last`-aggregation
-    /// meters (the `active_series` meter), where it makes ordering deterministic; the
-    /// `sum`-aggregation runner minutes meter passes `None` and uses Stripe's receipt
-    /// time.
     async fn record_metered_usage(
         &self,
         meter_name: &str,
         customer_id: &CustomerId,
         quantity: u32,
-        timestamp: Option<i64>,
+        when: DateTime,
     ) -> Result<BillingMeterEvent, BillingError> {
-        let mut event = CreateBillingMeterEvent::new(
+        CreateBillingMeterEvent::new(
             meter_name,
             HashMap::from([
                 (METER_CUSTOMER_KEY.to_owned(), customer_id.to_string()),
                 (METER_VALUE_KEY.to_owned(), quantity.to_string()),
             ]),
-        );
-        if let Some(timestamp) = timestamp {
-            event = event.timestamp(timestamp);
-        }
-        event.send(&self.client).await.map_err(Into::into)
+        )
+        .timestamp(when.timestamp())
+        .send(&self.client)
+        .await
+        .map_err(Into::into)
     }
 
     /// Immediately cancel a metered subscription. Used by the admin-only DELETE
@@ -3486,7 +3481,10 @@ mod tests {
 
     async fn record_runner_usage(biller: &Biller, customer_id: &CustomerId, runner_minutes: usize) {
         for _ in 0..runner_minutes {
-            let event = biller.record_runner_usage(customer_id, 1).await.unwrap();
+            let event = biller
+                .record_runner_usage(customer_id, 1, DateTime::now())
+                .await
+                .unwrap();
             assert_eq!(event.event_name, RUNNER_MINUTES_METER_NAME);
             assert_eq!(
                 event.payload.get(METER_CUSTOMER_KEY),
