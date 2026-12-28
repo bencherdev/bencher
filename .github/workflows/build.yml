@@ -9,26 +9,8 @@ on:
       wasm-pack-version:
         type: string
         required: true
-      litestream-version:
-        type: string
-        required: true
-      cargo-chef-version:
-        type: string
-        required: true
-      sccache-version:
-        type: string
-        required: true
-      is-fork:
-        type: boolean
-        required: true
       # False on devel, where `ci.yml` builds the WASM before it calls this workflow.
       build-wasm:
-        type: boolean
-        required: true
-      build-action:
-        type: boolean
-        required: true
-      build-docker:
         type: boolean
         required: true
       # The Cloudflare adapter bakes the Wrangler environment into the console
@@ -46,10 +28,6 @@ on:
         type: boolean
         required: true
     secrets:
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
       # Fork pull requests do not receive secrets, so this is optional.
       # It is only read when `sentry-upload` is true.
       SENTRY_AUTH_TOKEN:
@@ -64,31 +42,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  GITHUB_REGISTRY: ghcr.io
-  API_DOCKER_IMAGE: bencher-api
-  # Use head_ref for PRs (avoids `/merge` suffix), otherwise use ref_name
-  CACHE_NAME: ${{ github.head_ref || github.ref_name }}
   WASM_BENCHER_VALID: bencher-valid-pkg
 
 jobs:
-  build_github_action:
-    name: Build GitHub Action
-    if: ${{ inputs.build-action }}
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node
-        with:
-          working-directory: ./services/action
-      - name: Build
-        working-directory: ./services/action
-        run: npm run build
-      - name: Check for changes
-        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        run: git diff --exit-code
-
   build_wasm:
     name: Build WASM
     permissions:
@@ -222,73 +178,3 @@ jobs:
             ./services/console/.wrangler
           include-hidden-files: true
           if-no-files-found: error
-
-  build_api_docker:
-    name: Build API Docker
-    runs-on: ubuntu-22.04
-    # `Cloudflare` environment provides the sccache cache vars (SCCACHE_BUCKET/ENDPOINT).
-    # The S3 credentials arrive as repo secrets via `secrets:` below; reusable workflows
-    # receive environment variables but NOT environment secrets.
-    environment: Cloudflare
-    if: ${{ inputs.build-docker }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Docker buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          # The machine is thrown away after the job, so removing the builder only takes time.
-          cleanup: false
-      - name: Log in to the Container registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.GITHUB_REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # Trusted builds (not a fork PR) use the shared registry cache + sccache; fork builds
-      # get neither (cold but correct) so untrusted code can never poison the shared cache.
-      - name: Set cache config
-        id: cache
-        env:
-          IS_FORK: ${{ inputs.is-fork }}
-          IMAGE_REF: ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}
-        run: |
-          if [ "${IS_FORK}" = "true" ]; then
-            {
-              echo "wrapper="
-              echo "cache_from="
-              echo "cache_to="
-            } >> "$GITHUB_OUTPUT"
-          else
-            CACHE_NAME="${GITHUB_REF_NAME//\//-}"
-            {
-              echo "wrapper=sccache"
-              echo "cache_from<<EOF"
-              echo "type=registry,ref=${IMAGE_REF}:cache-${CACHE_NAME}-amd64"
-              echo "type=registry,ref=${IMAGE_REF}:cache-devel-amd64"
-              echo "EOF"
-              echo "cache_to=type=registry,ref=${IMAGE_REF}:cache-${CACHE_NAME}-amd64,mode=max"
-            } >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build & Push API Docker Image (amd64)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./services/api/Dockerfile
-          platforms: linux/amd64
-          tags: ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}:${{ github.sha }}-amd64
-          build-args: |
-            MOLD_VERSION=${{ inputs.mold-version }}
-            LITESTREAM_VERSION=${{ inputs.litestream-version }}
-            CARGO_CHEF_VERSION=${{ inputs.cargo-chef-version }}
-            SCCACHE_VERSION=${{ inputs.sccache-version }}
-            SCCACHE_BUCKET=${{ vars.SCCACHE_BUCKET }}
-            SCCACHE_ENDPOINT=${{ vars.SCCACHE_ENDPOINT }}
-            RUSTC_WRAPPER=${{ steps.cache.outputs.wrapper }}
-          cache-from: ${{ steps.cache.outputs.cache_from }}
-          cache-to: ${{ steps.cache.outputs.cache_to }}
-          secrets: |
-            s3_access_key_id=${{ secrets.R2_ACCESS_KEY_ID }}
-            s3_secret_access_key=${{ secrets.R2_SECRET_ACCESS_KEY }}
-          push: ${{ !inputs.is-fork }}
