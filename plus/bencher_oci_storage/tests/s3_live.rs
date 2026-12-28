@@ -148,7 +148,7 @@ async fn blob_upload(storage: &OciStorage, project: &bencher_oci_storage::Projec
         .await
         .expect("Failed to start upload");
     storage
-        .validate_upload_repository(&upload_id, project)
+        .upload_session(&upload_id, project)
         .await
         .expect("Upload belongs to another project");
 

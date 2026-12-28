@@ -529,8 +529,7 @@ async fn upload_project(
     if let Some(execution) =
         ExecutionUpload::from_bearer(context, bearer_token.jwt().as_ref()).await?
     {
-        let query_project = QueryProject::from_resource_id(auth_conn!(context), project)?;
-        execution.check_project(&query_project)?;
+        let query_project = execution.find_project(auth_conn!(context), project)?;
         artifact::check_claimed(auth_conn!(context), context, &query_project)?;
         return Ok((query_project, Some(execution)));
     }

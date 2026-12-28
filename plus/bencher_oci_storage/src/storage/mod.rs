@@ -682,17 +682,6 @@ impl OciStorage {
         .map_err(storage_only)
     }
 
-    /// Validates that the upload session belongs to the expected repository
-    pub async fn validate_upload_repository(
-        &self,
-        upload_id: &UploadId,
-        expected_repository: &ProjectUuid,
-    ) -> Result<(), OciStorageError> {
-        self.upload_session(upload_id, expected_repository)
-            .await
-            .map(|_session| ())
-    }
-
     /// Loads an image blob's session for a request that names `repository`.
     pub async fn upload_session(
         &self,
@@ -2372,7 +2361,7 @@ mod tests {
         let repository = project();
         let upload_id = storage.start_upload(&repository).await.unwrap();
         storage
-            .validate_upload_repository(&upload_id, &repository)
+            .upload_session(&upload_id, &repository)
             .await
             .unwrap();
 
@@ -2558,16 +2547,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn validate_upload_repository_rejects_another_project() {
+    async fn upload_session_rejects_another_project() {
         let storage = in_memory(None);
         let upload_id = storage.start_upload(&project()).await.unwrap();
         let other: ProjectUuid = OTHER_PROJECT.parse().unwrap();
 
-        let error = storage
-            .validate_upload_repository(&upload_id, &other)
-            .await
-            .unwrap_err();
-        assert!(matches!(error, OciStorageError::UploadNotFound(_)));
+        assert!(matches!(
+            storage.upload_session(&upload_id, &other).await,
+            Err(OciStorageError::UploadNotFound(_))
+        ));
     }
 
     #[tokio::test]

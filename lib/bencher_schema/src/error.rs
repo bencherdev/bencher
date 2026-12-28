@@ -183,8 +183,8 @@ impl ProjectAuthState {
     }
 
     /// Build the HTTP error for this access denial.
-    /// Private projects must return the info-hiding 404 — callers should not
-    /// be able to distinguish "private" from "nonexistent" without authorization.
+    /// A private project gets the error of a failed lookup of `value`, the name that the caller
+    /// sent, so nothing tells it from a project that does not exist.
     pub fn auth_error<V, E>(self, value: V, error: E) -> HttpError
     where
         V: fmt::Debug,
@@ -205,9 +205,11 @@ impl ProjectAuthState {
                     resource = BencherResource::Project,
                 ),
             ),
-            Self::PrivateAnonymous | Self::PrivateAuthenticated => {
-                resource_not_found_error(BencherResource::Project, value, error)
-            },
+            Self::PrivateAnonymous | Self::PrivateAuthenticated => resource_not_found_error(
+                BencherResource::Project,
+                value,
+                diesel::result::Error::NotFound,
+            ),
         }
     }
 }
@@ -748,25 +750,18 @@ mod tests {
     }
 
     #[test]
-    fn project_auth_state_private_authenticated_returns_not_found_with_info_hiding() {
-        let error = ProjectAuthState::new(false, true).auth_error("my-project", "view");
-        assert_eq!(error.status_code, ClientErrorStatusCode::NOT_FOUND);
-        assert_eq!(code_of(&error), Some("project_not_found"));
-        assert!(
-            error.external_message.contains("may be private"),
-            "expected info-hiding wording, got: {}",
-            error.external_message
+    fn project_auth_state_private_returns_the_error_of_a_failed_lookup() {
+        let lookup = resource_not_found_error(
+            BencherResource::Project,
+            "my-project",
+            diesel::result::Error::NotFound,
         );
-    }
-
-    #[test]
-    fn project_auth_state_private_anonymous_returns_not_found_with_info_hiding() {
-        let error = ProjectAuthState::new(false, false).auth_error("my-project", "view");
-        assert_eq!(error.status_code, ClientErrorStatusCode::NOT_FOUND);
-        assert!(
-            error.external_message.contains("may be private"),
-            "expected info-hiding wording, got: {}",
-            error.external_message
-        );
+        for is_authenticated in [true, false] {
+            let error =
+                ProjectAuthState::new(false, is_authenticated).auth_error("my-project", "view");
+            assert_eq!(error.status_code, ClientErrorStatusCode::NOT_FOUND);
+            assert_eq!(code_of(&error), Some("project_not_found"));
+            assert_eq!(error.external_message, lookup.external_message);
+        }
     }
 }

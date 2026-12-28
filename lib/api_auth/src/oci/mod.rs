@@ -13,7 +13,8 @@
 //! Authorization:
 //! - "pull" action alone requires server admin privileges
 //! - "push,pull" keeps both actions since the token is repository-scoped (Docker's push protocol requires pull for HEAD blob checks)
-//! - "push" action requires Create permission on the project (for claimed orgs)
+//! - "push" action requires Create permission on the project (for claimed orgs), which the
+//!   registry checks for a private project
 //!
 //! A repository is `<project>` or `<project>/<name>`, and a token is valid for every
 //! repository of its repository's project.
@@ -439,13 +440,17 @@ async fn user_oci_token(
         }
     }
 
-    // Validate RBAC permissions for push if a repository is requested AND the organization is claimed
+    // Validate RBAC permissions for push if a repository is requested AND the organization is claimed.
+    // A private project gets the token that a missing one does: every request that presents it
+    // checks the user again.
     if actions.contains(&OciAction::Push)
         && let Some(repo_name) = &repository
         && let Ok(project_id) = repository_project(repo_name).parse::<ProjectResourceId>()
     {
         let conn = public_conn!(context);
-        if let Ok(query_project) = QueryProject::from_resource_id(conn, &project_id) {
+        if let Ok(query_project) = QueryProject::from_resource_id(conn, &project_id)
+            && query_project.is_public()
+        {
             let is_claimed = query_project
                 .organization(conn)
                 .map_err(|e| {

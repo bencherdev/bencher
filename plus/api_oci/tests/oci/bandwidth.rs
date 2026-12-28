@@ -2,8 +2,8 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the bandwidth that an organization's registry reads spend.
 
-use bencher_api_tests::TestServer;
 use bencher_api_tests::oci::{compute_digest, oci_error_codes};
+use bencher_api_tests::{TestServer, bearer};
 use bencher_json::system::config::JsonRateLimiting;
 use bencher_schema::context::RateLimiting;
 use http::{Method, StatusCode};
@@ -56,11 +56,55 @@ async fn bandwidth_tags_list() {
     assert!((1..=50).contains(&reads), "{reads} lists");
 }
 
+// /v2/{name}/blobs/uploads/{session_id} - Only a request with a session of the project learns that
+// its organization is over the limit
+#[tokio::test]
+async fn bandwidth_upload_session() {
+    let registry = Registry::new("session", TWO_READS).await;
+    let start = registry
+        .request(Method::POST, "blobs/uploads", &registry.push_token)
+        .await;
+    assert_eq!(start.status(), StatusCode::ACCEPTED);
+    let session = start
+        .headers()
+        .get("docker-upload-uuid")
+        .and_then(|session| session.to_str().ok())
+        .expect("No session ID")
+        .to_owned();
+    registry
+        .reads_until_refused(Method::GET, "manifests/v1")
+        .await;
+
+    for (session, status, code) in [
+        (
+            session.as_str(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "TOOMANYREQUESTS",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000000",
+            StatusCode::NOT_FOUND,
+            "BLOB_UPLOAD_UNKNOWN",
+        ),
+    ] {
+        for (method, query) in [
+            (Method::PATCH, String::new()),
+            (Method::PUT, format!("?digest={}", registry.subject)),
+        ] {
+            let path = format!("blobs/uploads/{session}{query}");
+            let resp = registry.request(method.clone(), &path, "none").await;
+            assert_eq!(resp.status(), status, "{method} {path}");
+            assert_eq!(oci_error_codes(resp).await, [code], "{method} {path}");
+        }
+    }
+}
+
 /// A server whose organizations may each move a set number of bytes, with one manifest pushed.
 struct Registry {
     server: TestServer,
     project: String,
     token: String,
+    push_token: String,
     /// The digest that the manifest refers to
     subject: String,
 }
@@ -112,30 +156,29 @@ impl Registry {
         assert_eq!(resp.status(), StatusCode::CREATED, "the push fits");
         Self {
             token: server.oci_pull_token(&user, &project),
+            push_token,
             project: project.slug.to_string(),
             server,
             subject,
         }
     }
 
+    async fn request(&self, method: Method, path: &str, token: &str) -> reqwest::Response {
+        let url = format!("/v2/{}/{path}", self.project);
+        self.server
+            .client
+            .request(method, self.server.api_url(&url))
+            .headers(bearer(token))
+            .send()
+            .await
+            .expect("Request failed")
+    }
+
     /// Sends one request until it is refused for bandwidth, and returns how many were answered.
     #[expect(clippy::panic, reason = "test helper")]
     async fn reads_until_refused(&self, method: Method, path: &str) -> usize {
         for answered in 0..100 {
-            let resp = self
-                .server
-                .client
-                .request(
-                    method.clone(),
-                    self.server.api_url(&format!("/v2/{}/{path}", self.project)),
-                )
-                .header(
-                    bencher_json::AUTHORIZATION,
-                    bencher_json::bearer_header(&self.token),
-                )
-                .send()
-                .await
-                .expect("Request failed");
+            let resp = self.request(method.clone(), path, &self.token).await;
             if resp.status() == StatusCode::TOO_MANY_REQUESTS {
                 // A HEAD answer has no body to hold the error.
                 if method != Method::HEAD {

@@ -157,8 +157,9 @@ async fn post_inner(
 
     let query_organization = query_project.organization(public_conn!(context, public_user))?;
     let mut is_claimed = query_organization.is_claimed(public_conn!(context, public_user))?;
-    // If the organization is claimed, check permissions
-    if is_claimed {
+    // If the organization is claimed, check permissions.
+    // A private project is its members' alone, even once its organization has none left.
+    if is_claimed || !query_project.is_public() {
         match public_user {
             PublicUser::Public(remote_ip) => {
                 slog::info!(log, "Public user attempted to create a run for a claimed project"; "project" => ?query_project.uuid, "remote_ip" => ?remote_ip);
@@ -173,11 +174,25 @@ async fn post_inner(
             },
             PublicUser::Auth(auth_user) => {
                 let auth_user = auth_user.reload(public_conn!(context, public_user))?;
-                query_project.try_allowed(&context.rbac, &auth_user, Permission::Create)?;
+                query_project
+                    .try_allowed(&context.rbac, &auth_user, Permission::Create)
+                    .map_err(|e| {
+                        if query_project.is_public() {
+                            return e;
+                        }
+                        api_error(
+                            ErrorCode::PermissionDenied,
+                            format!(
+                                "This project ({slug}) has already been claimed. You do not have permission to create a run for it.",
+                                slug = query_project.slug
+                            ),
+                        )
+                    })?;
             },
         }
+    }
     // If the organization is not claimed and the user is authenticated, claim it
-    } else if let PublicUser::Auth(auth_user) = public_user {
+    if !is_claimed && let PublicUser::Auth(auth_user) = public_user {
         query_organization
             .claim_or_lead(log, context, &auth_user.user)
             .await?;
@@ -211,14 +226,22 @@ async fn post_inner_project_key(
     match TargetProject::find(&json_run) {
         Some(TargetProject::Explicit(project_rid)) => {
             let target = QueryProject::from_resource_id(auth_conn!(context), &project_rid)?;
-            project_key_actor.verify_project(target.id)?;
+            project_key_actor.verify_project(target.id).map_err(|e| {
+                if target.is_public() {
+                    e
+                } else {
+                    QueryProject::not_found(&project_rid)
+                }
+            })?;
         },
         #[cfg(feature = "plus")]
         Some(TargetProject::Derived(project_rid)) => {
             // A derived repository may not name a project at all, so only
-            // verify when it resolves. A bogus image instead fails digest
-            // resolution during report creation.
-            if let Ok(target) = QueryProject::from_resource_id(auth_conn!(context), &project_rid) {
+            // verify when it resolves to a project that anyone can see.
+            // A bogus image instead fails digest resolution during report creation.
+            if let Ok(target) = QueryProject::from_resource_id(auth_conn!(context), &project_rid)
+                && target.is_public()
+            {
                 project_key_actor.verify_project(target.id)?;
             }
         },
