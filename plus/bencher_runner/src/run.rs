@@ -13,6 +13,7 @@ use crate::JobDeadline;
 use crate::artifact::FileRegion;
 use crate::cutoff::Cutoff;
 use crate::error::RunnerError;
+use crate::leftovers::Leftovers;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::tuning::{TuningConfig, preflight};
 use crate::work_dir::WorkDir;
@@ -388,14 +389,6 @@ pub(crate) enum PreparedImage {
 
 impl PreparedImage {
     /// Pulls and parses the image, and with a sandbox unpacks it.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(
-            unused_variables,
-            clippy::needless_pass_by_ref_mut,
-            reason = "host preparation is Linux-only, as is the VM executor it prepares for"
-        )
-    )]
     pub(crate) fn prepare(
         log: &Logger,
         config: &crate::Config,
@@ -425,9 +418,14 @@ impl PreparedImage {
             },
             // Not in the state directory, which a runner that needs no root may
             // have no right to.
-            None => {
-                PulledImage::pull(log, config, deadline, &std::env::temp_dir()).map(Self::Local)
-            },
+            None => PulledImage::pull(
+                log,
+                config,
+                host.leftovers(),
+                Cutoff::local(cancel_flag, deadline),
+                &std::env::temp_dir(),
+            )
+            .map(Self::Local),
         }
     }
 
@@ -529,12 +527,28 @@ pub(crate) struct PulledImage {
 
 impl PulledImage {
     /// Resolves the image (a local path, or a pull from its registry) and
-    /// parses its config, with its work directory in `parent`.
+    /// parses its config, with its work directory in `parent`, until the cutoff
+    /// at the latest.
     pub(crate) fn pull(
+        log: &Logger,
+        config: &crate::Config,
+        leftovers: &mut Leftovers,
+        cutoff: Cutoff<'_>,
+        parent: &Path,
+    ) -> Result<Self, RunnerError> {
+        let (log, config, parent) = (log.clone(), config.clone(), parent.to_owned());
+        let deadline = cutoff.deadline();
+        leftovers.run_until(cutoff, "the image was pulled", move |should_stop| {
+            Self::pull_into(&log, &config, deadline, &parent, should_stop)
+        })
+    }
+
+    fn pull_into(
         log: &Logger,
         config: &crate::Config,
         deadline: JobDeadline,
         parent: &Path,
+        should_stop: &AtomicBool,
     ) -> Result<Self, RunnerError> {
         let work_dir = WorkDir::create_in(log, parent)?;
 
@@ -543,15 +557,8 @@ impl PulledImage {
         if config.blob_store.is_some() {
             crate::jail::StateDir::new(config.state_dir.clone())?.create()?;
         }
-        let (image_dir, store) = resolve_oci_image(
-            log,
-            &config.oci_image,
-            config.token.as_ref().map(AsRef::as_ref),
-            config.registry_scheme,
-            deadline,
-            work_dir.path(),
-            config.blob_store.as_ref(),
-        )?;
+        let (image_dir, store) =
+            resolve_oci_image(log, config, deadline, work_dir.path(), should_stop)?;
 
         info!(log, "Parsing OCI image config");
         let oci_image = bencher_oci::OciImage::parse_with_store(&image_dir, &store)?;
@@ -606,30 +613,22 @@ impl PulledImage {
     }
 }
 
-/// Resolve an OCI image source to a local path, and the store its config and
-/// layer blobs are in.
+/// Resolve the OCI image source of `config` to a local path, and the store its
+/// config and layer blobs are in.
 ///
 /// If the source is a local path that exists, returns it directly, with its
 /// own blobs. If the source looks like a registry reference, pulls from the
-/// registry into the provided `pull_dir`, with the blobs in `store` or, without
-/// one, beside the manifests in `pull_dir`.
-///
-/// # Arguments
-///
-/// * `oci_image` - Local path or registry reference
-/// * `token` - Optional JWT token for registry authentication
-/// * `deadline` - The Job's deadline, which the pull counts against
-/// * `pull_dir` - Directory to pull the index and manifests into
-/// * `store` - Where config and layer blobs are kept across pulls, if anywhere
-pub fn resolve_oci_image(
+/// registry into the provided `pull_dir`, with the blobs in the config's store
+/// or, without one, beside the manifests in `pull_dir`. The pull counts against
+/// the Job's `deadline`, and ends early once it `should_stop`.
+fn resolve_oci_image(
     log: &Logger,
-    oci_image: &str,
-    token: Option<&str>,
-    scheme: bencher_oci::RegistryScheme,
+    config: &crate::Config,
     deadline: JobDeadline,
     pull_dir: &Utf8Path,
-    store: Option<&BlobStore>,
+    should_stop: &AtomicBool,
 ) -> Result<(Utf8PathBuf, BlobStore), RunnerError> {
+    let oci_image = config.oci_image.as_str();
     let path = Utf8Path::new(oci_image);
 
     // If it's a local path that exists, use it directly
@@ -645,8 +644,9 @@ pub fn resolve_oci_image(
 
     // Pull into the provided directory
     let image_dir = pull_dir.join("oci-image");
-    let store = store
-        .cloned()
+    let store = config
+        .blob_store
+        .clone()
         .unwrap_or_else(|| BlobStore::of_layout(&image_dir));
 
     // Pull from registry
@@ -655,20 +655,22 @@ pub fn resolve_oci_image(
     // Create pull directory if it doesn't exist
     std::fs::create_dir_all(pull_dir)?;
 
-    info!(log, "Registry client"; "authenticated" => token.is_some());
-    let mut client = if let Some(t) = token {
-        bencher_oci::RegistryClient::with_token(t)?
+    info!(log, "Registry client"; "authenticated" => config.token.is_some());
+    let mut client = if let Some(token) = &config.token {
+        bencher_oci::RegistryClient::with_token(token.as_ref())?
     } else {
         bencher_oci::RegistryClient::new()?
     }
-    .with_scheme(scheme)
+    .with_scheme(config.registry_scheme)
     .with_timeout(deadline.remaining());
 
     let bencher_oci::PulledBlobs {
         reused,
         downloaded,
         bytes,
-    } = client.pull(&image_ref, &image_dir, &store)?;
+    } = client.pull_until(&image_ref, &image_dir, &store, &|| {
+        should_stop.load(Ordering::SeqCst)
+    })?;
     info!(log, "Image pulled";
         "image_dir" => image_dir.as_str(),
         "blob_store" => store.dir().as_str(),
@@ -757,40 +759,32 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     const FILES_LEFT: &str = "Run failed, and its files are still being removed";
 
-    // Kills a cut `runner run` that says why it failed only once all its files are gone, and one that
-    // exits before they are, or before the image is.
+    // Kills a `runner run` that says why it failed only once all its files are gone, and one that exits
+    // before they are.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failed_run_says_why_before_it_waits_for_its_files_to_be_gone() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = local_image(dir.path());
+        use crate::leftovers::tests::leave_files;
+
+        let config = crate::Config::new("no reference");
         let messages = crate::log::Messages::default();
         let log = messages.logger();
         let mut host = crate::jail::HostPreparation::new();
-        let gate = host.leftovers().gate();
-        let held = gate.lock();
+        let (release, gone) = leave_files(host.leftovers());
 
         std::thread::scope(|scope| {
-            let run = scope.spawn(|| run_on(&log, &no_time_args(), &config, host));
+            let run = scope.spawn(|| run_on(&log, &failing_args(), &config, host));
             let started = Instant::now();
             while !messages.contains(FILES_LEFT) && started.elapsed() < Duration::from_secs(10) {
                 std::thread::sleep(Duration::from_millis(5));
             }
             let has_ended = run.is_finished();
-            drop(held);
-            let ran = run.join().unwrap();
+            drop(release);
+            run.join().unwrap().unwrap_err();
 
-            assert!(messages.contains(FILES_LEFT), "{ran:?}");
+            assert!(messages.contains(FILES_LEFT));
             assert!(!has_ended, "it left its files");
-            assert!(
-                matches!(
-                    ran,
-                    Err(RunnerError::Execution(
-                        crate::error::ExecutionError::Timeout(_)
-                    ))
-                ),
-                "{ran:?}"
-            );
+            assert!(gone.load(Ordering::SeqCst));
         });
     }
 
@@ -807,12 +801,8 @@ pub(crate) mod tests {
             let messages = crate::log::Messages::default();
             let mut host = crate::jail::HostPreparation::new();
             let _never = has_step.then(|| leave_bare_step(host.leftovers()));
-            let args = RunArgs {
-                timeout_secs: u64::MAX,
-                ..no_time_args()
-            };
 
-            run_on(&messages.logger(), &args, &config, host).unwrap_err();
+            run_on(&messages.logger(), &failing_args(), &config, host).unwrap_err();
 
             assert!(!messages.contains(FILES_LEFT), "a step: {has_step}");
         }
@@ -826,8 +816,7 @@ pub(crate) mod tests {
         let config = local_image(dir.path());
         let log = crate::log::discard();
         let over = JobDeadline::start(Duration::ZERO);
-        let image =
-            PreparedImage::Local(PulledImage::pull(&log, &config, over, dir.path()).unwrap());
+        let image = PreparedImage::Local(pulled(&config, dir.path()));
         let mut host = crate::jail::HostPreparation::new();
         let gate = host.leftovers().gate();
         let held = gate.lock();
@@ -839,15 +828,16 @@ pub(crate) mod tests {
         drop(held);
     }
 
+    /// For a run with time enough, of an image that cannot run.
     #[cfg(target_os = "linux")]
-    fn no_time_args() -> RunArgs {
+    fn failing_args() -> RunArgs {
         RunArgs {
             image: String::new(),
             token: None,
             vcpus: None,
             memory: None,
             disk: None,
-            timeout_secs: 0,
+            timeout_secs: u64::MAX,
             file_paths: None,
             max_output_size: None,
             max_file_count: None,
@@ -890,9 +880,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let work = tempfile::tempdir().unwrap();
         let config = local_image(dir.path());
-        let in_time = JobDeadline::start(Duration::MAX);
-        let image =
-            PulledImage::pull(&crate::log::discard(), &config, in_time, work.path()).unwrap();
+        let image = pulled(&config, work.path());
         // Each other blob is JSON.
         let layer = std::fs::read_dir(dir.path().join("blobs/sha256"))
             .unwrap()
@@ -996,6 +984,18 @@ pub(crate) mod tests {
         crate::Config::new(dir.as_str())
     }
 
+    /// The image, pulled with time enough, with its work directory in `parent`.
+    pub(crate) fn pulled(config: &crate::Config, parent: &Path) -> PulledImage {
+        PulledImage::pull(
+            &crate::log::discard(),
+            config,
+            &mut Leftovers::default(),
+            Cutoff::local(None, JobDeadline::start(Duration::MAX)),
+            parent,
+        )
+        .unwrap()
+    }
+
     /// What a run executes of an image with this config, as `change` asks for it.
     fn resolved(
         config: &serde_json::Value,
@@ -1003,10 +1003,7 @@ pub(crate) mod tests {
     ) -> ResolvedOciConfig {
         let dir = tempfile::tempdir().unwrap();
         let config = change(local_image_with(dir.path(), &[], config));
-        let deadline = JobDeadline::start(Duration::MAX);
-        PulledImage::pull(&crate::log::discard(), &config, deadline, dir.path())
-            .unwrap()
-            .oci_config
+        pulled(&config, dir.path()).oci_config
     }
 
     // Kills an override that is ignored or added to what it replaces, an entrypoint of the CLI that keeps
@@ -1073,41 +1070,100 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_stalled_image_pull_fails_the_run_at_its_deadline() {
-        // Kills a pull the Job's deadline does not reach, which leaves the
-        // runner blocked on a stalled registry rather than failing the Job. A
-        // slow machine may meet the deadline before the registry stalls.
-        const TIMEOUT: Duration = Duration::from_millis(750);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let config = crate::Config::new(format!("{}/bench:v1", listener.local_addr().unwrap()))
-            .with_registry_scheme(bencher_oci::RegistryScheme::Http);
-        let (release, released) = mpsc::sync_channel(0);
-        let registry = std::thread::spawn(move || stall_first_response(&listener, &released));
-        let started = Instant::now();
-
-        let result = PreparedImage::prepare(
-            &crate::log::discard(),
-            &config,
-            &mut crate::jail::HostPreparation::new(),
-            None,
-            JobDeadline::start(TIMEOUT),
-        )
-        .map(drop);
-
-        let elapsed = started.elapsed();
-        drop(release);
-        registry.join().unwrap();
-        assert!(
-            matches!(
-                result,
-                Err(RunnerError::Oci(bencher_oci::OciError::PullTimeout(_)))
+    fn a_stalled_image_pull_ends_with_its_run() {
+        // Kills a pull the Job's deadline or its cancel does not reach, which
+        // leaves the runner blocked on a stalled registry rather than failing
+        // the Job, and one that then goes on by itself, which holds the runner's
+        // next Job and its exit. A slow machine may meet the deadline before the
+        // registry stalls.
+        const SOON: Duration = Duration::from_millis(750);
+        let canceled = AtomicBool::new(false);
+        for (timeout, expected) in [
+            (
+                SOON,
+                "Execution error: Benchmark timeout: the timeout ran out before the image was pulled (timeout 750ms)",
             ),
-            "{result:?}"
+            (
+                Duration::from_hours(1),
+                "Execution error: Benchmark canceled: job was canceled",
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let config = crate::Config::new(format!("{}/bench:v1", listener.local_addr().unwrap()))
+                .with_registry_scheme(bencher_oci::RegistryScheme::Http);
+            let (release, released) = mpsc::sync_channel(0);
+            let registry = std::thread::spawn(move || stall_first_response(&listener, &released));
+            let started = Instant::now();
+            let mut host = crate::jail::HostPreparation::new();
+
+            let result = std::thread::scope(|scope| {
+                if timeout > SOON {
+                    scope.spawn(|| {
+                        std::thread::sleep(SOON);
+                        canceled.store(true, Ordering::SeqCst);
+                    });
+                }
+                PreparedImage::prepare(
+                    &crate::log::discard(),
+                    &config,
+                    &mut host,
+                    Some(&canceled),
+                    JobDeadline::start(timeout),
+                )
+                .map(drop)
+            });
+            // Its exit waits for the pull.
+            drop(host);
+
+            let elapsed = started.elapsed();
+            drop(release);
+            registry.join().unwrap();
+            assert_eq!(result.unwrap_err().to_string(), expected);
+            assert!(
+                (SOON..Duration::from_secs(30)).contains(&elapsed),
+                "{elapsed:?}"
+            );
+        }
+    }
+
+    // Kills a pull on the thread that has to end at the cutoff, which the disk can hold for seconds in
+    // any call, and one whose files stay for good. A FIFO that nothing writes to stands in for the
+    // image's index here, and holds the call that opens it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pull_that_the_disk_holds_ends_at_the_cutoff_and_leaves_nothing() {
+        use nix::sys::stat::Mode;
+        use nix::unistd::mkfifo;
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let index = dir.path().join("index.json");
+        std::fs::remove_file(&index).unwrap();
+        mkfifo(&index, Mode::S_IRWXU).unwrap();
+        let parent = work.path().to_owned();
+        let (sender, ended) = mpsc::sync_channel(0);
+
+        let runner = std::thread::spawn(move || {
+            let soon = JobDeadline::start(Duration::from_millis(200));
+            let cutoff = Cutoff::local(None, soon);
+            let mut leftovers = Leftovers::default();
+            let log = crate::log::discard();
+            let image = PulledImage::pull(&log, &config, &mut leftovers, cutoff, &parent);
+            sender.send(image.map(drop)).unwrap();
+        });
+
+        let ended = ended.recv_timeout(Duration::from_secs(10));
+        assert_eq!(
+            ended
+                .expect("the index held the run")
+                .unwrap_err()
+                .to_string(),
+            "Execution error: Benchmark timeout: the timeout ran out before the image was pulled (timeout 200ms)"
         );
-        assert!(
-            (TIMEOUT..Duration::from_secs(30)).contains(&elapsed),
-            "{elapsed:?}"
-        );
+        drop(std::fs::File::options().write(true).open(index).unwrap());
+        runner.join().unwrap();
+        assert_eq!(std::fs::read_dir(work.path()).unwrap().count(), 0);
     }
 
     /// Answers the first request with a body it never finishes, holding the

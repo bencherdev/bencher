@@ -36,6 +36,10 @@ impl<'a> Cutoff<'a> {
         }
     }
 
+    pub(crate) fn deadline(self) -> JobDeadline {
+        self.deadline
+    }
+
     /// The error of a step that the cutoff ended, or none before the cutoff. `done` says what the step
     /// had yet to do, as in "the image was unpacked".
     pub(crate) fn error(self, done: &str) -> Option<RunnerError> {
