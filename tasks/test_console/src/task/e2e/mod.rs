@@ -117,14 +117,14 @@ impl E2e {
         (api_bin, cli_bin): (&Utf8Path, &Utf8Path),
         console_dir: &Utf8Path,
     ) -> anyhow::Result<()> {
-        let api_url = format!("http://127.0.0.1:{}", free_port()?);
-        let console_url = format!("http://127.0.0.1:{}", free_port()?);
-        let wrong_secret_console_url = format!("http://127.0.0.1:{}", free_port()?);
+        let (api_port, api_url) = free_port()?;
+        let (console_port, console_url) = free_port()?;
+        let (wrong_secret_console_port, wrong_secret_console_url) = free_port()?;
 
         servers.api = Some(spawn_api(
             api_bin,
             dir,
-            &api_url,
+            api_port,
             &console_url,
             &servers.api_log,
         )?);
@@ -143,7 +143,7 @@ impl E2e {
 
         servers.console = Some(spawn_console(
             console_dir,
-            &console_url,
+            console_port,
             &[
                 ("BENCHER_API_URL", &api_url),
                 ("BENCHER_RELAY_SECRET", RELAY_SECRET),
@@ -152,7 +152,7 @@ impl E2e {
         )?);
         servers.wrong_secret_console = Some(spawn_console(
             console_dir,
-            &wrong_secret_console_url,
+            wrong_secret_console_port,
             &[
                 ("BENCHER_API_URL", UNREACHABLE_API_URL),
                 ("INTERNAL_API_URL", &api_url),
@@ -411,18 +411,22 @@ fn npm_command(dir: &Utf8Path, args: &[&str]) -> Command {
     command
 }
 
-fn free_port() -> anyhow::Result<u16> {
-    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+/// A free port and its URL. The listener holds the port until its server starts, so neither another
+/// pick nor another process gets it while the seed runs.
+fn free_port() -> anyhow::Result<(TcpListener, String)> {
+    let port = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}", port.local_addr()?);
+    Ok((port, url))
 }
 
 fn spawn_api(
     api_bin: &Utf8Path,
     dir: &Utf8Path,
-    api_url: &str,
+    port: TcpListener,
     console_url: &str,
     log: &Utf8Path,
 ) -> anyhow::Result<Child> {
-    let bind_address = api_url.trim_start_matches("http://");
+    let bind_address = port.local_addr()?;
     let config = serde_json::json!({
         "console": { "url": console_url },
         "security": {
@@ -441,7 +445,7 @@ fn spawn_api(
         "database": { "file": dir.join("bencher.db") },
         "plus": {
             "oauth": {
-                "issuer": api_url,
+                "issuer": format!("http://{bind_address}"),
                 "signing_key": OAUTH_SIGNING_KEY,
                 "clients": [{
                     "id": OAUTH_CLIENT,
@@ -458,6 +462,7 @@ fn spawn_api(
         },
     });
     let log = File::create(log)?;
+    drop(port);
     Command::new(api_bin)
         .current_dir(dir)
         .env("BENCHER_CONFIG", config.to_string())
@@ -470,26 +475,27 @@ fn spawn_api(
 
 fn spawn_console(
     console_dir: &Utf8Path,
-    console_url: &str,
+    port: TcpListener,
     env: &[(&str, &str)],
     log: &Utf8Path,
 ) -> anyhow::Result<Child> {
-    let port = console_url.rsplit(':').next().context("No console port")?;
+    let mut command = console_command(console_dir, port.local_addr()?.port(), env);
     let log = File::create(log)?;
-    console_command(console_dir, port, env)
+    drop(port);
+    command
         .stdout(log.try_clone()?)
         .stderr(log)
         .spawn()
         .context("Failed to start the console")
 }
 
-fn console_command(console_dir: &Utf8Path, port: &str, env: &[(&str, &str)]) -> Command {
+fn console_command(console_dir: &Utf8Path, port: u16, env: &[(&str, &str)]) -> Command {
     let mut command = Command::new("node");
     command
         .arg("dist/server/entry.mjs")
         .current_dir(console_dir)
         .env("HOST", "127.0.0.1")
-        .env("PORT", port)
+        .env("PORT", port.to_string())
         .env(
             NODE_OPTIONS,
             node_options(std::env::var(NODE_OPTIONS).ok().as_deref()),
@@ -591,7 +597,7 @@ mod tests {
         let dir = Utf8Path::new("services/console");
         let test = Some(OsStr::new(TEST_SENTRY_DSN));
         assert_eq!(env(&npm_command(dir, &["run", "build"]), SENTRY_DSN), test);
-        assert_eq!(env(&console_command(dir, "3000", &[]), SENTRY_DSN), test);
+        assert_eq!(env(&console_command(dir, 3000, &[]), SENTRY_DSN), test);
     }
 
     // Kills a test server left at Node's 16 KB of request line and headers, one that drops the
@@ -600,7 +606,7 @@ mod tests {
     fn console_serves_the_headers_the_image_reads() {
         let dir = Utf8Path::new("services/console");
         assert!(
-            env(&console_command(dir, "3000", &[]), NODE_OPTIONS)
+            env(&console_command(dir, 3000, &[]), NODE_OPTIONS)
                 .and_then(OsStr::to_str)
                 .is_some_and(|options| options.ends_with(MAX_HTTP_HEADER_SIZE))
         );

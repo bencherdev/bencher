@@ -47,13 +47,16 @@ interface Run {
 /**
  * A page to visit on purpose: `path`, with `{uuid}` taken from the first item
  * of the first `lookup` that lists one, then each control named in `follow`
- * pressed in turn, for a page or a state no path holds.
+ * pressed in turn, for a page or a state no path holds. The run that covers the
+ * routes reloads one with `reload` once it is scanned, at each width, and
+ * counts it once the page that came back is compared.
  */
 interface Route {
 	path: string;
 	lookup?: string[];
 	follow?: string[];
 	marker: Marker;
+	reload?: boolean;
 }
 
 /** What only the state a route is for draws: an element `selector` matches, reading exactly `text` when it names one. */
@@ -157,6 +160,7 @@ const ARRIVING = "bombadil:arriving";
 const COUNTING = "bombadil:counting";
 const HISTORY = "bombadil:history";
 const RELOAD = "bombadil:reload";
+const RELOAD_DUE = "bombadil:reload-due";
 
 /** The page's requests still in flight, which the specification counts in every page. */
 const IN_FLIGHT = Symbol.for("bombadil:in-flight");
@@ -361,6 +365,7 @@ type Arriving = {
 	path: string;
 	follow: string[];
 	marker: Marker;
+	reload: boolean;
 };
 
 type Audit = {
@@ -740,7 +745,7 @@ const arriving = extract((state) =>
 	read<Arriving | null>(() => state.window.sessionStorage, ARRIVING, null),
 );
 
-/** Each route visited at each layout, as `<layout> <route index>`: at a scanned width, once its arrival was scanned. */
+/** Each route visited at each layout, as `<layout> <route index>`: at a scanned width, once its arrival was scanned, and reloaded if the route asks for it. */
 const visited = extract((state) =>
 	read<string[]>(() => state.window.sessionStorage, VISITED, []),
 );
@@ -775,6 +780,11 @@ const historyCheck = extract((state) =>
 /** The latest reload, and whether the page came back as it was. */
 const reloadCheck = extract((state) =>
 	read<ReloadCheck | null>(() => state.window.sessionStorage, RELOAD, null),
+);
+
+/** The visit just scanned that counts once its page is reloaded, as `visited` names it. */
+const reloadDue = extract((state) =>
+	read<string | null>(() => state.window.sessionStorage, RELOAD_DUE, null),
 );
 
 /** The routes not yet visited at `at`. */
@@ -972,7 +982,11 @@ const scan = registerCustomAction("scan", async (document, window) => {
 			samePath(window.location.pathname, counting.path)) &&
 		drawn
 	) {
-		count(window, counting.at);
+		if (counting.reload) {
+			window.sessionStorage.setItem(RELOAD_DUE, JSON.stringify(counting.at));
+		} else {
+			count(window, counting.at);
+		}
 	}
 });
 
@@ -1109,6 +1123,7 @@ const visit = registerCustomAction(
 			path: new URL(path, window.location.href).pathname,
 			follow: route.follow ?? [],
 			marker: route.marker,
+			reload: route.reload ?? false,
 		};
 		window.sessionStorage.setItem(ARRIVING, JSON.stringify(arriving));
 		window.location.assign(path);
@@ -1308,6 +1323,15 @@ const compareReload = registerCustomAction(
 			RELOAD,
 			JSON.stringify({ ...check, after, ok: after === check.before }),
 		);
+		const due = read<string | null>(
+			() => window.sessionStorage,
+			RELOAD_DUE,
+			null,
+		);
+		if (due) {
+			window.sessionStorage.removeItem(RELOAD_DUE);
+			count(window, due);
+		}
 	},
 );
 
@@ -1387,9 +1411,11 @@ const resize = (at: Layout): ActionTemplate => ({ SetViewport: LAYOUTS[at] });
 /**
  * A page outside the console is left at once; a visit's arrival, a return
  * through history, or a reload is checked before anything else happens; and
- * every state is scanned once, by this run or the one before it. While a route
- * is not yet visited at each width the run visits first, only visits come next,
- * so a slow machine spends its time on those and not on wandering.
+ * every state is scanned once, by this run or the one before it, and a route
+ * that asks for it reloaded after its scan, again if Bombadil gave up on the
+ * reload before it began. While a route is not yet visited at each width the run
+ * visits first, only visits come next, so a slow machine spends its time on
+ * those and not on wandering.
  */
 export const exploration = actions(() => {
 	if (outside.current) {
@@ -1406,6 +1432,9 @@ export const exploration = actions(() => {
 	}
 	if (unscanned.current) {
 		return [scan()];
+	}
+	if (reloadDue.current) {
+		return [reloadPage()];
 	}
 	if (untitled.current) {
 		return [settle()];

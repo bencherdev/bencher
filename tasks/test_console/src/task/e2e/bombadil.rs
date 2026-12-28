@@ -105,13 +105,13 @@ impl Bombadil {
         api_bin: &Utf8Path,
         console_dir: &Utf8Path,
     ) -> anyhow::Result<()> {
-        let api_url = format!("http://127.0.0.1:{}", free_port()?);
-        let console_url = format!("http://127.0.0.1:{}", free_port()?);
+        let (api_port, api_url) = free_port()?;
+        let (console_port, console_url) = free_port()?;
 
         servers.api = Some(spawn_api(
             api_bin,
             dir,
-            &api_url,
+            api_port,
             &console_url,
             &servers.api_log,
         )?);
@@ -132,7 +132,7 @@ impl Bombadil {
 
         servers.console = Some(spawn_console(
             console_dir,
-            &console_url,
+            console_port,
             &[
                 ("BENCHER_API_URL", &api_url),
                 ("BENCHER_RELAY_SECRET", RELAY_SECRET),
@@ -266,7 +266,7 @@ impl Bombadil {
                 ),
                 Outcome::Failed => anyhow::bail!("Bombadil failed as {name}: {status}"),
                 Outcome::Uncovered(missed) => anyhow::bail!(
-                    "Bombadil as {name} did not scan every route at every covered width; its trace is {trace}. Missed:\n{}",
+                    "Bombadil as {name} did not scan every route, and reload those that ask for it, at every covered width; its trace is {trace}. Missed:\n{}",
                     missed.join("\n")
                 ),
             }
@@ -275,7 +275,8 @@ impl Bombadil {
 }
 
 /// What a run as one reader is for. A reader covers its routes, visiting one after another and
-/// nothing else, before any reader wanders, so a slow machine wanders less and still covers all.
+/// reloading those that ask for it, before any reader wanders, so a slow machine wanders less and
+/// still covers all.
 #[derive(Debug, Serialize)]
 #[serde(tag = "pass", rename_all = "snake_case")]
 enum Pass {
@@ -306,7 +307,8 @@ enum Outcome {
     Violation,
     /// An error on the retry, or an exit Bombadil does not give.
     Failed,
-    /// No property violated, but these routes were not scanned at these widths.
+    /// No property violated, but these routes were not scanned, or not reloaded as they ask, at
+    /// these widths.
     Uncovered(Vec<String>),
 }
 

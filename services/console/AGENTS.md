@@ -149,17 +149,18 @@ the console's text and names, and no `{name}` of a template in the docs', where
 those words are prose and code; Back, Forward, and a reload bring a page back.
 Its route list comes from the seed
 (`tasks/test_console/src/task/e2e/seed.rs`). Each reader first covers its
-routes, visiting one after another and nothing else, and its run ends once it
+routes in turn, reloading those that ask for it, and its run ends once it
 has. Then the readers share what is left of `--time-limit` to wander: 20 seconds
 each and a part of the rest by its routes. So a slow machine wanders less, and
 the line `Every route is covered` says how many seconds it had. The run fails
 unless each reader scanned every route at 1280 and 390 px, at the route's own
 path (or where its presses led) and with the route's marker drawn, an element
-only that page or state draws; it names each route it missed. A press on a link
-to another app, such as an editor, leads nowhere, since Chrome's own question
-about it would take every later click. When 25 clicks and scrolls in a row reach
-no page all the same, the run warns and names the click before them, but passes:
-its routes are covered, and the fault is in no page. CI runs it in a job of its
+only that page or state draws, and compared the page after each reload a route
+asks for; it names each route it missed. A press on a link to another app, such
+as an editor, leads nowhere, since Chrome's own question about it would take
+every later click. When 25 clicks and scrolls in a row reach no page all the
+same, the run warns and names the click before them, but passes: its routes are
+covered, and the fault is in no page. CI runs it in a job of its
 own, Console Bombadil, which CI Success needs and Deploy does not. A reader's
 traces land in `bombadil/results/<reader>` and
 `bombadil/results/<reader>-wander`; open one with
