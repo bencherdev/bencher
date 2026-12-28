@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "호스팅된 MCP 서버로 AI 에이전트와 어시스턴트를 Bencher에 연결하여 벤치마크 데이터를 조회하고 결과를 제출하세요"
 heading: "Bencher MCP 사용 방법"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:48:00Z"
+modified: "2026-12-28T14:44:00Z"
 sortOrder: 1
 ---
 
@@ -143,7 +143,7 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 
 ### 문서 도구
 
-`search_docs`는 이 문서를 검색하여 가장 적합한 섹션을 각각의 URL과 함께 반환합니다.
+`search_docs`는 이 문서를 검색하여 가장 적합한 섹션을 각각의 URL과 함께 반환합니다. 각 결과에는 쿼리의 단어 중 포함되지 않은 단어가 표시됩니다.
 4,000자를 넘는 섹션은 잘리며, `read_docs`가 전체를 반환합니다.
 `read_docs`는 한 페이지를 Markdown으로 반환하며, URL이 `#문서-도구`처럼 섹션을 지정하면 그 섹션만 반환합니다.
 48,000자를 넘는 페이지도 잘리며, 끝에 빠진 섹션의 목록이 붙습니다. 각 섹션은 앵커로 읽을 수 있습니다.

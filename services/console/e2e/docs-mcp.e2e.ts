@@ -37,6 +37,8 @@ test("the MCP server's docs tools return the search's sections and the twins", a
 		["en", "threshold metric"],
 		// Its best section sits in a list item.
 		["en", "api-volume"],
+		// Its sections each miss a word.
+		["en", "threshold zorbtrix"],
 		["de", "schwellenwert"],
 	] as const) {
 		const answer = await request.get(
@@ -46,11 +48,14 @@ test("the MCP server's docs tools return the search's sections and the twins", a
 		const { hits } = await answer.json();
 		expect(hits.length).toBeGreaterThan(1);
 		let rest = await call(request, "search_docs", { query, lang });
-		for (const { path, title, heading, markdown } of hits) {
+		for (const { path, title, heading, markdown, missing } of hits) {
 			const url = `${seed.console_url}${path}`;
 			const name = heading ? `${title}: ${heading}` : title;
 			const whole = absolute(markdown).trimEnd();
-			const link = `[${name}](${url})\n\n`;
+			const misses = missing.length
+				? `Missing words: ${missing.map((word) => `\`${word}\``).join(", ")}\n\n`
+				: "";
+			const link = `[${name}](${url})\n\n${misses}`;
 			expect(rest.startsWith(link), `${link}${rest.slice(0, 200)}`).toBe(true);
 			rest = rest.slice(link.length);
 			if ([...whole].length > MAX_SECTION) {

@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "通过托管的 MCP 服务器将 AI 智能体和助手连接到 Bencher，以查询基准测试数据并提交结果"
 heading: "如何使用 Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:48:00Z"
+modified: "2026-12-28T14:44:00Z"
 sortOrder: 1
 ---
 
@@ -143,7 +143,7 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 
 ### 文档工具
 
-`search_docs` 搜索本文档，并返回最匹配的章节，每个章节都带有其 URL。
+`search_docs` 搜索本文档，并返回最匹配的章节，每个章节都带有其 URL。每个结果都会列出其中缺少的查询词。
 超过 4,000 个字符的章节会被截断，而 `read_docs` 会返回其全部内容。
 `read_docs` 以 Markdown 返回一个页面；如果 URL 指明了某个章节，例如 `#文档工具`，则只返回该章节。
 超过 48,000 个字符的页面也会被截断，并在末尾列出未包含的章节，每个章节都可以通过其锚点读取。

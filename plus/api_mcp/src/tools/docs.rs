@@ -25,11 +25,12 @@ const MAX_LIST_CHARS: usize = 2_000;
 /// What a cut page keeps free for its list of sections and the words around it.
 const MAX_REST_CHARS: usize = MAX_LIST_CHARS + 500;
 const NOT_HELD: &str = "This server does not hold the page, so `read_docs` cannot read it. Fetch the address from the web.\n";
-const NO_SECTIONS: &str = "No section holds every word of the query. Search again with fewer words, or with the words the docs use.";
+const NO_SECTIONS: &str =
+    "No section holds a word of the query. Search again with the words the docs use.";
 
 #[derive(Deserialize, JsonSchema)]
 struct SearchDocsInput {
-    /// 2 to 4 keywords, such as `threshold github actions`. A section matches when it holds every one.
+    /// 2 to 4 keywords, such as `threshold github actions`.
     query: String,
     /// The language to search in. English by default.
     #[serde(default)]
@@ -49,7 +50,7 @@ struct ReadDocsInput {
 pub fn search_tool(name: &'static str) -> Tool {
     Tool::new(
         name,
-        "Search the Bencher docs, and return the best sections, each with its URL. \
+        "Search the Bencher docs, and return sections, each with its URL. The best sections come first, and each names the words it misses. \
          Use it first for a question about how Bencher works: `bencher` CLI flags, thresholds, \
          benchmark harnesses, CI workflows, the REST API, error codes, or self-hosting. \
          A section over 4,000 characters is cut: the rest can hold the answer, and `read_docs` returns all of it at its URL. \
@@ -94,6 +95,7 @@ fn found(hit: Hit, origin: &str) -> String {
         title,
         heading,
         markdown,
+        missing,
     } = hit;
     let url = format!("{origin}{path}");
     let name = heading.map_or_else(|| title.clone(), |heading| format!("{title}: {heading}"));
@@ -106,7 +108,12 @@ fn found(hit: Hit, origin: &str) -> String {
     } else {
         markdown.trim_end().to_owned()
     };
-    format!("[{name}]({url})\n\n{section}")
+    let missing = if missing.is_empty() {
+        String::new()
+    } else {
+        format!("Missing words: `{}`\n\n", missing.join("`, `"))
+    };
+    format!("[{name}]({url})\n\n{missing}{section}")
 }
 
 pub fn read_tool(name: &'static str) -> Tool {

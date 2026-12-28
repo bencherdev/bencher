@@ -105,8 +105,8 @@ describe("SearchIndex", () => {
 	const index = indexOf(SECTIONS);
 
 	// Kills a search that ranks a passing mention over the page and the
-	// section the query names, or finds a section missing one of its words.
-	test("ranks the sections the query names first, and needs every word", () => {
+	// section the query names, or a section over one that holds more of its words.
+	test("ranks the sections the query names first, and those with every word", () => {
 		const hits = index.search("thresholds");
 		expect(hits.map((hit) => hit.path).slice(0, 2)).toEqual([
 			"/docs/concepts/thresholds/",
@@ -114,10 +114,334 @@ describe("SearchIndex", () => {
 		]);
 		expect(hits[0]?.score).toBe(1);
 		expect(hits.every((hit) => hit.score > 0 && hit.score <= 1)).toBe(true);
-		expect(index.search("multiple thresholds").map((hit) => hit.path)).toEqual([
+		const multiple = index.search("multiple thresholds");
+		expect(multiple[0]?.path).toBe(
 			"/docs/concepts/thresholds/#multiple-thresholds",
+		);
+		expect(multiple.map((hit) => hit.missing)).toEqual([
+			[],
+			...multiple.slice(1).map(() => ["multiple"]),
 		]);
-		expect(index.search("thresholds criterion")).toEqual([]);
+	});
+
+	// Kills a query that finds nothing for one word that a section, or every
+	// section, does not hold, and a hit that does not say which.
+	test("finds the sections that hold some of the words, and names the rest", () => {
+		const both = index.search("thresholds criterion");
+		expect(both.map((hit) => [hit.path, hit.missing])).toContainEqual([
+			"/learn/benchmarking/rust/criterion/",
+			["thresholds"],
+		]);
+		expect(both.map((hit) => [hit.path, hit.missing])).toContainEqual([
+			"/docs/concepts/thresholds/",
+			["criterion"],
+		]);
+		const one = index.search("Zorbtrix multiple thresholds");
+		expect(one.map(({ missing, ...hit }) => hit)).toEqual(
+			index.search("multiple thresholds").map(({ missing, ...hit }) => hit),
+		);
+		expect(one[0]?.missing).toEqual(["zorbtrix"]);
+	});
+
+	/** An index of one short section for each text, named by its place. */
+	const texts = (all: readonly string[], lang = "en") =>
+		indexOf(
+			all.map((m, at) => ({ u: `/docs/${at}/`, t: "Page", s: "concepts", m })),
+			lang,
+		);
+	const places = (index: SearchIndex, query: string) =>
+		index.search(query).map((hit) => Number(hit.path.split("/")[2]));
+
+	// Kills a common word that counts as much as a rare one, which finds the
+	// sections that say "the" over the one that names what the query asks for.
+	test("ranks the section with the rarer of two words first", () => {
+		const index = texts([
+			"The run of the day.",
+			"A flamegraph of one day.",
+			"The day of the run.",
+			"The runs of the day.",
+			"The end.",
+		]);
+		expect(places(index, "the flamegraph")[0]).toBe(1);
+	});
+
+	// Kills a flood of sections that hold one common word of a query, and a
+	// floor that drops a section with every word for its low score.
+	test("drops a weak section that misses a word, and none with every word", () => {
+		const long = `${"Other text about a workflow. ".repeat(60)} flamegraph`;
+		const index = texts([
+			"flamegraph ".repeat(8),
+			long,
+			...Array.from({ length: 20 }, () => "A workflow."),
+		]);
+		expect(places(index, "flamegraph")).toEqual([0, 1]);
+		expect(places(index, "flamegraph workflow")).toEqual([0, 1]);
+	});
+
+	// Kills a page's own heading answered by a heavier page that misses a word
+	// of it, as a learn post's and a command's flag's would be, even where a
+	// heavier page has the same heading.
+	test("ranks no section without a word over any that the query names", () => {
+		const named = { t: "A Post", h: "The Future of Benchmarking", m: "Soon." };
+		const index = indexOf([
+			{
+				u: "/docs/concepts/benchmarking/",
+				t: "Future of Benchmarking",
+				s: "concepts",
+				m: "Future of benchmarking.",
+			},
+			{ ...named, u: "/learn/engineering/post/#the-future", s: "learn" },
+			{ ...named, u: "/docs/concepts/post/#the-future", s: "concepts" },
+			...Array.from({ length: 9 }, (_, at) => ({
+				u: `/docs/concepts/${at}/`,
+				t: "Page",
+				s: "concepts",
+				m: "The end.",
+			})),
+		]);
+		expect(
+			index
+				.search("the future of benchmarking", { limit: 3 })
+				.map((hit) => [hit.path.split("/")[1], hit.missing]),
+		).toEqual([
+			["docs", []],
+			["learn", []],
+			["docs", ["the"]],
+		]);
+	});
+
+	// Kills a page's own long title answered by a page that misses a word of it,
+	// since a search reads the first words only.
+	test("ranks the page that a long query names first", () => {
+		const words = Array.from({ length: 18 }, (_, at) => `word${at}x`);
+		const index = indexOf(
+			[words, words.slice(1)].map((title, at) => ({
+				u: ["/learn/post/", "/docs/concepts/page/"][at] ?? "",
+				t: title.join(" "),
+				s: ["learn", "concepts"][at] ?? "",
+				m: title.join(" "),
+			})),
+		);
+		expect(index.search(words.join(" "))[0]?.path).toBe("/learn/post/");
+	});
+
+	// Kills a word still typed that counts as rare as the short word it happens
+	// to be, so the sections with any word it starts outrank the one that holds
+	// the rarer word before it.
+	test("reads a word still typed as common as the words it starts", () => {
+		const index = texts([
+			"An act.",
+			"A GitHub.",
+			...Array.from({ length: 8 }, () => "An action."),
+		]);
+		expect(places(index, "github act")[0]).toBe(1);
+	});
+
+	// Kills a word read by its start only where it is the last, and one that
+	// ranks as high by its start as a word the section holds whole.
+	test("finds any word by its start, after the word whole", () => {
+		const index = texts(["An upper boundary.", "The upper bound."]);
+		expect(places(index, "bound upper")).toEqual([1, 0]);
+		// The last word may not be whole yet, so its start counts in full.
+		expect(index.search("upper bound")[1]?.score).toBeGreaterThan(
+			index.search("bound upper")[1]?.score ?? 1,
+		);
+		expect(places(index, "bou upper")).toHaveLength(2);
+		expect(index.search("bou upper")[0]?.missing).toEqual([]);
+		// The last word may be one that no section holds.
+		expect(index.search("upper bo zorbtrix")[0]?.missing).toEqual(["zorbtrix"]);
+		// Two letters start too many words.
+		expect(index.search("bo upper").map((hit) => hit.missing)).toEqual([
+			["bo"],
+			["bo"],
+		]);
+	});
+
+	// Kills a short word that stands for its rare words, and not its common one.
+	test("finds the most common of the many words that a short word starts", () => {
+		const index = texts([
+			...Array.from({ length: 30 }, (_, at) => `The bo${at}x.`),
+			"A bozz.",
+			"Two bozz.",
+		]);
+		const found = index.search("bo", { limit: 99 }).map((hit) => hit.path);
+		expect(found).toContain("/docs/30/");
+		expect(found).toContain("/docs/31/");
+		expect(found).toHaveLength(25);
+	});
+
+	// Kills a finished word that finds the words its stem starts and it does not.
+	test("reads a finished word's start as typed, and by its stem while it is typed", () => {
+		const index = texts([
+			"Book a red flag.",
+			"A bookworm on a red flag.",
+			"Two bookings of a red flag.",
+			...Array.from({ length: 9 }, () => "The end."),
+		]);
+		const missing = (query: string) =>
+			index
+				.search(query)
+				.filter((hit) => hit.missing.length > 0)
+				.map((hit) => [hit.path, hit.missing]);
+		expect(missing("booking red flag")).toEqual([["/docs/1/", ["booking"]]]);
+		expect(missing("book red flag")).toEqual([]);
+		expect(places(texts(["A profiler."]), "profiles")).toEqual([0]);
+	});
+
+	// Kills a word that finds nothing since the docs write it in a compound, or
+	// with other letters, and one that finds other words where they hold it whole.
+	test("finds a word the docs do not hold by its end, or with one wrong letter", () => {
+		const index = texts([
+			"See the flamegraph.",
+			"Set `max_boundary_count` on port 61016.",
+			"The authentication.",
+			"An actor.",
+		]);
+		for (const [query, place] of [
+			["graph", 0],
+			["boundary", 1],
+			["authentcation", 2],
+			["authenticattion", 2],
+			["authemtication", 2],
+			["authentictaion", 2],
+			["actir", 3],
+		] as const) {
+			expect(places(index, query), query).toEqual([place]);
+		}
+		// Too short, in the middle of a word, with another first letter, or a number.
+		for (const query of [
+			"ctor",
+			"actr",
+			"lamegra",
+			"huthentication",
+			"61017",
+		]) {
+			expect(places(index, query), query).toEqual([]);
+		}
+		const held = texts(["A graph.", "See the flamegraph.", "The grape."]);
+		expect(places(held, "graph")).toEqual([0]);
+	});
+
+	// Kills a query of wrong words that reads the whole index for each.
+	test("looks for the last 4 wrong words of a query", () => {
+		const [hit] = texts([
+			"Threshold, project, measure, branch, report.",
+		]).search("threshhold projject meazure brannch repport");
+		expect(hit?.missing).toEqual(["threshhold"]);
+	});
+
+	// Kills random letters that find a section.
+	test("finds nothing for a word that is none of the docs' words", () => {
+		const index = texts(["Thresholds and alerts.", "A flame graph."]);
+		for (const query of ["asdfghjkl", "0x9f3kq7zz", "xq", "zzz qqq www"]) {
+			expect(index.search(query), query).toEqual([]);
+		}
+	});
+
+	// Kills a sentence in a script without spaces that finds nothing for one
+	// pair of its characters, a noun lost for its particle, and a longer word
+	// found by one pair alone.
+	test("finds a sentence without spaces by the words in it", () => {
+		const ja = texts(
+			["アラートのしきい値。", "ベンチマークの結果。", "ラー"],
+			"ja",
+		);
+		const [first] = ja.search("アラートを停止するには");
+		expect(first?.path).toBe("/docs/0/");
+		expect(first?.missing).toEqual(["を停止するには"]);
+		expect(places(ja, "アラートを停止するには")).toEqual([0]);
+		expect(places(ja, "カラーテ")).toEqual([]);
+		expect(ja.search("アラート カラーテ")[0]?.missing).toEqual(["カラーテ"]);
+		// A pair that no section holds is no part of what a section needs.
+		const rest = "結果の要約。";
+		const weak = texts(
+			[
+				"アラート".repeat(9),
+				`アラート${rest.repeat(99)}`,
+				...Array.from({ length: 20 }, () => rest),
+			],
+			"ja",
+		);
+		expect(places(weak, "アラートを")).toEqual([0, 1]);
+		// Half of a short word is the noun before its particle.
+		const ko = texts(["알림 요약.", "임계값."], "ko");
+		expect(ko.search("알림을 요약")[0]).toMatchObject({
+			path: "/docs/0/",
+			missing: ["을"],
+		});
+		const zh = texts(["当吞吐量下降时。", "火焰图。"], "zh");
+		expect(zh.search("怎么在吞吐量下降时收到警报")[0]).toMatchObject({
+			path: "/docs/0/",
+			missing: ["怎么在", "收到警报"],
+		});
+		// A word that repeats its own pairs, or another word's.
+		for (const query of ["ラートラートを", "アラート アラートを"]) {
+			expect(ja.search(query)[0]?.missing, query).toEqual(["を"]);
+		}
+	});
+
+	// Kills a word that no section holds and that empties or reorders the
+	// results, a section with every word that a search leaves out, and one that
+	// misses a word over a page the query names, in any mix of words.
+	test("holds for any query: an unknown word changes nothing, and every word is enough", () => {
+		let seed = 11;
+		const random = (count: number) => {
+			seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+			return seed % count;
+		};
+		const vocabulary = Array.from(
+			{ length: 60 },
+			(_, at) => `${"bcdfghklmnprstvwz"[at % 17]}${"aeiou"[at % 5]}${at}x`,
+		);
+		const pick = (count: number) =>
+			Array.from(
+				{ length: count },
+				() => vocabulary[Math.min(random(60), random(60))] ?? "",
+			);
+		const all = Array.from({ length: 300 }, () => ({
+			title: pick(1 + random(3)),
+			text: pick(3 + random(40)),
+		}));
+		const index = indexOf(
+			all.map(({ title, text }, at) => ({
+				u: `/${at % 3 ? "docs" : "learn"}/${at}/`,
+				t: title.join(" "),
+				s: at % 3 ? "concepts" : "learn",
+				m: text.join(" "),
+			})),
+		);
+		for (let round = 0; round < 300; round++) {
+			const words =
+				round % 2 ? pick(1 + random(5)) : (all[random(300)]?.title ?? []);
+			const query = words.join(" ");
+			const hits = index.search(query, { limit: 300 });
+			const whole = hits.filter((hit) => hit.missing.length === 0);
+			expect(whole.map((hit) => hit.path).sort(), query).toEqual(
+				all
+					.flatMap(({ title, text }, at) =>
+						words.every((word) => [...title, ...text].includes(word))
+							? [`/${at % 3 ? "docs" : "learn"}/${at}/`]
+							: [],
+					)
+					.sort(),
+			);
+			const named = hits.findLastIndex((hit) => hit.title === query);
+			expect(
+				hits.slice(0, named + 1).flatMap((hit) => hit.missing),
+				query,
+			).toEqual([]);
+			const at = random(words.length + 1);
+			const more = [...words.slice(0, at), "qqzqq", ...words.slice(at)];
+			expect(
+				index.search(more.join(" "), { limit: 300 }),
+				more.join(" "),
+			).toEqual(
+				hits.map((hit) => ({
+					...hit,
+					missing: expect.arrayContaining(["qqzqq"]),
+				})),
+			);
+		}
 	});
 
 	// Kills a search that finds nothing while a reader types the first character
@@ -214,13 +538,11 @@ describe("SearchIndex", () => {
 		]);
 	});
 
-	// Kills a word the reader finished typing read again by its start, and a
-	// word repeated in the query that counts twice.
-	test("reads only the last word by its start, and each word once", () => {
-		expect(index.search("crit criterion")).toEqual([]);
-		expect(index.search("criterion criterion")).toEqual(
-			index.search("criterion"),
-		);
+	// Kills a word repeated in the query that counts twice.
+	test("reads each word once", () => {
+		for (const word of ["criterion", "crit"]) {
+			expect(index.search(`${word} ${word}`), word).toEqual(index.search(word));
+		}
 	});
 
 	// Kills a generated CLI or error page that ranks over the page that explains the same words.
@@ -675,6 +997,16 @@ describe("hitsMarkdown", () => {
 				"It is possible to create multiple Thresholds with the same `bencher run` invocation.",
 				"",
 			].join("\n"),
+		);
+		// Kills a section without a word given to an agent as if it held them all.
+		expect(
+			hitsMarkdown(
+				"zorbtrix multiple xylograph",
+				indexOf(SECTIONS).search("zorbtrix multiple xylograph"),
+				"",
+			),
+		).toContain(
+			"\n- Score: 1.00\n- Missing words: `zorbtrix`, `xylograph`\n\nIt is",
 		);
 		expect(hitsMarkdown("nothing", [], "https://bencher.dev")).toBe(
 			"# Search: nothing\n\nNo sections match.\n",

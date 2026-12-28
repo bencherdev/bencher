@@ -5,6 +5,7 @@
 - **BREAKING CHANGE** A Threshold now compares a new Metric with at most the newest 8,192 Metrics of its line, also when its [`--threshold-max-sample-size`](/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size) is larger or not set. A Threshold with a larger `--threshold-min-sample-size` stays valid and never runs its test
 - All Thresholds of 1 Report together now compare its Metrics with at most 4,194,304 earlier Metrics. The first check that does not fit is skipped, with every check after it. The Report still stores its Metrics, and counts the skipped checks in a `threshold` warning
 - A Report with many iterations is now checked much faster: each Threshold reads the history of a line once, and not again for each iteration. All iterations of a Report are compared with the same results of other Reports
+- Docs search, in the Console and with the [Bencher MCP](/docs/agents/mcp-server/#docs-tools) tool `search_docs`, now finds a section that holds only some of the query's words, or a part of one, or a word with 1 wrong letter. The best sections come first, and in an answer for an agent each names the words it misses. Before, 1 word that a section did not hold hid it
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
