@@ -8,6 +8,8 @@
 use bencher_api_tests::{TestServer, TestUser, helpers::grant_project_role};
 use bencher_json::{JsonNewProject, JsonProject, JsonProjects, ParameterFilter, ProjectUuid, Url};
 use bencher_rbac::project::Role;
+use bencher_schema::schema;
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
 
 // GET /v0/projects - the list of every project is gone, signed in or not;
@@ -579,6 +581,49 @@ async fn projects_soft_delete_get_by_uuid() {
         .await
         .expect("Request failed");
     assert_eq!(get_resp.status(), StatusCode::NOT_FOUND);
+}
+
+// A soft delete renames the project, and it works too when another project has the slug that it
+// would take.
+#[tokio::test]
+async fn projects_soft_delete_past_a_taken_slug() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "projsdtaken@example.com").await;
+    let org = server.create_org(&user, "Taken Del Org").await;
+    let other = server.signup("Other User", "projsdtaker@example.com").await;
+    let other_org = server.create_org(&other, "Taker Org").await;
+
+    for is_taken in [false, true] {
+        let project = server
+            .create_project(&user, &org, "Taken Del Project")
+            .await;
+        // The last delete let go of it.
+        assert_eq!(project.slug.to_string(), "taken-del-project");
+        let deleted = format!("deleted-{}", project.uuid);
+        if is_taken {
+            let taker = server
+                .create_project(&other, &other_org, &deleted.replacen('-', " ", 1))
+                .await;
+            assert_eq!(taker.slug.to_string(), deleted);
+        }
+
+        let resp = server
+            .client
+            .delete(server.api_url(&format!("/v0/projects/{}", project.slug)))
+            .headers(server.fresh_session(&user))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT, "taken: {is_taken}");
+
+        let slug = schema::project::table
+            .filter(schema::project::uuid.eq(project.uuid))
+            .select(schema::project::slug)
+            .first::<String>(&mut server.db_conn())
+            .expect("Failed to find the deleted project");
+        assert_eq!(slug != deleted, is_taken, "{slug}");
+        assert!(slug.starts_with(&deleted), "{slug}");
+    }
 }
 
 // Second soft-delete returns 404 (idempotent)

@@ -38,7 +38,7 @@ use crate::{
     model::user::auth::AuthUser,
     resource_conflict_err, resource_not_found_err,
     schema::{self, organization as organization_table},
-    write_conn, write_transaction,
+    write_transaction,
 };
 #[cfg(feature = "plus")]
 use crate::{actor_conn, model::user::actor::ApiActor};
@@ -486,6 +486,7 @@ impl QueryOrganization {
     /// Soft-delete this organization and all its non-deleted child projects.
     /// Sets the `deleted` timestamp and replaces name/slug with valid
     /// `Deleted {uuid}` / `deleted-{uuid}` sentinels to free UNIQUE constraints.
+    /// The slug gets a suffix if another organization has it.
     ///
     /// Child projects are soft-deleted first (including search index cleanup)
     /// so the org rename can be retried if any project rename fails.
@@ -530,16 +531,25 @@ impl QueryOrganization {
                     e,
                 )
             })?;
-        diesel::update(schema::organization::table.filter(schema::organization::id.eq(self.id)))
-            .set((
-                schema::organization::deleted.eq(now),
-                schema::organization::modified.eq(now),
-                schema::organization::name.eq(deleted_name),
-                schema::organization::slug.eq(deleted_slug),
-            ))
-            .execute(write_conn!(context))
-            .and_then(touched)
-            .map_err(resource_write_err!(Organization, self))?;
+        write_transaction!(context, |conn| {
+            let deleted_slug = ok_slug!(
+                conn,
+                &deleted_name,
+                Some(deleted_slug),
+                organization,
+                QueryOrganization
+            );
+            diesel::update(schema::organization::table.filter(schema::organization::id.eq(self.id)))
+                .set((
+                    schema::organization::deleted.eq(now),
+                    schema::organization::modified.eq(now),
+                    schema::organization::name.eq(&deleted_name),
+                    schema::organization::slug.eq(&deleted_slug),
+                ))
+                .execute(conn)
+                .and_then(touched)
+        })
+        .map_err(resource_write_err!(Organization, self))?;
 
         Ok(())
     }

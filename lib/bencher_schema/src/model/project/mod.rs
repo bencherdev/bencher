@@ -696,6 +696,7 @@ impl QueryProject {
     /// Soft-delete this project: set the `deleted` timestamp and replace
     /// the name/slug with valid `Deleted {uuid}` / `deleted-{uuid}` sentinels
     /// to free the UNIQUE constraints for reuse.
+    /// The slug gets a suffix if another project has it.
     /// Also cleans up the search index (Plus feature).
     pub async fn soft_delete(
         &self,
@@ -720,6 +721,13 @@ impl QueryProject {
         })?;
         // The project's artifacts are evicted with it, so its rows hold no bytes.
         write_transaction!(context, |conn| {
+            let deleted_slug = ok_slug!(
+                conn,
+                &deleted_name,
+                Some(deleted_slug),
+                project,
+                QueryProject
+            );
             diesel::update(schema::project::table.filter(schema::project::id.eq(self.id)))
                 .set((
                     schema::project::deleted.eq(now),
