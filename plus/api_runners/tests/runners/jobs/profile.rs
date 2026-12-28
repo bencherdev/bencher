@@ -660,9 +660,11 @@ async fn a_claim_held_past_the_wait_sends_no_profile() {
         .await;
 }
 
-/// A profile sent while the server completes its job holds the job after all.
+/// A profile sent while the server completes its job, once the job's output is stored, holds the job
+/// after all.
 ///
-/// Kills: a job completed with an execution in flight, which nothing then ends.
+/// Kills: a job completed with an execution in flight, which nothing then ends, and one completed
+/// before its output is stored, which a server that stops in between leaves for its next start.
 #[tokio::test]
 async fn a_job_with_its_profile_in_flight_is_never_completed() {
     let lab = Lab::without_heartbeat_timeout("profile-overtaken").await;
@@ -671,19 +673,20 @@ async fn a_job_with_its_profile_in_flight_is_never_completed() {
     runner.measure(&[1.0]).await;
     lab.advance(LONGEST_WAIT);
 
-    let lock = lab.server.context().database.connection.lock().await;
+    let (sender, held) = oneshot::channel();
+    lab.lock_during_try(job, 1, |lock| drop(sender.send(lock)));
+    let settle = async {
+        lab.settle().await;
+        // A look that counted no try ends the wait for the lock.
+        lab.at_clock_reads(|| {});
+    };
     let overtake = async {
-        // Stored just before the job is completed under the lock.
-        for _ in 0..1000 {
-            if lab.output(job).await.is_some() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        let lock = held.await.expect("the look counts its try at the job");
+        lab.wait_for_output(job).await;
         lab.send_profile(job, runner.id);
         drop(lock);
     };
-    futures::future::join(lab.settle(), overtake).await;
+    futures::future::join(settle, overtake).await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 
     lab.advance(LONGEST_WAIT);
