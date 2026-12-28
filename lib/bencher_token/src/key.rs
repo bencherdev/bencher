@@ -26,8 +26,8 @@ use crate::{
 };
 #[cfg(feature = "plus")]
 use crate::{
-    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerArtifactClaims, RunnerOciClaims,
-    UnsubscribeClaims,
+    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RegistryCredentialClaims,
+    RegistryParent, RunnerArtifactClaims, RunnerOciClaims, UnsubscribeClaims,
 };
 
 static HEADER: LazyLock<Header> = LazyLock::new(Header::default);
@@ -138,6 +138,7 @@ impl TokenKey {
             iat: now,
             iss: self.issuer.clone(),
             sub: project_uuid,
+            user: None,
             oci: Some(OciScopeClaims {
                 repository,
                 actions,
@@ -175,6 +176,52 @@ impl TokenKey {
                 .map_err(|e| TokenError::Encode { error: e })?,
         )
         .map_err(TokenError::Parse)
+    }
+
+    /// A registry token for a push to `project`, which deletes nothing.
+    #[cfg(feature = "plus")]
+    pub fn new_oci_push(
+        &self,
+        now: DateTime,
+        project: ProjectUuid,
+        user: Option<UserUuid>,
+        ttl: u32,
+        repository: Option<String>,
+        actions: Vec<OciAction>,
+    ) -> Result<Jwt, TokenError> {
+        let (iat, exp) = issued_and_expires(now, ttl);
+        self.encode_claims(&ProjectOciTokenClaims {
+            aud: Audience::OciPush.into(),
+            exp,
+            iat,
+            iss: self.issuer.clone(),
+            sub: project,
+            user,
+            oci: Some(OciScopeClaims {
+                repository,
+                actions,
+            }),
+        })
+    }
+
+    /// A password for Docker, which gets registry tokens for `project` while `parent` works.
+    #[cfg(feature = "plus")]
+    pub fn new_registry_credential(
+        &self,
+        now: DateTime,
+        ttl: u32,
+        project: ProjectUuid,
+        parent: RegistryParent,
+    ) -> Result<Jwt, TokenError> {
+        let (iat, exp) = issued_and_expires(now, ttl);
+        self.encode_claims(&RegistryCredentialClaims {
+            aud: Audience::RegistryCredential.into(),
+            exp,
+            iat,
+            iss: self.issuer.clone(),
+            sub: project,
+            parent,
+        })
     }
 
     /// A trip to GitHub that `user` starts to link a repository to `project`.
@@ -407,6 +454,36 @@ impl TokenKey {
         }
     }
 
+    /// The claims of a registry token for a push, which no request that deletes may take.
+    #[cfg(feature = "plus")]
+    pub fn validate_oci_push(
+        &self,
+        token: &Jwt,
+        now: DateTime,
+    ) -> Result<ProjectOciClaims, TokenError> {
+        self.validate_at(
+            token,
+            Audience::OciPush,
+            now,
+            |claims: &ProjectOciTokenClaims| claims.exp,
+        )?
+        .try_into()
+    }
+
+    #[cfg(feature = "plus")]
+    pub fn validate_registry_credential(
+        &self,
+        token: &Jwt,
+        now: DateTime,
+    ) -> Result<RegistryCredentialClaims, TokenError> {
+        self.validate_at(
+            token,
+            Audience::RegistryCredential,
+            now,
+            |claims: &RegistryCredentialClaims| claims.exp,
+        )
+    }
+
     #[cfg(feature = "plus")]
     pub fn validate_oci_runner(&self, token: &Jwt) -> Result<RunnerOciClaims, TokenError> {
         let mut validation = Validation::new(ALGORITHM);
@@ -491,8 +568,9 @@ mod tests {
 
     #[cfg(feature = "plus")]
     use bencher_json::{
-        DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid,
-        ProjectUuid, RunnerUuid, UnsubscribeScope, UserUuid,
+        CiAccessUuid, DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
+        JobUuid, OAuthGrantUuid, ProjectKeyUuid, ProjectUuid, RunnerUuid, UnsubscribeScope,
+        UserKeyUuid, UserUuid,
     };
     use bencher_json::{Email, Jwt};
     use hegel::{TestCase, generators as gs};
@@ -505,7 +583,10 @@ mod tests {
         claims::PublicOciTokenClaims,
     };
     #[cfg(feature = "plus")]
-    use crate::{GitHubGrantClaims, GitHubStateClaims, RunnerArtifactClaims, UnsubscribeClaims};
+    use crate::{
+        GitHubGrantClaims, GitHubStateClaims, RegistryCredentialClaims, RegistryParent,
+        RunnerArtifactClaims, UnsubscribeClaims,
+    };
 
     use super::TokenKey;
 
@@ -540,6 +621,10 @@ mod tests {
         #[cfg(feature = "plus")]
         OciRunner,
         #[cfg(feature = "plus")]
+        OciPush,
+        #[cfg(feature = "plus")]
+        RegistryCredential,
+        #[cfg(feature = "plus")]
         GitHubState,
         #[cfg(feature = "plus")]
         GitHubGrant,
@@ -557,6 +642,10 @@ mod tests {
         Kind::OciProject,
         #[cfg(feature = "plus")]
         Kind::OciRunner,
+        #[cfg(feature = "plus")]
+        Kind::OciPush,
+        #[cfg(feature = "plus")]
+        Kind::RegistryCredential,
         #[cfg(feature = "plus")]
         Kind::GitHubState,
         #[cfg(feature = "plus")]
@@ -580,11 +669,13 @@ mod tests {
 
     /// The kinds whose constructor and validation are given `now`.
     #[cfg(feature = "plus")]
-    const GIVEN_NOW_KINDS: [Kind; 4] = [
+    const GIVEN_NOW_KINDS: [Kind; 6] = [
         Kind::GitHubState,
         Kind::GitHubGrant,
         Kind::Unsubscribe,
         Kind::RunnerArtifact,
+        Kind::OciPush,
+        Kind::RegistryCredential,
     ];
 
     impl Kind {
@@ -597,6 +688,10 @@ mod tests {
                 Self::OciProject => Audience::OciProject,
                 #[cfg(feature = "plus")]
                 Self::OciRunner => Audience::OciRunner,
+                #[cfg(feature = "plus")]
+                Self::OciPush => Audience::OciPush,
+                #[cfg(feature = "plus")]
+                Self::RegistryCredential => Audience::RegistryCredential,
                 #[cfg(feature = "plus")]
                 Self::GitHubState => Audience::GitHubState,
                 #[cfg(feature = "plus")]
@@ -624,6 +719,8 @@ mod tests {
         unsubscribe: UnsubscribeScope,
         #[cfg(feature = "plus")]
         execution: JobUuid,
+        #[cfg(feature = "plus")]
+        parent: RegistryParent,
     }
 
     fn repository() -> impl gs::PrintableGenerator<Option<String>> {
@@ -632,6 +729,16 @@ mod tests {
 
     fn actions() -> impl gs::PrintableGenerator<Vec<OciAction>> {
         gs::vecs(gs::sampled_from(vec![OciAction::Pull, OciAction::Push])).max_size(3)
+    }
+
+    #[cfg(feature = "plus")]
+    fn parents() -> [RegistryParent; 4] {
+        [
+            RegistryParent::CliGrant(OAuthGrantUuid::new()),
+            RegistryParent::UserKey(UserKeyUuid::new()),
+            RegistryParent::ProjectKey(ProjectKeyUuid::new()),
+            RegistryParent::CiAccess(CiAccessUuid::new()),
+        ]
     }
 
     fn subject(repository: Option<String>, actions: Vec<OciAction>) -> Subject {
@@ -648,6 +755,8 @@ mod tests {
             unsubscribe: UnsubscribeScope::UsageAlert,
             #[cfg(feature = "plus")]
             execution: JobUuid::new(),
+            #[cfg(feature = "plus")]
+            parent: RegistryParent::CliGrant(OAuthGrantUuid::new()),
         }
     }
 
@@ -703,11 +812,25 @@ mod tests {
                     scope,
                 },
                 #[cfg(feature = "plus")]
+                Kind::OciPush => Read {
+                    audience,
+                    subject: Some(format!("{} {:?}", self.project, Some(self.user))),
+                    lifetime,
+                    scope,
+                },
+                #[cfg(feature = "plus")]
                 Kind::OciRunner => Read {
                     audience,
                     subject: Some(self.runner.to_string()),
                     lifetime,
                     scope,
+                },
+                #[cfg(feature = "plus")]
+                Kind::RegistryCredential => Read {
+                    audience,
+                    subject: Some(format!("{} {:?}", self.project, self.parent)),
+                    lifetime,
+                    scope: None,
                 },
                 #[cfg(feature = "plus")]
                 Kind::GitHubState => Read {
@@ -796,6 +919,19 @@ mod tests {
             #[cfg(feature = "plus")]
             Kind::OciRunner => key.new_oci_runner(subject.runner, ttl, repository, actions),
             #[cfg(feature = "plus")]
+            Kind::OciPush => key.new_oci_push(
+                at(now),
+                subject.project,
+                Some(subject.user),
+                ttl,
+                repository,
+                actions,
+            ),
+            #[cfg(feature = "plus")]
+            Kind::RegistryCredential => {
+                key.new_registry_credential(at(now), ttl, subject.project, subject.parent)
+            },
+            #[cfg(feature = "plus")]
             Kind::GitHubState => key.new_github_state(at(now), ttl, subject.user, subject.project),
             #[cfg(feature = "plus")]
             Kind::GitHubGrant => {
@@ -826,6 +962,7 @@ mod tests {
 
     /// The claims a token of `kind` carries, under `audience` and expiring at `exp`, written
     /// without its constructor.
+    #[expect(clippy::too_many_lines, reason = "one arm for each kind of token")]
     fn forge(key: &TokenKey, kind: Kind, subject: &Subject, audience: Audience, exp: i64) -> Jwt {
         let (aud, iat, iss) = (audience.to_string(), exp - 1, ISSUER.to_owned());
         let oci = Some(subject.scope());
@@ -852,7 +989,7 @@ mod tests {
                 },
             ),
             #[cfg(feature = "plus")]
-            Kind::OciProject => encode(
+            Kind::OciProject | Kind::OciPush => encode(
                 key,
                 &ProjectOciTokenClaims {
                     aud,
@@ -860,6 +997,7 @@ mod tests {
                     iat,
                     iss,
                     sub: subject.project,
+                    user: (kind == Kind::OciPush).then_some(subject.user),
                     oci,
                 },
             ),
@@ -873,6 +1011,18 @@ mod tests {
                     iss,
                     sub: subject.runner,
                     oci,
+                },
+            ),
+            #[cfg(feature = "plus")]
+            Kind::RegistryCredential => encode(
+                key,
+                &RegistryCredentialClaims {
+                    aud,
+                    exp,
+                    iat,
+                    iss,
+                    sub: subject.project,
+                    parent: subject.parent,
                 },
             ),
             #[cfg(feature = "plus")]
@@ -935,6 +1085,7 @@ mod tests {
             reason = "only the Bencher Plus tokens are given the time"
         )
     )]
+    #[expect(clippy::too_many_lines, reason = "one arm for each kind of token")]
     fn validate(key: &TokenKey, kind: Kind, token: &Jwt, now: i64) -> Result<Read, TokenError> {
         let scope = |oci: OciScopeClaims| Some((oci.repository, oci.actions));
         Ok(match kind {
@@ -980,6 +1131,26 @@ mod tests {
                     audience: Some(claims.aud),
                     lifetime: Some(claims.exp - claims.iat),
                     scope: scope(claims.oci),
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::OciPush => {
+                let claims = key.validate_oci_push(token, at(now))?;
+                Read {
+                    subject: Some(format!("{} {:?}", claims.project_uuid(), claims.user)),
+                    audience: Some(claims.aud),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: scope(claims.oci),
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::RegistryCredential => {
+                let claims = key.validate_registry_credential(token, at(now))?;
+                Read {
+                    audience: Some(claims.aud),
+                    subject: Some(format!("{} {:?}", claims.sub, claims.parent)),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: None,
                 }
             },
             #[cfg(feature = "plus")]
@@ -1069,6 +1240,22 @@ mod tests {
         }
     }
 
+    // A registry credential reads back the credential that it was made with, of the same kind and
+    // with the same UUID. Kills one that names no kind, where a key's UUID could name a grant.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_registry_credential_names_its_parent() {
+        let key = key();
+        let now = at(now());
+        for parent in parents() {
+            let token = key
+                .new_registry_credential(now, 60, ProjectUuid::new(), parent)
+                .unwrap();
+            let claims = key.validate_registry_credential(&token, now).unwrap();
+            assert_eq!(claims.parent, parent);
+        }
+    }
+
     // A token passes only until it expires, except a legacy API key, whose expiry its row
     // decides. The validation that reads the system clock is given tokens that expired up to
     // a minute ago, inside the leeway the JWT library allows itself, and long ago.
@@ -1108,6 +1295,10 @@ mod tests {
     #[hegel::explicit_test_case(kind = 2usize, ttl = YEAR, after = YEAR + 1)]
     #[hegel::explicit_test_case(kind = 3usize, ttl = 3600u32, after = 3600u32)]
     #[hegel::explicit_test_case(kind = 3usize, ttl = 3600u32, after = 3601u32)]
+    #[hegel::explicit_test_case(kind = 4usize, ttl = 300u32, after = 300u32)]
+    #[hegel::explicit_test_case(kind = 4usize, ttl = 300u32, after = 301u32)]
+    #[hegel::explicit_test_case(kind = 5usize, ttl = 1800u32, after = 1800u32)]
+    #[hegel::explicit_test_case(kind = 5usize, ttl = 1800u32, after = 1801u32)]
     fn property_a_token_given_the_time_lasts_its_ttl(tc: TestCase) {
         let kind = tc.draw(gs::integers::<usize>().max_value(GIVEN_NOW_KINDS.len() - 1));
         let ttl = tc.draw(gs::integers::<u32>().max_value(YEAR));

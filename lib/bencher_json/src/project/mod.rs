@@ -38,6 +38,8 @@ pub mod perf;
 pub mod plot;
 #[cfg(feature = "plus")]
 pub mod profile;
+#[cfg(feature = "plus")]
+pub mod registry;
 pub mod report;
 pub mod testbed;
 pub mod threshold;

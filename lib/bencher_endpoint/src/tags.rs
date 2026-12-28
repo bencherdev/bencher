@@ -72,6 +72,7 @@ pub const LEFT_OUT: &[LeftOut] = &[
             "proj_ci_put",
             "proj_ci_delete",
             "proj_ci_token_post",
+            "proj_registry_credential_post",
         ],
     },
     LeftOut {

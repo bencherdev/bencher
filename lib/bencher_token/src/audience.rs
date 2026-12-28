@@ -5,6 +5,8 @@ const AUDIENCE_OCI_PUBLIC: &str = "oci_public";
 const AUDIENCE_OCI_AUTH: &str = "oci_auth";
 const AUDIENCE_OCI_PROJECT: &str = "oci_project";
 const AUDIENCE_OCI_RUNNER: &str = "oci_runner";
+const AUDIENCE_OCI_PUSH: &str = "oci_push";
+const AUDIENCE_REGISTRY_CREDENTIAL: &str = "registry_credential";
 const AUDIENCE_GITHUB_STATE: &str = "github_state";
 const AUDIENCE_GITHUB_GRANT: &str = "github_grant";
 const AUDIENCE_UNSUBSCRIBE: &str = "unsubscribe";
@@ -17,6 +19,10 @@ pub enum Audience {
     OciAuth,
     OciProject,
     OciRunner,
+    /// A project's registry token for a push alone, which deletes nothing.
+    OciPush,
+    /// The password that Docker holds, which gets [`Self::OciPush`] tokens.
+    RegistryCredential,
     GitHubState,
     GitHubGrant,
     Unsubscribe,
@@ -31,6 +37,8 @@ impl Audience {
             Self::OciAuth => AUDIENCE_OCI_AUTH,
             Self::OciProject => AUDIENCE_OCI_PROJECT,
             Self::OciRunner => AUDIENCE_OCI_RUNNER,
+            Self::OciPush => AUDIENCE_OCI_PUSH,
+            Self::RegistryCredential => AUDIENCE_REGISTRY_CREDENTIAL,
             Self::GitHubState => AUDIENCE_GITHUB_STATE,
             Self::GitHubGrant => AUDIENCE_GITHUB_GRANT,
             Self::Unsubscribe => AUDIENCE_UNSUBSCRIBE,

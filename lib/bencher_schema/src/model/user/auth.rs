@@ -1,9 +1,10 @@
-use std::{collections::HashMap, ops::Deref};
+use std::{collections::HashMap, fmt, ops::Deref};
 
 use async_trait::async_trait;
 #[cfg(feature = "plus")]
 use bencher_json::{
-    CiToken, OAuthAccessToken, OAuthScope, OAuthScopes, UserUuid, system::payment::JsonCustomer,
+    CiToken, OAuthAccessToken, OAuthGrantUuid, OAuthScope, OAuthScopes, UserKeyUuid, UserUuid,
+    system::payment::JsonCustomer,
 };
 use bencher_json::{
     DateTime, Jwt, JwtHash, Sanitize, SessionToken, SessionUuid, SignInRefusal, UserKey,
@@ -14,7 +15,9 @@ use bencher_rbac::{
     server::Permission,
     user::{OrganizationRoles, ProjectRoles},
 };
-use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, QueryResult, RunQueryDsl as _,
+};
 use dropshot::{
     ApiEndpointBodyContentType, ExtensionMode, ExtractorMetadata, HttpError, RequestContext,
     ServerContext, SharedExtractor,
@@ -43,7 +46,9 @@ use crate::{
 
 use super::QueryUser;
 #[cfg(feature = "plus")]
-use super::oauth::{authenticate, authenticate_cli, is_oauth_credential};
+use super::oauth::{
+    QueryOAuthGrant, authenticate, authenticate_cli, authenticate_cli_grant, is_oauth_credential,
+};
 
 const CROSS_ORIGIN_SESSION: &str = "A session can change state only from the console's own origin";
 const FRESH_SIGN_IN: &str = "This needs a browser session signed in within the last 10 minutes";
@@ -112,11 +117,9 @@ impl AuthUser {
                 },
                 #[cfg(feature = "plus")]
                 BearerToken::OAuth(token) => {
-                    let (mut query_user, query_grant) = authenticate_cli(context, conn, &token)?;
-                    // Server admin power only for an admin grant, and only while the user holds it.
-                    let admin = query_grant.scope.permits(OAuthScope::Admin);
-                    query_user.admin &= admin;
-                    (query_user, AuthCredential::CliGrant, None)
+                    let (query_user, query_grant) = authenticate_cli(context, conn, &token)?;
+                    let (query_user, credential) = Self::granted(query_user, &query_grant);
+                    (query_user, credential, None)
                 },
                 BearerToken::Session(cookie) => {
                     let (query_user, query_session) =
@@ -289,12 +292,22 @@ impl AuthUser {
         key: &UserKey,
     ) -> Result<(QueryUser, QueryUserKey), HttpError> {
         let key_hash = UserKeyHash::from(key);
-        let lookup = QueryUserKey::from_hash(conn, &key_hash)
+        let lookup = QueryUserKey::from_hash(conn, &key_hash);
+        Self::live_user_key(context, lookup, format_args!("hash: {key_hash}"))
+    }
+
+    /// The user and the key of a lookup, if the key still works.
+    fn live_user_key(
+        context: &ApiContext,
+        lookup: QueryResult<(QueryUser, QueryUserKey)>,
+        looked_up_by: fmt::Arguments<'_>,
+    ) -> Result<(QueryUser, QueryUserKey), HttpError> {
+        let lookup = lookup
             .optional()
             .inspect_err(|err| {
                 issue_error(
                     "Failed to lookup user key",
-                    &format!("Failed to lookup user key by hash: {key_hash}"),
+                    &format!("Failed to lookup user key by {looked_up_by}"),
                     err,
                 );
             })
@@ -333,6 +346,44 @@ impl AuthUser {
         }
 
         Ok((query_user, query_key))
+    }
+
+    /// Authenticate by a user API key's UUID, for what was made with the key: it is refused as the
+    /// key itself is.
+    #[cfg(feature = "plus")]
+    pub fn from_user_key(
+        context: &ApiContext,
+        conn: &mut DbConnection,
+        uuid: UserKeyUuid,
+    ) -> Result<Self, HttpError> {
+        let lookup = QueryUserKey::from_uuid(conn, uuid);
+        let (query_user, query_key) =
+            Self::live_user_key(context, lookup, format_args!("UUID: {uuid}"))?;
+        Self::load_inner(conn, query_user, AuthCredential::UserKey(query_key.id))
+    }
+
+    /// Authenticate by the UUID of a sign-in of the Bencher CLI, for what was made with it: it is
+    /// refused as the sign-in's access token is, and has its power.
+    #[cfg(feature = "plus")]
+    pub fn from_cli_grant(
+        context: &ApiContext,
+        conn: &mut DbConnection,
+        uuid: OAuthGrantUuid,
+    ) -> Result<Self, HttpError> {
+        let (query_user, query_grant) = authenticate_cli_grant(context, conn, uuid)?;
+        let (query_user, credential) = Self::granted(query_user, &query_grant);
+        Self::load_inner(conn, query_user, credential)
+    }
+
+    /// The user as a sign-in of the Bencher CLI acts for them.
+    #[cfg(feature = "plus")]
+    fn granted(
+        mut query_user: QueryUser,
+        query_grant: &QueryOAuthGrant,
+    ) -> (QueryUser, AuthCredential) {
+        // Server admin power only for an admin grant, and only while the user holds it.
+        query_user.admin &= query_grant.scope.permits(OAuthScope::Admin);
+        (query_user, AuthCredential::CliGrant(query_grant.uuid))
     }
 
     /// Authenticate an OAuth access token presented to the MCP server, returning its scopes.
@@ -541,7 +592,7 @@ impl AuthUser {
             #[cfg(feature = "plus")]
             AuthCredential::OAuthGrant { user_key_id } => user_key_id,
             #[cfg(feature = "plus")]
-            AuthCredential::CliGrant => None,
+            AuthCredential::CliGrant(_) => None,
             AuthCredential::Session(_) | AuthCredential::ApiToken => None,
         }
     }
@@ -626,9 +677,12 @@ impl Sanitize for AuthUser {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[expect(
-    variant_size_differences,
-    reason = "one credential a request, and a session carries what its sign-in read"
+#[cfg_attr(
+    not(feature = "plus"),
+    expect(
+        variant_size_differences,
+        reason = "one credential a request, and a session carries what its sign-in read"
+    )
 )]
 pub enum AuthCredential {
     /// A browser session, by its session cookie.
@@ -644,7 +698,7 @@ pub enum AuthCredential {
     /// The Bencher CLI's OAuth access token at the REST API, which is never a browser session.
     /// Its server admin power is already in its user's, as its grant allows.
     #[cfg(feature = "plus")]
-    CliGrant,
+    CliGrant(OAuthGrantUuid),
 }
 
 /// Charge a request to the limit of its credential.
@@ -659,7 +713,7 @@ fn charge_request(
         AuthCredential::ApiToken
         | AuthCredential::UserKey(_)
         | AuthCredential::OAuthGrant { .. }
-        | AuthCredential::CliGrant => context.rate_limiting.user_request(user),
+        | AuthCredential::CliGrant(_) => context.rate_limiting.user_request(user),
     }
 }
 

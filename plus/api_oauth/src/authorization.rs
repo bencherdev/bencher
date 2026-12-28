@@ -373,7 +373,9 @@ async fn approver(
     let auth_time = match auth_user.credential {
         AuthCredential::Session(session) => Some(session.proved),
         AuthCredential::UserKey(_) => None,
-        AuthCredential::ApiToken | AuthCredential::OAuthGrant { .. } | AuthCredential::CliGrant => {
+        AuthCredential::ApiToken
+        | AuthCredential::OAuthGrant { .. }
+        | AuthCredential::CliGrant(_) => {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsentBlocked);
             return Err(api_error(

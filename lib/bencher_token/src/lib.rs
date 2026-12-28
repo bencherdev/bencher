@@ -15,8 +15,8 @@ pub use audience::Audience;
 pub use claims::{AuthOciClaims, Claims, OciAction, OciScopeClaims, PublicOciClaims};
 #[cfg(feature = "plus")]
 pub use claims::{
-    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerArtifactClaims, RunnerOciClaims,
-    UnsubscribeClaims,
+    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RegistryCredentialClaims,
+    RegistryParent, RunnerArtifactClaims, RunnerOciClaims, UnsubscribeClaims,
 };
 pub use error::TokenError;
 pub use key::TokenKey;

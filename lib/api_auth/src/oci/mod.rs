@@ -7,7 +7,8 @@
 //!
 //! This endpoint implements the Docker Registry Auth specification.
 //! Clients authenticate using Basic auth with their deprecated Bencher API token (JWT),
-//! user API key (`bencher_user_*`), or project API key (`bencher_run_*`)
+//! user API key (`bencher_user_*`), project API key (`bencher_run_*`),
+//! or a project's registry credential (JWT)
 //! as the password, and receive a short-lived JWT for OCI operations.
 //!
 //! Authorization:
@@ -28,12 +29,12 @@ use bencher_schema::{
     context::ApiContext,
     error::issue_error,
     model::{
-        project::{QueryProject, key::QueryProjectKey},
+        project::{QueryProject, key::QueryProjectKey, registry},
         user::{QueryUser, auth::AuthUser},
     },
     public_conn,
 };
-use bencher_token::OciAction;
+use bencher_token::{OciAction, RegistryCredentialClaims};
 use chrono::Utc;
 use dropshot::{
     Body, ClientErrorStatusCode, HttpError, Query, RequestContext, UntypedBody, endpoint,
@@ -119,10 +120,11 @@ pub async fn auth_oci_token_options(
 /// OCI token endpoint (GET)
 ///
 /// Authenticates via Basic auth and returns a short-lived JWT for OCI operations.
-/// Supports three credential types:
+/// Supports four credential types:
 /// - `email:api-key-jwt`: user authentication via API token
 /// - `email:bencher_user_xxxxx`: user authentication via user API key
 /// - `project-slug-or-uuid:bencher_run_xxxxx`: project key authentication
+/// - `project-slug-or-uuid:registry-credential-jwt`: a registry credential, for a push alone
 ///
 /// If no Basic auth credentials are provided, issues a public (anonymous) OCI token.
 ///
@@ -289,6 +291,17 @@ async fn dispatch_oci_token(
     actions: Vec<OciAction>,
     credentials: Option<(String, String)>,
 ) -> Result<Jwt, HttpError> {
+    if let Some((username, password)) = &credentials
+        && let Ok(password) = password.parse::<Jwt>()
+        && let Ok(claims) = context
+            .token_key
+            .validate_registry_credential(&password, context.clock.now())
+    {
+        return registry_credential_oci_token(
+            rqctx, context, scope, username, claims, repository, actions,
+        )
+        .await;
+    }
     match credentials {
         Some((username, password)) if password.starts_with(ProjectKey::PREFIX) => {
             if let (Ok(project), Ok(project_key)) = (
@@ -469,20 +482,7 @@ async fn user_oci_token(
                 let auth_user = AuthUser::load(conn, query_user)
                     .map_err(|e| log_unauthorized_with_www_authenticate(rqctx, scope, &e))?;
 
-                query_project
-                    .try_allowed(&context.rbac, &auth_user, Permission::Create)
-                    .inspect_err(|e| {
-                        slog::info!(&rqctx.log, "OCI RBAC check failed"; "error" => %e);
-                    })
-                    .map_err(|_err| {
-                        HttpError::for_client_error(
-                            Some(OCI_ERROR_DENIED.to_owned()),
-                            ClientErrorStatusCode::FORBIDDEN,
-                            format!(
-                                "Access denied to repository: {repo_name}. You need Create permission to push.",
-                            ),
-                        )
-                    })?;
+                check_create(rqctx, &query_project, &auth_user, repo_name)?;
             }
         }
     }
@@ -491,6 +491,29 @@ async fn user_oci_token(
         .token_key
         .new_oci_auth(email.clone(), OCI_TOKEN_TTL, repository, actions)
         .map_err(|e| HttpError::for_internal_error(format!("Failed to create OCI token: {e}")))
+}
+
+/// Refuse a user who may not push to the project's repository.
+fn check_create(
+    rqctx: &RequestContext<ApiContext>,
+    query_project: &QueryProject,
+    auth_user: &AuthUser,
+    repository: &str,
+) -> Result<(), HttpError> {
+    query_project
+        .try_allowed(&rqctx.context().rbac, auth_user, Permission::Create)
+        .inspect_err(|e| {
+            slog::info!(&rqctx.log, "OCI RBAC check failed"; "error" => %e);
+        })
+        .map_err(|_err| {
+            HttpError::for_client_error(
+                Some(OCI_ERROR_DENIED.to_owned()),
+                ClientErrorStatusCode::FORBIDDEN,
+                format!(
+                    "Access denied to repository: {repository}. You need Create permission to push.",
+                ),
+            )
+        })
 }
 
 /// Create a 401 Unauthorized error with WWW-Authenticate header
@@ -608,6 +631,93 @@ async fn project_key_oci_token(
         .map_err(|e| {
             HttpError::for_internal_error(format!("Failed to create OCI project token: {e}"))
         })
+}
+
+/// Issue a token for a push to the project of a registry credential, after validating the credential
+/// that it was made with, as it is now.
+async fn registry_credential_oci_token(
+    rqctx: &RequestContext<ApiContext>,
+    context: &ApiContext,
+    scope: Option<&str>,
+    username: &str,
+    claims: RegistryCredentialClaims,
+    repository: Option<String>,
+    actions: Vec<OciAction>,
+) -> Result<Jwt, HttpError> {
+    let RegistryCredentialClaims {
+        sub: project_uuid,
+        parent,
+        ..
+    } = claims;
+    let unauthorized = |e| log_unauthorized_with_www_authenticate(rqctx, scope, &e);
+    let conn = public_conn!(context);
+    let query_project =
+        QueryProject::from_resource_id(conn, &ProjectResourceId::Uuid(project_uuid))
+            .map_err(unauthorized)?;
+    let auth_user =
+        registry::authenticate(context, conn, &query_project, parent).map_err(unauthorized)?;
+    // The credential counts as the one that it was made with: a person's, or the project's own.
+    let user_uuid = auth_user.as_ref().map(|auth_user| auth_user.user.uuid);
+    if let Some(user_uuid) = user_uuid {
+        context.rate_limiting.user_request(user_uuid)?;
+    } else {
+        context.rate_limiting.project_request(project_uuid)?;
+    }
+    if let Some(auth_user) = auth_user {
+        let repository = repository.as_deref().unwrap_or(query_project.slug.as_ref());
+        // A private project that refuses the user is answered as one that was deleted.
+        check_create(rqctx, &query_project, &auth_user, repository).map_err(|e| {
+            if query_project.is_public() {
+                e
+            } else {
+                unauthorized(e)
+            }
+        })?;
+    }
+
+    let names_project = |name: &str| {
+        name.parse::<ProjectResourceId>()
+            .is_ok_and(|resource_id| query_project.matches_resource_id(&resource_id))
+    };
+    if !names_project(username) {
+        return Err(unauthorized_with_www_authenticate(rqctx, scope));
+    }
+    if let Some(repository) = &repository
+        && !names_project(repository_project(repository))
+    {
+        return Err(HttpError::for_client_error(
+            Some(OCI_ERROR_DENIED.to_owned()),
+            ClientErrorStatusCode::FORBIDDEN,
+            "Registry credential is not authorized for the requested repository".to_owned(),
+        ));
+    }
+    if actions.contains(&OciAction::Pull) && !actions.contains(&OciAction::Push) {
+        return Err(HttpError::for_client_error(
+            Some(OCI_ERROR_DENIED.to_owned()),
+            ClientErrorStatusCode::FORBIDDEN,
+            "Registry credentials cannot be used for pull-only access. Use a runner token to pull."
+                .to_owned(),
+        ));
+    }
+
+    slog::info!(
+        &rqctx.log,
+        "Issuing OCI push token via registry credential";
+        "parent" => ?parent,
+        "project_uuid" => %project_uuid
+    );
+
+    context
+        .token_key
+        .new_oci_push(
+            context.clock.now(),
+            project_uuid,
+            user_uuid,
+            OCI_TOKEN_TTL,
+            repository,
+            actions,
+        )
+        .map_err(|e| HttpError::for_internal_error(format!("Failed to create OCI push token: {e}")))
 }
 
 /// Extract raw username and password from Basic auth header.

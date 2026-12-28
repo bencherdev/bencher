@@ -13,8 +13,8 @@ use dropshot::{Body, HttpError, RequestContext, endpoint};
 use http::Response;
 
 use crate::auth::{
-    apply_public_rate_limit, apply_user_rate_limit, extract_oci_bearer_token,
-    unauthorized_with_www_authenticate,
+    apply_project_rate_limit, apply_public_rate_limit, apply_user_rate_limit,
+    extract_oci_bearer_token, unauthorized_with_www_authenticate, validate_project_token,
 };
 use crate::error::{RegistryError, protocol_response};
 use crate::response::{APPLICATION_JSON, EMPTY_JSON_BODY, oci_cors_headers};
@@ -60,10 +60,8 @@ async fn oci_base_inner(rqctx: RequestContext<ApiContext>) -> Result<Response<Bo
     // Auth tokens (most common — authenticated Docker users), then project, then public tokens
     if let Ok(claims) = context.token_key.validate_oci_auth(&token) {
         apply_user_rate_limit(&rqctx.log, context, &claims).await?;
-    } else if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
-        context
-            .rate_limiting
-            .project_request(pk_claims.project_uuid())?;
+    } else if let Ok(pk_claims) = validate_project_token(context, &token) {
+        apply_project_rate_limit(context, &pk_claims)?;
     } else if context.token_key.validate_oci_public(&token).is_ok() {
         apply_public_rate_limit(&rqctx.log, context, &rqctx)?;
     } else {

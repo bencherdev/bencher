@@ -11,14 +11,14 @@ use std::{cell::Cell, ops::Sub};
 use bencher_api::api::Api;
 use bencher_api_tests::{
     TestServer, TestUser, bearer,
-    helpers::{oauth_resource, projects, seed_ci_token, seed_oauth_grant, seed_token},
+    helpers::{projects, seed_ci_token, seed_cli_grant, seed_token},
 };
 use bencher_endpoint::Registrar as _;
-use bencher_json::{DateTime, OAuthClientId, RunnerUuid};
+use bencher_json::{DateTime, RunnerUuid};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::ApiDescription;
-use reqwest::{Method, RequestBuilder, header::HeaderMap};
+use reqwest::{Method, RequestBuilder, Response, header::HeaderMap};
 use serde_json::{Value, json};
 
 use crate::{
@@ -241,6 +241,62 @@ async fn a_registry_token_counts_toward_the_credential_it_is_made_with() {
     }
 }
 
+// Docker holds a registry credential in place of the one that it was made with. Kills a person's push
+// that counts toward the project, a push of the project's own that counts toward a person, and a
+// request with either that counts twice or toward nobody.
+#[tokio::test]
+async fn a_registry_credential_counts_as_the_credential_it_is_made_with() {
+    let limits = Limits::new().await;
+    let Hidden { outsider, own, .. } = &limits.hidden;
+    let own: &str = own.slug.as_ref();
+    let ask = |method: &Method, path: &str, headers: HeaderMap| {
+        limits.hidden.request(method, path, headers)
+    };
+
+    for (parent, headers, expected) in [
+        ("a user key", bearer(&outsider.token), Counts::USER),
+        (
+            "the CLI's grant",
+            bearer(&limits.cli_grant(outsider)),
+            Counts::USER,
+        ),
+        (
+            "the project's key",
+            bearer(&limits.hidden.key),
+            Counts::PROJECT,
+        ),
+        ("a CI token", limits.job(), Counts::PROJECT),
+    ] {
+        let path = format!("/v0/projects/{own}/registry/credentials");
+        let (made, counts) = limits.send(ask(&Method::POST, &path, headers)).await;
+        assert_eq!(counts, expected, "a credential by {parent}");
+        let password = field(made, "password").await;
+
+        let path = format!("/v0/auth/oci/token?scope=repository:{own}:pull,push");
+        let sign_in = ask(&Method::GET, &path, HeaderMap::new()).basic_auth(own, Some(password));
+        let (signed_in, counts) = limits.send(sign_in).await;
+        assert_eq!(counts, expected, "a sign-in by {parent}");
+        let token = bearer(&field(signed_in, "token").await);
+
+        let counts = limits.count(ask(&Method::GET, "/v2/", token.clone())).await;
+        assert_eq!(counts, expected, "GET /v2/ by {parent}");
+        for (method, route, _) in registry_routes() {
+            let expected = if route.starts_with("blobs/uploads/") {
+                // An upload session is its own credential.
+                Counts::ADDRESS
+            } else if method == Method::DELETE {
+                // The token is for a push, so a deletion refuses it unread.
+                Counts::NONE
+            } else {
+                expected
+            };
+            let request = ask(&method, &format!("/v2/{own}/{route}"), token.clone());
+            let counts = limits.count(request).await;
+            assert_eq!(counts, expected, "{method} {route} by {parent}");
+        }
+    }
+}
+
 // The limit of a project's runs counts each run in it, whoever sends it. Kills a run that counts a
 // user's request toward the project's keys too, and one that no longer counts a user's run.
 #[tokio::test]
@@ -316,18 +372,8 @@ impl Limits {
     /// The access token of a sign-in with the Bencher CLI.
     #[expect(clippy::expect_used, reason = "test helper")]
     fn cli_grant(&self, user: &TestUser) -> String {
-        let grant = seed_oauth_grant(
-            &self.hidden.server,
-            user,
-            &"user".parse().expect("Invalid scopes"),
-            &oauth_resource(),
-            None,
-            DateTime::now(),
-        );
-        diesel::update(schema::oauth_grant::table.filter(schema::oauth_grant::uuid.eq(grant.uuid)))
-            .set(schema::oauth_grant::client_id.eq(OAuthClientId::bencher_cli()))
-            .execute(&mut self.hidden.server.db_conn())
-            .expect("Failed to give the grant to the CLI");
+        let scopes = "user".parse().expect("Invalid scopes");
+        let grant = seed_cli_grant(&self.hidden.server, user, &scopes, None, DateTime::now());
         grant.access_token.to_string()
     }
 
@@ -369,16 +415,32 @@ impl Limits {
     }
 
     /// Send the request, and tell what the limits counted for it.
-    #[expect(clippy::expect_used, reason = "test helper")]
     async fn count(&self, request: RequestBuilder) -> Counts {
-        request
+        let (_, counts) = self.send(request).await;
+        counts
+    }
+
+    /// The answer to the request, and what the limits counted for it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn send(&self, request: RequestBuilder) -> (Response, Counts) {
+        let response = request
             .header("X-Forwarded-For", REMOTE_IP)
             .send()
             .await
             .expect("Request failed");
         let counted = Counts::of(&self.hidden.server);
-        counted - self.counted.replace(counted)
+        (response, counted - self.counted.replace(counted))
     }
+}
+
+/// The text of the field in the answer's body.
+#[expect(clippy::expect_used, reason = "test helper")]
+async fn field(response: Response, name: &str) -> String {
+    let body: Value = response.json().await.expect("Failed to parse the body");
+    body.get(name)
+        .and_then(Value::as_str)
+        .expect("No such field")
+        .to_owned()
 }
 
 /// How many requests, and runs, the limits counted.

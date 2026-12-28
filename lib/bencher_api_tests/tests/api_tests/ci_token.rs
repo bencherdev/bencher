@@ -20,7 +20,7 @@ use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 
 /// The operations that take a CI token, for its own project.
-pub(super) const ALLOWED: [&str; 10] = [
+pub(super) const ALLOWED: [&str; 11] = [
     "proj_artifact_upload_get",
     "proj_artifact_upload_patch",
     "proj_artifact_upload_post",
@@ -29,6 +29,8 @@ pub(super) const ALLOWED: [&str; 10] = [
     ARCHIVE,
     "proj_branches_get",
     "proj_job_get",
+    // It is good for a push to the project's images alone.
+    "proj_registry_credential_post",
     "proj_report_get",
     "project_get",
     "run_post",

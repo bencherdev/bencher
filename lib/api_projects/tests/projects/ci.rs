@@ -15,14 +15,14 @@ use bencher_api_tests::{
         self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, job_claims, key_set,
         run_out,
     },
-    helpers::{github_client, grant_project_role, seed_ci_token, seed_oauth_grant, set_visibility},
+    helpers::{github_client, grant_project_role, seed_ci_token, seed_cli_grant, set_visibility},
     oci::create_oci_manifest,
     session_cookie,
 };
 use bencher_json::{
     CiToken, CiTokenHash, DateTime, GitHubInstallationId, GitHubRepositoryId, JobStatus,
     JsonArtifact, JsonArtifactUpload, JsonBranch, JsonBranches, JsonJob, JsonProject, JsonReport,
-    Jwt, OAuthClientId, Priority, ReportUuid, RepositoryUrl, SessionToken, Sha256,
+    Jwt, Priority, ReportUuid, RepositoryUrl, SessionToken, Sha256,
     project::{
         Visibility,
         ci::{CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonProjectCi},
@@ -356,19 +356,16 @@ impl Setup {
 
     /// The Bencher CLI's sign-in of the leader.
     fn cli_sign_in(&self) -> String {
-        let grant = seed_oauth_grant(
+        seed_cli_grant(
             &self.server,
             &self.leader,
             &"user".parse().expect("Invalid scope"),
-            &"http://localhost:6610".parse().expect("Invalid resource"),
             None,
             self.clock.now(),
-        );
-        diesel::update(schema::oauth_grant::table.filter(schema::oauth_grant::uuid.eq(grant.uuid)))
-            .set(schema::oauth_grant::client_id.eq(OAuthClientId::bencher_cli()))
-            .execute(&mut self.server.db_conn())
-            .expect("Failed to make the sign-in the CLI's");
-        grant.access_token.as_ref().to_owned()
+        )
+        .access_token
+        .as_ref()
+        .to_owned()
     }
 
     /// The claims of a push job of the approved repository, with each of `changes` in place of its

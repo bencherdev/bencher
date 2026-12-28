@@ -61,6 +61,19 @@ impl QueryUserKey {
             .first::<(QueryUser, Self)>(conn)
     }
 
+    /// [`Self::from_hash`] by the key's UUID, for what was made with the key.
+    #[cfg(feature = "plus")]
+    pub fn from_uuid(
+        conn: &mut DbConnection,
+        uuid: UserKeyUuid,
+    ) -> diesel::QueryResult<(QueryUser, Self)> {
+        schema::user_key::table
+            .inner_join(schema::user::table)
+            .filter(schema::user_key::uuid.eq(uuid))
+            .select((schema::user::all_columns, schema::user_key::all_columns))
+            .first::<(QueryUser, Self)>(conn)
+    }
+
     pub fn revoke(
         conn: &mut DbConnection,
         key_id: UserKeyId,

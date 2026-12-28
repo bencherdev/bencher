@@ -34,6 +34,7 @@ pub mod metrics;
 pub mod perf;
 pub mod plots;
 pub mod projects;
+mod registry;
 pub mod reports;
 mod search;
 pub mod testbeds;
@@ -129,17 +130,19 @@ impl bencher_endpoint::Registrar for Api {
             api_description.register(github::github_webhook_post)?;
         }
 
-        // CI access
+        // CI access, and the registry credentials that a job pushes with
         #[cfg(feature = "plus")]
         {
             if http_options {
                 api_description.register(ci::proj_ci_options)?;
                 api_description.register(ci::proj_ci_tokens_options)?;
+                api_description.register(registry::proj_registry_credentials_options)?;
             }
             api_description.register(ci::proj_ci_get)?;
             api_description.register(ci::proj_ci_put)?;
             api_description.register(ci::proj_ci_delete)?;
             api_description.register(ci::proj_ci_token_post)?;
+            api_description.register(registry::proj_registry_credential_post)?;
         }
 
         // Console

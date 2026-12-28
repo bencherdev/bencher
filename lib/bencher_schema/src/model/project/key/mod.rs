@@ -64,6 +64,12 @@ impl QueryProjectKey {
             .first::<Self>(conn)
     }
 
+    /// Whether the key is neither revoked nor expired.
+    #[cfg(feature = "plus")]
+    pub fn is_live(&self, now: DateTime) -> bool {
+        self.revoked.is_none() && self.expiration.timestamp() > now.timestamp()
+    }
+
     pub fn revoke(
         conn: &mut DbConnection,
         key_id: ProjectKeyId,

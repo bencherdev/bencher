@@ -881,6 +881,12 @@
           "method": "POST",
           "path": "/v0/projects/{project}/ci/tokens",
           "summary": "Create a CI token for a project"
+        },
+        {
+          "operation_id": "proj_registry_credential_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/registry/credentials",
+          "summary": "Create a registry credential for a project"
         }
       ]
     },

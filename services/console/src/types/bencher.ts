@@ -4004,6 +4004,16 @@ export interface JsonPubProjectKey {
 	name: ResourceName;
 }
 
+/** What Docker signs in to the registry with, to push to one project's repositories. */
+export interface JsonRegistryCredential {
+	/** The registry's host, with its port if it has one. */
+	registry: NonEmpty;
+	username: Slug;
+	password: Jwt;
+	creation: string;
+	expiration: string;
+}
+
 /** Counts for a single iteration of a report. */
 export interface JsonReportIterationCounts {
 	/**

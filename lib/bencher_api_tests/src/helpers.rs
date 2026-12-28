@@ -795,6 +795,24 @@ pub fn seed_oauth_grant(
     }
 }
 
+/// Seed a sign-in of the Bencher CLI for `user`, as [`seed_oauth_grant`] seeds an outside app's.
+#[expect(clippy::expect_used, reason = "test helper updating an OAuth grant")]
+pub fn seed_cli_grant(
+    server: &TestServer,
+    user: &TestUser,
+    scopes: &OAuthScopes,
+    user_key: Option<UserKeyUuid>,
+    now: DateTime,
+) -> TestOAuthGrant {
+    let resource = "http://localhost:6610".parse().expect("Invalid resource");
+    let grant = seed_oauth_grant(server, user, scopes, &resource, user_key, now);
+    diesel::update(schema::oauth_grant::table.filter(schema::oauth_grant::uuid.eq(grant.uuid)))
+        .set(schema::oauth_grant::client_id.eq(OAuthClientId::bencher_cli()))
+        .execute(&mut server.db_conn())
+        .expect("Failed to make the grant the CLI's");
+    grant
+}
+
 /// Give a user a role on a project directly in the database, since the API stores only the
 /// Maintainer role.
 #[expect(clippy::expect_used, reason = "test helper granting a project role")]
