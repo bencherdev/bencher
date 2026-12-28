@@ -74,16 +74,17 @@ RUN --mount=type=secret,id=s3_access_key_id,required=false \
 
 # Build the first-party code. Dependencies are already compiled above; sccache restores any
 # unchanged first-party crates so only what actually changed is recompiled.
+# Only the binary is needed later, and `target` in the layer would slow the export of the build cache.
 COPY . .
 RUN --mount=type=secret,id=s3_access_key_id,required=false \
     --mount=type=secret,id=s3_secret_access_key,required=false \
     AWS_ACCESS_KEY_ID="$(cat /run/secrets/s3_access_key_id 2>/dev/null || true)" \
     AWS_SECRET_ACCESS_KEY="$(cat /run/secrets/s3_secret_access_key 2>/dev/null || true)" \
     cargo build --release -p bencher_api --bin api \
-    && (sccache --show-stats || true)
+    && (sccache --show-stats || true) \
+    && install -D target/release/api /usr/lib/bencher/api \
+    && rm -r target
 
-WORKDIR /usr/lib/bencher
-RUN cp /usr/src/bencher/target/release/api api
 WORKDIR /var/lib/bencher/data
 
 # https://github.com/GoogleContainerTools/distroless/blob/main/cc/README.md
