@@ -1089,6 +1089,7 @@ async fn an_answer_says_what_the_person_approved() {
 
     // The same repository by a new name, which only its ID tells
     world.write(&QueryProjectSetup {
+        repository_url: Some(github_url("acme/renamed").parse().unwrap()),
         repository_id: Some(1.try_into().unwrap()),
         modified: at(NOW + 1),
         ..approval
@@ -1142,9 +1143,13 @@ async fn what_an_approval_says_is_of_its_own_repository() {
         ..world.approval(&bare, ELSEWHERE)
     });
     world.link(&bare, 1, "acme/widgets");
+    let mirrored = world.project("Mirrored").await;
+    world.set_up(&mirrored, ELSEWHERE);
+    world.link(&mirrored, 1, "acme/widgets");
     for (project, repository) in [
         (&elsewhere, Value::Null),
         (&bare, json!(github_url("acme/widgets"))),
+        (&mirrored, json!(github_url("acme/widgets"))),
     ] {
         let setup = world.setup(project, NOBODY).await;
         assert_eq!(setup["repository"], repository, "{setup}");
@@ -1154,8 +1159,10 @@ async fn what_an_approval_says_is_of_its_own_repository() {
     }
     let widgets = github_url("acme/widgets");
     let list = world.list(&world.ada, known(&widgets, "1")).await.ok();
-    assert_eq!(slugs(&list), ["bare"]);
-    assert!(list[0].get("directory").is_none(), "{list}");
+    assert_eq!(slugs(&list), ["bare", "mirrored"]);
+    for setup in list.as_array().unwrap() {
+        assert!(setup.get("directory").is_none(), "{list}");
+    }
 }
 
 // Kills a list that has another directory than the setup of the same project, because the two
@@ -1176,8 +1183,7 @@ async fn the_list_and_the_setup_say_the_same_of_a_renamed_repository() {
         let name = case.replace('/', " ");
         let project = world.project(&name).await;
         world.write(&QueryProjectSetup {
-            // Each grant writes the ID
-            repository_id: has_access.then(|| 1.try_into().unwrap()),
+            repository_id: Some(1.try_into().unwrap()),
             ..world.approval(&project, &old)
         });
         if has_access {
@@ -1192,10 +1198,7 @@ async fn the_list_and_the_setup_say_the_same_of_a_renamed_repository() {
         assert_eq!(setup["lookup"], "only", "{case}");
         assert_eq!(list.as_array().map(Vec::len), Some(1), "{case}");
         assert_eq!(list[0].get("directory"), setup.get("directory"), "{case}");
-        // The old name alone tells nobody that a link by the new one is the same repository
-        let is_told = has_access || named_as == "acme/widgets";
-        let directory = is_told.then(|| json!("services/gateway"));
-        assert_eq!(setup.get("directory"), directory.as_ref(), "{case}");
+        assert_eq!(setup["directory"], "services/gateway", "{case}");
         diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
             .set(schema::project::deleted.eq(Some(at(NOW))))
             .execute(&mut world.server.db_conn())

@@ -29,7 +29,7 @@ use bencher_schema::{
             QueryProject,
             ci_access::{OtherRepositoryHeld, QueryCiAccess},
             linked_repository::QueryLinkedRepository,
-            project_setup::QueryProjectSetup,
+            project_setup::{Followed, ProjectRepository, QueryProjectSetup, SetupBefore},
         },
         user::auth::{AuthUser, BearerToken},
     },
@@ -198,6 +198,7 @@ async fn put_inner(
         auth_user.user.id,
         now,
     );
+    let host = context.github_actions.host();
     let issuer = context.github_actions.issuer();
     let held: QueryResult<_> = write_transaction!(context, |conn| {
         let held =
@@ -205,9 +206,13 @@ async fn put_inner(
         if held.is_some() {
             return Ok(held);
         }
+        // The link takes the place of what says which repository the setup is of
+        let before = SetupBefore::read(conn, host, issuer, query_project.id, now)?;
         link.replace(conn)?;
         QueryCiAccess::prove_by(conn, &link, now)?;
-        QueryProjectSetup::link(conn, query_project.id, now)?;
+        if let Some((before, linked)) = before.zip(ProjectRepository::of_link(host, &link)) {
+            before.follow(conn, host, &linked, Followed::Link, now)?;
+        }
         diesel::update(
             schema::project::table
                 .filter(schema::project::id.eq(query_project.id))
@@ -257,11 +262,15 @@ async fn delete_inner(
     auth_user: &AuthUser,
 ) -> Result<(), HttpError> {
     let query_project = is_allowed(context, &path_params.project, auth_user).await?;
-    write_transaction!(context, |conn| QueryLinkedRepository::delete(
-        conn,
-        query_project.id
-    ))
-    .map_err(resource_conflict_err!(LinkedRepository, query_project))?;
+    let now = context.clock.now();
+    let host = context.github_actions.host();
+    let deleted: QueryResult<_> = write_transaction!(context, |conn| {
+        if let Some(link) = QueryLinkedRepository::get(conn, query_project.id)? {
+            QueryProjectSetup::unlink(conn, host, &link, now)?;
+        }
+        QueryLinkedRepository::delete(conn, query_project.id)
+    });
+    deleted.map_err(resource_conflict_err!(LinkedRepository, query_project))?;
     Ok(())
 }
 

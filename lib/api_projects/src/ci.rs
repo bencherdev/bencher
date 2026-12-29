@@ -24,10 +24,10 @@ use bencher_schema::{
         project::{
             ProjectId, QueryProject,
             ci_access::{
-                CiGrant, CiGrantRead, HeldBy, NoCiGrant, NoCiToken, OtherRepository,
-                OtherRepositoryHeld, QueryCiAccess, is_loopback,
+                CiGrant, CiGrantRead, GitHubRepositoryNow, HeldBy, NoCiGrant, NoCiToken,
+                OtherRepository, OtherRepositoryHeld, QueryCiAccess, is_loopback,
             },
-            project_setup::{QueryProjectSetup, SetupBefore},
+            project_setup::{Followed, ProjectRepository, QueryProjectSetup, SetupBefore},
         },
         stored_json::StoredJson,
         user::auth::{AuthUser, BearerToken},
@@ -171,12 +171,26 @@ async fn put_inner(
         .map_err(resource_not_found_err!(CiAccess, query_project))?;
         (approved.repository_id, approved.owner_id) = claims.unzip();
     }
+    let read = CiGrant::read(context, Some(query_project.id), &auth_user.user, &approved).await?;
+    if let Err(NoCiGrant::RepositoryMoved(repository)) = &read {
+        // The person's next press is by this name
+        let actions = &context.github_actions;
+        let now = context.clock.now();
+        write_transaction!(context, |conn| QueryProjectSetup::rename(
+            conn,
+            actions.host(),
+            actions.issuer(),
+            query_project.id,
+            repository,
+            Some(&approved.repository),
+            now
+        ))
+        .map_err(resource_write_err!(CiAccess, query_project))?;
+    }
     let CiGrantRead {
         grant,
         is_answered: _,
-    } = CiGrant::read(context, Some(query_project.id), &auth_user.user, &approved)
-        .await?
-        .map_err(|reason| no_grant(context, &approved, reason))?;
+    } = read.map_err(|reason| no_grant(context, &approved, reason))?;
 
     let other = if approved.replace {
         OtherRepository::Replace
@@ -189,6 +203,7 @@ async fn put_inner(
         context,
         query_project.id,
         &grant,
+        &approved.repository,
         other,
         now
     ))
@@ -216,24 +231,26 @@ fn claims(
     QueryCiAccess::claims(conn, query_project.id, issuer, name)
 }
 
-/// Give the repository access, and let the project's setup follow it, if it has one.
+/// Give the repository, which the person `approved` by this name, access, and let the project's setup
+/// follow it, if it has one.
 fn give(
     conn: &mut DbConnection,
     context: &ApiContext,
     project_id: ProjectId,
     grant: &CiGrant,
+    approved: &GitHubRepositoryName,
     other: OtherRepository,
     now: DateTime,
 ) -> QueryResult<Result<QueryCiAccess, OtherRepositoryHeld>> {
     let actions = &context.github_actions;
     let host = actions.host();
     // The grant can end the access that knows the ID of the setup's repository
-    let before = SetupBefore::read(conn, host, project_id)?;
+    let before = SetupBefore::read(conn, host, actions.issuer(), project_id, now)?;
     let granted = QueryCiAccess::grant(conn, project_id, grant, other, now)?;
-    if let Some(before) = before
-        && granted.is_ok()
+    if granted.is_ok()
+        && let Some((before, repository)) = before.zip(ProjectRepository::of_grant(host, grant))
     {
-        before.follow_grant(conn, host, grant, now)?;
+        before.follow(conn, host, &repository, Followed::Grant { approved }, now)?;
     }
     Ok(granted)
 }
@@ -428,6 +445,7 @@ async fn exchange(
     let token = CiToken::generate();
     let expiration = write_transaction!(context, |conn| QueryCiAccess::exchange(
         conn,
+        actions.host(),
         query_project.id,
         issuer,
         &job,
@@ -575,7 +593,7 @@ fn no_grant(context: &ApiContext, approved: &JsonNewCiAccess, reason: NoCiGrant)
                 "GitHub at ({host}) shows this server no public repository ({repository}). If it is private, link it to the project with the GitHub App, or use an API key in CI."
             ),
         ),
-        NoCiGrant::RepositoryMoved(full_name) => api_error(
+        NoCiGrant::RepositoryMoved(GitHubRepositoryNow { full_name, .. }) => api_error(
             ErrorCode::CiRepositoryMoved,
             format!(
                 "The GitHub repository ({repository}) is now ({full_name}), which has another owner. To give it CI access, give it to ({full_name}) by that name."

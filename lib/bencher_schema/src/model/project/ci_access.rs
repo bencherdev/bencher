@@ -25,7 +25,10 @@ use dropshot::HttpError;
 use url::{Host, Url};
 
 #[cfg(feature = "plus")]
-use super::{ProjectId, github_link::GitHubLinking, linked_repository::QueryLinkedRepository};
+use super::{
+    ProjectId, github_link::GitHubLinking, linked_repository::QueryLinkedRepository,
+    project_setup::QueryProjectSetup,
+};
 #[cfg(feature = "plus")]
 use crate::{
     auth_conn,
@@ -109,7 +112,11 @@ impl QueryCiAccess {
                 .is_none_or(|expiration| now.timestamp() < expiration.timestamp())
     }
 
-    fn is_of(&self, issuer: &GitHubActionsIssuer, repository_id: GitHubRepositoryId) -> bool {
+    pub(super) fn is_of(
+        &self,
+        issuer: &GitHubActionsIssuer,
+        repository_id: GitHubRepositoryId,
+    ) -> bool {
         self.issuer == *issuer && self.repository_id == repository_id
     }
 
@@ -139,8 +146,8 @@ impl QueryCiAccess {
     }
 
     /// Both IDs of the project's newest access with this issuer and this name, live or ended. They
-    /// are claims, as in a request. None when that access ended because the owner changed: the owner
-    /// that it has is the old one.
+    /// are claims, as in a request. None when that access, or a newer one of the same repository,
+    /// ended because the owner changed: the owner that it has is the old one.
     pub fn claims(
         conn: &mut DbConnection,
         project_id: ProjectId,
@@ -155,9 +162,31 @@ impl QueryCiAccess {
             .select(Self::as_select())
             .first(conn)
             .optional()?;
-        Ok(access
-            .filter(|access| access.end_reason != Some(CiAccessEnd::OwnerChanged))
-            .map(|access| (access.repository_id, access.owner_id)))
+        let Some(access) = access else {
+            return Ok(None);
+        };
+        let newest = Self::newest(conn, project_id)?;
+        let has_new_owner = [Some(&access), newest.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|ended| {
+                ended.is_of(issuer, access.repository_id)
+                    && ended.end_reason == Some(CiAccessEnd::OwnerChanged)
+            });
+        Ok((!has_new_owner).then_some((access.repository_id, access.owner_id)))
+    }
+
+    /// Give the access, which gives no job a token any more, the repository's name of today.
+    pub(super) fn write_full_name(
+        &self,
+        conn: &mut DbConnection,
+        full_name: &GitHubRepositoryName,
+    ) -> QueryResult<()> {
+        diesel::update(schema::ci_access::table.find(self.id))
+            .set(schema::ci_access::full_name.eq(full_name))
+            .execute(conn)
+            .and_then(touched)
+            .map(drop)
     }
 
     /// The project's access that has not ended, which may have run out unused.
@@ -284,10 +313,11 @@ impl QueryCiAccess {
 
     /// Give the job `token` through the project's access, and return when the token expires. The
     /// access is judged as it is now, whatever a caller read before, and ends here if the
-    /// repository has another owner. So a caller wraps this in a transaction, which commits a
-    /// refusal too.
+    /// repository has another owner, whose name the project's rows then have. So a caller wraps this
+    /// in a transaction, which commits a refusal too.
     pub fn exchange(
         conn: &mut DbConnection,
+        host: &GitHubHost,
         project_id: ProjectId,
         issuer: &GitHubActionsIssuer,
         job: &GitHubActionsClaims,
@@ -300,6 +330,8 @@ impl QueryCiAccess {
         if let Some(refusal) = access.refusal(conn, job)? {
             if matches!(refusal, NoCiToken::OwnerChanged(_)) {
                 access.end(conn, CiAccessEnd::OwnerChanged, now)?;
+                let repository = GitHubRepositoryNow::of_job(job);
+                QueryProjectSetup::rename(conn, host, issuer, project_id, &repository, None, now)?;
             }
             return Ok(Err(refusal));
         }
@@ -321,6 +353,7 @@ impl QueryCiAccess {
             ))
             .execute(conn)
             .and_then(touched)?;
+        QueryProjectSetup::name(conn, host, project_id, job.repository_id, &job.repository);
         Ok(Ok(insert_token.expiration))
     }
 
@@ -770,7 +803,11 @@ impl CiGrant {
             if full_name.has_owner_of(&approved.repository) {
                 Ok(grant(repository_id, owner_id, full_name, true))
             } else {
-                Err(NoCiGrant::RepositoryMoved(full_name))
+                Err(NoCiGrant::RepositoryMoved(GitHubRepositoryNow {
+                    id: repository_id,
+                    owner_id,
+                    full_name,
+                }))
             }
         };
 
@@ -875,8 +912,12 @@ impl LinkedNow {
             full_name,
         } = self;
         if link.full_name != *full_name {
-            link.write_full_name(write_conn!(context), full_name)
-                .map_err(resource_conflict_err!(LinkedRepository, link.project_id))?;
+            link.write_full_name(
+                write_conn!(context),
+                context.github_actions.host(),
+                full_name,
+            )
+            .map_err(resource_conflict_err!(LinkedRepository, link.project_id))?;
         }
         Ok(())
     }
@@ -964,7 +1005,28 @@ pub enum NoCiGrant {
     /// name.
     LinkedByAnotherName,
     /// GitHub has the approved repository under this name now, of another owner.
-    RepositoryMoved(GitHubRepositoryName),
+    RepositoryMoved(GitHubRepositoryNow),
+}
+
+/// A repository as GitHub names it now.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubRepositoryNow {
+    pub id: GitHubRepositoryId,
+    pub owner_id: GitHubOwnerId,
+    pub full_name: GitHubRepositoryName,
+}
+
+#[cfg(feature = "plus")]
+impl GitHubRepositoryNow {
+    /// The repository that GitHub signed for the job.
+    fn of_job(job: &GitHubActionsClaims) -> Self {
+        Self {
+            id: job.repository_id,
+            owner_id: job.owner_id,
+            full_name: job.repository.clone(),
+        }
+    }
 }
 
 /// Why the server gives a job no token.

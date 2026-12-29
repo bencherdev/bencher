@@ -10,6 +10,7 @@ use bencher_schema::{
         project::{
             QueryProject,
             ci_access::{CiGrant, CiGrantRead, OtherRepository, QueryCiAccess},
+            linked_repository::QueryLinkedRepository,
             project_setup::{
                 ApprovedRepository, QueryProjectSetup, SetupApproval, SetupBefore, github_name,
                 github_url,
@@ -21,6 +22,7 @@ use bencher_schema::{
             oauth_setup::QueryOAuthSetup,
         },
     },
+    resource_not_found_err,
 };
 use dropshot::HttpError;
 use slog::Logger;
@@ -90,6 +92,10 @@ impl Redemption {
         let ids = claim
             .filter(|_| name.is_some())
             .map(|claim| (claim.id, claim.owner_id));
+        let project_id = match &place {
+            SetupPlace::Existing(query_project) => Some(query_project.id),
+            SetupPlace::New { .. } => None,
+        };
         let read = if let Some(repository) = name {
             let (repository_id, owner_id) = ids.unzip();
             let approved = JsonNewCiAccess {
@@ -97,10 +103,6 @@ impl Redemption {
                 repository_id,
                 owner_id,
                 replace: false,
-            };
-            let project_id = match &place {
-                SetupPlace::Existing(query_project) => Some(query_project.id),
-                SetupPlace::New { .. } => None,
             };
             CiGrant::read(context, project_id, query_user, &approved)
                 .await?
@@ -110,10 +112,20 @@ impl Redemption {
         };
         let is_answered = read.as_ref().is_some_and(|read| read.is_answered);
         let grant = read.map(|CiGrantRead { grant, .. }| grant);
-        // A repository that was renamed under its owner has the access by its new name.
+        // A repository that was renamed under its owner has the access by its new name. With no
+        // access, the GitHub App has kept the name of a linked one up to date, and git has not.
+        let linked = if let (None, Some(project_id)) = (&grant, project_id) {
+            QueryLinkedRepository::get_connected(auth_conn!(context), project_id)
+                .map_err(resource_not_found_err!(LinkedRepository, project_id))?
+                .filter(|link| ids.is_some_and(|(id, _)| link.repository_id == id))
+        } else {
+            None
+        };
         let url = grant
             .as_ref()
-            .and_then(|grant| github_url(host, &grant.full_name))
+            .map(|grant| &grant.full_name)
+            .or(linked.as_ref().map(|link| &link.full_name))
+            .and_then(|full_name| github_url(host, full_name))
             .unwrap_or_else(|| chosen.clone());
         let shows_url = match &place {
             SetupPlace::Existing(_) => false,
@@ -191,7 +203,7 @@ impl Redemption {
         // The access that this gives can end the one that knows the ID of the setup's repository
         let actions = &context.github_actions;
         let (host, issuer) = (actions.host(), actions.issuer());
-        let before = SetupBefore::read(conn, host, project_id)?;
+        let before = SetupBefore::read(conn, host, issuer, project_id, now)?;
         if let Some(grant) = &self.grant {
             // Another repository that holds the project keeps it, and the approved one then waits
             QueryCiAccess::grant(conn, project_id, grant, OtherRepository::Keep, now).map(drop)?;

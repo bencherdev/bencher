@@ -21,9 +21,10 @@ use bencher_api_tests::{
     session_cookie,
     stripe_stub::self_hosted_deal,
 };
+use bencher_github_client::GitHubActionsClaims;
 use bencher_json::{
-    OAuthAuthorizationUuid, OrganizationUuid, ProjectUuid, RepositoryUrl, SessionToken,
-    project::{Visibility, ci::CiAccessEnd},
+    CiToken, OAuthAuthorizationUuid, OrganizationUuid, ProjectUuid, RepositoryUrl, SessionToken,
+    project::{Visibility, ci::CiAccessEnd, github::LinkedRepositoryStatus},
     system::config::JsonRateLimiting,
 };
 use bencher_rbac::{organization, project::Role};
@@ -34,6 +35,7 @@ use bencher_schema::{
         project::{
             ProjectId, QueryProject,
             ci_access::QueryCiAccess,
+            linked_repository::QueryLinkedRepository,
             project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
         },
         stored_json::StoredJson,
@@ -2137,8 +2139,8 @@ async fn a_later_approval_goes_on_with_the_setup_of_its_own_repository() {
 }
 
 // The checkout has the old git remote of a repository, whose new name a row has. Kills an approval that
-// puts the old name back because the GitHub CLI said the ID, and one that gives the new name to another
-// repository.
+// puts the old name back because the GitHub CLI said the ID, so that a fresh clone finds no project, and
+// one that gives the new name to another repository.
 #[tokio::test]
 async fn an_approval_by_the_old_name_and_the_id_keeps_the_new_name() {
     // Nobody can see one of them, and GitHub fails for the other, so only its approval names it
@@ -2171,6 +2173,9 @@ async fn an_approval_by_the_old_name_and_the_id_keeps_the_new_name() {
             assert_eq!(row.repository_id, Some(id.try_into().unwrap()), "{case}");
             assert_eq!(row.wanted, None, "{case}");
         }
+        let options = world.options(&proposal(&[origin(renamed)])).await;
+        let found = options["projects"].as_array().unwrap().len();
+        assert_eq!(found, usize::from(keeps_name), "{name}");
         world.delete(&project);
     }
 }
@@ -2309,8 +2314,111 @@ async fn each_approval_by_the_old_name_goes_on_with_the_setup() {
             assert_eq!(row.approved, world.now(), "{case}");
             assert_eq!(row.wanted, None, "{case}");
             assert_eq!(row.repository, Some(url(SECRET).key()), "{case}");
+            let renamed = url("https://github.com/acme/renamed");
+            assert_eq!(row.repository_url, Some(renamed), "{case}");
             assert_eq!(row.repository_id, Some(3.try_into().unwrap()), "{case}");
             assert_eq!(row.progress, baseline, "{case}");
+        }
+    }
+}
+
+/// What shows the server the new name of a repository.
+#[derive(Debug, Clone, Copy)]
+enum Shows {
+    /// The token that the GitHub App gets for the link.
+    Mint,
+    Job,
+}
+
+/// GitHub gives `acme/secret`, whose ID is 3, the name `acme/renamed`.
+fn rename(world: &World, project: ProjectId, shows: Shows) {
+    let context = world.harness.server.context();
+    let actions = &context.github_actions;
+    let conn = &mut world.harness.server.db_conn();
+    match shows {
+        Shows::Mint => {
+            let link = QueryLinkedRepository::get(conn, project).unwrap().unwrap();
+            let renamed = "acme/renamed".parse().unwrap();
+            assert!(
+                link.write_full_name(conn, actions.host(), &renamed)
+                    .unwrap()
+            );
+        },
+        Shows::Job => {
+            // An access takes the new name of its repository once a job has used it
+            for name in ["acme/secret", "acme/renamed"] {
+                let job = GitHubActionsClaims {
+                    repository_id: 3.try_into().unwrap(),
+                    owner_id: OWNER.try_into().unwrap(),
+                    repository: name.parse().unwrap(),
+                    event_name: "push".parse().unwrap(),
+                    git_ref: "refs/heads/main".parse().unwrap(),
+                };
+                QueryCiAccess::exchange(
+                    conn,
+                    actions.host(),
+                    project,
+                    actions.issuer(),
+                    &job,
+                    &CiToken::generate(),
+                    world.now(),
+                )
+                .unwrap()
+                .unwrap();
+            }
+        },
+    }
+}
+
+// A private repository was renamed on GitHub, and the checkout has the old git remote and no GitHub CLI
+// that says the ID, or has one. Kills an approval that starts the setup again, that takes the new name
+// from it, or that lets the project wait for its own repository, and one that does so only the next
+// time.
+#[tokio::test]
+async fn an_approval_by_the_old_name_goes_on_after_a_rename() {
+    for shows in [Shows::Mint, Shows::Job] {
+        let world = world(&[]).await;
+        let org = world.org("Ada Org").await;
+        let project = world.project(&org, "Widgets").await;
+        let project_id = world.project_id(&project);
+        match shows {
+            Shows::Mint => link(&world, &project, 3, "acme/secret"),
+            Shows::Job => world.give_access(&project, 3, "acme/secret"),
+        }
+        let (by_name, choice) = (proposal(&[origin(SECRET)]), existing(SECRET, &project));
+        set_up(&world, &by_name, &choice).await;
+        let far = seed_setup_progress(&world.harness.server, &project, &world.ada, at(NOW));
+        QueryProjectSetup {
+            progress: far.clone(),
+            ..setup_of(&world, project_id)
+        }
+        .replace(&mut world.harness.server.db_conn())
+        .unwrap();
+        rename(&world, project_id, shows);
+
+        for (approval, by) in [&by_name, &full(SECRET, 3), &by_name].iter().enumerate() {
+            let case = format!("{shows:?} {approval}");
+            world.harness.advance(1);
+            let fresh = proposal(&[origin("https://github.com/acme/renamed")]);
+            for checkout in [by, &fresh] {
+                let options = world.options(checkout).await;
+                assert_eq!(options["projects"][0]["slug"], "widgets", "{case}");
+            }
+            set_up(&world, by, &choice).await;
+            let row = setup_of(&world, project_id);
+            assert_eq!(row.approved, world.now(), "{case}");
+            assert_eq!(row.wanted, None, "{case}");
+            assert_eq!(row.repository, Some(url(SECRET).key()), "{case}");
+            let renamed = Some(url("https://github.com/acme/renamed"));
+            assert_eq!(row.repository_url, renamed, "{case}");
+            assert_eq!(row.repository_id, Some(3.try_into().unwrap()), "{case}");
+            let went_on = SetupProgress {
+                refusal: None,
+                closed: None,
+                closed_by: None,
+                ..far.clone()
+            };
+            assert_eq!(row.progress, went_on, "{case}");
         }
     }
 }
@@ -2465,6 +2573,33 @@ async fn a_setup_without_ci_access_is_a_setup() {
     let project = set_up(&world, &full(WIDGETS, 1), &choice).await;
     assert_eq!(access_of(&world, project.id), None);
     assert_eq!(project.url.unwrap().as_ref(), WIDGETS);
+}
+
+// GitHub does not answer, so nothing but the project's rows and the claim tells the name. Kills an
+// approval by the old name of a git remote that takes the place of the one that the app gave the link,
+// and a link that the app has lost whose old name wins over the approved one.
+#[tokio::test]
+async fn an_approval_has_the_name_that_the_app_gave_the_link() {
+    let world = world(&[("acme/broken", (500, json!({})))]).await;
+    let org = world.org("Ada Org").await;
+    for (status, expected) in [
+        (LinkedRepositoryStatus::Connected, "acme/linked"),
+        (LinkedRepositoryStatus::Disconnected, "acme/broken"),
+    ] {
+        let project = world.project(&org, &format!("{status:?}")).await;
+        link(&world, &project, 4, "acme/linked");
+        diesel::update(schema::linked_repository::table)
+            .set(schema::linked_repository::status.eq(status))
+            .execute(&mut world.harness.server.db_conn())
+            .unwrap();
+        set_up(&world, &full(BROKEN, 4), &existing(BROKEN, &project)).await;
+        let row = setup_of(&world, world.project_id(&project));
+        let expected = url(&format!("https://github.com/{expected}"));
+        assert_eq!(row.repository, Some(url(BROKEN).key()), "{status:?}");
+        assert_eq!(row.repository_url, Some(expected), "{status:?}");
+        assert_eq!(row.repository_id, Some(4.try_into().unwrap()));
+        assert_eq!(row.wanted, None, "{status:?}");
+    }
 }
 
 async fn github_of_widgets() -> GitHubByPath {

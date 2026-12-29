@@ -2008,17 +2008,23 @@ async fn a_link_ends_the_wait_for_the_app() {
     {
         write_setup(&server, &waits(&project, install_requested, installed));
         link_it().await;
-        let ended = QueryProjectSetup {
+        let linked = QueryProjectSetup {
+            repository_id: Some(REPOSITORY.try_into().expect("Invalid repository")),
             modified: at(NOW),
             ..waits(&project, None, None)
         };
-        assert_eq!(stored_setup(&server, &project), Some(ended.clone()));
+        assert_eq!(stored_setup(&server, &project), Some(linked.clone()));
         let unlinked = request(&server, Method::DELETE, &github_path(&project, ""), &leader)
             .send()
             .await
             .expect("Request failed");
         assert_eq!(unlinked.status(), StatusCode::NO_CONTENT);
-        assert_eq!(stored_setup(&server, &project), Some(ended));
+        // The app held the repository of the link
+        let unlinked = QueryProjectSetup {
+            installed: Some(at(NOW)),
+            ..linked
+        };
+        assert_eq!(stored_setup(&server, &project), Some(unlinked));
     }
     assert_eq!(
         stored_setup(&server, &other),
@@ -2094,7 +2100,7 @@ async fn only_a_delivery_that_brings_the_repository_marks_a_setup() {
 }
 
 // Nobody knew the ID of the private repository, so no delivery can find its setup.
-// Kills a link that needs the mark.
+// Kills a link that needs the mark, and one that leaves the setup waiting for an administrator.
 #[tokio::test]
 async fn a_setup_with_no_id_links_without_the_mark() {
     let Setup {
@@ -2128,13 +2134,12 @@ async fn a_setup_with_no_id_links_without_the_mark() {
     let linked = link(&server, &project, &leader, &grant).await;
 
     assert_eq!(linked.status, LinkedRepositoryStatus::Connected);
-    assert_eq!(
-        stored_setup(&server, &project),
-        Some(QueryProjectSetup {
-            install_requested: None,
-            ..waiting
-        })
-    );
+    let linked = QueryProjectSetup {
+        repository_id: Some(REPOSITORY.try_into().expect("Invalid repository")),
+        install_requested: None,
+        ..waiting
+    };
+    assert_eq!(stored_setup(&server, &project), Some(linked));
 }
 
 // The mint holds the link it read while GitHub answers, so this kills a write-back of the full name
@@ -2193,7 +2198,7 @@ async fn the_mint_hooks_touch_only_the_link_they_read() {
 
         assert!(
             !read
-                .write_full_name(&mut conn, &renamed)
+                .write_full_name(&mut conn, server.context().github_actions.host(), &renamed)
                 .expect("Failed to write"),
             "{installation} {repository}"
         );
@@ -2210,7 +2215,7 @@ async fn the_mint_hooks_touch_only_the_link_they_read() {
 
     assert!(
         replaced
-            .write_full_name(&mut conn, &renamed)
+            .write_full_name(&mut conn, server.context().github_actions.host(), &renamed)
             .expect("Failed to write")
     );
     assert!(

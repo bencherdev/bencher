@@ -8,8 +8,9 @@ use bencher_json::{
 };
 use bencher_rbac::{organization, project};
 use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, NullableExpressionMethods as _,
-    OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _,
+    NullableExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    SelectableHelper as _,
     dsl::{exists, not},
     result::QueryResult,
 };
@@ -18,13 +19,14 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ProjectId, QueryProject,
-    ci_access::{CiGrant, QueryCiAccess, SetupRepository},
+    ci_access::{CiGrant, GitHubRepositoryNow, QueryCiAccess, SetupRepository},
     key::ProjectKeyId,
     linked_repository::{QueryLinkedRepository, REPOSITORY_BATCH},
     report::ReportId,
 };
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
+    error::issue_error,
     macros::sql::{lower, lower_nullable},
     model::{
         organization::OrganizationId,
@@ -207,7 +209,7 @@ impl QueryProjectSetup {
         } = approval;
         let hold = ProjectHold::get(conn, host, issuer, project_id, now)?;
         let (repository, other) = known_by_rows(host, repository, hold, before.as_ref());
-        let (existing, own) = before.map_or((None, None), |SetupBefore { setup, own }| {
+        let (existing, own) = before.map_or((None, None), |SetupBefore { setup, own, .. }| {
             (Some(setup), own)
         });
         let is_own = own
@@ -322,24 +324,140 @@ impl QueryProjectSetup {
         .map(drop)
     }
 
-    /// Record that the project has a link, which ends the wait for the GitHub App. So an unlink
-    /// starts again with the link.
-    pub fn link(conn: &mut DbConnection, project_id: ProjectId, now: DateTime) -> QueryResult<()> {
-        diesel::update(
-            schema::project_setup::table
-                .filter(schema::project_setup::project_id.eq(project_id))
-                .filter(
-                    schema::project_setup::install_requested
-                        .is_not_null()
-                        .or(schema::project_setup::installed.is_not_null()),
-                ),
-        )
-        .set((
-            schema::project_setup::install_requested.eq(None::<DateTime>),
-            schema::project_setup::installed.eq(None::<DateTime>),
-            schema::project_setup::modified.eq(now),
-        ))
-        .execute(conn)
+    /// Record that a person unlinks `link`, before it goes: the GitHub App held the repository of a
+    /// connected link, so it can be linked again. The setup has the ID and both names itself. A link of
+    /// another repository than the setup's own says nothing of the setup.
+    pub fn unlink(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        link: &QueryLinkedRepository,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let Some(setup) = Self::get(conn, link.project_id)? else {
+            return Ok(());
+        };
+        let linked = setup
+            .subject(host)
+            .zip(ProjectRepository::of_link(host, link));
+        if !linked.is_some_and(|(own, linked)| own.is(&linked)) {
+            return Ok(());
+        }
+        Self {
+            install_requested: None,
+            installed: link.is_connected().then_some(now),
+            modified: now,
+            ..setup
+        }
+        .replace(conn)
+        .map(drop)
+    }
+
+    /// Give the setup the name that GitHub has now for the repository with this ID, if that is the
+    /// setup's. A run that names it as the approval did stays one of the setup's own.
+    pub(super) fn name(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        project_id: ProjectId,
+        repository_id: GitHubRepositoryId,
+        full_name: &GitHubRepositoryName,
+    ) {
+        let Some(url) = github_url(host, full_name) else {
+            return;
+        };
+        Self::beside(conn, project_id, |conn| {
+            diesel::update(
+                schema::project_setup::table
+                    .filter(schema::project_setup::project_id.eq(project_id))
+                    .filter(schema::project_setup::repository_id.eq(repository_id))
+                    .filter(schema::project_setup::repository_url.ne(&url)),
+            )
+            .set(schema::project_setup::repository_url.eq(&url))
+            .execute(conn)
+            .map(drop)
+        });
+    }
+
+    /// Write to the project's setup beside something else that stands whatever becomes of the setup,
+    /// as a report or a job's token. A failure is logged and takes back this write alone.
+    pub fn beside<F>(conn: &mut DbConnection, project_id: ProjectId, write: F)
+    where
+        F: FnOnce(&mut DbConnection) -> QueryResult<()>,
+    {
+        if let Err(error) = conn.transaction(write) {
+            let _err = issue_error(
+                "Failed to write a setup",
+                &format!("Failed to write the setup of project ({project_id}):"),
+                error,
+            );
+        }
+    }
+
+    /// Give the repository its name of today in the project's rows. `pressed` is the name in a
+    /// person's request that GitHub answered with this one.
+    ///
+    /// It gives no access: a person must approve the new owner by its name. A live access keeps the
+    /// name that a person approved, which its first job must show.
+    pub fn rename(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        repository: &GitHubRepositoryNow,
+        pressed: Option<&GitHubRepositoryName>,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let GitHubRepositoryNow {
+            id,
+            owner_id,
+            full_name,
+        } = repository;
+        if let Some(access) = QueryCiAccess::newest(conn, project_id)?
+            && access.is_of(issuer, *id)
+            && !access.is_live(now)
+        {
+            access.write_full_name(conn, full_name)?;
+        }
+        if let Some(link) = QueryLinkedRepository::get(conn, project_id)?
+            && link.repository_id == *id
+        {
+            link.write_full_name(conn, host, full_name)?;
+        }
+
+        let Some(setup) = Self::get(conn, project_id)? else {
+            return Ok(());
+        };
+        let Some((own, url)) = setup.subject(host).zip(github_url(host, full_name)) else {
+            return Ok(());
+        };
+        let is_renamed = own.id.map_or_else(
+            || pressed.is_some_and(|pressed| own.has_name(host, pressed)),
+            |own| own == *id,
+        );
+        if !is_renamed {
+            return Ok(());
+        }
+        let setup = if let Some(StoredJson(wanted)) = setup.wanted {
+            Self {
+                wanted: Some(StoredJson(SetupWanted {
+                    repository: url,
+                    repository_id: Some(*id),
+                    owner_id: Some(*owner_id),
+                    ..wanted
+                })),
+                ..setup
+            }
+        } else {
+            Self {
+                repository_url: Some(url),
+                repository_id: Some(*id),
+                ..setup
+            }
+        };
+        Self {
+            modified: now,
+            ..setup
+        }
+        .replace(conn)
         .map(drop)
     }
 
@@ -421,7 +539,7 @@ impl QueryProjectSetup {
     }
 
     /// The setup with what it says of its repository only if that is the one that the project names:
-    /// a person can have linked another one since the approval.
+    /// the project can have a link to its mirror.
     #[must_use]
     pub fn for_named(self, host: &GitHubHost, named: Option<&ProjectRepository>) -> Self {
         let is_named = match (self.own_repository(host), named) {
@@ -526,45 +644,53 @@ impl QueryProjectSetup {
 }
 
 /// A project's setup as it is before a write that can change what holds the project, with the
-/// setup's own repository then.
+/// setup's own repository and what holds the project then.
 #[derive(Debug, Clone)]
 pub struct SetupBefore {
     setup: QueryProjectSetup,
     own: Option<ProjectRepository>,
+    holder: Option<ProjectHold>,
 }
 
 impl SetupBefore {
     pub fn read(
         conn: &mut DbConnection,
         host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
         project_id: ProjectId,
+        now: DateTime,
     ) -> QueryResult<Option<Self>> {
-        let setup = QueryProjectSetup::get(conn, project_id)?;
-        Ok(setup.map(|setup| Self {
-            own: setup.subject(host),
-            setup,
-        }))
+        let Some(setup) = QueryProjectSetup::get(conn, project_id)? else {
+            return Ok(None);
+        };
+        let own = setup.subject(host);
+        let holder = ProjectHold::get(conn, host, issuer, project_id, now)?;
+        Ok(Some(Self { setup, own, holder }))
     }
 
-    /// Record that a person gave a repository access in the project's Connections, which ends the
-    /// wait of another one.
+    /// Let the setup follow `repository`, which a person gave access or linked in the project's
+    /// Connections. It then has the name of today, and nothing waits any more.
     ///
-    /// The setup keeps what it says of its own repository only if that is the one with the access,
-    /// also under a new name. The name is the one of the grant: an access that a job has used keeps
-    /// the old one until the next job.
-    pub fn follow_grant(
+    /// The setup keeps what it says only of its own repository, also under a new name, and goes on
+    /// with it: the name that its approval had is still the one of a checkout's git remotes. Another
+    /// repository starts it again.
+    pub fn follow(
         self,
         conn: &mut DbConnection,
         host: &GitHubHost,
-        grant: &CiGrant,
+        repository: &ProjectRepository,
+        by: Followed<'_>,
         now: DateTime,
     ) -> QueryResult<()> {
-        let Self { setup, own } = self;
-        let granted = ProjectRepository::on_github(host, &grant.full_name, grant.repository_id);
-        let is_own = own
-            .as_ref()
-            .zip(granted.as_ref())
-            .is_some_and(|(own, granted)| own.is(granted));
+        let is_own = self.is_own(host, repository, by);
+        if matches!(by, Followed::Link) && !is_own && self.outlives_link(host, repository) {
+            return Ok(());
+        }
+        let Self {
+            setup,
+            own,
+            holder: _,
+        } = self;
         let has_waited = setup.wanted.is_some();
         let wanted = setup.wanted.map(|StoredJson(wanted)| wanted);
         let (default_branch, directory, push) = match (is_own, wanted) {
@@ -572,27 +698,68 @@ impl SetupBefore {
             (true, None) => (setup.default_branch, setup.directory, setup.push),
             (false, _) => (None, None, None),
         };
-        // What GitHub said of the app is of the repository
-        let keeps_install = is_own && !has_waited;
-        let url = granted.map(|granted| granted.url);
-        let is_same = own.is_none() || is_own;
+        let keeps_name = is_own && !has_waited;
+        let approved = match by {
+            Followed::Grant { approved } => github_url(host, approved),
+            Followed::Link => None,
+        };
+        let name = approved.as_ref().unwrap_or(&repository.url).key();
+        // What GitHub said of the app is of the repository, and a link needs it no more
+        let keeps_install = keeps_name && !matches!(by, Followed::Link);
         QueryProjectSetup {
-            repository: url.as_ref().map(RepositoryUrl::key),
-            repository_url: url,
-            repository_id: Some(grant.repository_id),
+            repository: setup.repository.filter(|_| keeps_name).or(Some(name)),
+            repository_url: Some(repository.url.clone()),
+            repository_id: repository.id,
             default_branch,
             directory,
             push,
             wanted: None,
             install_requested: setup.install_requested.filter(|_| keeps_install),
             installed: setup.installed.filter(|_| keeps_install),
-            progress: SetupProgress::next(Some(setup.progress), is_same, now),
+            progress: SetupProgress::next(Some(setup.progress), own.is_none() || is_own, now),
             modified: now,
             ..setup
         }
         .replace(conn)
         .map(drop)
     }
+
+    /// Whether `repository` is the setup's own. GitHub answers an old name with the new one of the
+    /// same repository, which only the name that the person approved tells when no row has the ID.
+    fn is_own(&self, host: &GitHubHost, repository: &ProjectRepository, by: Followed<'_>) -> bool {
+        self.own.as_ref().is_some_and(|own| {
+            let is_approved = if let Followed::Grant { approved } = by {
+                own.id.is_none() && own.has_name(host, approved)
+            } else {
+                false
+            };
+            is_approved || own.is(repository)
+        })
+    }
+
+    /// Whether a link to another repository than the setup's own leaves the setup as it is. A link
+    /// lets Bencher post on GitHub, which says nothing of a repository on another host, and nothing
+    /// new of the one that holds the project while the setup's own waits.
+    fn outlives_link(&self, host: &GitHubHost, repository: &ProjectRepository) -> bool {
+        let is_elsewhere = self
+            .own
+            .as_ref()
+            .is_some_and(|own| github_name(host, &own.url).is_none());
+        let is_holder = self
+            .holder
+            .as_ref()
+            .is_some_and(|holder| holder.is_by(repository));
+        is_elsewhere || (self.setup.wanted.is_some() && is_holder)
+    }
+}
+
+/// What brings a repository to a project in its Connections.
+#[derive(Debug, Clone, Copy)]
+pub enum Followed<'a> {
+    /// CI access, by the name that the person approved. GitHub can have answered it with a new one.
+    Grant { approved: &'a GitHubRepositoryName },
+    /// A link of the GitHub App.
+    Link,
 }
 
 /// What a person approved for a project, and the sign-in that the approval made.
@@ -762,7 +929,7 @@ impl ProjectHold {
         }
         let link = QueryLinkedRepository::get(conn, project_id)?;
         Ok(link.map(|link| Self {
-            repository: ProjectRepository::on_github(host, &link.full_name, link.repository_id),
+            repository: ProjectRepository::of_link(host, &link),
         }))
     }
 
@@ -785,8 +952,8 @@ impl ProjectRepository {
     /// The repository that the project names: that of its live CI access, or else of its link, or
     /// else of its setup, or else of the access that stopped last.
     ///
-    /// An access that stopped can have a newer name for the setup's repository. One of another GitHub
-    /// names a repository that this server does not know, so there is none.
+    /// The setup has the name of today for its own repository. An access of another GitHub names a
+    /// repository that this server does not know, so there is none.
     pub fn of(
         conn: &mut DbConnection,
         host: &GitHubHost,
@@ -796,16 +963,13 @@ impl ProjectRepository {
     ) -> QueryResult<Option<Self>> {
         let newest = QueryCiAccess::newest(conn, project_id)?;
         let hold = ProjectHold::by(conn, host, issuer, project_id, newest.as_ref(), now)?;
-        if let Some(ProjectHold { repository }) = hold {
-            return Ok(repository);
-        }
         let own =
             QueryProjectSetup::get(conn, project_id)?.and_then(|setup| setup.own_repository(host));
-        let stopped = newest.and_then(|access| Self::of_access(host, issuer, &access));
-        Ok(match (own, stopped) {
-            (Some(own), Some(stopped)) if own.id == stopped.id => Some(stopped),
-            (Some(own), _) => Some(own),
-            (None, stopped) => stopped,
+        Ok(match (hold, own) {
+            (Some(hold), Some(own)) if own.id.is_some() && hold.is_by(&own) => Some(own),
+            (Some(ProjectHold { repository }), _) => repository,
+            (None, Some(own)) => Some(own),
+            (None, None) => newest.and_then(|access| Self::of_access(host, issuer, &access)),
         })
     }
 
@@ -827,6 +991,16 @@ impl ProjectRepository {
             .flatten()
     }
 
+    /// The repository of a link, which is on the server's one GitHub.
+    pub fn of_link(host: &GitHubHost, link: &QueryLinkedRepository) -> Option<Self> {
+        Self::on_github(host, &link.full_name, link.repository_id)
+    }
+
+    /// The repository that a grant gives access, by the name that GitHub has for it now.
+    pub fn of_grant(host: &GitHubHost, grant: &CiGrant) -> Option<Self> {
+        Self::on_github(host, &grant.full_name, grant.repository_id)
+    }
+
     fn on_github(
         host: &GitHubHost,
         full_name: &GitHubRepositoryName,
@@ -842,6 +1016,11 @@ impl ProjectRepository {
             || self.url.key() == other.url.key(),
             |(id, other)| id == other,
         )
+    }
+
+    /// Whether it is the repository with this name on the server's one GitHub, whatever its ID is.
+    fn has_name(&self, host: &GitHubHost, name: &GitHubRepositoryName) -> bool {
+        github_name(host, &self.url).is_some_and(|own| own.names_same(name))
     }
 
     /// The repository as the CI access of a project knows it, if it is on the server's one GitHub.
@@ -1574,7 +1753,8 @@ mod tests {
 
             let now = days(2);
             let host = GitHubHost::default();
-            let before = SetupBefore::read(&mut conn, &host, project_id).unwrap();
+            let before =
+                SetupBefore::read(&mut conn, &host, &issuer(GITHUB), project_id, now).unwrap();
             let Later {
                 case,
                 own,
@@ -1914,9 +2094,9 @@ mod tests {
             ("a removed one", removed, true, of(Some(3)), by_link),
             ("another", removed, false, of(Some(3)), by_setup(Some(3))),
             ("no ID", removed, false, of(None), by_setup(None)),
-            // The same repository, by the name that its access has
-            ("the same", removed, false, of(Some(1)), by_access.clone()),
-            ("unused", ran_out, false, of(Some(1)), by_access.clone()),
+            // The same repository, by the name that the setup has
+            ("the same", removed, false, of(Some(1)), by_setup(Some(1))),
+            ("live", live, true, of(Some(1)), by_setup(Some(1))),
             ("no repository", removed, false, bare(), by_access.clone()),
             ("no setup", ran_out, false, None, by_access),
         ] {
