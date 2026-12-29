@@ -11,16 +11,27 @@ use bencher_api_tests::{
     LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser, bearer,
     helpers::{
         grant_organization_role, grant_project_role, projects, seed_ci_token, seed_cli_grant,
-        seed_oauth_grant, seed_token, set_visibility,
+        seed_oauth_grant, seed_token, set_visibility, setup_approval,
     },
     oci::{create_oci_manifest, oci_errors},
 };
 use bencher_json::{
     DateTime, JsonProjectKeyCreated, JsonRegistryCredential, JsonUserKeyCreated, OAuthScopes,
-    ProjectUuid, project::Visibility, system::config::JsonRateLimiting,
+    ProjectKey, ProjectKeyHash, ProjectUuid, project::Visibility, system::config::JsonRateLimiting,
 };
 use bencher_rbac::{organization::Role, project::Role as ProjectRole};
-use bencher_schema::context::RateLimiting;
+use bencher_schema::{
+    context::RateLimiting,
+    model::{
+        project::{
+            key::QueryProjectKey,
+            project_setup::{
+                QueryProjectSetup, SetupProgress, SetupRefusal, SetupRequest, SetupWanted,
+            },
+        },
+        stored_json::StoredJson,
+    },
+};
 use bencher_token::OciAction;
 use http::{HeaderMap, Method, StatusCode};
 use reqwest::{RequestBuilder, Response};
@@ -293,6 +304,60 @@ impl Setup {
             .expect("No digest")
             .to_owned();
         (layer, manifest)
+    }
+
+    /// A server whose people and projects have few requests a minute, and the setup of the project,
+    /// which the leader approved.
+    async fn limited() -> (Self, QueryProjectSetup) {
+        let few = json!({ "requests": { "minute": 8 } });
+        let rate_limiting: JsonRateLimiting =
+            serde_json::from_value(json!({ "user": few, "project": few }))
+                .expect("Invalid rate limits");
+        let options = TestServerOptions {
+            rate_limiting: Some(RateLimiting::from(rate_limiting)),
+            ..TestServerOptions::default()
+        };
+        let setup = Box::pin(Self::with_options(options)).await;
+        let approval = setup_approval(
+            &setup.server,
+            &setup.project,
+            &setup.leader,
+            Some(REPOSITORY),
+        );
+        (setup, approval)
+    }
+
+    fn write(&self, approval: &QueryProjectSetup) {
+        approval
+            .replace(&mut self.server.db_conn())
+            .expect("Failed to write the setup");
+    }
+
+    fn stored(&self, approval: &QueryProjectSetup) -> QueryProjectSetup {
+        QueryProjectSetup::get(&mut self.server.db_conn(), approval.project_id)
+            .expect("Failed to read the setup")
+            .expect("No setup")
+    }
+
+    /// Send the request of a push until its credential has no more of them.
+    async fn spend(&self, method: &Method, path: &str, token: &str) {
+        let mut is_refused = false;
+        for _ in 0..16 {
+            let status = self.registry(method.clone(), path, token).await.status();
+            is_refused |= status == StatusCode::TOO_MANY_REQUESTS;
+        }
+        assert!(is_refused, "{method} {path} spends no request");
+    }
+
+    /// The ID of the setup's key, whose secret is this one.
+    fn key_id(&self, approval: &QueryProjectSetup, key: &str) -> SetupProgress {
+        let key: ProjectKey = key.parse().expect("Invalid key");
+        let conn = &mut self.server.db_conn();
+        let key = QueryProjectKey::from_hash(conn, &ProjectKeyHash::from(&key), NOW);
+        SetupProgress {
+            project_key_id: Some(key.expect("No key").id),
+            ..approval.progress.clone()
+        }
     }
 }
 
@@ -1043,4 +1108,186 @@ async fn a_deleted_project_stops_the_next_sign_in() {
         assert!(is(&refused, UNAUTHORIZED), "{refused:?}");
     }
     setup.server.close().await;
+}
+
+/// The repository of the CI access that a test makes.
+const REPOSITORY: &str = "https://github.com/acme/widgets";
+
+/// The setup once it has kept a push that was refused for its project's limit, and nothing else has
+/// changed.
+fn with_refused_push(approval: &QueryProjectSetup, at: DateTime) -> QueryProjectSetup {
+    QueryProjectSetup {
+        progress: SetupProgress {
+            refusal: Some(StoredJson(SetupRefusal {
+                request: SetupRequest::Push,
+                code: "rate_limited".to_owned(),
+                at,
+                repository: None,
+            })),
+            ..approval.progress.clone()
+        },
+        modified: at,
+        ..approval.clone()
+    }
+}
+
+// Kills a refused push of the setup's own credential, with a registry credential or with its key alone,
+// that is not kept, and one of another member, another key, or the repository that holds the project
+// that is.
+#[tokio::test]
+async fn a_refused_push_of_the_setup_is_kept() {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Of {
+        TheSetup,
+        /// Another person approved the setup, and it has another key.
+        Another,
+    }
+
+    let path = |setup: &Setup| format!("{}/blobs/uploads", setup.slug());
+    for of in [Of::TheSetup, Of::Another] {
+        for parent in PARENTS {
+            for by_itself in [false, true] {
+                // The access of another repository means that the setup's own waits, as below
+                let is_held = of == Of::Another && parent == Parent::CiAccess;
+                if is_held || (by_itself && parent != Parent::ProjectKey) {
+                    continue;
+                }
+                let case = format!("{of:?} {parent:?} {by_itself}");
+                let (setup, mut approval) = Setup::limited().await;
+                let made = setup.make(parent, u32::MAX).await;
+                if parent == Parent::ProjectKey && of == Of::TheSetup {
+                    approval.progress = setup.key_id(&approval, &made.token);
+                }
+                if of == Of::Another {
+                    let creator = &setup.creator;
+                    approval =
+                        setup_approval(&setup.server, &setup.project, creator, Some(REPOSITORY));
+                }
+                let password = if by_itself {
+                    made.token
+                } else {
+                    setup.credential(&made.token).await.password.into()
+                };
+                let scope = push_scope(setup.slug());
+                let token = setup.registry_token(&password, &scope).await;
+                setup.write(&approval);
+                setup.clock.advance(1);
+
+                setup.spend(&Method::POST, &path(&setup), &token).await;
+
+                let expected = if of == Of::TheSetup {
+                    with_refused_push(&approval, setup.now())
+                } else {
+                    approval.clone()
+                };
+                assert_eq!(setup.stored(&approval), expected, "{case}");
+            }
+        }
+    }
+
+    // The repository of the job holds the project, and another one waits for it
+    let (setup, approval) = Setup::limited().await;
+    let waits = QueryProjectSetup {
+        wanted: Some(StoredJson(SetupWanted {
+            repository: "https://github.com/acme/new".parse().expect("Invalid URL"),
+            repository_id: None,
+            owner_id: None,
+            default_branch: None,
+            directory: None,
+            push: None,
+        })),
+        ..approval
+    };
+    let made = setup.make(Parent::CiAccess, u32::MAX).await;
+    let password: String = setup.credential(&made.token).await.password.into();
+    let scope = push_scope(setup.slug());
+    let token = setup.registry_token(&password, &scope).await;
+    setup.write(&waits);
+    setup.spend(&Method::POST, &path(&setup), &token).await;
+    assert_eq!(setup.stored(&waits), waits);
+}
+
+// Kills a request of a push whose refusal is not kept, a delete that is, and a refusal that only the
+// image protocol has a code for.
+#[tokio::test]
+async fn each_request_of_a_push_can_be_refused() {
+    let digest = format!("sha256:{}", "a".repeat(64));
+    for (method, path, is_kept) in [
+        (Method::HEAD, format!("blobs/{digest}"), true),
+        (Method::GET, "tags/list".to_owned(), true),
+        (Method::POST, "blobs/uploads".to_owned(), true),
+        (Method::PUT, "manifests/v1".to_owned(), true),
+        (Method::DELETE, format!("blobs/{digest}"), false),
+    ] {
+        let (setup, mut approval) = Setup::limited().await;
+        let made = setup.make(Parent::ProjectKey, u32::MAX).await;
+        approval.progress = setup.key_id(&approval, &made.token);
+        let scope = push_scope(setup.slug());
+        let token = setup.registry_token(&made.token, &scope).await;
+        setup.write(&approval);
+        let path = format!("{}/{path}", setup.slug());
+
+        // A blob that is not there, or a manifest with no body
+        let response = setup.registry(method.clone(), &path, &token).await;
+        if method != Method::POST && method != Method::GET {
+            assert!(response.status().is_client_error(), "{method}");
+        }
+        assert_eq!(setup.stored(&approval), approval, "{method}");
+
+        setup.spend(&method, &path, &token).await;
+        let expected = if is_kept {
+            with_refused_push(&approval, setup.now())
+        } else {
+            approval.clone()
+        };
+        assert_eq!(setup.stored(&approval), expected, "{method}");
+    }
+}
+
+// The bytes of a project's images have a limit of their own, by the day. Kills a chunk of a layer whose
+// refusal is not kept.
+#[tokio::test]
+async fn a_push_over_the_daily_limit_is_kept() {
+    let rate_limiting: JsonRateLimiting =
+        serde_json::from_value(json!({ "oci_bandwidth": { "free": 1 } }))
+            .expect("Invalid rate limits");
+    let setup = Setup::with_options(TestServerOptions {
+        rate_limiting: Some(RateLimiting::from(rate_limiting)),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let approval = setup_approval(&setup.server, &setup.project, &setup.leader, None);
+    setup.write(&approval);
+    let made = setup.make(Parent::UserKey, u32::MAX).await;
+    let password: String = setup.credential(&made.token).await.password.into();
+    let scope = push_scope(setup.slug());
+    let token = setup.registry_token(&password, &scope).await;
+    let uploads = format!("{}/blobs/uploads", setup.slug());
+    let started = setup.registry(Method::POST, &uploads, &token).await;
+    let location = started
+        .headers()
+        .get("location")
+        .and_then(|location| location.to_str().ok())
+        .expect("No upload");
+    let chunk = || {
+        send(
+            setup
+                .server
+                .client
+                .patch(setup.server.api_url(location))
+                .headers(bearer(&token))
+                .body("layer"),
+        )
+    };
+    assert_eq!(chunk().await.status(), StatusCode::ACCEPTED);
+    assert_eq!(setup.stored(&approval).progress.refusal, None);
+    assert_eq!(answer(chunk().await).await.1, "TOOMANYREQUESTS");
+    let refusal = setup.stored(&approval).progress.refusal;
+    let (request, code) = refusal
+        .map(|StoredJson(refusal)| (refusal.request, refusal.code))
+        .expect("No refusal");
+    assert_eq!(
+        (request, code.as_str()),
+        (SetupRequest::Push, "bandwidth_limit")
+    );
 }

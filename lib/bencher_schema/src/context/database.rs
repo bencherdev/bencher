@@ -4,6 +4,8 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(feature = "plus")]
+use diesel::{connection::SimpleConnection as _, result::QueryResult};
 use diesel::{
     connection::{AnsiTransactionManager, TransactionManager as _},
     r2d2::{ConnectionManager, Pool, PooledConnection, R2D2Connection as _},
@@ -13,6 +15,8 @@ use dropshot::HttpError;
 use tokio::sync::watch;
 use tokio::sync::{Mutex, MutexGuard};
 
+#[cfg(feature = "plus")]
+use crate::error::is_database_locked;
 use crate::error::issue_error;
 
 pub type DbConnection = diesel::SqliteConnection;
@@ -59,6 +63,27 @@ impl Database {
         #[cfg(feature = "test-db")]
         let turn = self.count_wait(turn);
         turn.await
+    }
+
+    /// Run `write` on the write connection, unless that would wait: it is skipped while another write
+    /// has the connection, and given up once another process has the database's write lock. Only for a
+    /// write that nobody misses.
+    #[cfg(feature = "plus")]
+    pub fn try_write<F>(&self, write: F) -> QueryResult<()>
+    where
+        F: FnOnce(&mut DbConnection) -> QueryResult<()>,
+    {
+        let Ok(mut conn) = self.connection.try_lock() else {
+            return Ok(());
+        };
+        let conn = Impatient::new(&mut conn, self.busy_timeout)?;
+        write(conn.0).or_else(|error| {
+            if is_database_locked(&error) {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        })
     }
 
     /// Counts `turn` in [`Self::writer_waits`] if it has to wait, once it is in the queue.
@@ -123,6 +148,38 @@ impl Database {
             )
         })?
     }
+}
+
+/// A connection that waits for no lock until this is dropped, and then for `busy_timeout`
+/// milliseconds again, also after a panic.
+#[cfg(feature = "plus")]
+struct Impatient<'c>(&'c mut DbConnection, u32);
+
+#[cfg(feature = "plus")]
+impl<'c> Impatient<'c> {
+    fn new(conn: &'c mut DbConnection, busy_timeout: u32) -> QueryResult<Self> {
+        set_busy_timeout(conn, 0)?;
+        Ok(Self(conn, busy_timeout))
+    }
+}
+
+#[cfg(feature = "plus")]
+impl Drop for Impatient<'_> {
+    fn drop(&mut self) {
+        let Self(conn, busy_timeout) = self;
+        if let Err(error) = set_busy_timeout(conn, *busy_timeout) {
+            let _err = issue_error(
+                "Failed to restore the busy timeout",
+                "Failed to restore the writer's busy timeout:",
+                error,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "plus")]
+fn set_busy_timeout(conn: &mut DbConnection, busy_timeout: u32) -> QueryResult<()> {
+    conn.batch_execute(&format!("PRAGMA busy_timeout = {busy_timeout}"))
 }
 
 /// Run `write` in an immediate transaction on the writer connection.

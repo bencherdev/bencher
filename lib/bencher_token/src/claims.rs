@@ -290,6 +290,8 @@ pub(crate) struct ProjectOciTokenClaims {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<UserUuid>,
     pub oci: Option<OciScopeClaims>,
+    /// The credential that got the token. A token from before this claim has none.
+    pub parent: Option<RegistryParent>,
 }
 
 #[cfg(feature = "plus")]
@@ -304,6 +306,8 @@ pub struct ProjectOciClaims {
     /// itself has none.
     pub user: Option<UserUuid>,
     pub oci: OciScopeClaims,
+    /// The credential that got the token, which decides nothing that the token opens.
+    pub parent: Option<RegistryParent>,
 }
 
 #[cfg(feature = "plus")]
@@ -320,6 +324,7 @@ impl TryFrom<ProjectOciTokenClaims> for ProjectOciClaims {
                 sub: claims.sub,
                 user: claims.user,
                 oci,
+                parent: claims.parent,
             }),
             None => Err(TokenError::OciProject {
                 error: JsonWebTokenErrorKind::MissingRequiredClaim("oci".into()).into(),

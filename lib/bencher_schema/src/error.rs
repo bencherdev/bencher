@@ -317,7 +317,7 @@ pub(crate) fn naming_write_error(
 
 /// Whether the error is `SQLITE_BUSY` ("database is locked"): another connection held the write
 /// lock for longer than the `busy_timeout`.
-fn is_database_locked<E>(error: &E) -> bool
+pub(crate) fn is_database_locked<E>(error: &E) -> bool
 where
     E: fmt::Display,
 {

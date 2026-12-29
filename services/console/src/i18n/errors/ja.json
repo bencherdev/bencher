@@ -18,7 +18,7 @@
 	"project_key_not_allowed": "`--key`にユーザーのAPIキー (`bencher_user_...`) を設定するか、Bencher Consoleでアクションを実行してください。",
 	"api_token_not_allowed": "`--key`にユーザーのAPIキー (`bencher_user_...`) を設定するか、Bencher Consoleにサインインしてそこでアクションを実行してください。",
 	"ci_token_not_allowed": "`--key`または`BENCHER_API_KEY`にAPIキーを設定し、コマンドを再実行してください。",
-	"ci_access_name_mismatch": "リポジトリの名前が変わった場合は、Bencher ConsoleのプロジェクトのConnectionsで、新しい名前でもう一度CIアクセスを付与してください。それ以外の場合は、メッセージにある承認済みのリポジトリでジョブを実行してください。",
+	"ci_access_name_mismatch": "リポジトリの名前が変わった場合は、新しい名前が表示されるBencher ConsoleのプロジェクトのConnectionsで、Grant CI accessを押してください。このボタンがない場合は、そこでリポジトリをリンクしてください。それ以外の場合は、メッセージにある承認済みのリポジトリでジョブを実行してください。",
 	"ci_access_owner_changed": "新しい所有者を信頼できる場合は、Bencher ConsoleのプロジェクトのConnectionsで、リポジトリにもう一度CIアクセスを付与してください。",
 	"ci_access_suspended": "GitHubのインストール設定でGitHub Appの停止を解除し、ジョブを再実行してください。",
 	"ci_event_refused": "別のイベントでジョブを開始してください。フォークからのプルリクエストについては、[フォークからのプルリクエスト](/ja/docs/guides/github-actions/#フォークからのプルリクエスト)を参照してください。",

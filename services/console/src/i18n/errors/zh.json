@@ -18,7 +18,7 @@
 	"project_key_not_allowed": "将 `--key` 设置为用户 API 密钥（`bencher_user_...`），或在 Bencher Console 中执行该操作。",
 	"api_token_not_allowed": "将 `--key` 设置为用户 API 密钥（`bencher_user_...`），或登录 Bencher Console 并在那里执行该操作。",
 	"ci_token_not_allowed": "将 `--key` 或 `BENCHER_API_KEY` 设置为一个 API 密钥，然后重新运行命令。",
-	"ci_access_name_mismatch": "如果仓库有了新名称，请在 Bencher Console 中该项目的 Connections 里使用新名称重新授予 CI 访问权限。否则，请在消息所指的已批准仓库中运行作业。",
+	"ci_access_name_mismatch": "如果仓库有了新名称，请在 Bencher Console 中该项目的 Connections 里点击 Grant CI access，那里会显示新名称。如果没有这个按钮，请在那里关联该仓库。否则，请在消息所指的已批准仓库中运行作业。",
 	"ci_access_owner_changed": "如果您信任新的所有者，请在 Bencher Console 中该项目的 Connections 里重新为仓库授予 CI 访问权限。",
 	"ci_access_suspended": "在 GitHub 上该 GitHub App 的安装设置中恢复它，然后重新运行作业。",
 	"ci_event_refused": "使用其他事件启动作业。对于来自 fork 的拉取请求，请参阅[从 fork 中的拉取请求](/zh/docs/guides/github-actions/#从-fork-中的拉取请求)。",

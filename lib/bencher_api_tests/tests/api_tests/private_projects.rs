@@ -12,9 +12,9 @@ use bencher_api_tests::{
     helpers::{github_client, projects, set_visibility},
 };
 use bencher_endpoint::Registrar as _;
-use bencher_json::{ProjectUuid, project::Visibility};
+use bencher_json::{ProjectKeyUuid, ProjectUuid, project::Visibility};
 use bencher_schema::{model::organization::OrganizationId, schema};
-use bencher_token::OciAction;
+use bencher_token::{OciAction, RegistryParent};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::ApiDescription;
 use reqwest::{
@@ -614,6 +614,7 @@ impl Hidden {
                 .token_key()
                 .new_oci_project(
                     self.own.uuid,
+                    RegistryParent::ProjectKey(ProjectKeyUuid::new()),
                     u32::MAX,
                     Some(project.to_owned()),
                     actions.to_vec(),

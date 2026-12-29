@@ -1,31 +1,44 @@
 #![cfg(feature = "plus")]
 #![expect(
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
 //! Integration tests for what the runs of a project say of its setup.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use bencher_api_tests::{
-    TestClock, TestProject, TestServer, TestServerOptions, TestUser,
+    TestClock, TestProject, TestServer, TestServerOptions, TestUser, bearer,
     github::{self, GitHubServer, Issuer, key_set},
-    helpers::{grant_organization_role, grant_project_role, setup_approval},
+    helpers::{
+        grant_organization_role, grant_project_role, seed_cli_grant, seed_token, setup_approval,
+    },
 };
 use bencher_json::{
     CiToken, CiTokenHash, DateTime, GitHubRepositoryId, JsonReport, ProjectKeyHash, ReportUuid,
-    project::report::ParseOutcome,
+    project::report::ParseOutcome, system::config::JsonRateLimiting,
 };
 use bencher_rbac::{organization::Role as OrganizationRole, project::Role};
 use bencher_schema::{
+    context::RateLimiting,
     model::{
         project::{
             ProjectId,
             ci_access::{CiAccessId, CiGrant, InsertCiAccess, InsertCiToken, QueryCiAccess},
             key::ProjectKeyId,
             linked_repository::QueryLinkedRepository,
-            project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
+            project_setup::{
+                QueryProjectSetup, SetupProgress, SetupRefusal, SetupRequest, SetupWanted,
+            },
             report::ReportId,
         },
         stored_json::StoredJson,
@@ -34,7 +47,8 @@ use bencher_schema::{
     schema,
 };
 use diesel::{
-    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
+    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    connection::{InstrumentationEvent, SimpleConnection as _},
 };
 use http::StatusCode;
 
@@ -79,6 +93,10 @@ struct Setup {
 
 /// A server whose GitHub gives its signing keys and shows no repository, and a project with no setup.
 async fn setup() -> Setup {
+    Box::pin(setup_with(TestServerOptions::default())).await
+}
+
+async fn setup_with(options: TestServerOptions) -> Setup {
     let answers = vec![
         key_set(&[Issuer::new("key").jwk()]),
         (404, r#"{"message":"Not Found"}"#.to_owned()),
@@ -88,8 +106,8 @@ async fn setup() -> Setup {
     let server = TestServer::new_with_options(TestServerOptions {
         clock: Some(clock.clock()),
         console_url: Some(CONSOLE_URL.parse().expect("Invalid console URL")),
-        github_actions: Some(std::sync::Arc::new(github::actions(github.base()))),
-        ..TestServerOptions::default()
+        github_actions: Some(Arc::new(github::actions(github.base()))),
+        ..options
     })
     .await;
     // The first user is a server admin, who may do anything.
@@ -252,6 +270,13 @@ impl Setup {
         (Credential(key.as_ref().to_owned()), id)
     }
 
+    /// The leader's sign-in of the Bencher CLI.
+    fn cli_sign_in(&self) -> Credential {
+        let scopes = "user".parse().expect("Invalid scope");
+        let grant = seed_cli_grant(&self.server, &self.leader, &scopes, None, self.clock.now());
+        Credential(grant.access_token.as_ref().to_owned())
+    }
+
     fn leader(&self) -> Credential {
         Credential(self.leader.token.clone())
     }
@@ -291,6 +316,46 @@ impl Setup {
             report: self.report_id(report.uuid),
             alerts,
         }
+    }
+
+    /// Send a run that the server refuses, and get the status and the code of its answer.
+    async fn refused(&self, credential: &Credential, run: &Run) -> (StatusCode, String) {
+        let (status, body) = self.send(credential, run).await;
+        assert!(!status.is_success(), "{body}");
+        let body: serde_json::Value = serde_json::from_str(&body).expect("Invalid error");
+        let code = body["error_code"].as_str().expect("No code");
+        (status, code.to_owned())
+    }
+
+    /// The newest refusal, as its column holds it.
+    fn refusal(&self) -> Option<serde_json::Value> {
+        let stored: Option<String> = schema::project_setup::table
+            .select(schema::project_setup::refusal)
+            .first(&mut self.server.db_conn())
+            .expect("No setup");
+        stored.map(|stored| serde_json::from_str(&stored).expect("Invalid refusal"))
+    }
+
+    /// The setup has kept a refused run with this code now, and nothing else has changed.
+    fn assert_kept(&self, before: &QueryProjectSetup, code: &str, case: &str) {
+        let now = self.clock.now();
+        let refusal = serde_json::json!({
+            "request": "run",
+            "code": code,
+            "at": now,
+            "repository": null,
+        });
+        assert_eq!(self.refusal().as_ref(), Some(&refusal), "{case}");
+        let refusal = serde_json::from_value(refusal).expect("Invalid refusal");
+        let kept = QueryProjectSetup {
+            progress: SetupProgress {
+                refusal: Some(StoredJson(refusal)),
+                ..before.progress.clone()
+            },
+            modified: now,
+            ..before.clone()
+        };
+        assert_eq!(self.stored(), Some(kept), "{case}");
     }
 
     fn report_id(&self, report: ReportUuid) -> ReportId {
@@ -390,6 +455,22 @@ impl Run {
             pull_request: Some(7),
             model: Some(percentage()),
             ..Self::base()
+        }
+    }
+
+    /// A run of a branch that does not exist, by its UUID.
+    fn no_branch() -> Self {
+        Self {
+            branch: "4a7e9f1c-0d5b-4c5e-9a55-3f0b8f6f0c11",
+            ..Self::base()
+        }
+    }
+
+    /// A run at BMF version 0 whose thresholds are in the form of version 1.
+    fn bad_thresholds() -> Self {
+        Self {
+            bmf_version: 0,
+            ..Self::pull_request()
         }
     }
 
@@ -1143,4 +1224,385 @@ async fn a_run_makes_no_setup() {
     setup.run(&setup.member(), &Run::base()).await;
     setup.run(&setup.member(), &Run::pull_request()).await;
     assert_eq!(setup.stored(), None);
+}
+
+const NO_BRANCH: (StatusCode, &str) = (StatusCode::NOT_FOUND, "branch_not_found");
+
+// Kills a refused run of the setup's own sender that leaves nothing, or its message, and one of anybody
+// else, of a browser, or of another repository that leaves its code. Kills an answer that shows that
+// the project has a setup.
+#[tokio::test]
+async fn a_refused_run_of_the_setup_is_kept() {
+    let setup = setup().await;
+    let answer = |(status, body): (StatusCode, String)| {
+        let mut body: serde_json::Value = serde_json::from_str(&body).expect("Invalid error");
+        body["request_id"].take();
+        (status, body)
+    };
+    let before = answer(setup.send(&setup.leader(), &Run::no_branch()).await);
+    assert_eq!(before.0, NO_BRANCH.0);
+    assert_eq!(before.1["error_code"], NO_BRANCH.1);
+
+    let (setup_key, key_id) = setup.key("setup").await;
+    let (other_key, _) = setup.key("other").await;
+    let mut approval = setup.approve();
+    approval.progress.project_key_id = Some(key_id);
+    let api_token = seed_token(&setup.server, &setup.leader, "token").token;
+    let api_token = Credential(api_token.as_ref().to_owned());
+    let job = setup.job_of(RENAMED);
+    for (case, credential, repository, is_kept) in [
+        ("a user key", setup.leader(), None, true),
+        ("a sign-in of the CLI", setup.cli_sign_in(), None, true),
+        ("the setup's key", setup_key.clone(), None, true),
+        ("a job", job, None, true),
+        (
+            "its own repository",
+            setup_key.clone(),
+            Some(WIDGETS_URL),
+            true,
+        ),
+        ("another repository", setup_key, Some(OLD_URL), false),
+        ("another one's person", setup.leader(), Some(OLD_URL), false),
+        ("another key", other_key, Some(WIDGETS_URL), false),
+        ("another member", setup.member(), Some(WIDGETS_URL), false),
+        ("a user API token", api_token, None, false),
+    ] {
+        setup.clock.advance(1);
+        setup.write(&approval);
+        let run = Run::no_branch().of(repository);
+        assert_eq!(
+            answer(setup.send(&credential, &run).await),
+            before,
+            "{case}"
+        );
+        if is_kept {
+            setup.assert_kept(&approval, NO_BRANCH.1, case);
+        } else {
+            assert_eq!(setup.stored().as_ref(), Some(&approval), "{case}");
+        }
+    }
+
+    // A checkout with no remote has no other repository
+    setup.write(&setup.approval(None));
+    let run = Run::no_branch().of(Some(OLD_URL));
+    setup.refused(&setup.leader(), &run).await;
+    assert!(setup.refusal().is_some());
+
+    // A run with no credential, one from a browser, and 2 that the project does not take
+    let server = &setup.server;
+    let outsider = server.signup("Outsider", "outsider@example.com").await;
+    let org = server.create_org(&outsider, "Other Org").await;
+    let project = server.create_project(&outsider, &org, "Other").await;
+    let foreign = server.create_project_key(&outsider, &project, "foreign");
+    setup.write(&approval);
+    let run = Run::no_branch().body(&setup.project);
+    for headers in [
+        http::HeaderMap::new(),
+        server.fresh_session(&setup.leader),
+        bearer(&outsider.token),
+        bearer(foreign.await.key.as_ref()),
+    ] {
+        let response = setup
+            .server
+            .client
+            .post(setup.server.api_url("/v0/run"))
+            .headers(headers)
+            .json(&run)
+            .send()
+            .await
+            .expect("Request failed");
+        assert!(response.status().is_client_error());
+        assert_eq!(setup.stored().as_ref(), Some(&approval));
+    }
+}
+
+// Kills a refused run of the repository that holds the project that is kept for the one that waits, and
+// one of the person who approved that is not.
+#[tokio::test]
+async fn a_refused_run_of_the_holder_is_not_kept() {
+    let setup = setup().await;
+    let old = setup.job_of(OLD);
+    let before = setup.approve_waiting();
+    for (credential, repository) in [
+        (&old, None),
+        (&setup.leader(), Some(OLD_URL)),
+        (&setup.member(), None),
+    ] {
+        let run = Run::no_branch().of(repository);
+        assert_eq!(setup.refused(credential, &run).await.1, NO_BRANCH.1);
+        assert_eq!(setup.stored().as_ref(), Some(&before));
+    }
+    setup.refused(&setup.leader(), &Run::no_branch()).await;
+    setup.assert_kept(&before, NO_BRANCH.1, "the person who approved");
+}
+
+// Kills a server's own failure that is kept, one that hides an older code, and a setup that is over and
+// still keeps one.
+#[tokio::test]
+async fn only_a_refusal_with_a_page_is_kept_while_the_setup_is_open() {
+    let setup = setup().await;
+    let approval = setup.approve();
+    let conn = &mut setup.server.db_conn();
+    conn.batch_execute(
+        "CREATE TRIGGER fail BEFORE INSERT ON threshold \
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    .expect("Failed to break the write");
+    let (status, body) = setup.send(&setup.leader(), &Run::pull_request()).await;
+    assert!(status.is_server_error(), "{status} {body}");
+    assert_eq!(setup.stored().as_ref(), Some(&approval));
+
+    let now = Some(setup.clock.now());
+    for (checked, closed) in [(now, None), (None, now)] {
+        let over = QueryProjectSetup {
+            progress: SetupProgress {
+                checked,
+                closed,
+                closed_by: closed.map(|_| approval.user_id),
+                ..approval.progress.clone()
+            },
+            ..approval.clone()
+        };
+        setup.write(&over);
+        setup.refused(&setup.leader(), &Run::no_branch()).await;
+        assert_eq!(setup.stored(), Some(over));
+    }
+}
+
+// Kills a refusal that writes at each request, whether its code is the same or 2 take turns, an old one
+// that stays once its time is over, and a second one with the same code that never takes its place.
+#[tokio::test]
+async fn a_setup_keeps_the_newest_refusal_once_in_a_while() {
+    let setup = setup().await;
+    let approval = setup.approve();
+    let leader = setup.leader();
+    let (one, two) = (Run::no_branch(), Run::bad_thresholds());
+    let code = |setup: &Setup| {
+        let refusal = setup.refusal().expect("No refusal");
+        let code = refusal["code"].as_str().expect("No code").to_owned();
+        (code, refusal["at"].clone())
+    };
+    setup.refused(&leader, &one).await;
+    let first = code(&setup);
+    let (_, second) = setup.refused(&leader, &two).await;
+    assert_ne!(second, first.0);
+    setup.clock.advance(9);
+    setup.refused(&leader, &two).await;
+    assert_eq!(code(&setup), first);
+    setup.clock.advance(1);
+    setup.refused(&leader, &two).await;
+    setup.assert_kept(&approval, &second, "another code after 10 seconds");
+    let kept = code(&setup);
+    setup.clock.advance(59);
+    setup.refused(&leader, &two).await;
+    assert_eq!(code(&setup), kept);
+    setup.clock.advance(1);
+    setup.refused(&leader, &two).await;
+    setup.assert_kept(&approval, &second, "the same code after a minute");
+
+    setup.write(&approval);
+    let mut times = std::collections::HashSet::new();
+    for second in 0..60 {
+        let run = if second % 2 == 0 { &one } else { &two };
+        setup.refused(&leader, run).await;
+        times.insert(code(&setup).1.to_string());
+        setup.clock.advance(1);
+    }
+    assert_eq!(times.len(), 6, "{times:?}");
+}
+
+// Kills a refused run that waits for the writer, or for another process with the database, and one whose
+// answer the failed note changes.
+#[tokio::test]
+async fn a_busy_writer_holds_up_no_refusal() {
+    let setup = setup().await;
+    let approval = setup.approve();
+    let hold = setup.server.hold_the_writer().await;
+    let refused = setup.refused(&setup.leader(), &Run::no_branch()).await;
+    assert_eq!((refused.0, refused.1.as_str()), NO_BRANCH);
+    drop(hold);
+    assert_eq!(setup.stored().as_ref(), Some(&approval));
+    let lock = setup.server.hold_the_write_lock();
+    let started = Instant::now();
+    let refused = setup.refused(&setup.leader(), &Run::no_branch()).await;
+    assert_eq!((refused.0, refused.1.as_str()), NO_BRANCH);
+    // A write waits 5 seconds for another process with the database
+    assert!(started.elapsed() < Duration::from_secs(3));
+    drop(lock);
+    assert_eq!(setup.stored().as_ref(), Some(&approval));
+
+    setup
+        .server
+        .db_conn()
+        .batch_execute(
+            "CREATE TRIGGER fail BEFORE UPDATE ON project_setup \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END",
+        )
+        .expect("Failed to break the note");
+    let refused = setup.refused(&setup.leader(), &Run::no_branch()).await;
+    assert_eq!((refused.0, refused.1.as_str()), NO_BRANCH);
+    assert_eq!(setup.stored(), Some(approval));
+}
+
+// The report of such a run says itself what failed. Kills a refusal that is kept beside it, and an
+// answer that is not the one of today.
+#[tokio::test]
+async fn a_run_whose_report_is_there_is_no_refusal() {
+    let setup = setup().await;
+    let base = Run::base();
+    let unreadable = Run {
+        results: vec![serde_json::json!("no benchmark")],
+        ..base.clone()
+    };
+    let other_version = Run {
+        results: vec![serde_json::json!({ "bench": { "latency": { "value": 1.0 } } })],
+        ..base.clone()
+    };
+    let deleted = Run {
+        results: vec![latency(100.0), latency(101.0)],
+        ..base
+    };
+    setup.approve();
+    for (run, code) in [
+        (unreadable, "adapter_failed"),
+        (other_version, "bmf_version_mismatch"),
+        (deleted, "resource_deleted"),
+    ] {
+        let conn = &mut setup.server.db_conn();
+        if code == "resource_deleted" {
+            conn.batch_execute(
+                "CREATE TRIGGER deletes BEFORE INSERT ON report_benchmark WHEN NEW.iteration = 1 \
+                 BEGIN DELETE FROM report WHERE id = NEW.report_id; END",
+            )
+            .expect("Failed to create the trigger");
+        }
+        let reports = |conn: &mut _| -> i64 {
+            schema::report::table
+                .count()
+                .get_result(conn)
+                .expect("Failed to count the reports")
+        };
+        let before = reports(conn);
+        let (status, refused) = setup.refused(&setup.leader(), &run).await;
+        assert!(status.is_client_error(), "{status}");
+        assert_eq!(refused, code);
+        // The write that failed is rolled back, with its delete
+        assert_eq!(reports(conn), before + 1, "{code}");
+        assert_eq!(setup.refusal(), None, "{code}");
+        setup.clock.advance(60);
+    }
+}
+
+// Kills a refused run that spends a limit twice, and one over a limit that is not kept.
+#[tokio::test]
+async fn a_refused_run_spends_each_limit_once() {
+    for limits in ["user", "project"] {
+        let rate_limiting: JsonRateLimiting =
+            serde_json::from_value(serde_json::json!({ limits: { "runs": { "minute": 2 } } }))
+                .expect("Invalid rate limits");
+        let setup = setup_with(TestServerOptions {
+            rate_limiting: Some(RateLimiting::from(rate_limiting)),
+            ..TestServerOptions::default()
+        })
+        .await;
+        let approval = setup.approve();
+        for _ in 0..2 {
+            let refused = setup.refused(&setup.leader(), &Run::no_branch()).await;
+            assert_eq!((refused.0, refused.1.as_str()), NO_BRANCH, "{limits}");
+        }
+        setup.clock.advance(10);
+        let (status, code) = setup.refused(&setup.leader(), &Run::no_branch()).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{limits}");
+        if limits == "project" {
+            setup.assert_kept(&approval, &code, limits);
+        }
+    }
+}
+
+// 2 runs are refused at once, and each has read that a refusal is due before the other one writes. Kills
+// the second one that takes the place of the first within 10 seconds.
+#[tokio::test]
+async fn a_refusal_that_came_at_the_same_time_stays() {
+    let setup = setup().await;
+    let approval = setup.approve();
+    let refusal = SetupRefusal {
+        request: SetupRequest::Push,
+        code: "rate_limited".to_owned(),
+        at: setup.clock.now(),
+        repository: None,
+    };
+    let kept = QueryProjectSetup {
+        progress: SetupProgress {
+            refusal: Some(StoredJson(refusal)),
+            ..approval.progress.clone()
+        },
+        ..approval
+    };
+    // The other one writes once a connection of the server's pool has read the setup
+    let pool = &setup.server.context().database.public_pool;
+    let mut connections = Vec::new();
+    let written = Arc::new(AtomicUsize::new(0));
+    for _ in 0..pool.max_size() {
+        let mut conn = pool.get().expect("No connection");
+        let (kept, written) = (kept.clone(), Arc::clone(&written));
+        let mut other = setup.server.db_conn();
+        let mut has_read = false;
+        conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+            let InstrumentationEvent::StartQuery { query, .. } = event else {
+                return;
+            };
+            if has_read && written.fetch_add(1, Ordering::SeqCst) == 0 {
+                kept.replace(&mut other).expect("Failed to write the setup");
+            }
+            has_read = query.to_string().contains("FROM `project_setup`");
+        });
+        connections.push(conn);
+    }
+    drop(connections);
+
+    setup.refused(&setup.leader(), &Run::no_branch()).await;
+
+    assert!(written.load(Ordering::SeqCst) > 0, "both have read");
+    assert_eq!(setup.stored(), Some(kept));
+}
+
+// Kills a retry that is kept as a refused run although the report with its idempotency key is there:
+// one that is refused again for what the report says already, and one over a limit.
+#[tokio::test]
+async fn a_retry_whose_report_is_there_is_no_refusal() {
+    let rate_limiting: JsonRateLimiting =
+        serde_json::from_value(serde_json::json!({ "project": { "runs": { "minute": 2 } } }))
+            .expect("Invalid rate limits");
+    let setup = Box::pin(setup_with(TestServerOptions {
+        rate_limiting: Some(RateLimiting::from(rate_limiting)),
+        ..TestServerOptions::default()
+    }))
+    .await;
+    setup.approve();
+    let unreadable = Run {
+        results: vec![serde_json::json!("no benchmark")],
+        ..Run::base()
+    };
+    let request = |key: &str| {
+        let mut run = unreadable.body(&setup.project);
+        run["idempotency_key"] = key.into();
+        let request = setup.server.client.post(setup.server.api_url("/v0/run"));
+        request.bearer_auth(&setup.leader.token).json(&run)
+    };
+    let key = "7f1f1c3a-4d7e-4b0a-9a53-0f2f6f0f1b11";
+    for attempt in ["first", "second"] {
+        let answer = request(key).send().await.expect("Request failed");
+        assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{attempt}");
+        assert_eq!(setup.refusal(), None, "{attempt}");
+    }
+
+    let retry = request(key).send().await.expect("Request failed");
+    assert_eq!(retry.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(setup.refusal(), None);
+    let other = request("7f1f1c3a-4d7e-4b0a-9a53-0f2f6f0f1b22").send().await;
+    assert_eq!(
+        other.expect("Request failed").status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert!(setup.refusal().is_some());
 }

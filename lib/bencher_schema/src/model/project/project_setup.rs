@@ -1,12 +1,14 @@
 use std::{cmp::Reverse, collections::HashSet};
 
-use bencher_github_client::{GitHubActions, GitHubHost, GitHubRepositoryRead};
+use bencher_github_client::{GitHubActions, GitHubActionsClaims, GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
     BranchName, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, ProjectResourceId, RepositoryKey, RepositoryUrl, SetupAgent,
     SetupDirectory, Url, UserUuid, project::setup::SetupLookup,
 };
 use bencher_rbac::{organization, project};
+use bencher_token::RegistryParent;
+use chrono::Duration;
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, JoinOnDsl as _,
     NullableExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
@@ -20,19 +22,25 @@ use serde::{Deserialize, Serialize};
 use super::{
     ProjectId, QueryProject,
     branch::head_version::HeadVersionId,
-    ci_access::{CiGrant, GitHubRepositoryNow, QueryCiAccess, SetupRepository},
+    ci_access::{CiAccessId, CiGrant, GitHubRepositoryNow, QueryCiAccess, SetupRepository},
     key::ProjectKeyId,
     linked_repository::{QueryLinkedRepository, REPOSITORY_BATCH},
     report::{QueryReport, ReportId},
 };
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
-    error::{issue_error, touched},
+    error::{ErrorCode, issue_error, touched},
     macros::sql::{lower, lower_nullable},
     model::{
         organization::OrganizationId,
         stored_json::StoredJson,
-        user::{UserId, auth::AuthUser, oauth::OAuthGrantId},
+        user::{
+            UserId,
+            actor::ApiActor,
+            auth::{AuthCredential, AuthUser},
+            oauth::OAuthGrantId,
+            public::PublicUser,
+        },
     },
     schema::{self, project_setup as project_setup_table},
 };
@@ -167,6 +175,152 @@ pub enum SetupRequest {
     Push,
     /// The exchange of GitHub's token for a CI token.
     Exchange,
+}
+
+impl SetupRefusal {
+    /// The code of a refusal that a setup can have: one with a page in the docs, for something that the
+    /// sender can change. A registry client prints a code of the image protocol itself.
+    pub fn code(error: &HttpError) -> Option<&str> {
+        let code = error.error_code.as_deref()?;
+        (error.status_code.is_client_error() && ErrorCode::from_code(code).is_some())
+            .then_some(code)
+    }
+
+    /// Whether it is newer than the last job that got a token. An older one says nothing of the
+    /// repository's name, since the access has the name of that job.
+    fn is_after_use(&self, access: &QueryCiAccess) -> bool {
+        access
+            .last_used
+            .is_none_or(|last_used| last_used.timestamp() < self.at.timestamp())
+    }
+
+    /// Whether the time is over in which another refusal, which has this `code`, is not kept.
+    fn is_due(&self, code: &str, now: DateTime) -> bool {
+        let wait = if self.code == code {
+            SAME_REFUSAL_WAIT
+        } else {
+            REFUSAL_WAIT
+        };
+        (self.at + wait).timestamp() <= now.timestamp()
+    }
+}
+
+/// How long a setup keeps a refusal before another one takes its place, whatever its code is.
+const REFUSAL_WAIT: Duration = Duration::seconds(10);
+/// How long it keeps one before another one with the same code does.
+const SAME_REFUSAL_WAIT: Duration = Duration::minutes(1);
+/// How often the time of the last request is written at most.
+const REQUEST_WAIT: Duration = Duration::minutes(1);
+
+/// Who sent a request that can be of a setup. A browser, an outside app, and a request with no
+/// credential never are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupSender {
+    /// A person, with an API key of theirs or the Bencher CLI's sign-in.
+    User(UserId),
+    ProjectKey(ProjectKeyId),
+    /// A job of the repository that has the CI access.
+    CiAccess(CiAccessId),
+}
+
+impl SetupSender {
+    pub fn of(api_actor: &ApiActor) -> Option<Self> {
+        match api_actor {
+            ApiActor::Public(PublicUser::Public(_)) => None,
+            ApiActor::Public(PublicUser::Auth(auth_user)) => Self::of_user(auth_user),
+            ApiActor::ProjectKey(project_key_actor) => {
+                Some(Self::ProjectKey(project_key_actor.key_id))
+            },
+            ApiActor::Ci(ci_actor) => Some(Self::CiAccess(ci_actor.access_id)),
+        }
+    }
+
+    pub fn of_user(auth_user: &AuthUser) -> Option<Self> {
+        match auth_user.credential {
+            AuthCredential::UserKey(_) | AuthCredential::CliGrant(_) => {
+                Some(Self::User(auth_user.user.id))
+            },
+            AuthCredential::Session(_)
+            | AuthCredential::ApiToken
+            | AuthCredential::OAuthGrant { .. } => None,
+        }
+    }
+
+    /// The credential that a registry credential was made with.
+    pub fn of_parent(conn: &mut DbConnection, parent: RegistryParent) -> QueryResult<Self> {
+        match parent {
+            RegistryParent::CliGrant(uuid) => schema::oauth_grant::table
+                .filter(schema::oauth_grant::uuid.eq(uuid))
+                .select(schema::oauth_grant::user_id)
+                .first(conn)
+                .map(Self::User),
+            RegistryParent::UserKey(uuid) => schema::user_key::table
+                .filter(schema::user_key::uuid.eq(uuid))
+                .select(schema::user_key::user_id)
+                .first(conn)
+                .map(Self::User),
+            RegistryParent::ProjectKey(uuid) => schema::project_key::table
+                .filter(schema::project_key::uuid.eq(uuid))
+                .select(schema::project_key::id)
+                .first(conn)
+                .map(Self::ProjectKey),
+            RegistryParent::CiAccess(uuid) => schema::ci_access::table
+                .filter(schema::ci_access::uuid.eq(uuid))
+                .select(schema::ci_access::id)
+                .first(conn)
+                .map(Self::CiAccess),
+        }
+    }
+}
+
+/// A request that the server refused, by what tells whose it is.
+#[derive(Debug, Clone, Copy)]
+pub enum Refused<'a> {
+    /// A run that made no report, with the repository that its CI names.
+    Run {
+        sender: SetupSender,
+        repository: Option<&'a Url>,
+    },
+    Push {
+        sender: SetupSender,
+    },
+    /// The exchange of a job whose token GitHub signed.
+    Exchange {
+        job: &'a GitHubActionsClaims,
+    },
+}
+
+/// What a request leaves in its project's setup.
+#[derive(Debug, Clone)]
+enum Trace {
+    LastRequest,
+    Refusal(SetupRefusal),
+}
+
+impl Trace {
+    fn write(
+        self,
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let row =
+            schema::project_setup::table.filter(schema::project_setup::project_id.eq(project_id));
+        let modified = schema::project_setup::modified.eq(now);
+        match self {
+            Self::LastRequest => diesel::update(row)
+                .set((schema::project_setup::last_request.eq(now), modified))
+                .execute(conn),
+            Self::Refusal(refusal) => diesel::update(row)
+                .set((
+                    schema::project_setup::refusal.eq(StoredJson(refusal)),
+                    modified,
+                ))
+                .execute(conn),
+        }
+        .and_then(touched)
+        .map(drop)
+    }
 }
 
 impl QueryProjectSetup {
@@ -423,7 +577,7 @@ impl QueryProjectSetup {
             link.write_full_name(conn, host, full_name)?;
         }
 
-        let Some(setup) = Self::get(conn, project_id)? else {
+        let Some(mut setup) = Self::get(conn, project_id)? else {
             return Ok(());
         };
         let own = setup.subject(host).repository;
@@ -436,6 +590,10 @@ impl QueryProjectSetup {
         );
         if !is_renamed {
             return Ok(());
+        }
+        // Every press by the name that a job showed before would be refused
+        if let Some(StoredJson(refusal)) = &mut setup.progress.refusal {
+            refusal.repository = None;
         }
         let setup = if let Some(StoredJson(wanted)) = setup.wanted {
             Self {
@@ -563,6 +721,158 @@ impl QueryProjectSetup {
                 .and_then(touched)?;
         }
         Ok(())
+    }
+
+    /// Note that the setup's agent is at work, at most once a minute, unless the setup is over.
+    pub async fn note(context: &ApiContext, project_id: ProjectId, sender: Option<SetupSender>) {
+        let Some(sender) = sender else {
+            return;
+        };
+        let now = context.clock.now();
+        let github = &context.github_actions;
+        Self::leave(context, project_id, now, |conn| {
+            let Some(setup) = Self::get(conn, project_id)? else {
+                return Ok(None);
+            };
+            let is_due = setup.progress.last_request.is_none_or(|last_request| {
+                (last_request + REQUEST_WAIT).timestamp() <= now.timestamp()
+            });
+            if setup.is_over() || !is_due {
+                return Ok(None);
+            }
+            let (host, issuer) = (github.host(), github.issuer());
+            let subject = setup.subject(host);
+            let is_own = subject.is_by(conn, host, issuer, sender)?;
+            Ok(is_own.then_some(Trace::LastRequest))
+        })
+        .await;
+    }
+
+    /// Keep the code of the `error` with which the server refused a request, if it is one of the
+    /// setup's own. A caller has verified who sent it. The newest one is kept, at most once in 10
+    /// seconds.
+    pub async fn refuse(
+        context: &ApiContext,
+        project_id: ProjectId,
+        refused: Refused<'_>,
+        error: &HttpError,
+    ) {
+        let Some(code) = SetupRefusal::code(error) else {
+            return;
+        };
+        let now = context.clock.now();
+        let github = &context.github_actions;
+        Self::leave(context, project_id, now, |conn| {
+            Self::refusal(conn, github, project_id, refused, code, now)
+                .map(|refusal| refusal.map(Trace::Refusal))
+        })
+        .await;
+    }
+
+    /// Write what a request leaves in the setup, as `trace` reads it. It is asked again with the writer,
+    /// since another request can have written meanwhile. A busy database or a failed write leaves
+    /// nothing, and never holds up or fails the request.
+    async fn leave<F>(context: &ApiContext, project_id: ProjectId, now: DateTime, trace: F)
+    where
+        F: Fn(&mut DbConnection) -> QueryResult<Option<Trace>>,
+    {
+        // A failure is logged where it happens
+        let Ok(mut reader) = context.database.get_auth_conn().await else {
+            return;
+        };
+        let read = trace(&mut reader);
+        drop(reader);
+        let left = match read {
+            Ok(None) => return,
+            Ok(Some(_)) => context.database.try_write(|conn| {
+                trace(conn)?.map_or(Ok(()), |trace| trace.write(conn, project_id, now))
+            }),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = left {
+            let _err = issue_error(
+                "Failed to note a request of a setup",
+                &format!("Failed to note a request of the setup of project ({project_id}):"),
+                error,
+            );
+        }
+    }
+
+    /// The refusal as the setup keeps it, if it does. A setup that is over keeps only the new name of
+    /// its repository, once, since the project's Connections need it.
+    fn refusal(
+        conn: &mut DbConnection,
+        github: &GitHubActions,
+        project_id: ProjectId,
+        refused: Refused<'_>,
+        code: &str,
+        now: DateTime,
+    ) -> QueryResult<Option<SetupRefusal>> {
+        let Some(setup) = Self::get(conn, project_id)? else {
+            return Ok(None);
+        };
+        let (host, issuer) = (github.host(), github.issuer());
+        let subject = setup.subject(host);
+        if !subject.is_refused(conn, host, issuer, refused)? {
+            return Ok(None);
+        }
+        let access = QueryCiAccess::newest(conn, project_id)?;
+        let stored = setup
+            .progress
+            .refusal
+            .as_ref()
+            .map(|StoredJson(stored)| stored);
+        let known = stored.and_then(|stored| stored.repository.as_ref());
+        let (request, repository) = match refused {
+            Refused::Run { .. } => (SetupRequest::Run, None),
+            Refused::Push { .. } => (SetupRequest::Push, None),
+            Refused::Exchange { job } => (
+                SetupRequest::Exchange,
+                access
+                    .as_ref()
+                    .and_then(|access| access.new_name(issuer, job)),
+            ),
+        };
+        let is_new_name = repository
+            .is_some_and(|repository| known.is_none_or(|known| !known.names_same(repository)));
+        let is_due = stored.is_none_or(|stored| stored.is_due(code, now));
+        if !is_due || (setup.is_over() && !is_new_name) {
+            return Ok(None);
+        }
+        let repository = if request == SetupRequest::Exchange {
+            repository
+        } else {
+            // Neither says anything of the name that a job has shown
+            known.filter(|_| {
+                stored
+                    .zip(access.as_ref())
+                    .is_some_and(|(stored, access)| stored.is_after_use(access))
+            })
+        };
+        Ok(Some(SetupRefusal {
+            request,
+            code: code.to_owned(),
+            at: now,
+            repository: repository.cloned(),
+        }))
+    }
+
+    /// Whether nobody waits for the setup's agent any more.
+    fn is_over(&self) -> bool {
+        self.progress.checked.is_some() || self.progress.closed.is_some()
+    }
+
+    /// The new name of the repository of the project's newest `access`, which a job has shown and no
+    /// person has approved yet, while the access gives no job a token under it.
+    pub fn renamed(&self, access: &QueryCiAccess, now: DateTime) -> Option<&GitHubRepositoryName> {
+        let StoredJson(refusal) = self.progress.refusal.as_ref()?;
+        // One that is proven, or that a job has used, takes every name of its repository
+        let takes_name =
+            access.is_live(now) && (access.proved.is_some() || access.last_used.is_some());
+        refusal
+            .repository
+            .as_ref()
+            .filter(|_| !takes_name && refusal.is_after_use(access))
     }
 
     /// What the setup is of: the repository that a person approved last, also while another one holds
@@ -748,6 +1058,59 @@ impl SetupSubject<'_> {
         } = self.setup;
         let is_by_key = project_key_id.is_some() && report.project_key_id == *project_key_id;
         Ok(wanted.is_none() || report.user_id == Some(*user_id) || is_by_key)
+    }
+
+    /// Whether the setup knows the sender for its own: the person who approved it, its key, or a job of
+    /// its repository.
+    fn is_by(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        sender: SetupSender,
+    ) -> QueryResult<bool> {
+        let QueryProjectSetup {
+            user_id, progress, ..
+        } = self.setup;
+        Ok(match sender {
+            SetupSender::User(sender) => sender == *user_id,
+            SetupSender::ProjectKey(sender) => progress.project_key_id == Some(sender),
+            SetupSender::CiAccess(sender) => {
+                let access = QueryCiAccess::get(conn, sender)?;
+                let sender = ProjectRepository::of_access(host, issuer, &access);
+                self.repository
+                    .as_ref()
+                    .zip(sender)
+                    .is_some_and(|(own, sender)| own.is(&sender))
+            },
+        })
+    }
+
+    /// Whether the refused request is one of the setup's own. A run that names another repository is
+    /// not, whoever sent it.
+    fn is_refused(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        refused: Refused<'_>,
+    ) -> QueryResult<bool> {
+        let own = self.repository.as_ref();
+        match refused {
+            Refused::Run { sender, repository } => {
+                // The access of a job says more than the name that its repository had
+                let is_job = matches!(sender, SetupSender::CiAccess(_));
+                let names_other = own
+                    .zip(repository)
+                    .is_some_and(|(own, repository)| !self.is_named(host, own, repository));
+                Ok((is_job || !names_other) && self.is_by(conn, host, issuer, sender)?)
+            },
+            Refused::Push { sender } => self.is_by(conn, host, issuer, sender),
+            Refused::Exchange { job } => {
+                let job = ProjectRepository::on_github(host, &job.repository, job.repository_id);
+                Ok(own.zip(job).is_some_and(|(own, job)| own.is(&job)))
+            },
+        }
     }
 
     /// Whether the web URL that CI sent is of the setup's `own` repository. On another host than the
@@ -1376,7 +1739,8 @@ pub fn github_url(host: &GitHubHost, name: &GitHubRepositoryName) -> Option<Repo
 mod tests {
     use bencher_github_client::GitHubHost;
     use bencher_json::{
-        DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, RepositoryUrl,
+        DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, OAuthGrantUuid,
+        RepositoryUrl, SessionUuid,
         project::{
             ci::CiAccessEnd,
             github::{LinkedRepositoryReason, LinkedRepositoryStatus},
@@ -1385,11 +1749,12 @@ mod tests {
     use bencher_rbac::init_rbac;
     use chrono::TimeDelta;
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
+    use dropshot::{ErrorStatusCode, HttpError};
     use pretty_assertions::assert_eq;
 
     use super::{
         ApprovedRepository, ManagedProjects, ProjectRepository, QueryProjectSetup, SetupApproval,
-        SetupBefore, SetupProgress, SetupRefusal, SetupRequest, SetupWanted,
+        SetupBefore, SetupProgress, SetupRefusal, SetupRequest, SetupSender, SetupWanted,
     };
     use crate::{
         macros::sql::last_insert_rowid,
@@ -1401,7 +1766,15 @@ mod tests {
                 linked_repository::QueryLinkedRepository,
             },
             stored_json::StoredJson,
-            user::{QueryUser, UserId, auth::AuthUser, oauth::OAuthGrantId},
+            user::{
+                QueryUser, UserId,
+                actor::ApiActor,
+                auth::{AuthCredential, AuthSession, AuthUser},
+                key::UserKeyId,
+                oauth::OAuthGrantId,
+                public::PublicUser,
+                session::SessionId,
+            },
         },
         schema,
         test_util::{
@@ -1632,6 +2005,67 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_value(request).unwrap(), stored);
         }
+    }
+
+    // Kills a refusal that names no page: one of the server's own, one with no code, and one that only
+    // the image protocol knows.
+    #[test]
+    fn a_refusal_has_a_code_only_with_a_page() {
+        let error = |code: Option<&str>, status_code| HttpError {
+            status_code,
+            error_code: code.map(ToOwned::to_owned),
+            external_message: "message".to_owned(),
+            internal_message: "message".to_owned(),
+            headers: None,
+        };
+        let forbidden = ErrorStatusCode::FORBIDDEN;
+        let known = error(Some("rate_limited"), ErrorStatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(SetupRefusal::code(&known), Some("rate_limited"));
+        for refused in [
+            error(Some("DENIED"), forbidden),
+            error(None, forbidden),
+            error(Some("server_busy"), ErrorStatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            assert_eq!(SetupRefusal::code(&refused), None, "{refused:?}");
+        }
+    }
+
+    // Kills a browser, an outside app, or an old API token that counts as the setup's agent, and a key or
+    // a sign-in of the CLI that does not.
+    #[test]
+    fn a_person_sends_with_a_key_or_the_cli() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let query_user = schema::user::table
+            .filter(schema::user::id.eq(user_id))
+            .first::<QueryUser>(&mut conn)
+            .unwrap();
+        let mut auth_user = AuthUser::load(&mut conn, query_user).unwrap();
+        let session = AuthSession {
+            id: SessionId::default(),
+            uuid: SessionUuid::new(),
+            proved: APPROVED,
+        };
+        for (credential, sender) in [
+            (
+                AuthCredential::UserKey(UserKeyId::default()),
+                Some(SetupSender::User(user_id)),
+            ),
+            (
+                AuthCredential::CliGrant(OAuthGrantUuid::new()),
+                Some(SetupSender::User(user_id)),
+            ),
+            (AuthCredential::Session(session), None),
+            (AuthCredential::ApiToken, None),
+            (AuthCredential::OAuthGrant { user_key_id: None }, None),
+        ] {
+            auth_user.credential = credential;
+            assert_eq!(SetupSender::of_user(&auth_user), sender, "{sender:?}");
+            let api_actor = ApiActor::from(auth_user.clone());
+            assert_eq!(SetupSender::of(&api_actor), sender, "{sender:?}");
+        }
+        let nobody = ApiActor::Public(PublicUser::Public(None));
+        assert_eq!(SetupSender::of(&nobody), None);
     }
 
     /// What an approval 2 days after [`APPROVED`] does with a setup, and whether what GitHub said of

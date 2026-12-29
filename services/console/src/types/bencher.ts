@@ -3958,6 +3958,8 @@ export enum SetupCiReason {
 	OtherRepository = "other_repository",
 	/** The GitHub App is suspended. */
 	Suspended = "suspended",
+	/** The repository has a new name, which a job has shown and no person has approved yet. */
+	Renamed = "renamed",
 	/** No job used the access in time. */
 	Unused = "unused",
 	/** A person removed the access. */
@@ -3981,7 +3983,10 @@ export interface JsonSetupCi {
 	access: SetupCiAccess;
 	/** Why no job gets a token, if a person must act first. */
 	reason?: SetupCiReason;
-	/** The repository of the project's CI access, or else its linked repository. */
+	/**
+	 * The new name of the repository, if a person must approve it. Else the repository of the
+	 * project's CI access, or else its linked repository.
+	 */
 	repository?: string;
 	/** Whether the project's linked repository proved the access. */
 	proven: boolean;
