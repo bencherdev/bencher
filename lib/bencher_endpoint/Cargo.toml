@@ -14,7 +14,9 @@ otel = ["bencher_schema/otel"]
 [dependencies]
 async-trait.workspace = true
 bencher_schema.workspace = true
+bytes.workspace = true
 dropshot.workspace = true
+futures-util.workspace = true
 http.workspace = true
 paste.workspace = true
 schemars.workspace = true

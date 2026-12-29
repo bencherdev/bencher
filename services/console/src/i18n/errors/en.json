@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "Claim the organization or project to raise the limit. See [claim](/docs/guides/claim/).",
 	"free_daily_limit": "Subscribe to a Bencher Plus plan on the organization's Billing page in the Bencher Console to raise the limit, or wait until the next day. See [pricing](/pricing/).",
 	"bandwidth_limit": "Wait until the next day, or move to a larger plan. See [pricing](/pricing/).",
-	"upload_stalled": "Send the chunk again. With the Bencher CLI, run again.",
+	"upload_stalled": "Send the request again. With the Bencher CLI, run again.",
 	"artifact_evicted": "Run the benchmarks again to store a new copy, or move to a plan with a larger limit. See [pricing](/pricing/).",
 	"artifact_limit": "Store fewer or smaller files with [`--artifact`](/docs/reference/cli/run/#--artifact), or move to a larger plan. See [pricing](/pricing/).",
 	"upload_over_size": "Declare the file's real size, and keep the file unchanged until the upload finishes.",

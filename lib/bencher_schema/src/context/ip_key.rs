@@ -6,8 +6,12 @@ const IPV6_SUBSCRIBER: u128 = u128::MAX << 64;
 /// A reader's address as every per-IP limit keys it: an IPv4 address as itself, an IPv4-mapped
 /// IPv6 address as its IPv4 address, and any other IPv6 address by its /64, so that one
 /// subscriber's block is one reader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(into = "IpAddr", from = "IpAddr")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "plus",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(into = "IpAddr", from = "IpAddr")
+)]
 pub(super) struct IpKey(IpAddr);
 
 impl From<IpAddr> for IpKey {
@@ -22,6 +26,7 @@ impl From<IpAddr> for IpKey {
     }
 }
 
+#[cfg(feature = "plus")]
 impl From<IpKey> for IpAddr {
     fn from(key: IpKey) -> Self {
         key.0

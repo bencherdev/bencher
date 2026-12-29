@@ -8,7 +8,7 @@ use bencher_json::{Email, EmailHash, SessionToken, SessionTokenHash};
 use bencher_rbac::init_rbac;
 use bencher_schema::{
     ApiContext,
-    context::{Database, DbConnection, Messenger, Relay},
+    context::{Database, DbConnection, Messenger, Relay, RequestBodies},
     model::{
         organization::OrganizationId,
         user::{
@@ -388,6 +388,7 @@ impl TestServer {
             messenger,
             database,
             relay: Relay::new(relay_secret.as_ref()),
+            request_bodies: RequestBodies::default(),
             code_key: code_key(),
             rate_limiting: rate_limits(rate_limiting),
             // The test server never spawns the periodic prune, so the slot stays empty.
@@ -431,10 +432,7 @@ impl TestServer {
             db_path,
             db_dir,
             tasks.callback_sender,
-            Routes {
-                cloud: cloud_routes,
-                http_options,
-            },
+            Routes::new(cloud_routes, http_options),
         )
     }
 
@@ -472,6 +470,7 @@ impl TestServer {
             messenger: Messenger::default(),
             database,
             relay: Relay::new(None),
+            request_bodies: RequestBodies::default(),
             code_key: code_key(),
             clock: bencher_json::Clock::System,
         };
@@ -1169,6 +1168,16 @@ struct Routes {
     cloud: bool,
     /// Every route's `OPTIONS` preflight.
     http_options: bool,
+}
+
+#[cfg(feature = "plus")]
+impl Routes {
+    fn new(cloud: bool, http_options: bool) -> Self {
+        Self {
+            cloud,
+            http_options,
+        }
+    }
 }
 
 /// The path of a copy of the template database in a temporary directory of a test server's own, and

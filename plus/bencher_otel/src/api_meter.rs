@@ -181,6 +181,7 @@ pub enum ApiCounter {
     McpChallenge(McpChallengeKind, McpClientStyle),
 
     RequestMax(IntervalKind, AuthorizationKind),
+    RequestBodyMax(RequestBodyLimit),
 
     RunClaimedMax(IntervalKind),
     RunUnclaimedMax(IntervalKind),
@@ -270,6 +271,7 @@ impl ApiCounter {
             Self::UserIp
             | Self::UserIpNotFound
             | Self::RequestMax(_, _)
+            | Self::RequestBodyMax(_)
             | Self::RunnerRequestMax(_)
             | Self::UserRepositoryReadMax
             | Self::OciTagsList
@@ -401,6 +403,7 @@ impl ApiCounter {
             Self::McpChallenge(_, _) => "mcp.challenge",
 
             Self::RequestMax(_, _) => "request.max",
+            Self::RequestBodyMax(_) => "request.body.max",
 
             Self::RunClaimedMax(_) => "run.claimed.max",
             Self::RunUnclaimedMax(_) => "run.unclaimed.max",
@@ -576,6 +579,9 @@ impl ApiCounter {
             },
 
             Self::RequestMax(_, _) => "Counts the number of request maximums reached",
+            Self::RequestBodyMax(_) => {
+                "Counts the number of requests refused or ended by a limit on request bodies"
+            },
 
             Self::RunClaimedMax(_) => "Counts the number of claimed run maximums reached",
             Self::RunUnclaimedMax(_) => "Counts the number of unclaimed run maximums reached",
@@ -739,10 +745,10 @@ impl ApiCounter {
             | Self::UserLogin(auth_method)
             | Self::UserSsoJoin(auth_method) => auth_method.attributes(),
             Self::UserAccept(auth_method) => AuthMethod::nullable_attributes(auth_method),
-            Self::RequestMax(interval_kind, authorization_kind)
-            | Self::UserAttemptMax(interval_kind, authorization_kind) => {
-                vec![interval_kind.into(), authorization_kind.into()]
+            Self::RequestMax(interval, kind) | Self::UserAttemptMax(interval, kind) => {
+                vec![interval.into(), kind.into()]
             },
+            Self::RequestBodyMax(limit) => vec![limit.into()],
             Self::Create(kind) | Self::CreateMax(kind) => vec![kind.into()],
             Self::RunnerSelfUpdateSent(kind) | Self::RunnerSelfUpdateCheckFailed(kind) => {
                 vec![kind.into()]
@@ -908,6 +914,37 @@ impl From<AuthorizationKind> for opentelemetry::KeyValue {
 
 impl AuthorizationKind {
     const KEY: &str = "authorization";
+}
+
+/// The limit that refused a request for its body, or ended it.
+#[derive(Debug, Clone, Copy)]
+pub enum RequestBodyLimit {
+    /// The bodies on their way from one client address
+    Client,
+    /// The bodies on their way from all clients together
+    Server,
+    /// The pace of a body
+    Pace,
+}
+
+impl fmt::Display for RequestBodyLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Client => write!(f, "client"),
+            Self::Server => write!(f, "server"),
+            Self::Pace => write!(f, "pace"),
+        }
+    }
+}
+
+impl From<RequestBodyLimit> for opentelemetry::KeyValue {
+    fn from(limit: RequestBodyLimit) -> Self {
+        Self::new(RequestBodyLimit::KEY, limit.to_string())
+    }
+}
+
+impl RequestBodyLimit {
+    const KEY: &str = "request.body.limit";
 }
 
 #[derive(Debug, Clone, Copy)]

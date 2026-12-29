@@ -92,7 +92,7 @@
 	"An unclaimed organization or project reached its daily limit. Claiming it raises the limit.": "클레임되지 않은 조직 또는 프로젝트가 일일 한도에 도달했습니다. 클레임하면 한도가 올라갑니다.",
 	"A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.": "요금제가 없는 클레임된 조직이 일일 한도에 도달했습니다. Bencher Plus 요금제를 사용하면 한도가 올라갑니다.",
 	"The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.": "조직이 일일 이미지 대역폭 한도에 도달했습니다. 기다리거나 더 큰 요금제를 사용하면 풀립니다.",
-	"A part of the upload stalled. Send it again.": "업로드의 일부가 멈췄습니다. 다시 보내세요.",
+	"The body of the request arrived too slowly, or it stopped part way.": "요청 본문이 너무 느리게 도착했거나 도중에 멈췄습니다.",
 	"The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.": "조직을 요금제 한도 아래로 유지하기 위해 아티팩트가 제거되었으므로, 그 바이트는 사라졌습니다.",
 	"The file would take the run's artifacts over the plan's limit.": "이 파일을 추가하면 실행의 아티팩트가 요금제 한도를 넘습니다.",
 	"The upload would hold more bytes than it declared.": "업로드가 선언한 것보다 많은 바이트를 담게 됩니다.",

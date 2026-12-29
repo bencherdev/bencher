@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "Beanspruchen Sie die Organisation oder das Projekt, um das Limit anzuheben. Siehe [Beanspruchen](/de/docs/guides/claim/).",
 	"free_daily_limit": "Abonnieren Sie einen Bencher Plus Plan auf der Seite Billing der Organisation in der Bencher Console, um das Limit anzuheben, oder warten Sie bis zum nächsten Tag. Siehe [Preise](/pricing/).",
 	"bandwidth_limit": "Warten Sie bis zum nächsten Tag, oder wechseln Sie zu einem größeren Plan. Siehe [Preise](/pricing/).",
-	"upload_stalled": "Senden Sie den Chunk erneut. Mit der Bencher CLI führen Sie den Lauf erneut aus.",
+	"upload_stalled": "Senden Sie die Anfrage erneut. Mit der Bencher CLI führen Sie den Lauf erneut aus.",
 	"artifact_evicted": "Führen Sie die Benchmarks erneut aus, um eine neue Kopie zu speichern, oder wechseln Sie zu einem Plan mit einem höheren Limit. Siehe [Preise](/pricing/).",
 	"artifact_limit": "Speichern Sie weniger oder kleinere Dateien mit [`--artifact`](/de/docs/reference/cli/run/#--artifact), oder wechseln Sie zu einem größeren Plan. Siehe [Preise](/pricing/).",
 	"upload_over_size": "Geben Sie die tatsächliche Größe der Datei an, und lassen Sie die Datei unverändert, bis der Upload abgeschlossen ist.",

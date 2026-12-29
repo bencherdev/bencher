@@ -40,6 +40,7 @@ mod handouts;
 mod heartbeat_tasks;
 #[cfg(feature = "plus")]
 mod indexer;
+mod ip_key;
 mod messenger;
 #[cfg(feature = "plus")]
 mod oauth;
@@ -49,6 +50,8 @@ mod processing_jobs;
 mod rate_limiting;
 mod rbac;
 mod relay;
+mod remote_ip;
+mod request_bodies;
 #[cfg(feature = "plus")]
 mod runner_update;
 #[cfg(feature = "plus")]
@@ -99,6 +102,7 @@ pub use rate_limiting::{
 };
 pub use rbac::{Rbac, RbacError};
 pub use relay::Relay;
+pub use request_bodies::{BodyEnd, RequestBodies};
 #[cfg(feature = "plus")]
 pub use runner_update::RunnerUpdate;
 #[cfg(feature = "plus")]
@@ -120,6 +124,7 @@ pub struct ApiContext {
     pub messenger: Messenger,
     pub database: Database,
     pub relay: Relay,
+    pub request_bodies: RequestBodies,
     /// The key sign-in codes are hashed under.
     pub code_key: CodeKey,
     #[cfg(feature = "plus")]
@@ -280,10 +285,17 @@ impl ApiContext {
     /// request, and otherwise as the request's proxy headers name it.
     #[cfg(feature = "plus")]
     pub fn remote_ip(&self, log: &slog::Logger, headers: &HeaderMap) -> Option<std::net::IpAddr> {
-        let relayed = self
-            .relay
-            .is_relayed(headers.get(bencher_json::RELAY_SECRET));
-        RateLimiting::remote_ip(log, headers, relayed)
+        remote_ip::remote_ip(headers, &self.relay)
+            .inspect(|remote_ip| {
+                #[cfg(feature = "otel")]
+                bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserIp);
+                slog::info!(log, "Remote IP"; "remote_ip" => %remote_ip);
+            })
+            .or_else(|| {
+                #[cfg(feature = "otel")]
+                bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserIpNotFound);
+                None
+            })
     }
 
     #[cfg(feature = "plus")]

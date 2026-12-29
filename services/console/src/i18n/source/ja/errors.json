@@ -92,7 +92,7 @@
 	"An unclaimed organization or project reached its daily limit. Claiming it raises the limit.": "取得されていない組織またはプロジェクトが1日の上限に達しました。取得すると上限が引き上げられます。",
 	"A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.": "プランのない取得済みの組織が1日の上限に達しました。Bencher Plusプランで上限が引き上げられます。",
 	"The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.": "組織がイメージの1日の帯域幅上限に達しました。待つか、より大きなプランにすると解消されます。",
-	"A part of the upload stalled. Send it again.": "アップロードの一部が停止しました。もう一度送信してください。",
+	"The body of the request arrived too slowly, or it stopped part way.": "リクエストボディの到着が遅すぎたか、途中で止まりました。",
 	"The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.": "組織をそのプランの上限内に保つためにアーティファクトが削除されたため、そのバイトはなくなりました。",
 	"The file would take the run's artifacts over the plan's limit.": "このファイルにより、実行のアーティファクトがプランの上限を超えてしまいます。",
 	"The upload would hold more bytes than it declared.": "アップロードのバイト数が、宣言された数を超えてしまいます。",

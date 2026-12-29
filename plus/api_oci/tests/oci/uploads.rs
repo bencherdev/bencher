@@ -8,14 +8,17 @@
 )]
 //! Integration tests for OCI upload session endpoints.
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use bencher_api_tests::oci::{compute_digest, oci_error_codes};
+use bencher_api_tests::raw::{BODIES_AT_ONCE, on_paused_time, read_answer, trickle};
 use bencher_api_tests::{TestServer, TestUser};
 use bencher_token::OciAction;
 use http::{Method, StatusCode};
+use tokio::io::AsyncWriteExt as _;
 
 /// Helper to extract session ID from Location header
 fn extract_session_id(location: &str) -> Option<String> {
@@ -398,13 +401,13 @@ async fn upload_complete_with_final_chunk() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 }
 
-// PUT whose body stalls: it answers 408 and keeps the session, so the client's
-// resend of the same PUT, with the whole body, finishes the upload
+// PUT whose body stops, or fills a part of the upload too slowly: it answers 408 and keeps the
+// session, so the client's resend of the same PUT, with the whole body, finishes the upload
 #[tokio::test]
 async fn upload_complete_resent_after_a_stalled_body() {
-    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-
     const HALF: usize = 512 * 1024;
+    /// How long a part may take to fill
+    const PART: Duration = Duration::from_mins(5);
 
     let server = TestServer::new().await;
     let user = server
@@ -412,85 +415,34 @@ async fn upload_complete_resent_after_a_stalled_body() {
         .await;
     let org = server.create_org(&user, "Stalled Org").await;
     let project = server.create_project(&user, &org, "Stalled Project").await;
-
     let push_token = server.oci_push_token(&user, &project);
     let project_slug: &str = project.slug.as_ref();
-
-    // Start an upload
-    let start_resp = server
-        .client
-        .post(server.api_url(&format!("/v2/{}/blobs/uploads", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&push_token),
-        )
-        .send()
-        .await
-        .expect("Start upload failed");
-    let location = start_resp
-        .headers()
-        .get("location")
-        .expect("Missing location header")
-        .to_str()
-        .expect("Invalid location header");
-    let session_id = extract_session_id(location).expect("Invalid location format");
+    let upload = start_upload(&server, project_slug, &push_token).await;
 
     let blob: Vec<u8> = (0..=250u8).cycle().take(2 * HALF).collect();
-    let digest = compute_digest(&blob);
-    let put_path = format!(
-        "/v2/{}/blobs/uploads/{}?digest={}",
-        project_slug, session_id, digest
-    );
-
-    // The PUT sends half its body, then stalls past the fill deadline on paused time
-    let address = server
-        .url
-        .strip_prefix("http://")
-        .expect("The test server speaks HTTP");
     let (first_half, _) = blob.split_at(HALF);
-    tokio::time::pause();
-    let answered = AtomicBool::new(false);
-    let stalled = async {
-        let mut socket = tokio::net::TcpStream::connect(address)
-            .await
-            .expect("Failed to connect");
-        socket
-            .write_all(
-                format!(
-                    "PUT {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
-                    put_path,
-                    address,
-                    blob.len()
-                )
-                .as_bytes(),
-            )
-            .await
-            .expect("Failed to send");
-        socket.write_all(first_half).await.expect("Failed to send");
-        let mut status_line = String::new();
-        BufReader::new(socket)
-            .read_line(&mut status_line)
-            .await
-            .expect("Failed to read the response");
-        answered.store(true, Ordering::SeqCst);
-        status_line
-    };
-    let (status_line, ()) = tokio::time::timeout(Duration::from_hours(1), async {
-        tokio::join!(stalled, tick_until(&answered))
+    let digest = compute_digest(&blob);
+    let put_path = format!("{upload}?digest={digest}");
+
+    let ((status, body), took) =
+        on_paused_time(async { read_answer(put_half(&server, &put_path, first_half).await).await })
+            .await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    assert!(took < PART, "{took:?}");
+
+    // At its pace, the body may go on, but its part may not.
+    let ((status, body), took) = on_paused_time(async {
+        let socket = put_half(&server, &put_path, first_half).await;
+        trickle(socket, &[0; 1024], Duration::from_secs(1)).await
     })
-    .await
-    .expect("The stalled PUT answers");
-    tokio::time::resume();
-    assert!(
-        status_line.starts_with("HTTP/1.1 408 "),
-        "a stalled body answers 408, not {status_line}"
-    );
+    .await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    assert!(took >= PART, "{took:?}");
 
     // The client resends the same PUT, with the whole body, on a new connection
-    let client = reqwest::Client::new();
-    let resp = client
+    let resp = server
+        .client
         .put(server.api_url(&put_path))
-        .header("Content-Type", "application/octet-stream")
         .body(blob.clone())
         .send()
         .await
@@ -499,7 +451,8 @@ async fn upload_complete_resent_after_a_stalled_body() {
 
     // The digest holds the blob's bytes
     let pull_token = server.oci_pull_token(&user, &project);
-    let resp = client
+    let resp = server
+        .client
         .get(server.api_url(&format!("/v2/{}/blobs/{}", project_slug, digest)))
         .header(
             bencher_json::AUTHORIZATION,
@@ -511,6 +464,87 @@ async fn upload_complete_resent_after_a_stalled_body() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = resp.bytes().await.expect("Failed to read body");
     assert_eq!(body.as_ref(), blob.as_slice());
+}
+
+// PUT whose body is still on its way beside too many others, of its client or of all of them: it
+// answers 503 and keeps the session, so the client's resend of the same PUT finishes the
+// upload
+#[tokio::test]
+async fn upload_complete_resent_after_a_refused_body() {
+    /// Addresses that together hold all of the bodies on their way that the server takes.
+    const OTHERS: [IpAddr; 2] = [
+        IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+        IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2)),
+    ];
+
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Refused User", "uploadrefused@example.com")
+        .await;
+    let org = server.create_org(&user, "Refused Org").await;
+    let project = server.create_project(&user, &org, "Refused Project").await;
+    let push_token = server.oci_push_token(&user, &project);
+    let upload = start_upload(&server, project.slug.as_ref(), &push_token).await;
+    let blob = b"both halves.";
+    let (first_half, _) = blob.split_at(6);
+    let put_path = format!("{upload}?digest={}", compute_digest(blob));
+
+    for clients in [&[Ipv4Addr::LOCALHOST.into()][..], &OTHERS] {
+        let _held: Vec<_> = clients
+            .iter()
+            .map(|client| server.hold_bodies(*client, BODIES_AT_ONCE))
+            .collect();
+        let (status, body) = read_answer(put_half(&server, &put_path, first_half).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    }
+
+    finish_upload(&server, &upload, blob, blob).await;
+}
+
+/// Sends a PUT to `path` and the `first_half` of its body.
+#[expect(clippy::expect_used, reason = "test helper sending a raw request")]
+async fn put_half(server: &TestServer, path: &str, first_half: &[u8]) -> tokio::net::TcpStream {
+    let put = format!("PUT {path}");
+    let mut socket = server.send_head(&put, "", 2 * first_half.len()).await;
+    socket.write_all(first_half).await.expect("Failed to send");
+    socket
+}
+
+// PATCH whose body stops: it answers 408 and keeps the session and what it held before, so the
+// client's resend of the same chunk goes on from there
+#[tokio::test]
+async fn upload_chunk_resent_after_a_stalled_body() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Stalled Chunk", "chunkstalled@example.com")
+        .await;
+    let org = server.create_org(&user, "Stalled Chunk Org").await;
+    let project = server
+        .create_project(&user, &org, "Stalled Chunk Project")
+        .await;
+    let push_token = server.oci_push_token(&user, &project);
+    let upload = start_upload(&server, project.slug.as_ref(), &push_token).await;
+    let patch = async |chunk: &'static [u8]| {
+        let patched = server.client.patch(server.api_url(&upload)).body(chunk);
+        let patched = patched.send().await.expect("Request failed");
+        assert_eq!(patched.status(), StatusCode::ACCEPTED);
+        let range = patched.headers().get(http::header::RANGE).cloned();
+        range.expect("Missing range header")
+    };
+    assert_eq!(patch(b"first, ").await, "0-6");
+
+    let ((status, body), took) = on_paused_time(async {
+        let chunk = format!("PATCH {upload}");
+        let mut socket = server.send_head(&chunk, "", 6).await;
+        socket.write_all(b"sec").await.expect("Failed to send");
+        read_answer(socket).await
+    })
+    .await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    assert!(took < Duration::from_mins(1), "{took:?}");
+
+    assert_eq!(patch(b"second").await, "0-12");
+    finish_upload(&server, &upload, b"first, second", b"").await;
 }
 
 // PUTs of one organization at once, over one HTTP/2 connection. The bytes of a request that waits
@@ -603,7 +637,7 @@ async fn upload_while_another_organization_holds_the_pool() {
     upload_while_others_hold_the_pool(&server, &user, &trickling).await;
 }
 
-/// Fills the default pool of 32 part buffers with uploads of 4 `others` that send a byte twice a
+/// Fills the default pool of 32 part buffers with uploads of 4 `others` that send 1 KiB twice a
 /// second, and then uploads to a claimed project of its own organization in each way.
 #[expect(clippy::expect_used, reason = "test helper with a deadline")]
 async fn upload_while_others_hold_the_pool(
@@ -611,8 +645,6 @@ async fn upload_while_others_hold_the_pool(
     user: &TestUser,
     others: &[(String, String)],
 ) {
-    use tokio::io::AsyncWriteExt as _;
-
     let org = server.create_org(user, "Upload Org").await;
     let project = server.create_project(user, &org, "Upload Project").await;
     let push_token = server.oci_push_token(user, &project);
@@ -632,7 +664,7 @@ async fn upload_while_others_hold_the_pool(
             tokio::time::sleep(Duration::from_millis(500)).await;
             for socket in &mut sockets {
                 socket
-                    .write_all(b"1")
+                    .write_all(&[0; 1024])
                     .await
                     .expect("An upload that makes room goes on");
             }
@@ -707,34 +739,15 @@ async fn finish_upload(server: &TestServer, path: &str, blob: &[u8], last: &'sta
     );
 }
 
-/// Starts an upload and sends the first of its 1,000 bytes, and leaves the others for the socket.
+/// Starts an upload and sends the first byte of its 1 MiB, and leaves the others for the socket.
 #[expect(clippy::expect_used, reason = "test helper sending a raw request")]
 async fn start_trickle(server: &TestServer, project: &str, token: &str) -> tokio::net::TcpStream {
-    use tokio::io::AsyncWriteExt as _;
-
     let path = start_upload(server, project, token).await;
-    let address = server
-        .url
-        .strip_prefix("http://")
-        .expect("The test server speaks HTTP");
-    let mut socket = tokio::net::TcpStream::connect(address)
-        .await
-        .expect("Failed to connect");
-    let request =
-        format!("PATCH {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: 1000\r\n\r\n1");
+    let mut socket = server
+        .send_head(&format!("PATCH {path}"), "", 1024 * 1024)
+        .await;
+    socket.write_all(b"1").await.expect("Failed to send");
     socket
-        .write_all(request.as_bytes())
-        .await
-        .expect("Failed to send");
-    socket
-}
-
-/// Sleeps in steps of 1 second until `done`, so that paused time never jumps
-/// past hyper's 30-second header-read timeout while a request is on its way.
-async fn tick_until(done: &AtomicBool) {
-    while !done.load(Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
 }
 
 // PUT with wrong digest (should fail)

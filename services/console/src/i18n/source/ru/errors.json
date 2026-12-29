@@ -92,7 +92,7 @@
 	"An unclaimed organization or project reached its daily limit. Claiming it raises the limit.": "Организация или проект без заявленных прав достигли дневного лимита. Заявление прав повышает лимит.",
 	"A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.": "Организация с заявленными правами и без плана достигла дневного лимита. План Bencher Plus повышает лимит.",
 	"The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.": "Организация достигла дневного лимита пропускной способности для образов. Ожидание или более крупный план снимает его.",
-	"A part of the upload stalled. Send it again.": "Часть загрузки зависла. Отправьте ее снова.",
+	"The body of the request arrived too slowly, or it stopped part way.": "Тело запроса поступало слишком медленно или остановилось на полпути.",
 	"The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.": "Артефакт был вытеснен, чтобы удержать организацию в пределах лимита ее плана, поэтому его байты утрачены.",
 	"The file would take the run's artifacts over the plan's limit.": "Файл вывел бы артефакты запуска за пределы лимита плана.",
 	"The upload would hold more bytes than it declared.": "Загрузка содержала бы больше байтов, чем объявила.",

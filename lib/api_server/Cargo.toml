@@ -43,8 +43,12 @@ slog.workspace = true
 bencher_api_tests.workspace = true
 bencher_json = { workspace = true, features = ["server", "schema"] }
 bencher_rbac.workspace = true
+futures-util.workspace = true
 http.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+http-body-util.workspace = true
+hyper.workspace = true
+reqwest = { workspace = true, features = ["http2", "rustls-no-provider"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
 
 [lints]
 workspace = true

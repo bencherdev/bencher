@@ -1,24 +1,15 @@
 use std::net::IpAddr;
 
 use http::HeaderMap;
-use slog::Logger;
 
-pub(super) fn remote_ip(log: &Logger, headers: &HeaderMap, relayed: bool) -> Option<IpAddr> {
-    remote_ip_inner(headers, relayed)
-        .inspect(|remote_ip| {
-            #[cfg(feature = "otel")]
-            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserIp);
-            slog::info!(log, "Remote IP"; "remote_ip" => %remote_ip);
-        })
-        .or_else(|| {
-            #[cfg(feature = "otel")]
-            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserIpNotFound);
-            None
-        })
-}
+use super::Relay;
 
-fn remote_ip_inner(headers: &HeaderMap, relayed: bool) -> Option<IpAddr> {
-    if relayed && let ip @ Some(_) = relayed_ip(headers) {
+/// The reader's IP address, for every per-IP limit: as the relay forwards it on a relayed
+/// request, and otherwise as the request's proxy headers name it.
+pub(super) fn remote_ip(headers: &HeaderMap, relay: &Relay) -> Option<IpAddr> {
+    if relay.is_relayed(headers.get(bencher_json::RELAY_SECRET))
+        && let ip @ Some(_) = relayed_ip(headers)
+    {
         return ip;
     }
 
@@ -59,13 +50,16 @@ fn relayed_ip(headers: &HeaderMap) -> Option<IpAddr> {
 mod tests {
     use std::net::IpAddr;
 
+    use bencher_json::Secret;
     use http::{HeaderMap, HeaderValue};
 
-    use super::remote_ip_inner;
+    use super::{super::Relay, remote_ip};
 
     // A relayed request that names no reader, or more than one, is read as any other.
     #[test]
     fn relayed_ip_is_read_only_when_relayed() {
+        let secret: Secret = "relay-secret".parse().unwrap();
+        let relay = Relay::new(Some(&secret));
         let reader: IpAddr = "203.0.113.7".parse().unwrap();
         let edge: IpAddr = "198.51.100.1".parse().unwrap();
         let mut headers = HeaderMap::new();
@@ -74,17 +68,21 @@ mod tests {
             HeaderValue::from_static("203.0.113.7"),
         );
         headers.insert("Fly-Client-IP", HeaderValue::from_static("198.51.100.1"));
+        assert_eq!(remote_ip(&headers, &relay), Some(edge));
 
-        assert_eq!(remote_ip_inner(&headers, true), Some(reader));
-        assert_eq!(remote_ip_inner(&headers, false), Some(edge));
+        headers.insert(
+            bencher_json::RELAY_SECRET,
+            HeaderValue::from_static("relay-secret"),
+        );
+        assert_eq!(remote_ip(&headers, &relay), Some(reader));
 
         headers.append(
             bencher_json::RELAY_CLIENT_IP,
             HeaderValue::from_static("203.0.113.8"),
         );
-        assert_eq!(remote_ip_inner(&headers, true), Some(edge));
+        assert_eq!(remote_ip(&headers, &relay), Some(edge));
 
         headers.remove(bencher_json::RELAY_CLIENT_IP);
-        assert_eq!(remote_ip_inner(&headers, true), Some(edge));
+        assert_eq!(remote_ip(&headers, &relay), Some(edge));
     }
 }

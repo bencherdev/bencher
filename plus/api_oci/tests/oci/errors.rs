@@ -2,10 +2,8 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the OCI error body that every registry error carries.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
 use bencher_api_tests::oci::{compute_digest, create_oci_manifest, oci_error_codes, oci_errors};
+use bencher_api_tests::raw::on_paused_time;
 use bencher_api_tests::{LogCapture, TestProject, TestServer, TestUser};
 use bencher_json::system::config::JsonRateLimiting;
 use bencher_schema::context::RateLimiting;
@@ -241,15 +239,17 @@ async fn oci_error_name_unknown() {
     assert_eq!(oci_error_codes(resp).await, ["NAME_UNKNOWN"]);
 }
 
-// PUT /v2/{name}/blobs/uploads/{session_id} whose body stalls past the fill deadline:
-// 408 BLOB_UPLOAD_INVALID
+// Every request of the registry whose body stalls: 408 BLOB_UPLOAD_INVALID
 #[tokio::test]
 async fn oci_error_request_timeout() {
-    const HALF: usize = 512 * 1024;
-
     let server = TestServer::new().await;
     let (user, project) = seed_project(&server, "timeout").await;
     let push_token = server.oci_push_token(&user, &project);
+    let bearer = format!(
+        "{}: {}\r\n",
+        bencher_json::AUTHORIZATION,
+        bencher_json::bearer_header(&push_token)
+    );
 
     let start = server
         .client
@@ -262,51 +262,32 @@ async fn oci_error_request_timeout() {
         .await
         .expect("Start upload failed");
     assert_eq!(start.status(), StatusCode::ACCEPTED);
-    let location = start
+    let upload = start
         .headers()
         .get(http::header::LOCATION)
         .and_then(|value| value.to_str().ok())
-        .expect("Missing Location header")
-        .to_owned();
-    let blob: Vec<u8> = (0..=250u8).cycle().take(2 * HALF).collect();
-    let put_path = format!("{location}?digest={}", compute_digest(&blob));
+        .expect("Missing Location header");
+    let digest = compute_digest(b"half");
 
-    // The PUT sends half its body, then stalls past the fill deadline on paused time
-    let address = server
-        .url
-        .strip_prefix("http://")
-        .expect("The test server speaks HTTP");
-    let (first_half, _) = blob.split_at(HALF);
-    tokio::time::pause();
-    let answered = AtomicBool::new(false);
-    let stalled = async {
-        let mut socket = TcpStream::connect(address)
-            .await
-            .expect("Failed to connect");
-        socket
-            .write_all(
-                format!(
-                    "PUT {put_path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
-                    blob.len()
-                )
-                .as_bytes(),
-            )
-            .await
-            .expect("Failed to send");
-        socket.write_all(first_half).await.expect("Failed to send");
-        let resp = read_response(socket).await;
-        answered.store(true, Ordering::SeqCst);
-        resp
-    };
-    let (resp, ()) = tokio::time::timeout(Duration::from_hours(1), async {
-        tokio::join!(stalled, tick_until(&answered))
-    })
-    .await
-    .expect("The stalled PUT answers");
-    tokio::time::resume();
-
-    assert_eq!(resp.status(), StatusCode::REQUEST_TIMEOUT);
-    assert_eq!(oci_error_codes(resp).await, ["BLOB_UPLOAD_INVALID"]);
+    for request in [
+        format!("PATCH {upload}"),
+        format!("PUT {upload}?digest={digest}"),
+        format!("PUT /v2/{}/blobs/uploads?digest={digest}", project.slug),
+        format!("PUT /v2/{}/manifests/latest", project.slug),
+    ] {
+        let (resp, _took) = on_paused_time(async {
+            let mut socket = server.send_head(&request, &bearer, 4).await;
+            socket.write_all(b"ha").await.expect("Failed to send");
+            read_response(socket).await
+        })
+        .await;
+        assert_eq!(resp.status(), StatusCode::REQUEST_TIMEOUT, "{request}");
+        assert_eq!(
+            oci_error_codes(resp).await,
+            ["BLOB_UPLOAD_INVALID"],
+            "{request}"
+        );
+    }
 }
 
 // PUT /v2/{name}/blobs/uploads?digest= past the size limit: 413 SIZE_INVALID
@@ -583,14 +564,6 @@ async fn read_response(socket: TcpStream) -> reqwest::Response {
         .await
         .expect("Failed to read the body");
     response.body(body).expect("Invalid response").into()
-}
-
-/// Sleeps in steps of 1 second until `done`, so that paused time never jumps
-/// past hyper's 30-second header-read timeout while a request is on its way.
-async fn tick_until(done: &AtomicBool) {
-    while !done.load(Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
 }
 
 async fn seed_project(server: &TestServer, name: &str) -> (TestUser, TestProject) {

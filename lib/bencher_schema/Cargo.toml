@@ -71,6 +71,7 @@ bencher_rank.workspace = true
 bencher_rbac.workspace = true
 bencher_token.workspace = true
 bencher_turnstile = { workspace = true, optional = true }
+bytes.workspace = true
 camino = { workspace = true, optional = true }
 chrono.workspace = true
 css-inline.workspace = true
@@ -82,6 +83,7 @@ dropshot.workspace = true
 futures-util = { workspace = true, optional = true }
 hex.workspace = true
 http.workspace = true
+hyper.workspace = true
 # The migrations mint JSONB with SQLite's own `jsonb()`, which needs SQLite 3.45
 # or later, so the crate that owns them pins the bundled amalgamation rather than
 # linking whatever the host happens to ship.
