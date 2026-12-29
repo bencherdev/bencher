@@ -9,6 +9,11 @@
 - [The flame graph](/docs/guides/profile-benchmarks/#read-the-flame-graph) now compares a function with itself where GCC or LLVM made a copy or a part of it in only one of the 2 builds, such as `read_all.constprop.0` or `read_all.cold`: a new profile names each of them `read_all`. Before, the function was then new in one profile and removed in the other, which can still show in a comparison with a profile from before this version
 - Fix a Self-Hosted Runner that was suspended and resumed while it waited for a Job: it now goes on with its connection, where before it logged `Channel connection lost` and connected again
 - The Runner now stops within about a second of a Bare Metal Job's timeout or cancel also while another program keeps its disk busy as it downloads or unpacks the Job's Image, and a cancel now ends the download itself, where before the Runner downloaded the whole Image first
+- A search of a list now reads each character as itself: `%` and `_` no longer stand for any text. Upper and lower case still match. This holds for every list of the API, the Console, the `bencher` CLI, and the [Bencher MCP](/docs/agents/mcp-server/)
+- A search of a list now holds at most 1,024 bytes, as many as the longest Benchmark name. A longer one is refused with an error that names the limit
+- Fix a slow search of a Project with very many Benchmarks
+- A Report that creates many Benchmarks, Variants, or Measures is now stored faster: the API server counts the Project's daily limits once for the Report, and no longer for each new item
+- An error about a request that takes a secret, such as a sign-in code, now names where the request is wrong and what was expected, and quotes none of it
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
