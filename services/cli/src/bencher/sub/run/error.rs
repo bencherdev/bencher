@@ -212,6 +212,16 @@ impl RunError {
         }
     }
 
+    /// Whether the error shows what the user's own benchmark printed, on this machine or in a remote
+    /// job.
+    pub fn has_benchmark_output(&self) -> bool {
+        #[cfg(feature = "plus")]
+        if matches!(self, Self::JobFailed(..)) {
+            return true;
+        }
+        matches!(self, Self::ExitStatus { .. })
+    }
+
     /// The stable code of the error.
     pub fn code(&self) -> crate::code::CliCode {
         use bencher_json::CliErrorCode;

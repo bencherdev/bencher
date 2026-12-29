@@ -96,6 +96,8 @@ mod tests {
     use clap::Parser as _;
 
     use super::{CliCode, client_code, report};
+    #[cfg(feature = "plus")]
+    use crate::auth::AuthError;
     use crate::{BackendError, CliError, RunError, parser::CliBencher};
 
     fn response(error_code: Option<&str>) -> ClientError {
@@ -157,6 +159,27 @@ mod tests {
             CliError::Backend(BackendError::NoCredential).code(),
             CliCode::Cli(CliErrorCode::CredentialMissing)
         );
+    }
+
+    // Kills a server that writes into the person's terminal through what an error quotes of its answer.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_message_has_nothing_of_a_server_that_a_terminal_acts_on() {
+        let version = "0.6.0\u{1b}[31m".to_owned();
+        for (err, message) in [
+            (
+                CliError::Auth(AuthError::RegistryNeedsPlus(version)),
+                "this server (v0.6.0[31m)",
+            ),
+            (
+                CliError::Run(RunError::ImagePullRefused("\u{1b}[2J404\r".to_owned())),
+                "Remote job failed: [2J404",
+            ),
+        ] {
+            let printed = err.message();
+            assert!(printed.contains(message), "{printed}");
+            assert!(!printed.contains(char::is_control), "{printed}");
+        }
     }
 
     // Kills an error that does not name its page, and an API error that names it twice.

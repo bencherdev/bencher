@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "O chaveiro do sistema operacional falhou ou não respondeu.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "O servidor não tem login para a CLI, ou é antigo demais para dizer quem fez login.",
 	"The host is not a Bencher API server.": "O host não é um servidor da API do Bencher.",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "A resposta do servidor ao login não é válida, ou um servidor que não é o Bencher Cloud indica o Bencher Console do Bencher Cloud como seu."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "A resposta do servidor ao login não é válida, ou um servidor que não é o Bencher Cloud indica o Bencher Console do Bencher Cloud como seu.",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init` foi executado fora de um repositório git, ou em um que ele não consegue ler ou que pertence a outro usuário.",
+	"The server is too old to set up a repository with `bencher init`.": "O servidor é antigo demais para configurar um repositório com `bencher init`.",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code` tem um código, e nenhuma configuração do repositório espera por um nesta máquina.",
+	"The setup was not approved in time.": "A configuração não foi aprovada a tempo.",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "O código da página de aprovação foi digitado errado, expirou, foi substituído por um mais novo ou já foi usado. A configuração continua aberta."
 }

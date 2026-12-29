@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "OS 키체인이 실패했거나 응답하지 않았습니다.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "서버에 CLI용 로그인이 없거나, 너무 오래되어 누가 로그인했는지 알려 주지 못합니다.",
 	"The host is not a Bencher API server.": "호스트가 Bencher API 서버가 아닙니다.",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "로그인에 대한 서버의 응답이 유효하지 않거나, Bencher Cloud가 아닌 서버가 Bencher Cloud의 Bencher Console을 자신의 것으로 알립니다."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "로그인에 대한 서버의 응답이 유효하지 않거나, Bencher Cloud가 아닌 서버가 Bencher Cloud의 Bencher Console을 자신의 것으로 알립니다.",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init`이 git 저장소 밖에서, 또는 읽을 수 없거나 다른 사용자에게 속한 저장소에서 실행되었습니다.",
+	"The server is too old to set up a repository with `bencher init`.": "서버가 너무 오래되어 `bencher init`으로 저장소를 설정할 수 없습니다.",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code`에 코드가 있지만, 이 컴퓨터에는 코드를 기다리는 이 저장소의 설정이 없습니다.",
+	"The setup was not approved in time.": "설정이 제시간에 승인되지 않았습니다.",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "승인 페이지의 코드가 잘못 입력되었거나, 만료되었거나, 새 코드로 바뀌었거나, 이미 사용되었습니다. 설정은 아직 열려 있습니다."
 }

@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "OSのキーチェーンが失敗したか、応答しませんでした。",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "サーバーにCLIのサインインがないか、サーバーが古すぎてサインインしたユーザーを示せません。",
 	"The host is not a Bencher API server.": "このホストはBencherのAPIサーバーではありません。",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "サインインに対するサーバーの応答が無効です。または、Bencher Cloudではないサーバーが、Bencher CloudのBencher Consoleを自身のものとして返しています。"
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "サインインに対するサーバーの応答が無効です。または、Bencher Cloudではないサーバーが、Bencher CloudのBencher Consoleを自身のものとして返しています。",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init`がgitリポジトリの外で、または読み取れないか別のユーザーのものであるリポジトリの中で実行されました。",
+	"The server is too old to set up a repository with `bencher init`.": "サーバーが古すぎるため、`bencher init`でリポジトリをセットアップできません。",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code`にコードがありますが、このマシンにはコードを待っているこのリポジトリのセットアップがありません。",
+	"The setup was not approved in time.": "セットアップが時間内に承認されませんでした。",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "承認ページのコードが、入力ミス、期限切れ、新しいコードへの置き換え、または使用済みです。セットアップはまだ開いています。"
 }

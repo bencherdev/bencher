@@ -261,5 +261,10 @@
 	"keychain_failed": "Entsperren Sie den Schlüsselbund des Betriebssystems, und führen Sie dann [`bencher auth login`](/de/docs/reference/cli/auth/login/) erneut aus. Andernfalls setzen Sie `--key` oder `BENCHER_API_KEY` auf einen API-Schlüssel.",
 	"server_cannot_sign_in_cli": "Aktualisieren Sie den Bencher Server, oder setzen Sie `--key` oder `BENCHER_API_KEY` auf einen API-Schlüssel, statt sich anzumelden.",
 	"not_a_bencher_server": "Setzen Sie [`--host`](/de/docs/reference/cli/auth/login/#--host) oder `BENCHER_HOST` auf die URL eines Bencher API-Servers, etwa `https://api.bencher.dev`.",
-	"server_answer_invalid": "Prüfen Sie [`--host`](/de/docs/reference/cli/auth/login/#--host) oder `BENCHER_HOST`, und führen Sie dann [`bencher auth login`](/de/docs/reference/cli/auth/login/) erneut aus. Prüfen Sie auf Bencher Self-Hosted den Issuer von [`plus.oauth`](/de/docs/reference/server-config/#plusoauth) und die `console.url`."
+	"server_answer_invalid": "Prüfen Sie [`--host`](/de/docs/reference/cli/auth/login/#--host) oder `BENCHER_HOST`, und führen Sie dann [`bencher auth login`](/de/docs/reference/cli/auth/login/) erneut aus. Prüfen Sie auf Bencher Self-Hosted den Issuer von [`plus.oauth`](/de/docs/reference/server-config/#plusoauth) und die `console.url`.",
+	"repository_missing": "Führen Sie `bencher init` in dem Git-Repository aus, das Sie einrichten möchten. Wenn Git meldet, dass es einem anderen Benutzer gehört, und Sie ihm vertrauen, fügen Sie seinen Pfad in Ihrer globalen Git-Konfiguration zu `safe.directory` hinzu.",
+	"setup_needs_newer_server": "Aktualisieren Sie den Bencher Server. Andernfalls führen Sie [`bencher auth login`](/de/docs/reference/cli/auth/login/) aus, und nennen Sie mit `--project` ein Projekt.",
+	"setup_request_missing": "Führen Sie `bencher init` im Repository aus, um ein Setup zu beginnen. Führen Sie dann `bencher init --code` mit dem Code aus, den die Freigabeseite anzeigt, auf demselben Rechner und als derselbe Benutzer.",
+	"setup_request_ended": "Führen Sie `bencher init` erneut aus, und geben Sie das Setup auf der genannten Seite frei.",
+	"setup_code_refused": "Nehmen Sie einen neuen Code von der Freigabeseite, und führen Sie `bencher init --code` damit aus."
 }

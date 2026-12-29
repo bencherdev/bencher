@@ -12,7 +12,7 @@ mod client;
 mod tls;
 
 pub use bencher_json as json;
-pub use client::{BencherClient, BencherClientBuilder, ClientError, ErrorResponse};
+pub use client::{BencherClient, BencherClientBuilder, ClientError, ErrorResponse, printable};
 pub use codegen::*;
 
 pub const SSL_CLIENT_CERT: &str = "SSL_CLIENT_CERT";
@@ -140,6 +140,8 @@ from_client!(
     Entitlements,
     ExpirationMonth,
     ExpirationYear,
+    GitHubRepositoryId,
+    RepositoryUrl,
     ImageReference,
     JobUuid,
     Timeout,
@@ -281,7 +283,9 @@ try_from_client!(
     JsonCiTokenCreated,
     JsonOAuth,
     JsonPlan,
+    JsonProjectSetup,
     JsonRegistryCredential,
+    JsonSetups,
     JsonSsos,
     JsonSso,
     JsonUsage,

@@ -522,11 +522,18 @@ impl ErrorResponse {
         Self {
             status,
             headers,
-            request_id: http_error.request_id,
+            request_id: printable(&http_error.request_id),
             error_code: http_error.error_code,
-            message: http_error.message,
+            message: printable(&http_error.message),
         }
     }
+}
+
+/// The text of a server with nothing in it that a terminal acts on but its lines and its tabs.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
 }
 
 /// The response, without its error code, which the caller prints where it ends its error.
@@ -1141,6 +1148,28 @@ mod test_send {
                 err.to_string(),
                 "Failed to send (attempts: 2). The last answer, 503 Service Unavailable, was not a Bencher API error."
             );
+        }
+    }
+
+    // Kills a server that writes into the terminal of whoever prints its error, and an error that loses
+    // its lines.
+    #[tokio::test]
+    async fn an_error_of_the_server_has_nothing_that_a_terminal_acts_on() {
+        for status in ["400 Bad Request", "500 Internal Server Error"] {
+            let host = server(vec![(
+                status,
+                r#"{"request_id":"re\u001b[2Jquest","message":"Refused:\n\tby \u001b[31mMallory\u0007\r\u009b2J\u007f."}"#,
+            )])
+            .await;
+            let err = client(host)
+                .send(|client| async move { client.server_version_get().send().await })
+                .await
+                .unwrap_err();
+            let ClientError::ErrorResponse(response) = err else {
+                panic!("{err}");
+            };
+            assert_eq!(response.message, "Refused:\n\tby [31mMallory2J.");
+            assert_eq!(response.request_id, "re[2Jquest");
         }
     }
 

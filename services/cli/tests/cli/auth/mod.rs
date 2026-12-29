@@ -32,16 +32,17 @@ use tokio::{
 };
 use url::Url;
 
-const BIN: &str = env!("CARGO_BIN_EXE_bencher");
-/// The time every test server starts at.
-const NOW: i64 = 1_800_000_000;
+pub const BIN: &str = env!("CARGO_BIN_EXE_bencher");
+/// The time every test server starts at, in 2096. It is ahead of the clock of the CLI itself,
+/// which forgets a setup's request a day after its end.
+pub const NOW: i64 = 4_000_000_000;
 /// Past the life of an access token.
 const EXPIRED: i64 = 3601;
 const CONSOLE_URL: &str = "http://localhost:3000";
 /// A user key in the right format that no server issued.
 const UNKNOWN_KEY: &str = "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 /// How long a test waits for the CLI at most.
-const WAIT: Duration = Duration::from_secs(60);
+pub const WAIT: Duration = Duration::from_secs(60);
 
 const SIGNED_IN_PAGE: &str = "Bencher CLI is signed in";
 const NOT_SIGNED_IN_PAGE: &str = "Bencher CLI is not signed in";
@@ -58,7 +59,7 @@ const HOST_HINT: &str = "`--host` or `BENCHER_HOST`";
 const CONSOLE_URL_HINT: &str = "`console.url`";
 const INVALID_ANSWER: &str = "Error Code: server_answer_invalid";
 const UNPARSED: &str = "Failed to parse the sign-in";
-const NO_ANSWER: &str = "The OS keychain did not answer within 5 seconds";
+pub const NO_ANSWER: &str = "The OS keychain did not answer within 5 seconds";
 const ENDED: &str = "has ended";
 const LOGIN_AGAIN: &str = "bencher auth login";
 const CONSOLE_HINT: &str = "in the Bencher Console";
@@ -696,6 +697,65 @@ async fn a_keychain_that_never_answers_holds_a_command_for_one_wait() {
     }
 }
 
+// Kills a sign-in that a keychain which never answers hides, though the file has it, and a `logout`
+// that such a keychain holds for good or that says more than it knows.
+#[tokio::test]
+async fn a_sign_in_in_the_file_needs_no_keychain() {
+    let api = Api::new().await;
+    let cli = Cli::new();
+    let user = api.server.signup("Ada", "ada@example.com").await;
+    assert_success(&cli.login(&api, &user, &[]).await);
+    let bus = SilentBus::listen(&cli.home.path().join("bus"));
+    let run = async |args: &[&str]| {
+        let mut command = cli.command(&api, args);
+        command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+        finish(spawn(command)).await
+    };
+
+    let output = run(&["auth", "status"]).await;
+    assert_success(&output);
+    assert!(stdout(&output).contains("as Ada"), "{}", all(&output));
+    assert_eq!(bus.connections(), 0, "the CLI asked the keychain");
+
+    // The keychain does not take the new tokens
+    api.advance(EXPIRED);
+    let output = run(&["auth", "status"]).await;
+    assert_success(&output);
+    assert!(all(&output).contains(NO_ANSWER), "{}", all(&output));
+    let access = string(&cli.stored(&api), "access_token");
+    assert_eq!(api.rest_status(&user, &access).await, 200);
+
+    let output = run(&["auth", "logout"]).await;
+    assert_success(&output);
+    assert!(
+        stdout(&output).contains("Signed out of"),
+        "{}",
+        all(&output)
+    );
+    assert!(all(&output).contains(NO_ANSWER), "{}", all(&output));
+    assert!(cli.sign_ins().get(api.host()).is_none());
+    assert_eq!(api.rest_status(&user, &access).await, 401);
+
+    // Nobody knows what the keychain has
+    let output = run(&["auth", "logout"]).await;
+    assert!(!output.status.success(), "{}", all(&output));
+    assert!(
+        all(&output).contains("Error Code: keychain_failed"),
+        "{}",
+        all(&output)
+    );
+    assert_eq!(stdout(&output), "");
+
+    // One that has ended goes from the file, or it would stop each command from now on
+    assert_success(&cli.login(&api, &user, &[]).await);
+    api.revoke(&string(&cli.stored(&api), "refresh_token"))
+        .await;
+    let output = run(&["auth", "status"]).await;
+    assert!(!output.status.success(), "{}", all(&output));
+    assert!(all(&output).contains(ENDED), "{}", all(&output));
+    assert!(cli.sign_ins().get(api.host()).is_none());
+}
+
 // `login` and `logout` replace a sign-in file they cannot parse, with a warning; `status` reports
 // it.
 #[tokio::test]
@@ -798,6 +858,27 @@ async fn an_echoed_token_response_is_never_printed() {
     for token in [STAND_IN_ACCESS, STAND_IN_REFRESH] {
         assert!(!all(&output).contains(token), "{}", all(&output));
     }
+}
+
+// Kills an answer that cannot be read and that counts as a server which cannot be reached, and one
+// whose tokens the error quotes.
+#[tokio::test]
+async fn a_token_response_that_cannot_be_read_is_the_servers_fault() {
+    let stand_in = StandIn::serve(Script {
+        fault: Fault::Garble,
+        ..Script::default()
+    })
+    .await;
+    let output = Cli::new().stand_in_login(&stand_in, &[], None).await;
+    assert!(!output.status.success(), "{}", all(&output));
+    let shown = all(&output);
+    assert!(
+        shown.contains("Error Code: server_answer_invalid"),
+        "{shown}"
+    );
+    assert!(shown.contains(&stand_in.host), "{shown}");
+    assert!(!shown.contains("Failed to reach"), "{shown}");
+    assert!(!shown.contains(STAND_IN_REFRESH), "{shown}");
 }
 
 // Kills a refusal on the CLI's own redirect URI that is hidden as an off-Console page: the server
@@ -1347,18 +1428,18 @@ impl Api {
 
 /// One machine's CLI: its config directory, with no keychain and a browser that writes down
 /// what it opens.
-struct Cli {
-    home: tempfile::TempDir,
+pub struct Cli {
+    pub home: tempfile::TempDir,
 }
 
 impl Cli {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self::with_browser("")
     }
 
     /// A browser that writes down what it opens and then runs `then`.
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn with_browser(then: &str) -> Self {
+    pub fn with_browser(then: &str) -> Self {
         let home = tempfile::tempdir().expect("Failed to make a home");
         let script = format!(
             "printf '%s\\n' \"$1\" >> '{}'\n{then}\n",
@@ -1379,7 +1460,7 @@ impl Cli {
 
     /// A sign-in file of these bytes.
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn write_file(&self, bytes: &[u8]) {
+    pub fn write_file(&self, bytes: &[u8]) {
         let file = self.file();
         std::fs::create_dir_all(file.parent().expect("No directory"))
             .expect("Failed to make the directory");
@@ -1444,7 +1525,7 @@ impl Cli {
         output
     }
 
-    fn env(&self, command: &mut Command, host: &str) {
+    pub fn env(&self, command: &mut Command, host: &str) {
         command
             .env_remove("BENCHER_API_KEY")
             .env_remove("BENCHER_API_TOKEN")
@@ -1504,7 +1585,7 @@ impl Cli {
     }
 
     /// The last URL the browser opened.
-    fn opened(&self) -> Option<Url> {
+    pub fn opened(&self) -> Option<Url> {
         std::fs::read_to_string(self.home.path().join("opened"))
             .ok()?
             .lines()
@@ -1512,12 +1593,12 @@ impl Cli {
             .and_then(|line| line.parse().ok())
     }
 
-    fn clear_opened(&self) {
+    pub fn clear_opened(&self) {
         let _ignored = std::fs::remove_file(self.home.path().join("opened"));
     }
 
     #[expect(clippy::panic, reason = "test helper")]
-    async fn wait_opened(&self) -> Url {
+    pub async fn wait_opened(&self) -> Url {
         let wait = async {
             loop {
                 if let Some(url) = self.opened() {
@@ -1533,7 +1614,7 @@ impl Cli {
 
     /// Every stored sign-in, by host.
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn sign_ins(&self) -> Value {
+    pub fn sign_ins(&self) -> Value {
         std::fs::read_to_string(self.file()).map_or_else(
             |_err| json!({}),
             |file| serde_json::from_str(&file).expect("Invalid sign-in file"),
@@ -1545,7 +1626,7 @@ impl Cli {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn stored_at(&self, host: &str) -> Value {
+    pub fn stored_at(&self, host: &str) -> Value {
         self.sign_ins()
             .get(host)
             .cloned()
@@ -1557,7 +1638,7 @@ impl Cli {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn store_at(&self, host: &str, sign_in: Value) {
+    pub fn store_at(&self, host: &str, sign_in: Value) {
         let mut sign_ins = self.sign_ins();
         sign_ins
             .as_object_mut()
@@ -1607,6 +1688,8 @@ enum Fault {
     RefuseToRedirectUri(&'static str),
     /// Token and revoke refuse with the request's own body as the OAuth error.
     Echo,
+    /// Token answers with a refresh token and no access token.
+    Garble,
 }
 
 /// The issuer a stand-in's metadata names.
@@ -1778,6 +1861,9 @@ impl Script {
                     body.len()
                 )
             },
+            ("POST", "/oauth/token") if self.fault == Fault::Garble => {
+                ok(&json!({ "refresh_token": STAND_IN_REFRESH }))
+            },
             ("POST", "/oauth/token") if self.metadata => ok(&json!({
                 "access_token": STAND_IN_ACCESS,
                 "token_type": "Bearer",
@@ -1866,14 +1952,14 @@ pub fn tls_acceptor() -> tokio_rustls::TlsAcceptor {
 
 /// A D-Bus socket that takes connections and never answers, as a bus whose Secret Service is
 /// stuck.
-struct SilentBus {
+pub struct SilentBus {
     path: PathBuf,
     connections: Arc<AtomicUsize>,
 }
 
 impl SilentBus {
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn listen(path: &Path) -> Self {
+    pub fn listen(path: &Path) -> Self {
         let listener = tokio::net::UnixListener::bind(path).expect("Failed to bind the bus");
         let connections = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&connections);
@@ -1890,7 +1976,7 @@ impl SilentBus {
         }
     }
 
-    fn address(&self) -> String {
+    pub fn address(&self) -> String {
         format!("unix:path={}", self.path.display())
     }
 
@@ -1924,7 +2010,7 @@ fn not_found() -> String {
 }
 
 /// How many lines of the CLI's stderr are warnings.
-fn warnings(output: &Output) -> usize {
+pub fn warnings(output: &Output) -> usize {
     String::from_utf8_lossy(&output.stderr)
         .lines()
         .filter(|line| line.starts_with("Warning:"))
@@ -1940,12 +2026,12 @@ fn ok(body: &Value) -> String {
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn spawn(mut command: Command) -> Child {
+pub fn spawn(mut command: Command) -> Child {
     command.spawn().expect("Failed to start the CLI")
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn finish(child: Child) -> Output {
+pub async fn finish(child: Child) -> Output {
     tokio::time::timeout(WAIT, child.wait_with_output())
         .await
         .expect("The CLI never finished")
@@ -2044,7 +2130,7 @@ fn console_url(line: &str) -> Option<Url> {
 
 /// The browser lands on `url`, the CLI's loopback redirect; the page it shows.
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn land(url: &Url) -> String {
+pub async fn land(url: &Url) -> String {
     let page = async {
         reqwest::get(url.clone())
             .await
@@ -2064,22 +2150,22 @@ async fn redirect(resp: reqwest::Response) -> Url {
     string(&body, "url").parse().expect("Invalid redirect URL")
 }
 
-fn param(url: &Url, name: &str) -> Option<String> {
+pub fn param(url: &Url, name: &str) -> Option<String> {
     url.query_pairs()
         .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn string(value: &Value, name: &str) -> String {
+pub fn string(value: &Value, name: &str) -> String {
     value[name].as_str().expect("Missing string").to_owned()
 }
 
-fn stdout(output: &Output) -> String {
+pub fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn all(output: &Output) -> String {
+pub fn all(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -2087,6 +2173,6 @@ fn all(output: &Output) -> String {
     )
 }
 
-fn assert_success(output: &Output) {
+pub fn assert_success(output: &Output) {
     assert!(output.status.success(), "{}", all(output));
 }

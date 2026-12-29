@@ -6,6 +6,8 @@ use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 #[cfg(feature = "plus")]
 pub mod auth;
 pub mod compose;
+#[cfg(feature = "plus")]
+pub mod init;
 pub mod mock;
 pub mod noise;
 pub mod organization;
@@ -17,6 +19,8 @@ pub mod user;
 #[cfg(feature = "plus")]
 use auth::CliAuth;
 use compose::{CliDown, CliLogs, CliUp};
+#[cfg(feature = "plus")]
+use init::CliInit;
 use mock::CliMock;
 use noise::CliNoise;
 use organization::{CliOrganization, member::CliMember};
@@ -148,6 +152,14 @@ pub enum CliSub {
     #[clap(subcommand)]
     Changepoint(CliChangepoint),
 
+    #[cfg(feature = "plus")]
+    /// Set up benchmarks for a repository
+    ///
+    /// Proposes a project for the repository of the current directory. A person approves it in the browser, which signs the CLI in. The command then prints what comes next, as JSON.
+    ///
+    /// The exit code is 3 when somebody has to act first, such as to approve the setup. The output says who, and which command goes on.
+    #[clap(hide = true)]
+    Init(Box<CliInit>),
     #[cfg(feature = "plus")]
     /// Sign the CLI in to a Bencher server through the browser
     ///

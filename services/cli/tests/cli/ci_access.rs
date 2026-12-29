@@ -36,7 +36,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_bencher");
 /// How long a test waits for the CLI at most.
 const WAIT: Duration = Duration::from_secs(120);
 /// The first version with the exchange, and the last without.
-const NEW: &str = "0.6.25";
+pub const NEW: &str = "0.6.25";
 const OLD: &str = "0.6.24";
 const CONSOLE_URL: &str = "https://bencher.example.com";
 const CLOUD_CONSOLE_URL: &str = "https://bencher.dev";
@@ -1298,6 +1298,102 @@ async fn the_exchange_reads_the_console_once_and_says_when_it_tries_again() {
     done.assert_sent_as(Credential::Ci);
     let stderr = String::from_utf8_lossy(&done.output.stderr);
     assert!(stderr.contains("Exchange attempt #1/2"), "{done}");
+    ci.server.close().await;
+}
+
+// Kills a server that writes into the person's terminal through the line that says of a new try, or
+// through the error at the end.
+#[tokio::test]
+async fn a_failed_attempt_prints_nothing_that_a_terminal_acts_on() {
+    const HOSTILE: &str = r#"{"request_id": "request", "error_code": "internal_error", "message": "a \u001b[31m b\r c\u0007"}"#;
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    ci.front.set(Script {
+        exchange: vec![Exchange::Answers(500, HOSTILE); ALWAYS],
+        ..Script::default()
+    });
+    let exchange = ci.finish(ci.command_of(&LIST, GRANTED, "2")).await;
+    ci.front.set(Script {
+        credential: Some((500, HOSTILE.to_owned())),
+        ..Script::default()
+    });
+    let send = ci.finish(ci.docker_command(&[], true, "2")).await;
+    // The last attempt of a send has a line too
+    for (done, attempt, count) in [
+        (exchange, "Exchange attempt #1/2", 2),
+        (send, "Send attempt #1/2", 3),
+    ] {
+        assert!(!done.output.status.success(), "{done}");
+        let printed = done.printed();
+        assert!(printed.contains(attempt), "{done}");
+        assert_eq!(printed.matches("a [31m b c").count(), count, "{done}");
+        assert!(
+            !printed.contains(|c: char| c.is_control() && c != '\n'),
+            "{printed:?}"
+        );
+    }
+    ci.server.close().await;
+}
+
+// Kills a server whose version reaches the terminal as it was sent, in the warning about another version.
+#[tokio::test]
+async fn the_version_of_a_server_prints_nothing_that_a_terminal_acts_on() {
+    let ci = Ci::new().await;
+    ci.front.set(Script {
+        version: "0.6.25\u{1b}[31m\r\u{7}",
+        ..Script::default()
+    });
+    for args in [&LIST[..], &RUN] {
+        let done = ci.run(args, UNCLAIMED).await;
+        let printed = done.printed();
+        assert!(
+            printed.contains("server version is 0.6.25[31m, but"),
+            "{done}"
+        );
+        assert!(
+            !printed.contains(|c: char| c.is_control() && c != '\n'),
+            "{printed:?}"
+        );
+    }
+    ci.server.close().await;
+}
+
+// The exchange reads the server's console first, to know whose server it is. Kills a job that goes on
+// with a stored sign-in when nobody can say, one that asks GitHub all the same, and an error with no
+// host or with another code.
+#[tokio::test]
+async fn a_console_that_cannot_be_read_stops_a_job() {
+    let ci = Ci::new().await;
+    for is_signed_in in [false, true] {
+        if is_signed_in {
+            ci.sign_in();
+        }
+        for (script, code) in [
+            (
+                Script {
+                    console_down: true,
+                    ..Script::default()
+                },
+                "internal_error",
+            ),
+            (
+                Script {
+                    console: Some("not a URL"),
+                    ..Script::default()
+                },
+                "api_response_invalid",
+            ),
+        ] {
+            ci.front.set(script);
+            let done = ci.run(&RUN, GRANTED).await;
+            done.assert_stopped(code);
+            let host = ci.front.url.strip_prefix("http://").expect("Not HTTP");
+            assert!(done.printed().contains(host), "{done}");
+            assert_eq!(done.asked_github(), 0, "{done}");
+            assert_eq!(done.exchanges(), (0, 0), "{done}");
+            assert!(done.output.stdout.is_empty(), "{done}");
+        }
+    }
     ci.server.close().await;
 }
 

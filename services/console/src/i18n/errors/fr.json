@@ -261,5 +261,10 @@
 	"keychain_failed": "Déverrouillez le trousseau du système d'exploitation, puis relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/). Sinon, définissez `--key` ou `BENCHER_API_KEY` à une clé API.",
 	"server_cannot_sign_in_cli": "Mettez à jour le serveur Bencher, ou définissez `--key` ou `BENCHER_API_KEY` à une clé API au lieu de vous connecter.",
 	"not_a_bencher_server": "Définissez [`--host`](/fr/docs/reference/cli/auth/login/#--host) ou `BENCHER_HOST` à l'URL d'un serveur d'API Bencher, comme `https://api.bencher.dev`.",
-	"server_answer_invalid": "Vérifiez [`--host`](/fr/docs/reference/cli/auth/login/#--host) ou `BENCHER_HOST`, puis relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/). Sur Bencher Self-Hosted, vérifiez l'émetteur [`plus.oauth`](/fr/docs/reference/server-config/#plusoauth) et la `console.url`."
+	"server_answer_invalid": "Vérifiez [`--host`](/fr/docs/reference/cli/auth/login/#--host) ou `BENCHER_HOST`, puis relancez [`bencher auth login`](/fr/docs/reference/cli/auth/login/). Sur Bencher Self-Hosted, vérifiez l'émetteur [`plus.oauth`](/fr/docs/reference/server-config/#plusoauth) et la `console.url`.",
+	"repository_missing": "Exécutez `bencher init` dans le dépôt git que vous voulez configurer. Si git indique qu'il appartient à un autre utilisateur et que vous lui faites confiance, ajoutez son chemin à `safe.directory` dans votre configuration git globale.",
+	"setup_needs_newer_server": "Mettez à jour le serveur Bencher. Sinon, exécutez [`bencher auth login`](/fr/docs/reference/cli/auth/login/) et nommez un projet avec `--project`.",
+	"setup_request_missing": "Exécutez `bencher init` dans le dépôt pour commencer une configuration. Exécutez ensuite `bencher init --code` avec le code qu'affiche la page d'approbation, sur la même machine et avec le même utilisateur.",
+	"setup_request_ended": "Relancez `bencher init`, puis approuvez la configuration sur la page qu'il indique.",
+	"setup_code_refused": "Prenez un nouveau code sur la page d'approbation, et exécutez `bencher init --code` avec ce code."
 }

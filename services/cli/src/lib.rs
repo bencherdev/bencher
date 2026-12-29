@@ -1,15 +1,19 @@
+use std::process::ExitCode;
+
 #[cfg(feature = "plus")]
 mod auth;
 mod bencher;
 pub mod code;
 mod error;
+#[cfg(feature = "plus")]
+mod outside;
 mod parser;
 
+use bencher::Bencher;
 pub use bencher::{
     BackendError,
     sub::{MockError, NoiseError, RunError, ThresholdError},
 };
-use bencher::{Bencher, sub::SubCmd as _};
 #[cfg(test)]
 use bencher_api_tests as _;
 pub use code::{CliCode, report};
@@ -21,7 +25,7 @@ use tokio_rustls as _;
 
 pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub async fn exec() -> Result<(), CliError> {
+pub async fn exec() -> Result<ExitCode, CliError> {
     let bencher = Bencher::new()?;
     bencher.exec().await
 }

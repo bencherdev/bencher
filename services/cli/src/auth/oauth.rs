@@ -2,11 +2,12 @@
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bencher_json::{
-    JsonApiVersion, OAuthAccessToken, OAuthCode, OAuthDevice, OAuthRefreshToken, UserUuid,
-    ValidError,
+    ErrorCode, JsonApiVersion, JsonOAuthAuthorization, JsonOAuthListen, JsonOAuthListener,
+    OAuthAccessToken, OAuthAuthorizationUuid, OAuthCode, OAuthDevice, OAuthListenSeconds,
+    OAuthRefreshToken, ProjectSlug, ProjectUuid, SetupRefusalReason, UserUuid, ValidError,
 };
 use rand::TryRng as _;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
@@ -18,12 +19,16 @@ const AUTHORIZE_PATH: &str = "/oauth/authorize";
 const TOKEN_PATH: &str = "/oauth/token";
 const REVOKE_PATH: &str = "/oauth/revoke";
 const VERSION_PATH: &str = "/v0/server/version";
+const AUTHORIZATIONS_PATH: &str = "/v0/oauth/authorizations";
 /// What a server from before the Bencher CLI's client calls `bencher_cli`.
 const UNKNOWN_CLIENT: &str = "invalid_client";
 /// A refresh token the server no longer honors.
 const INVALID_GRANT: &str = "invalid_grant";
-/// The error codes of a token or revoke response (RFC 6749, section 5.2; RFC 7009, section 2.2.1).
-const TOKEN_ERRORS: [&str; 9] = [
+/// A code whose setup the server cannot make now.
+const SETUP_REFUSED: &str = "setup_refused";
+/// The error codes of a token or revoke response (RFC 6749, section 5.2; RFC 7009, section 2.2.1),
+/// and the server's own.
+const TOKEN_ERRORS: [&str; 10] = [
     "invalid_request",
     "invalid_client",
     INVALID_GRANT,
@@ -33,7 +38,10 @@ const TOKEN_ERRORS: [&str; 9] = [
     "unsupported_token_type",
     "server_error",
     "temporarily_unavailable",
+    SETUP_REFUSED,
 ];
+/// The most bytes of an answer that the CLI reads, which is far more than any answer has.
+const MAX_ANSWER: usize = 1024 * 1024;
 /// The longest `error` from the server the CLI shows.
 const ERROR_CODE_MAX: usize = 64;
 /// What the CLI shows for an `error` from the server that is not a plain OAuth error code.
@@ -48,6 +56,8 @@ pub enum OAuthError {
     Client(reqwest::Error),
     #[error("Failed to reach {host}: {err}")]
     Request { host: String, err: reqwest::Error },
+    #[error("The server at {host} did not answer in time")]
+    NoAnswer { host: String },
     #[error(
         "The server at {host} cannot sign in the Bencher CLI. Upgrade it to Bencher v{CLI_VERSION} or later, or use an API key with `--key` or `BENCHER_API_KEY`."
     )]
@@ -76,6 +86,14 @@ pub enum OAuthError {
     Device(ValidError),
     #[error("The sign-in to {host} was refused: {error}")]
     Refused { host: String, error: String },
+    #[error("The server at {host} cannot set this up now. {}", setup_refusal(*.reason, .project.as_ref()))]
+    SetupRefused {
+        host: String,
+        /// Absent when this CLI does not know the reason.
+        reason: Option<SetupRefusalReason>,
+        /// The project that another approval made.
+        project: Option<ProjectSlug>,
+    },
     #[error(
         "The server at {host} answered the sign-in with {status}{}",
         .error.map_or_default(|error| format!(": {error}"))
@@ -93,6 +111,19 @@ pub enum OAuthError {
     NoUser { host: String },
     #[error("The server at {host} sent no refresh token")]
     NoRefreshToken { host: String },
+    #[error("The server at {host} answered the sign-in request with a page that names no request")]
+    NoRequest { host: String },
+    #[error("The server at {host} answered {status} with a body that the CLI cannot read")]
+    Unreadable {
+        host: String,
+        status: reqwest::StatusCode,
+    },
+    #[error("The server at {host} answered {status} to a question about the sign-in request")]
+    Authorization {
+        host: String,
+        status: reqwest::StatusCode,
+        code: Option<ErrorCode>,
+    },
 }
 
 impl OAuthError {
@@ -105,7 +136,9 @@ impl OAuthError {
             Self::Client(..) | Self::Random(..) | Self::Device(..) => {
                 CliCode::Cli(CliErrorCode::CliInternalError)
             },
-            Self::Request { .. } => CliCode::Cli(CliErrorCode::ApiUnreachable),
+            Self::Request { .. } | Self::NoAnswer { .. } => {
+                CliCode::Cli(CliErrorCode::ApiUnreachable)
+            },
             Self::OlderServer { .. } | Self::NoCliSignIn { .. } | Self::NoUser { .. } => {
                 CliCode::Cli(CliErrorCode::ServerCannotSignInCli)
             },
@@ -114,10 +147,17 @@ impl OAuthError {
             | Self::Issuer { .. }
             | Self::NotConsole { .. }
             | Self::Token { .. }
-            | Self::NoRefreshToken { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
+            | Self::NoRefreshToken { .. }
+            | Self::NoRequest { .. }
+            | Self::Unreadable { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
             Self::Authorize { .. } | Self::Refused { .. } => {
                 CliCode::Cli(CliErrorCode::SignInRefused)
             },
+            Self::SetupRefused { .. } => CliCode::Cli(CliErrorCode::Api(ErrorCode::SetupRefused)),
+            Self::Authorization { code, .. } => code
+                .map_or(CliCode::Cli(CliErrorCode::ServerAnswerInvalid), |code| {
+                    CliCode::Api(code.code())
+                }),
         }
     }
 }
@@ -129,6 +169,8 @@ pub struct Metadata {
     pub host: Url,
     /// Whether every answer to a sign-in names its issuer in `iss` (RFC 9207).
     pub iss_supported: bool,
+    /// Whether authorize takes a setup. A server from before that ignores one without a word.
+    pub setup_supported: bool,
 }
 
 #[derive(Deserialize)]
@@ -136,12 +178,23 @@ struct JsonMetadata {
     issuer: String,
     #[serde(default)]
     authorization_response_iss_parameter_supported: bool,
+    #[serde(default)]
+    bencher_setup_supported: bool,
 }
 
 /// An OAuth error response (RFC 6749, section 5.2).
 #[derive(Deserialize)]
 struct JsonError {
     error: String,
+    /// Why a setup was refused.
+    setup_reason: Option<serde_json::Value>,
+    project: Option<serde_json::Value>,
+}
+
+/// An error response of the API.
+#[derive(Deserialize)]
+struct JsonApiError {
+    error_code: String,
 }
 
 /// A token response (RFC 6749, section 5.1), with the user the Bencher CLI signed in as.
@@ -152,6 +205,8 @@ pub struct Tokens {
     expires_in: i64,
     scope: String,
     user: Option<UserUuid>,
+    /// The project of a setup.
+    project: Option<ProjectUuid>,
     #[serde(skip)]
     host: String,
 }
@@ -162,6 +217,10 @@ impl Tokens {
         self.user.ok_or_else(|| OAuthError::NoUser {
             host: self.host.clone(),
         })
+    }
+
+    pub fn project(&self) -> Option<ProjectUuid> {
+        self.project
     }
 
     pub fn refresh_token(&self) -> Option<&OAuthRefreshToken> {
@@ -198,7 +257,7 @@ impl Pkce {
         random_secret().map(Self::from_verifier)
     }
 
-    fn from_verifier(verifier: String) -> Self {
+    pub fn from_verifier(verifier: String) -> Self {
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         Self {
             verifier,
@@ -244,6 +303,8 @@ pub struct AuthorizeRequest<'a> {
     pub state: &'a str,
     pub device: &'a OAuthDevice,
     pub admin: bool,
+    /// What `bencher init` proposes, as JSON.
+    pub setup: Option<&'a str>,
 }
 
 /// The OAuth endpoints of one host.
@@ -278,10 +339,17 @@ impl OAuth {
         format!("{}{path}", self.host_key)
     }
 
+    /// The URL of a request can hold its `state`, so no error quotes it.
     fn request_error(&self, err: reqwest::Error) -> OAuthError {
         OAuthError::Request {
             host: self.host_key.clone(),
-            err,
+            err: err.without_url(),
+        }
+    }
+
+    pub fn no_answer(&self) -> OAuthError {
+        OAuthError::NoAnswer {
+            host: self.host_key.clone(),
         }
     }
 
@@ -304,10 +372,12 @@ impl OAuth {
                 message: resp.status().to_string(),
             });
         }
-        let metadata: JsonMetadata = resp.json().await.map_err(|err| OAuthError::Metadata {
-            host: self.host_key.clone(),
-            message: err.to_string(),
-        })?;
+        let body = self.body(resp).await?;
+        let metadata: JsonMetadata =
+            serde_json::from_slice(&body).map_err(|err| OAuthError::Metadata {
+                host: self.host_key.clone(),
+                message: err.to_string(),
+            })?;
         if !is_issuer(&metadata.issuer, &self.host) {
             return Err(OAuthError::Issuer {
                 host: self.host_key.clone(),
@@ -317,6 +387,7 @@ impl OAuth {
         Ok(Metadata {
             host: self.host.clone(),
             iss_supported: metadata.authorization_response_iss_parameter_supported,
+            setup_supported: metadata.bencher_setup_supported,
         })
     }
 
@@ -324,7 +395,7 @@ impl OAuth {
     async fn no_metadata(&self) -> OAuthError {
         let host = self.host_key.clone();
         let version = match self.http.get(self.endpoint(VERSION_PATH)).send().await {
-            Ok(resp) if resp.status().is_success() => resp.json::<JsonApiVersion>().await.ok(),
+            Ok(resp) if resp.status().is_success() => self.read::<JsonApiVersion>(resp).await.ok(),
             Ok(_) | Err(_) => None,
         };
         match version {
@@ -349,6 +420,7 @@ impl OAuth {
             state,
             device,
             admin,
+            setup,
         } = request;
         let mut query = vec![
             ("response_type", "code"),
@@ -361,6 +433,9 @@ impl OAuth {
         ];
         if *admin {
             query.push(("scope", ADMIN_SCOPE));
+        }
+        if let Some(setup) = setup {
+            query.push(("setup", setup));
         }
         let resp = self
             .http
@@ -410,6 +485,91 @@ impl OAuth {
             host: self.host_key.clone(),
             error: error.unwrap_or_else(|| resp.status().to_string()),
         })
+    }
+
+    /// The request that a consent page is for.
+    pub fn request(&self, consent: &Url) -> Result<OAuthAuthorizationUuid, OAuthError> {
+        query_param(consent, "request")
+            .and_then(|request| request.parse().ok())
+            .ok_or_else(|| OAuthError::NoRequest {
+                host: self.host_key.clone(),
+            })
+    }
+
+    /// An authorization request as it now stands, or none if the server does not have it any more.
+    pub async fn authorization(
+        &self,
+        request: OAuthAuthorizationUuid,
+    ) -> Result<Option<JsonOAuthAuthorization>, OAuthError> {
+        let path = format!("{AUTHORIZATIONS_PATH}/{request}");
+        self.answered(self.http.get(self.endpoint(&path))).await
+    }
+
+    /// Say for how long the CLI listens for the answer to a request, which 0 ends. The answer is
+    /// the promise as the server keeps it, or none if the request ended.
+    pub async fn listen(
+        &self,
+        request: OAuthAuthorizationUuid,
+        seconds: OAuthListenSeconds,
+    ) -> Result<Option<JsonOAuthListener>, OAuthError> {
+        let path = format!("{AUTHORIZATIONS_PATH}/{request}/listener");
+        let listen = self.http.put(self.endpoint(&path));
+        self.answered(listen.json(&JsonOAuthListen { seconds }))
+            .await
+    }
+
+    /// The JSON that answers a question about an authorization request, or none if the server
+    /// answers that it is not there.
+    async fn answered<T>(&self, question: reqwest::RequestBuilder) -> Result<Option<T>, OAuthError>
+    where
+        T: DeserializeOwned,
+    {
+        let resp = question
+            .send()
+            .await
+            .map_err(|err| self.request_error(err))?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            let error = self.read::<JsonApiError>(resp).await.ok();
+            return Err(OAuthError::Authorization {
+                host: self.host_key.clone(),
+                status,
+                code: error.and_then(|error| ErrorCode::from_code(&error.error_code)),
+            });
+        }
+        self.read(resp).await.map(Some)
+    }
+
+    /// The JSON of an answer. An error never quotes the body, which can hold a token.
+    async fn read<T>(&self, resp: reqwest::Response) -> Result<T, OAuthError>
+    where
+        T: DeserializeOwned,
+    {
+        let status = resp.status();
+        let body = self.body(resp).await?;
+        serde_json::from_slice(&body).map_err(|_err| self.unreadable(status))
+    }
+
+    /// The body of an answer, which an answer without end does not have.
+    async fn body(&self, mut resp: reqwest::Response) -> Result<Vec<u8>, OAuthError> {
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|err| self.request_error(err))? {
+            if body.len() + chunk.len() > MAX_ANSWER {
+                return Err(self.unreadable(resp.status()));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
+
+    fn unreadable(&self, status: reqwest::StatusCode) -> OAuthError {
+        OAuthError::Unreadable {
+            host: self.host_key.clone(),
+            status,
+        }
     }
 
     /// Exchange an authorization code. A code is good once, so it is sent once.
@@ -466,18 +626,25 @@ impl OAuth {
         if !resp.status().is_success() {
             return Err(self.token_error(resp).await);
         }
-        let mut tokens: Tokens = resp.json().await.map_err(|err| self.request_error(err))?;
+        let mut tokens: Tokens = self.read(resp).await?;
         tokens.host.clone_from(&self.host_key);
         Ok(tokens)
     }
 
     async fn token_error(&self, resp: reqwest::Response) -> OAuthError {
         let status = resp.status();
-        let error = resp
-            .json::<JsonError>()
-            .await
-            .ok()
-            .and_then(|JsonError { error }| TOKEN_ERRORS.into_iter().find(|code| *code == error));
+        let body = self.read::<JsonError>(resp).await.ok();
+        let error = body
+            .as_ref()
+            .and_then(|body| TOKEN_ERRORS.into_iter().find(|code| *code == body.error));
+        if error == Some(SETUP_REFUSED) {
+            let (reason, project) = body.map_or_default(|body| (body.setup_reason, body.project));
+            return OAuthError::SetupRefused {
+                host: self.host_key.clone(),
+                reason: known(reason),
+                project: known(project),
+            };
+        }
         if error == Some(INVALID_GRANT) {
             return OAuthError::Refused {
                 host: self.host_key.clone(),
@@ -495,6 +662,38 @@ impl OAuth {
         OAuthError::OlderServer {
             host: self.host_key.clone(),
         }
+    }
+}
+
+/// The value, if this CLI can read it.
+fn known<T>(value: Option<serde_json::Value>) -> Option<T>
+where
+    T: DeserializeOwned,
+{
+    serde_json::from_value(value?).ok()
+}
+
+/// Why the server refuses a setup, and how it goes on.
+fn setup_refusal(reason: Option<SetupRefusalReason>, project: Option<&ProjectSlug>) -> String {
+    match reason {
+        Some(SetupRefusalReason::ProjectGone) => "Its project was deleted.".to_owned(),
+        Some(SetupRefusalReason::OrganizationGone) => "Its organization was deleted.".to_owned(),
+        Some(SetupRefusalReason::RoleLost) => {
+            "The user who approved it no longer has the role that it needs.".to_owned()
+        },
+        Some(SetupRefusalReason::CreationLimit) => {
+            "It needs a new project, and there are too many new ones.".to_owned()
+        },
+        Some(SetupRefusalReason::OtherVisibility) => {
+            let project = project.map_or_default(|project| format!(" {project}"));
+            format!(
+                "Another approval of the same setup made its project{project} with the other visibility."
+            )
+        },
+        Some(SetupRefusalReason::PlanEnded) => {
+            "Its organization does not have the plan or the license that it needs.".to_owned()
+        },
+        None => "The approval page says why.".to_owned(),
     }
 }
 
@@ -550,7 +749,85 @@ pub fn error_param(url: &Url) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use bencher_client::BencherClient;
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+        time::Duration,
+    };
+
     use super::*;
+
+    /// A server that has no metadata if `is_older`, that answers the next request with this status and
+    /// a body without end, and that counts the bytes that it sent.
+    async fn endless(status: u16, is_older: bool) -> (OAuth, tokio::task::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("Failed to bind");
+        let host = format!("http://{}", listener.local_addr().expect("No address"));
+        let client = BencherClient::builder()
+            .host(host.parse().expect("Invalid host"))
+            .timeout(Duration::from_secs(5))
+            .build();
+        let sent = tokio::spawn(async move {
+            let mut head = [0; 1024];
+            if is_older {
+                let (mut stream, _addr) = listener.accept().await.expect("Failed to accept");
+                assert_ne!(stream.read(&mut head).await.expect("No request"), 0);
+                let answer =
+                    "HTTP/1.1 404 Status\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
+                stream
+                    .write_all(answer.as_bytes())
+                    .await
+                    .expect("Failed to answer");
+            }
+            let (mut stream, _addr) = listener.accept().await.expect("Failed to accept");
+            assert_ne!(stream.read(&mut head).await.expect("No request"), 0);
+            let answer = format!("HTTP/1.1 {status} Status\r\nconnection: close\r\n\r\n");
+            let mut chunk = answer.into_bytes();
+            let mut sent = 0;
+            while stream.write_all(&chunk).await.is_ok() {
+                sent += chunk.len();
+                chunk = vec![b' '; 64 * 1024];
+            }
+            sent
+        });
+        (OAuth::new(&client).expect("Failed to build"), sent)
+    }
+
+    // Kills an answer that the CLI reads until the server ends it or the request runs out of time.
+    #[tokio::test]
+    async fn an_answer_without_end_is_not_read() {
+        let request = OAuthAuthorizationUuid::new();
+        let code = "bencher_code_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"
+            .parse()
+            .expect("Invalid code");
+        let pkce = Pkce::from_verifier("verifier".to_owned());
+        let invalid = "server_answer_invalid";
+        for (status, call, code_of_error) in [
+            (200, "metadata", invalid),
+            (200, "version", "not_a_bencher_server"),
+            (200, "request", invalid),
+            (503, "request", invalid),
+            (200, "code", invalid),
+            (400, "code", invalid),
+        ] {
+            let (oauth, sent) = endless(status, call == "version").await;
+            let error = match call {
+                "metadata" | "version" => oauth.metadata().await.err(),
+                "request" => oauth.authorization(request).await.err(),
+                _ => oauth
+                    .exchange(&code, "http://127.0.0.1/", &pkce)
+                    .await
+                    .err(),
+            };
+            let error = error.expect("The answer has no end");
+            assert_eq!(error.code().to_string(), code_of_error, "{call} {status}");
+            // The rest is what the system keeps between the 2
+            let sent = sent.await.expect("The server failed");
+            assert!(sent < 32 * MAX_ANSWER, "{call} {status}: {sent}");
+        }
+    }
 
     #[test]
     fn device_is_the_cleaned_hostname() {

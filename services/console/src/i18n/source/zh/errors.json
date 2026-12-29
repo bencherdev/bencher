@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "操作系统钥匙串失败或没有响应。",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "服务器没有面向 CLI 的登录功能，或者其版本太旧，无法告知谁已登录。",
 	"The host is not a Bencher API server.": "该主机不是 Bencher API 服务器。",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "服务器对登录的响应无效，或者某个并非 Bencher Cloud 的服务器将 Bencher Cloud 的 Bencher Console 声明为自己的。"
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "服务器对登录的响应无效，或者某个并非 Bencher Cloud 的服务器将 Bencher Cloud 的 Bencher Console 声明为自己的。",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init` 在 git 仓库之外运行，或者在它无法读取或属于其他用户的仓库中运行。",
+	"The server is too old to set up a repository with `bencher init`.": "服务器版本过旧，无法使用 `bencher init` 设置仓库。",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code` 带有代码，但此机器上没有该仓库的设置在等待代码。",
+	"The setup was not approved in time.": "该设置未及时获得批准。",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "批准页面的代码输入有误、已过期、已被更新的代码取代或已使用。该设置仍处于打开状态。"
 }

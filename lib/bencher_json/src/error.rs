@@ -613,6 +613,11 @@ cli_error_codes! {
     ServerCannotSignInCli = "server_cannot_sign_in_cli", "The server has no sign-in for the CLI, or it is too old to say who signed in.";
     NotABencherServer = "not_a_bencher_server", "The host is not a Bencher API server.";
     ServerAnswerInvalid = "server_answer_invalid", "The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.";
+    RepositoryMissing = "repository_missing", "`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.";
+    SetupNeedsNewerServer = "setup_needs_newer_server", "The server is too old to set up a repository with `bencher init`.";
+    SetupRequestMissing = "setup_request_missing", "`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.";
+    SetupRequestEnded = "setup_request_ended", "The setup was not approved in time.";
+    SetupCodeRefused = "setup_code_refused", "The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.";
 }
 
 impl CliErrorCode {
@@ -621,6 +626,7 @@ impl CliErrorCode {
         Self::Api(ErrorCode::ThresholdModelInvalid),
         #[cfg(feature = "plus")]
         Self::Api(ErrorCode::NotFound(BencherResource::Artifact)),
+        Self::Api(ErrorCode::SetupRefused),
     ];
 
     /// The line that ends the error's message with its page.

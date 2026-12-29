@@ -5,6 +5,7 @@ mod artifacts;
 mod auth;
 mod ci_access;
 mod enterprise;
+mod init;
 mod proxy;
 mod run;
 mod run_replay;

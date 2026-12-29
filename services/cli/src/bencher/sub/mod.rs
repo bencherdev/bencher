@@ -1,10 +1,11 @@
+use std::process::ExitCode;
+
 use crate::{CliError, parser::CliSub};
 
 #[cfg(feature = "plus")]
 mod auth;
 mod compose;
-// Only its tests use it so far, since there is no command `bencher init` yet.
-#[cfg(all(test, feature = "plus"))]
+#[cfg(feature = "plus")]
 mod init;
 mod mock;
 mod noise;
@@ -17,6 +18,10 @@ mod user;
 
 pub use compose::DockerError;
 use compose::{down::Down, logs::Logs, up::Up};
+#[cfg(feature = "plus")]
+use init::Init;
+#[cfg(feature = "plus")]
+pub use init::InitError;
 use mock::Mock;
 pub use mock::MockError;
 use noise::Noise;
@@ -95,6 +100,8 @@ pub enum Sub {
     #[cfg(feature = "plus")]
     Changepoint(Changepoint),
     #[cfg(feature = "plus")]
+    Init(Box<Init>),
+    #[cfg(feature = "plus")]
     Auth(auth::Auth),
     User(User),
     #[cfg(feature = "plus")]
@@ -145,6 +152,8 @@ impl TryFrom<CliSub> for Sub {
             #[cfg(feature = "plus")]
             CliSub::Changepoint(changepoint) => Self::Changepoint(changepoint.try_into()?),
             #[cfg(feature = "plus")]
+            CliSub::Init(init) => Self::Init(Box::new((*init).try_into()?)),
+            #[cfg(feature = "plus")]
             CliSub::Auth(auth) => Self::Auth(auth.try_into()?),
             CliSub::User(user) => Self::User(user.try_into()?),
             #[cfg(feature = "plus")]
@@ -156,10 +165,14 @@ impl TryFrom<CliSub> for Sub {
     }
 }
 
-impl SubCmd for Sub {
+impl Sub {
+    /// The exit code of a command that did what it was asked to. Only `bencher init` has another one
+    /// than success.
     #[expect(clippy::cognitive_complexity, reason = "Match arms for each variant")]
-    async fn exec(&self) -> Result<(), CliError> {
+    pub async fn exec(&self) -> Result<ExitCode, CliError> {
         match self {
+            #[cfg(feature = "plus")]
+            Self::Init(init) => return Box::pin(init.exec()).await,
             Self::Run(run) => run.exec().await,
             Self::Mock(mock) => mock.exec().await,
             Self::Noise(noise) => noise.exec().await,
@@ -199,5 +212,6 @@ impl SubCmd for Sub {
             Self::Spec(spec) => spec.exec().await,
             Self::Server(server) => server.exec().await,
         }
+        .map(|()| ExitCode::SUCCESS)
     }
 }

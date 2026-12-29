@@ -1,11 +1,13 @@
 //! The programs on the person's path that `bencher init` asks.
 
-use std::{env, ffi::OsString, path::PathBuf, process::Stdio};
+use std::{ffi::OsString, process::Stdio};
 
 use tokio::{
     process::Command,
     time::{Instant, timeout_at},
 };
+
+use crate::outside::outside;
 
 /// Where the programs are found: on `path`, or else on the path of this process.
 #[derive(Debug, Default)]
@@ -28,17 +30,6 @@ impl Programs {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         command
-    }
-}
-
-/// Where a program starts, since the checkout is untrusted: a relative entry on the path, or a script
-/// that reads the configuration of its directory, would lead to a program of the repository's.
-/// Windows looks a program up before it starts there.
-fn outside() -> PathBuf {
-    if cfg!(unix) {
-        "/".into()
-    } else {
-        env::temp_dir()
     }
 }
 

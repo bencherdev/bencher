@@ -261,5 +261,10 @@
 	"keychain_failed": "Desbloquee el llavero del sistema operativo, y luego vuelva a ejecutar [`bencher auth login`](/es/docs/reference/cli/auth/login/). De lo contrario, establezca `--key` o `BENCHER_API_KEY` en una clave de API.",
 	"server_cannot_sign_in_cli": "Actualice el servidor de Bencher, o establezca `--key` o `BENCHER_API_KEY` en una clave de API en lugar de iniciar sesión.",
 	"not_a_bencher_server": "Establezca [`--host`](/es/docs/reference/cli/auth/login/#--host) o `BENCHER_HOST` en la URL de un servidor de la API de Bencher, como `https://api.bencher.dev`.",
-	"server_answer_invalid": "Compruebe [`--host`](/es/docs/reference/cli/auth/login/#--host) o `BENCHER_HOST`, y luego vuelva a ejecutar [`bencher auth login`](/es/docs/reference/cli/auth/login/). En Bencher Self-Hosted, compruebe el emisor de [`plus.oauth`](/es/docs/reference/server-config/#plusoauth) y la `console.url`."
+	"server_answer_invalid": "Compruebe [`--host`](/es/docs/reference/cli/auth/login/#--host) o `BENCHER_HOST`, y luego vuelva a ejecutar [`bencher auth login`](/es/docs/reference/cli/auth/login/). En Bencher Self-Hosted, compruebe el emisor de [`plus.oauth`](/es/docs/reference/server-config/#plusoauth) y la `console.url`.",
+	"repository_missing": "Ejecute `bencher init` dentro del repositorio de git que quiere configurar. Si git dice que pertenece a otro usuario y usted confía en él, añada su ruta a `safe.directory` en su configuración global de git.",
+	"setup_needs_newer_server": "Actualice el servidor de Bencher. Si no, ejecute [`bencher auth login`](/es/docs/reference/cli/auth/login/) e indique un proyecto con `--project`.",
+	"setup_request_missing": "Ejecute `bencher init` en el repositorio para iniciar una configuración. Después, ejecute `bencher init --code` con el código que muestra la página de aprobación, en la misma máquina y con el mismo usuario.",
+	"setup_request_ended": "Vuelva a ejecutar `bencher init` y apruebe la configuración en la página que indica.",
+	"setup_code_refused": "Tome un código nuevo de la página de aprobación y ejecute `bencher init --code` con él."
 }

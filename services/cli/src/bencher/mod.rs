@@ -1,3 +1,5 @@
+use std::process::ExitCode;
+
 use clap::Parser as _;
 
 use crate::{CliError, parser::CliBencher};
@@ -35,10 +37,8 @@ impl Bencher {
         })?;
         cli.try_into()
     }
-}
 
-impl SubCmd for Bencher {
-    async fn exec(&self) -> Result<(), CliError> {
+    pub async fn exec(&self) -> Result<ExitCode, CliError> {
         self.sub.exec().await
     }
 }

@@ -261,5 +261,10 @@
 	"keychain_failed": "Unlock the OS keychain, then run [`bencher auth login`](/docs/reference/cli/auth/login/) again. Otherwise, set `--key` or `BENCHER_API_KEY` to an API key.",
 	"server_cannot_sign_in_cli": "Upgrade the Bencher server, or set `--key` or `BENCHER_API_KEY` to an API key instead of signing in.",
 	"not_a_bencher_server": "Set [`--host`](/docs/reference/cli/auth/login/#--host) or `BENCHER_HOST` to the URL of a Bencher API server, such as `https://api.bencher.dev`.",
-	"server_answer_invalid": "Check [`--host`](/docs/reference/cli/auth/login/#--host) or `BENCHER_HOST`, then run [`bencher auth login`](/docs/reference/cli/auth/login/) again. On Bencher Self-Hosted, check the [`plus.oauth`](/docs/reference/server-config/#plusoauth) issuer and the `console.url`."
+	"server_answer_invalid": "Check [`--host`](/docs/reference/cli/auth/login/#--host) or `BENCHER_HOST`, then run [`bencher auth login`](/docs/reference/cli/auth/login/) again. On Bencher Self-Hosted, check the [`plus.oauth`](/docs/reference/server-config/#plusoauth) issuer and the `console.url`.",
+	"repository_missing": "Run `bencher init` inside the git repository that you want to set up. If git says that it belongs to another user, and you trust it, add its path to `safe.directory` in your global git configuration.",
+	"setup_needs_newer_server": "Upgrade the Bencher server. Otherwise, run [`bencher auth login`](/docs/reference/cli/auth/login/), and name a project with `--project`.",
+	"setup_request_missing": "Run `bencher init` in the repository to start a setup. Then run `bencher init --code` with the code that its page shows, on the same machine and as the same user.",
+	"setup_request_ended": "Run `bencher init` again, and approve the setup on the page that it names.",
+	"setup_code_refused": "Take a new code from the approval page, and run `bencher init --code` with it."
 }
