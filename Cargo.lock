@@ -5426,6 +5426,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lint_docker"
+version = "0.6.24"
+dependencies = [
+ "anyhow",
+ "camino",
+ "clap",
+ "tempfile",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8436,6 +8446,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "ureq",
  "url",
 ]

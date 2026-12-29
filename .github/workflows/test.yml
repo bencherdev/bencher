@@ -129,6 +129,7 @@ jobs:
             target/debug/runner \
             target/debug/build/bencher_runner/*/out/{firecracker,jailer,vmlinux}-* \
             target/x86_64-unknown-linux-musl/debug/{bencher,bencher-init,bencher-profiler} \
+            distribution-spec/.git \
             distribution-spec/conformance/go.mod \
             distribution-spec/conformance/conformance.test
       # The job that unpacks the archive has no build, so its runner runs a Job here without one.

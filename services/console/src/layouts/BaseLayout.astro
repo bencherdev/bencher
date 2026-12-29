@@ -35,6 +35,22 @@ const {
 	analytics = true,
 	url,
 } = Astro.props;
+
+// The browser hashes each file, and refuses one that is not the file named here.
+const DEVICON = {
+	href: "https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/devicon.min.css",
+	integrity:
+		"sha384-DjehTlU5SubGD1zUGe78SkwLgw+q2y9DXnmy3EaDbXA9nvFMPW3LP5verNrWr9rW",
+	crossorigin: "anonymous",
+} as const;
+const FONT_AWESOME = {
+	// This CDN lets a site read the file only in its answer to a request that names an origin, and a
+	// browser keeps any answer for a year. The query keeps one to a request that named none out of here.
+	src: "https://use.fontawesome.com/releases/v5.15.4/js/all.js?crossorigin",
+	integrity:
+		"sha384-rOA1PnstxnOBLzCLMcre8ybwbTmemjzdNlILg8O7z1lUkLXozs4DHonlDtnE7fpc",
+	crossorigin: "anonymous",
+} as const;
 ---
 
 <!doctype html>
@@ -56,19 +72,15 @@ const {
     <!-- https://devicon.dev/ -->
     <link
       rel="preload"
-      href="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/devicon.min.css"
+      {...DEVICON}
       as="style"
       onload="this.onload = null; this.rel = 'stylesheet'"
     />
     <noscript>
-      <link
-        rel="stylesheet"
-        href="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/devicon.min.css"
-      />
+      <link rel="stylesheet" {...DEVICON} />
     </noscript>
     <!-- font awesome -->
-    <script defer src="https://use.fontawesome.com/releases/v5.15.4/js/all.js"
-    ></script>
+    <script defer {...FONT_AWESOME}></script>
     <!-- https://docs.astro.build/en/guides/view-transitions/ -->
     <!-- <ClientRouter /> -->
   </head>

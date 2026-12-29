@@ -337,7 +337,7 @@ fn execute_effect(
             EffectResult::Continue
         },
         Effect::HoldOff(hold) => {
-            info!(log, "Holding off the reconnect while paused"; "hold_secs" => hold.as_secs());
+            info!(log, "Holding off the reconnect"; "hold_secs" => hold.as_secs());
             sleep_unless_stopped(hold, stopped);
             EffectResult::Continue
         },
@@ -1583,6 +1583,37 @@ mod tests {
     #[test]
     fn metadata_none_when_no_auto_update() {
         assert!(build_runner_metadata(true, bencher_valid::UpdateChannel::Canary, None).is_none());
+    }
+
+    #[test]
+    fn only_a_runner_with_auto_update_updates_itself() {
+        // Kills a `--no-auto-update` that the state machine does not see, as
+        // when the runner tells the server its version all the same.
+        for no_auto_update in [false, true] {
+            let metadata =
+                build_runner_metadata(no_auto_update, bencher_valid::UpdateChannel::Stable, None);
+            let mut sm = ChannelStateMachine::new(30, metadata);
+            sm.step(Input::Connected);
+            sm.step(Input::Probed(Probe {
+                reasons: Vec::new(),
+                health: None,
+                now: bencher_json::DateTime::now(),
+            }));
+            let effects = sm.step(Input::Message(ServerMessage::Update {
+                version: "99.0.0".to_owned(),
+                url: Url::parse("https://example.com/runner").unwrap(),
+                checksum: "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
+                    .parse()
+                    .unwrap(),
+            }));
+            assert_eq!(
+                effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::SelfUpdate { .. })),
+                !no_auto_update,
+                "{effects:?}"
+            );
+        }
     }
 
     #[test]

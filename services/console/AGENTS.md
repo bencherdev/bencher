@@ -108,7 +108,8 @@ npm run built
 ```
 
 Run it after any console build, and after any change to the docs: `built/*.built.ts` reads every page in `dist/client`
-for broken links and anchors, old paths that land nowhere, twins and indexes that lost something, and raw Markdown.
+for broken links and anchors, old paths that land nowhere, twins and indexes that lost something, raw Markdown,
+and a script or stylesheet of another origin without its hash.
 CI runs it on the Cloudflare build, before it uploads it. `e2e/docs-*.e2e.ts` keeps what needs the server or a browser.
 
 ### End to end

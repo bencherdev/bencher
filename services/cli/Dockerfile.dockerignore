@@ -5,6 +5,7 @@
 !.cargo/
 !Cargo.toml
 !Cargo.lock
+!docker/checksums/
 !lib/
 !plus/
 !services/api/openapi.json

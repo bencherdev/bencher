@@ -77,6 +77,8 @@ jobs:
         run: git diff --exit-code
       - name: Check one integration test binary per crate
         run: cargo merge-tests --check
+      - name: Check that the Docker builds pin their inputs
+        run: cargo lint-docker
 
   cargo_deny:
     name: Cargo Deny

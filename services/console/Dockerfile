@@ -1,7 +1,21 @@
 # https://hub.docker.com/_/rust
 FROM --platform=$BUILDPLATFORM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS wasm-builder
 
-RUN curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+# `wasm-pack` downloads `wasm-opt` and `wasm-bindgen` unchecked, unless they are here already.
+WORKDIR /tmp/wasm-pack
+ARG WASM_PACK_VERSION
+# The `wasm-opt` that `wasm-pack` would download. arm64 Linux has none, so `build_wasm.sh` does without it there.
+ARG BINARYEN_VERSION=111
+COPY docker/checksums/wasm-pack.sha256 docker/checksums/binaryen.sha256 ./
+RUN WASM_PACK="wasm-pack-v${WASM_PACK_VERSION}-$(uname -m)-unknown-linux-musl" \
+    && curl -L --fail --retry 10 --silent --show-error -O "https://github.com/rustwasm/wasm-pack/releases/download/v${WASM_PACK_VERSION}/${WASM_PACK}.tar.gz" \
+    && sha256sum --check --ignore-missing wasm-pack.sha256 \
+    && tar -C /usr/local/bin --strip-components=1 -xzf "${WASM_PACK}.tar.gz" "${WASM_PACK}/wasm-pack"
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+        curl -L --fail --retry 10 --silent --show-error -O "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz" \
+        && sha256sum --check --ignore-missing binaryen.sha256 \
+        && tar -C /usr/local --strip-components=1 -xzf "binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz" "binaryen-version_${BINARYEN_VERSION}/bin/wasm-opt"; \
+    fi
 
 WORKDIR /usr/src/bencher/lib
 RUN cargo init --lib api_auth
@@ -62,6 +76,7 @@ RUN cargo init --bin gen_installer
 RUN cargo init --bin gen_pkg
 RUN cargo init --bin gen_notes
 RUN cargo init --bin gen_types
+RUN cargo init --bin lint_docker
 RUN cargo init --bin merge_tests
 RUN cargo init --bin test_api
 RUN cargo init --bin test_console
@@ -73,6 +88,7 @@ WORKDIR /usr/src/bencher
 COPY Cargo.toml Cargo.toml
 COPY Cargo.lock Cargo.lock
 RUN cargo init xtask
+RUN cargo install wasm-bindgen-cli --locked --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
 
 WORKDIR /usr/src/bencher/services
 RUN cargo init api
@@ -82,7 +98,7 @@ RUN cargo init runner
 WORKDIR /usr/src/bencher/services/console
 COPY services/console/build_wasm.sh build_wasm.sh
 RUN chmod +x build_wasm.sh
-RUN ./build_wasm.sh
+RUN ./build_wasm.sh --mode no-install
 
 # https://hub.docker.com/_/node
 FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS builder

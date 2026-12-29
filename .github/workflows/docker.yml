@@ -15,6 +15,9 @@ on:
       sccache-version:
         type: string
         required: true
+      wasm-pack-version:
+        type: string
+        required: true
       is-fork:
         type: boolean
         required: true
@@ -186,6 +189,8 @@ jobs:
           file: ./services/console/Dockerfile
           platforms: ${{ matrix.platform }}
           tags: ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.CONSOLE_DOCKER_IMAGE }}:${{ github.sha }}-${{ matrix.suffix }}
+          build-args: |
+            WASM_PACK_VERSION=${{ inputs.wasm-pack-version }}
           cache-from: ${{ steps.cache.outputs.cache_from }}
           cache-to: ${{ steps.cache.outputs.cache_to }}
           push: ${{ !inputs.is-fork }}

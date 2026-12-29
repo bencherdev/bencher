@@ -134,6 +134,8 @@ pub enum ReconnectReason {
     TerminalAckConnectionLost,
     /// Self-update failed, reconnecting to resume on old version.
     SelfUpdateFailed,
+    /// The server sent an update, and this runner does not update itself.
+    UpdateRefused,
 }
 
 impl std::fmt::Display for ReconnectReason {
@@ -158,6 +160,7 @@ impl std::fmt::Display for ReconnectReason {
                 write!(f, "connection lost while awaiting terminal ACK")
             },
             Self::SelfUpdateFailed => write!(f, "self-update failed"),
+            Self::UpdateRefused => write!(f, "update refused"),
         }
     }
 }
@@ -175,7 +178,7 @@ pub enum Effect {
     PauseBegan(Vec<PauseReason>),
     /// A pause ended.
     PauseEnded,
-    /// Wait this long before a reconnect while paused, ahead of its usual delay.
+    /// Wait this long before a reconnect, ahead of its usual delay.
     HoldOff(Duration),
     /// Send a runner message over the WebSocket.
     Send(RunnerMessage),
@@ -223,6 +226,7 @@ pub struct JobOutcome {
 pub struct ChannelStateMachine {
     state: ChannelState,
     poll_timeout_secs: u32,
+    /// Sent with `Ready` and `Paused`. A runner without it does not update itself.
     runner: Option<JsonRunnerMetadata>,
     // Retry lifecycle for unACKed terminal messages:
     //
@@ -421,12 +425,32 @@ impl ChannelStateMachine {
                 url,
                 checksum,
             }) => {
+                let capped_version = bencher_logger::capped(&version);
+                if self.runner.is_none() {
+                    self.state = ChannelState::Disconnected;
+                    let mut effects = vec![
+                        Effect::ReleaseJobLock,
+                        // The log cuts the end off, so the server's text comes last.
+                        Effect::Log(
+                            LogLevel::Warn,
+                            format!(
+                                "Server sent an update, but this runner does not update itself. \
+                                 A Bencher server does not do that: \
+                                 check the host that the runner connects to. \
+                                 Version of the update: {capped_version}"
+                            ),
+                        ),
+                        Effect::Close,
+                    ];
+                    effects.extend(self.reconnect(ReconnectReason::UpdateRefused));
+                    return effects;
+                }
                 self.state = ChannelState::Updating;
                 vec![
                     Effect::ReleaseJobLock,
                     Effect::Log(
                         LogLevel::Info,
-                        format!("Server requested update to version {version}"),
+                        format!("Server requested update to version {capped_version}"),
                     ),
                     Effect::Close,
                     Effect::SelfUpdate {
@@ -717,11 +741,12 @@ impl ChannelStateMachine {
         vec![log, Effect::Send(msg), Effect::Receive(ACK_TIMEOUT)]
     }
 
-    /// While paused, a reconnect first waits out one poll, so a server that
-    /// closes on `Paused` sees no more connects than polls.
+    /// While paused, or after a refused update, a reconnect first waits out one
+    /// poll, so a server that closes on `Paused`, or answers each `Ready` with
+    /// an update, sees no more connects than polls.
     fn reconnect(&self, reason: ReconnectReason) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if self.pause.is_some() {
+        if self.pause.is_some() || reason == ReconnectReason::UpdateRefused {
             effects.push(Effect::HoldOff(Duration::from_secs(u64::from(
                 self.poll_timeout_secs,
             ))));
@@ -854,16 +879,17 @@ mod tests {
     }
 
     fn test_sm() -> ChannelStateMachine {
-        ChannelStateMachine::new(
-            30,
-            Some(JsonRunnerMetadata {
-                os: OperatingSystem::Linux,
-                arch: Architecture::X86_64,
-                version: bencher_json::BENCHER_API_VERSION.to_owned(),
-                channel: None,
-                checksum: None,
-            }),
-        )
+        ChannelStateMachine::new(30, Some(test_metadata()))
+    }
+
+    fn test_metadata() -> JsonRunnerMetadata {
+        JsonRunnerMetadata {
+            os: OperatingSystem::Linux,
+            arch: Architecture::X86_64,
+            version: bencher_json::BENCHER_API_VERSION.to_owned(),
+            channel: None,
+            checksum: None,
+        }
     }
 
     fn test_completed_msg() -> RunnerMessage {
@@ -1376,6 +1402,92 @@ mod tests {
         );
     }
 
+    fn update(version: &str) -> Input {
+        Input::Message(ServerMessage::Update {
+            version: version.to_owned(),
+            url: "https://example.com/runner".parse().unwrap(),
+            checksum: "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
+                .parse()
+                .unwrap(),
+        })
+    }
+
+    #[test]
+    fn a_runner_that_does_not_update_itself_refuses_each_update_and_still_runs_jobs() {
+        // Kills a runner that updates although it said no version, one that
+        // keeps the lock or the channel, one that says nothing, one that
+        // connects every few seconds to a server that answers each `Ready`
+        // with an update, one that holds off twice while paused, and one that
+        // takes no Job after an update that it refused.
+        const POLL: u32 = 55;
+        let mut sm = ChannelStateMachine::new(POLL, None);
+        for probe in [clear(), busy(at(0)), busy(at(60)), clear()] {
+            sm.step(Input::Connected);
+            sm.step(probe);
+            let effects = sm.step(update("99.0.0"));
+            assert!(
+                matches!(
+                    effects.as_slice(),
+                    [
+                        Effect::ReleaseJobLock,
+                        Effect::Log(LogLevel::Warn, _),
+                        Effect::Close,
+                        Effect::HoldOff(hold),
+                        Effect::SleepBeforeReconnect(ReconnectReason::UpdateRefused),
+                        Effect::Connect,
+                    ] if *hold == Duration::from_secs(u64::from(POLL))
+                ),
+                "{effects:?}"
+            );
+            assert_eq!(*sm.state(), ChannelState::Disconnected);
+        }
+
+        probed(&mut sm, Input::Connected);
+        let effects = sm.step(Input::Message(ServerMessage::Job(test_claimed_job())));
+        assert!(
+            effects.iter().any(|e| matches!(e, Effect::ExecuteJob(_))),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn a_long_version_leaves_the_rest_of_the_log_readable() {
+        // Kills a text of the server's size, and a warning whose advice the
+        // log cuts off, or that has none.
+        for (runner, advice) in [
+            (Some(test_metadata()), "Server requested update"),
+            (None, "check the host that the runner connects to"),
+        ] {
+            for version in ["canary", &"9".repeat(4 * bencher_logger::FIELD_CAP)] {
+                let mut sm = ChannelStateMachine::new(30, runner.clone());
+                probed(&mut sm, Input::Connected);
+                let effects = sm.step(update(version));
+                let text = effects
+                    .iter()
+                    .find_map(|e| {
+                        if let Effect::Log(_, text) = e {
+                            Some(text)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap();
+                assert!(
+                    text.len() < 2 * bencher_logger::FIELD_CAP,
+                    "{} bytes",
+                    text.len()
+                );
+                // As the driver logs it
+                let logged = bencher_logger::capped(text);
+                assert!(logged.contains(advice), "{logged}");
+                assert!(
+                    logged.contains(version.get(..6).unwrap()),
+                    "no version: {logged}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn self_update_failed_reconnects() {
         let mut sm = test_sm().with_state(ChannelState::Updating);
@@ -1856,7 +1968,7 @@ mod tests {
                 "{reason}: {effects:?}"
             );
         };
-        let mut sm = ChannelStateMachine::new(POLL, None);
+        let mut sm = ChannelStateMachine::new(POLL, Some(test_metadata()));
         sm.step(Input::Connected);
         sm.step(busy(at(0)));
 
