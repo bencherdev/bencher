@@ -13,8 +13,8 @@ const radio = (page: Page, name: string) => page.getByRole("radio", { name });
 test.describe("New project", () => {
 	// Kills a footer that leads anywhere but this page, a page that cannot
 	// read its organization by UUID, Private offered without a plan, and a
-	// create that lands anywhere but where the API's version lives.
-	test("opens from the switcher's footer and lands where the project's version lives", async ({
+	// create that lands anywhere but on the project's setup.
+	test("opens from the switcher's footer and lands on the project's setup", async ({
 		newContext,
 		request,
 	}) => {
@@ -51,7 +51,7 @@ test.describe("New project", () => {
 		await textbox(page, "Name").fill(name);
 		await page.getByRole("button", { name: "Create project" }).click();
 
-		await expect(page).toHaveURL(/\/console\/projects\/([a-z0-9-]+)\/$/);
+		await expect(page).toHaveURL(/\/console\/projects\/([a-z0-9-]+)\/setup$/);
 		const slug = new URL(page.url()).pathname.split("/")[3] ?? "";
 		const project = (await (
 			await request.fetch(`${seed.api_url}/v0/projects/${slug}`, {

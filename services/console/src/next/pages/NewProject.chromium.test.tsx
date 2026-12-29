@@ -260,7 +260,7 @@ describe("after create", () => {
 
 			await expect
 				.poll(() => history.get())
-				.toBe("/console/projects/hash-brown-x1/");
+				.toBe("/console/projects/hash-brown-x1/setup");
 			expect(steps).toEqual([`flush ${bmf_version}`]);
 			expect(bootstrap()?.projects).toEqual([
 				...BOOTSTRAP.projects,
@@ -297,7 +297,7 @@ describe("after create", () => {
 
 		await expect
 			.poll(() => history.get())
-			.toBe("/console/projects/hash-brown-x1/");
+			.toBe("/console/projects/hash-brown-x1/setup");
 		const slugs = (user: string) =>
 			client
 				.getQueryData<JsonConsoleUser>(["console", "user", user])

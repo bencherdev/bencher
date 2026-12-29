@@ -93,9 +93,10 @@ const Layout = (
 	const [entity, setEntity] = createSignal<Entity>();
 	const title = createMemo(() => {
 		const shown = entity();
-		const label = shown
-			? `${shown.name} | ${shown.kind}`
-			: TABS.find((entry) => entry.tab === tab())?.label;
+		const label =
+			shown && !shown.left()
+				? `${shown.name} | ${shown.kind}`
+				: TABS.find((entry) => entry.tab === tab())?.label;
 		const name = data()?.project.name ?? remembered()?.name ?? slug();
 		return label ? `${label} | ${name} | Bencher` : `${name} | Bencher`;
 	});

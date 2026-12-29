@@ -87,6 +87,8 @@ describe("pageName", () => {
 		expect(pageName(["runs", "abc"])).toBe("Run");
 		expect(pageName(["runs", "abc", "def"])).toBe("Runs");
 		expect(pageName(["reports", "abc"])).toBe("Report");
+		expect(pageName(["setup"])).toBe("Setup");
+		expect(tabOf(["setup"])).toBe("runs");
 		expect(pageName(["reports"])).toBe("NotFound");
 		expect(pageName(["reports", "abc", "def"])).toBe("NotFound");
 		expect(pageName(["thresholds", "abc"])).toBe("Threshold");

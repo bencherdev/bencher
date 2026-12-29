@@ -142,12 +142,6 @@
 	padding-top: 18px;
 	border-top: var(--border-width) solid var(--color-border);
 }
-.pu-row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px 14px;
-}
 .pu-docs {
 	display: flex;
 	flex-wrap: wrap;
@@ -167,13 +161,6 @@
 	background: var(--color-background-muted);
 	color: var(--color-text-secondary);
 	font-size: 13px;
-}
-.pu-dot {
-	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: var(--radius-full);
-	background: var(--color-success);
 }
 @media (max-width: 767px) {
 	.pu-setup {

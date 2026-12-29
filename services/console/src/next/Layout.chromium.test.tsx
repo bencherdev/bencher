@@ -12,7 +12,9 @@ import Layout from "./Layout";
 import { VERSION_KEY, readShell } from "./memory";
 import { PROJECTS_PATH } from "./paths";
 import { consoleProjectQuery } from "./queries";
+import { fakeApi } from "./reports/testing";
 import { PAGES, ROUTES } from "./routes";
+import { runFixture } from "./runs/testing";
 
 const reader: Reader = {
 	uuid: "reader-uuid",
@@ -80,7 +82,7 @@ const mount = (
 		),
 		root,
 	);
-	return root;
+	return Object.assign(root, { history });
 };
 
 const heading = () =>
@@ -138,6 +140,58 @@ describe("the layout", () => {
 		expect(
 			page.getByRole("heading", { level: 1, name: "Runs" }).query(),
 		).toBeNull();
+	});
+
+	// Kills a tab that keeps the name of the setup page on the pages of the next
+	// project, whose answers the browser has already, so that 1 move leaves the
+	// setup page and draws the list.
+	test("a project that never ran takes its title along when the reader leaves it", async () => {
+		await Promise.all([PAGES.Runs.preload(), PAGES.Thresholds.preload()]);
+		const { api } = fakeApi((url) => {
+			const slug = url.pathname
+				.split("/")
+				.at(url.pathname.startsWith("/v0/console") ? 4 : 3);
+			const runs = slug === "hashbrown" ? [runFixture(0)] : [];
+			return url.pathname.endsWith("/runs")
+				? { data: { runs, total: runs.length } }
+				: url.pathname.endsWith("/steps")
+					? { data: {} }
+					: url.pathname === `/v0/console/projects/${slug}`
+						? {
+								data: {
+									...bootstrap(0),
+									project: { ...bootstrap(0).project, slug, name: slug },
+									setup_open: true,
+								},
+							}
+						: new Promise<never>(() => {});
+		});
+		const root = mount(new QueryClient(), api, `${PROJECTS_PATH}/hashbrown`);
+		const said = () => root.querySelector('p[role="status"]')?.textContent;
+		await expect
+			.element(page.getByRole("heading", { name: "1 run" }))
+			.toBeVisible();
+		for (let visit = 0; visit < 3; visit++) {
+			root.history.set({ value: `${PROJECTS_PATH}/empty` });
+			await expect
+				.element(page.getByRole("heading", { name: "Set up Bencher" }))
+				.toBeVisible();
+			expect(document.title).toBe("Set up Bencher | Runs | empty | Bencher");
+			root.history.set({ value: `${PROJECTS_PATH}/hashbrown` });
+			await expect
+				.element(page.getByRole("heading", { name: "1 run" }))
+				.toBeVisible();
+			expect(document.title).toBe("Runs | hashbrown | Bencher");
+			expect(said()).toBe("Runs | hashbrown | Bencher");
+			root.history.set({ value: `${PROJECTS_PATH}/hashbrown/thresholds` });
+			await expect
+				.poll(() => document.title)
+				.toBe("Thresholds | hashbrown | Bencher");
+			root.history.set({ value: `${PROJECTS_PATH}/hashbrown` });
+			await expect
+				.poll(() => document.title)
+				.toBe("Runs | hashbrown | Bencher");
+		}
 	});
 
 	// Kills a page that paints before the shell's answer says what the reader may do.

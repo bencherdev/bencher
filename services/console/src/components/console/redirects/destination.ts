@@ -9,8 +9,7 @@ export type ConsoleDestination =
 	| { kind: "project"; path: string }
 	| { kind: "organization"; slug: string }
 	| { kind: "organizations" }
-	| { kind: "onboard" }
-	| { kind: "help" };
+	| { kind: "setup" };
 
 export const consoleDestination = (
 	reader: Pick<JsonConsoleUser, "organizations" | "projects">,
@@ -21,19 +20,17 @@ export const consoleDestination = (
 	if (!plan && main) {
 		return { kind: "project", path: projectPath(main.slug) };
 	}
+	const [organization, ...others] = reader.organizations;
+	if (!(plan && organization)) {
+		return { kind: "setup" };
+	}
+	// The organization that the plan is for.
 	if (cachedOrganization) {
 		return { kind: "organization", slug: cachedOrganization };
 	}
-	const [organization] = reader.organizations;
-	if (!organization) {
-		return { kind: "help" };
-	}
-	if (reader.organizations.length > 1) {
-		return { kind: "organizations" };
-	}
-	return reader.projects.length > 0
-		? { kind: "organization", slug: organization.slug }
-		: { kind: "onboard" };
+	return others.length > 0
+		? { kind: "organizations" }
+		: { kind: "organization", slug: organization.slug };
 };
 
 // As the switcher orders them: the newest run first, then by name.

@@ -1028,13 +1028,16 @@ describe("the Free plan", () => {
 describe("Stripe's return", () => {
 	const RETURN = "/organizations/pompeii-llc/billing?checkout=cs_x";
 	const USAGE = "/v0/organizations/pompeii-llc/usage";
+	/** The usage after the return, and the reader's account, which has a project. */
+	const readPro = async (path: string) =>
+		answered(path === USAGE ? PRO : { projects: [{ uuid: "p" }] });
 	const enrolled = () => page.getByRole("status").getByText("Enrolled in Pro");
 
 	// Kills a return that sends anything but its session, or none at all.
 	test("records the plan with the return's session alone", async () => {
 		const { sent } = open(FREE, {
 			path: RETURN,
-			read: async () => answered(PRO),
+			read: readPro,
 			answer: async () => PLAN,
 		});
 
@@ -1091,7 +1094,7 @@ describe("Stripe's return", () => {
 	test("a return whose plan is already recorded says Enrolled", async () => {
 		open(FREE, {
 			path: RETURN,
-			read: async () => answered(PRO),
+			read: readPro,
 			answer: async () => {
 				throw refused(
 					"Plan ((QueryOrganization { .. }, QueryPlan { .. })) has conflict: Organization already has a plan",
@@ -1102,6 +1105,30 @@ describe("Stripe's return", () => {
 		await expect.element(enrolled()).toBeVisible();
 		await expect.element(region("Pro Plan")).toBeVisible();
 		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	// Kills a person who paid before their first project left on Billing, and one
+	// who has a project taken away from it.
+	test("an account with no project goes on to its setup", async () => {
+		const account = (projects: unknown[]) => ({ organizations: [], projects });
+		for (const [projects, path] of [
+			[[], "/setup"],
+			[[{ uuid: "p" }], "/organizations/pompeii-llc/billing"],
+		] as const) {
+			const { sent, history } = open(FREE, {
+				path: RETURN,
+				read: async (path) =>
+					answered(path === USAGE ? PRO : account([...projects])),
+				answer: async () => PLAN,
+				bootstrap: null,
+			});
+			await expect.poll(() => history.get()).toBe(path);
+			await expect.poll(() => sent.length).toBe(1);
+			if (projects.length > 0) {
+				await expect.element(enrolled()).toBeVisible();
+			}
+			dispose?.();
+		}
 	});
 
 	// Kills a refusal that says nothing, any other conflict taken for a recorded

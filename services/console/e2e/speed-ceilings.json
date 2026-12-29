@@ -124,6 +124,33 @@
 		"stylesheets": 1,
 		"lateModules": 0
 	},
+	"setupColdLoad": {
+		"apiAnswersBeforePaint": 0,
+		"apiRequests": 2,
+		"apiRounds": 2,
+		"cls": 0.00025,
+		"jsBytes": 63680,
+		"deferredJsBytes": 113030,
+		"stylesheets": 1,
+		"cssBytes": 20590,
+		"htmlBytes": 2700,
+		"inlineScriptBytes": 2710,
+		"lateModules": 0
+	},
+	"accountSetupColdLoad": {
+		"apiAnswersBeforePaint": 0,
+		"apiRequests": 1,
+		"apiRounds": 1,
+		"cls": 0,
+		"shellShift": 0,
+		"jsBytes": 63680,
+		"deferredJsBytes": 113030,
+		"stylesheets": 1,
+		"cssBytes": 20590,
+		"htmlBytes": 1760,
+		"inlineScriptBytes": 822,
+		"lateModules": 0
+	},
 	"githubReturnColdLoad": {
 		"apiAnswersBeforePaint": 0,
 		"apiRequests": 3,
@@ -529,7 +556,7 @@
 		"deferredJsBytes": 113030,
 		"stylesheets": 1,
 		"cssBytes": 20590,
-		"htmlBytes": 1900,
+		"htmlBytes": 1760,
 		"inlineScriptBytes": 822,
 		"lateModules": 0
 	},

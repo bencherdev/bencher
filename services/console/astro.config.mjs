@@ -59,10 +59,11 @@ const SHARED_FILES = [
 		test: /[\\/]packages[\\/]ui[\\/]src[\\/](Chip|Sheet)\.tsx$/,
 	},
 	// A Table shares the one size observer with Truncate, without Chip and Sheet.
+	// Each page that has it has the 2 others too, or is the embed, which has 1.
 	{
 		name: "resize",
 		priority: 1,
-		test: /[\\/]packages[\\/]ui[\\/]src[\\/]resize\.ts$/,
+		test: /[\\/](packages[\\/]ui[\\/]src[\\/]resize|src[\\/]next[\\/](url|plot[\\/]count))\.ts$/,
 	},
 	{
 		name: "memory",

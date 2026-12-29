@@ -1,5 +1,6 @@
 import { render } from "solid-js/web";
 import { afterEach, expect, test, vi } from "vitest";
+import { page } from "vitest/browser";
 import type {
 	JsonConsoleOrganization,
 	JsonConsoleUser,
@@ -7,10 +8,9 @@ import type {
 } from "../../../types/bencher";
 import ConsoleRedirect from "./ConsoleRedirect";
 
-const { httpGet, navigate, hiddenRedirect } = vi.hoisted(() => ({
+const { httpGet, navigate } = vi.hoisted(() => ({
 	httpGet: vi.fn(),
 	navigate: vi.fn(),
-	hiddenRedirect: vi.fn(),
 }));
 
 // Each mock names only what this graph imports, so knip still sees the rest unused.
@@ -32,7 +32,6 @@ vi.mock("../../../util/url", () => ({
 		Object.fromEntries(new URLSearchParams(window.location.search)),
 		() => {},
 	],
-	hiddenRedirect,
 	pathname: () => window.location.pathname,
 }));
 
@@ -66,6 +65,16 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+const open = () => {
+	const container = document.createElement("div");
+	document.body.append(container);
+	const stop = render(() => <ConsoleRedirect />, container);
+	dispose = () => {
+		stop();
+		container.remove();
+	};
+};
+
 /** Opens `/console` with `search`, the API answering `reader`, and waits for where it goes. */
 const redirect = async (
 	reader: Pick<JsonConsoleUser, "organizations" | "projects">,
@@ -75,24 +84,17 @@ const redirect = async (
 	httpGet.mockResolvedValue({
 		data: { uuid: "reader-uuid", slug: "reader", ...reader },
 	});
-	const container = document.createElement("div");
-	document.body.append(container);
-	dispose = render(() => <ConsoleRedirect />, container);
-	await expect
-		.poll(() => navigate.mock.calls.length + hiddenRedirect.mock.calls.length)
-		.toBe(1);
+	open();
+	await expect.poll(() => navigate.mock.calls.length).toBe(1);
 	expect(httpGet).toHaveBeenCalledTimes(1);
-	return (
-		(navigate.mock.calls[0]?.[0] as string | undefined) ??
-		`hidden ${hiddenRedirect.mock.calls[0]?.[0]}`
-	);
+	return navigate.mock.calls[0]?.[0] as string;
 };
 
-// Kills onboarding sent to help, or a plan dropped on the way.
-test("a reader with no projects onboards with their plan", async () => {
+// Kills a plan dropped on the way, or an account with no project kept from it.
+test("a reader with no project and a plan lands on billing", async () => {
 	expect(
 		await redirect({ organizations: [acme], projects: [] }, "?plan=pro"),
-	).toBe("/console/onboard/project?plan=pro");
+	).toBe("/console/organizations/acme/billing?plan=pro");
 });
 
 // Kills a reader with a project sent anywhere but its root in the console.
@@ -105,14 +107,14 @@ test("a reader with a project lands on it", async () => {
 	).toBe("/console/projects/classic/");
 });
 
-// Kills a remembered organization sent to a page the console no longer has.
-test("a reader with no project lands on their remembered organization", async () => {
+// Kills a remembered organization that keeps a new account from its setup.
+test("a reader with no project lands on the setup", async () => {
 	localStorage.setItem(
 		"BENCHER_ORGANIZATION",
 		JSON.stringify({ uuid: acme.uuid, name: acme.name, slug: acme.slug }),
 	);
 	expect(await redirect({ organizations: [acme, other], projects: [] })).toBe(
-		"/console/organizations/acme/settings",
+		"/console/setup",
 	);
 });
 
@@ -134,9 +136,29 @@ test("a reader of several organizations with a plan lands on the list", async ()
 	).toBe("/console/users/reader/organizations");
 });
 
-// Kills help swapped with onboarding.
-test("a reader of no organization is sent to help", async () => {
-	expect(await redirect({ organizations: [], projects: [] })).toMatch(
-		/^hidden \/console\/users\/reader\/help\?/,
+test("a reader of no organization lands on the setup", async () => {
+	expect(await redirect({ organizations: [], projects: [] })).toBe(
+		"/console/setup",
 	);
+});
+
+// Kills a console that does not load with nothing said and no way on, and a
+// Retry that goes nowhere.
+test("a read that fails says so, and Retry goes on", async () => {
+	const said = vi.spyOn(console, "error").mockImplementation(() => {});
+	httpGet.mockRejectedValueOnce(new Error("down"));
+	open();
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent("The console did not load");
+	expect(navigate).not.toHaveBeenCalled();
+	expect(said).toHaveBeenCalled();
+
+	httpGet.mockResolvedValue({
+		data: { slug: "reader", organizations: [acme], projects: [classic] },
+	});
+	await page.getByRole("button", { name: "Retry" }).click();
+	await expect
+		.poll(() => navigate.mock.calls[0]?.[0])
+		.toBe("/console/projects/classic/");
 });

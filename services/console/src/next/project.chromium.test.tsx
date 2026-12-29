@@ -21,7 +21,8 @@ const Page = (props: { kind: string; name: () => string | undefined }) => {
 // Kills a title that keeps a page's entity after it leaves, and a leaving page
 // that clears the entity the next page already named.
 test("a page names its entity while it shows, and the next page keeps its own", () => {
-	const [entity, setEntity] = createSignal<Entity>();
+	const [named, setEntity] = createSignal<Entity>();
+	const entity = () => (named()?.left() ? undefined : named());
 	const [name, setName] = createSignal<string>();
 	const [alert, setAlert] = createSignal(true);
 	const [run, setRun] = createSignal(false);
@@ -44,10 +45,10 @@ test("a page names its entity while it shows, and the next page keeps its own", 
 	);
 	expect(entity()).toBeUndefined();
 	setName(leafOf("my_crate::module_000::bench_fn_name_0002"));
-	expect(entity()).toEqual({ kind: "Alert", name: "bench_fn_name_0002" });
+	expect(entity()).toMatchObject({ kind: "Alert", name: "bench_fn_name_0002" });
 	setRun(true);
 	setAlert(false);
-	expect(entity()).toEqual({ kind: "Run", name: "main" });
+	expect(entity()).toMatchObject({ kind: "Run", name: "main" });
 	setRun(false);
 	expect(entity()).toBeUndefined();
 });

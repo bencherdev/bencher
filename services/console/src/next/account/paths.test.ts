@@ -20,6 +20,8 @@ describe("accountPage", () => {
 		expect(accountPage("/console/organizations")).toBeUndefined();
 		expect(accountPage("/console/organizations/add")).toBeUndefined();
 		expect(accountPage("/console/github")?.page).toBe("GitHub");
+		expect(accountPage("/console/setup")?.page).toBe("Setup");
+		expect(accountPage("/console/setup/x")).toBeUndefined();
 		expect(accountPage("/console/server/users")?.page).toBe("Users");
 		expect(accountPage("/console/server/users/muriel-bagge")).toBeUndefined();
 		expect(accountPage("/console/github/hashbrown")).toBeUndefined();

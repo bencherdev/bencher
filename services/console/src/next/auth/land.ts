@@ -7,7 +7,7 @@ import { forgetPending } from "./pending";
 
 /**
  * Where a finished sign-in goes: an app's pending consent, then the page the
- * reader asked for, then the console, which lands a new account on onboarding
+ * reader asked for, then the console, which lands a new account on its setup
  * and anyone else on their main project.
  */
 export const landing = (

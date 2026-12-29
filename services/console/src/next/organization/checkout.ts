@@ -1,4 +1,4 @@
-import type { JsonPlanCheckout } from "../../types/bencher";
+import type { JsonConsoleUser, JsonPlanCheckout } from "../../types/bencher";
 import type { Api, ApiError } from "../api";
 
 /** What Billing shows of Stripe's return, from a checkout that sells only Pro. */
@@ -50,4 +50,35 @@ export const recordCheckout = async (
 	}
 	await reread();
 	show({ status: "enrolled" });
+};
+
+/**
+ * Record the plan of Stripe's return to Billing, and show how it went. An
+ * account with no project bought the plan for its first one, so it goes on to
+ * its setup.
+ */
+export const finishCheckout = async (
+	api: Api,
+	organization: string,
+	search: string,
+	reread: () => Promise<void>,
+	show: (enrollment: Enrollment | undefined) => void,
+	reader: string,
+	navigate: (to: string, options: { replace: boolean }) => void,
+) => {
+	const account = api
+		.get<JsonConsoleUser>(`/v0/console/users/${reader}`)
+		.catch(() => undefined);
+	let result: Enrollment | undefined;
+	await recordCheckout(api, organization, search, reread, (enrollment) => {
+		result = enrollment;
+	});
+	if (
+		result?.status === "enrolled" &&
+		(await account)?.data.projects.length === 0
+	) {
+		navigate("/setup", { replace: true });
+	} else {
+		show(result);
+	}
 };

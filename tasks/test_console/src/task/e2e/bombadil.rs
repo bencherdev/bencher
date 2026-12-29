@@ -24,11 +24,12 @@ const SPECIFICATION: &str = "bombadil/spec.ts";
 const RESULTS: &str = "bombadil/results";
 /// The pages drawn on the design system, which Bombadil keeps to: not the
 /// classic onboarding and help, the other marketing pages, or a docs page no route names.
-const EXPLORED: [&str; 12] = [
+const EXPLORED: [&str; 13] = [
     "console/projects/*",
     "console/organizations*",
     "console/server/*",
     "console/github*",
+    "console/setup*",
     "console/users/*/settings*",
     "console/users/*/keys*",
     "console/users/*/tokens*",

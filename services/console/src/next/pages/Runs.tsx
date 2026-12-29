@@ -109,7 +109,7 @@ const Runs = () => {
 	const busy = () => batches()[0]?.isPlaceholderData === true;
 	const total = () => first()?.total;
 
-	// A project that never ran gets the setup card, which polls the first batch
+	// A project that never ran gets the setup page, which polls the first batch
 	// until a run lands; only the unfiltered list asks whether it ever ran.
 	const quiet = () => !busy() && total() === 0 && encodeSearch(search()) === "";
 	const ever = useQueryResult(() => ({
@@ -125,9 +125,10 @@ const Runs = () => {
 		quiet() && ever().data === undefined && ever().errorUpdatedAt === 0;
 	const empty = () => quiet() && ever().data?.total === 0;
 	const [Setup, setSetup] = createSignal<SetupView>();
+	// Its code waits for the answer: a project whose runs are older than the window keeps the list.
 	createEffect(() => {
-		if (quiet() && !Setup()) {
-			import("../runs/Setup")
+		if (empty() && !Setup()) {
+			import("./Setup")
 				.then(({ default: view }) => setSetup(() => view))
 				.catch(() => {});
 		}
@@ -331,7 +332,7 @@ const Runs = () => {
 	);
 };
 
-type SetupView = typeof import("../runs/Setup").default;
+type SetupView = typeof import("./Setup").default;
 
 /** Where the history entry keeps the runs opened to their reports. */
 const OPEN = "runs";

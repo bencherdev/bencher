@@ -1,4 +1,4 @@
-import { hiddenRedirect, pathname, useNavigate, useSearchParams } from "./url";
+import { useSearchParams } from "./url";
 
 export const NOTIFY_KIND_PARAM = "notify_kind";
 export const NOTIFY_TEXT_PARAM = "notify_text";
@@ -88,29 +88,6 @@ export const notifyPath = (
 		...(setParams ?? []),
 	];
 	return forwardParams(pathname, keepParams, params);
-};
-
-export const navigateNotify = (
-	notifyKind: NotifyKind,
-	notifyText: string,
-	to: null | string,
-	keepParams: null | string[],
-	setParams: null | [string, string][],
-	hidden?: boolean,
-) => {
-	const path = notifyPath(
-		notifyKind,
-		notifyText,
-		to ?? pathname(),
-		keepParams,
-		setParams,
-	);
-	if (hidden) {
-		hiddenRedirect(path);
-	} else {
-		const navigate = useNavigate();
-		navigate(path);
-	}
 };
 
 export const pageNotify = (

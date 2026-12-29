@@ -462,7 +462,7 @@ impl Seed {
     /// and a report's profile against its base, and a changepoint's, across its step.
     fn other_project_routes(&self) -> Vec<Route> {
         let projects = &self.projects;
-        let first_report = || Marker::heading("Send the first report");
+        let setup = || Marker::heading("Set up Bencher");
         let (profiled, change) = self.profiles.change();
         let profile = format!("reports/{change}#profile");
         let step = format!(
@@ -476,8 +476,9 @@ impl Seed {
                 "explore",
                 Marker::labeled("section", "Query"),
             ),
-            (&projects.empty.slug, "", first_report()),
-            (&projects.private.slug, "", first_report()),
+            (&projects.empty.slug, "", setup()),
+            (&projects.empty.slug, "setup", setup()),
+            (&projects.private.slug, "", setup()),
             (&projects.iterations.slug, "", Marker::table(RUNS)),
             (
                 &projects.iterations.slug,
@@ -532,6 +533,10 @@ impl Seed {
         let pompeii = &self.organization.slug;
         let member_slug = &self.member.user.slug;
         [
+            (
+                "/console/setup".to_owned(),
+                Marker::heading("Set up Bencher"),
+            ),
             (
                 format!("/console/users/{member_slug}/organizations"),
                 Marker::rows("Organizations"),
@@ -715,7 +720,7 @@ impl Seed {
             ),
             (
                 format!("/console/projects/{}/", self.projects.empty.slug),
-                Marker::heading("Send the first report"),
+                Marker::heading("No reports yet"),
             ),
         ]
     }

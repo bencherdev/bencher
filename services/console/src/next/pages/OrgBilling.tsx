@@ -180,7 +180,7 @@ export { estimate, price } from "../organization/billing";
 
 /** Stripe's return: its handler loads only with one, records the plan once, and says how that went. */
 const useCheckoutReturn = (organization: () => string) => {
-	const { api } = useAccount();
+	const { api, reader } = useAccount();
 	const client = useQueryClient();
 	const location = useLocation();
 	const navigate = useNavigate();
@@ -199,21 +199,20 @@ const useCheckoutReturn = (organization: () => string) => {
 		navigate(`/organizations/${organization()}/billing`, { replace: true });
 		// Reading only its export spares the bundler a namespace object, whose helper it would load from an unrelated chunk.
 		import("../organization/checkout")
-			.then(({ recordCheckout }) =>
-				recordCheckout(
+			.then(({ finishCheckout }) =>
+				finishCheckout(
 					api,
 					organization(),
 					search,
-					() => {
+					async () => {
 						// The page's read that this starts and the read below are one request.
 						setRecorded(true);
 						// A read that fails leaves its error in the cache for the page to show.
-						return client.fetchQuery(usageQuery(api, organization())).then(
-							() => undefined,
-							() => undefined,
-						);
+						await client.query(usageQuery(api, organization())).catch(() => {});
 					},
 					setEnrollment,
+					reader().uuid,
+					navigate,
 				),
 			)
 			.catch((error) => setEnrollment({ status: "failed", error }));
