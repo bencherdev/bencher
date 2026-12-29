@@ -109,10 +109,6 @@ export const harnessHref = (
 	lang: Language = defaultLang,
 ) => `${harnessesHref(lang)}${harnessPath(harness)}/`;
 
-/** How a harness is named to `bencher run`: its flag, or its adapter. */
-export const adapterArgs = (harness: Pick<Harness, "adapter" | "flag">) =>
-	harness.flag ? [harness.flag] : ["--adapter", harness.adapter];
-
 /** How far the metric to threshold first may move on a shared runner or the reader's own computer. */
 export const harnessBoundary = (harness: Harness) =>
 	recommendedBoundary({

@@ -41,7 +41,6 @@ import { NotifyKind, pageNotify } from "../../../util/notify";
 import { type InitValid, init_valid, validJwt } from "../../../util/valid";
 import { PLAN_PARAM } from "../../auth/auth";
 import Field from "../../field/Field";
-import FieldKind from "../../field/kind";
 import ConsoleFallbackPricingTable from "../../pricing/ConsoleFallbackPricingTable";
 import type { BillingHeaderConfig } from "./BillingHeader";
 import BillingHeader from "./BillingHeader";
@@ -762,13 +761,11 @@ const SelfHostedFreePanel = (props: {
 			<div class={`columns ${props.onboard ? "is-centered" : ""}`}>
 				<div class={`column ${props.onboard ? "" : "is-two-thirds"}`}>
 					<Field
-						kind={FieldKind.INPUT}
 						fieldKey="license"
 						label="Self-Hosted License Key"
 						value={license()}
 						valid={valid()}
 						config={{
-							label: "Self-Hosted License Key",
 							type: "text",
 							placeholder: "jwt_header.jwt_payload.jwt_verify_signature",
 							icon: "fas fa-key",

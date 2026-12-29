@@ -64,24 +64,6 @@ export const storeTheme = (theme: Theme) =>
 
 export const removeTheme = () => localStorage.removeItem(BENCHER_THEME_KEY);
 
-export const themeText = (theme: Theme) => {
-	switch (theme) {
-		case Theme.Light:
-			return "has-text-dark";
-		case Theme.Dark:
-			return "has-text-light";
-	}
-};
-
-export const themeColor = (theme: Theme) => {
-	switch (theme) {
-		case Theme.Light:
-			return "is-light";
-		case Theme.Dark:
-			return "is-dark";
-	}
-};
-
 export const themeWordmark = (theme: undefined | Theme) => {
 	switch (theme) {
 		case Theme.Light:
@@ -90,14 +72,5 @@ export const themeWordmark = (theme: undefined | Theme) => {
 			return BENCHER_WORDMARK_DARK;
 		default:
 			return BENCHER_WORDMARK;
-	}
-};
-
-export const themeBackground = (theme: Theme) => {
-	switch (theme) {
-		case Theme.Light:
-			return "has-background-white";
-		case Theme.Dark:
-			return "has-background-black";
 	}
 };

@@ -28,78 +28,6 @@ export const fmtDate = (date_str: undefined | string) => {
 	return null;
 };
 
-export const addToArray = (
-	array: string[],
-	add: string,
-): [string[], null | number] => {
-	if (array.includes(add)) {
-		return [array, null];
-	}
-	const len = array.push(add);
-	return [array, len - 1];
-};
-export const removeFromArray = (
-	array: string[],
-	remove: string,
-): [string[], null | number] => {
-	const index = array.indexOf(remove);
-	if (index < 0) {
-		return [array, null];
-	}
-	array.splice(index, 1);
-	return [array, index];
-};
-
-export const sizeArray = (
-	parent: string[],
-	child: (string | null)[],
-): (string | null)[] => parent.map((_, i) => child[i] ?? "");
-
-export const timeToDate = (time_str: undefined | string): null | Date => {
-	if (typeof time_str === "string") {
-		const time = Number.parseInt(time_str, 10);
-		if (Number.isInteger(time)) {
-			const date = new Date(time);
-			if (date) {
-				return date;
-			}
-		}
-	}
-	return null;
-};
-
-export const timeToDateIso = (time_str: undefined | string): null | string => {
-	const date = timeToDate(time_str);
-	if (date) {
-		return date.toISOString();
-	}
-	return null;
-};
-
-export const timeToDateOnlyIso = (
-	time_str: undefined | string,
-): undefined | string => {
-	const iso_date = timeToDateIso(time_str);
-	if (iso_date) {
-		return iso_date.split("T")?.[0];
-	}
-	return;
-};
-
-export const dateToTime = (date_str: undefined | string): null | string => {
-	if (typeof date_str === "string") {
-		const time = Date.parse(date_str);
-		if (time) {
-			return `${time}`;
-		}
-	}
-	return null;
-};
-
-export const isBoolParam = (param: undefined | string): boolean => {
-	return param === "false" || param === "true";
-};
-
 // The first billing period is the one containing the subscription's creation time,
 // i.e. created falls on/after the current period start.
 export const isFirstBillingPeriod = (
@@ -147,13 +75,6 @@ export const fmtUsdPrecise = (usd: undefined | number) => {
 		maximumFractionDigits: 5,
 	});
 	return numberFmt.format(usd ?? 0);
-};
-
-export const prettyPrintFloat = (float: number | undefined) => {
-	return float?.toLocaleString("en-US", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	});
 };
 
 // Every metered plan is billed on monthly-active series via a Stripe tiered price. The

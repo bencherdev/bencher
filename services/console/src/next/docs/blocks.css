@@ -300,20 +300,17 @@
 
 /* Numbered steps: each step of a page's ordered lists. */
 .dz-prose > ol,
-.dz-tabpanel > ol,
 .dz-callout ol {
 	list-style: none;
 	counter-reset: step;
 	padding-inline-start: 0;
 }
-.dz-prose > ol > li,
-.dz-tabpanel > ol > li {
+.dz-prose > ol > li {
 	position: relative;
 	padding-left: 40px;
 	counter-increment: step;
 }
-.dz-prose > ol > li::before,
-.dz-tabpanel > ol > li::before {
+.dz-prose > ol > li::before {
 	content: counter(step);
 	position: absolute;
 	top: 1px;
@@ -419,19 +416,6 @@
 	margin-top: 8px;
 	color: var(--color-on-accent);
 	text-decoration: none;
-}
-.dz-wordmark {
-	display: block;
-	width: min(300px, 100%);
-	height: auto;
-	margin: 0 auto;
-}
-.dz-wordmark + .dz-wordmark,
-[data-theme="light"] .dz-wordmark {
-	display: none;
-}
-[data-theme="light"] .dz-wordmark + .dz-wordmark {
-	display: block;
 }
 .dz-cta-actions {
 	display: flex;

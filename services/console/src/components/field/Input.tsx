@@ -1,22 +1,16 @@
-import type { FieldValueHandler } from "../Field";
-
-export type InputValue = string | number | null | undefined;
-
-export interface Props {
-	value: InputValue;
+interface Props {
+	value: undefined | null | string;
 	valid: undefined | null | boolean;
 	config: InputConfig;
-	handleField: FieldValueHandler;
+	handleField: (value: string) => void;
 }
 
 export interface InputConfig {
 	icon: string;
 	type: string;
-	placeholder?: string;
-	value: InputValue;
-	disabled?: boolean;
-	help?: string;
-	validate: (value: InputValue) => boolean;
+	placeholder: string;
+	help: string;
+	validate: (value: string) => boolean;
 }
 
 const Input = (props: Props) => {
@@ -28,10 +22,9 @@ const Input = (props: Props) => {
 			<input
 				class="input"
 				type={props.config.type}
-				placeholder={props.config.placeholder as string}
+				placeholder={props.config.placeholder}
 				value={props.value as string}
-				disabled={props.config.disabled as boolean}
-				onInput={(event) => props.handleField(event.target?.value)}
+				onInput={(event) => props.handleField(event.target.value)}
 			/>
 			{props.valid && (
 				<span class="icon is-small is-right">

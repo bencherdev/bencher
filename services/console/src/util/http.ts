@@ -5,12 +5,9 @@ import { forgetReader } from "../next/memory";
 import { signInHref } from "../next/reader";
 import { ApiState, setApiState } from "./connectivity";
 
-export const X_TOTAL_COUNT = "x-total-count";
-
 enum HttpMethod {
 	GET = "GET",
 	POST = "POST",
-	PUT = "PUT",
 	PATCH = "PATCH",
 	DELETE = "DELETE",
 }
@@ -104,12 +101,6 @@ export const httpPost = async (pathname: string, data: object) =>
 	api(postOptions(pathname, data));
 export const postOptions = (pathname: string, data: object) => {
 	return dataOptions(pathname, HttpMethod.POST, data);
-};
-
-export const httpPut = async (pathname: string, data: object) =>
-	api(putOptions(pathname, data));
-export const putOptions = (pathname: string, data: object) => {
-	return dataOptions(pathname, HttpMethod.PUT, data);
 };
 
 export const httpPatch = async (pathname: string, data: object) =>

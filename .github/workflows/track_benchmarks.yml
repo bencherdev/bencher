@@ -53,7 +53,6 @@ jobs:
           --threshold-max-sample-size 64 \
           --threshold-upper-boundary 0.05 \
           --threshold-significance 0.001 \
-          --thresholds-reset \
           --detach \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}'
@@ -85,6 +84,5 @@ jobs:
           --branch ${GITHUB_REF_NAME} \
           --hash '${{ github.sha }}' \
           --testbed "$TESTBED" \
-          --thresholds-reset \
           --adapter json \
           --file "./noise_results_$TESTBED.json"

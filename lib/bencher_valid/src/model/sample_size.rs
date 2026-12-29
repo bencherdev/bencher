@@ -2,8 +2,6 @@ use derive_more::Display;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use std::{fmt, str::FromStr};
-#[cfg(feature = "wasm")]
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -129,7 +127,6 @@ mod db {
     }
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_sample_size(sample_size: u32) -> bool {
     sample_size >= 1
 }

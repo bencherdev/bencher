@@ -1,11 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-	apiUrl,
-	getOptions,
-	postOptions,
-	putOptions,
-	pathOptions,
-} from "./http";
+import { apiUrl, getOptions, postOptions, pathOptions } from "./http";
 
 describe("apiUrl", () => {
 	// Kills a classic page that reads the API anywhere but the console's own relay.
@@ -32,15 +26,6 @@ describe("postOptions", () => {
 		expect(opts.method).toBe("POST");
 		expect(opts.data).toEqual(data);
 		expect(opts.headers).toEqual({ "Content-Type": "application/json" });
-	});
-});
-
-describe("putOptions", () => {
-	test("returns PUT config with data", () => {
-		const data = { name: "updated" };
-		const opts = putOptions("/v0/projects/slug", data);
-		expect(opts.method).toBe("PUT");
-		expect(opts.data).toEqual(data);
 	});
 });
 

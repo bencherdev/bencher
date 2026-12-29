@@ -367,10 +367,16 @@ Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 <section class="landing-section">
   <p class="landing-eyebrow">SECTION LABEL</p>
   <h2 class="title is-1">Section headline</h2>
-  <p class="subtitle is-5 landing-muted">Supporting sentence, max-width ~720px.</p>
+  <p class="subtitle is-5 section-sub">Supporting sentence, max-width ~720px.</p>
 
   <!-- content: a Bulma columns grid or a CSS grid of cards -->
 </section>
+
+<style>
+  .section-sub {
+    color: var(--landing-muted);
+  }
+</style>
 ```
 
 - Wrap content in Bulma columns (`.columns`, `.column.is-*`) or a CSS `grid`.
@@ -501,8 +507,7 @@ The redesign is internally consistent but left a few rough edges. Fix these as y
 extend the system so the rest of Bencher inherits one source of truth.
 
 1. **Three oranges.** Three brand oranges are in play:
-   - `#ed6704` as `--brand-orange` (custom CTAs, ribbons, checks) and as
-     `$old-orange` in [`styles.scss`](./src/styles/styles.scss).
+   - `#ed6704` as `--brand-orange` (custom CTAs, ribbons, checks).
    - `#e26000` as Bulma `$primary` / `$link` (so `.button.is-primary` and default
      links render this) and as the chart regression point.
    - `#ff7a1a` as the chart threshold line.

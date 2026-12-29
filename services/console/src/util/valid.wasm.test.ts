@@ -4,20 +4,12 @@ import { join } from "node:path";
 import { initSync } from "bencher_valid";
 import { describe, expect, test } from "vitest";
 import {
-	validBoundary,
-	validCdfBoundary,
 	validEmail,
-	validIqrBoundary,
-	validIndex,
 	validJwt,
-	validModel,
-	validPercentageBoundary,
 	validPlanLevel,
 	validResourceName,
-	validSampleSize,
 	validSlug,
 	validUserName,
-	validWindow,
 } from "./valid";
 
 const WASM = join(
@@ -108,95 +100,6 @@ describe.skipIf(!wasmReady)("WASM validators", () => {
 
 		test("rejects null", () => {
 			expect(validJwt(null)).toBe(false);
-		});
-	});
-
-	describe("validWindow", () => {
-		test("accepts valid window value", () => {
-			expect(validWindow(1)).toBe(true);
-			expect(validWindow(10)).toBe(true);
-		});
-
-		test("rejects zero", () => {
-			expect(validWindow(0)).toBe(false);
-		});
-
-		test("rejects undefined", () => {
-			expect(validWindow(undefined)).toBe(false);
-		});
-	});
-
-	describe("validIndex", () => {
-		test("accepts valid index", () => {
-			expect(validIndex(0)).toBe(true);
-			expect(validIndex(1)).toBe(true);
-		});
-
-		test("rejects undefined", () => {
-			expect(validIndex(undefined)).toBe(false);
-		});
-	});
-
-	describe("validBoundary", () => {
-		test("accepts valid boundary", () => {
-			expect(validBoundary("1.5")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validBoundary("")).toBe(false);
-		});
-	});
-
-	describe("validPercentageBoundary", () => {
-		test("accepts valid percentage boundary", () => {
-			expect(validPercentageBoundary("0.5")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validPercentageBoundary("")).toBe(false);
-		});
-	});
-
-	describe("validCdfBoundary", () => {
-		test("accepts valid CDF boundary", () => {
-			expect(validCdfBoundary("0.95")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validCdfBoundary("")).toBe(false);
-		});
-	});
-
-	describe("validIqrBoundary", () => {
-		test("accepts valid IQR boundary", () => {
-			expect(validIqrBoundary("1.5")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validIqrBoundary("")).toBe(false);
-		});
-	});
-
-	describe("validSampleSize", () => {
-		test("accepts valid sample size", () => {
-			expect(validSampleSize("2")).toBe(true);
-			expect(validSampleSize("30")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validSampleSize("")).toBe(false);
-		});
-	});
-
-	describe("validModel", () => {
-		test("rejects null", () => {
-			// biome-ignore lint/suspicious/noExplicitAny: testing wrong type
-			expect(validModel(null as any)).toBe(false);
-		});
-
-		test("rejects non-object", () => {
-			// biome-ignore lint/suspicious/noExplicitAny: testing wrong type
-			expect(validModel("string" as any)).toBe(false);
 		});
 	});
 

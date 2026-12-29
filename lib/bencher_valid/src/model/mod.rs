@@ -1,7 +1,5 @@
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-#[cfg(feature = "wasm")]
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{Deserialize, Serialize};
 
@@ -327,15 +325,6 @@ where
         },
         (None, None) => Err(ValidError::NoBoundary),
     }
-}
-
-#[cfg(feature = "wasm")]
-#[cfg_attr(feature = "wasm", wasm_bindgen)]
-pub fn is_valid_model(model: &str) -> bool {
-    let Ok(model) = serde_json::from_str(model) else {
-        return false;
-    };
-    validate_model(model).is_ok()
 }
 
 #[cfg(test)]
