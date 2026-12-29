@@ -88,6 +88,7 @@
 	"The project's default BMF version: a report that declares no `bmf_version` is read at it. New projects start at 1.": "プロジェクトのデフォルトのBMFバージョン。`bmf_version`を宣言しないレポートは、このバージョンで読み取られます。新しいプロジェクトは1で始まります。",
 	"Whether the project has a linked GitHub repository, absent when the server cannot link one.": "プロジェクトにリンクされたGitHubリポジトリがあるかどうか。サーバーがリポジトリをリンクできない場合は存在しません。",
 	"The project key that created the report, if one did.": "レポートを作成したプロジェクトキー (プロジェクトキーで作成された場合)。",
+	"The CI access that created the report, if one did.": "レポートを作成したCIアクセス (CIアクセスで作成された場合)。",
 	"The report results, one list of results per iteration. Omitted by default from the reports list endpoint; use the `expand` query param to include them.": "レポートの結果。イテレーションごとに1つの結果リストです。レポート一覧エンドポイントではデフォルトで省略されます。含めるには`expand`クエリパラメータを使用します。",
 	"The variant this result ran with.": "この結果を実行したバリアント。",
 	"What the report skipped instead of ingesting, omitted when it skipped nothing and from the reports list endpoint.": "レポートが取り込まずにスキップしたもの。何もスキップしなかった場合と、レポート一覧エンドポイントでは省略されます。",

@@ -19,10 +19,13 @@ use bencher_json::{
 use bencher_json::{
     JsonJob, JsonRunners, JsonSpec, project::threshold::MAX_ACTIVE_THRESHOLDS, runner::JsonJobs,
 };
-use bencher_schema::MIGRATIONS;
 #[cfg(feature = "plus")]
 use bencher_schema::model::runner::QueryJobCallback;
-use diesel::{Connection as _, RunQueryDsl as _, connection::SimpleConnection as _};
+use bencher_schema::{MIGRATIONS, schema};
+use diesel::{
+    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    connection::SimpleConnection as _,
+};
 use diesel_migrations::MigrationHarness as _;
 use http::StatusCode;
 
@@ -458,6 +461,207 @@ async fn run_post_with_a_project_key_names_the_key() {
     assert_eq!(named, Some((key.uuid, "run-key".to_owned())));
 }
 
+const CI_REPOSITORY: &str = "https://github.com/acme/widgets";
+const CI_PULL_REQUEST: u64 = 8_675_309;
+
+/// Post a run of the project whose context has these values, as `credential`, and get its answer.
+async fn post_run_in_ci(
+    server: &TestServer,
+    project: &str,
+    credential: Option<&str>,
+    context: &serde_json::Value,
+) -> String {
+    let mut request = server
+        .client
+        .post(server.api_url("/v0/run"))
+        .json(&serde_json::json!({
+            "project": project,
+            "branch": "main",
+            "testbed": "localhost",
+            "start_time": "2024-01-01T00:00:00Z",
+            "end_time": "2024-01-01T00:01:00Z",
+            "results": [bmf_v1_results().to_string()],
+            "bmf_version": 1,
+            "context": context,
+        }));
+    if let Some(credential) = credential {
+        request = request.header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(credential),
+        );
+    }
+    let resp = request.send().await.expect("Request failed");
+    let status = resp.status();
+    let text = resp.text().await.expect("Failed to read the response");
+    assert_eq!(status, StatusCode::CREATED, "{text}");
+    text
+}
+
+// POST /v0/run - a run stores the repository and the pull request that its context names, whoever
+// sends it. Kills: a run that stores neither, a bad value that fails the run, a password that is
+// stored, and a run with neither that stores anything but null.
+#[tokio::test]
+async fn run_post_stores_the_repository_and_the_pull_request() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "runorigin@example.com").await;
+    let org = server.create_org(&user, "Run Origin Org").await;
+    let project = server
+        .create_project(&user, &org, "Run Origin Project")
+        .await;
+    let key = server
+        .create_project_key(&user, &project, "origin-key")
+        .await;
+    let in_ci = serde_json::json!({
+        "bencher.dev/v0/ci/repository": CI_REPOSITORY,
+        "bencher.dev/v0/ci/pull_request": CI_PULL_REQUEST.to_string(),
+    });
+    let with_password = serde_json::json!({
+        "bencher.dev/v0/ci/repository": "https://user:secret@github.com/acme/widgets",
+    });
+    let bad = serde_json::json!({
+        "bencher.dev/v0/ci/repository": "acme/widgets",
+        "bencher.dev/v0/ci/pull_request": "9223372036854775808",
+    });
+    let elsewhere = serde_json::json!({ "bencher.dev/v0/repo/name": "widgets" });
+
+    let slug: &str = project.slug.as_ref();
+    let unclaimed = "run-origin-unclaimed";
+    let (user_token, key) = (Some(user.token.as_ref()), Some(key.key.as_ref()));
+    let both = (Some(CI_REPOSITORY.to_owned()), Some(CI_PULL_REQUEST));
+    for (label, project, credential, context, stored) in [
+        ("key", slug, key, &in_ci, both.clone()),
+        ("user", slug, user_token, &in_ci, both.clone()),
+        ("nobody", unclaimed, None, &in_ci, both),
+        (
+            "password",
+            slug,
+            key,
+            &with_password,
+            (Some(CI_REPOSITORY.to_owned()), None),
+        ),
+        ("bad", slug, key, &bad, (None, None)),
+        ("elsewhere", slug, key, &elsewhere, (None, None)),
+    ] {
+        let answer = post_run_in_ci(&server, project, credential, context).await;
+        let report: JsonReport = serde_json::from_str(&answer).expect("Failed to parse response");
+        let (repository, pull_request, ci_access) = schema::report::table
+            .filter(schema::report::uuid.eq(report.uuid))
+            .select((
+                schema::report::repository,
+                schema::report::pull_request,
+                schema::report::ci_access_id,
+            ))
+            .first::<(Option<String>, Option<i64>, Option<i32>)>(&mut server.db_conn())
+            .expect("Failed to read the report");
+        let pull_request = pull_request.map(|number| u64::try_from(number).expect("a number"));
+        assert_eq!((repository, pull_request), stored, "{label}");
+        assert_eq!(ci_access, None, "{label}");
+    }
+}
+
+// Kills: a log line with the password, the query, or the fragment of the repository's URL, or with
+// anything of a value that is not valid, and a log that no longer says which repository a run is of.
+#[tokio::test]
+async fn no_log_line_holds_a_secret_of_the_repository_of_a_run() {
+    let capture = bencher_api_tests::LogCapture::default();
+    let server = TestServer::new_with_log(capture.logger()).await;
+    for (project, repository, pull_request) in [
+        (
+            "run-log-secret",
+            "https://name-mark:password-mark@github.com/acme/widgets?query-mark#fragment-mark",
+            "8675309",
+        ),
+        (
+            "run-log-bad",
+            "password-mark@github.com:acme/widgets",
+            "query-mark",
+        ),
+    ] {
+        let context = serde_json::json!({
+            "bencher.dev/v0/ci/repository": repository,
+            "bencher.dev/v0/ci/pull_request": pull_request,
+        });
+        post_run_in_ci(&server, project, None, &context).await;
+    }
+
+    let log = capture.lines().join("\n");
+    assert!(log.contains("run-log-secret"), "{log}");
+    assert!(log.contains("run-log-bad"), "{log}");
+    assert!(log.contains(CI_REPOSITORY), "{log}");
+    for mark in ["name-mark", "password-mark", "query-mark", "fragment-mark"] {
+        assert!(!log.contains(mark), "{mark}: {log}");
+    }
+}
+
+// Kills: an answer of a public project that holds the repository's URL, which can be private, or the
+// number of its pull request, for anyone or for a member.
+#[tokio::test]
+async fn no_answer_of_a_public_project_names_the_repository_of_a_run() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "runprivate@example.com").await;
+    let outsider = server.signup("Outsider", "runoutsider@example.com").await;
+    let org = server.create_org(&user, "Run Private Org").await;
+    let project = server
+        .create_project(&user, &org, "Run Private Project")
+        .await;
+    let slug: &str = project.slug.as_ref();
+    let created = post_run_in_ci(
+        &server,
+        slug,
+        Some(user.token.as_ref()),
+        &serde_json::json!({
+            "bencher.dev/v0/ci/repository": CI_REPOSITORY,
+            "bencher.dev/v0/ci/pull_request": CI_PULL_REQUEST.to_string(),
+        }),
+    )
+    .await;
+    let report: JsonReport = serde_json::from_str(&created).expect("Failed to parse response");
+    let version = schema::report::table
+        .inner_join(schema::version::table)
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select(schema::version::uuid)
+        .first::<String>(&mut server.db_conn())
+        .expect("Failed to read the report's version");
+
+    let mut answers = vec![("POST".to_owned(), created)];
+    for path in [
+        format!("/v0/projects/{slug}"),
+        format!("/v0/projects/{slug}/reports?expand=true"),
+        format!("/v0/projects/{slug}/reports/{}", report.uuid),
+        format!("/v0/console/projects/{slug}/runs"),
+        format!("/v0/console/projects/{slug}/runs/{version}"),
+        format!("/v0/console/projects/{slug}/reports/{}", report.uuid),
+    ] {
+        // The console's endpoints are for a signed-in user.
+        let nobody = (!path.starts_with("/v0/console")).then_some(None);
+        for credential in nobody
+            .into_iter()
+            .chain([Some(&outsider.token), Some(&user.token)])
+        {
+            let mut request = server.client.get(server.api_url(&path));
+            if let Some(token) = credential {
+                request = request.header(
+                    bencher_json::AUTHORIZATION,
+                    bencher_json::bearer_header(token),
+                );
+            }
+            let resp = request.send().await.expect("Request failed");
+            assert_eq!(resp.status(), StatusCode::OK, "{path}");
+            let text = resp.text().await.expect("Failed to read the response");
+            assert!(
+                text.contains(slug) || text.contains("main"),
+                "{path}: {text}"
+            );
+            answers.push((path.clone(), text));
+        }
+    }
+    for (path, answer) in answers {
+        for hidden in ["acme/widgets", &CI_PULL_REQUEST.to_string()] {
+            assert!(!answer.contains(hidden), "{hidden} in {path}: {answer}");
+        }
+    }
+}
+
 // POST /v0/run - a run against a project that does not exist creates it at BMF version 1, so the
 // run's own undeclared version 1 results land: by slug unauthenticated (an unclaimed organization),
 // by slug authenticated (the user's organization), and from the run's context alone
@@ -556,8 +760,8 @@ async fn report_project_key_migration_round_trips_every_report() {
         .cloned()
         .map(|mut row| {
             row.remove("project_key_id");
-            for column in PARSE_COLUMNS {
-                row.remove(column);
+            for column in PARSE_COLUMNS.iter().chain(&CI_COLUMNS) {
+                row.remove(*column);
             }
             row
         })
@@ -575,6 +779,7 @@ async fn report_project_key_migration_round_trips_every_report() {
             .into_iter()
             .filter(|(_, name, _)| {
                 !["report", "index_report_project_key", REPORT_ORDER_INDEX].contains(&name.as_str())
+                    && !CI_INDEXES.contains(&name.as_str())
             })
             .collect::<Vec<_>>()
     };
@@ -586,6 +791,11 @@ const REPORT_ORDER_INDEX: &str = "index_report_project_order";
 
 /// The report columns that record how a report's results parsed.
 const PARSE_COLUMNS: [&str; 3] = ["bmf_version", "resolved_adapter", "parse_outcome"];
+
+/// The report columns that record where a report came from, which came after the parse columns, and
+/// their indexes.
+const CI_COLUMNS: [&str; 3] = ["ci_access_id", "repository", "pull_request"];
+const CI_INDEXES: [&str; 2] = ["index_report_ci_access", "index_report_pull_request"];
 
 // The migration that records how a report parsed carries every report row through it, down and
 // back up. Down leaves the report table, its indexes, and its foreign keys exactly as the
@@ -655,8 +865,8 @@ async fn report_parse_migration_round_trips_every_report() {
         .iter()
         .cloned()
         .map(|mut row| {
-            for column in PARSE_COLUMNS {
-                row.remove(column);
+            for column in PARSE_COLUMNS.iter().chain(&CI_COLUMNS) {
+                row.remove(*column);
             }
             row
         })
@@ -668,20 +878,23 @@ async fn report_parse_migration_round_trips_every_report() {
     conn.batch_execute("PRAGMA foreign_keys = ON")
         .expect("Failed to enable foreign keys");
     assert_eq!(report_schema(&mut conn), head, "up");
+    let mut foreign_keys = report_foreign_keys(&mut conn);
+    foreign_keys.retain(|key| !CI_COLUMNS.contains(&key.source.as_str()));
+    assert_eq!(foreign_keys, report_foreign_keys(&mut reference), "up");
+    let mut columns = report_columns(&mut conn);
+    columns.retain(|column| !CI_COLUMNS.contains(&column.name.as_str()));
     assert_eq!(
-        report_foreign_keys(&mut conn),
-        report_foreign_keys(&mut reference),
-        "up"
-    );
-    assert_eq!(
-        report_columns(&mut conn),
+        columns,
         with_parse_columns(report_columns(&mut reference)),
         "up"
     );
     let indexes = |schema: Vec<(String, String, Option<String>)>| {
         schema
             .into_iter()
-            .filter(|(_, name, _)| name != "report" && name != REPORT_ORDER_INDEX)
+            .filter(|(_, name, _)| {
+                !["report", REPORT_ORDER_INDEX].contains(&name.as_str())
+                    && !CI_INDEXES.contains(&name.as_str())
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(

@@ -40,6 +40,7 @@
 - **Self-Hosted:** add the [`BENCHER_CLIENT_IP_HEADER`](/docs/reference/console-config/) setting to the Console server. It names the header in which your own proxy sends the browser's IP address. The proxy must overwrite the header, or append the address that connects to it
 - **Self-Hosted:** the Console server now logs a warning when `BENCHER_RELAY_SECRET` is not set, and when a request has an `X-Forwarded-For` header that no setting names
 - [`bencher auth login`](/docs/reference/cli/auth/login/) now refuses an answer of the browser that names another server than the one of `--host`. It also refuses a server that is not Bencher Cloud but names `https://bencher.dev` as its Console: on Bencher Self-Hosted, set [`console.url`](/docs/reference/server-config/#console) to your own Console. With `--no-browser`, the CLI now names the server beside the prompt for the code
+- In GitHub Actions and GitLab CI/CD, `bencher run` now sends the URL of the repository and the number of the pull request or merge request, and the server stores them with the report. A public project does not show them. See the [privacy policy](/legal/privacy/)
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

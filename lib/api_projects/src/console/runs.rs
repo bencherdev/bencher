@@ -32,6 +32,7 @@ use bencher_schema::{
         project::{
             ProjectId,
             branch::version::VersionId,
+            ci_access::CiAccessId,
             commit,
             key::ProjectKeyId,
             report::{ReportId, warning::get_reports_warnings},
@@ -58,6 +59,9 @@ use serde::Deserialize;
 
 use super::{alerts::run_alerts, before, thresholds::readable_project};
 use crate::macros::filter_branch_name_id;
+
+/// The name of every CI access as an author.
+const GITHUB_ACTIONS: &str = "GitHub Actions";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsoleRunsParams {
@@ -378,14 +382,29 @@ pub(super) struct ReportRow {
     pub author: Option<Author>,
 }
 
-/// Who sent a report, by identity so two people of one name stay two.
+/// Who sent a report, by identity so two people of one name stay two. Every CI access is the same
+/// author, since all of them read the same.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) enum Author {
     User(UserId, String),
     Key(ProjectKeyId, String),
+    Ci,
 }
 
 impl Author {
+    fn new(
+        key: (Option<ProjectKeyId>, Option<ResourceName>),
+        ci_access_id: Option<CiAccessId>,
+        user: (Option<UserId>, Option<UserName>),
+    ) -> Option<Self> {
+        match (key, ci_access_id, user) {
+            ((Some(key_id), Some(name)), ..) => Some(Self::Key(key_id, name.to_string())),
+            (_, Some(_), _) => Some(Self::Ci),
+            (.., (Some(user_id), Some(name))) => Some(Self::User(user_id, name.to_string())),
+            _ => None,
+        }
+    }
+
     fn json(&self) -> JsonConsoleAuthor {
         match self {
             Self::User(_, name) => JsonConsoleAuthor {
@@ -395,6 +414,10 @@ impl Author {
             Self::Key(_, name) => JsonConsoleAuthor {
                 kind: ConsoleAuthorKind::Key,
                 name: name.clone(),
+            },
+            Self::Ci => JsonConsoleAuthor {
+                kind: ConsoleAuthorKind::Ci,
+                name: GITHUB_ACTIONS.to_owned(),
             },
         }
     }
@@ -419,6 +442,7 @@ type ReportRowColumns = (
     ),
     (Option<UserId>, Option<UserName>),
     (Option<ProjectKeyId>, Option<ResourceName>),
+    Option<CiAccessId>,
 );
 
 /// The visible reports of the runs, each run's in start order.
@@ -475,6 +499,7 @@ pub(super) fn report_rows(
                 schema::project_key::id.nullable(),
                 schema::project_key::name.nullable(),
             ),
+            schema::report::ci_access_id,
         ))
         .load::<ReportRowColumns>(conn)?;
     Ok(rows
@@ -487,14 +512,8 @@ pub(super) fn report_rows(
                 (bmf_version, adapter, resolved_adapter, parse_outcome),
                 user,
                 key,
+                ci_access_id,
             )| {
-                let author = match (key, user) {
-                    ((Some(key_id), Some(name)), _) => Some(Author::Key(key_id, name.to_string())),
-                    (_, (Some(user_id), Some(name))) => {
-                        Some(Author::User(user_id, name.to_string()))
-                    },
-                    _ => None,
-                };
                 ReportRow {
                     version_id,
                     id,
@@ -519,7 +538,7 @@ pub(super) fn report_rows(
                     adapter: adapter.normalize(),
                     resolved_adapter,
                     parse_outcome,
-                    author,
+                    author: Author::new(key, ci_access_id, user),
                 }
             },
         )

@@ -22,6 +22,19 @@ impl RunContext {
         context
     }
 
+    /// The run in CI is for this repository, by its web URL, and for this pull request or merge
+    /// request, by its number.
+    #[must_use]
+    pub fn in_ci(mut self, repository: Option<String>, pull_request: Option<u64>) -> Self {
+        if let Some(repository) = repository {
+            self.insert(ContextPath::CI_REPOSITORY, repository);
+        }
+        if let Some(pull_request) = pull_request {
+            self.insert(ContextPath::CI_PULL_REQUEST, pull_request.to_string());
+        }
+        self
+    }
+
     fn insert(&mut self, path: &str, value: String) -> Option<String> {
         let key = Self::key(path);
         self.0.insert(key, value)

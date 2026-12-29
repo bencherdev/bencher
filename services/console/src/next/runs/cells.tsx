@@ -25,17 +25,23 @@ export const Alerts = (props: { alerts: JsonReportAlertsCounts }) => (
 	</span>
 );
 
-/** Who sent a report: a project key, else a person. */
+// Keyed by value, so the generated enum stays out of the bundle.
+const MARKS = {
+	key: { icon: "key", label: "Project key" },
+	ci: { icon: "github", label: "CI" },
+	user: { icon: "user", label: "User" },
+} as const satisfies Record<`${JsonConsoleAuthor["kind"]}`, object>;
+
+/** Who sent a report: a project key, a job with CI access, or a person. */
 export const Author = (props: {
 	author: JsonConsoleAuthor;
 	children?: JSX.Element;
 }) => {
-	// Compared by value, so the generated enum stays out of the bundle.
-	const key = () => props.author.kind === ("key" as JsonConsoleAuthor["kind"]);
+	const mark = () => MARKS[props.author.kind];
 	return (
 		<span class="reports-by">
-			<span role="img" aria-label={key() ? "Project key" : "User"}>
-				<Icon name={key() ? "key" : "user"} />
+			<span role="img" aria-label={mark().label}>
+				<Icon name={mark().icon} />
 			</span>
 			<Truncate text={props.author.name} tail />
 			{props.children}

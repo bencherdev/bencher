@@ -12,7 +12,8 @@ use bencher_api_tests::helpers::{expired_license_project, plan_project, post_met
 use bencher_api_tests::{
     TestServer, TestUser,
     helpers::{
-        base_timestamp, create_empty_variant, create_test_report, get_empty_variant, get_project_id,
+        base_timestamp, create_empty_variant, create_test_report, get_empty_variant,
+        get_project_id, seed_ci_reports,
     },
 };
 #[cfg(feature = "plus")]
@@ -2355,6 +2356,63 @@ async fn reports_name_the_project_key_that_created_them() {
     assert_eq!(resp.status(), StatusCode::OK);
     let revoked: JsonReport = resp.json().await.expect("Failed to parse response");
     assert_eq!(creator(&revoked), (None, named_key));
+}
+
+// Kills: a report of a CI access that names no sender, or another one, in the list or by itself, and
+// one that goes with the access's row.
+#[tokio::test]
+async fn reports_name_the_ci_access_that_created_them() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "reportci@example.com").await;
+    let org = server.create_org(&user, "Report CI Org").await;
+    let project = server
+        .create_v0_project(&user, &org, "Report CI Project")
+        .await;
+    let project_slug: &str = project.slug.as_ref();
+    let by_access = post_report(&server, &user.token, project_slug).await;
+    let by_user = post_report(&server, &user.token, project_slug).await;
+    let access = seed_ci_reports(&server, project.uuid, user.uuid, &[by_access.uuid]);
+
+    let get = async |path: &str| {
+        let resp = server
+            .client
+            .get(server.api_url(&format!("/v0/projects/{project_slug}/reports{path}")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        resp.text().await.expect("Failed to read the response")
+    };
+    let sender = |report: &JsonReport| {
+        let ci_access = report.ci_access.as_ref().map(|access| access.uuid);
+        (report.uuid, creator(report), ci_access)
+    };
+    let one: JsonReport = serde_json::from_str(&get(&format!("/{}", by_access.uuid)).await)
+        .expect("Failed to parse the report");
+    assert_eq!(sender(&one), (by_access.uuid, (None, None), Some(access)));
+
+    let listed: JsonReports =
+        serde_json::from_str(&get("").await).expect("Failed to parse the reports");
+    let mut listed: Vec<_> = listed.0.iter().map(sender).collect();
+    listed.sort_by_key(|(uuid, ..)| *uuid);
+    let mut expected = vec![
+        (by_access.uuid, (None, None), Some(access)),
+        (by_user.uuid, (Some(user.uuid), None), None),
+    ];
+    expected.sort_by_key(|(uuid, ..)| *uuid);
+    assert_eq!(listed, expected);
+
+    server
+        .db_conn()
+        .batch_execute("PRAGMA foreign_keys = ON; DELETE FROM ci_access")
+        .expect("Failed to delete the access");
+    let kept: JsonReport = serde_json::from_str(&get(&format!("/{}", by_access.uuid)).await)
+        .expect("Failed to parse the report");
+    assert_eq!(sender(&kept), (by_access.uuid, (None, None), None));
 }
 
 async fn create_project_key(

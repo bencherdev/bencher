@@ -88,6 +88,7 @@
 	"The project's default BMF version: a report that declares no `bmf_version` is read at it. New projects start at 1.": "프로젝트의 기본 BMF 버전입니다. `bmf_version`을 선언하지 않은 보고서는 이 버전으로 읽힙니다. 새 프로젝트는 1로 시작합니다.",
 	"Whether the project has a linked GitHub repository, absent when the server cannot link one.": "프로젝트에 연결된 GitHub 저장소가 있는지 여부입니다. 서버가 저장소를 연결할 수 없으면 포함되지 않습니다.",
 	"The project key that created the report, if one did.": "보고서를 생성한 프로젝트 키입니다 (프로젝트 키로 생성한 경우).",
+	"The CI access that created the report, if one did.": "보고서를 생성한 CI 액세스입니다 (CI 액세스로 생성한 경우).",
 	"The report results, one list of results per iteration. Omitted by default from the reports list endpoint; use the `expand` query param to include them.": "보고서의 결과이며, 반복마다 결과 목록이 하나씩 있습니다. 보고서 목록 엔드포인트에서는 기본적으로 생략됩니다. 포함하려면 `expand` 쿼리 매개변수를 사용하세요.",
 	"The variant this result ran with.": "이 결과를 실행한 변형입니다.",
 	"What the report skipped instead of ingesting, omitted when it skipped nothing and from the reports list endpoint.": "보고서가 수집하지 않고 건너뛴 것입니다. 아무것도 건너뛰지 않았을 때와 보고서 목록 엔드포인트에서는 생략됩니다.",

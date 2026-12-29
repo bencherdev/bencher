@@ -7,11 +7,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
-    BranchName, BranchUuid, DateTime, HeadUuid, JobStatus, JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES,
-    MetricName, MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid, OAuthClientId,
-    OAuthGrantUuid, OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash,
-    OrganizationUuid, ParameterSet, ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid,
-    UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
+    BranchName, BranchUuid, CiAccessUuid, DateTime, HeadUuid, JobStatus, JobUuid, Jwt, JwtHash,
+    MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid,
+    OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash,
+    OrganizationUuid, ParameterSet, ProjectUuid, ReportUuid, ResourceName, SsoUuid, TestbedUuid,
+    TokenUuid, UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
     organization::member,
     system::config::{JsonOAuthServer, JsonSmtp},
 };
@@ -420,6 +420,41 @@ pub fn seed_runner_minutes(
         ))
         .execute(&mut conn)
         .expect("Failed to insert the runner minutes");
+}
+
+/// Give the project a CI access that the user granted, in place of any other, and make it the
+/// sender of these reports, straight in the database.
+#[expect(clippy::expect_used, reason = "test helper seeding a CI access")]
+pub fn seed_ci_reports(
+    server: &TestServer,
+    project: ProjectUuid,
+    user: UserUuid,
+    reports: &[ReportUuid],
+) -> CiAccessUuid {
+    let uuid = CiAccessUuid::new();
+    let mut conn = server.db_conn();
+    diesel::sql_query("UPDATE ci_access SET ended = 0, end_reason = 1 WHERE ended IS NULL")
+        .execute(&mut conn)
+        .expect("Failed to end the other CI access");
+    diesel::sql_query(format!(
+        "INSERT INTO ci_access
+            (uuid, project_id, user_id, issuer, repository_id, owner_id, full_name, created)
+        SELECT '{uuid}', project.id, user.id, 'https://token.actions.githubusercontent.com', 1, 2,
+            'acme/widgets', 0
+        FROM project, user WHERE project.uuid = '{project}' AND user.uuid = '{user}'"
+    ))
+    .execute(&mut conn)
+    .expect("Failed to insert a CI access");
+    for report in reports {
+        diesel::sql_query(format!(
+            "UPDATE report SET user_id = NULL, project_key_id = NULL,
+                ci_access_id = (SELECT id FROM ci_access WHERE uuid = '{uuid}')
+            WHERE uuid = '{report}'"
+        ))
+        .execute(&mut conn)
+        .expect("Failed to set the report's sender");
+    }
+    uuid
 }
 
 /// Set the project's visibility straight in the database.

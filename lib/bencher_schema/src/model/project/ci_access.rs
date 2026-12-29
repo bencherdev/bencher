@@ -1,5 +1,6 @@
 #[cfg(feature = "plus")]
 use bencher_github_client::{GitHubApiError, GitHubAppError, GitHubHost, GitHubReadToken};
+use bencher_json::JsonPubCiAccess;
 #[cfg(feature = "plus")]
 use bencher_json::{
     CiAccessUuid, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubInstallationId, GitHubOwnerId,
@@ -12,10 +13,10 @@ use bencher_json::{
 #[cfg(feature = "plus")]
 use diesel::{
     BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _,
-    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    SelectableHelper as _,
     dsl::{Eq, exists, not},
-    result::QueryResult,
 };
+use diesel::{QueryDsl as _, RunQueryDsl as _, result::QueryResult};
 #[cfg(feature = "plus")]
 use dropshot::HttpError;
 #[cfg(feature = "plus")]
@@ -26,19 +27,31 @@ use super::{ProjectId, github_link::GitHubLinking, linked_repository::QueryLinke
 #[cfg(feature = "plus")]
 use crate::{
     auth_conn,
-    context::{ApiContext, DbConnection},
+    context::ApiContext,
     error::{issue_error, resource_conflict_err, resource_not_found_err, touched},
     macros::sql::{last_insert_rowid, lower},
     model::user::{QueryUser, UserId},
-    schema::{self, ci_access as ci_access_table, ci_token as ci_token_table},
+    schema::{ci_access as ci_access_table, ci_token as ci_token_table},
     write_conn,
 };
+use crate::{context::DbConnection, schema};
 
 /// How long an access that no job uses works.
 #[cfg(feature = "plus")]
 const UNUSED_TTL: chrono::Duration = chrono::Duration::days(7);
 
 crate::macros::typed_id::typed_id!(CiAccessId);
+
+impl CiAccessId {
+    /// The access as a report names it.
+    pub fn get_pub_json(self, conn: &mut DbConnection) -> QueryResult<JsonPubCiAccess> {
+        schema::ci_access::table
+            .find(self)
+            .select(schema::ci_access::uuid)
+            .first(conn)
+            .map(|uuid| JsonPubCiAccess { uuid })
+    }
+}
 
 /// The access of one GitHub repository's Actions jobs to a project. A row that ended is kept, and
 /// never works again.

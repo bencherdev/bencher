@@ -37,6 +37,18 @@ impl RunContext {
             .map(String::as_str)
     }
 
+    /// Take out the web URL of the repository that a run in CI is for, as the client wrote it, so
+    /// with any password it holds.
+    pub fn take_ci_repository(&mut self) -> Option<String> {
+        self.0.remove(&Self::key(ContextPath::CI_REPOSITORY))
+    }
+
+    /// Take out the number of the pull request or merge request that a run in CI is for, as the
+    /// client wrote it.
+    pub fn take_ci_pull_request(&mut self) -> Option<String> {
+        self.0.remove(&Self::key(ContextPath::CI_PULL_REQUEST))
+    }
+
     pub fn name(&self) -> Option<ResourceName> {
         self.repo_name()
             .map_or("Project", truncate_name)

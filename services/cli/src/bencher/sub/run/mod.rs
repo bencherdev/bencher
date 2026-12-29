@@ -9,7 +9,7 @@ use bencher_client::types::{
 use bencher_comment::{GitHubApi, ReportComment};
 use bencher_json::{
     BmfVersion, DateTime, JsonProject, JsonReport, ProjectResourceId, ProjectSlug, ReportUuid,
-    RunContext, TestbedNameId, project::report::Iteration,
+    TestbedNameId, project::report::Iteration,
 };
 #[cfg(feature = "plus")]
 use bencher_json::{
@@ -45,7 +45,7 @@ use artifact::Artifacts;
 use branch::Branch;
 #[cfg(feature = "plus")]
 use ci::JobFailure;
-use ci::{Ci, CiCheck, PostedReport, SectionReports};
+use ci::{Ci, CiCheck, PostedReport, SectionReports, run_context};
 pub use error::RunError;
 use format::Format;
 #[cfg(feature = "plus")]
@@ -702,7 +702,7 @@ impl Run {
                 measures: self.measures.clone(),
                 benchmark_prefix: self.benchmark_prefix.clone(),
             }),
-            context: Some(RunContext::current().into()),
+            context: Some(run_context(self.ci.as_ref()).into()),
             job: None,
         }))
     }
@@ -744,7 +744,7 @@ impl Run {
                 measures: self.measures.clone(),
                 benchmark_prefix: self.benchmark_prefix.clone(),
             }),
-            context: Some(RunContext::current().into()),
+            context: Some(run_context(self.ci.as_ref()).into()),
             job: Some(JsonNewRunJob {
                 image: job.image.clone().into(),
                 spec: job.spec.clone().map(Into::into),

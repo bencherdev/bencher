@@ -1782,9 +1782,11 @@ export interface JsonConsoleAlerts {
 export enum ConsoleAuthorKind {
 	User = "user",
 	Key = "key",
+	/** A job with a CI access, always named `GitHub Actions`. */
+	Ci = "ci",
 }
 
-/** Who sent a report: the project key that created it, else the person. */
+/** Who sent a report: the project key that created it, else the CI access, else the person. */
 export interface JsonConsoleAuthor {
 	kind: ConsoleAuthorKind;
 	name: string;
@@ -3947,6 +3949,11 @@ export interface JsonProviderStart {
 	authorization?: Uuid;
 }
 
+/** A CI access by its UUID alone, as a report names the access that sent it. */
+export interface JsonPubCiAccess {
+	uuid: Uuid;
+}
+
 /** A project key by name only, as a report names the key that created it. */
 export interface JsonPubProjectKey {
 	uuid: Uuid;
@@ -3990,6 +3997,8 @@ export interface JsonReport {
 	user?: JsonPubUser;
 	/** The project key that created the report, if one did. */
 	project_key?: JsonPubProjectKey;
+	/** The CI access that created the report, if one did. */
+	ci_access?: JsonPubCiAccess;
 	project: JsonProject;
 	branch: JsonBranch;
 	testbed: JsonTestbed;

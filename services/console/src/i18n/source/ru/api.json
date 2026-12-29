@@ -88,6 +88,7 @@
 	"The project's default BMF version: a report that declares no `bmf_version` is read at it. New projects start at 1.": "Версия BMF по умолчанию для проекта: в ней читается отчет, который не объявляет `bmf_version`. Новые проекты начинаются с версии 1.",
 	"Whether the project has a linked GitHub repository, absent when the server cannot link one.": "Есть ли у проекта связанный репозиторий GitHub. Отсутствует, когда сервер не может его связать.",
 	"The project key that created the report, if one did.": "Ключ проекта, который создал отчет, если отчет создан ключом.",
+	"The CI access that created the report, if one did.": "Доступ CI, через который создан отчет, если отчет создан через него.",
 	"The report results, one list of results per iteration. Omitted by default from the reports list endpoint; use the `expand` query param to include them.": "Результаты отчета, по одному списку результатов на итерацию. По умолчанию опускаются в конечной точке списка отчетов; чтобы включить их, используйте параметр запроса `expand`.",
 	"The variant this result ran with.": "Вариант, с которым выполнен этот результат.",
 	"What the report skipped instead of ingesting, omitted when it skipped nothing and from the reports list endpoint.": "Что отчет пропустил, а не принял. Опускается, когда ничего не пропущено, и в конечной точке списка отчетов.",

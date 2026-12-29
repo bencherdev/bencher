@@ -39,4 +39,6 @@ impl ContextPath {
     pub const BRANCH_HASH: &str = "/branch/hash";
     pub const TESTBED_OS: &str = "/testbed/os";
     pub const TESTBED_FINGERPRINT: &str = "/testbed/fingerprint";
+    pub const CI_REPOSITORY: &str = "/ci/repository";
+    pub const CI_PULL_REQUEST: &str = "/ci/pull_request";
 }

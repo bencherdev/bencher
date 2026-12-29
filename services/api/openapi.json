@@ -19471,6 +19471,18 @@
           "$ref": "#/components/schemas/JsonProject"
         }
       },
+      "JsonPubCiAccess": {
+        "description": "A CI access by its UUID alone, as a report names the access that sent it.",
+        "type": "object",
+        "properties": {
+          "uuid": {
+            "$ref": "#/components/schemas/CiAccessUuid"
+          }
+        },
+        "required": [
+          "uuid"
+        ]
+      },
       "JsonPubProjectKey": {
         "description": "A project key by name only, as a report names the key that created it.",
         "type": "object",
@@ -19829,6 +19841,15 @@
           },
           "branch": {
             "$ref": "#/components/schemas/JsonBranch"
+          },
+          "ci_access": {
+            "nullable": true,
+            "description": "The CI access that created the report, if one did.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonPubCiAccess"
+              }
+            ]
           },
           "counts": {
             "description": "The report counts.",

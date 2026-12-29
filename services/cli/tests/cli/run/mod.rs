@@ -6,6 +6,7 @@
 //! `bencher run` against a stand-in that answers as the API server and as the GitHub API, and records every request.
 
 mod bmf_version;
+mod origin;
 mod pr_comment;
 
 use std::{
