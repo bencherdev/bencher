@@ -84,12 +84,7 @@ use super::{
     start_points, thin, unique,
 };
 #[cfg(feature = "plus")]
-use super::{
-    LineSteps,
-    perf::plot_models,
-    runs::{JobRow, console_job},
-    watchers::first_watchers,
-};
+use super::{LineSteps, perf::plot_models, runs::JobRow, watchers::first_watchers};
 use crate::{
     budget::Budget,
     perf::DEFAULT_REPORT_HISTORY,
@@ -688,7 +683,7 @@ fn report_job(
     };
     let (name, slug, os, architecture, cpu, memory, disk) = spec;
     Ok((
-        console_job(status, created, started, completed),
+        JsonConsoleJob::unfinished(status, created, started, completed),
         Some(JsonConsoleSpec {
             name,
             slug,

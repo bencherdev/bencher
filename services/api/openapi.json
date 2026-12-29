@@ -309,7 +309,7 @@
           "github"
         ],
         "summary": "Exchange a GitHub code for repositories to link",
-        "description": "Exchange the code that GitHub sent back with a link state for every repository the user can push to, in every installation of the app the user can see. Each repository whose installation has granted the app checks write, pull requests write, and contents read comes with a grant to link it, which lasts ten minutes. The state must be from this user, and the user must have `manage` permissions for its project.",
+        "description": "Exchange the code that GitHub sent back with a link state for every repository the user can push to, in every installation of the app the user can see. Each repository whose installation has granted the app checks write, pull requests write, and contents read comes with a grant to link it, which lasts ten minutes. Each repository also says what a link to it would do to the project's setup. The state must be from this user, and the user must have `manage` permissions for its project.",
         "operationId": "github_exchange_post",
         "requestBody": {
           "content": {
@@ -8880,6 +8880,90 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Close or reopen the steps of a project's setup",
+        "description": "Close the steps for everyone who follows them, or reopen them. Steps that are closed keep the person who closed them first, and a new approval reopens them. Requires `manage` permission on the project and a user session: neither a user API key nor a deprecated user API token can close or reopen them.",
+        "operationId": "proj_setup_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonUpdateProjectSetup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonProjectSteps"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v0/projects/{project}/setup/install-request": {
@@ -8959,6 +9043,82 @@
                   "enum": [
                     null
                   ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v0/projects/{project}/setup/steps": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "View the steps of a project's setup",
+        "description": "View how far the project's setup has come: its steps in order, each with its state, its time, and its run. A project that nobody set up from a repository has none. The user must have `view` permissions for the project by a role, also when it is public. Only a user with `manage` permissions sees the code of a refused request, the setup's key, and a repository that waits for the project.",
+        "operationId": "proj_setup_steps_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonProjectSteps"
                 }
               }
             }
@@ -13455,6 +13615,32 @@
         "format": "uint32",
         "minimum": 0
       },
+      "ConsoleJobStatus": {
+        "description": "Where a runner job's report stands until its results are in. A report its own CI job posted has no job.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "failed",
+              "canceled"
+            ]
+          },
+          {
+            "description": "Waiting for a runner.",
+            "type": "string",
+            "enum": [
+              "queued"
+            ]
+          },
+          {
+            "description": "On a runner, or ran and its results not yet processed.",
+            "type": "string",
+            "enum": [
+              "running"
+            ]
+          }
+        ]
+      },
       "CounterEvent": {
         "description": "A hardware event the runner counts.",
         "oneOf": [
@@ -13509,6 +13695,9 @@
       "DateTime": {
         "type": "string",
         "format": "date-time"
+      },
+      "DateTimeMillis": {
+        "$ref": "#/components/schemas/TimestampMillis"
       },
       "Disk": {
         "type": "integer",
@@ -14885,6 +15074,45 @@
           "url"
         ]
       },
+      "JsonConsoleJob": {
+        "description": "A runner job whose report is not finished, with the times its status shows.",
+        "type": "object",
+        "properties": {
+          "completed": {
+            "nullable": true,
+            "description": "When it ended.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTimeMillis"
+              }
+            ]
+          },
+          "created": {
+            "description": "When it was submitted.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTimeMillis"
+              }
+            ]
+          },
+          "started": {
+            "nullable": true,
+            "description": "When a runner started it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTimeMillis"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConsoleJobStatus"
+          }
+        },
+        "required": [
+          "created",
+          "status"
+        ]
+      },
       "JsonCounter": {
         "description": "One hardware count of an execution's guest, which the runner reads from outside the VM for the whole VM, in one of the guest's rings.",
         "type": "object",
@@ -15249,6 +15477,15 @@
             "description": "The installation's page on GitHub, where its owner approves a new permission.",
             "type": "string",
             "format": "uri"
+          },
+          "link": {
+            "nullable": true,
+            "description": "What a link to this repository would do to the project's setup. Absent when it says nothing new of the setup, or the project has none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupLink"
+              }
+            ]
           },
           "permission": {
             "$ref": "#/components/schemas/GitHubInstallationPermission"
@@ -20092,6 +20329,21 @@
           "url"
         ]
       },
+      "JsonProjectSteps": {
+        "description": "How far a project's setup has come.",
+        "type": "object",
+        "properties": {
+          "setup": {
+            "nullable": true,
+            "description": "Absent when nobody has set the project up from a repository.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupSteps"
+              }
+            ]
+          }
+        }
+      },
       "JsonProjects": {
         "type": "array",
         "items": {
@@ -21871,6 +22123,47 @@
           "proven"
         ]
       },
+      "JsonSetupClosed": {
+        "description": "Who closed the steps of a setup.",
+        "type": "object",
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserName"
+          }
+        },
+        "required": [
+          "at",
+          "user"
+        ]
+      },
+      "JsonSetupKey": {
+        "description": "The project key that a setup made.",
+        "type": "object",
+        "properties": {
+          "creation": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "last_report": {
+            "nullable": true,
+            "description": "When a report last came with the key.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "uuid": {
+            "$ref": "#/components/schemas/ProjectKeyUuid"
+          }
+        },
+        "required": [
+          "creation",
+          "uuid"
+        ]
+      },
       "JsonSetupPlan": {
         "description": "The plan of a project's organization, and what it allows of a bare metal job.",
         "type": "object",
@@ -21897,6 +22190,256 @@
         "required": [
           "job_timeout_seconds",
           "level"
+        ]
+      },
+      "JsonSetupRun": {
+        "description": "A run of a setup's own repository.",
+        "type": "object",
+        "properties": {
+          "alerts": {
+            "nullable": true,
+            "description": "The active alerts of the run that was compared.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "boundary": {
+            "nullable": true,
+            "description": "The boundary that all of its thresholds share, if each is a percentage test, such as 0.05.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Boundary"
+              }
+            ]
+          },
+          "branch": {
+            "$ref": "#/components/schemas/BranchName"
+          },
+          "hash": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GitHash"
+              }
+            ]
+          },
+          "job": {
+            "nullable": true,
+            "description": "The bare metal job of the run, until its results are in.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonConsoleJob"
+              }
+            ]
+          },
+          "pull_request": {
+            "nullable": true,
+            "description": "The number of the pull request or merge request.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PullRequestNumber"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportUuid"
+          },
+          "url": {
+            "nullable": true,
+            "description": "The page of the pull request or merge request.",
+            "type": "string",
+            "format": "uri"
+          },
+          "version": {
+            "$ref": "#/components/schemas/VersionUuid"
+          }
+        },
+        "required": [
+          "branch",
+          "report",
+          "version"
+        ]
+      },
+      "JsonSetupStep": {
+        "description": "One step of a setup.",
+        "type": "object",
+        "properties": {
+          "error": {
+            "nullable": true,
+            "description": "The code of the error that the step failed with. The code of a refused request is only for a user who can manage the project.",
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "description": "Why the step has this state. The CI access of the setup says why its own step is there.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupStepReason"
+              }
+            ]
+          },
+          "run": {
+            "nullable": true,
+            "description": "The run that the state is about.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupRun"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SetupStepState"
+          },
+          "step": {
+            "$ref": "#/components/schemas/SetupStepName"
+          },
+          "time": {
+            "nullable": true,
+            "description": "Since when the step has this state.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "step"
+        ]
+      },
+      "JsonSetupSteps": {
+        "description": "The steps of a project's setup, and what the setup page shows beside them.",
+        "type": "object",
+        "properties": {
+          "change": {
+            "nullable": true,
+            "description": "What the workflows of the repository still have to change, for a user who can manage the project.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetupChange"
+              }
+            ]
+          },
+          "checked": {
+            "nullable": true,
+            "description": "When a pull request was first compared.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "ci": {
+            "description": "How CI of the repository reaches the project. Its reason and its repository are only for a user who can manage the project.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupCi"
+              }
+            ]
+          },
+          "closed": {
+            "nullable": true,
+            "description": "Who closed the steps, if a person did.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupClosed"
+              }
+            ]
+          },
+          "default_branch": {
+            "nullable": true,
+            "description": "The default branch of the repository, if the approval named one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BranchName"
+              }
+            ]
+          },
+          "device": {
+            "nullable": true,
+            "description": "The device that the Bencher CLI signed in on for the approval.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OAuthDevice"
+              }
+            ]
+          },
+          "key": {
+            "nullable": true,
+            "description": "The project key that the setup made, while it works, for a user who can manage the project.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupKey"
+              }
+            ]
+          },
+          "last_request": {
+            "description": "When the setup last heard from the person's agent or from CI.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "now": {
+            "description": "The server's time, which each age counts from.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/SetupProvider"
+          },
+          "push": {
+            "nullable": true,
+            "description": "Whether the person who approved the setup can push to the repository. Absent when nobody knows.",
+            "type": "boolean"
+          },
+          "quiet": {
+            "description": "Whether that is five minutes ago or more, and somebody should look after the agent.",
+            "type": "boolean"
+          },
+          "repository": {
+            "nullable": true,
+            "description": "The setup's own repository, if it has one. While another repository holds the project, only a user who can manage the project sees it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryUrl"
+              }
+            ]
+          },
+          "server_github": {
+            "description": "Whether the repository is on the server's GitHub, also on a server with no GitHub App. Only such a repository can get CI access.",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "The steps in the order of the setup page.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonSetupStep"
+            }
+          },
+          "wanted": {
+            "nullable": true,
+            "description": "The repository that a person approved while another one held the project, for a user who can manage the project.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryUrl"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ci",
+          "last_request",
+          "now",
+          "provider",
+          "quiet",
+          "server_github",
+          "steps"
         ]
       },
       "JsonSetupSummary": {
@@ -23018,6 +23561,18 @@
             ]
           }
         }
+      },
+      "JsonUpdateProjectSetup": {
+        "description": "Close the steps of a project's setup for everyone, or reopen them.",
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closed"
+        ]
       },
       "JsonUpdateRunner": {
         "description": "Update a runner",
@@ -24399,6 +24954,12 @@
         "type": "string",
         "format": "uuid"
       },
+      "PullRequestNumber": {
+        "description": "The number of a GitHub pull request or of a GitLab merge request.",
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      },
       "RegistryStorage": {
         "description": "Container registry storage backend",
         "oneOf": [
@@ -24668,6 +25229,25 @@
         "type": "string",
         "format": "uuid"
       },
+      "SetupChange": {
+        "description": "What the workflows of a setup's repository still have to change.",
+        "oneOf": [
+          {
+            "description": "The repository has CI access, and its jobs still use the key.",
+            "type": "string",
+            "enum": [
+              "drop_key"
+            ]
+          },
+          {
+            "description": "Bencher can post to the repository, and its jobs still wait for the results.",
+            "type": "string",
+            "enum": [
+              "detach"
+            ]
+          }
+        ]
+      },
       "SetupCiAccess": {
         "oneOf": [
           {
@@ -24770,6 +25350,32 @@
         "description": "The directory of a setup, relative to the root of its repository.\n\nIt has `/` separators on every system, so a `\\` is refused. No part is empty, `.`, or `..`, and it is one line of visible text. It is at most 255 bytes.",
         "type": "string"
       },
+      "SetupLink": {
+        "description": "What a link to a repository would do to a project's setup.",
+        "oneOf": [
+          {
+            "description": "It is the setup's own repository.",
+            "type": "string",
+            "enum": [
+              "own"
+            ]
+          },
+          {
+            "description": "The setup would start again with this repository, or this one would take the place of the repository that holds the project.",
+            "type": "string",
+            "enum": [
+              "change"
+            ]
+          },
+          {
+            "description": "Another repository has the project's CI access, so the link would be refused.",
+            "type": "string",
+            "enum": [
+              "refused"
+            ]
+          }
+        ]
+      },
       "SetupLookup": {
         "description": "How a repository stands to a project that has a setup.",
         "oneOf": [
@@ -24806,6 +25412,214 @@
             "type": "string",
             "enum": [
               "other"
+            ]
+          }
+        ]
+      },
+      "SetupProvider": {
+        "description": "Where the repository of a setup is.",
+        "oneOf": [
+          {
+            "description": "On github.com, or on the server's GitHub.",
+            "type": "string",
+            "enum": [
+              "github"
+            ]
+          },
+          {
+            "description": "On a host with a name of GitLab.",
+            "type": "string",
+            "enum": [
+              "gitlab"
+            ]
+          },
+          {
+            "description": "On another host, or nowhere.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      },
+      "SetupStepName": {
+        "oneOf": [
+          {
+            "description": "A person approved the setup.",
+            "type": "string",
+            "enum": [
+              "approved"
+            ]
+          },
+          {
+            "description": "CI has a key.",
+            "type": "string",
+            "enum": [
+              "key"
+            ]
+          },
+          {
+            "description": "CI needs a person to give it access again.",
+            "type": "string",
+            "enum": [
+              "ci_access"
+            ]
+          },
+          {
+            "description": "The GitHub App can post to the repository.",
+            "type": "string",
+            "enum": [
+              "repository_linked"
+            ]
+          },
+          {
+            "description": "The base branch has a result.",
+            "type": "string",
+            "enum": [
+              "baseline"
+            ]
+          },
+          {
+            "description": "A pull request has a result.",
+            "type": "string",
+            "enum": [
+              "pull_request"
+            ]
+          },
+          {
+            "description": "A result of a pull request was compared with the baseline.",
+            "type": "string",
+            "enum": [
+              "checked"
+            ]
+          }
+        ]
+      },
+      "SetupStepReason": {
+        "description": "Why a step has its state.",
+        "oneOf": [
+          {
+            "description": "Key: the setup has no key that works, and CI has shown no other one.",
+            "type": "string",
+            "enum": [
+              "not_created"
+            ]
+          },
+          {
+            "description": "Key: no report has come with it yet.",
+            "type": "string",
+            "enum": [
+              "created"
+            ]
+          },
+          {
+            "description": "Key: the CI access came before anything used the key.",
+            "type": "string",
+            "enum": [
+              "replaced"
+            ]
+          },
+          {
+            "description": "Repository: no link, and nothing says that the GitHub App is there.",
+            "type": "string",
+            "enum": [
+              "not_linked"
+            ]
+          },
+          {
+            "description": "Repository: an administrator must approve the GitHub App.",
+            "type": "string",
+            "enum": [
+              "administrator"
+            ]
+          },
+          {
+            "description": "Repository: the GitHub App can read it, and nobody has linked it.",
+            "type": "string",
+            "enum": [
+              "installed"
+            ]
+          },
+          {
+            "description": "Repository: the GitHub App no longer holds the linked repository, or is suspended.",
+            "type": "string",
+            "enum": [
+              "disconnected"
+            ]
+          },
+          {
+            "description": "Repository: the person who approved the setup cannot push to it.",
+            "type": "string",
+            "enum": [
+              "needs_push"
+            ]
+          },
+          {
+            "description": "Baseline: it comes with the run of a pull request.",
+            "type": "string",
+            "enum": [
+              "in_pull_request"
+            ]
+          },
+          {
+            "description": "Baseline and pull request: the run ended with no result.",
+            "type": "string",
+            "enum": [
+              "no_results"
+            ]
+          },
+          {
+            "description": "Pull request: it comes from a fork, whose jobs have no access.",
+            "type": "string",
+            "enum": [
+              "from_fork"
+            ]
+          },
+          {
+            "description": "Checked: the pull request that sets the benchmarks up must be merged first.",
+            "type": "string",
+            "enum": [
+              "after_merge"
+            ]
+          },
+          {
+            "description": "Checked: the run of the pull request had nothing to compare its results with.",
+            "type": "string",
+            "enum": [
+              "not_compared"
+            ]
+          }
+        ]
+      },
+      "SetupStepState": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "active",
+              "failed",
+              "done"
+            ]
+          },
+          {
+            "description": "Another step comes first.",
+            "type": "string",
+            "enum": [
+              "todo"
+            ]
+          },
+          {
+            "description": "A person who can manage the project must act.",
+            "type": "string",
+            "enum": [
+              "person"
+            ]
+          },
+          {
+            "description": "Somebody else must act.",
+            "type": "string",
+            "enum": [
+              "waiting"
             ]
           }
         ]
@@ -24867,6 +25681,10 @@
         "type": "integer",
         "format": "uint32",
         "minimum": 0
+      },
+      "TimestampMillis": {
+        "type": "integer",
+        "format": "int64"
       },
       "TokenUuid": {
         "type": "string",
@@ -24994,6 +25812,10 @@
         "type": "integer",
         "format": "uint32",
         "minimum": 0
+      },
+      "VersionUuid": {
+        "type": "string",
+        "format": "uuid"
       },
       "Visibility": {
         "type": "string",
@@ -25249,13 +26071,6 @@
             ]
           }
         ]
-      },
-      "DateTimeMillis": {
-        "$ref": "#/components/schemas/TimestampMillis"
-      },
-      "TimestampMillis": {
-        "type": "integer",
-        "format": "int64"
       },
       "ProjPlotsSort": {
         "oneOf": [

@@ -22,7 +22,7 @@ const SECRET: &str = "not-for-the-log";
 /// The endpoints that take no secret. The refusal of a body that one of them cannot read quotes
 /// what is wrong with it, for its sender to find. Every other endpoint that takes JSON reads it as a
 /// `SecretBody`.
-const PLAIN: [&str; 41] = [
+const PLAIN: [&str; 42] = [
     "PATCH /v0/console/projects/{project}/alerts",
     "PATCH /v0/console/projects/{project}/changepoints",
     "PATCH /v0/organizations/{organization}/members/{user}",
@@ -36,6 +36,7 @@ const PLAIN: [&str; 41] = [
     "PATCH /v0/projects/{project}/keys/{key}",
     "PATCH /v0/projects/{project}/measures/{measure}",
     "PATCH /v0/projects/{project}/plots/{plot}",
+    "PATCH /v0/projects/{project}/setup",
     "PATCH /v0/projects/{project}/testbeds/{testbed}",
     "PATCH /v0/runners/{runner}",
     "PATCH /v0/specs/{spec}",

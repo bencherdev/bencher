@@ -45,6 +45,8 @@ use warning::{ReportWarnings, get_report_warnings};
 use crate::macros::sql::last_insert_rowid;
 #[cfg(all(feature = "plus", feature = "sentry"))]
 use crate::model::organization::usage_alert::UsageAlertError;
+#[cfg(feature = "plus")]
+use crate::model::project::project_setup::QueryProjectSetup;
 use crate::model::spec::SpecId;
 #[cfg(feature = "plus")]
 use crate::model::{
@@ -553,6 +555,13 @@ impl QueryReport {
             #[cfg(feature = "plus")]
             if let Some(pending_job) = pending_job {
                 inserted_job = Some(pending_job.insert(conn, report_id, now)?);
+            }
+
+            #[cfg(feature = "plus")]
+            if let Some(key_id) = insert_report.project_key_id {
+                QueryProjectSetup::beside(conn, project_id, |conn| {
+                    QueryProjectSetup::use_key(conn, project_id, key_id, now)
+                });
             }
 
             diesel::QueryResult::Ok(insert_report.uuid)

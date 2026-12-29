@@ -13,7 +13,7 @@ use bencher_api_tests::{
         GITHUB_APP_SLUG, GITHUB_CLIENT_SECRET, GITHUB_WEBHOOK_SECRET, GitHubServer, Received,
         github_signature,
     },
-    helpers::{create_test_report, get_project_id, grant_project_role},
+    helpers::{create_test_report, get_project_id, grant_project_role, setup_approval},
     session_cookie,
 };
 use std::sync::Arc;
@@ -25,7 +25,7 @@ use bencher_json::{
         GitHubLinkStatus, Visibility,
         github::{
             JsonGitHubLinkUrls, JsonGitHubRepositories, JsonLinkedRepository, JsonProjectGitHub,
-            LinkedRepositoryReason, LinkedRepositoryStatus,
+            LinkedRepositoryReason, LinkedRepositoryStatus, SetupLink,
         },
     },
 };
@@ -33,9 +33,11 @@ use bencher_rbac::project::Role;
 use bencher_schema::{
     model::project::{
         ProjectId,
+        ci_access::{CiGrant, InsertCiAccess},
         linked_repository::QueryLinkedRepository,
-        project_setup::{QueryProjectSetup, SetupProgress},
+        project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
     },
+    model::stored_json::StoredJson,
     schema,
 };
 use diesel::{
@@ -2305,6 +2307,161 @@ async fn link(
     grant: &Jwt,
 ) -> JsonLinkedRepository {
     ok(link_request(server, project, user, grant)).await
+}
+
+/// Which repository of [`LISTED`] a project of [`what_a_link_to_each_repository_would_do`] has.
+#[derive(Debug, Clone, Copy)]
+enum Held {
+    Nothing,
+    Link(u64),
+    Access(u64),
+}
+
+/// The repositories that GitHub offers: the setup's own, the holder while that one waits, and a
+/// third.
+const LISTED: [u64; 3] = [REPOSITORY, 4097, 4098];
+
+// Kills a page that links another repository than the setup's own with no question, one that asks
+// for the own one or for the holder, a link that the server would refuse and that the page offers,
+// a rename that hides the own one, and a new repository that takes its place by its old name.
+#[tokio::test]
+async fn what_a_link_to_each_repository_would_do() {
+    use Held::{Access, Link, Nothing};
+    use SetupLink::{Change, Own, Refused};
+
+    let [own, holder, _] = LISTED;
+    let own_url = format!("https://github.com/octo-cat/repo-{own}");
+    let holder_url = format!("https://github.com/octo-cat/repo-{holder}");
+    let changes = [Some(Own), Some(Change), Some(Change)];
+    let cases = [
+        (None, None, false, Nothing, [None; 3]),
+        (
+            None,
+            None,
+            false,
+            Access(own),
+            [None, Some(Refused), Some(Refused)],
+        ),
+        (Some(&own_url), None, false, Nothing, changes),
+        // The approval has the name that the repository of another ID has now
+        (Some(&holder_url), Some(own), false, Nothing, changes),
+        (Some(&own_url), Some(own), false, Link(own), changes),
+        (
+            Some(&own_url),
+            Some(own),
+            false,
+            Access(own),
+            [Some(Own), Some(Refused), Some(Refused)],
+        ),
+        (
+            Some(&holder_url),
+            Some(holder),
+            true,
+            Link(holder),
+            [Some(Change), None, Some(Change)],
+        ),
+        (
+            Some(&holder_url),
+            Some(holder),
+            true,
+            Access(holder),
+            [Some(Refused), None, Some(Refused)],
+        ),
+        (
+            Some(&"https://gitlab.com/octo-cat/repo-4096".to_owned()),
+            None,
+            false,
+            Nothing,
+            [None; 3],
+        ),
+    ];
+    let answers = (0..=cases.len()).flat_map(|_| {
+        [
+            exchanged(),
+            installations(&[(INSTALLATION, APPROVED)]),
+            repositories(&LISTED.map(|id| (id, true))),
+        ]
+    });
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = setup(answers.collect()).await;
+    let links = async |project: &TestProject| {
+        let state = state(&server, &leader, project, at(NOW));
+        let exchange: JsonGitHubRepositories = ok(exchange_request(&server, &leader, &state)).await;
+        exchange
+            .repositories
+            .iter()
+            .map(|repository| repository.link)
+            .collect::<Vec<_>>()
+    };
+
+    for (index, (repository, repository_id, waits, held, expected)) in cases.into_iter().enumerate()
+    {
+        let project = server
+            .create_project(&leader, &org, &format!("Links {index}"))
+            .await;
+        if let Some(repository) = repository {
+            let approval = setup_approval(&server, &project, &leader, Some(repository));
+            let wanted = SetupWanted {
+                repository: own_url.parse().expect("Invalid repository"),
+                repository_id: Some(own.try_into().expect("Invalid ID")),
+                owner_id: Some(1u64.try_into().expect("Invalid ID")),
+                default_branch: None,
+                directory: None,
+                push: None,
+            };
+            QueryProjectSetup {
+                repository_id: repository_id.map(|id| id.try_into().expect("Invalid ID")),
+                wanted: waits.then_some(StoredJson(wanted)),
+                ..approval
+            }
+            .replace(&mut server.db_conn())
+            .expect("Failed to write the setup");
+        }
+        hold(&server, &leader, &project, held);
+        assert_eq!(links(&project).await, expected, "{repository:?} {held:?}");
+    }
+
+    // A checkout with no remote takes the first repository that is linked
+    setup_approval(&server, &project, &leader, None)
+        .replace(&mut server.db_conn())
+        .expect("Failed to write the setup");
+    assert_eq!(links(&project).await, [None; 3], "no repository");
+}
+
+fn hold(server: &TestServer, leader: &TestUser, project: &TestProject, held: Held) {
+    let repository = match held {
+        Held::Nothing => return,
+        Held::Link(repository) => {
+            let name = format!("octo-cat/repo-{repository}");
+            server.link_repository(project, leader, INSTALLATION, repository, &name);
+            return;
+        },
+        Held::Access(repository) => repository,
+    };
+    let conn = &mut server.db_conn();
+    let grant = CiGrant {
+        user_id: schema::user::table
+            .filter(schema::user::uuid.eq(leader.uuid))
+            .select(schema::user::id)
+            .first(conn)
+            .expect("No user"),
+        issuer: server.context().github_actions.issuer().clone(),
+        repository_id: repository.try_into().expect("Invalid ID"),
+        owner_id: 1u64.try_into().expect("Invalid ID"),
+        full_name: format!("octo-cat/repo-{repository}")
+            .parse()
+            .expect("Invalid name"),
+    };
+    let project_id = project_id(server, project);
+    diesel::insert_into(schema::ci_access::table)
+        .values(InsertCiAccess::new(project_id, grant, None, at(NOW)))
+        .execute(conn)
+        .expect("Failed to insert the access");
 }
 
 /// The body of a successful response.

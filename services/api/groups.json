@@ -901,6 +901,18 @@
           "summary": "View a project's setup"
         },
         {
+          "operation_id": "proj_setup_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/setup",
+          "summary": "Close or reopen the steps of a project's setup"
+        },
+        {
+          "operation_id": "proj_setup_steps_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/setup/steps",
+          "summary": "View the steps of a project's setup"
+        },
+        {
           "operation_id": "proj_setup_install_request_post",
           "method": "POST",
           "path": "/v0/projects/{project}/setup/install-request",

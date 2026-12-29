@@ -510,6 +510,7 @@ impl Hidden {
             "size": 1,
             "digest": DIGEST,
             "repository": "octo-cat/hello-world",
+            "closed": true,
         })
     }
 
