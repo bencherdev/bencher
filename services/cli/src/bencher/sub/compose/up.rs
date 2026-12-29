@@ -5,7 +5,9 @@ use bollard::{
         ContainerCreateBody, ContainerInspectResponse, HostConfig, NetworkConnectRequest,
         PortBinding,
     },
-    query_parameters::{CreateContainerOptions, CreateImageOptions, StartContainerOptions},
+    query_parameters::{
+        CreateContainerOptions, CreateImageOptions, InspectImageOptions, StartContainerOptions,
+    },
 };
 use futures_util::TryStreamExt as _;
 
@@ -187,7 +189,11 @@ async fn pull_image(
     match pull {
         CliUpPull::Always => {},
         CliUpPull::Missing => {
-            if docker.inspect_image(&image).await.is_ok() {
+            if docker
+                .inspect_image(&image, None::<InspectImageOptions>)
+                .await
+                .is_ok()
+            {
                 return Ok(());
             }
         },
