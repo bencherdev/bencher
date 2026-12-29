@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
-import type { Page } from "@playwright/test";
-import { expect, settle, tabRow, test } from "./fixtures";
+import type { Page, Route } from "@playwright/test";
+import { RELAY, expect, settle, tabRow, test } from "./fixtures";
 
 /** What a load or a navigation cost, as the speed ceilings measure it. */
 export interface Cost {
@@ -105,6 +105,41 @@ export const observeLayoutShift = (page: Page) =>
 			}
 		}).observe({ type: "layout-shift", buffered: true });
 	});
+
+/**
+ * Keep the page's load event ahead of what a load leaves for later, as it is on
+ * a fast machine: the API answers each request `delay` ms after it, and later
+ * by as much as the event came after the first, and no idle moment comes before
+ * the event. So no answer comes before the first paint, and code that waits for
+ * an answer or for idle never counts as what the page needs to run.
+ */
+export const loadFirst = async (
+	page: Page,
+	answer: (route: Route) => Promise<void> = (route) => route.continue(),
+	delay: (url: string) => number = () => 500,
+) => {
+	await page.addInitScript(() => {
+		const whenIdle = window.requestIdleCallback.bind(window);
+		window.requestIdleCallback = (work, options) =>
+			whenIdle((deadline) => {
+				if (document.readyState === "complete") {
+					work(deadline);
+				} else {
+					window.addEventListener("load", () => whenIdle(work, options), {
+						once: true,
+					});
+				}
+			}, options);
+	});
+	let late: Promise<number> | undefined;
+	await page.route(`${RELAY}/**`, async (route) => {
+		const asked = Date.now();
+		late ??= page.waitForLoadState("load").then(() => Date.now() - asked);
+		const answers = asked + delay(route.request().url()) + (await late);
+		await new Promise((resolve) => setTimeout(resolve, answers - Date.now()));
+		await answer(route);
+	});
+};
 
 /** A point on the page's own clock to measure a navigation from. */
 export const mark = (page: Page) => page.evaluate(() => performance.now());

@@ -22,6 +22,7 @@ import ceilings from "./speed-ceilings.json" with { type: "json" };
 import {
 	type Cost,
 	holdScripts,
+	loadFirst,
 	loadedAndIdle,
 	mark,
 	measure,
@@ -67,10 +68,7 @@ test("a cold load and a warm reload hold the speed ceilings", async ({
 	await observeLayoutShift(page);
 	// An API slower than the first paint, so data never seen always arrives
 	// after it and the shift it causes is the same on every run.
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await route.continue();
-	});
+	await loadFirst(page);
 	await page.goto(SHELL);
 	await expect(
 		crumb(page, `${seed.organization.name} / ${hashbrown.name}`),
@@ -191,10 +189,7 @@ test.describe("a returning reader", () => {
 				apiRequestsBeforeLanding += 1;
 			}
 		});
-		await page.route(`${RELAY}/**`, async (route) => {
-			await new Promise((resolve) => setTimeout(resolve, 500));
-			await route.continue();
-		});
+		await loadFirst(page);
 		await page.goto("/");
 		await expect(page).toHaveURL(PROJECT);
 		await runsReady(page);
@@ -476,16 +471,11 @@ const coldLoad = async (
 	page: Page,
 	path: string,
 	shown: () => Promise<void>,
-	delay: (url: string) => number = () => 500,
+	delay?: (url: string) => number,
 	alerts?: string,
 ): Promise<Cost> => {
 	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) =>
-			setTimeout(resolve, delay(route.request().url())),
-		);
-		await route.continue();
-	});
+	await loadFirst(page, undefined, delay);
 	await page.goto(path);
 	await shown();
 	await ready(page, alerts);
@@ -569,13 +559,10 @@ const accountColdLoad = async (
 	path: string,
 	waits: (string | RegExp)[],
 	shown: () => Promise<void>,
-	answer: (route: Route) => Promise<void> = (route) => route.continue(),
+	answer?: (route: Route) => Promise<void>,
 ) => {
 	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await answer(route);
-	});
+	await loadFirst(page, answer);
 	const answered = Promise.all(waits.map((url) => page.waitForResponse(url)));
 	await page.goto(path);
 	await shown();
@@ -704,10 +691,7 @@ test("a cold load of an organization's General holds the speed ceilings", async 
 	page,
 }) => {
 	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await route.continue();
-	});
+	await loadFirst(page);
 	const organization = `${RELAY}/v0/organizations/${seed.organization.slug}`;
 	const answered = Promise.all([
 		page.waitForResponse(organization),
@@ -748,10 +732,7 @@ test("a cold load of an organization's Members holds the speed ceilings", async 
 	page,
 }) => {
 	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await route.continue();
-	});
+	await loadFirst(page);
 	const organization = `${RELAY}/v0/organizations/${seed.organization.slug}`;
 	const answered = Promise.all([
 		page.waitForResponse(organization),
@@ -793,11 +774,9 @@ for (const width of [1280, 390]) {
 			`late-${width}-${Date.now()}@nowhere.example`,
 		);
 		await observeLayoutShift(page);
-		await page.route(`${RELAY}/**`, async (route) => {
-			const late = route.request().url().includes("/invites?") ? 500 : 0;
-			await new Promise((resolve) => setTimeout(resolve, 500 + late));
-			await route.continue();
-		});
+		await loadFirst(page, undefined, (url) =>
+			url.includes("/invites?") ? 1_000 : 500,
+		);
 		const invited = page.waitForResponse((answer) =>
 			answer.url().includes("/invites?"),
 		);
@@ -869,10 +848,7 @@ test("a cold load of Organizations holds the speed ceilings", async ({
 	page,
 }) => {
 	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await route.continue();
-	});
+	await loadFirst(page);
 	await page.goto(`/console/users/${seed.member.user.slug}/organizations`);
 	await expect(
 		page
@@ -955,8 +931,12 @@ for (const [width, last] of [1280, 768, 390, 320].flatMap((width) =>
 	}) => {
 		await page.setViewportSize({ width, height: 1600 });
 		const organization = `${RELAY}/v0/organizations/${seed.organization.slug}`;
+		let land = () => {};
+		const landed = new Promise<void>((resolve) => {
+			land = resolve;
+		});
 		await page.route("**/assets/UsageAlerts.*.js", async (route) => {
-			await new Promise((resolve) => setTimeout(resolve, 500));
+			await landed;
 			await route.continue();
 		});
 		const cost = await accountColdLoad(
@@ -965,6 +945,14 @@ for (const [width, last] of [1280, 768, 390, 320].flatMap((width) =>
 			[organization, `${organization}/allowed/manage`, `${organization}/usage`],
 			async () => {
 				await expect(page.locator(".hold-alerts")).toBeAttached();
+				// The page without them has painted, so what they move counts.
+				await page.evaluate(
+					() =>
+						new Promise((resolve) =>
+							requestAnimationFrame(() => requestAnimationFrame(resolve)),
+						),
+				);
+				land();
 				await expect(
 					page.getByRole("form", { name: "Usage alerts" }),
 				).toBeVisible();
@@ -2234,10 +2222,7 @@ for (const [width, viewport] of [
 		}) => {
 			const { project, search } = await twoRecentLines(request);
 			await observeLayoutShift(page);
-			await page.route(`${RELAY}/**`, async (route) => {
-				await new Promise((resolve) => setTimeout(resolve, 500));
-				await route.continue();
-			});
+			await loadFirst(page);
 			await page.goto(publicPath(project.slug, search));
 			await twoLinesDrawn(page);
 			await loadedAndIdle(page);
@@ -2303,10 +2288,7 @@ for (const [width, viewport] of [
 		}) => {
 			const { project, search } = await twoRecentLines(request);
 			await observeLayoutShift(page);
-			await page.route(`${RELAY}/**`, async (route) => {
-				await new Promise((resolve) => setTimeout(resolve, 500));
-				await route.continue();
-			});
+			await loadFirst(page);
 			await page.goto(embedLink(project.slug, search));
 			await twoLinesDrawn(page);
 			await expect(

@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{BufRead as _, BufReader},
+    io::{self, BufRead as _, BufReader},
     net::TcpListener,
     panic::resume_unwind,
     process::{Child, Command, Stdio},
@@ -12,6 +12,7 @@ use anyhow::Context as _;
 use camino::{Utf8Path, Utf8PathBuf};
 use futures_concurrency::future::Race as _;
 use regex::bytes::Regex;
+use tempfile::TempDir;
 
 use crate::parser::TaskE2e;
 
@@ -23,6 +24,8 @@ mod seed;
 /// How long a server gets to answer its first request.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Where Linux keeps files in memory.
+const MEMORY: &str = "/dev/shm";
 /// Lines of each server's log shown when the suite fails.
 const LOG_TAIL: usize = 200;
 const SENTRY_DSN: &str = "PUBLIC_SENTRY_DSN";
@@ -90,7 +93,7 @@ impl E2e {
             ))
         })?;
 
-        let temp_dir = tempfile::tempdir()?;
+        let temp_dir = run_dir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
             .context("The temporary directory is not UTF-8")?
             .to_owned();
@@ -265,6 +268,14 @@ impl Drop for Servers {
 
 fn workspace_root() -> Utf8PathBuf {
     Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A directory for the run's database and logs, in memory where the system has such a place.
+///
+/// On a disk, SQLite's sync waits for whatever else is being written there, such as the files of
+/// the build before it, and each write of the API waits for that sync, longer than a test waits.
+fn run_dir() -> io::Result<TempDir> {
+    tempfile::tempdir_in(MEMORY).or_else(|_| tempfile::tempdir())
 }
 
 /// Build the binaries with `build_bins` and the console at the same time.
