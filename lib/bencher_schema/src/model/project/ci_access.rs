@@ -123,6 +123,19 @@ impl QueryCiAccess {
         self.issuer == *issuer && self.repository_id == repository_id
     }
 
+    /// The project's access with this UUID, live or ended.
+    pub fn from_uuid(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        uuid: CiAccessUuid,
+    ) -> QueryResult<Self> {
+        schema::ci_access::table
+            .filter(schema::ci_access::project_id.eq(project_id))
+            .filter(schema::ci_access::uuid.eq(uuid))
+            .select(Self::as_select())
+            .first(conn)
+    }
+
     /// The project's newest access, live or ended.
     pub fn newest(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<Option<Self>> {
         schema::ci_access::table

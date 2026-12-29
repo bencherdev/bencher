@@ -1,8 +1,9 @@
 use bencher_json::Email;
 #[cfg(feature = "plus")]
 use bencher_json::{
-    GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid, ProjectUuid,
-    RunnerUuid, UnsubscribeScope, UserUuid,
+    CiAccessUuid, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid,
+    OAuthGrantUuid, ProjectKeyUuid, ProjectUuid, RunnerUuid, UnsubscribeScope, UserKeyUuid,
+    UserUuid,
 };
 use chrono::Utc;
 use jsonwebtoken::errors::ErrorKind as JsonWebTokenErrorKind;
@@ -114,6 +115,34 @@ pub struct RunnerArtifactClaims {
     pub iss: String,
     /// The execution
     pub sub: JobUuid,
+}
+
+/// Claims of the password with which Docker gets registry tokens for one project.
+///
+/// Docker keeps it in its own config, so nothing but the registry's token endpoint takes it, and it
+/// works no longer than its parent.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegistryCredentialClaims {
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+    pub iss: String,
+    /// The project
+    pub sub: ProjectUuid,
+    pub parent: RegistryParent,
+}
+
+/// The credential that a registry credential was made with.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryParent {
+    /// A sign-in of the Bencher CLI
+    CliGrant(OAuthGrantUuid),
+    UserKey(UserKeyUuid),
+    ProjectKey(ProjectKeyUuid),
+    CiAccess(CiAccessUuid),
 }
 
 /// Raw JWT claims for public (anonymous) OCI tokens (used for encoding/decoding).
@@ -255,6 +284,8 @@ pub(crate) struct ProjectOciTokenClaims {
     pub iat: i64,
     pub iss: String,
     pub sub: ProjectUuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<UserUuid>,
     pub oci: Option<OciScopeClaims>,
 }
 
@@ -266,6 +297,9 @@ pub struct ProjectOciClaims {
     pub iat: i64,
     pub iss: String,
     pub sub: ProjectUuid,
+    /// The person whose requests the token's count as. A token by a credential of the project
+    /// itself has none.
+    pub user: Option<UserUuid>,
     pub oci: OciScopeClaims,
 }
 
@@ -281,6 +315,7 @@ impl TryFrom<ProjectOciTokenClaims> for ProjectOciClaims {
                 iat: claims.iat,
                 iss: claims.iss,
                 sub: claims.sub,
+                user: claims.user,
                 oci,
             }),
             None => Err(TokenError::OciProject {

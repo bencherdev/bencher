@@ -352,6 +352,21 @@ impl ApiContext {
         &self.registry_url
     }
 
+    /// The registry as Docker names it: its host, with its port if the URL has one.
+    #[cfg(feature = "plus")]
+    pub fn registry_host(&self) -> Result<bencher_json::NonEmpty, HttpError> {
+        registry_host(&self.registry_url).parse().map_err(|e| {
+            crate::error::issue_error(
+                "The registry has no host",
+                &format!(
+                    "The configured registry URL ({}) has no host",
+                    self.registry_url
+                ),
+                e,
+            )
+        })
+    }
+
     #[cfg(feature = "plus")]
     pub fn oci_storage(&self) -> &OciStorage {
         &self.oci_storage
@@ -400,6 +415,40 @@ impl ApiContext {
             slog::error!(log, "{e}");
             #[cfg(feature = "sentry")]
             sentry::capture_error(&e);
+        }
+    }
+}
+
+#[cfg(feature = "plus")]
+fn registry_host(registry_url: &Url) -> String {
+    let host = registry_url.host_str().unwrap_or_default();
+    if let Some(port) = registry_url.port() {
+        format!("{host}:{port}")
+    } else {
+        host.to_owned()
+    }
+}
+
+#[cfg(all(test, feature = "plus"))]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::registry_host;
+
+    // Kills a registry with no port that Docker would look for at another one, and a scheme or a
+    // path in its name.
+    #[test]
+    fn a_registry_is_named_by_its_host_and_its_own_port() {
+        for (url, host) in [
+            ("https://registry.example.com", "registry.example.com"),
+            ("https://registry.example.com:443/", "registry.example.com"),
+            ("http://localhost:6610/", "localhost:6610"),
+            (
+                "https://registry.example.com:8443",
+                "registry.example.com:8443",
+            ),
+        ] {
+            assert_eq!(registry_host(&url.parse().unwrap()), host, "{url}");
         }
     }
 }

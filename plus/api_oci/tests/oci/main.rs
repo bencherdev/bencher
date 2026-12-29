@@ -3,6 +3,7 @@
 mod bandwidth;
 mod base;
 mod blobs;
+mod credentials;
 mod errors;
 mod manifests;
 mod referrers;

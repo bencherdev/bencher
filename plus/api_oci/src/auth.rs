@@ -24,7 +24,9 @@ use bencher_schema::{
     },
     public_conn,
 };
-use bencher_token::{AuthOciClaims, OciAction, OciScopeClaims, ProjectOciClaims, RunnerOciClaims};
+use bencher_token::{
+    AuthOciClaims, OciAction, OciScopeClaims, ProjectOciClaims, RunnerOciClaims, TokenError,
+};
 use dropshot::{ClientErrorStatusCode, HttpError, RequestContext};
 use slog::Logger;
 
@@ -32,7 +34,7 @@ use slog::Logger;
 ///
 /// Pull endpoints accept public OCI tokens (anonymous),
 /// user OCI tokens (sub: `Email`), runner OCI tokens (sub: `RunnerUuid`),
-/// and project OCI tokens (sub: `ProjectUuid`).
+/// and project OCI tokens (sub: `ProjectUuid`), which a project key or a registry credential gets.
 pub enum OciPullIdentity {
     Public,
     Auth(AuthOciClaims),
@@ -118,6 +120,22 @@ fn validate_oci_scope(
     Ok(())
 }
 
+/// Validate a bearer token as a project's own, for every operation of a push: the token that a
+/// project key gets, or the one that a registry credential gets.
+pub(crate) fn validate_project_token(
+    context: &ApiContext,
+    token: &Jwt,
+) -> Result<ProjectOciClaims, TokenError> {
+    context
+        .token_key
+        .validate_oci_project(token)
+        .or_else(|_err| {
+            context
+                .token_key
+                .validate_oci_push(token, context.clock.now())
+        })
+}
+
 /// Try to validate a bearer token as a runner, user, or public OCI token,
 /// then check that it grants pull access to the specified repository.
 ///
@@ -136,7 +154,7 @@ fn validate_pull_identity(
     }
 
     // Try project token
-    if let Ok(project_claims) = context.token_key.validate_oci_project(token) {
+    if let Ok(project_claims) = validate_project_token(context, token) {
         validate_oci_scope(&project_claims.oci, repository, &OciAction::Pull)?;
         return Ok(OciPullIdentity::Project(project_claims));
     }
@@ -182,7 +200,7 @@ pub async fn validate_pull_access(
     // Project tokens can pull from their own project regardless of claimed status
     if let OciPullIdentity::Project(pk_claims) = &identity {
         let project = resolve_token_project(context, project_id, pk_claims).await?;
-        context.rate_limiting.project_request(project.uuid)?;
+        apply_project_rate_limit(context, pk_claims)?;
         return Ok(project);
     }
 
@@ -238,6 +256,19 @@ pub async fn require_push_access(
         let project = resolve_token_project(context, &repository.project, &pk_claims).await?;
         context.rate_limiting.project_request(project.uuid)?;
         return Ok(());
+    }
+
+    if context
+        .token_key
+        .validate_oci_push(&token, context.clock.now())
+        .is_ok()
+    {
+        return Err(HttpError::for_client_error(
+            Some(OCI_ERROR_DENIED.to_owned()),
+            ClientErrorStatusCode::FORBIDDEN,
+            "Registry credentials cannot delete. Use an API key to sign in to the registry."
+                .to_owned(),
+        ));
     }
 
     let claims = context
@@ -350,8 +381,9 @@ pub async fn validate_push_access(
     let token = extract_oci_bearer_token(rqctx)
         .map_err(|e| log_unauthorized_with_www_authenticate(rqctx, Some(&scope), &e))?;
 
-    // Project tokens bypass the standard auth flow — the key is the authorization
-    if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
+    // Project tokens bypass the standard auth flow: the key, or the registry credential, is the
+    // authorization
+    if let Ok(pk_claims) = validate_project_token(context, &token) {
         validate_oci_scope(&pk_claims.oci, &repository_str, &OciAction::Push)?;
         let project = resolve_token_project(context, project_id, &pk_claims).await?;
         slog::info!(
@@ -359,7 +391,7 @@ pub async fn validate_push_access(
             "OCI push with project token";
             "project_uuid" => %project.uuid
         );
-        context.rate_limiting.project_request(project.uuid)?;
+        apply_project_rate_limit(context, &pk_claims)?;
         return Ok(PushAccess {
             project,
             claims: None,
@@ -646,6 +678,19 @@ pub(crate) async fn apply_user_rate_limit(
     slog::debug!(log, "Applying OCI request rate limit"; "user_uuid" => %query_user.uuid);
     context.rate_limiting.user_request(query_user.uuid)?;
     Ok(())
+}
+
+/// Apply rate limiting for a project token, which counts as the credential that it came from: a
+/// person's toward the person, and one of the project itself toward the project.
+pub(crate) fn apply_project_rate_limit(
+    context: &ApiContext,
+    claims: &ProjectOciClaims,
+) -> Result<(), HttpError> {
+    if let Some(user_uuid) = claims.user {
+        context.rate_limiting.user_request(user_uuid)
+    } else {
+        context.rate_limiting.project_request(claims.project_uuid())
+    }
 }
 
 /// Apply rate limiting for unauthenticated OCI requests (upload sessions)

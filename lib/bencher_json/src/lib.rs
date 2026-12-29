@@ -103,6 +103,8 @@ pub use project::artifact::{
 };
 #[cfg(feature = "plus")]
 pub use project::changepoint::{ChangepointUuid, JsonChangepoint, JsonChangepoints};
+#[cfg(feature = "plus")]
+pub use project::registry::JsonRegistryCredential;
 pub use project::{
     JsonNewProject, JsonProject, JsonProjects, ProjectResourceId, ProjectSlug, ProjectUuid,
     alert::{AlertUuid, JsonAlert, JsonAlerts},

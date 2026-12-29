@@ -7739,6 +7739,82 @@
         }
       }
     },
+    "/v0/projects/{project}/registry/credentials": {
+      "post": {
+        "tags": [
+          "ci"
+        ],
+        "summary": "Create a registry credential for a project",
+        "description": "Create a username and a password with which Docker pushes images to the project's repositories. The password works for 30 minutes, and stops at once when the credential that made it does. It does not pull an image alone or delete one, and no other endpoint takes it. The user must have `create` permissions for the project, with a user API key or a sign-in of the Bencher CLI. A project API key and a CI token work for their own project.",
+        "operationId": "proj_registry_credential_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "successful creation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonRegistryCredential"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/reports": {
       "get": {
         "tags": [
@@ -19817,6 +19893,39 @@
             ]
           }
         }
+      },
+      "JsonRegistryCredential": {
+        "description": "What Docker signs in to the registry with, to push to one project's repositories.",
+        "type": "object",
+        "properties": {
+          "creation": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "expiration": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Jwt"
+          },
+          "registry": {
+            "description": "The registry's host, with its port if it has one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NonEmpty"
+              }
+            ]
+          },
+          "username": {
+            "$ref": "#/components/schemas/ProjectSlug"
+          }
+        },
+        "required": [
+          "creation",
+          "expiration",
+          "password",
+          "registry",
+          "username"
+        ]
       },
       "JsonRemoveModel": {
         "description": "No model: the threshold stays, and its model is removed.",

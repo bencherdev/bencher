@@ -57,6 +57,8 @@ pub mod profile;
 pub mod project_role;
 #[cfg(feature = "plus")]
 pub mod project_setup;
+#[cfg(feature = "plus")]
+pub mod registry;
 pub mod report;
 pub mod series;
 pub mod testbed;

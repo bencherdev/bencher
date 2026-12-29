@@ -105,6 +105,27 @@ impl QueryOAuthGrant {
             .first(conn)
     }
 
+    /// The grant with its user, and the user key it is bound to, if any.
+    fn with_user(
+        conn: &mut DbConnection,
+        uuid: OAuthGrantUuid,
+    ) -> diesel::QueryResult<(Self, QueryUser, Option<QueryUserKey>)> {
+        schema::oauth_grant::table
+            .inner_join(schema::user::table)
+            .left_join(
+                schema::user_key::table.on(schema::oauth_grant::user_key_id
+                    .eq(schema::user_key::id.nullable())
+                    .and(schema::user_key::user_id.eq(schema::oauth_grant::user_id))),
+            )
+            .filter(schema::oauth_grant::uuid.eq(uuid))
+            .select((
+                schema::oauth_grant::all_columns,
+                schema::user::all_columns,
+                schema::user_key::all_columns.nullable(),
+            ))
+            .first(conn)
+    }
+
     /// Whether the grant itself is neither revoked nor expired, whatever its user and key.
     pub fn is_live(&self, now: DateTime) -> bool {
         self.revoked.is_none() && self.expiration.timestamp() > now.timestamp()
@@ -367,6 +388,32 @@ pub fn authenticate_cli(
             OAuthTokenFailure::RestApi,
             APP_TOKEN_AT_REST,
         ));
+    }
+    Ok((query_user, query_grant))
+}
+
+/// Look up a sign-in of the Bencher CLI by its grant alone, for what was made with it.
+///
+/// It is refused as [`authenticate_cli`] refuses its access token.
+pub fn authenticate_cli_grant(
+    context: &ApiContext,
+    conn: &mut DbConnection,
+    uuid: OAuthGrantUuid,
+) -> Result<(QueryUser, QueryOAuthGrant), HttpError> {
+    let (query_grant, query_user, query_key) = QueryOAuthGrant::with_user(conn, uuid)
+        .optional()
+        .inspect_err(|err| {
+            issue_error(
+                "Failed to look up an OAuth grant",
+                &format!("Failed to look up an OAuth grant by UUID: {uuid}"),
+                err,
+            );
+        })
+        .map_err(|_err| invalid_credential())?
+        .ok_or_else(|| oauth_token_failure(OAuthTokenFailure::NotFound))?;
+    let now = context.clock.now();
+    if let Some(failure) = grant_failure(&query_grant, &query_user, query_key.as_ref(), now) {
+        return Err(oauth_token_failure(failure.into()));
     }
     Ok((query_user, query_grant))
 }
