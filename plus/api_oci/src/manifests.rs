@@ -201,8 +201,6 @@ pub(crate) async fn manifest_put(
     body: StreamingBody,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let body = read_body(&rqctx, body).await?;
-    let body_bytes = body.as_ref();
 
     // Validate push access and get or create the project
     let push_access = validate_push_access(&rqctx.log, &rqctx, &repository).await?;
@@ -214,6 +212,9 @@ pub(crate) async fn manifest_put(
 
     // Parse reference
     let reference = parse_reference(&reference)?;
+
+    let body = read_body(&rqctx, body).await?;
+    let body_bytes = body.as_ref();
 
     // Get storage and enforce max body size
     let storage = context.oci_storage();
