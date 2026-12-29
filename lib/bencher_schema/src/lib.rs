@@ -755,6 +755,93 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
+    // Kills a rebuild of the setups that loses a row, a value, an index, or a foreign key on the way up,
+    // down, or up again, that puts a new column elsewhere, that changes another table, or that starts a
+    // setup from before at another time than its approval.
+    #[test]
+    fn setup_steps_migration_keeps_every_setup_and_starts_each_at_its_approval() {
+        let (mut conn, migration) = before_migration(&version_of("project_setup_steps"));
+        let rows = fill_tables(&mut conn);
+        let (before, rows_before) = (schema(&mut conn), rows(&mut conn));
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration");
+        let up = schema(&mut conn);
+        let mut expected: Vec<_> = before
+            .iter()
+            .map(|sql| {
+                if sql.starts_with("tableproject_setup") {
+                    sql.replace(
+                        "repository_urlTEXT,",
+                        "repository_urlTEXT,repository_idBIGINT,",
+                    )
+                    .replace(
+                        "grant_idINTEGER,",
+                        "grant_idINTEGER,project_key_idINTEGER,key_usedBIGINT,",
+                    )
+                    .replace(
+                        "installedBIGINT,approvedBIGINTNOTNULL,",
+                        "installedBIGINT,startedBIGINTNOTNULL,approvedBIGINTNOTNULL,\
+                                last_requestBIGINT,refusalTEXT,\
+                                baselineBIGINT,baseline_report_idINTEGER,\
+                                checkedBIGINT,checked_report_idINTEGER,\
+                                closedBIGINT,closed_byINTEGER,",
+                    )
+                    .replace(
+                        "REFERENCESoauth_grant(id)ONDELETESETNULL",
+                        "REFERENCESoauth_grant(id)ONDELETESETNULL,\
+                                FOREIGNKEY(project_key_id)REFERENCESproject_key(id)ONDELETESETNULL,\
+                                FOREIGNKEY(baseline_report_id)REFERENCESreport(id)ONDELETESETNULL,\
+                                FOREIGNKEY(checked_report_id)REFERENCESreport(id)ONDELETESETNULL,\
+                                FOREIGNKEY(closed_by)REFERENCESuser(id),\
+                                CHECK((closedISNULL)=(closed_byISNULL))",
+                    )
+                } else {
+                    sql.clone()
+                }
+            })
+            .chain(
+                [
+                    ("repository_url", "lower(repository_url)"),
+                    ("repository_id", "repository_id"),
+                    ("project_key", "project_key_id"),
+                    ("baseline_report", "baseline_report_id"),
+                    ("checked_report", "checked_report_id"),
+                    ("closed_by", "closed_by"),
+                ]
+                .map(|(name, column)| {
+                    format!(
+                        "indexindex_project_setup_{name}project_setup\
+                            CREATEINDEXindex_project_setup_{name}ONproject_setup({column})"
+                    )
+                }),
+            )
+            .collect();
+        expected.sort();
+        let mut sorted = up.clone();
+        sorted.sort();
+        assert_eq!(sorted, expected);
+        assert_eq!(rows(&mut conn), rows_before);
+        let news = "SELECT project_id || ' ' || json_array(started - approved, repository_id,
+                project_key_id, key_used, last_request, refusal, baseline, baseline_report_id,
+                checked, checked_report_id, closed, closed_by) AS text FROM project_setup ORDER BY project_id";
+        let none = "[0,null,null,null,null,null,null,null,null,null,null,null]";
+        assert_eq!(
+            texts(&mut conn, news),
+            [format!("1 {none}"), format!("2 {none}")]
+        );
+
+        conn.revert_migration(&migration)
+            .expect("Failed to revert the migration");
+        assert_eq!(schema(&mut conn), before);
+        assert_eq!(rows(&mut conn), rows_before);
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration again");
+        assert_eq!(schema(&mut conn), up);
+        assert_eq!(rows(&mut conn), rows_before);
+    }
+
     // Kills a rebuild that loses a row of a table, a report's value, an index, a foreign key, or the
     // `AUTOINCREMENT` key on the way up, down, or up again, or that puts a new column elsewhere.
     #[test]

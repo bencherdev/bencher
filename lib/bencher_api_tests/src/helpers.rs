@@ -10,8 +10,9 @@ use bencher_json::{
     BranchName, BranchUuid, CiAccessUuid, CiToken, CiTokenHash, DateTime, HeadUuid, JobStatus,
     JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken,
     OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource,
-    OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectUuid, ReportUuid,
-    ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
+    OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectKeyUuid, ProjectUuid,
+    ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid,
+    VersionUuid,
     organization::member,
     system::config::{JsonOAuthServer, JsonSmtp},
 };
@@ -19,7 +20,11 @@ use bencher_rbac::{organization::Role as OrganizationRole, project::Role};
 use bencher_schema::{
     context::{DbConnection, Messenger, OAuthServer},
     model::{
-        project::ci_access::{CiAccessId, InsertCiToken},
+        project::{
+            ci_access::{CiAccessId, InsertCiToken},
+            project_setup::{SetupProgress, SetupRefusal, SetupRequest},
+        },
+        stored_json::StoredJson,
         user::{
             UserId,
             key::UserKeyId,
@@ -502,6 +507,68 @@ pub fn seed_ci_token(server: &TestServer, project: ProjectUuid, user: UserUuid) 
         .execute(&mut conn)
         .expect("Failed to insert a CI token");
     token
+}
+
+/// The progress of a setup that began at `started`, has come as far as one can, and was closed by the
+/// user.
+///
+/// Its key, and the report of its baseline and its comparison, are seeded straight into the database,
+/// once for each project.
+#[expect(clippy::expect_used, reason = "test helper seeding a setup")]
+pub fn seed_setup_progress(
+    server: &TestServer,
+    project: &TestProject,
+    user: &TestUser,
+    started: DateTime,
+) -> SetupProgress {
+    let project_id = get_project_id(server, project.slug.as_ref());
+    create_test_report(server, project_id);
+    let conn = &mut server.db_conn();
+    let report_id = schema::report::table
+        .filter(schema::report::project_id.eq(project_id))
+        .select(schema::report::id)
+        .first(conn)
+        .expect("No report");
+    let uuid = ProjectKeyUuid::new();
+    diesel::insert_into(schema::project_key::table)
+        .values((
+            schema::project_key::uuid.eq(uuid),
+            schema::project_key::project_id.eq(project_id),
+            schema::project_key::name.eq("setup"),
+            schema::project_key::key_hash.eq(uuid.to_string()),
+            schema::project_key::creation.eq(started),
+            schema::project_key::expiration.eq(started),
+        ))
+        .execute(conn)
+        .expect("Failed to insert the key");
+    let project_key_id = schema::project_key::table
+        .filter(schema::project_key::uuid.eq(uuid))
+        .select(schema::project_key::id)
+        .first(conn)
+        .expect("No key");
+    let user_id = schema::user::table
+        .filter(schema::user::uuid.eq(user.uuid))
+        .select(schema::user::id)
+        .first(conn)
+        .expect("No user");
+    SetupProgress {
+        project_key_id: Some(project_key_id),
+        key_used: Some(started),
+        started,
+        last_request: Some(started),
+        refusal: Some(StoredJson(SetupRefusal {
+            request: SetupRequest::Exchange,
+            code: "ci_access_not_found".to_owned(),
+            at: started,
+            repository: None,
+        })),
+        baseline: Some(started),
+        baseline_report_id: Some(report_id),
+        checked: Some(started),
+        checked_report_id: Some(report_id),
+        closed: Some(started),
+        closed_by: Some(user_id),
+    }
 }
 
 /// Set the project's visibility straight in the database.

@@ -26,7 +26,7 @@ use bencher_schema::{
         },
         project::{
             QueryProject,
-            ci_access::{CiGrant, QueryCiAccess, SetupRepository},
+            ci_access::{CiGrant, QueryCiAccess},
             project_setup::{
                 ManagedProjects, ProjectRepository, github_name, github_url, read_repository,
             },
@@ -557,13 +557,6 @@ impl Repository {
         }
     }
 
-    fn to_setup_repository(&self) -> Option<SetupRepository> {
-        self.name.clone().map(|name| SetupRepository {
-            id: self.id(),
-            name,
-        })
-    }
-
     /// `gives_access` says whether this server gives any repository CI access.
     fn into_json(self, gives_access: bool) -> JsonSetupRepository {
         // The approval of an old name gives no access to the repository of another owner.
@@ -665,7 +658,7 @@ impl Rows {
         } else {
             recorded
         };
-        let repository = repository.and_then(Repository::to_setup_repository);
+        let repository = repository.map(Repository::to_project_repository);
         let projects = matches
             .projects
             .iter()
@@ -675,7 +668,7 @@ impl Rows {
                     context,
                     project,
                     *matched,
-                    repository.as_ref(),
+                    repository.clone(),
                     issuer,
                     now,
                 )
@@ -801,13 +794,20 @@ fn project_json(
     context: &ApiContext,
     query_project: &QueryProject,
     matched: SetupMatch,
-    repository: Option<&SetupRepository>,
+    repository: Option<ProjectRepository>,
     issuer: Option<&GitHubActionsIssuer>,
     now: DateTime,
 ) -> Result<JsonSetupProject, HttpError> {
     let github = &context.github_actions;
     let linking = context.github_linking(conn)?;
     let project_id = query_project.id;
+    let own = repository
+        .map(|repository| {
+            repository.known_to(conn, github.host(), github.issuer(), project_id, now)
+        })
+        .transpose()
+        .map_err(failed("Failed to view the repository of a project"))?
+        .and_then(|own| own.to_setup_repository(github.host()));
     Ok(JsonSetupProject {
         uuid: query_project.uuid,
         name: query_project.name.clone(),
@@ -818,7 +818,7 @@ fn project_json(
             .map_err(failed("Failed to view the repository of a project"))?
             .map(|repository| repository.url),
         matched,
-        ci: QueryCiAccess::setup(conn, project_id, repository, issuer, linking, now)?,
+        ci: QueryCiAccess::setup(conn, project_id, own.as_ref(), issuer, linking, now)?,
     })
 }
 

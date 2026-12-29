@@ -16,8 +16,7 @@ use bencher_json::{
 #[cfg(feature = "plus")]
 use diesel::{
     BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _,
-    SelectableHelper as _,
-    dsl::{Eq, exists, not},
+    SelectableHelper as _, dsl::Eq,
 };
 use diesel::{QueryDsl as _, RunQueryDsl as _, result::QueryResult};
 #[cfg(feature = "plus")]
@@ -110,15 +109,6 @@ impl QueryCiAccess {
                 .is_none_or(|expiration| now.timestamp() < expiration.timestamp())
     }
 
-    /// When the access stopped working, or will if no job uses it before. The end of one that had
-    /// run out unused changes nothing.
-    pub(super) fn stop(&self) -> Option<DateTime> {
-        [self.ended, self.expiration()]
-            .into_iter()
-            .flatten()
-            .min_by_key(DateTime::timestamp)
-    }
-
     fn is_of(&self, issuer: &GitHubActionsIssuer, repository_id: GitHubRepositoryId) -> bool {
         self.issuer == *issuer && self.repository_id == repository_id
     }
@@ -146,33 +136,6 @@ impl QueryCiAccess {
             .select(Self::as_select())
             .first(conn)
             .optional()
-    }
-
-    /// For each project whose newest access names one of the repositories, that access, live or
-    /// ended, newest first.
-    pub fn of_repositories(
-        conn: &mut DbConnection,
-        issuer: &GitHubActionsIssuer,
-        repositories: &[GitHubRepositoryId],
-    ) -> QueryResult<Vec<Self>> {
-        let newer = diesel::alias!(ci_access_table as newer_access);
-        schema::ci_access::table
-            .inner_join(schema::project::table)
-            .filter(schema::ci_access::issuer.eq(issuer))
-            .filter(schema::ci_access::repository_id.eq_any(repositories))
-            .filter(schema::project::deleted.is_null())
-            .filter(not(exists(
-                newer
-                    .filter(
-                        newer
-                            .field(schema::ci_access::project_id)
-                            .eq(schema::ci_access::project_id),
-                    )
-                    .filter(newer.field(schema::ci_access::id).gt(schema::ci_access::id)),
-            )))
-            .order(schema::ci_access::id.desc())
-            .select(Self::as_select())
-            .load(conn)
     }
 
     /// Both IDs of the project's newest access with this issuer and this name, live or ended. They
@@ -748,6 +711,16 @@ pub struct CiGrant {
     pub full_name: GitHubRepositoryName,
 }
 
+/// What [`CiGrant::read`] knows about the approved repository.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CiGrantRead {
+    pub grant: CiGrant,
+    /// Whether GitHub answered for the repository, so the grant has its name of today. If not, all of
+    /// the grant is what the person said.
+    pub is_answered: bool,
+}
+
 #[cfg(feature = "plus")]
 impl CiGrant {
     /// Whose tokens the server takes, or why it gives no repository access.
@@ -771,7 +744,7 @@ impl CiGrant {
         project_id: Option<ProjectId>,
         query_user: &QueryUser,
         approved: &JsonNewCiAccess,
-    ) -> Result<Result<Self, NoCiGrant>, HttpError> {
+    ) -> Result<Result<CiGrantRead, NoCiGrant>, HttpError> {
         let issuer = match Self::issuer(context).await? {
             Ok(issuer) => issuer,
             Err(reason) => return Ok(Err(reason)),
@@ -782,17 +755,20 @@ impl CiGrant {
         if actions.read_keys(now).await.is_err() {
             return Ok(Err(NoCiGrant::GitHubUnreachable));
         }
-        let grant = |repository_id, owner_id, full_name| Self {
-            user_id: query_user.id,
-            issuer: issuer.clone(),
-            repository_id,
-            owner_id,
-            full_name,
+        let grant = |repository_id, owner_id, full_name, is_answered| CiGrantRead {
+            grant: Self {
+                user_id: query_user.id,
+                issuer: issuer.clone(),
+                repository_id,
+                owner_id,
+                full_name,
+            },
+            is_answered,
         };
         // The person approved an owner by its name, and GitHub says who has the repository now.
         let grant_as_now = |repository_id, owner_id, full_name: GitHubRepositoryName| {
             if full_name.has_owner_of(&approved.repository) {
-                Ok(grant(repository_id, owner_id, full_name))
+                Ok(grant(repository_id, owner_id, full_name, true))
             } else {
                 Err(NoCiGrant::RepositoryMoved(full_name))
             }
@@ -810,6 +786,7 @@ impl CiGrant {
                 linked.link.repository_id,
                 linked.owner_id,
                 linked.full_name.clone(),
+                true,
             )));
         }
         let Ok(read) = actions
@@ -857,7 +834,8 @@ impl CiGrant {
             return Ok(Err(NoCiGrant::GitHubUnreachable));
         }
         Ok(if let Some((repository_id, owner_id)) = claims {
-            Ok(grant(repository_id, owner_id, approved.repository.clone()))
+            let full_name = approved.repository.clone();
+            Ok(grant(repository_id, owner_id, full_name, false))
         } else {
             Err(match link {
                 LinkRead::Repository(_) => NoCiGrant::LinkedByAnotherName,
@@ -2364,25 +2342,15 @@ mod tests {
         }
     }
 
-    // Kills a project found by an access that is not its newest, by a name, or by the ID on another
-    // GitHub, one lost once its access ended, one that was deleted, and the wrong order.
+    // Kills an access that is not the newest one, one that is lost once it ended, and one of a deleted
+    // project.
     #[test]
-    fn a_repository_finds_the_projects_whose_newest_access_names_it() {
+    fn a_project_has_its_newest_access() {
         let (mut conn, project_id, grant) = setup();
         let ended = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a1");
-        let moved = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a2");
-        let deleted = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a3");
-        let elsewhere = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a4");
-        let renamed = CiGrant {
-            full_name: name("octo-cat/renamed"),
-            ..grant.clone()
-        };
+        let deleted = create_project(&mut conn, "00000000-0000-0000-0000-0000000000a2");
         let other = CiGrant {
             repository_id: OTHER_REPOSITORY.try_into().unwrap(),
-            ..grant.clone()
-        };
-        let enterprise = CiGrant {
-            issuer: issuer(ENTERPRISE),
             ..grant.clone()
         };
         let mut add = |project_id: ProjectId, grant: &CiGrant, reason: Option<CiAccessEnd>| {
@@ -2393,29 +2361,17 @@ mod tests {
             access.id
         };
         add(project_id, &grant, Some(CiAccessEnd::Replaced));
-        let newest = add(project_id, &renamed, None);
-        add(moved, &grant, Some(CiAccessEnd::Replaced));
-        let newest_of_moved = add(moved, &other, None);
-        add(elsewhere, &enterprise, None);
-        add(deleted, &grant, None);
+        let newest = add(project_id, &other, None);
         let newest_of_ended = add(ended, &grant, Some(CiAccessEnd::Removed));
+        add(deleted, &grant, None);
         diesel::update(schema::project::table.find(deleted))
             .set(schema::project::deleted.eq(NOW))
             .execute(&mut conn)
             .unwrap();
 
-        let found: Vec<_> =
-            QueryCiAccess::of_repositories(&mut conn, &grant.issuer, &[grant.repository_id])
-                .unwrap()
-                .into_iter()
-                .map(|access| (access.project_id, access.id))
-                .collect();
-
-        assert_eq!(found, [(ended, newest_of_ended), (project_id, newest)]);
         for (project_id, expected) in [
             (project_id, Some(newest)),
             (ended, Some(newest_of_ended)),
-            (moved, Some(newest_of_moved)),
             (deleted, None),
         ] {
             let newest = QueryCiAccess::newest(&mut conn, project_id).unwrap();

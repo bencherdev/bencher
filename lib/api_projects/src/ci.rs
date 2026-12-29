@@ -24,10 +24,10 @@ use bencher_schema::{
         project::{
             ProjectId, QueryProject,
             ci_access::{
-                CiGrant, HeldBy, NoCiGrant, NoCiToken, OtherRepository, OtherRepositoryHeld,
-                QueryCiAccess, is_loopback,
+                CiGrant, CiGrantRead, HeldBy, NoCiGrant, NoCiToken, OtherRepository,
+                OtherRepositoryHeld, QueryCiAccess, is_loopback,
             },
-            project_setup::QueryProjectSetup,
+            project_setup::{QueryProjectSetup, SetupBefore},
         },
         stored_json::StoredJson,
         user::auth::{AuthUser, BearerToken},
@@ -171,7 +171,10 @@ async fn put_inner(
         .map_err(resource_not_found_err!(CiAccess, query_project))?;
         (approved.repository_id, approved.owner_id) = claims.unzip();
     }
-    let grant = CiGrant::read(context, Some(query_project.id), &auth_user.user, &approved)
+    let CiGrantRead {
+        grant,
+        is_answered: _,
+    } = CiGrant::read(context, Some(query_project.id), &auth_user.user, &approved)
         .await?
         .map_err(|reason| no_grant(context, &approved, reason))?;
 
@@ -223,18 +226,14 @@ fn give(
     now: DateTime,
 ) -> QueryResult<Result<QueryCiAccess, OtherRepositoryHeld>> {
     let actions = &context.github_actions;
-    let setup = QueryProjectSetup::get(conn, project_id)?;
-    // The grant can end the access that knows the ID
-    let own = if let Some(setup) = &setup {
-        setup.own_repository(conn, actions.issuer(), now)?
-    } else {
-        None
-    };
+    let host = actions.host();
+    // The grant can end the access that knows the ID of the setup's repository
+    let before = SetupBefore::read(conn, host, project_id)?;
     let granted = QueryCiAccess::grant(conn, project_id, grant, other, now)?;
-    if let Some(setup) = setup
+    if let Some(before) = before
         && granted.is_ok()
     {
-        setup.follow_grant(conn, actions.host(), own.as_ref(), grant, now)?;
+        before.follow_grant(conn, host, grant, now)?;
     }
     Ok(granted)
 }

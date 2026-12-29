@@ -40,7 +40,7 @@ use bencher_schema::{
             ProjectId,
             ci_access::{CiAccessId, CiGrant, InsertCiAccess},
             linked_repository::QueryLinkedRepository,
-            project_setup::{QueryProjectSetup, SetupWanted},
+            project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
         },
         stored_json::StoredJson,
         user::UserId,
@@ -145,6 +145,7 @@ impl World {
             project_id: self.project_id(project),
             repository: None,
             repository_url: None,
+            repository_id: None,
             default_branch: None,
             directory: None,
             push: None,
@@ -155,6 +156,7 @@ impl World {
             install_requested: None,
             installed: None,
             approved: at(NOW),
+            progress: SetupProgress::start(at(NOW)),
             modified: at(NOW),
         }
     }
@@ -695,6 +697,48 @@ async fn a_repository_is_found_by_its_id_after_a_rename() {
     assert_eq!(world.listed(named(&renamed)).await, [""; 0]);
 }
 
+// A checkout whose git remote has the approved name of a private repository that GitHub has renamed
+// since, and nobody who says its ID. Kills a setup that this name does not find, or that takes it for
+// another repository, and an approved name that counts for a repository with another ID or beside
+// another one that holds the project.
+#[tokio::test]
+async fn the_approved_name_finds_a_renamed_repository() {
+    let old = github_url("acme/widgets");
+    let renamed = github_url("acme/renamed");
+    for has_access in [false, true] {
+        let world = World::new(&[]).await;
+        let project = world.project("Widgets").await;
+        world.write(&QueryProjectSetup {
+            repository_url: Some(renamed.parse().unwrap()),
+            repository_id: Some(1.try_into().unwrap()),
+            ..world.approval(&project, &old)
+        });
+        if has_access {
+            world.give_access(&project, 1, "acme/renamed");
+        } else {
+            world.link(&project, 1, "acme/renamed");
+        }
+
+        let setup = world.setup(&project, named(&old)).await;
+        assert_eq!(setup["lookup"], "only", "{has_access}");
+        assert_eq!(setup["repository"], renamed, "{has_access}");
+        let by_id = world.setup(&project, known(&renamed, "1")).await;
+        assert_eq!(setup, by_id, "{has_access}");
+        assert_eq!(world.listed(named(&old)).await, ["widgets"], "{has_access}");
+
+        let setup = world.setup(&project, known(&old, "7")).await;
+        assert_eq!(setup["lookup"], "held", "{has_access}");
+        assert_eq!(world.listed(known(&old, "7")).await, [""; 0]);
+        if !has_access {
+            world.link(&project, 2, "acme/other");
+            let setup = world.setup(&project, named(&old)).await;
+            assert_eq!(setup["lookup"], "held");
+            assert_eq!(setup["ci"]["reason"], "other_repository", "{setup}");
+            assert_eq!(world.listed(named(&old)).await, [""; 0]);
+        }
+    }
+}
+
 // Kills a person who uses up what GitHub lets the server read for everybody, and one who then has no
 // answer although the name alone tells the repository.
 #[tokio::test]
@@ -777,15 +821,13 @@ async fn an_id_counts_only_on_the_servers_github() {
 async fn a_lookup_says_how_the_repository_stands_to_the_project() {
     const WIDGETS: &str = "https://github.com/acme/widgets";
     const OTHER: &str = "https://github.com/acme/other";
-    const BEFORE: i64 = NOW - 1;
-    const AFTER: i64 = NOW + 1;
 
     #[derive(Clone, Copy)]
     enum Names {
         Nothing,
         Link,
         Access,
-        AccessUntil(i64),
+        EndedAccess,
         AccessElsewhere,
     }
 
@@ -804,16 +846,16 @@ async fn a_lookup_says_how_the_repository_stands_to_the_project() {
         ("a link alone", Names::Link, false, "held", "only"),
         ("an access", Names::Access, true, "held", "only"),
         (
-            "an access that ended before the approval",
-            Names::AccessUntil(BEFORE),
+            "an access that ended",
+            Names::EndedAccess,
             true,
             "only",
             "other",
         ),
         (
-            "one that ended after it",
-            Names::AccessUntil(AFTER),
-            true,
+            "one that ended alone",
+            Names::EndedAccess,
+            false,
             "other",
             "only",
         ),
@@ -838,9 +880,9 @@ async fn a_lookup_says_how_the_repository_stands_to_the_project() {
             Names::Nothing => {},
             Names::Link => world.link(&project, 2, "acme/other"),
             Names::Access => world.give_access(&project, 2, "acme/other"),
-            Names::AccessUntil(ended) => {
+            Names::EndedAccess => {
                 world.give_access(&project, 2, "acme/other");
-                world.end_access(&project, ended);
+                world.end_access(&project, NOW);
             },
             Names::AccessElsewhere => world.give_access_by(
                 "https://github.example.com/_services/token",
@@ -1045,8 +1087,9 @@ async fn an_answer_says_what_the_person_approved() {
     assert!(setup.get("repository").is_none(), "{setup}");
     assert_eq!(setup["directory"], "services/gateway");
 
-    // The same repository by a new name, which only the ID of the access tells
+    // The same repository by a new name, which only its ID tells
     world.write(&QueryProjectSetup {
+        repository_id: Some(1.try_into().unwrap()),
         modified: at(NOW + 1),
         ..approval
     });
@@ -1132,7 +1175,11 @@ async fn the_list_and_the_setup_say_the_same_of_a_renamed_repository() {
         // A name stays taken after a delete
         let name = case.replace('/', " ");
         let project = world.project(&name).await;
-        world.set_up(&project, &old);
+        world.write(&QueryProjectSetup {
+            // Each grant writes the ID
+            repository_id: has_access.then(|| 1.try_into().unwrap()),
+            ..world.approval(&project, &old)
+        });
         if has_access {
             world.give_access(&project, 1, named_as);
         } else {

@@ -1,6 +1,6 @@
 use bencher_github_client::GitHubInstallationChange;
 use bencher_json::{
-    DateTime, GitHubActionsIssuer, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
+    DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
     project::{
         ci::CiAccessEnd,
         github::{JsonLinkedRepository, LinkedRepositoryReason, LinkedRepositoryStatus},
@@ -196,12 +196,10 @@ impl QueryLinkedRepository {
     }
 
     /// Bring every link a webhook delivery names up to date, the CI access of its repository, and
-    /// what each setup of it says of the app. `issuer` is that of the server's GitHub, which sends
-    /// every delivery.
+    /// what each setup of it says of the app.
     /// Each write sets an end state, so a duplicate of the latest delivery changes nothing.
     pub fn apply(
         conn: &mut DbConnection,
-        issuer: &GitHubActionsIssuer,
         change: &GitHubInstallationChange,
         now: DateTime,
     ) -> QueryResult<()> {
@@ -218,7 +216,7 @@ impl QueryLinkedRepository {
                 )
                 .set(disconnected(LinkedRepositoryReason::Uninstalled))
                 .execute(conn)?;
-                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
+                QueryProjectSetup::uninstall(conn, repositories, now)?;
             },
             GitHubInstallationChange::Suspended {
                 installation,
@@ -234,7 +232,7 @@ impl QueryLinkedRepository {
                 )
                 .set(disconnected(LinkedRepositoryReason::Suspended))
                 .execute(conn)?;
-                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
+                QueryProjectSetup::uninstall(conn, repositories, now)?;
             },
             GitHubInstallationChange::Unsuspended {
                 installation,
@@ -252,7 +250,7 @@ impl QueryLinkedRepository {
                 .set(connected(*installation))
                 .execute(conn)?;
                 reconnect(conn, *installation, repositories, now)?;
-                QueryProjectSetup::install(conn, issuer, repositories, now)?;
+                QueryProjectSetup::install(conn, repositories, now)?;
             },
             GitHubInstallationChange::Removed {
                 installation,
@@ -268,14 +266,14 @@ impl QueryLinkedRepository {
                     .set(disconnected(LinkedRepositoryReason::Removed))
                     .execute(conn)?;
                 }
-                QueryProjectSetup::uninstall(conn, issuer, repositories, now)?;
+                QueryProjectSetup::uninstall(conn, repositories, now)?;
             },
             GitHubInstallationChange::Added {
                 installation,
                 repositories,
             } => {
                 reconnect(conn, *installation, repositories, now)?;
-                QueryProjectSetup::install(conn, issuer, repositories, now)?;
+                QueryProjectSetup::install(conn, repositories, now)?;
             },
         }
         Ok(())

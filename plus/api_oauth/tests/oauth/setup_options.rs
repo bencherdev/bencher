@@ -32,7 +32,8 @@ use bencher_api_tests::{
 };
 use bencher_github_client::GitHubHost;
 use bencher_json::{
-    DateTime, GitHubActionsIssuer, NonEmpty, OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash,
+    DateTime, GitHubActionsIssuer, GitHubRepositoryId, NonEmpty, OAuthAuthorizationUuid, OAuthCode,
+    OAuthCodeHash,
     project::{Visibility, ci::CiAccessEnd},
 };
 use bencher_rbac::{POLAR, init_rbac, organization, project::Role};
@@ -42,7 +43,7 @@ use bencher_schema::{
         project::{
             ProjectId,
             ci_access::{CiGrant, OtherRepository, QueryCiAccess},
-            project_setup::QueryProjectSetup,
+            project_setup::{QueryProjectSetup, SetupProgress},
         },
         user::{UserId, oauth_setup::QueryOAuthSetup},
     },
@@ -190,6 +191,7 @@ impl World {
             project_id: self.project_id(project),
             repository: Some(url.key()),
             repository_url: Some(url),
+            repository_id: None,
             default_branch: None,
             directory: None,
             push: None,
@@ -200,6 +202,7 @@ impl World {
             install_requested: None,
             installed: None,
             approved: at(NOW),
+            progress: SetupProgress::start(at(NOW)),
             modified: at(NOW),
         }
         .replace(&mut self.harness.server.db_conn())
@@ -1040,10 +1043,41 @@ async fn a_renamed_repository_finds_its_project_by_its_id() {
     }
 }
 
-// Kills an access that ended before the last approval and still speaks for the project, and a
-// project's access that is judged for another repository than the proposed one.
+// Kills the approved name of a repository that GitHub has renamed since, which finds no project when
+// nobody says the ID, or whose project then has the CI access of another repository.
 #[tokio::test]
-async fn an_access_from_before_the_approval_names_nothing() {
+async fn an_approved_name_finds_its_project_after_a_rename() {
+    const RENAMED: &str = "https://github.com/acme/renamed";
+    let world = World::new(&[]).await;
+    let project = world.project(&world.org("Ada Org").await, "Widgets").await;
+    world.give_access(&project, 1, "acme/renamed");
+    world.set_up(&project, WIDGETS);
+    let renamed: bencher_json::RepositoryUrl = RENAMED.parse().unwrap();
+    let id: GitHubRepositoryId = 1.try_into().unwrap();
+    diesel::update(schema::project_setup::table)
+        .set((
+            schema::project_setup::repository_url.eq(renamed),
+            schema::project_setup::repository_id.eq(id),
+        ))
+        .execute(&mut world.harness.server.db_conn())
+        .unwrap();
+    for (repository, is_found) in [(origin(WIDGETS), true), (claimed(WIDGETS, 7), false)] {
+        let options = world
+            .options(&proposal(std::slice::from_ref(&repository)))
+            .await;
+        let expected = is_found.then_some(("widgets", "repository", Some(RENAMED)));
+        assert_eq!(projects(&options), Vec::from_iter(expected), "{repository}");
+        if is_found {
+            let ci = &options["projects"][0]["ci"];
+            assert_eq!(ci["access"], "granted", "{ci}");
+        }
+    }
+}
+
+// Kills an access that ended and still speaks for a project that was set up for another repository, and
+// a project's access that is judged for another repository than the proposed one.
+#[tokio::test]
+async fn an_access_that_ended_names_no_project_of_another_repository() {
     const EARLIER: &str = "https://github.com/acme/earlier";
     let world = World::new(&[]).await;
     let project = world.project(&world.org("Ada Org").await, "Widgets").await;
@@ -1058,22 +1092,21 @@ async fn an_access_from_before_the_approval_names_nothing() {
     assert_eq!(ci["reason"], "other_repository");
 
     world.set_up(&project, WIDGETS);
-    for (ended, repository) in [(NOW - 1, WIDGETS), (NOW, EARLIER)] {
-        diesel::update(schema::ci_access::table)
-            .set((
-                schema::ci_access::created.eq(at(NOW - DAY)),
-                schema::ci_access::ended.eq(Some(at(ended))),
-                schema::ci_access::end_reason.eq(Some(CiAccessEnd::Removed)),
-            ))
-            .execute(&mut world.harness.server.db_conn())
-            .unwrap();
-        assert_eq!(read(&flagged).await[0]["repository"], repository);
-        let is_found = repository == EARLIER;
-        assert_eq!(
-            read(&earlier).await.as_array().unwrap().len(),
-            usize::from(is_found)
-        );
-    }
+    diesel::update(schema::ci_access::table)
+        .set((
+            schema::ci_access::ended.eq(Some(at(NOW))),
+            schema::ci_access::end_reason.eq(Some(CiAccessEnd::Removed)),
+        ))
+        .execute(&mut world.harness.server.db_conn())
+        .unwrap();
+    assert_eq!(read(&flagged).await[0]["repository"], WIDGETS);
+    assert_eq!(read(&earlier).await, json!([]));
+
+    diesel::delete(schema::project_setup::table)
+        .execute(&mut world.harness.server.db_conn())
+        .unwrap();
+    assert_eq!(read(&flagged).await[0]["repository"], EARLIER);
+    assert_eq!(read(&earlier).await[0]["repository"], EARLIER);
 }
 
 // Kills CI access that is judged for another repository of the checkout than the first one, which is

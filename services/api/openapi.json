@@ -11312,7 +11312,7 @@
           "setup"
         ],
         "summary": "List the setups of a repository",
-        "description": "List the projects that were set up from the repository and that the user can manage by a role of their own, the newest approval first and at most 64. A repository with a new name on GitHub is found by its ID.",
+        "description": "List the projects that were set up from the repository and that the user can manage by a role of their own, the newest approval first and at most 64. A repository with a new name on GitHub is found by its ID, or by the name of the newest approval.",
         "operationId": "setups_get",
         "parameters": [
           {
