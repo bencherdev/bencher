@@ -43,6 +43,8 @@ Si no se especifica, se utilizarán los valores predeterminados enumerados.
 #### `user`
 
 El limitador de tasa `user` se aplica por usuario autenticado.
+Los límites de `requests` cuentan las sesiones de navegador de un usuario, todas juntas, aparte de sus claves de API, tokens de API y aplicaciones conectadas, todos juntos.
+Así, una clave que alcanzó su límite nunca impide a su usuario abrir la página que la revoca.
 Cada subcampo contiene límites de `minute`, `hour` y `day`.
 Toda la sección es opcional.
 Si no se especifica, se utilizarán los valores predeterminados enumerados.

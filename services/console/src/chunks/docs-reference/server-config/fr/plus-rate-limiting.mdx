@@ -42,6 +42,8 @@ Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utili
 #### `user`
 
 Le limiteur de débit `user` s'applique par utilisateur authentifié.
+Les limites `requests` comptent les sessions de navigateur d'un utilisateur, toutes ensemble, à part de ses clés API, jetons API et applications connectées, tous ensemble.
+Ainsi, une clé qui a atteint sa limite n'empêche jamais son utilisateur d'ouvrir la page qui la révoque.
 Chaque sous-champ contient des limites `minute`, `hour` et `day`.
 Toute la section est facultative.
 Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utilisées.

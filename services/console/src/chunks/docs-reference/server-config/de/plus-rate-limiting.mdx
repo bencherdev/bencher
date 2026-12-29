@@ -36,6 +36,8 @@ Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.
 #### `user`
 
 Der `user`-Ratenbegrenzer gilt pro authentifiziertem Benutzer.
+Die `requests`-Limits zählen die Browser-Sitzungen eines Benutzers, alle zusammen, getrennt von seinen API-Schlüsseln, API-Token und verbundenen Apps, ebenfalls alle zusammen.
+Ein Schlüssel, der sein Limit erreicht hat, hält seinen Benutzer also nie von der Seite fern, auf der er ihn widerruft.
 Jedes Unterfeld enthält `minute`-, `hour`- und `day`-Limits.
 Der gesamte Abschnitt ist optional.
 Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.

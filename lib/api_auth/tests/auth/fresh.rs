@@ -1818,23 +1818,26 @@ impl Harness {
         Self::with_options(TestServerOptions::default()).await
     }
 
-    async fn with_options(options: TestServerOptions) -> Self {
+    /// The server is built at the call, so a caller's future never holds the options.
+    fn with_options(options: TestServerOptions) -> impl Future<Output = Self> {
         let clock = TestClock::new();
         let log = LogCapture::default();
         let server = TestServer::new_with_options(TestServerOptions {
             clock: Some(clock.clock()),
             log: Some(log.logger()),
             ..options
-        })
-        .await;
-        let admin = server.signup("Admin", "admin@license.example").await;
-        let org = server.create_org(&admin, "Licensed").await;
-        server.license_org(&admin, &org).await;
-        Self {
-            server,
-            clock,
-            log,
-            admin,
+        });
+        async move {
+            let server = server.await;
+            let admin = server.signup("Admin", "admin@license.example").await;
+            let org = server.create_org(&admin, "Licensed").await;
+            server.license_org(&admin, &org).await;
+            Self {
+                server,
+                clock,
+                log,
+                admin,
+            }
         }
     }
 

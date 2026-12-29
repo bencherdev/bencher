@@ -6,7 +6,9 @@ use bencher_json::{
     UserKeyHash,
 };
 #[cfg(feature = "plus")]
-use bencher_json::{OAuthAccessToken, OAuthScope, OAuthScopes, system::payment::JsonCustomer};
+use bencher_json::{
+    OAuthAccessToken, OAuthScope, OAuthScopes, UserUuid, system::payment::JsonCustomer,
+};
 use bencher_rbac::{
     Organization, Project, Server, User as RbacUser,
     server::Permission,
@@ -135,7 +137,7 @@ impl AuthUser {
             };
 
             #[cfg(feature = "plus")]
-            context.rate_limiting.user_request(query_user.uuid)?;
+            charge_request(context, query_user.uuid, credential)?;
 
             (Self::load_inner(conn, query_user, credential)?, renewal)
         };
@@ -613,6 +615,22 @@ pub enum AuthCredential {
     /// Its server admin power is already in its user's, as its grant allows.
     #[cfg(feature = "plus")]
     CliGrant,
+}
+
+/// Charge a request to the limit of its credential.
+#[cfg(feature = "plus")]
+fn charge_request(
+    context: &ApiContext,
+    user: UserUuid,
+    credential: AuthCredential,
+) -> Result<(), HttpError> {
+    match credential {
+        AuthCredential::Session(_) => context.rate_limiting.session_request(user),
+        AuthCredential::ApiToken
+        | AuthCredential::UserKey(_)
+        | AuthCredential::OAuthGrant { .. }
+        | AuthCredential::CliGrant => context.rate_limiting.user_request(user),
+    }
 }
 
 /// A browser session, as the request's sign-in read it.

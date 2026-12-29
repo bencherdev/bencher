@@ -20,7 +20,7 @@ use std::{
 
 use async_trait::async_trait;
 use bencher_api_tests::{
-    TestServer, TestServerOptions, TestUser,
+    TestServer, TestServerOptions, TestUser, bearer,
     helpers::{OAUTH_ISSUER, oauth_resource, seed_token},
     session_cookie,
 };
@@ -46,7 +46,7 @@ use diesel::{
     ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
 };
 use http::{
-    Method, StatusCode,
+    HeaderMap, Method, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION},
 };
 use rustls::crypto::aws_lc_rs;
@@ -1856,8 +1856,8 @@ async fn token_and_revoke_ignore_the_session_cookie() {
     assert_eq!(resp.status(), StatusCode::OK);
 }
 
-// A token or revocation request for a live grant is charged to its user, and one refused for that
-// rate changes nothing: the code can still be exchanged, and the grant and its refresh token live on.
+// A token request for a live grant is charged to its user, and one refused for that rate changes
+// nothing: the code can still be exchanged, and the grant and its refresh token live on.
 #[tokio::test]
 async fn token_requests_are_charged_to_the_user() {
     let harness = Harness::with_rate_limiting(json!({"user": {"requests": {"minute": 2}}})).await;
@@ -1865,19 +1865,8 @@ async fn token_requests_are_charged_to_the_user() {
     let code = harness.code_in_session(&request(), &user).await;
     let tokens = token_body(harness.token(&exchange(&code)).await).await;
     let refresh_token = string(&tokens, "refresh_token");
+    harness.spend(&user, 1).await;
     let resp = harness.token(&refresh(&refresh_token)).await;
-    assert_oauth_error(
-        resp,
-        StatusCode::TOO_MANY_REQUESTS,
-        "temporarily_unavailable",
-    )
-    .await;
-    let resp = harness
-        .revoke(&params(&[
-            ("token", refresh_token.as_str()),
-            ("client_id", CLIENT_ID),
-        ]))
-        .await;
     assert_oauth_error(
         resp,
         StatusCode::TOO_MANY_REQUESTS,
@@ -1894,7 +1883,7 @@ async fn token_requests_are_charged_to_the_user() {
 
     let other = harness.server.signup("Other", "other@example.com").await;
     let code = harness.code_in_session(&request(), &other).await;
-    harness.code_in_session(&request(), &other).await;
+    harness.spend(&other, 2).await;
     let resp = harness.token(&exchange(&code)).await;
     assert_oauth_error(
         resp,
@@ -1906,11 +1895,11 @@ async fn token_requests_are_charged_to_the_user() {
 }
 
 // Only a request that names no known code or token is anonymous, so only it is charged to its
-// address. Any other request gets its real answer however spent the address is, since an app's
-// users share its addresses.
+// address, beside a revocation that ends something. Any other request gets its real answer however
+// spent the address is, since an app's users share its addresses.
 #[tokio::test]
 async fn only_unknown_credentials_are_charged_per_address() {
-    let harness = Harness::rate_limited(config(), None, json!({"requests": {"minute": 4}})).await;
+    let harness = Harness::rate_limited(config(), None, json!({"requests": {"minute": 6}})).await;
     let user = harness
         .server
         .signup("Address", "address@example.com")
@@ -1919,14 +1908,17 @@ async fn only_unknown_credentials_are_charged_per_address() {
     let (_, expiring) = harness.tokens(&user).await;
     let (revoked_access, revoked_refresh) = harness.tokens(&user).await;
 
-    // A valid revocation is not charged, so the address still answers one unknown code.
-    let resp = harness
-        .revoke(&params(&[
-            ("token", revoked_access.as_str()),
-            ("client_id", CLIENT_ID),
-        ]))
-        .await;
-    assert_eq!(resp.status(), StatusCode::OK);
+    // Each request to connect was charged, and so are these 2, so the address still answers one
+    // unknown code.
+    for token in [&revoked_access, &revoked_refresh] {
+        let resp = harness
+            .revoke(&params(&[
+                ("token", token.as_str()),
+                ("client_id", CLIENT_ID),
+            ]))
+            .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
     let unknown = OAuthCode::generate();
     let resp = harness.token(&exchange(unknown.as_ref())).await;
     assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
@@ -2061,7 +2053,7 @@ async fn wrong_verifiers_are_throttled_per_code() {
 #[tokio::test]
 async fn reuse_revokes_past_every_limit() {
     let harness = Harness::with_rate_limiting(json!({
-        "user": {"requests": {"minute": 3}},
+        "user": {"requests": {"minute": 2}},
         "public": {"requests": {"minute": 2}},
     }))
     .await;
@@ -2092,6 +2084,114 @@ async fn reuse_revokes_past_every_limit() {
     let resp = harness.token(&refresh(&replayed)).await;
     assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
     assert!(harness.grant().revoked.is_some());
+}
+
+// With a user key past the user's limit, and an app's grant with it, a browser session still opens
+// the Console's pages and revokes both. All sessions of the user share a limit of their own, so one
+// more session has no more requests.
+// Kills a key or a grant that locks its user out of the page that revokes it, a session with no
+// limit, and a limit for each session.
+#[tokio::test]
+async fn a_session_revokes_a_key_and_a_grant_past_the_users_limit() {
+    let harness = Harness::with_rate_limiting(json!({"user": {"requests": {"day": 8}}})).await;
+    let user = harness.server.signup("Leaked", "leaked@example.com").await;
+    let slug: &str = user.slug.as_ref();
+    // 2 requests of the user's sessions: the key, and the approval of the grant.
+    let (key_uuid, key) = harness.create_user_key(&user).await;
+    let (access_token, _refresh_token) = harness.tokens(&user).await;
+    let send = async |method: Method, path: &str, headers: HeaderMap| {
+        harness
+            .client
+            .request(method, harness.server.api_url(path))
+            .headers(headers)
+            .send()
+            .await
+            .expect("Request failed")
+            .status()
+    };
+
+    let user_path = format!("/v0/users/{slug}");
+    // The exchange of the code took 1 of the 8.
+    for _ in 0..7 {
+        let status = send(Method::GET, &user_path, bearer(key.as_ref())).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let status = send(Method::GET, &user_path, bearer(key.as_ref())).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let resp = harness.list_projects(user.uuid, &access_token).await;
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let session = harness.server.fresh_session(&user);
+    let grants = format!("{user_path}/oauth/grants");
+    for (method, path) in [
+        (Method::GET, format!("{user_path}/keys")),
+        (Method::DELETE, format!("{user_path}/keys/{key_uuid}")),
+        (Method::GET, grants.clone()),
+        (Method::DELETE, format!("{grants}/{}", harness.grant().uuid)),
+    ] {
+        let status = send(method.clone(), &path, session.clone()).await;
+        assert!(status.is_success(), "{method} {path}: {status}");
+    }
+    assert!(harness.grant().revoked.is_some());
+
+    // 6 of the sessions' 8 are gone.
+    let other = harness.server.fresh_session(&user);
+    for (session, status) in [
+        (&other, StatusCode::OK),
+        (&session, StatusCode::OK),
+        (&other, StatusCode::TOO_MANY_REQUESTS),
+        (&session, StatusCode::TOO_MANY_REQUESTS),
+    ] {
+        assert_eq!(send(Method::GET, &user_path, session.clone()).await, status);
+    }
+}
+
+// An app ends its own grant with the user's limit spent, since the revocation counts toward the
+// address that asks for it, and past the address's limit nothing changes.
+// Kills a revocation that waits on the user's limit, and one that counts toward nobody.
+#[tokio::test]
+async fn an_app_ends_its_grant_past_the_users_limit() {
+    let harness = Harness::with_rate_limiting(json!({
+        "user": {"requests": {"day": 2}},
+        "public": {"requests": {"day": 3}},
+    }))
+    .await;
+    let user = harness
+        .server
+        .signup("Leaving", "leaving@example.com")
+        .await;
+    // The 2 of the user's limit are the exchange of each code, and 2 of the address's its requests
+    // to connect.
+    let (first, first_refresh) = harness.tokens(&user).await;
+    let (_, second_refresh) = harness.tokens(&user).await;
+    let resp = harness.list_projects(user.uuid, &first).await;
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let end = async |refresh_token: &str| {
+        harness
+            .revoke(&params(&[
+                ("token", refresh_token),
+                ("client_id", CLIENT_ID),
+            ]))
+            .await
+    };
+    let live = || {
+        schema::oauth_grant::table
+            .filter(schema::oauth_grant::revoked.is_null())
+            .count()
+            .get_result::<i64>(&mut harness.server.db_conn())
+            .expect("Failed to count grants")
+    };
+    assert_eq!(live(), 2);
+    assert_eq!(end(&first_refresh).await.status(), StatusCode::OK);
+    assert_eq!(live(), 1);
+    assert_oauth_error(
+        end(&second_refresh).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "temporarily_unavailable",
+    )
+    .await;
+    assert_eq!(live(), 1);
 }
 
 // Kills a client taken off the allowlist whose codes or grants still work.
@@ -2135,14 +2235,29 @@ async fn unlisted_client_is_disconnected() {
 }
 
 // A code or token gone between the read path and the writer is refused for what it was, never
-// charged to the address, which is spent here, so a charge would answer `429`.
+// charged to the address, which is spent here, so a charge would answer `429`. A revocation, which
+// is charged, is charged once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vanished_credentials_are_not_charged_per_address() {
-    let harness = Harness::rate_limited(config(), None, json!({"requests": {"minute": 4}})).await;
+    let harness = Harness::rate_limited(config(), None, json!({"requests": {"minute": 5}})).await;
     let user = harness.server.signup("Gone", "gone@example.com").await;
     let (_, refresh_token) = harness.tokens(&user).await;
     let (access_token, _) = harness.tokens(&user).await;
     let code = harness.code_in_session(&request(), &user).await;
+    let access_hash = OAuthTokenHash::from(
+        &access_token
+            .parse::<OAuthAccessToken>()
+            .expect("Invalid token"),
+    );
+    let resp = harness
+        .post_racing_the_writer(
+            "/oauth/revoke",
+            &params(&[("token", access_token.as_str()), ("client_id", CLIENT_ID)]),
+            |conn| delete_token(conn, &access_hash),
+        )
+        .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
     let unknown = OAuthCode::generate();
     let resp = harness.token(&exchange(unknown.as_ref())).await;
     assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
@@ -2178,20 +2293,6 @@ async fn vanished_credentials_are_not_charged_per_address() {
         })
         .await;
     assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
-
-    let access_hash = OAuthTokenHash::from(
-        &access_token
-            .parse::<OAuthAccessToken>()
-            .expect("Invalid token"),
-    );
-    let resp = harness
-        .post_racing_the_writer(
-            "/oauth/revoke",
-            &params(&[("token", access_token.as_str()), ("client_id", CLIENT_ID)]),
-            |conn| delete_token(conn, &access_hash),
-        )
-        .await;
-    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // The writer judges a request again as the database then stands: a refresh that passed the read
@@ -2225,7 +2326,7 @@ async fn the_writer_judges_again() {
 // still gets its real answer: one that took the writer would wait out the busy timeout and fail.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn refusals_never_take_the_writer() {
-    let harness = Harness::with_rate_limiting(json!({"user": {"requests": {"minute": 6}}})).await;
+    let harness = Harness::with_rate_limiting(json!({"user": {"requests": {"minute": 5}}})).await;
     let as_other_client =
         |token: &str| refresh_with(token, &[("client_id", Some(LOOPBACK_CLIENT_ID))]);
     let revoke =
@@ -2306,6 +2407,7 @@ async fn throttled_user_does_not_spend_the_address() {
     .await;
     let user = harness.server.signup("Heavy", "heavy@example.com").await;
     let (_, refresh_token) = harness.tokens(&user).await;
+    harness.spend(&user, 1).await;
     for _ in 0..2 {
         let resp = harness.token(&refresh(&refresh_token)).await;
         assert_oauth_error(
@@ -2824,6 +2926,22 @@ impl Harness {
             .send()
             .await
             .expect("MCP request failed")
+    }
+
+    /// Spend `requests` of the user's limit with their key.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn spend(&self, user: &TestUser, requests: usize) {
+        for _ in 0..requests {
+            let resp = self
+                .server
+                .client
+                .get(self.server.api_url(&format!("/v0/users/{}", user.slug)))
+                .headers(bearer(&user.token))
+                .send()
+                .await
+                .expect("Request failed");
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
     }
 
     /// The status of the user's own `GET /v0/users/{user}`, with their session.

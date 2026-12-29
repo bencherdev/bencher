@@ -6,7 +6,7 @@ use bencher_schema::{
     write_transaction,
 };
 use dropshot::{Body, HttpError, RequestContext, UntypedBody, endpoint};
-use http::{HeaderMap, Response};
+use http::Response;
 
 use crate::{
     Authority,
@@ -53,9 +53,8 @@ pub async fn oauth_revoke_post(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<Response<Body>, HttpError> {
-    let context = rqctx.context();
     let authority = Authority::new(&rqctx)?;
-    let outcome = revoke(context, rqctx.request.headers(), body.as_bytes()).await;
+    let outcome = revoke(&rqctx, body.as_bytes()).await;
     match outcome.and_then(|revocation| revocation.record(&rqctx)) {
         Ok(()) => empty(),
         Err(error) => error
@@ -64,14 +63,11 @@ pub async fn oauth_revoke_post(
     }
 }
 
-async fn revoke(
-    context: &ApiContext,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<Revocation, TokenError> {
+async fn revoke(rqctx: &RequestContext<ApiContext>, body: &[u8]) -> Result<Revocation, TokenError> {
+    let context = rqctx.context();
     let params =
         Params::parse(body, &PARAMETERS).ok_or(TokenError::Request(InvalidRequest::Repeated))?;
-    if authenticates_client(&params, headers) {
+    if authenticates_client(&params, rqctx.request.headers()) {
         return Err(TokenError::Client);
     }
     let (Some(token), Some(client_id)) = (params.get(TOKEN), params.get(CLIENT_ID)) else {
@@ -90,7 +86,7 @@ async fn revoke(
             .get_public_conn()
             .await
             .map_err(TokenError::pool)?;
-        let Some((query_token, query_grant, query_user, _query_key)) =
+        let Some((query_token, query_grant, _query_user, _query_key)) =
             QueryOAuthToken::with_grant(&mut conn, &token_hash).map_err(TokenError::server)?
         else {
             return Ok(Revocation::Unknown);
@@ -99,10 +95,10 @@ async fn revoke(
             charge_refusal(context, OAuthCredential::Grant(query_grant.uuid))?;
             return Ok(revocation);
         }
-        if context.rate_limiting.user_request(query_user.uuid).is_err() {
-            return Err(TokenError::Throttled);
-        }
     }
+    // To the address and never to the user, so that an app ends its own grant whatever its user's
+    // limit has left.
+    charge_address(rqctx)?;
     write_transaction!(context, |conn| revoke_token(
         conn,
         &token_hash,
@@ -166,7 +162,7 @@ enum Revocation {
 }
 
 impl Revocation {
-    /// Only a request that named no known token is anonymous, so only it is charged to its address.
+    /// Charge a request that named no known token to its address: any other was charged already.
     fn record(self, rqctx: &RequestContext<ApiContext>) -> Result<(), TokenError> {
         if matches!(self, Self::Unknown) {
             charge_address(rqctx)?;

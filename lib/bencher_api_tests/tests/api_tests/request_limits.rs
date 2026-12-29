@@ -1,7 +1,9 @@
 #![cfg(feature = "plus")]
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
-//! A request counts toward the request limit of its credential and toward no other: a user's
-//! toward the user, a project key's toward the project, and an anonymous one toward its address.
+//! A request counts toward the request limit of its credential and toward no other: one of a
+//! browser session toward the limit that all sessions of its user share, one of any other
+//! credential of a user toward the user, a project key's toward the project, and an anonymous one
+//! toward its address.
 //! The limit of a project's runs is another one, and counts every run in it.
 
 use std::{cell::Cell, ops::Sub};
@@ -74,7 +76,7 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
         };
 
         let (sent, counts) = ask(&own, &session, &bodies).await;
-        assert_eq!(counts, Counts::USER, "{method} {path} by a user");
+        assert_eq!(counts, Counts::SESSION, "{method} {path} by a user");
         bodies.drain(..sent);
         let (_, anonymous) = ask(&own, &HeaderMap::new(), &bodies[..1]).await;
         if anonymous == Counts::NONE {
@@ -94,17 +96,18 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
     assert!(open_to_keys > 60, "Only {open_to_keys} take a key");
 }
 
-// Kills a credential of a user that is counted toward nobody, or toward the project it reads.
+// Kills a credential of a user that is counted toward nobody, or toward the project it reads, and
+// a key, a token, or a grant that spends the limit of its user's browser sessions.
 #[tokio::test]
 async fn every_credential_of_a_user_counts_toward_the_user() {
     let limits = Limits::new().await;
     let own = &limits.hidden.own.slug;
-    for (credential, headers) in limits.user_credentials() {
+    for (credential, headers, expected) in limits.user_credentials() {
         for path in ["/v0/projects", "/v0/console/projects"] {
             let url = format!("{path}/{own}");
             let request = limits.hidden.request(&Method::GET, &url, headers.clone());
             let counts = limits.count(request).await;
-            assert_eq!(counts, Counts::USER, "GET {url} with {credential}");
+            assert_eq!(counts, expected, "GET {url} with {credential}");
         }
     }
 }
@@ -220,11 +223,11 @@ async fn a_run_counts_toward_the_runs_of_its_project_whoever_sends_it() {
     limits.make_the_unclaimed_project().await;
     let own = limits.hidden.own.uuid.to_string();
 
-    for (credential, headers) in limits.user_credentials() {
+    for (credential, headers, counts_toward) in limits.user_credentials() {
         let counts = limits.count(limits.run(&own, headers)).await;
         let expected = Counts {
-            user: 1,
-            ..Counts::RUN
+            project_runs: 1,
+            ..counts_toward
         };
         assert_eq!(counts, expected, "a run with {credential}");
     }
@@ -254,18 +257,18 @@ impl Limits {
         Self { hidden, counted }
     }
 
-    /// Each credential of a user that the REST API takes.
-    fn user_credentials(&self) -> [(&'static str, HeaderMap); 4] {
+    /// Each credential of a user that the REST API takes, and what its request counts toward.
+    fn user_credentials(&self) -> [(&'static str, HeaderMap, Counts); 4] {
         let Hidden {
             server, outsider, ..
         } = &self.hidden;
         let token = seed_token(server, outsider, "REST Token");
         let grant = self.cli_grant(outsider);
         [
-            ("a user key", bearer(&outsider.token)),
-            ("a user token", bearer(token.token.as_ref())),
-            ("a session", server.fresh_session(outsider)),
-            ("the CLI's grant", bearer(&grant)),
+            ("a user key", bearer(&outsider.token), Counts::USER),
+            ("a user token", bearer(token.token.as_ref()), Counts::USER),
+            ("a session", server.fresh_session(outsider), Counts::SESSION),
+            ("the CLI's grant", bearer(&grant), Counts::USER),
         ]
     }
 
@@ -342,6 +345,7 @@ impl Limits {
 struct Counts {
     address: u64,
     user: u64,
+    session: u64,
     project: u64,
     project_runs: u64,
 }
@@ -350,6 +354,7 @@ impl Counts {
     const NONE: Self = Self {
         address: 0,
         user: 0,
+        session: 0,
         project: 0,
         project_runs: 0,
     };
@@ -359,6 +364,10 @@ impl Counts {
     };
     const USER: Self = Self {
         user: 1,
+        ..Self::NONE
+    };
+    const SESSION: Self = Self {
+        session: 1,
         ..Self::NONE
     };
     const PROJECT: Self = Self {
@@ -393,6 +402,7 @@ impl Counts {
         Self {
             address: count("public/requests"),
             user: count("user/requests"),
+            session: count("user/session_requests"),
             project: count("project/requests"),
             project_runs: count("project/runs"),
         }
@@ -406,12 +416,14 @@ impl Sub for Counts {
         let Self {
             address,
             user,
+            session,
             project,
             project_runs,
         } = self;
         Self {
             address: address - rhs.address,
             user: user - rhs.user,
+            session: session - rhs.session,
             project: project - rhs.project,
             project_runs: project_runs - rhs.project_runs,
         }

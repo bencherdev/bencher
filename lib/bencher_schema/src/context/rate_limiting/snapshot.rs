@@ -37,6 +37,9 @@ pub(super) struct PublicRateLimiterSnapshot {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct UserRateLimiterSnapshot {
     pub requests: GenericRateLimiterSnapshot<UserUuid>,
+    /// Missing from a snapshot saved before the limit existed.
+    #[serde(default)]
+    pub session_requests: GenericRateLimiterSnapshot<UserUuid>,
     pub attempts: GenericRateLimiterSnapshot<UserUuid>,
     pub credentials: GenericRateLimiterSnapshot<UserUuid>,
     pub organizations: GenericRateLimiterSnapshot<UserUuid>,
@@ -103,6 +106,7 @@ mod tests {
             },
             user: UserRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
+                session_requests: empty_limiter_snapshot(),
                 attempts: empty_limiter_snapshot(),
                 credentials: empty_limiter_snapshot(),
                 organizations: empty_limiter_snapshot(),
@@ -207,6 +211,7 @@ mod tests {
             },
             user: UserRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
+                session_requests: empty_limiter_snapshot(),
                 attempts: empty_limiter_snapshot(),
                 credentials: empty_limiter_snapshot(),
                 organizations: empty_limiter_snapshot(),
@@ -293,6 +298,7 @@ mod tests {
             },
             user: UserRateLimiterSnapshot {
                 requests: window_sized_limiter_snapshot(user, now_secs),
+                session_requests: window_sized_limiter_snapshot(user, now_secs),
                 attempts: window_sized_limiter_snapshot(user, now_secs),
                 credentials: window_sized_limiter_snapshot(user, now_secs),
                 organizations: window_sized_limiter_snapshot(user, now_secs),
@@ -343,6 +349,7 @@ mod tests {
             },
             user: UserRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
+                session_requests: empty_limiter_snapshot(),
                 attempts: empty_limiter_snapshot(),
                 credentials: empty_limiter_snapshot(),
                 organizations: empty_limiter_snapshot(),
@@ -372,6 +379,7 @@ mod tests {
         limiter.public_auth_attempt(ip).unwrap();
         limiter.unclaimed_run(ip).unwrap();
         limiter.user_request(user).unwrap();
+        limiter.session_request(user).unwrap();
         limiter.auth_attempt(user).unwrap();
         limiter.create_credential(user).unwrap();
         limiter.create_organization(user).unwrap();
@@ -387,6 +395,52 @@ mod tests {
             .sign_in_email(&address, None, SignInEmailCeiling::Session(session))
             .unwrap();
         assert!(limiter.self_hosted_stats_email());
+    }
+
+    // A restart keeps what every limit has counted.
+    // Kills a limit that the snapshot leaves out, or that a restart starts over.
+    #[test]
+    fn every_limit_survives_a_restart() {
+        use crate::context::RateLimiting;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("bencher.db");
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let user = UserUuid::new();
+        let project = ProjectUuid::new();
+        let address: bencher_json::Email = "ada@example.com".parse().unwrap();
+
+        let limiter = RateLimiting::default();
+        limiter.public_request(ip).unwrap();
+        limiter.public_auth_attempt(ip).unwrap();
+        limiter.unclaimed_run(ip).unwrap();
+        limiter.user_request(user).unwrap();
+        limiter.session_request(user).unwrap();
+        limiter.auth_attempt(user).unwrap();
+        limiter.create_credential(user).unwrap();
+        limiter.create_organization(user).unwrap();
+        limiter.user_invite(user).unwrap();
+        limiter.claimed_run(user).unwrap();
+        limiter.project_request(project).unwrap();
+        limiter.project_run(project).unwrap();
+        limiter.runner_request(RunnerUuid::new()).unwrap();
+        limiter.record_oci_bandwidth(OrganizationUuid::new(), 1);
+        for (requester, ceiling) in [
+            (Some(ip), SignInEmailCeiling::Address),
+            (None, SignInEmailCeiling::Session(SessionUuid::new())),
+        ] {
+            let _held = limiter.sign_in_email(&address, requester, ceiling).unwrap();
+        }
+        assert!(limiter.self_hosted_stats_email());
+        let counted = serde_json::to_value(limiter.snapshot()).unwrap();
+        // A limit that this test does not reach has no events.
+        assert!(!counted.to_string().contains(r#""events":{}"#), "{counted}");
+        limiter.save(&db_path, &log).unwrap();
+
+        let restored = RateLimiting::default();
+        restored.load(&db_path, &log).unwrap();
+        assert_eq!(serde_json::to_value(restored.snapshot()).unwrap(), counted);
     }
 
     // The snapshot keeps an address at its cap, keyed so that the file holds no address.
@@ -496,9 +550,10 @@ mod tests {
         assert_eq!(sent(&RateLimiting::max()), 100);
     }
 
-    // A snapshot saved before the per-address limit existed still loads.
+    // A snapshot saved before the per-address limit, or the one of browser sessions, existed still
+    // loads.
     #[test]
-    fn load_a_snapshot_without_the_email_limit() {
+    fn load_a_snapshot_without_the_newer_limits() {
         use crate::context::RateLimiting;
 
         let dir = tempfile::tempdir().unwrap();
@@ -520,6 +575,11 @@ mod tests {
         ] {
             json.as_object_mut().unwrap().remove(limit).unwrap();
         }
+        json["user"]
+            .as_object_mut()
+            .unwrap()
+            .remove("session_requests")
+            .unwrap();
         std::fs::write(&snapshot_path, json.to_string()).unwrap();
 
         let restored = RateLimiting::default();
