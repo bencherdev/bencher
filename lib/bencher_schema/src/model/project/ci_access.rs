@@ -120,6 +120,13 @@ impl QueryCiAccess {
         self.issuer == *issuer && self.repository_id == repository_id
     }
 
+    pub(super) fn get(conn: &mut DbConnection, id: CiAccessId) -> QueryResult<Self> {
+        schema::ci_access::table
+            .find(id)
+            .select(Self::as_select())
+            .first(conn)
+    }
+
     /// The project's access with this UUID, live or ended.
     pub fn from_uuid(
         conn: &mut DbConnection,

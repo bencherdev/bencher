@@ -11,8 +11,8 @@ use bencher_json::{
     JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken,
     OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource,
     OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectKeyUuid, ProjectUuid,
-    ReportUuid, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid,
-    VersionUuid,
+    ReportUuid, RepositoryUrl, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid,
+    UserUuid, VariantUuid, VersionUuid,
     organization::member,
     system::config::{JsonOAuthServer, JsonSmtp},
 };
@@ -22,7 +22,7 @@ use bencher_schema::{
     model::{
         project::{
             ci_access::{CiAccessId, InsertCiToken},
-            project_setup::{SetupProgress, SetupRefusal, SetupRequest},
+            project_setup::{QueryProjectSetup, SetupProgress, SetupRefusal, SetupRequest},
         },
         stored_json::StoredJson,
         user::{
@@ -507,6 +507,46 @@ pub fn seed_ci_token(server: &TestServer, project: ProjectUuid, user: UserUuid) 
         .execute(&mut conn)
         .expect("Failed to insert a CI token");
     token
+}
+
+/// A setup that the user approves now for the project, with `main` as its default branch, before it is
+/// written. A checkout with no remote has no repository.
+#[expect(clippy::expect_used, reason = "test helper reading IDs")]
+pub fn setup_approval(
+    server: &TestServer,
+    project: &TestProject,
+    user: &TestUser,
+    repository: Option<&str>,
+) -> QueryProjectSetup {
+    let conn = &mut server.db_conn();
+    let url: Option<RepositoryUrl> = repository.map(|url| url.parse().expect("Invalid repository"));
+    let now = server.now();
+    QueryProjectSetup {
+        project_id: schema::project::table
+            .filter(schema::project::uuid.eq(project.uuid))
+            .select(schema::project::id)
+            .first(conn)
+            .expect("No project"),
+        repository: url.as_ref().map(RepositoryUrl::key),
+        repository_url: url,
+        repository_id: None,
+        default_branch: Some("main".parse().expect("Invalid branch")),
+        directory: None,
+        push: Some(true),
+        agent: None,
+        user_id: schema::user::table
+            .filter(schema::user::uuid.eq(user.uuid))
+            .select(schema::user::id)
+            .first(conn)
+            .expect("No user"),
+        grant_id: None,
+        wanted: None,
+        install_requested: None,
+        installed: None,
+        approved: now,
+        progress: SetupProgress::start(now),
+        modified: now,
+    }
 }
 
 /// The progress of a setup that began at `started`, has come as far as one can, and was closed by the
