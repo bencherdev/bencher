@@ -309,6 +309,17 @@ impl ApiContext {
         Ok(GitHubLinking::Unavailable)
     }
 
+    /// Whether the server may use its GitHub: github.com always, and a GitHub Enterprise Server
+    /// while an organization on the server holds a valid license.
+    #[cfg(feature = "plus")]
+    pub async fn has_github_license(
+        &self,
+        host: &bencher_github_client::GitHubHost,
+    ) -> Result<bool, HttpError> {
+        Ok(host.is_github_com()
+            || any_valid_license(public_conn!(self), &self.licensor, self.clock.now())?)
+    }
+
     /// Refuse a GitHub feature on a GitHub Enterprise Server while no organization on the server
     /// holds a valid license (402).
     #[cfg(feature = "plus")]
@@ -316,18 +327,22 @@ impl ApiContext {
         &self,
         host: &bencher_github_client::GitHubHost,
     ) -> Result<(), HttpError> {
-        if host.is_github_com()
-            || any_valid_license(public_conn!(self), &self.licensor, self.clock.now())?
-        {
+        if self.has_github_license(host).await? {
             Ok(())
         } else {
-            Err(crate::error::api_error(
-                crate::error::ErrorCode::EnterprisePlanRequired,
-                format!(
-                    "This server's GitHub is the GitHub Enterprise Server at ({host}), which needs a valid Bencher Plus Enterprise license for at least one organization on the server."
-                ),
-            ))
+            Err(Self::github_license_missing(host))
         }
+    }
+
+    /// The refusal of a GitHub feature for want of a license.
+    #[cfg(feature = "plus")]
+    pub fn github_license_missing(host: &bencher_github_client::GitHubHost) -> HttpError {
+        crate::error::api_error(
+            crate::error::ErrorCode::EnterprisePlanRequired,
+            format!(
+                "This server's GitHub is the GitHub Enterprise Server at ({host}), which needs a valid Bencher Plus Enterprise license for at least one organization on the server."
+            ),
+        )
     }
 
     #[cfg(feature = "plus")]

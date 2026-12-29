@@ -1,0 +1,2098 @@
+#![cfg(feature = "plus")]
+#![expect(
+    clippy::expect_used,
+    clippy::tests_outside_test_module,
+    reason = "integration test file"
+)]
+//! Integration tests for the CI access of a project's GitHub repository.
+
+use std::{sync::Arc, time::Duration};
+
+use bencher_api_tests::{
+    LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
+    github::{
+        self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, key_set, run_out,
+    },
+    helpers::{github_client, grant_project_role, seed_oauth_grant, set_visibility},
+    session_cookie,
+};
+use bencher_json::{
+    DateTime, GitHubInstallationId, GitHubRepositoryId, OAuthClientId, SessionToken,
+    project::{
+        Visibility,
+        ci::{CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonProjectCi},
+        github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+    },
+};
+use bencher_rbac::project::Role;
+use bencher_schema::{
+    context::RateLimiting,
+    model::{
+        project::{
+            ProjectId,
+            ci_access::{CiGrant, NoCiGrant, QueryCiAccess},
+            linked_repository::QueryLinkedRepository,
+        },
+        user::UserId,
+    },
+    schema,
+};
+use diesel::{
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    SelectableHelper as _,
+};
+use http::StatusCode;
+use reqwest::Method;
+
+/// Long past, so only the server's own clock can say what is fresh.
+const NOW: i64 = 1_789_344_000;
+const DAY: i64 = 24 * 60 * 60;
+const CONSOLE_URL: &str = "https://bencher.example.com";
+const INSTALLATION: u64 = 2048;
+const REPOSITORY: u64 = 4096;
+const OTHER_REPOSITORY: u64 = 4097;
+const OWNER: u64 = 1024;
+const OTHER_OWNER: u64 = 1025;
+const NAME: &str = "octo-cat/repo";
+const OTHER_NAME: &str = "octo-cat/other";
+const RENAMED: &str = "octo-cat/renamed";
+const TRANSFERRED: &str = "hubot/repo";
+const MINT: &str = "POST /github/app/installations/2048/access_tokens HTTP/1.1";
+const KEYS: &str = "GET /github/.well-known/jwks HTTP/1.1";
+const READ: &str = "GET /github/repos/octo-cat/repo HTTP/1.1";
+const READ_OTHER: &str = "GET /github/repos/octo-cat/other HTTP/1.1";
+/// How long the server waits for GitHub, where a test holds GitHub's answer.
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+struct Setup {
+    server: TestServer,
+    clock: TestClock,
+    github: GitHubServer,
+    /// An organization Leader, who is no server admin.
+    leader: TestUser,
+    org: TestOrg,
+    project: TestProject,
+}
+
+/// A server with the GitHub App and a console of its own, whose GitHub answers with `answers` in
+/// turn, once it has given its signing keys.
+async fn setup(answers: Vec<(u16, String)>) -> Setup {
+    let answers = answers
+        .into_iter()
+        .map(|(status, body)| (status, Vec::new(), body))
+        .collect();
+    setup_with(answers, |_| TestServerOptions::default()).await
+}
+
+async fn setup_with<F>(answers: Vec<Answer>, options: F) -> Setup
+where
+    F: FnOnce(&url::Url) -> TestServerOptions,
+{
+    let (status, keys) = signing_keys();
+    let answers = std::iter::once((status, Vec::new(), keys))
+        .chain(answers)
+        .collect();
+    let github = GitHubServer::start_with_headers(answers).await;
+    let clock = TestClock::new(at(NOW));
+    let options = options(&github.base());
+    let server = TestServer::new_with_options(TestServerOptions {
+        clock: Some(clock.clock()),
+        console_url: Some(
+            options
+                .console_url
+                .unwrap_or_else(|| CONSOLE_URL.parse().expect("Invalid console URL")),
+        ),
+        github_client: options
+            .github_client
+            .or_else(|| Some(github_client().with_base_url(github.base()))),
+        github_app: options
+            .github_app
+            .or_else(|| Some(Arc::new(github::app(github.base())))),
+        github_actions: options
+            .github_actions
+            .or_else(|| Some(Arc::new(github::actions(github.base())))),
+        ..options
+    })
+    .await;
+    // The first user is a server admin, who may do anything.
+    server.signup("Admin User", "admin@example.com").await;
+    let leader = server.signup("Leader User", "leader@example.com").await;
+    let org = server.create_org(&leader, "CI Org").await;
+    let project = server.create_project(&leader, &org, "CI Project").await;
+    Setup {
+        server,
+        clock,
+        github,
+        leader,
+        org,
+        project,
+    }
+}
+
+impl Setup {
+    /// A PUT from the console, in a session that the leader signed in to now.
+    async fn put(&self, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        put_to(&self.server, &self.project, &self.leader, body).await
+    }
+
+    async fn put_ok(&self, body: serde_json::Value) -> JsonCiAccess {
+        let (status, json) = self.put(body).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        serde_json::from_value(json).expect("Invalid CI access")
+    }
+
+    async fn remove(&self) {
+        let response = self
+            .server
+            .client
+            .delete(self.server.api_url(&ci_path(&self.project)))
+            .headers(self.server.fresh_session(&self.leader))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT, "remove");
+    }
+
+    /// What a GET by the leader's API key shows.
+    async fn shown(&self) -> Option<JsonCiAccess> {
+        let response = bearer_request(
+            &self.server,
+            Method::GET,
+            &ci_path(&self.project),
+            &self.leader.token,
+        )
+        .send()
+        .await
+        .expect("Request failed");
+        assert_eq!(response.status(), StatusCode::OK, "view");
+        response
+            .json::<JsonProjectCi>()
+            .await
+            .expect("Invalid body")
+            .access
+    }
+
+    fn project_id(&self) -> ProjectId {
+        schema::project::table
+            .filter(schema::project::uuid.eq(self.project.uuid))
+            .select(schema::project::id)
+            .first(&mut self.server.db_conn())
+            .expect("No project")
+    }
+
+    fn leader_id(&self) -> UserId {
+        schema::user::table
+            .filter(schema::user::uuid.eq(self.leader.uuid))
+            .select(schema::user::id)
+            .first(&mut self.server.db_conn())
+            .expect("No user")
+    }
+
+    /// Every access of the project, oldest first.
+    fn accesses(&self) -> Vec<QueryCiAccess> {
+        schema::ci_access::table
+            .filter(schema::ci_access::project_id.eq(self.project_id()))
+            .order(schema::ci_access::id)
+            .select(QueryCiAccess::as_select())
+            .load(&mut self.server.db_conn())
+            .expect("Failed to read the accesses")
+    }
+
+    fn newest(&self) -> QueryCiAccess {
+        self.accesses().pop().expect("No access")
+    }
+
+    fn linked(&self) -> Option<QueryLinkedRepository> {
+        schema::linked_repository::table
+            .filter(schema::linked_repository::project_id.eq(self.project_id()))
+            .select(QueryLinkedRepository::as_select())
+            .first(&mut self.server.db_conn())
+            .optional()
+            .expect("Failed to read the link")
+    }
+
+    /// A link as it is stored, with no request.
+    fn link(&self, repository: u64, full_name: &str) {
+        self.server.link_repository(
+            &self.project,
+            &self.leader,
+            INSTALLATION,
+            repository,
+            full_name,
+        );
+    }
+
+    /// A link through the API, which a CLI sign-in may make.
+    async fn put_link(
+        &self,
+        token: &str,
+        repository: u64,
+        full_name: &str,
+    ) -> (StatusCode, String) {
+        let key = self.server.token_key();
+        let state = key
+            .new_github_state(self.clock.now(), 600, self.leader.uuid, self.project.uuid)
+            .expect("Failed to create a state");
+        let state = key
+            .validate_github_state(&state, self.clock.now())
+            .expect("Invalid state");
+        let grant = key
+            .new_github_grant(
+                self.clock.now(),
+                600,
+                &state,
+                GitHubInstallationId::try_from(INSTALLATION).expect("Invalid installation"),
+                GitHubRepositoryId::try_from(repository).expect("Invalid repository"),
+                full_name.parse().expect("Invalid name"),
+            )
+            .expect("Failed to create a grant");
+        let response = bearer_request(
+            &self.server,
+            Method::PUT,
+            &github_path(&self.project),
+            token,
+        )
+        .json(&serde_json::json!({ "grant": grant }))
+        .send()
+        .await
+        .expect("Request failed");
+        let status = response.status();
+        (status, response.text().await.expect("Failed to read"))
+    }
+
+    async fn unlink(&self, token: &str) {
+        let response = bearer_request(
+            &self.server,
+            Method::DELETE,
+            &github_path(&self.project),
+            token,
+        )
+        .send()
+        .await
+        .expect("Request failed");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT, "unlink");
+    }
+
+    /// A job gets a token through the newest access.
+    fn use_access(&self) {
+        diesel::update(schema::ci_access::table.find(self.newest().id))
+            .set(schema::ci_access::last_used.eq(self.clock.now()))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to use the access");
+    }
+
+    /// The newest access is as old as if it was given `seconds` earlier.
+    fn age_access(&self, seconds: i64) {
+        diesel::update(schema::ci_access::table.find(self.newest().id))
+            .set(schema::ci_access::created.eq(at(self.clock.now().timestamp() - seconds)))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to age the access");
+    }
+
+    async fn deliver(&self, event: &str, body: serde_json::Value) {
+        let body = body.to_string();
+        let response = self
+            .server
+            .github_webhook(event, Some(&github_signature(&body)), &body)
+            .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED, "{body}");
+    }
+
+    async fn uninstall(&self) {
+        self.deliver("installation", installation_event("deleted"))
+            .await;
+    }
+
+    /// An access of a private repository, whose link has just come, so nothing has proved it.
+    async fn link_and_give(&self) {
+        self.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+        self.link(REPOSITORY, NAME);
+    }
+
+    /// The Bencher CLI's sign-in of the leader.
+    fn cli_sign_in(&self) -> String {
+        let grant = seed_oauth_grant(
+            &self.server,
+            &self.leader,
+            &"user".parse().expect("Invalid scope"),
+            &"http://localhost:6610".parse().expect("Invalid resource"),
+            None,
+            self.clock.now(),
+        );
+        diesel::update(schema::oauth_grant::table.filter(schema::oauth_grant::uuid.eq(grant.uuid)))
+            .set(schema::oauth_grant::client_id.eq(OAuthClientId::bencher_cli()))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to make the sign-in the CLI's");
+        grant.access_token.as_ref().to_owned()
+    }
+
+    async fn request_lines(self) -> Vec<String> {
+        self.github
+            .received()
+            .await
+            .iter()
+            .map(|received| Received::request_line(received).to_owned())
+            .collect()
+    }
+}
+
+async fn put_to(
+    server: &TestServer,
+    project: &TestProject,
+    user: &TestUser,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let response = server
+        .client
+        .put(server.api_url(&ci_path(project)))
+        .headers(server.fresh_session(user))
+        .json(&body)
+        .send()
+        .await
+        .expect("Request failed");
+    let status = response.status();
+    (status, response.json().await.expect("Invalid body"))
+}
+
+fn bearer_request(
+    server: &TestServer,
+    method: Method,
+    path: &str,
+    token: &str,
+) -> reqwest::RequestBuilder {
+    server.client.request(method, server.api_url(path)).header(
+        bencher_json::AUTHORIZATION,
+        bencher_json::bearer_header(token),
+    )
+}
+
+fn ci_path(project: &TestProject) -> String {
+    format!("/v0/projects/{}/ci", project.slug)
+}
+
+fn github_path(project: &TestProject) -> String {
+    format!("/v0/projects/{}/github", project.slug)
+}
+
+fn at(timestamp: i64) -> DateTime {
+    DateTime::try_from(timestamp).expect("Invalid timestamp")
+}
+
+/// What the page sends: the name alone.
+fn name_alone(full_name: &str) -> serde_json::Value {
+    serde_json::json!({ "repository": full_name })
+}
+
+fn with_ids(full_name: &str, repository: u64, owner: u64) -> serde_json::Value {
+    serde_json::json!({
+        "repository": full_name,
+        "repository_id": repository,
+        "owner_id": owner,
+    })
+}
+
+/// The dialog of Change repository.
+fn replacing(body: serde_json::Value) -> serde_json::Value {
+    with(body, "replace", true.into())
+}
+
+fn with(mut body: serde_json::Value, field: &str, value: serde_json::Value) -> serde_json::Value {
+    body.as_object_mut()
+        .expect("An object")
+        .insert(field.to_owned(), value);
+    body
+}
+
+fn without(mut body: serde_json::Value, field: &str) -> serde_json::Value {
+    body.as_object_mut().expect("An object").remove(field);
+    body
+}
+
+fn signing_keys() -> (u16, String) {
+    key_set(&[Issuer::new("key").jwk()])
+}
+
+fn split(full_name: &str) -> (&str, &str) {
+    full_name.split_once('/').expect("Invalid name")
+}
+
+/// GitHub shows the repository to anyone.
+fn public(id: u64, owner_id: u64, full_name: &str) -> (u16, String) {
+    let (login, name) = split(full_name);
+    let body = serde_json::json!({
+        "id": id,
+        "name": name,
+        "owner": { "login": login, "id": owner_id },
+        "private": false,
+    });
+    (200, body.to_string())
+}
+
+/// GitHub's answer for a private repository, and for none.
+fn private() -> (u16, String) {
+    (404, r#"{"message": "Not Found"}"#.to_owned())
+}
+
+/// A token for the linked repository, which names it as it is now.
+fn minted(id: u64, owner_id: u64, full_name: &str) -> (u16, String) {
+    let (login, name) = split(full_name);
+    let body = serde_json::json!({
+        "token": "read-token-marker",
+        "expires_at": "2099-01-01T00:00:00Z",
+        "repositories": [{ "id": id, "name": name, "owner": { "login": login, "id": owner_id } }],
+    });
+    (201, body.to_string())
+}
+
+fn installation_event(action: &str) -> serde_json::Value {
+    serde_json::json!({
+        "action": action,
+        "installation": { "id": INSTALLATION },
+        "sender": { "login": "octo-cat" },
+    })
+}
+
+fn repositories_event(action: &str, installation: u64, ids: &[u64]) -> serde_json::Value {
+    let repositories: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({ "id": id, "name": "repo", "full_name": NAME }))
+        .collect();
+    let (added, removed) = if action == "added" {
+        (repositories, Vec::new())
+    } else {
+        (Vec::new(), repositories)
+    };
+    serde_json::json!({
+        "action": action,
+        "installation": { "id": installation },
+        "repository_selection": "selected",
+        "repositories_added": added,
+        "repositories_removed": removed,
+        "requester": null,
+        "sender": { "login": "octo-cat" },
+    })
+}
+
+/// The repository's ID, its owner's ID, and its name, as an access has them.
+fn repository_of(access: &QueryCiAccess) -> (u64, u64, String) {
+    (
+        access.repository_id.into(),
+        access.owner_id.into(),
+        access.full_name.to_string(),
+    )
+}
+
+fn error_code(json: &serde_json::Value) -> &str {
+    json["error_code"].as_str().unwrap_or_default()
+}
+
+fn message(json: &serde_json::Value) -> &str {
+    json["message"].as_str().unwrap_or_default()
+}
+
+// Kills a change of an access by a credential that outlives a browser session, by an old session,
+// or by a user who may not manage the project, a removal that asks for a fresh sign-in, and a read
+// that a CLI sign-in or an API key cannot make.
+#[tokio::test]
+async fn only_a_fresh_session_of_a_manager_changes_an_access() {
+    let setup = setup(vec![public(REPOSITORY, OWNER, NAME)]).await;
+    let Setup {
+        server,
+        leader,
+        org,
+        project,
+        ..
+    } = &setup;
+    let other = server.create_project(leader, org, "Other Project").await;
+    for project in [project, &other] {
+        set_visibility(server, project, Visibility::Private);
+    }
+    let manager = server.signup("Other Manager", "other@example.com").await;
+    let developer = server.signup("Developer", "developer@example.com").await;
+    grant_project_role(server, &manager, other.slug.as_ref(), Role::Maintainer);
+    grant_project_role(server, &developer, project.slug.as_ref(), Role::Developer);
+    let project_key = server.create_project_key(leader, project, "Key").await;
+    let cli = setup.cli_sign_in();
+    let user_key: &str = &leader.token;
+    let path = ci_path(project);
+    let in_session = |method: Method, user: &TestUser, age: i64| {
+        let session = server.session_at(user, at(NOW - age));
+        server
+            .client
+            .request(method, server.api_url(&path))
+            .header("Cookie", session_cookie(&session))
+            .header("Sec-Fetch-Site", "same-origin")
+            .json(&name_alone(NAME))
+    };
+    let sent = async |request: reqwest::RequestBuilder| {
+        let response = request.send().await.expect("Request failed");
+        let status = response.status();
+        let json: serde_json::Value = response.json().await.unwrap_or_default();
+        (status, error_code(&json).to_owned())
+    };
+    let refused = |status: StatusCode, code: &str| (status, code.to_owned());
+
+    for method in [Method::PUT, Method::DELETE] {
+        for token in [cli.as_str(), user_key] {
+            let request =
+                bearer_request(server, method.clone(), &path, token).json(&name_alone(NAME));
+            assert_eq!(
+                sent(request).await,
+                refused(StatusCode::FORBIDDEN, "session_required"),
+                "{method}"
+            );
+        }
+        // A project key is no user's credential.
+        let request = bearer_request(server, method.clone(), &path, project_key.key.as_ref())
+            .json(&name_alone(NAME));
+        assert_eq!(
+            sent(request).await,
+            refused(StatusCode::UNAUTHORIZED, "invalid_credential"),
+            "{method}"
+        );
+        for user in [&manager, &developer] {
+            assert_eq!(
+                sent(in_session(method.clone(), user, 0)).await,
+                refused(StatusCode::NOT_FOUND, "project_not_found"),
+                "{method}"
+            );
+        }
+    }
+    assert_eq!(
+        sent(in_session(Method::PUT, leader, 11 * 60)).await,
+        refused(StatusCode::FORBIDDEN, "fresh_sign_in")
+    );
+    assert_eq!(setup.accesses(), []);
+
+    let (status, _) = sent(in_session(Method::PUT, leader, 9 * 60)).await;
+    assert_eq!(status, StatusCode::OK);
+    for token in [cli.as_str(), user_key] {
+        let (status, _) = sent(bearer_request(server, Method::GET, &path, token)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert_eq!(
+        sent(in_session(Method::GET, &developer, 0)).await,
+        refused(StatusCode::NOT_FOUND, "project_not_found")
+    );
+    let (status, _) = sent(in_session(Method::DELETE, leader, 11 * 60)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(setup.newest().end_reason, Some(CiAccessEnd::Removed));
+}
+
+// Kills a session that cannot change an access once its person signed in again, and an old token of
+// the session that still can.
+#[tokio::test]
+async fn an_access_takes_only_the_new_token_after_a_fresh_sign_in() {
+    let log = LogCapture::default();
+    let logger = log.logger();
+    let (status, body) = public(REPOSITORY, OWNER, NAME);
+    let setup = setup_with(vec![(status, Vec::new(), body)], |_| TestServerOptions {
+        log: Some(logger),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let Setup {
+        server,
+        clock,
+        leader,
+        project,
+        ..
+    } = &setup;
+    let send = async |method: Method, session: &SessionToken| {
+        let response = server
+            .client
+            .request(method, server.api_url(&ci_path(project)))
+            .header("Cookie", session_cookie(session))
+            .header("Sec-Fetch-Site", "same-origin")
+            .json(&name_alone(NAME))
+            .send()
+            .await
+            .expect("Request failed");
+        let status = response.status();
+        let json: serde_json::Value = response.json().await.unwrap_or_default();
+        (status, error_code(&json).to_owned())
+    };
+    let old = server.session(leader);
+    clock.advance(11 * 60);
+    assert_eq!(
+        send(Method::PUT, &old).await,
+        (StatusCode::FORBIDDEN, "fresh_sign_in".to_owned())
+    );
+
+    let new = server.sign_in_again(&old, &log).await;
+
+    let dead = (StatusCode::UNAUTHORIZED, "invalid_credential".to_owned());
+    assert_eq!(send(Method::PUT, &old).await, dead);
+    assert_eq!(setup.accesses(), []);
+    assert_eq!(send(Method::PUT, &new).await.0, StatusCode::OK);
+    assert_eq!(send(Method::DELETE, &old).await, dead);
+    assert_eq!(setup.newest().ended, None);
+    assert_eq!(send(Method::DELETE, &new).await.0, StatusCode::NO_CONTENT);
+}
+
+// Kills a grant that spends none of the limit that a new key does.
+#[tokio::test]
+async fn a_grant_spends_the_limit_of_a_new_credential() {
+    let setup = setup_with(vec![], |_| TestServerOptions {
+        rate_limiting: Some(RateLimiting::default()),
+        // Each request is then refused before it reaches GitHub.
+        console_url: Some("http://localhost:3000".parse().expect("Invalid URL")),
+        ..TestServerOptions::default()
+    })
+    .await;
+
+    let mut statuses = Vec::new();
+    for _ in 0..5 {
+        statuses.push(setup.put(name_alone(NAME)).await.0);
+    }
+
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::CONFLICT,
+            StatusCode::CONFLICT,
+            StatusCode::CONFLICT,
+            StatusCode::CONFLICT,
+            StatusCode::TOO_MANY_REQUESTS,
+        ]
+    );
+}
+
+// Kills an answer that leaves out or mixes up a field of the access, an access shown after a person
+// removed it, a removal that fails with nothing to remove, and one that stops being shown for any
+// other reason.
+#[tokio::test]
+async fn a_get_shows_the_access_and_why_it_ended() {
+    let setup = setup(vec![
+        public(REPOSITORY, OWNER, NAME),
+        public(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+    ])
+    .await;
+    assert!(setup.shown().await.is_none());
+    setup.remove().await;
+
+    let given = setup.put_ok(name_alone(NAME)).await;
+
+    let shown = setup.shown().await.expect("No access");
+    for access in [&given, &shown] {
+        assert_eq!(access.uuid, setup.newest().uuid);
+        assert_eq!(access.repository.to_string(), NAME);
+        assert_eq!(access.url.as_str(), format!("https://github.com/{NAME}"));
+        assert_eq!(access.user.uuid, setup.leader.uuid);
+        assert_eq!(access.created, at(NOW));
+        assert_eq!(access.expiration, Some(at(NOW + 7 * DAY)));
+        assert_eq!((access.proven, access.last_used), (None, None));
+        assert_eq!((access.ended, access.end_reason), (None, None));
+        assert!(!access.suspended);
+    }
+
+    // Past its 7 days it is shown as it is, so the page can say why CI stopped.
+    setup.age_access(8 * DAY);
+    let unused = setup.shown().await.expect("No access");
+    assert_eq!(unused.expiration, Some(at(NOW - DAY)));
+    assert_eq!(unused.ended, None);
+
+    setup.use_access();
+    let used = setup.shown().await.expect("No access");
+    assert_eq!((used.expiration, used.last_used), (None, Some(at(NOW))));
+
+    // The link of another repository says nothing of this access.
+    for (repository, suspended) in [(OTHER_REPOSITORY, false), (REPOSITORY, true)] {
+        setup.link(repository, NAME);
+        setup
+            .deliver("installation", installation_event("suspend"))
+            .await;
+        let shown = setup.shown().await.expect("No access");
+        assert_eq!(shown.suspended, suspended, "{repository}");
+        assert_eq!(shown.ended, None, "{repository}");
+    }
+    setup.uninstall().await;
+    let ended = setup.shown().await.expect("No access");
+    assert_eq!(
+        (ended.suspended, ended.ended, ended.end_reason),
+        (false, Some(at(NOW)), Some(CiAccessEnd::Uninstalled))
+    );
+
+    // Change repository: only the new one is shown, and once it is removed, none is.
+    setup.put_ok(replacing(name_alone(OTHER_NAME))).await;
+    assert_eq!(
+        setup
+            .shown()
+            .await
+            .map(|access| access.repository.to_string()),
+        Some(OTHER_NAME.to_owned())
+    );
+    setup.remove().await;
+    setup.remove().await;
+    assert!(setup.shown().await.is_none());
+}
+
+// Kills a project whose newest row was replaced shown as its access.
+#[tokio::test]
+async fn a_replaced_access_is_not_shown() {
+    let setup = setup(vec![public(REPOSITORY, OWNER, NAME)]).await;
+    setup.put_ok(name_alone(NAME)).await;
+    diesel::update(schema::ci_access::table)
+        .set((
+            schema::ci_access::ended.eq(at(NOW)),
+            schema::ci_access::end_reason.eq(CiAccessEnd::Replaced),
+        ))
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to end the access");
+
+    assert!(setup.shown().await.is_none());
+}
+
+// The press that links a repository sends the link first and then the grant. Kills a private
+// repository that the app shows and that still needs its IDs in the request, a grant by the link's
+// own request, and an access that the link does not prove.
+#[tokio::test]
+async fn a_link_and_then_a_grant_give_a_proven_access() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
+    let cli = setup.cli_sign_in();
+
+    let (status, body) = setup.put_link(&cli, REPOSITORY, NAME).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(setup.accesses(), []);
+    let access = setup.put_ok(name_alone(NAME)).await;
+
+    assert_eq!(access.proven, Some(at(NOW)));
+    let stored = setup.newest();
+    assert_eq!(repository_of(&stored), (REPOSITORY, OWNER, NAME.to_owned()));
+    assert_eq!(stored.user_id, setup.leader_id());
+    assert_eq!(setup.request_lines().await, [KEYS, MINT]);
+}
+
+// Kills a grant that moves a project from the repository that holds it, by its link or by its
+// access, when the person did not see that repository, one that changes anything on a refusal, and a
+// Change repository that leaves the old link or the old access.
+#[tokio::test]
+async fn only_a_replacing_grant_moves_a_project() {
+    for by_link in [true, false] {
+        let answers = if by_link {
+            // Each PUT asks the app about the link first, which is another repository's.
+            vec![
+                minted(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+                public(REPOSITORY, OWNER, NAME),
+                minted(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+            ]
+        } else {
+            vec![
+                public(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+                public(REPOSITORY, OWNER, NAME),
+            ]
+        };
+        let setup = setup(answers).await;
+        if by_link {
+            setup.link(OTHER_REPOSITORY, OTHER_NAME);
+        } else {
+            setup.put_ok(name_alone(OTHER_NAME)).await;
+        }
+        let before = setup.accesses();
+
+        let (status, json) = setup.put(name_alone(NAME)).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+        assert_eq!(error_code(&json), "ci_repository_mismatch");
+        for text in [OTHER_NAME, NAME, "Change repository"] {
+            assert!(message(&json).contains(text), "{json}");
+        }
+        assert_eq!(setup.accesses(), before);
+        assert_eq!(setup.linked().is_some(), by_link);
+
+        let access = setup.put_ok(replacing(name_alone(NAME))).await;
+        assert_eq!(access.repository.to_string(), NAME);
+        assert!(setup.linked().is_none());
+        let reasons: Vec<_> = setup
+            .accesses()
+            .iter()
+            .map(|access| access.end_reason)
+            .collect();
+        let expected: &[Option<CiAccessEnd>] = if by_link {
+            &[None]
+        } else {
+            &[Some(CiAccessEnd::Replaced), None]
+        };
+        assert_eq!(reasons, expected);
+    }
+}
+
+// Kills a Change repository that ends the old access or link before it knows that the server can
+// give the new one.
+#[tokio::test]
+async fn a_replacement_that_cannot_be_given_changes_nothing() {
+    let setup = setup(vec![
+        public(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+        minted(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+        private(),
+    ])
+    .await;
+    setup.put_ok(name_alone(OTHER_NAME)).await;
+    setup.link(OTHER_REPOSITORY, OTHER_NAME);
+    let before = setup.accesses();
+
+    let (status, json) = setup.put(replacing(name_alone(NAME))).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+    assert_eq!(error_code(&json), "ci_repository_unreadable");
+    assert_eq!(setup.accesses(), before);
+    let link = setup.linked().expect("No link");
+    assert_eq!(u64::from(link.repository_id), OTHER_REPOSITORY);
+    assert_eq!(link.full_name.to_string(), OTHER_NAME);
+}
+
+/// What the server knows about the repository after it asked its GitHub.
+async fn read(
+    setup: &Setup,
+    project_id: Option<ProjectId>,
+    approved: serde_json::Value,
+) -> Result<(u64, u64, String), NoCiGrant> {
+    let approved: JsonNewCiAccess = serde_json::from_value(approved).expect("Invalid body");
+    CiGrant::read(
+        setup.server.context(),
+        project_id,
+        setup.leader_id(),
+        &approved,
+    )
+    .await
+    .expect("Failed to read")
+    .map(|grant| {
+        assert_eq!(grant.user_id, setup.leader_id(), "who approved it");
+        assert_eq!(
+            &grant.issuer,
+            setup.server.context().github_actions.issuer(),
+            "the issuer"
+        );
+        (
+            grant.repository_id.into(),
+            grant.owner_id.into(),
+            grant.full_name.to_string(),
+        )
+    })
+}
+
+// Kills IDs from the request that win over the ones GitHub answers, that count without a real 404,
+// or of which one counts alone, a rename that is refused, and a repository of another owner that is
+// not, however the person approved its name.
+#[tokio::test]
+async fn github_says_which_repository_a_name_is() {
+    let moved = || {
+        Err(NoCiGrant::RepositoryMoved(
+            TRANSFERRED.parse().expect("A name"),
+        ))
+    };
+    let found = |id: u64, owner: u64, full_name: &str| Ok((id, owner, full_name.to_owned()));
+    for (what, approved, answer, expected) in [
+        (
+            "public",
+            name_alone(NAME),
+            public(REPOSITORY, OWNER, NAME),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "public, with other IDs",
+            with_ids(NAME, 7, 8),
+            public(REPOSITORY, OWNER, NAME),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "renamed",
+            with_ids(NAME, REPOSITORY, OWNER),
+            public(REPOSITORY, OWNER, RENAMED),
+            found(REPOSITORY, OWNER, RENAMED),
+        ),
+        (
+            "in another case",
+            name_alone("Octo-Cat/Repo"),
+            public(REPOSITORY, OWNER, NAME),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "transferred",
+            name_alone(NAME),
+            public(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+            moved(),
+        ),
+        (
+            "transferred, with the new owner's ID",
+            with_ids(NAME, REPOSITORY, OTHER_OWNER),
+            public(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+            moved(),
+        ),
+        (
+            "private, with IDs",
+            with_ids(NAME, REPOSITORY, OWNER),
+            private(),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "private",
+            name_alone(NAME),
+            private(),
+            Err(NoCiGrant::RepositoryUnreadable),
+        ),
+        (
+            "private, with the repository's ID alone",
+            without(with_ids(NAME, 7, 8), "owner_id"),
+            private(),
+            Err(NoCiGrant::RepositoryUnreadable),
+        ),
+        (
+            "private, with the owner's ID alone",
+            without(with_ids(NAME, 7, 8), "repository_id"),
+            private(),
+            Err(NoCiGrant::RepositoryUnreadable),
+        ),
+        (
+            "refused",
+            with_ids(NAME, REPOSITORY, OWNER),
+            (403, "{}".to_owned()),
+            Err(NoCiGrant::GitHubUnreachable),
+        ),
+        (
+            "rate limited",
+            with_ids(NAME, REPOSITORY, OWNER),
+            (429, "{}".to_owned()),
+            Err(NoCiGrant::GitHubUnreachable),
+        ),
+    ] {
+        let setup = setup(vec![answer]).await;
+
+        assert_eq!(read(&setup, None, approved).await, expected, "{what}");
+        let [keys, read]: [String; 2] = setup
+            .request_lines()
+            .await
+            .try_into()
+            .expect("Wrong request count");
+        assert_eq!(keys, KEYS, "{what}");
+        assert!(read.eq_ignore_ascii_case(READ), "{what}: {read}");
+    }
+}
+
+// Kills IDs from the request that count when GitHub does not answer in time.
+#[tokio::test]
+async fn a_read_with_no_answer_gives_no_access() {
+    let (status, body) = private();
+    let setup = setup_with(vec![(status, vec![(HOLD, String::new())], body)], |base| {
+        TestServerOptions {
+            github_actions: Some(Arc::new(
+                github::actions(base.clone())
+                    .with_timeout(TIMEOUT)
+                    .expect("Failed to set the timeout"),
+            )),
+            ..TestServerOptions::default()
+        }
+    })
+    .await;
+
+    let (read, ()) = tokio::join!(
+        read(&setup, None, with_ids(NAME, REPOSITORY, OWNER)),
+        async {
+            setup.github.until_held().await;
+            run_out(TIMEOUT).await;
+        }
+    );
+
+    assert_eq!(read, Err(NoCiGrant::GitHubUnreachable));
+}
+
+// Kills an access that the server gives while it cannot check any job's token.
+#[tokio::test]
+async fn a_server_that_cannot_read_the_keys_gives_no_access() {
+    // This GitHub shows the repository, and not its keys.
+    let keyless = GitHubServer::start(vec![
+        (500, "{}".to_owned()),
+        public(REPOSITORY, OWNER, NAME),
+    ])
+    .await;
+    let setup = setup_with(Vec::new(), |_| TestServerOptions {
+        github_actions: Some(Arc::new(github::actions(keyless.base()))),
+        ..TestServerOptions::default()
+    })
+    .await;
+
+    let (status, json) = setup.put(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(error_code(&json), "github_unreachable");
+    assert!(message(&json).contains("API key"), "{json}");
+    assert_eq!(setup.accesses(), []);
+}
+
+// Kills a link that says nothing of a private repository, also when the person approved the name
+// that it had until now, one read in place of the repository that the person approved, also when only
+// its owner is another one, one that fails the grant when GitHub refuses its token, one that is read
+// while it is disconnected, and an older name that the link keeps.
+#[tokio::test]
+async fn a_link_shows_a_private_repository() {
+    let linked = |id: u64, owner: u64, full_name: &str| Ok((id, owner, full_name.to_owned()));
+    for (what, link, approved, answers, expected, name, lines) in [
+        (
+            "its own name",
+            NAME,
+            "Octo-Cat/Repo",
+            vec![minted(REPOSITORY, OWNER, NAME)],
+            linked(REPOSITORY, OWNER, NAME),
+            NAME,
+            vec![KEYS, MINT],
+        ),
+        (
+            "renamed, and approved by the new name",
+            OTHER_NAME,
+            NAME,
+            vec![minted(REPOSITORY, OWNER, NAME)],
+            linked(REPOSITORY, OWNER, NAME),
+            NAME,
+            vec![KEYS, MINT],
+        ),
+        (
+            "renamed, and approved by the old name",
+            NAME,
+            NAME,
+            vec![minted(REPOSITORY, OWNER, RENAMED), private()],
+            linked(REPOSITORY, OWNER, RENAMED),
+            RENAMED,
+            vec![KEYS, MINT, READ],
+        ),
+        (
+            "transferred, and approved by the old name",
+            NAME,
+            NAME,
+            vec![minted(REPOSITORY, OTHER_OWNER, TRANSFERRED), private()],
+            Err(NoCiGrant::RepositoryMoved(
+                TRANSFERRED.parse().expect("A name"),
+            )),
+            TRANSFERRED,
+            vec![KEYS, MINT, READ],
+        ),
+        (
+            "renamed, and approved by a name that it never had",
+            OTHER_NAME,
+            NAME,
+            vec![minted(REPOSITORY, OWNER, RENAMED), private()],
+            Err(NoCiGrant::LinkedByAnotherName),
+            RENAMED,
+            vec![KEYS, MINT, READ],
+        ),
+        (
+            "public, renamed, and approved by the old name",
+            NAME,
+            NAME,
+            vec![
+                minted(REPOSITORY, OWNER, RENAMED),
+                public(REPOSITORY, OWNER, RENAMED),
+            ],
+            linked(REPOSITORY, OWNER, RENAMED),
+            RENAMED,
+            vec![KEYS, MINT, READ],
+        ),
+        (
+            "a mint that GitHub refuses",
+            NAME,
+            NAME,
+            vec![private(), public(REPOSITORY, OWNER, NAME)],
+            linked(REPOSITORY, OWNER, NAME),
+            NAME,
+            vec![KEYS, MINT, READ],
+        ),
+    ] {
+        let setup = setup(answers).await;
+        setup.link(REPOSITORY, link);
+
+        let read = read(&setup, Some(setup.project_id()), name_alone(approved)).await;
+
+        assert_eq!(read, expected, "{what}");
+        let stored = setup.linked().expect("No link");
+        assert_eq!(stored.full_name.to_string(), name, "{what}");
+        assert_eq!(setup.request_lines().await, lines, "{what}");
+    }
+
+    let setup = setup(vec![private()]).await;
+    setup.link(REPOSITORY, NAME);
+    setup.uninstall().await;
+    assert_eq!(
+        read(&setup, Some(setup.project_id()), name_alone(NAME)).await,
+        Err(NoCiGrant::RepositoryUnreadable)
+    );
+    assert_eq!(setup.request_lines().await, [KEYS, READ]);
+}
+
+// The repository is private, and the request has its IDs, as the project's own rows give them. Kills
+// a grant by a name that the app has just seen go, one to a new owner whose name the person did not
+// approve, one by the old name of the linked repository or by a name it never had, a link that
+// speaks for another repository's ID or before GitHub's own answer, and IDs that count for nothing
+// because the app did not answer.
+#[tokio::test]
+async fn a_link_names_the_claimed_repository_as_it_is_now() {
+    let found = |id: u64, owner: u64, full_name: &str| Ok((id, owner, full_name.to_owned()));
+    for (what, linked, linked_as, mint, answer, expected) in [
+        (
+            "renamed",
+            REPOSITORY,
+            NAME,
+            minted(REPOSITORY, OWNER, RENAMED),
+            private(),
+            found(REPOSITORY, OWNER, RENAMED),
+        ),
+        (
+            "transferred",
+            REPOSITORY,
+            NAME,
+            minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+            private(),
+            Err(NoCiGrant::RepositoryMoved(
+                TRANSFERRED.parse().expect("A name"),
+            )),
+        ),
+        (
+            "linked by another name",
+            REPOSITORY,
+            OTHER_NAME,
+            minted(REPOSITORY, OWNER, OTHER_NAME),
+            private(),
+            Err(NoCiGrant::LinkedByAnotherName),
+        ),
+        (
+            "linked by the name of a new owner",
+            REPOSITORY,
+            TRANSFERRED,
+            minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+            private(),
+            Err(NoCiGrant::RepositoryMoved(
+                TRANSFERRED.parse().expect("A name"),
+            )),
+        ),
+        (
+            "another repository's link",
+            OTHER_REPOSITORY,
+            NAME,
+            minted(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+            private(),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "renamed, and its name is a new public repository's",
+            REPOSITORY,
+            NAME,
+            minted(REPOSITORY, OWNER, RENAMED),
+            public(OTHER_REPOSITORY, OWNER, NAME),
+            found(OTHER_REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "a mint that fails",
+            REPOSITORY,
+            NAME,
+            (500, "{}".to_owned()),
+            private(),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+        (
+            "linked by another name, and a mint that fails",
+            REPOSITORY,
+            RENAMED,
+            (500, "{}".to_owned()),
+            private(),
+            Err(NoCiGrant::GitHubUnreachable),
+        ),
+        (
+            "another repository's link, and a mint that fails",
+            OTHER_REPOSITORY,
+            OTHER_NAME,
+            (500, "{}".to_owned()),
+            private(),
+            found(REPOSITORY, OWNER, NAME),
+        ),
+    ] {
+        let setup = setup(vec![mint, answer]).await;
+        setup.link(linked, linked_as);
+
+        let read = read(
+            &setup,
+            Some(setup.project_id()),
+            with_ids(NAME, REPOSITORY, OWNER),
+        )
+        .await;
+
+        assert_eq!(read, expected, "{what}");
+        assert_eq!(setup.request_lines().await, [KEYS, MINT, READ], "{what}");
+    }
+}
+
+// The page sends the name that the link had, once the project's access has ended. Kills an access
+// under the old name, which no job could use, and one that a new owner gets by the old name.
+#[tokio::test]
+async fn a_second_grant_follows_the_linked_repository() {
+    for (owner, full_name) in [(OWNER, RENAMED), (OTHER_OWNER, TRANSFERRED)] {
+        let setup = setup(vec![
+            minted(REPOSITORY, OWNER, NAME),
+            minted(REPOSITORY, owner, full_name),
+            private(),
+        ])
+        .await;
+        setup.link(REPOSITORY, NAME);
+        setup.put_ok(name_alone(NAME)).await;
+        setup.remove().await;
+        let before = setup.accesses();
+
+        let (status, json) = setup.put(name_alone(NAME)).await;
+
+        if owner == OWNER {
+            assert_eq!(status, StatusCode::OK, "{json}");
+            let newest = setup.newest();
+            assert_eq!(
+                repository_of(&newest),
+                (REPOSITORY, OWNER, RENAMED.to_owned())
+            );
+            assert_eq!(newest.proved, Some(at(NOW)));
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{json}");
+            assert_eq!(error_code(&json), "ci_repository_moved");
+            assert!(message(&json).contains(TRANSFERRED), "{json}");
+            assert_eq!(setup.accesses(), before);
+        }
+    }
+}
+
+// The page still shows the old name of the linked repository, whose ID the project's rows or the
+// request have. Kills an access by the old name, which no job could use, and the end of the good one
+// that it would replace.
+#[tokio::test]
+async fn an_old_name_replaces_no_access_of_the_linked_repository() {
+    for old in [name_alone(NAME), with_ids(NAME, REPOSITORY, OWNER)] {
+        let setup = setup(vec![
+            minted(REPOSITORY, OWNER, NAME),
+            minted(REPOSITORY, OWNER, RENAMED),
+            private(),
+            minted(REPOSITORY, OWNER, RENAMED),
+            (500, "{}".to_owned()),
+            (403, "{}".to_owned()),
+            (429, "{}".to_owned()),
+        ])
+        .await;
+        setup.link(REPOSITORY, NAME);
+        setup.put_ok(name_alone(NAME)).await;
+        setup.put_ok(old.clone()).await;
+        let before = setup.accesses();
+        assert_eq!(
+            repository_of(&setup.newest()),
+            (REPOSITORY, OWNER, RENAMED.to_owned()),
+            "{old}"
+        );
+
+        let (status, json) = setup.put(old.clone()).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{old}: {json}");
+        assert_eq!(error_code(&json), "ci_repository_unreadable", "{old}");
+        assert!(message(&json).contains("Reload Connections"), "{json}");
+        assert!(!message(&json).contains(RENAMED), "{json}");
+        assert_eq!(setup.accesses(), before, "{old}");
+
+        // GitHub does not answer the app, and the link has the new name already.
+        for failure in [500, 403, 429] {
+            let (status, json) = setup.put(old.clone()).await;
+
+            let what = format!("{old}, {failure}");
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{what}: {json}");
+            assert_eq!(error_code(&json), "github_unreachable", "{what}");
+            assert!(!message(&json).contains(RENAMED), "{what}: {json}");
+            assert_eq!(setup.accesses(), before, "{what}");
+        }
+        // The server keeps the 404 of the first read.
+        assert_eq!(
+            setup.request_lines().await,
+            [KEYS, MINT, MINT, READ, MINT, MINT, MINT, MINT],
+            "{old}"
+        );
+    }
+}
+
+// The request has the IDs that the repository had with its old owner. Kills a second press that gives
+// the old owner's access, or another refusal, because the first one gave the link its new name.
+#[tokio::test]
+async fn a_repository_of_a_new_owner_is_refused_at_every_press() {
+    let setup = setup(vec![
+        minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+        private(),
+        minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+    ])
+    .await;
+    setup.link(REPOSITORY, NAME);
+
+    for press in [1, 2] {
+        let (status, json) = setup.put(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "press {press}: {json}");
+        assert_eq!(error_code(&json), "ci_repository_moved", "press {press}");
+        assert!(message(&json).contains(TRANSFERRED), "{json}");
+        assert_eq!(setup.accesses(), [], "press {press}");
+    }
+}
+
+// The person presses again after GitHub did not answer. Kills a link that has the new name before
+// GitHub's own answer: the second press then finds no such repository, or gives an access by the old
+// name when the project has the IDs.
+#[tokio::test]
+async fn a_renamed_repository_keeps_its_old_name_until_github_answers() {
+    for approved in [name_alone(NAME), with_ids(NAME, REPOSITORY, OWNER)] {
+        let setup = setup(vec![
+            minted(REPOSITORY, OWNER, RENAMED),
+            (500, "{}".to_owned()),
+            minted(REPOSITORY, OWNER, RENAMED),
+            private(),
+        ])
+        .await;
+        setup.link(REPOSITORY, NAME);
+
+        let (status, json) = setup.put(approved.clone()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+        assert_eq!(error_code(&json), "github_unreachable");
+        assert_eq!(
+            setup.linked().expect("No link").full_name.to_string(),
+            NAME,
+            "{approved}"
+        );
+
+        let access = setup.put_ok(approved.clone()).await;
+        assert_eq!(access.repository.to_string(), RENAMED, "{approved}");
+        assert_eq!(access.proven, Some(at(NOW)), "{approved}");
+        assert_eq!(
+            setup.linked().expect("No link").full_name.to_string(),
+            RENAMED,
+            "{approved}"
+        );
+        assert_eq!(
+            setup.request_lines().await,
+            [KEYS, MINT, READ, MINT, READ],
+            "{approved}"
+        );
+    }
+}
+
+// The page still shows the name that the linked repository had. Kills advice to link a repository
+// that is linked, a refusal that names the link, advice to reload a page that shows no link that the
+// app can read, and the same advice for the repository that a person changes to.
+#[tokio::test]
+async fn a_page_with_an_old_name_is_told_to_reload() {
+    let link_it = "link it to the project with the GitHub App";
+    let reload = "Reload Connections";
+    let renamed = || Some(minted(REPOSITORY, OWNER, RENAMED));
+    let old = || name_alone(NAME);
+    for (what, link, mint, body, advice, other_advice) in [
+        (
+            "a link by another name",
+            Some(RENAMED),
+            renamed(),
+            old(),
+            reload,
+            link_it,
+        ),
+        (
+            "a change to another repository",
+            Some(RENAMED),
+            renamed(),
+            replacing(old()),
+            link_it,
+            reload,
+        ),
+        (
+            "a link that the app lost",
+            Some(RENAMED),
+            Some(private()),
+            old(),
+            link_it,
+            reload,
+        ),
+        ("no link", None, None, old(), link_it, reload),
+    ] {
+        let setup = setup(mint.into_iter().chain([private()]).collect()).await;
+        if let Some(full_name) = link {
+            setup.link(REPOSITORY, full_name);
+        }
+
+        let (status, json) = setup.put(body).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what}: {json}");
+        assert_eq!(error_code(&json), "ci_repository_unreadable", "{what}");
+        let message = message(&json);
+        assert!(message.contains(NAME), "{what}: {message}");
+        assert!(message.contains(advice), "{what}: {message}");
+        assert!(!message.contains(other_advice), "{what}: {message}");
+        assert!(!message.contains(RENAMED), "{what}: {message}");
+        assert_eq!(setup.accesses(), [], "{what}");
+    }
+}
+
+// Kills a refusal that names one repository twice, when GitHub has a new one under an old name.
+#[tokio::test]
+async fn a_repository_made_again_is_told_from_the_old_one() {
+    let setup = setup(vec![
+        private(),
+        signing_keys(),
+        private(),
+        public(OTHER_REPOSITORY, OWNER, NAME),
+    ])
+    .await;
+    let cli = setup.cli_sign_in();
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let same_name = format!("an earlier GitHub repository with the same name ({NAME})");
+
+    let (status, body) = setup.put_link(&cli, OTHER_REPOSITORY, NAME).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.contains(&same_name), "{body}");
+
+    // Both answers of GitHub are then too old, so it is asked again.
+    setup.clock.advance(601);
+    setup.link(REPOSITORY, NAME);
+    let (status, json) = setup.put(name_alone(NAME)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(error_code(&json), "ci_repository_mismatch");
+    assert!(message(&json).contains(&same_name), "{json}");
+    assert!(message(&json).contains("Change repository"), "{json}");
+}
+
+// Kills a refusal that says to link a repository that is linked, when GitHub only failed to answer
+// the app, and advice to try again when the app has lost the repository or lacks its permission.
+#[tokio::test]
+async fn a_mint_with_no_answer_says_to_try_again() {
+    let unreachable = (StatusCode::SERVICE_UNAVAILABLE, "github_unreachable");
+    let unreadable = (StatusCode::BAD_REQUEST, "ci_repository_unreadable");
+    for (status, body, expected) in [
+        (500, "{}", unreachable),
+        (403, "{}", unreachable),
+        (429, "{}", unreachable),
+        (404, r#"{"message": "Not Found"}"#, unreadable),
+        (
+            422,
+            r#"{"message": "There is at least one repository that does not exist or is not accessible to the parent installation."}"#,
+            unreadable,
+        ),
+        (
+            422,
+            r#"{"message": "The permissions requested are not granted to this installation."}"#,
+            unreadable,
+        ),
+    ] {
+        let setup = setup(vec![(status, body.to_owned()), private()]).await;
+        setup.link(REPOSITORY, NAME);
+
+        let (answer, json) = setup.put(name_alone(NAME)).await;
+
+        assert_eq!(
+            (answer, error_code(&json)),
+            expected,
+            "{status} {body}: {json}"
+        );
+        assert_eq!(setup.accesses(), []);
+    }
+
+    // A public repository needs no app.
+    let setup = setup(vec![
+        (500, "{}".to_owned()),
+        public(REPOSITORY, OWNER, NAME),
+    ])
+    .await;
+    setup.link(REPOSITORY, NAME);
+    setup.put_ok(name_alone(NAME)).await;
+}
+
+// Kills an access on a server whose audience other servers have too, in any spelling of a loopback
+// address, and a refusal of a name that only looks like one.
+#[tokio::test]
+async fn a_loopback_console_gives_no_access() {
+    for (console_url, is_local) in [
+        ("http://localhost:3000", true),
+        ("https://LOCALHOST./", true),
+        ("http://console.localhost", true),
+        ("http://127.0.0.1:3000", true),
+        ("http://127.8.8.8", true),
+        ("http://[::1]:3000", true),
+        ("http://[::ffff:127.0.0.1]", true),
+        ("http://localhost.example.com", false),
+        ("http://notlocalhost", false),
+        ("http://128.0.0.1", false),
+        ("http://[::2]", false),
+    ] {
+        let setup = setup_with(Vec::new(), |_| TestServerOptions {
+            console_url: Some(console_url.parse().expect("Invalid console URL")),
+            ..TestServerOptions::default()
+        })
+        .await;
+
+        let issuer = CiGrant::issuer(setup.server.context())
+            .await
+            .expect("Failed to read");
+
+        let expected = if is_local {
+            Err(NoCiGrant::ConsoleUrlLocal)
+        } else {
+            Ok(setup.server.context().github_actions.issuer().clone())
+        };
+        assert_eq!(issuer, expected, "{console_url}");
+        if is_local {
+            assert_eq!(
+                read(&setup, None, with_ids(NAME, REPOSITORY, OWNER)).await,
+                Err(NoCiGrant::ConsoleUrlLocal),
+                "{console_url}"
+            );
+        }
+    }
+
+    let setup = setup_with(Vec::new(), |_| TestServerOptions {
+        console_url: Some("http://localhost:3000".parse().expect("Invalid URL")),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let (status, json) = setup.put(name_alone(NAME)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(error_code(&json), "ci_console_url_local");
+    assert!(message(&json).contains("console.url"), "{json}");
+    assert_eq!(setup.accesses(), []);
+}
+
+// Kills a refusal of a transferred repository that does not name it, and one that gives the access
+// all the same.
+#[tokio::test]
+async fn a_grant_names_the_repository_that_moved() {
+    let setup = setup(vec![public(REPOSITORY, OTHER_OWNER, TRANSFERRED)]).await;
+
+    let (status, json) = setup.put(with_ids(NAME, REPOSITORY, OTHER_OWNER)).await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert_eq!(error_code(&json), "ci_repository_moved");
+    assert!(message(&json).contains(TRANSFERRED), "{json}");
+    assert_eq!(setup.accesses(), []);
+}
+
+// Kills an access on a GitHub Enterprise Server with no license, a removal that a lapsed license
+// traps, and a page of the repository on github.com.
+#[tokio::test]
+async fn github_enterprise_server_needs_a_license_to_give_access() {
+    let (_, keys) = signing_keys();
+    let github = GitHubServer::start(vec![(200, keys), public(REPOSITORY, OWNER, NAME)]).await;
+    let root = github.base();
+    let clock = TestClock::new(at(NOW));
+    let server = TestServer::new_with_options(TestServerOptions {
+        clock: Some(clock.clock()),
+        console_url: Some(CONSOLE_URL.parse().expect("Invalid console URL")),
+        github_actions: Some(Arc::new(github::actions_on(
+            bencher_github_client::GitHubHost::new(root.clone()),
+        ))),
+        ..TestServerOptions::default()
+    })
+    .await;
+    server.signup("Admin User", "admin@example.com").await;
+    let leader = server.signup("Leader User", "leader@example.com").await;
+    let org = server.create_org(&leader, "CI Org").await;
+    let project = server.create_project(&leader, &org, "CI Project").await;
+
+    let (status, json) = put_to(&server, &project, &leader, name_alone(NAME)).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{json}");
+    assert_eq!(error_code(&json), "enterprise_plan_required");
+
+    server.license_org(&leader, &org).await;
+    let (status, json) = put_to(&server, &project, &leader, name_alone(NAME)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["url"], format!("{root}/{NAME}"));
+
+    diesel::update(schema::organization::table)
+        .set(schema::organization::license.eq(None::<String>))
+        .execute(&mut server.db_conn())
+        .expect("Failed to drop the license");
+    let response = server
+        .client
+        .delete(server.api_url(&ci_path(&project)))
+        .headers(server.fresh_session(&leader))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+}
+
+// A private repository with no app: the first grant had both IDs, and the page then sends the name
+// alone. Kills each end after which the project's own rows no longer say the IDs, a new access that
+// counts as proven, and one whose row went on.
+#[tokio::test]
+async fn a_second_grant_takes_the_ids_of_the_first() {
+    let first = || with_ids(NAME, REPOSITORY, OWNER);
+    for what in ["unused", "removed", "uninstalled", "changed and back"] {
+        let mut answers = vec![private()];
+        if what == "changed and back" {
+            answers.push(public(OTHER_REPOSITORY, OWNER, OTHER_NAME));
+        }
+        let setup = setup(answers).await;
+        setup.put_ok(first()).await;
+        match what {
+            "unused" => setup.age_access(7 * DAY),
+            "removed" => setup.remove().await,
+            "uninstalled" => {
+                setup.link(REPOSITORY, NAME);
+                setup.uninstall().await;
+            },
+            _ => {
+                setup.put_ok(replacing(name_alone(OTHER_NAME))).await;
+            },
+        }
+        // One ID alone counts as none, so it does not stand in for the ones of the project.
+        let again = with(
+            replacing(name_alone("Octo-Cat/Repo")),
+            "repository_id",
+            7.into(),
+        );
+
+        let access = setup.put_ok(again).await;
+
+        assert_eq!(access.proven, None, "{what}");
+        let newest = setup.newest();
+        assert_eq!(
+            repository_of(&newest),
+            (REPOSITORY, OWNER, "Octo-Cat/Repo".to_owned()),
+            "{what}"
+        );
+        let before: Vec<_> = setup.accesses();
+        assert!(
+            before
+                .iter()
+                .all(|access| access.id == newest.id || access.ended.is_some()),
+            "{what}"
+        );
+    }
+}
+
+// Kills IDs of the project's rows that count for a name it never had, after the owner changed, from
+// another GitHub, or without a real 404, and that win over the ones GitHub answers.
+#[tokio::test]
+async fn the_ids_of_an_old_access_are_claims() {
+    let unreadable = (StatusCode::BAD_REQUEST, "ci_repository_unreadable");
+    let unreachable = (StatusCode::SERVICE_UNAVAILABLE, "github_unreachable");
+    for (what, answers, expected) in [
+        ("a name it never had", vec![private()], unreadable),
+        ("after a new owner", vec![], unreadable),
+        ("of another GitHub", vec![], unreadable),
+        (
+            "a 403",
+            vec![signing_keys(), (403, "{}".to_owned())],
+            unreachable,
+        ),
+        (
+            "a 429",
+            vec![signing_keys(), (429, "{}".to_owned())],
+            unreachable,
+        ),
+    ] {
+        let setup = setup([vec![private()], answers].concat()).await;
+        setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+        setup.remove().await;
+        let mut conn = setup.server.db_conn();
+        if what == "after a new owner" {
+            diesel::update(schema::ci_access::table)
+                .set(schema::ci_access::end_reason.eq(CiAccessEnd::OwnerChanged))
+                .execute(&mut conn)
+                .expect("Failed to end the access");
+        } else if what == "of another GitHub" {
+            diesel::update(schema::ci_access::table)
+                .set(schema::ci_access::issuer.eq("https://github.example.com/_services/token"))
+                .execute(&mut conn)
+                .expect("Failed to move the access");
+        } else if expected == unreachable {
+            // Both answers of GitHub are then too old, so it is asked again.
+            setup.clock.advance(601);
+        }
+        let full_name = if what == "a name it never had" {
+            OTHER_NAME
+        } else {
+            NAME
+        };
+
+        let (status, json) = setup.put(name_alone(full_name)).await;
+
+        assert_eq!((status, error_code(&json)), expected, "{what}: {json}");
+    }
+
+    let setup = setup(vec![
+        private(),
+        signing_keys(),
+        public(OTHER_REPOSITORY, OTHER_OWNER, NAME),
+    ])
+    .await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    setup.remove().await;
+    setup.clock.advance(601);
+    setup.put_ok(name_alone(NAME)).await;
+    assert_eq!(
+        repository_of(&setup.newest()),
+        (OTHER_REPOSITORY, OTHER_OWNER, NAME.to_owned())
+    );
+}
+
+// Kills an unlink that ends the access, which a stolen CLI sign-in could then do, one that leaves
+// the access proven by a link that is gone, whether a job has used it or not, and one that touches
+// an access that ended.
+#[tokio::test]
+async fn an_unlink_takes_the_proof_and_not_the_access() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
+    let cli = setup.cli_sign_in();
+    setup.link(REPOSITORY, NAME);
+    setup.put_ok(name_alone(NAME)).await;
+    let proven = setup.newest();
+    assert_eq!(proven.proved, Some(at(NOW)));
+
+    setup.unlink(&cli).await;
+
+    let unproven = QueryCiAccess {
+        proved: None,
+        ..proven
+    };
+    assert_eq!(setup.accesses(), std::slice::from_ref(&unproven));
+
+    // The same repository proves it again, and keeps the rest.
+    let (status, body) = setup.put_link(&cli, REPOSITORY, NAME).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        setup.accesses(),
+        [QueryCiAccess {
+            proved: Some(at(NOW)),
+            ..unproven
+        }]
+    );
+
+    // An access that a job has used loses its proof too, and keeps the rest.
+    setup.use_access();
+    let used = setup.newest();
+    setup.unlink(&cli).await;
+    assert_eq!(
+        setup.accesses(),
+        [QueryCiAccess {
+            proved: None,
+            ..used
+        }]
+    );
+
+    let (status, body) = setup.put_link(&cli, REPOSITORY, NAME).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    setup.remove().await;
+    setup.unlink(&cli).await;
+    assert_eq!(setup.newest().proved, Some(at(NOW)));
+}
+
+// Kills a link to another repository beside a live access, one refused after the access ended or ran
+// out, a refusal that changes anything, and a link that proves an access that ran out, or one by its
+// ID while no job has shown the name.
+#[tokio::test]
+async fn a_link_agrees_with_the_live_access() {
+    let setup = setup(vec![private()]).await;
+    let cli = setup.cli_sign_in();
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let access = setup.newest();
+
+    let (status, body) = setup.put_link(&cli, OTHER_REPOSITORY, OTHER_NAME).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    for text in ["ci_repository_mismatch", NAME, OTHER_NAME] {
+        assert!(body.contains(text), "{body}");
+    }
+    assert!(setup.linked().is_none());
+    let url: Option<String> = schema::project::table
+        .find(setup.project_id())
+        .select(schema::project::url)
+        .first(&mut setup.server.db_conn())
+        .expect("No project");
+    assert_eq!(url, None);
+    assert_eq!(setup.accesses(), [access]);
+
+    // The ID alone proves nothing until a job has used the access.
+    for proved in [None, Some(at(NOW))] {
+        let (status, body) = setup.put_link(&cli, REPOSITORY, RENAMED).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(setup.newest().proved, proved);
+        setup.use_access();
+    }
+
+    setup.remove().await;
+    let (status, body) = setup.put_link(&cli, OTHER_REPOSITORY, OTHER_NAME).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    setup.unlink(&cli).await;
+
+    setup.put_ok(name_alone(NAME)).await;
+    setup.age_access(7 * DAY - 1);
+    let (status, body) = setup.put_link(&cli, OTHER_REPOSITORY, OTHER_NAME).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    // An access that ran out is no longer proved, and holds the project no longer.
+    setup.age_access(7 * DAY);
+    for (repository, full_name) in [(REPOSITORY, NAME), (OTHER_REPOSITORY, OTHER_NAME)] {
+        let (status, body) = setup.put_link(&cli, repository, full_name).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(setup.newest().proved, None);
+    }
+}
+
+// Kills a link beside a live access of the GitHub that the server used before it moved.
+#[tokio::test]
+async fn a_link_on_another_github_is_another_repository() {
+    let setup = setup(vec![private()]).await;
+    let cli = setup.cli_sign_in();
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    diesel::update(schema::ci_access::table)
+        .set(schema::ci_access::issuer.eq("https://github.example.com/_services/token"))
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to move the access");
+
+    let (status, body) = setup.put_link(&cli, REPOSITORY, NAME).await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+// Kills an event of GitHub that leaves the access working after the app lost the repository, one
+// that ends an access for an installation, a repository, or a suspension that does not concern it,
+// and an old delivery that ends an access given after it.
+#[tokio::test]
+async fn an_access_ends_when_the_app_loses_the_repository() {
+    for (event, body, ends) in [
+        ("installation", installation_event("deleted"), true),
+        ("installation", installation_event("suspend"), false),
+        (
+            "installation_repositories",
+            repositories_event("removed", INSTALLATION, &[9, REPOSITORY]),
+            true,
+        ),
+        (
+            "installation_repositories",
+            repositories_event("removed", INSTALLATION, &[OTHER_REPOSITORY]),
+            false,
+        ),
+        (
+            "installation_repositories",
+            repositories_event("removed", 1, &[REPOSITORY]),
+            false,
+        ),
+    ] {
+        let setup = setup(vec![private()]).await;
+        setup.link_and_give().await;
+        let before = setup.newest();
+
+        setup.clock.advance(1);
+        setup.deliver(event, body.clone()).await;
+
+        let after = QueryCiAccess {
+            ended: ends.then(|| at(NOW + 1)),
+            end_reason: ends.then_some(CiAccessEnd::Uninstalled),
+            ..before
+        };
+        assert_eq!(setup.accesses(), std::slice::from_ref(&after), "{body}");
+        if ends {
+            // A person gives access again, and the same delivery comes once more.
+            setup.put_ok(name_alone(NAME)).await;
+            setup.deliver(event, body.clone()).await;
+            let again = setup.newest();
+            assert_eq!(setup.accesses(), [after, again.clone()], "{body}");
+            assert_eq!((again.ended, again.proved), (None, None), "{body}");
+        }
+    }
+}
+
+// Kills a suspension that hides an uninstall: the app lost the repository while it was suspended.
+#[tokio::test]
+async fn an_uninstall_ends_the_access_of_a_suspended_app() {
+    for (event, body) in [
+        ("installation", installation_event("deleted")),
+        (
+            "installation_repositories",
+            repositories_event("removed", INSTALLATION, &[REPOSITORY]),
+        ),
+    ] {
+        let setup = setup(vec![private()]).await;
+        setup.link_and_give().await;
+        setup
+            .deliver("installation", installation_event("suspend"))
+            .await;
+        assert_eq!(setup.newest().end_reason, None, "{body}");
+
+        setup.deliver(event, body.clone()).await;
+
+        assert_eq!(
+            setup.newest().end_reason,
+            Some(CiAccessEnd::Uninstalled),
+            "{body}"
+        );
+    }
+}
+
+// Kills an uninstall that ends the access of a project that is not linked, of another project's
+// repository, or of a repository that the project's link does not name, and one that rewrites why
+// an access ended.
+#[tokio::test]
+async fn an_uninstall_ends_only_the_accesses_it_concerns() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        leader,
+        org,
+        ..
+    } = &setup;
+    setup.link_and_give().await;
+    let unlinked = server.create_project(leader, org, "Unlinked Project").await;
+    let mismatched = server.create_project(leader, org, "Other Link").await;
+    for project in [&unlinked, &mismatched] {
+        let (status, json) =
+            put_to(server, project, leader, with_ids(NAME, REPOSITORY, OWNER)).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+    }
+    server.link_repository(
+        &mismatched,
+        leader,
+        INSTALLATION,
+        OTHER_REPOSITORY,
+        OTHER_NAME,
+    );
+    setup.remove().await;
+
+    setup.uninstall().await;
+
+    let mut conn = server.db_conn();
+    for (project, reason) in [
+        (&setup.project, Some(CiAccessEnd::Removed)),
+        (&unlinked, None),
+        (&mismatched, None),
+    ] {
+        let ended: Option<CiAccessEnd> = schema::ci_access::table
+            .inner_join(schema::project::table)
+            .filter(schema::project::uuid.eq(project.uuid))
+            .select(schema::ci_access::end_reason)
+            .first(&mut conn)
+            .expect("No access");
+        assert_eq!(ended, reason, "{}", project.slug);
+    }
+}
+
+// Kills a return of the app that leaves a live access unproven, that proves one by the ID alone
+// before a job used it, that moves the time of a proof, or that brings back an access that ended.
+#[tokio::test]
+async fn a_returning_app_proves_a_live_access() {
+    let returns = [
+        ("installation", installation_event("unsuspend")),
+        (
+            "installation_repositories",
+            repositories_event("added", INSTALLATION, &[REPOSITORY]),
+        ),
+        (
+            "installation_repositories",
+            repositories_event("added", 8192, &[REPOSITORY]),
+        ),
+    ];
+    for (event, body) in returns {
+        for (linked_as, used, ended, proves) in [
+            (NAME, false, false, true),
+            (RENAMED, false, false, false),
+            (RENAMED, true, false, true),
+            (NAME, true, true, false),
+        ] {
+            let what = format!("{body} {linked_as} {used} {ended}");
+            let setup = setup(vec![private()]).await;
+            setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+            setup.link(REPOSITORY, linked_as);
+            setup
+                .deliver("installation", installation_event("suspend"))
+                .await;
+            if used {
+                setup.use_access();
+            }
+            if ended {
+                setup.remove().await;
+            }
+            let before = setup.newest();
+            assert_eq!(before.proved, None, "{what}");
+
+            setup.clock.advance(1);
+            setup.deliver(event, body.clone()).await;
+            setup.clock.advance(1);
+            setup.deliver(event, body.clone()).await;
+
+            assert_eq!(
+                setup.accesses(),
+                [QueryCiAccess {
+                    proved: proves.then(|| at(NOW + 1)),
+                    ..before
+                }],
+                "{what}"
+            );
+            let link = setup.linked().expect("No link");
+            assert_eq!(
+                (link.status, link.reason),
+                (LinkedRepositoryStatus::Connected, None),
+                "{what}"
+            );
+        }
+    }
+}
+
+// Kills a refused mint that disconnects the link and leaves the access, that ends the access of a
+// link replaced since, or that ends one of another repository.
+#[tokio::test]
+async fn a_disconnected_link_ends_its_own_access() {
+    let setup = setup(vec![private()]).await;
+    setup.link_and_give().await;
+    let link = setup.linked().expect("No link");
+    let mut conn = setup.server.db_conn();
+    let disconnect = |conn: &mut _| {
+        link.disconnect(conn, LinkedRepositoryReason::Removed, at(NOW + 1))
+            .expect("Failed to disconnect")
+    };
+    setup.link(OTHER_REPOSITORY, OTHER_NAME);
+    assert!(!disconnect(&mut conn));
+    assert_eq!(setup.newest().ended, None);
+
+    setup.link(REPOSITORY, NAME);
+    assert!(disconnect(&mut conn));
+    let ended = setup.newest();
+    assert_eq!(
+        (ended.ended, ended.end_reason),
+        (Some(at(NOW + 1)), Some(CiAccessEnd::Uninstalled))
+    );
+
+    // An access given since is another one's to end.
+    setup.put_ok(name_alone(NAME)).await;
+    assert!(!disconnect(&mut conn));
+    assert_eq!(setup.newest().ended, None);
+
+    setup.link(OTHER_REPOSITORY, OTHER_NAME);
+    let other = setup.linked().expect("No link");
+    let disconnected = other.disconnect(&mut conn, LinkedRepositoryReason::Removed, at(NOW + 1));
+    assert_eq!(disconnected, Ok(true));
+    assert_eq!(setup.newest().ended, None);
+}
+
+// Kills a link that gives access on its own: every project that was linked before has none.
+#[tokio::test]
+async fn a_linked_project_has_no_access_until_a_person_gives_it() {
+    let setup = setup(vec![private()]).await;
+    let cli = setup.cli_sign_in();
+    let (status, body) = setup.put_link(&cli, REPOSITORY, NAME).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for (event, body) in [
+        ("installation", installation_event("suspend")),
+        ("installation", installation_event("unsuspend")),
+        (
+            "installation_repositories",
+            repositories_event("added", INSTALLATION, &[REPOSITORY]),
+        ),
+    ] {
+        setup.deliver(event, body).await;
+    }
+
+    assert_eq!(setup.accesses(), []);
+    assert!(setup.shown().await.is_none());
+}
+
+// Kills a read of another repository than the approved one through its link.
+#[tokio::test]
+async fn a_link_of_another_repository_shows_nothing_of_this_one() {
+    let setup = setup(vec![
+        minted(REPOSITORY, OWNER, NAME),
+        public(OTHER_REPOSITORY, OWNER, OTHER_NAME),
+    ])
+    .await;
+    setup.link(REPOSITORY, NAME);
+
+    let read = read(&setup, Some(setup.project_id()), name_alone(OTHER_NAME)).await;
+
+    assert_eq!(read, Ok((OTHER_REPOSITORY, OWNER, OTHER_NAME.to_owned())));
+    assert_eq!(setup.request_lines().await, [KEYS, MINT, READ_OTHER]);
+}

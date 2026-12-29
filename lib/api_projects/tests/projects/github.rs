@@ -1604,7 +1604,7 @@ async fn the_mint_hooks_touch_only_the_link_they_read() {
         );
         assert!(
             !read
-                .disconnect(&mut conn, LinkedRepositoryReason::Removed)
+                .disconnect(&mut conn, LinkedRepositoryReason::Removed, at(NOW))
                 .expect("Failed to write"),
             "{installation} {repository}"
         );
@@ -1620,12 +1620,12 @@ async fn the_mint_hooks_touch_only_the_link_they_read() {
     );
     assert!(
         replaced
-            .disconnect(&mut conn, LinkedRepositoryReason::Uninstalled)
+            .disconnect(&mut conn, LinkedRepositoryReason::Uninstalled, at(NOW))
             .expect("Failed to write")
     );
     assert!(
         !replaced
-            .disconnect(&mut conn, LinkedRepositoryReason::Removed)
+            .disconnect(&mut conn, LinkedRepositoryReason::Removed, at(NOW))
             .expect("Failed to write")
     );
     let disconnected = stored(&server, &project).expect("No link");

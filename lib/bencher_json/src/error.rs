@@ -51,6 +51,8 @@ pub enum BencherResource {
     #[cfg(feature = "plus")]
     LinkedRepository,
     #[cfg(feature = "plus")]
+    CiAccess,
+    #[cfg(feature = "plus")]
     Changepoint,
     #[cfg(feature = "plus")]
     Artifact,
@@ -103,6 +105,8 @@ impl BencherResource {
         #[cfg(feature = "plus")]
         Self::LinkedRepository,
         #[cfg(feature = "plus")]
+        Self::CiAccess,
+        #[cfg(feature = "plus")]
         Self::Changepoint,
         #[cfg(feature = "plus")]
         Self::Artifact,
@@ -152,6 +156,8 @@ impl BencherResource {
         #[cfg(feature = "plus")]
         Self::LinkedRepository,
         #[cfg(feature = "plus")]
+        Self::CiAccess,
+        #[cfg(feature = "plus")]
         Self::Changepoint,
         #[cfg(feature = "plus")]
         Self::Artifact,
@@ -190,6 +196,8 @@ impl BencherResource {
         Self::Server,
         #[cfg(feature = "plus")]
         Self::LinkedRepository,
+        #[cfg(feature = "plus")]
+        Self::CiAccess,
         #[cfg(feature = "plus")]
         Self::Changepoint,
         #[cfg(feature = "plus")]
@@ -242,6 +250,8 @@ impl BencherResource {
             Self::Server => "server",
             #[cfg(feature = "plus")]
             Self::LinkedRepository => "linked_repository",
+            #[cfg(feature = "plus")]
+            Self::CiAccess => "ci_access",
             #[cfg(feature = "plus")]
             Self::Changepoint => "changepoint",
             #[cfg(feature = "plus")]
@@ -296,6 +306,8 @@ impl fmt::Display for BencherResource {
             Self::Server => "Server",
             #[cfg(feature = "plus")]
             Self::LinkedRepository => "Linked Repository",
+            #[cfg(feature = "plus")]
+            Self::CiAccess => "CI Access",
             #[cfg(feature = "plus")]
             Self::Changepoint => "Changepoint",
             #[cfg(feature = "plus")]
@@ -384,6 +396,7 @@ error_codes! {
     InternalError = "internal_error", 500, "The server failed in a way it did not expect. The message holds an error ID to quote in a report.";
     ServerBusy = "server_busy", 503, "The server could not finish the request right now. A retry is likely to succeed.";
     ServerUnhealthy = "server_unhealthy", 503, "The server could not reach its database.";
+    GitHubUnreachable = "github_unreachable", 503, "The server cannot read the signing keys of GitHub Actions, or the repository, from GitHub.";
     BillingUnavailable = "billing_unavailable", 503, "The billing provider did not answer, so the plan could not be read or changed.";
     DocsUnavailable = "docs_unavailable", 503, "The server could not read the docs from its Bencher Console.";
     InvalidCredential = "invalid_credential", 401, "The credential is not valid: it is unknown, revoked, or expired, or its user is locked.";
@@ -407,6 +420,7 @@ error_codes! {
     ChangepointStatusFixed = "changepoint_status_fixed", 400, "The changepoint's status cannot change: only an active or a dismissed changepoint can be dismissed or made active.";
     GitHubGrantInvalid = "github_grant_invalid", 400, "The GitHub grant or link state is not valid.";
     GitHubRepositoriesUnreadable = "github_repositories_unreadable", 400, "GitHub did not return the user's repositories.";
+    CiRepositoryUnreadable = "ci_repository_unreadable", 400, "GitHub shows the server no such public repository. Either the project is linked to a repository that has another name now, or neither the request nor the project has the repository's IDs.";
     WebhookPayloadInvalid = "webhook_payload_invalid", 400, "The GitHub webhook's payload is not valid JSON of the event it names.";
     NoMeteredPlan = "no_metered_plan", 400, "The organization has no metered subscription, so its plan cannot be updated.";
     PlanAttachRefused = "plan_attach_refused", 400, "The subscription cannot be attached to the organization.";
@@ -453,6 +467,9 @@ error_codes! {
     AlreadyClaimed = "already_claimed", 409, "The organization has already been claimed.";
     UploadDeleted = "upload_deleted", 409, "The upload's bytes were deleted before it finished. Upload the file again.";
     DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.";
+    CiConsoleUrlLocal = "ci_console_url_local", 409, "The server's `console.url` is an address of its own machine, such as `localhost`. Other servers have that address too, so this server cannot give a repository CI access.";
+    CiRepositoryMismatch = "ci_repository_mismatch", 409, "The project's linked repository or its CI access names another repository.";
+    CiRepositoryMoved = "ci_repository_moved", 409, "GitHub answers the repository's name with a repository of another owner.";
     RunnerArchived = "runner_archived", 409, "The runner is archived, so its key cannot be rotated.";
     OAuthRequestAnswered = "oauth_request_answered", 409, "The request to connect was already answered.";
     RateLimited = "rate_limited", 429, "The request is over a rate limit that a wait clears. The message names the limit.";

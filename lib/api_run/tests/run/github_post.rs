@@ -20,14 +20,20 @@ use bencher_api_tests::{
     helpers::github_client,
 };
 use bencher_json::{
-    Clock, JobStatus, JobUuid, JsonReport,
-    project::github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+    Clock, DateTime, JobStatus, JobUuid, JsonReport,
+    project::{
+        ci::CiAccessEnd,
+        github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+    },
     runner::{JobGitHubFailure, JobGitHubState},
 };
 use bencher_schema::{
     context::CallbackSchedule,
     model::{
-        project::linked_repository::QueryLinkedRepository,
+        project::{
+            ci_access::{CiGrant, OtherRepository, QueryCiAccess},
+            linked_repository::QueryLinkedRepository,
+        },
         runner::{JobId, QueryJobGitHub},
     },
     schema,
@@ -45,6 +51,7 @@ const INSTALLATION: u64 = 2048;
 const MOVED_INSTALLATION: u64 = 8192;
 const REPOSITORY: u64 = 4096;
 const OTHER_REPOSITORY: u64 = 4097;
+const OWNER: u64 = 1024;
 const FULL_NAME: &str = "octo-cat/repo";
 const RENAMED: &str = "octo-cat/renamed";
 const TOKEN: &str = "ghs_post-token-marker";
@@ -176,8 +183,12 @@ async fn a_run_that_could_never_post_is_refused_at_submit() {
     let body = refused("no link", github(Some(NUMBER)), StatusCode::CONFLICT).await;
     assert!(body.contains("Settings"), "{body}");
     let link = setup.link(INSTALLATION, REPOSITORY);
-    link.disconnect(&mut server.db_conn(), LinkedRepositoryReason::Removed)
-        .unwrap();
+    link.disconnect(
+        &mut server.db_conn(),
+        LinkedRepositoryReason::Removed,
+        DateTime::TEST,
+    )
+    .unwrap();
     let body = refused("disconnected", github(Some(NUMBER)), StatusCode::CONFLICT).await;
     assert!(body.contains(FULL_NAME), "{body}");
     setup.link(INSTALLATION, REPOSITORY);
@@ -490,7 +501,8 @@ async fn a_post_settled_meanwhile_is_not_logged_as_failed() {
 }
 
 // Kills a refusal for a repository that left the installation that neither moves nor disconnects
-// the link, a disconnect for the wrong reason, and a post that goes on without a link.
+// the link, a disconnect for the wrong reason or that leaves the repository's CI access, a move that
+// ends it, and a post that goes on without a link.
 #[tokio::test]
 async fn a_mint_refused_for_a_repository_that_left_moves_or_disconnects_the_link() {
     for (status, message, reason) in [
@@ -504,6 +516,7 @@ async fn a_mint_refused_for_a_repository_that_left_moves_or_disconnects_the_link
         let mut fake = Fake::default();
         fake.refuse_mint(INSTALLATION, status, message);
         let setup = Setup::new(fake).await;
+        setup.give_ci_access();
         let job = setup.submit_ok(&github(None)).await;
         setup.until_state(job, JobGitHubState::Failed).await;
         assert_eq!(setup.github.lines(), [MINT, LOOKUP], "{status}");
@@ -518,12 +531,16 @@ async fn a_mint_refused_for_a_repository_that_left_moves_or_disconnects_the_link
             (LinkedRepositoryStatus::Disconnected, Some(reason)),
             "{status}"
         );
+        let ended = setup.ci_access();
+        assert_eq!(ended.end_reason, Some(CiAccessEnd::Uninstalled), "{status}");
+        assert!(ended.ended.is_some(), "{status}");
     }
 
     let mut fake = Fake::default();
     fake.refuse_mint(INSTALLATION, 422, REPOSITORY_INACCESSIBLE);
     fake.install(MOVED_INSTALLATION);
     let setup = Setup::new(fake).await;
+    setup.give_ci_access();
     let job = setup.submit_ok(&github(None)).await;
     setup.until_checks(1).await;
     assert_eq!(
@@ -535,6 +552,7 @@ async fn a_mint_refused_for_a_repository_that_left_moves_or_disconnects_the_link
         (MOVED_INSTALLATION, LinkedRepositoryStatus::Connected)
     );
     assert_eq!(setup.post(job).state, JobGitHubState::Pending);
+    assert_eq!(setup.ci_access().ended, None);
 }
 
 // A renamed or transferred repository's lookup answers with a redirect. Kills a redirect not
@@ -912,7 +930,7 @@ async fn a_move_touches_only_the_link_it_read() {
     let read = setup.stored_link();
     server.link_repository(&other, user, INSTALLATION, REPOSITORY, FULL_NAME);
     let mut conn = server.db_conn();
-    read.disconnect(&mut conn, LinkedRepositoryReason::Removed)
+    read.disconnect(&mut conn, LinkedRepositoryReason::Removed, DateTime::TEST)
         .unwrap();
 
     let moved = read
@@ -1914,6 +1932,34 @@ impl Setup {
             repository,
             FULL_NAME,
         )
+    }
+
+    /// Give the linked repository CI access.
+    fn give_ci_access(&self) {
+        let link = self.stored_link();
+        let grant = CiGrant {
+            user_id: link.user_id,
+            issuer: self.server.context().github_actions.issuer().clone(),
+            repository_id: link.repository_id,
+            owner_id: OWNER.try_into().unwrap(),
+            full_name: link.full_name,
+        };
+        QueryCiAccess::grant(
+            &mut self.server.db_conn(),
+            link.project_id,
+            &grant,
+            OtherRepository::Keep,
+            DateTime::TEST,
+        )
+        .unwrap()
+        .unwrap();
+    }
+
+    fn ci_access(&self) -> QueryCiAccess {
+        schema::ci_access::table
+            .select(QueryCiAccess::as_select())
+            .first(&mut self.server.db_conn())
+            .unwrap()
     }
 
     async fn submit_ok(&self, github: &serde_json::Value) -> JobUuid {

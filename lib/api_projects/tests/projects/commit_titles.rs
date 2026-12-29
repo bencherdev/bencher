@@ -417,8 +417,12 @@ async fn a_new_link_and_a_reconnect_fill_their_project_at_once() {
         .select(QueryLinkedRepository::as_select())
         .first(&mut server.db_conn())
         .expect("No link");
-    link.disconnect(&mut server.db_conn(), LinkedRepositoryReason::Removed)
-        .expect("Failed to disconnect");
+    link.disconnect(
+        &mut server.db_conn(),
+        LinkedRepositoryReason::Removed,
+        at(NOW),
+    )
+    .expect("Failed to disconnect");
     post(&server, slug, &user.token, &hash(2), NOW - DAY, 1.0).await;
     assert_eq!(rows(&server), 1);
     let event = format!(

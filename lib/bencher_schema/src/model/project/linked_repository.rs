@@ -1,7 +1,10 @@
 use bencher_github_client::GitHubInstallationChange;
 use bencher_json::{
     DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
-    project::github::{JsonLinkedRepository, LinkedRepositoryReason, LinkedRepositoryStatus},
+    project::{
+        ci::CiAccessEnd,
+        github::{JsonLinkedRepository, LinkedRepositoryReason, LinkedRepositoryStatus},
+    },
 };
 use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
@@ -9,7 +12,7 @@ use diesel::{
 };
 use dropshot::HttpError;
 
-use super::ProjectId;
+use super::{ProjectId, ci_access::QueryCiAccess};
 use crate::{
     context::DbConnection,
     model::user::{QueryUser, UserId},
@@ -99,6 +102,16 @@ impl QueryLinkedRepository {
             .load(conn)
     }
 
+    pub fn is_connected(&self) -> bool {
+        self.status == LinkedRepositoryStatus::Connected
+    }
+
+    /// Whether the link waits for a suspended GitHub App.
+    pub fn is_suspended(&self) -> bool {
+        self.status == LinkedRepositoryStatus::Disconnected
+            && self.reason == Some(LinkedRepositoryReason::Suspended)
+    }
+
     /// Link the project, in place of any link it had.
     pub fn replace(&self, conn: &mut DbConnection) -> QueryResult<usize> {
         diesel::replace_into(schema::linked_repository::table)
@@ -106,7 +119,10 @@ impl QueryLinkedRepository {
             .execute(conn)
     }
 
+    /// Unlink the project, whose CI access goes on with no proof. The caller wraps this in a
+    /// transaction.
     pub fn delete(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<usize> {
+        QueryCiAccess::disprove(conn, project_id)?;
         diesel::delete(
             schema::linked_repository::table
                 .filter(schema::linked_repository::project_id.eq(project_id)),
@@ -132,14 +148,16 @@ impl QueryLinkedRepository {
         .map(|updated| updated > 0)
     }
 
-    /// Disconnect this link for a mint that GitHub refused. A link replaced or disconnected
-    /// since is left alone.
+    /// Disconnect this link for a mint that GitHub refused, and end the CI access of its
+    /// repository. A link replaced or disconnected since is left alone. The caller wraps this in a
+    /// transaction.
     pub fn disconnect(
         &self,
         conn: &mut DbConnection,
         reason: LinkedRepositoryReason,
+        now: DateTime,
     ) -> QueryResult<bool> {
-        diesel::update(
+        let updated = diesel::update(
             schema::linked_repository::table
                 .filter(schema::linked_repository::project_id.eq(self.project_id))
                 .filter(schema::linked_repository::installation_id.eq(self.installation_id))
@@ -147,8 +165,11 @@ impl QueryLinkedRepository {
                 .filter(schema::linked_repository::status.eq(LinkedRepositoryStatus::Connected)),
         )
         .set(disconnected(reason))
-        .execute(conn)
-        .map(|updated| updated > 0)
+        .execute(conn)?;
+        if updated > 0 {
+            QueryCiAccess::uninstall(conn, self, now)?;
+        }
+        Ok(updated > 0)
     }
 
     /// Connect this link through the installation that holds its repository now, which a lookup
@@ -174,11 +195,16 @@ impl QueryLinkedRepository {
         }))
     }
 
-    /// Bring every link a webhook delivery names up to date. Each write sets an end state, so a
-    /// duplicate of the latest delivery changes nothing.
-    pub fn apply(conn: &mut DbConnection, change: &GitHubInstallationChange) -> QueryResult<()> {
+    /// Bring every link a webhook delivery names up to date, and the CI access of its repository.
+    /// Each write sets an end state, so a duplicate of the latest delivery changes nothing.
+    pub fn apply(
+        conn: &mut DbConnection,
+        change: &GitHubInstallationChange,
+        now: DateTime,
+    ) -> QueryResult<()> {
         match change {
             GitHubInstallationChange::Uninstalled(installation) => {
+                end_accesses(conn, *installation, None, now)?;
                 // Uninstalling ends any other reason too, so a later unsuspend reconnects nothing.
                 diesel::update(
                     schema::linked_repository::table
@@ -214,12 +240,13 @@ impl QueryLinkedRepository {
                 )
                 .set(connected(*installation))
                 .execute(conn)?;
-                reconnect(conn, *installation, repositories)?;
+                reconnect(conn, *installation, repositories, now)?;
             },
             GitHubInstallationChange::Removed {
                 installation,
                 repositories,
             } => {
+                end_accesses(conn, *installation, Some(repositories), now)?;
                 for batch in repositories.chunks(REPOSITORY_BATCH) {
                     diesel::update(
                         schema::linked_repository::table
@@ -233,7 +260,7 @@ impl QueryLinkedRepository {
             GitHubInstallationChange::Added {
                 installation,
                 repositories,
-            } => reconnect(conn, *installation, repositories)?,
+            } => reconnect(conn, *installation, repositories, now)?,
         }
         Ok(())
     }
@@ -259,12 +286,33 @@ impl QueryLinkedRepository {
     }
 }
 
+/// End the CI access of each repository that the installation loses, or of every one of its
+/// repositories for none. Only a link that this loss disconnects ends one, so an old delivery that
+/// comes again ends no access that a person gave since.
+fn end_accesses(
+    conn: &mut DbConnection,
+    installation: GitHubInstallationId,
+    repositories: Option<&[GitHubRepositoryId]>,
+    now: DateTime,
+) -> QueryResult<()> {
+    for (access, link) in QueryCiAccess::linked_in(conn, installation)? {
+        if (link.is_connected() || link.is_suspended())
+            && repositories.is_none_or(|lost| lost.contains(&link.repository_id))
+        {
+            access.end(conn, CiAccessEnd::Uninstalled, now)?;
+        }
+    }
+    Ok(())
+}
+
 /// Connect every link to one of the repositories through the installation that now holds it,
-/// whatever its status, since a repository is in one installation of the app at a time.
+/// whatever its status, since a repository is in one installation of the app at a time. A link that
+/// is connected again can prove a CI access.
 fn reconnect(
     conn: &mut DbConnection,
     installation: GitHubInstallationId,
     repositories: &[GitHubRepositoryId],
+    now: DateTime,
 ) -> QueryResult<()> {
     for batch in repositories.chunks(REPOSITORY_BATCH) {
         diesel::update(
@@ -274,7 +322,7 @@ fn reconnect(
         .set(connected(installation))
         .execute(conn)?;
     }
-    Ok(())
+    QueryCiAccess::prove_in(conn, installation, now)
 }
 
 fn connected(

@@ -28,7 +28,7 @@ use bencher_token::Claims;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use jsonwebtoken::Header;
 use reqwest::{
-    StatusCode,
+    RequestBuilder, StatusCode,
     header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, SET_COOKIE},
 };
 
@@ -186,14 +186,42 @@ impl TestServer {
 
     /// Sign `email` in from the console by the code in the sign-in email, which the server logs to
     /// `log` in place of sending it, and return the session's cookie value.
-    #[expect(clippy::expect_used, reason = "test helper signing in")]
     pub async fn sign_in_by_email(&self, email: &str, log: &LogCapture) -> String {
-        let resp = self
+        let start = self
             .client
             .post(self.api_url("/v0/auth/email"))
-            .header("Sec-Fetch-Site", "same-origin")
             .header(CONTENT_TYPE, "application/json")
-            .body(format!(r#"{{"email":"{email}"}}"#))
+            .body(format!(r#"{{"email":"{email}"}}"#));
+        self.finish_by_code(start, "/v0/auth/code", None, log).await
+    }
+
+    /// Sign in again in `session` by the code in the email, as [`Self::sign_in_by_email`] does, and
+    /// return the session's new token.
+    #[expect(clippy::expect_used, reason = "test helper signing in")]
+    pub async fn sign_in_again(&self, session: &SessionToken, log: &LogCapture) -> SessionToken {
+        let cookie = session_cookie(session);
+        let start = self
+            .client
+            .post(self.api_url("/v0/auth/fresh/email"))
+            .header(COOKIE, &cookie);
+        self.finish_by_code(start, "/v0/auth/fresh/code", Some(&cookie), log)
+            .await
+            .parse()
+            .expect("Invalid session token")
+    }
+
+    /// Send `start`, then the code in its email to `path` with `cookie`, and return the session
+    /// cookie's value that the server answers with.
+    #[expect(clippy::expect_used, reason = "test helper signing in")]
+    async fn finish_by_code(
+        &self,
+        start: RequestBuilder,
+        path: &str,
+        cookie: Option<&str>,
+        log: &LogCapture,
+    ) -> String {
+        let resp = start
+            .header("Sec-Fetch-Site", "same-origin")
             .send()
             .await
             .expect("Failed to start a sign-in");
@@ -202,10 +230,13 @@ impl TestServer {
         let binding =
             cookie_value(resp.headers(), pending.name()).expect("No pending sign-in cookie");
         let (code, _link) = log.sign_in();
+        let pending = format!("{}={binding}", pending.name());
+        let cookies =
+            cookie.map_or_else(|| pending.clone(), |cookie| format!("{cookie}; {pending}"));
         let resp = self
             .client
-            .post(self.api_url("/v0/auth/code"))
-            .header(COOKIE, format!("{}={binding}", pending.name()))
+            .post(self.api_url(path))
+            .header(COOKIE, cookies)
             .header("Sec-Fetch-Site", "same-origin")
             .header(CONTENT_TYPE, "application/json")
             .body(format!(r#"{{"code":"{}"}}"#, code.as_ref()))

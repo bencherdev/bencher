@@ -855,6 +855,30 @@
       ]
     },
     {
+      "tag": "ci",
+      "reason": "CI access",
+      "operations": [
+        {
+          "operation_id": "proj_ci_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/ci",
+          "summary": "View a project's CI access"
+        },
+        {
+          "operation_id": "proj_ci_put",
+          "method": "PUT",
+          "path": "/v0/projects/{project}/ci",
+          "summary": "Give a repository CI access to a project"
+        },
+        {
+          "operation_id": "proj_ci_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/ci",
+          "summary": "Remove a project's CI access"
+        }
+      ]
+    },
+    {
       "tag": "plan",
       "reason": "Plan",
       "operations": [

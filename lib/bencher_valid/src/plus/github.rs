@@ -106,6 +106,16 @@ impl GitHubRepositoryName {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// Whether both have the same owner, which GitHub reads in any case.
+    pub fn has_owner_of(&self, other: &Self) -> bool {
+        self.owner.eq_ignore_ascii_case(&other.owner)
+    }
+
+    /// Whether both name the same repository, which GitHub reads in any case.
+    pub fn names_same(&self, other: &Self) -> bool {
+        self.has_owner_of(other) && self.name.eq_ignore_ascii_case(&other.name)
+    }
 }
 
 impl fmt::Display for GitHubRepositoryName {
@@ -306,6 +316,24 @@ mod tests {
         assert_eq!(full_name.to_string(), "octo-cat/hello.world");
         for full_name in ["octocat", "octocat/hello/world", "/hello"] {
             full_name.parse::<GitHubRepositoryName>().unwrap_err();
+        }
+    }
+
+    // Kills a comparison that leaves out the owner or the name, which would take another person's
+    // repository for this one, and one that reads the case, which GitHub does not.
+    #[test]
+    fn a_repository_name_is_the_same_by_its_owner_and_its_name() {
+        let full_name: GitHubRepositoryName = "octo-cat/hello.world".parse().unwrap();
+        for (other, has_owner, is_same) in [
+            ("octo-cat/hello.world", true, true),
+            ("Octo-Cat/Hello.World", true, true),
+            ("OCTO-CAT/other", true, false),
+            ("hubot/hello.world", false, false),
+            ("hubot/other", false, false),
+        ] {
+            let other = other.parse().unwrap();
+            assert_eq!(full_name.has_owner_of(&other), has_owner, "{other}");
+            assert_eq!(full_name.names_same(&other), is_same, "{other}");
         }
     }
 

@@ -11,6 +11,7 @@ mod branches;
 mod changepoint_model;
 mod changepoint_watch;
 mod changepoints;
+mod ci;
 mod commit_titles;
 mod console_alerts;
 mod console_dimensions;

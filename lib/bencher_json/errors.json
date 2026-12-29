@@ -25,6 +25,14 @@
       "cause": "The server could not reach its database."
     },
     {
+      "code": "github_unreachable",
+      "raised_by": [
+        "api"
+      ],
+      "status": 503,
+      "cause": "The server cannot read the signing keys of GitHub Actions, or the repository, from GitHub."
+    },
+    {
       "code": "billing_unavailable",
       "raised_by": [
         "api"
@@ -207,6 +215,14 @@
       ],
       "status": 400,
       "cause": "GitHub did not return the user's repositories."
+    },
+    {
+      "code": "ci_repository_unreadable",
+      "raised_by": [
+        "api"
+      ],
+      "status": 400,
+      "cause": "GitHub shows the server no such public repository. Either the project is linked to a repository that has another name now, or neither the request nor the project has the repository's IDs."
     },
     {
       "code": "webhook_payload_invalid",
@@ -576,6 +592,30 @@
       ],
       "status": 409,
       "cause": "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository."
+    },
+    {
+      "code": "ci_console_url_local",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "The server's `console.url` is an address of its own machine, such as `localhost`. Other servers have that address too, so this server cannot give a repository CI access."
+    },
+    {
+      "code": "ci_repository_mismatch",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "The project's linked repository or its CI access names another repository."
+    },
+    {
+      "code": "ci_repository_moved",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "GitHub answers the repository's name with a repository of another owner."
     },
     {
       "code": "runner_archived",
@@ -970,6 +1010,14 @@
       "cause": "The Linked Repository does not exist, or it is private and the request has no credential that can view it."
     },
     {
+      "code": "ci_access_not_found",
+      "raised_by": [
+        "api"
+      ],
+      "status": 404,
+      "cause": "The CI Access does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
       "code": "changepoint_not_found",
       "raised_by": [
         "api"
@@ -1193,6 +1241,14 @@
       ],
       "status": 409,
       "cause": "The write conflicts with an existing Linked Repository."
+    },
+    {
+      "code": "ci_access_conflict",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "The write conflicts with an existing CI Access."
     },
     {
       "code": "changepoint_conflict",

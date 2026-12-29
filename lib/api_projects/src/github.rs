@@ -25,12 +25,16 @@ use bencher_schema::{
         with_token_hint,
     },
     model::{
-        project::{QueryProject, linked_repository::QueryLinkedRepository},
+        project::{
+            QueryProject,
+            ci_access::{OtherRepositoryHeld, QueryCiAccess},
+            linked_repository::QueryLinkedRepository,
+        },
         user::auth::{AuthUser, BearerToken},
     },
-    schema, write_conn, write_transaction,
+    schema, write_transaction,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{ExpressionMethods as _, QueryDsl as _, QueryResult, RunQueryDsl as _};
 use dropshot::{HttpError, Path, RequestContext, UntypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -110,6 +114,7 @@ async fn get_inner(
 /// Link the GitHub repository that a grant from the GitHub code exchange names.
 /// The grant must be for this project and from this user, and it lasts ten minutes.
 /// A project links at most one repository, so this replaces any link it had.
+/// While the project gives another repository CI access, the link is refused.
 /// A project with no URL takes the repository's URL on GitHub.
 /// The user must have `manage` permissions for the project.
 /// A user session needs a sign-in within the last 10 minutes.
@@ -184,8 +189,15 @@ async fn put_inner(
         auth_user.user.id,
         now,
     );
-    write_transaction!(context, |conn| {
+    let issuer = context.github_actions.issuer();
+    let held: QueryResult<_> = write_transaction!(context, |conn| {
+        let held =
+            QueryCiAccess::held_by_other(conn, query_project.id, issuer, link.repository_id, now)?;
+        if held.is_some() {
+            return Ok(held);
+        }
         link.replace(conn)?;
+        QueryCiAccess::prove_by(conn, &link, now)?;
         diesel::update(
             schema::project::table
                 .filter(schema::project::id.eq(query_project.id))
@@ -195,9 +207,13 @@ async fn put_inner(
             schema::project::url.eq(&repository_url),
             schema::project::modified.eq(now),
         ))
-        .execute(conn)
-    })
-    .map_err(resource_conflict_err!(LinkedRepository, query_project))?;
+        .execute(conn)?;
+        Ok(None)
+    });
+    let held = held.map_err(resource_conflict_err!(LinkedRepository, query_project))?;
+    if let Some(held) = held {
+        return Err(other_repository(&query_project, &link.full_name, &held));
+    }
     context.commit_titles.fill(query_project.id);
     link.into_json(auth_conn!(context))
 }
@@ -231,8 +247,11 @@ async fn delete_inner(
     auth_user: &AuthUser,
 ) -> Result<(), HttpError> {
     let query_project = is_allowed(context, &path_params.project, auth_user).await?;
-    QueryLinkedRepository::delete(write_conn!(context), query_project.id)
-        .map_err(resource_conflict_err!(LinkedRepository, query_project))?;
+    write_transaction!(context, |conn| QueryLinkedRepository::delete(
+        conn,
+        query_project.id
+    ))
+    .map_err(resource_conflict_err!(LinkedRepository, query_project))?;
     Ok(())
 }
 
@@ -488,15 +507,17 @@ async fn webhook_inner(
             GitHubWebhookError::Json(_) => api_error(ErrorCode::WebhookPayloadInvalid, e),
         })?;
     if let Some(change) = change {
-        write_transaction!(context, |conn| QueryLinkedRepository::apply(conn, &change)).map_err(
-            |e| {
-                issue_error(
-                    "Failed to apply a GitHub webhook delivery",
-                    &format!("Failed to apply a GitHub webhook delivery ({change:?})."),
-                    e,
-                )
-            },
-        )?;
+        let now = context.clock.now();
+        write_transaction!(context, |conn| QueryLinkedRepository::apply(
+            conn, &change, now
+        ))
+        .map_err(|e| {
+            issue_error(
+                "Failed to apply a GitHub webhook delivery",
+                &format!("Failed to apply a GitHub webhook delivery ({change:?})."),
+                e,
+            )
+        })?;
         fill_reconnected(log, context, &change).await;
     }
     Ok(())
@@ -548,7 +569,7 @@ fn github(context: &ApiContext) -> Result<(&GitHubClient, &GitHubApp), HttpError
 }
 
 /// The project, if the user may change its settings.
-async fn is_allowed(
+pub(crate) async fn is_allowed(
     context: &ApiContext,
     project: &ProjectResourceId,
     auth_user: &AuthUser,
@@ -560,6 +581,26 @@ async fn is_allowed(
         auth_user,
         Permission::Manage,
     )
+}
+
+/// The refusal of a link to `repository` while the project gives another one CI access.
+fn other_repository(
+    query_project: &QueryProject,
+    repository: &GitHubRepositoryName,
+    OtherRepositoryHeld { by: _, full_name }: &OtherRepositoryHeld,
+) -> HttpError {
+    let slug = &query_project.slug;
+    // A repository that was deleted and made again has its old name and another ID.
+    let message = if full_name.names_same(repository) {
+        format!(
+            "Project ({slug}) gives CI access to an earlier GitHub repository with the same name ({full_name}), so it cannot link this one. Remove the CI access in the project's Connections, and then link this one."
+        )
+    } else {
+        format!(
+            "Project ({slug}) gives CI access to the GitHub repository ({full_name}), so it cannot link ({repository}). Remove the CI access in the project's Connections, or link ({full_name})."
+        )
+    };
+    api_error(ErrorCode::CiRepositoryMismatch, message)
 }
 
 fn repository_url(github_app: &GitHubApp, full_name: &GitHubRepositoryName) -> bencher_json::Url {

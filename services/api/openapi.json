@@ -5254,6 +5254,233 @@
         }
       }
     },
+    "/v0/projects/{project}/ci": {
+      "get": {
+        "tags": [
+          "ci"
+        ],
+        "summary": "View a project's CI access",
+        "description": "View the GitHub repository whose GitHub Actions jobs can send runs to the project with no key, if the project has one. An access that ended is shown with its reason, unless a person removed it. The user must have `manage` permissions for the project.",
+        "operationId": "proj_ci_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonProjectCi"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ci"
+        ],
+        "summary": "Give a repository CI access to a project",
+        "description": "Let the GitHub Actions jobs of a repository send runs to the project with no key. The repository is on the server's one GitHub, and the project has at most one. If the project is linked to another repository, or gives another one CI access, the request must ask to replace it. An access that no job uses stops working after 7 days. Requires `manage` permission on the project and a user session: neither a user API key nor a deprecated user API token can give CI access. A user session needs a sign-in within the last 10 minutes.",
+        "operationId": "proj_ci_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonNewCiAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonCiAccess"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ci"
+        ],
+        "summary": "Remove a project's CI access",
+        "description": "Stop the GitHub Actions jobs of the project's repository at once, if it has CI access. Requires `manage` permission on the project and a user session: neither a user API key nor a deprecated user API token can remove CI access.",
+        "operationId": "proj_ci_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "successful deletion",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/github": {
       "get": {
         "tags": [
@@ -5334,7 +5561,7 @@
           "github"
         ],
         "summary": "Link a repository to a project",
-        "description": "Link the GitHub repository that a grant from the GitHub code exchange names. The grant must be for this project and from this user, and it lasts ten minutes. A project links at most one repository, so this replaces any link it had. A project with no URL takes the repository's URL on GitHub. The user must have `manage` permissions for the project. A user session needs a sign-in within the last 10 minutes.",
+        "description": "Link the GitHub repository that a grant from the GitHub code exchange names. The grant must be for this project and from this user, and it lasts ten minutes. A project links at most one repository, so this replaces any link it had. While the project gives another repository CI access, the link is refused. A project with no URL takes the repository's URL on GitHub. The user must have `manage` permissions for the project. A user session needs a sign-in within the last 10 minutes.",
         "operationId": "proj_github_put",
         "parameters": [
           {
@@ -12721,6 +12948,43 @@
         "type": "string",
         "format": "uuid"
       },
+      "CiAccessEnd": {
+        "description": "Why a CI access ended.",
+        "oneOf": [
+          {
+            "description": "A person removed it.",
+            "type": "string",
+            "enum": [
+              "removed"
+            ]
+          },
+          {
+            "description": "A person gave another access in its place.",
+            "type": "string",
+            "enum": [
+              "replaced"
+            ]
+          },
+          {
+            "description": "The GitHub App was uninstalled, or the repository was removed from its installation.",
+            "type": "string",
+            "enum": [
+              "uninstalled"
+            ]
+          },
+          {
+            "description": "The repository belongs to another owner now.",
+            "type": "string",
+            "enum": [
+              "owner_changed"
+            ]
+          }
+        ]
+      },
+      "CiAccessUuid": {
+        "type": "string",
+        "format": "uuid"
+      },
       "CiId": {
         "description": "A `--ci-id`, which names a GitHub check and its pull request comment section in place of the project's name.",
         "type": "string"
@@ -12996,6 +13260,11 @@
           "connected",
           "disconnected"
         ]
+      },
+      "GitHubOwnerId": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
       },
       "GitHubRepositoryId": {
         "type": "integer",
@@ -13905,6 +14174,90 @@
             "minimum": 0
           }
         }
+      },
+      "JsonCiAccess": {
+        "description": "The access of a repository's GitHub Actions jobs to a project, with no key.",
+        "type": "object",
+        "properties": {
+          "created": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "end_reason": {
+            "nullable": true,
+            "description": "Why the access ended, if it did.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CiAccessEnd"
+              }
+            ]
+          },
+          "ended": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "expiration": {
+            "nullable": true,
+            "description": "When the access stops working, if no job uses it before.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "last_used": {
+            "nullable": true,
+            "description": "When a job last got a token.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "proven": {
+            "nullable": true,
+            "description": "When the project's linked repository proved that the name is this repository's.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "repository": {
+            "$ref": "#/components/schemas/GitHubRepositoryName"
+          },
+          "suspended": {
+            "description": "Whether the access waits for a suspended GitHub App.",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "The repository's page on GitHub.",
+            "type": "string",
+            "format": "uri"
+          },
+          "user": {
+            "description": "The user who gave the access.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonPubUser"
+              }
+            ]
+          },
+          "uuid": {
+            "$ref": "#/components/schemas/CiAccessUuid"
+          }
+        },
+        "required": [
+          "created",
+          "repository",
+          "suspended",
+          "url",
+          "user",
+          "uuid"
+        ]
       },
       "JsonCloud": {
         "type": "object",
@@ -15929,6 +16282,41 @@
         },
         "required": [
           "organization"
+        ]
+      },
+      "JsonNewCiAccess": {
+        "description": "The repository that a person gives CI access.",
+        "type": "object",
+        "properties": {
+          "owner_id": {
+            "nullable": true,
+            "description": "The ID of the repository's owner on GitHub. It counts only together with the repository's ID.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GitHubOwnerId"
+              }
+            ]
+          },
+          "replace": {
+            "description": "Whether to end the project's link to another repository, and that repository's access.",
+            "default": false,
+            "type": "boolean"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/GitHubRepositoryName"
+          },
+          "repository_id": {
+            "nullable": true,
+            "description": "The repository's ID on GitHub, for a repository that the server cannot read. It counts only together with the owner's ID.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GitHubRepositoryId"
+              }
+            ]
+          }
+        },
+        "required": [
+          "repository"
         ]
       },
       "JsonNewClaim": {
@@ -18841,6 +19229,21 @@
           "uuid",
           "visibility"
         ]
+      },
+      "JsonProjectCi": {
+        "description": "A project's CI access.",
+        "type": "object",
+        "properties": {
+          "access": {
+            "nullable": true,
+            "description": "The access that a person gave a repository's CI, if the project has one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonCiAccess"
+              }
+            ]
+          }
+        }
       },
       "JsonProjectGitHub": {
         "description": "A project's link to GitHub.",
@@ -24084,6 +24487,10 @@
     {
       "name": "checkout",
       "description": "Checkout"
+    },
+    {
+      "name": "ci",
+      "description": "CI access"
     },
     {
       "name": "claim",

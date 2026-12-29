@@ -127,7 +127,7 @@ pub(crate) fn unreachable_actions() -> Arc<GitHubActions> {
 
 /// GitHub Actions on `host`, sending every request where the host's URLs point.
 #[expect(clippy::expect_used, reason = "test helper")]
-pub(crate) fn actions_on(host: GitHubHost) -> GitHubActions {
+pub fn actions_on(host: GitHubHost) -> GitHubActions {
     install_crypto_provider();
     GitHubActions::new(host).expect("Failed to set up GitHub Actions")
 }
