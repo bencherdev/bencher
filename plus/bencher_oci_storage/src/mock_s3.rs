@@ -521,7 +521,7 @@ pub(crate) fn bucket(request: &Request, objects: &[(String, u64)]) -> Response {
 /// MD5s, a completion takes only the newest `ETag` of each part and answers a
 /// retry with 404 `NoSuchUpload`, an abort answers 204 in every state, a
 /// create-only put has one winner, and a list answers in key order, at most
-/// [`MAX_KEYS`] objects at a time.
+/// [`MAX_KEYS`] objects and common prefixes at a time.
 #[derive(Debug, Clone)]
 pub(crate) struct Bucket(Arc<Mutex<BucketState>>);
 
@@ -597,6 +597,14 @@ impl Bucket {
         self.state()
             .objects
             .insert(key.to_owned(), Object::put(data));
+    }
+
+    /// Stores an object under an `ETag` that is not its MD5, as a store may give it.
+    pub(crate) fn put_with_e_tag(&self, key: &str, data: Vec<u8>, e_tag: &str) {
+        let e_tag = format!("\"{e_tag}\"");
+        self.state()
+            .objects
+            .insert(key.to_owned(), Object { data, e_tag });
     }
 
     /// Ends an upload, as the bucket's own expiry would.
@@ -702,30 +710,37 @@ impl BucketState {
             .query("continuation-token")
             .or_else(|| request.query("start-after"))
             .unwrap_or_default();
+        let max_keys = request
+            .query("max-keys")
+            .and_then(|max_keys| max_keys.parse().ok())
+            .map_or(MAX_KEYS, |max_keys: usize| max_keys.min(MAX_KEYS));
         let mut contents = String::new();
         let mut listed = 0;
-        let mut last = "";
+        let mut last = String::new();
         let mut truncated = String::new();
         let mut prefixes = BTreeSet::new();
         for (key, object) in self.objects.range(prefix.clone()..) {
             let Some(rest) = key.strip_prefix(&prefix) else {
                 break;
             };
-            if *key <= after {
+            let common = delimiter.as_deref().and_then(|delimiter| {
+                let (common, _rest) = rest.split_once(delimiter)?;
+                Some(format!("{prefix}{common}{delimiter}"))
+            });
+            let entry = common.as_ref().unwrap_or(key);
+            if *entry <= after || *entry == last {
                 continue;
             }
-            if let Some(delimiter) = &delimiter
-                && let Some((common, _rest)) = rest.split_once(delimiter.as_str())
-            {
-                prefixes.insert(format!("{prefix}{common}{delimiter}"));
-                continue;
-            }
-            if listed == MAX_KEYS {
+            if listed == max_keys {
                 truncated = format!("<NextContinuationToken>{last}</NextContinuationToken>");
                 break;
             }
             listed += 1;
-            last = key;
+            last.clone_from(entry);
+            if let Some(common) = common {
+                prefixes.insert(common);
+                continue;
+            }
             write!(
                 contents,
                 "<Contents><Key>{key}</Key><LastModified>2026-11-20T00:00:00.000Z</LastModified><ETag>{}</ETag><Size>{}</Size></Contents>",

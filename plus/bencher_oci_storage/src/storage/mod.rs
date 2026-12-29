@@ -12,6 +12,8 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use std::convert::Infallible;
+use std::future::ready;
+use std::pin::pin;
 
 use bencher_json::{
     Clock, ProjectUuid, Secret,
@@ -37,7 +39,9 @@ use tokio::runtime::Handle;
 use tokio::task::{JoinError, JoinSet};
 
 use crate::buffers::{BufferPool, UploadOwner};
+use crate::e_tag::{is_md5, md5_hex, unquoted};
 use crate::file_multipart::FileMultipart;
+use crate::locks::Locks;
 use crate::metrics::{self, SweepAction};
 use crate::part_copy::PartCopy;
 use crate::recording::{RecordingMultipart, RecordingStore};
@@ -71,6 +75,14 @@ const MAX_REFERRERS: usize = 512;
 /// Most stored bytes that one page of referrers reads, unless its first referrer alone is larger.
 /// Clients read at most 4 MiB of an index, so a page is well under that.
 const MAX_REFERRERS_SIZE: u64 = 2 * 1024 * 1024;
+
+/// Most tags of a repository that a delete of a manifest looks through for those that point at it.
+/// A tag past them stays listed, and is unknown to a pull once the manifest is gone.
+const MAX_DELETE_TAGS: usize = 64 * 1024;
+
+/// Most named repositories that a delete of a manifest asks whether they hold it. The manifest of
+/// a project with more stays. 1 answer of S3 lists them, which holds at most 1,000.
+const MAX_DELETE_REPOSITORIES: usize = 512;
 
 /// The part a mount copies by on S3. A blob of one part or less copies whole.
 const MOUNT_PART_SIZE: NonZeroU64 = match NonZeroU64::new(16 * 1024 * 1024) {
@@ -134,6 +146,10 @@ pub struct OciStorage {
     buffers: BufferPool,
     /// The upload sessions that requests use, which the sweep leaves alone
     session_locks: SessionLocks,
+    /// Pushes of a manifest to its project share its lock, and a delete of it takes the lock alone,
+    /// so neither sees the other half done. The locks live in this process, see
+    /// [`OciStorage::lock_artifact_holds`].
+    manifest_locks: Locks<(ProjectUuid, Digest)>,
     /// Logger for error/warning reporting
     log: Logger,
     /// Concurrency limit for parallel referrer and tag fetches
@@ -304,6 +320,7 @@ impl OciStorage {
                 part_size(chunk_size, max_body_size) as u64,
             ),
             session_locks: SessionLocks::default(),
+            manifest_locks: Locks::default(),
             log,
             concurrency,
             sweep: Mutex::default(),
@@ -540,6 +557,19 @@ impl OciStorage {
             Ok(()) => Ok(()),
             Err(e) if is_not_found(&e) => Ok(()),
             Err(e) => Err(storage_error(&e)),
+        }
+    }
+
+    /// Deletes objects together, treating those already missing as deleted.
+    async fn delete_keys(&self, keys: Vec<Path>) -> Result<(), OciStorageError> {
+        let mut failures = pin!(
+            self.store
+                .delete_stream(stream::iter(keys.into_iter().map(Ok)).boxed())
+                .filter_map(|deleted| ready(deleted.err().filter(|e| !is_not_found(e))))
+        );
+        match failures.next().await {
+            Some(e) => Err(storage_error(&e)),
+            None => Ok(()),
         }
     }
 
@@ -1048,8 +1078,7 @@ impl OciStorage {
 
     /// Stores a manifest in its project, with the repository's hold on it
     ///
-    /// The hold goes first, so a delete of the same digest that checks the holds after it
-    /// keeps the content.
+    /// The hold goes first, so a push that fails half way leaves no content without one.
     pub async fn put_manifest<'a, R>(
         &self,
         repository: R,
@@ -1062,6 +1091,10 @@ impl OciStorage {
     {
         let repository = repository.into();
         let digest = Digest::from_sha256_bytes(&content);
+        let _shared = self
+            .manifest_locks
+            .share(&(*repository.project, digest.clone()))
+            .await;
 
         self.put(
             &self.link_key(repository, &digest),
@@ -1176,6 +1209,9 @@ impl OciStorage {
     ///
     /// The manifest itself, with any referrer link it has through its `subject` field,
     /// is deleted only when no repository of the project still holds it by a link or a tag.
+    /// The work of a delete does not grow with the project: it looks through at most
+    /// [`MAX_DELETE_TAGS`] tags of a repository at a time, and asks at most
+    /// [`MAX_DELETE_REPOSITORIES`] repositories.
     pub async fn delete_manifest<'a, R>(
         &self,
         repository: R,
@@ -1186,14 +1222,27 @@ impl OciStorage {
     {
         let repository = repository.into();
         let project = repository.project;
-        self.delete_key(&self.link_key(repository, digest)).await?;
-        for tag in self.tags_pointing_at(repository, digest).await? {
-            self.delete_tag(repository, &tag).await?;
+        let _alone = self.manifest_locks.alone(&(*project, digest.clone())).await;
+        let link = self.link_key(repository, digest);
+        if !self.exists(&link).await? && !self.manifest_exists(project, digest).await? {
+            return Ok(());
+        }
+        self.delete_key(&link).await?;
+        let PointingTags { tags, all } = self.tags_pointing_at(repository, digest).await?;
+        self.delete_keys(tags).await?;
+        if !all {
+            slog::warn!(self.log, "Looked through only the first tags of a repository to delete a manifest"; "project" => %project, "digest" => %digest, "tags" => MAX_DELETE_TAGS);
         }
 
-        // A push of the same digest that lands between this check and the delete below
-        // loses its manifest, until the image is pushed again.
-        if self.is_held(project, digest).await? {
+        let held = self.is_held(repository, digest).await?;
+        // A tag can still point at the digest: one past the limit of the look above, or one of a
+        // push that failed, whose put landed after it. It holds the manifest, by a link again,
+        // which a delete in another repository asks for.
+        let left = self.tags_pointing_at(repository, digest).await?;
+        if !left.tags.is_empty() {
+            return self.put(&link, Bytes::from(digest.to_string())).await;
+        }
+        if held {
             return Ok(());
         }
 
@@ -1208,85 +1257,121 @@ impl OciStorage {
         self.delete_key(&self.manifest_key(project, digest)).await
     }
 
-    /// Whether any repository of the project holds the manifest, by a link or a tag
+    /// Whether another repository of the project holds the manifest that `repository` gave up, or
+    /// may, when the project has too many to tell
     ///
-    /// A manifest stored before repositories has tags and no link, so a tag counts too.
+    /// The link tells, since a push writes it before its tag, and only a delete in the same
+    /// repository, which runs beside no push of the digest, takes it away. Only a manifest stored
+    /// before repositories has tags and no link, all in the project's own repository, so those tags
+    /// count too. The tags that a delete left when it failed half way were to go, and do not count.
     async fn is_held(
         &self,
-        project: &ProjectUuid,
+        repository: Repository<'_>,
         digest: &Digest,
     ) -> Result<bool, OciStorageError> {
-        let names = self.repository_names(project).await?;
-        let repositories: Vec<Repository<'_>> = std::iter::once(Repository::from(project))
-            .chain(
-                names
-                    .iter()
-                    .map(|name| Repository::new(project, Some(name))),
-            )
-            .collect();
-
-        let links: Vec<Path> = repositories
-            .iter()
-            .map(|repository| self.link_key(*repository, digest))
-            .collect();
-        let linked: Vec<bool> = stream::iter(links)
-            .map(|key| async move { self.exists(&key).await })
-            .buffer_unordered(self.concurrency)
-            .try_collect()
-            .await?;
-        if linked.into_iter().any(|linked| linked) {
+        let project = repository.project;
+        let own = Repository::from(project);
+        if self.exists(&self.link_key(own, digest)).await? {
             return Ok(true);
         }
-
-        for repository in repositories {
-            if !self.tags_pointing_at(repository, digest).await?.is_empty() {
+        if repository.name.is_some() {
+            let PointingTags { tags, all } = self.tags_pointing_at(own, digest).await?;
+            if !all || !tags.is_empty() {
                 return Ok(true);
             }
         }
-        Ok(false)
+
+        let Some(names) = self.repository_names(project).await? else {
+            return Ok(true);
+        };
+        let links: Vec<Path> = names
+            .iter()
+            .map(|name| self.link_key(Repository::new(project, Some(name)), digest))
+            .collect();
+        let mut linked = pin!(
+            stream::iter(links)
+                .map(|key| async move { self.exists(&key).await })
+                .buffer_unordered(self.concurrency)
+                .try_filter(|linked| ready(*linked))
+        );
+        Ok(linked.try_next().await?.is_some())
     }
 
-    /// The names of a project's named repositories
+    /// The names of a project's named repositories, or `None` when it has more than
+    /// [`MAX_DELETE_REPOSITORIES`]
     async fn repository_names(
         &self,
         project: &ProjectUuid,
-    ) -> Result<Vec<RepositoryName>, OciStorageError> {
-        let listed = self
-            .store
-            .list_with_delimiter(Some(&self.repositories_prefix(project)))
-            .await
-            .map_err(|e| storage_error(&e))?;
-        Ok(listed
-            .common_prefixes
-            .iter()
-            .filter_map(|prefix| prefix.filename()?.parse().ok())
-            .collect())
+    ) -> Result<Option<Vec<RepositoryName>>, OciStorageError> {
+        let prefix = self.repositories_prefix(project);
+        let (prefixes, more) = if let Some(s3) = &self.part_copy {
+            s3.list_prefixes(&prefix, MAX_DELETE_REPOSITORIES).await?
+        } else {
+            let listed = self
+                .store
+                .list_with_delimiter(Some(&prefix))
+                .await
+                .map_err(|e| storage_error(&e))?;
+            let more = listed.common_prefixes.len() > MAX_DELETE_REPOSITORIES;
+            (listed.common_prefixes, more)
+        };
+        if more {
+            return Ok(None);
+        }
+        Ok(Some(
+            prefixes
+                .iter()
+                .filter_map(|prefix| prefix.filename()?.parse().ok())
+                .collect(),
+        ))
     }
 
-    /// A repository's tags that point at the digest
+    /// The tags that point at the digest, of the first [`MAX_DELETE_TAGS`] of a repository
+    ///
+    /// A tag holds only the text of its digest, so on S3 the `ETag` in the list tells where it
+    /// points. A tag whose `ETag` is no MD5 is read, as each is on the file store.
     async fn tags_pointing_at(
         &self,
         repository: Repository<'_>,
         digest: &Digest,
-    ) -> Result<Vec<Tag>, OciStorageError> {
-        let listed = self.list_tags(repository, None, None).await?;
-        stream::iter(
-            listed
-                .tags
-                .into_iter()
-                .filter_map(|name| name.parse::<Tag>().ok())
-                .map(|tag| async move {
-                    match self.resolve_tag(repository, &tag).await {
-                        Ok(tag_digest) => Ok((tag_digest == *digest).then_some(tag)),
-                        Err(OciStorageError::ManifestNotFound(_)) => Ok(None),
-                        Err(e) => Err(e),
-                    }
-                }),
-        )
-        .buffer_unordered(self.concurrency)
-        .try_filter_map(|tag| async { Ok(tag) })
-        .try_collect()
-        .await
+    ) -> Result<PointingTags, OciStorageError> {
+        let target = Bytes::from(digest.to_string());
+        let target_e_tag = md5_hex([&target]);
+        let (target, target_e_tag) = (&target, target_e_tag.as_str());
+        let (tags, looked_through) = self
+            .store
+            .list(Some(&self.tags_prefix(repository)))
+            .take(MAX_DELETE_TAGS)
+            .map(|meta| async move {
+                let ObjectMeta {
+                    location, e_tag, ..
+                } = meta.map_err(|e| storage_error(&e))?;
+                let points = match e_tag.as_deref().map(unquoted) {
+                    Some(e_tag) if is_md5(e_tag) => e_tag.eq_ignore_ascii_case(target_e_tag),
+                    _ => match self.store.get(&location).await {
+                        Ok(tag) => {
+                            let tag = tag.bytes().await.map_err(|e| storage_error(&e))?;
+                            tag.trim_ascii() == target
+                        },
+                        Err(e) if is_not_found(&e) => false,
+                        Err(e) => return Err(storage_error(&e)),
+                    },
+                };
+                Ok(points.then_some(location))
+            })
+            .buffer_unordered(self.concurrency)
+            .try_fold(
+                (Vec::new(), 0),
+                |(mut tags, looked_through), tag| async move {
+                    tags.extend(tag);
+                    Ok((tags, looked_through + 1))
+                },
+            )
+            .await?;
+        Ok(PointingTags {
+            tags,
+            all: looked_through < MAX_DELETE_TAGS,
+        })
     }
 
     /// Deletes a repository's tag (removes the tag link, not the manifest itself)
@@ -1494,6 +1579,14 @@ impl<'a> From<&'a ProjectUuid> for Repository<'a> {
     fn from(project: &'a ProjectUuid) -> Self {
         Self::new(project, None)
     }
+}
+
+/// The tags of a repository that point at one digest
+struct PointingTags {
+    /// The keys of those that a delete finds
+    tags: Vec<Path>,
+    /// Whether the repository has fewer than [`MAX_DELETE_TAGS`], so that these are all of them
+    all: bool,
 }
 
 /// A streaming body for blob content
@@ -1954,10 +2047,11 @@ mod tests {
 
     use super::{
         BufferPool, Clock, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
-        Digest, ListReferrersResult, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MAX_REFERRERS,
-        MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart,
-        RecordingStore, RegistryStorage, Repository, SessionLocks, StoredArtifact, Sweep, UploadId,
-        UploadOwner, part_size, s3_client_options, s3_store, storage_error,
+        Digest, ListReferrersResult, ListTagsResult, Locks, MAX_CHUNK_SIZE, MAX_DELETE_TAGS,
+        MAX_PARTS, MAX_REFERRERS, MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid,
+        READ_TIMEOUT, RecordingMultipart, RecordingStore, RegistryStorage, Repository,
+        SessionLocks, StoredArtifact, Sweep, UploadId, UploadOwner, part_size, s3_client_options,
+        s3_store, storage_error,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -2013,6 +2107,7 @@ mod tests {
             chunk_size: default_chunk_size(),
             buffers: BufferPool::new(DEFAULT_MAX_UPLOAD_MEMORY, DEFAULT_CHUNK_SIZE),
             session_locks: SessionLocks::default(),
+            manifest_locks: Locks::default(),
             log: log(),
             concurrency: 4,
             sweep: Mutex::new(Sweep {
@@ -2804,14 +2899,20 @@ mod tests {
         storage.delete_tag(&repository, &tag).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn delete_manifest_removes_its_tags() {
-        let storage = in_memory(None);
+    async fn delete_manifest_removes_its_tags(storage: &OciStorage) {
         let repository = project();
         let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
         let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
         let first: crate::types::Tag = "v1".parse().unwrap();
         let second: crate::types::Tag = "v2".parse().unwrap();
+        let other: crate::types::Tag = "v3".parse().unwrap();
+        storage
+            .put(
+                &storage.tag_key(&repository, other.as_str()),
+                Bytes::from(format!("sha256:{SUBJECT_SHA256}")),
+            )
+            .await
+            .unwrap();
 
         let stored = storage
             .put_manifest(
@@ -2832,6 +2933,251 @@ mod tests {
         storage.resolve_tag(&repository, &first).await.unwrap_err();
         storage.resolve_tag(&repository, &second).await.unwrap_err();
         assert!(!storage.manifest_exists(&repository, &stored).await.unwrap());
+        let other = storage.resolve_tag(&repository, &other).await.unwrap();
+        assert_eq!(other, digest(SUBJECT_SHA256), "it points elsewhere");
+    }
+
+    #[tokio::test]
+    async fn delete_manifest_removes_its_tags_in_memory() {
+        delete_manifest_removes_its_tags(&in_memory(None)).await;
+    }
+
+    #[tokio::test]
+    async fn delete_manifest_removes_its_tags_on_disk() {
+        let (_tmp, storage) = on_disk();
+        delete_manifest_removes_its_tags(&storage).await;
+    }
+
+    #[tokio::test]
+    async fn delete_manifest_removes_its_tags_on_s3() {
+        let (_tasks, _tmp, storage, _bucket, _log) = s3_keeping().await;
+        delete_manifest_removes_its_tags(&storage).await;
+    }
+
+    /// Stores a manifest in the project's own repository on S3, with a tag, beside `others` tags
+    /// that point at another digest, and returns its digest.
+    async fn s3_manifest(storage: &OciStorage, bucket: &mock_s3::Bucket, others: usize) -> Digest {
+        let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+        let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+        for n in 0..others {
+            bucket.put(
+                storage.tag_key(&project(), &format!("v{n:05}")).as_ref(),
+                format!("sha256:{SUBJECT_SHA256}").into_bytes(),
+            );
+        }
+        let tag: crate::types::Tag = "latest".parse().unwrap();
+        storage
+            .put_manifest(&project(), Bytes::from(content), Some(&tag), &manifest)
+            .await
+            .unwrap()
+    }
+
+    fn reads(log: &mock_s3::Log, prefix: &Path) -> usize {
+        let prefix = format!("{prefix}/");
+        let read =
+            |request: &Request| request.method == "GET" && request.key().starts_with(&prefix);
+        log.requests().into_iter().filter(read).count()
+    }
+
+    /// The list of the tags tells where each points, so a delete reads none of them, and one of a
+    /// digest that the project does not hold lists none.
+    #[tokio::test]
+    async fn a_delete_reads_no_tag_on_s3() {
+        let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+        let project = project();
+        let stored = s3_manifest(&storage, &bucket, 2_500).await;
+        let tags = storage.tags_prefix(&project);
+        let listed = |log: &mock_s3::Log| log.lists(&format!("{tags}/")).len();
+
+        storage
+            .delete_manifest(&project, &digest(SUBJECT_SHA256))
+            .await
+            .unwrap();
+        assert_eq!(listed(&log), 0, "the project holds no such manifest");
+
+        storage.delete_manifest(&project, &stored).await.unwrap();
+
+        assert_eq!(listed(&log), 6, "1,000 tags at a time, and once more");
+        assert_eq!(reads(&log, &tags), 0);
+        assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
+        assert_eq!(
+            bucket.keys(&format!("{tags}/")).len(),
+            2_500,
+            "its tag alone is gone"
+        );
+    }
+
+    /// A store can give an object an `ETag` that says nothing of its bytes.
+    #[tokio::test]
+    async fn a_delete_reads_a_tag_whose_e_tag_is_not_an_md5() {
+        let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+        let project = project();
+        let stored = s3_manifest(&storage, &bucket, 3).await;
+        // Of another length, and of the length of an MD5 with another letter
+        let e_tags = ["0123456789abcdef", "0123456789abcdef0123456789abcd-1"];
+        let tags = e_tags.map(|e_tag| storage.tag_key(&project, e_tag));
+        for (tag, e_tag) in tags.iter().zip(e_tags) {
+            bucket.put_with_e_tag(tag.as_ref(), stored.to_string().into_bytes(), e_tag);
+        }
+
+        storage.delete_manifest(&project, &stored).await.unwrap();
+
+        assert_eq!(reads(&log, &storage.tags_prefix(&project)), 2);
+        for tag in tags {
+            assert_eq!(bucket.object(tag.as_ref()), None, "{tag}");
+        }
+    }
+
+    /// However many tags a repository has, a delete looks through so many of them, and the
+    /// manifest goes.
+    #[tokio::test]
+    async fn a_delete_looks_through_so_many_tags() {
+        let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+        let project = project();
+        let stored = s3_manifest(&storage, &bucket, 70_000).await;
+        let tags = storage.tags_prefix(&project);
+
+        storage.delete_manifest(&project, &stored).await.unwrap();
+
+        // 65,536 tags, 1,000 at a time, and once more
+        assert_eq!(log.lists(&format!("{tags}/")).len(), 132);
+        assert_eq!(reads(&log, &tags), 0);
+        assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
+    }
+
+    /// A delete asks so many repositories for their link to the manifest. In a project with more, it
+    /// asks none and the manifest stays, since one of them may hold it.
+    #[tokio::test]
+    async fn a_delete_asks_so_many_repositories() {
+        for (repositories, asked, stays) in [(512, 512, false), (513, 0, true)] {
+            let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+            let project = project();
+            let stored = s3_manifest(&storage, &bucket, 0).await;
+            let elsewhere = digest(SUBJECT_SHA256);
+            for n in 0..repositories {
+                let name = name(&format!("repository-{n}"));
+                let link = storage.link_key(Repository::new(&project, Some(&name)), &elsewhere);
+                bucket.put(link.as_ref(), elsewhere.to_string().into_bytes());
+            }
+            let prefix = format!("{}/", storage.repositories_prefix(&project));
+
+            storage.delete_manifest(&project, &stored).await.unwrap();
+
+            assert_eq!(log.lists(&prefix).len(), 1, "{repositories}");
+            let head =
+                |request: &Request| request.method == "HEAD" && request.key().starts_with(&prefix);
+            let heads = log.requests().into_iter().filter(head).count();
+            assert_eq!(heads, asked, "{repositories}");
+            assert_eq!(
+                storage.manifest_exists(&project, &stored).await.unwrap(),
+                stays,
+                "{repositories}"
+            );
+        }
+    }
+
+    /// Without S3, the repositories are listed whole, and the limit is the same.
+    #[tokio::test]
+    async fn a_delete_asks_so_many_repositories_in_memory() {
+        for (repositories, stays) in [(512, false), (513, true)] {
+            let storage = in_memory(None);
+            let project = project();
+            let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+            let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+            let stored = storage
+                .put_manifest(&project, Bytes::from(content), None, &manifest)
+                .await
+                .unwrap();
+            let elsewhere = digest(SUBJECT_SHA256);
+            for n in 0..repositories {
+                let name = name(&format!("repository-{n}"));
+                let link = storage.link_key(Repository::new(&project, Some(&name)), &elsewhere);
+                let link_to = Bytes::from(elsewhere.to_string());
+                storage.put(&link, link_to).await.unwrap();
+            }
+
+            storage.delete_manifest(&project, &stored).await.unwrap();
+
+            assert_eq!(
+                storage.manifest_exists(&project, &stored).await.unwrap(),
+                stays,
+                "{repositories}"
+            );
+        }
+    }
+
+    /// The project's own repository can hold a manifest stored before repositories by a tag alone.
+    /// When it has more tags than a delete looks through, one past them may, and so the delete in
+    /// a named repository leaves the manifest.
+    #[tokio::test]
+    async fn a_delete_leaves_what_a_tag_past_the_limit_may_hold() {
+        let (_tasks, _tmp, storage, bucket, _log) = s3_keeping().await;
+        let project = project();
+        let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+        let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+        for n in 0..MAX_DELETE_TAGS {
+            bucket.put(
+                storage.tag_key(&project, &format!("v{n:05}")).as_ref(),
+                format!("sha256:{SUBJECT_SHA256}").into_bytes(),
+            );
+        }
+        let api = name("api");
+        let api = Repository::new(&project, Some(&api));
+        let stored = storage
+            .put_manifest(api, Bytes::from(content), None, &manifest)
+            .await
+            .unwrap();
+        let past_the_limit: crate::types::Tag = "v99999".parse().unwrap();
+        bucket.put(
+            storage.tag_key(&project, past_the_limit.as_str()).as_ref(),
+            stored.to_string().into_bytes(),
+        );
+
+        storage.delete_manifest(api, &stored).await.unwrap();
+
+        let resolved = storage.resolve_tag(&project, &past_the_limit).await;
+        assert_eq!(resolved.unwrap(), stored);
+        assert!(storage.manifest_exists(&project, &stored).await.unwrap());
+    }
+
+    /// A tag that lands after a delete looked at the tags, as the put of a push that failed can,
+    /// holds the manifest, and also in a delete that comes later in another repository.
+    #[tokio::test]
+    async fn a_tag_that_lands_during_a_delete_holds_the_manifest() {
+        let bucket = mock_s3::Bucket::new(usize::try_from(MIN_CHUNK_SIZE).unwrap());
+        let served = bucket.clone();
+        let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+        let landing = Digest::from_sha256_bytes(content.as_bytes()).to_string();
+        let lists = Arc::new(AtomicU32::new(0));
+        let (_tasks, _tmp, storage, _log) = s3_answering(move |request| {
+            let response = served.answer(&request);
+            if request.is_list()
+                && let Some(prefix) = request.query("prefix")
+                && prefix.contains("/api/tags/")
+                && lists.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                served.put(&format!("{prefix}latest"), landing.clone().into_bytes());
+            }
+            async move { response }
+        })
+        .await;
+        let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+        let project = project();
+        let (api, client) = (name("api"), name("client"));
+        let api = Repository::new(&project, Some(&api));
+        let client = Repository::new(&project, Some(&client));
+        let stored = storage
+            .put_manifest(api, Bytes::from(content), None, &manifest)
+            .await
+            .unwrap();
+
+        for repository in [api, client] {
+            storage.delete_manifest(repository, &stored).await.unwrap();
+
+            let tag: crate::types::Tag = "latest".parse().unwrap();
+            assert_eq!(storage.resolve_tag(api, &tag).await.unwrap(), stored);
+            assert!(storage.manifest_exists(&project, &stored).await.unwrap());
+        }
     }
 
     #[tokio::test]
@@ -2883,22 +3229,24 @@ mod tests {
         let api = Repository::new(&project, Some(&api));
         let client = Repository::new(&project, Some(&client));
 
-        let stored = storage
-            .put_manifest(api, Bytes::from(content.clone()), Some(&tag), &manifest)
-            .await
-            .unwrap();
-        // A push by digest holds the manifest by its link alone
-        storage
-            .put_manifest(client, Bytes::from(content), None, &manifest)
-            .await
-            .unwrap();
+        for other in [client, Repository::from(&project)] {
+            let stored = storage
+                .put_manifest(api, Bytes::from(content.clone()), Some(&tag), &manifest)
+                .await
+                .unwrap();
+            // A push by digest holds the manifest by its link alone
+            storage
+                .put_manifest(other, Bytes::from(content.clone()), None, &manifest)
+                .await
+                .unwrap();
 
-        storage.delete_manifest(api, &stored).await.unwrap();
-        storage.resolve_tag(api, &tag).await.unwrap_err();
-        assert!(storage.manifest_exists(&project, &stored).await.unwrap());
+            storage.delete_manifest(api, &stored).await.unwrap();
+            storage.resolve_tag(api, &tag).await.unwrap_err();
+            assert!(storage.manifest_exists(&project, &stored).await.unwrap());
 
-        storage.delete_manifest(client, &stored).await.unwrap();
-        assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
+            storage.delete_manifest(other, &stored).await.unwrap();
+            assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
+        }
     }
 
     async fn tag_listing(storage: &OciStorage) {

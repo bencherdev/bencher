@@ -34,6 +34,7 @@ use super::{
     UploadWriteError, file_store,
 };
 use crate::buffers::{FILL_DEADLINE, RECALL_AFTER, UploadOwner};
+use crate::locks::Locks;
 use crate::types::Tag;
 
 /// The part size of every test session
@@ -1031,24 +1032,8 @@ async fn a_part_keeps_no_frame_of_its_body() {
 async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
     let fixture = fixture(Backend::Memory);
     let project = project();
-    let content = serde_json::json!({
-        "schemaVersion": 2,
-        "mediaType": "application/vnd.oci.image.manifest.v1+json",
-        "config": {
-            "mediaType": "application/vnd.oci.image.config.v1+json",
-            "digest": Digest::from_sha256_bytes(b"config").to_string(),
-            "size": 6
-        },
-        "layers": []
-    })
-    .to_string();
-    let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
     let tag: Tag = "v1".parse().unwrap();
-    let digest = fixture
-        .storage
-        .put_manifest(&project, Bytes::from(content), Some(&tag), &manifest)
-        .await
-        .unwrap();
+    let digest = push_manifest(&fixture.storage, &tag).await;
     let tag_delete = Call::Delete(fixture.storage.tag_key(&project, tag.as_str()).to_string());
     fixture
         .faults
@@ -1064,13 +1049,50 @@ async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
         fixture.storage.resolve_tag(&project, &tag).await.unwrap(),
         digest
     );
-    assert!(
-        fixture
-            .storage
-            .manifest_exists(&project, &digest)
-            .await
-            .unwrap()
+    assert!(manifest_exists(&fixture.storage, &digest).await);
+}
+
+/// A delete that comes while a push of its digest runs waits for its end, and so deletes the whole
+/// image, with the tag that the push writes last.
+#[tokio::test]
+async fn a_delete_waits_for_a_push_of_its_digest() {
+    let fixture = fixture(Backend::Memory);
+    let (storage, project) = (&fixture.storage, project());
+    let tag: Tag = "v1".parse().unwrap();
+    let digest = push_manifest(storage, &tag).await;
+
+    let gate = fixture.faults.hold_puts("/tags/");
+    let (_pushed, deleted, ()) = tokio::join!(
+        push_manifest(storage, &tag),
+        storage.delete_manifest(&project, &digest),
+        async { gate.add_permits(1) },
     );
+    deleted.unwrap();
+
+    storage.resolve_tag(&project, &tag).await.unwrap_err();
+    assert!(!manifest_exists(storage, &digest).await);
+}
+
+/// A push that comes while a delete of its digest runs waits for its end, and so stores the whole
+/// image again, with the manifest that the delete takes away last.
+#[tokio::test]
+async fn a_push_waits_for_a_delete_of_its_digest() {
+    let fixture = fixture(Backend::Memory);
+    let (storage, project) = (&fixture.storage, project());
+    let tag: Tag = "v1".parse().unwrap();
+    let digest = push_manifest(storage, &tag).await;
+
+    let gate = fixture.faults.hold_reads("/manifests/");
+    let (deleted, _pushed, ()) = tokio::join!(
+        storage.delete_manifest(&project, &digest),
+        push_manifest(storage, &tag),
+        async { gate.add_permits(1) },
+    );
+    deleted.unwrap();
+
+    let resolved = storage.resolve_tag(&project, &tag).await;
+    assert_eq!(resolved.unwrap(), digest);
+    assert!(manifest_exists(storage, &digest).await);
 }
 
 // ==================== The fill deadline ====================
@@ -1959,6 +1981,30 @@ where
     (fixture, upload_id, blob)
 }
 
+/// Pushes one manifest to the project's own repository under a tag, and returns its digest.
+async fn push_manifest(storage: &OciStorage, tag: &Tag) -> Digest {
+    let content = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": Digest::from_sha256_bytes(b"config").to_string(),
+            "size": 6
+        },
+        "layers": []
+    })
+    .to_string();
+    let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+    storage
+        .put_manifest(&project(), Bytes::from(content), Some(tag), &manifest)
+        .await
+        .unwrap()
+}
+
+async fn manifest_exists(storage: &OciStorage, digest: &Digest) -> bool {
+    storage.manifest_exists(&project(), digest).await.unwrap()
+}
+
 /// Finishes the session, and checks the blob and that the session is gone.
 async fn finish_and_check(fixture: &Fixture, upload_id: &UploadId, blob: &[u8]) {
     let digest = Digest::from_sha256_bytes(blob);
@@ -2214,6 +2260,7 @@ fn fixture(backend: Backend) -> Fixture {
         // One part's worth, so a second request waits while one part uploads
         buffers: BufferPool::new(0, PART as u64),
         session_locks: SessionLocks::default(),
+        manifest_locks: Locks::default(),
         log: log(),
         concurrency: 4,
         sweep: Mutex::new(Sweep {
