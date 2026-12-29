@@ -121,7 +121,7 @@ async fn the_profile_execution_carries_only_its_marker_and_its_upload() {
 /// costs no job its profile.
 #[tokio::test]
 async fn a_profile_run_that_fails_ends_only_itself() {
-    let lab = Lab::new("profile-fails").await;
+    let lab = Lab::without_heartbeat_timeout("profile-fails").await;
     let mut runner = profiler(&lab, "Runner").await;
     let failed = |error: &str| JsonMissingProfile {
         reason: MissingProfileReason::ExecutionFailed,
