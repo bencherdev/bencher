@@ -79,7 +79,9 @@ async fn no_credential_is_unauthorized() {
     assert!(cleared_cookie(resp.headers()).is_none());
 }
 
-// An unknown, malformed, idle, ended, or locked user's cookie is refused and cleared.
+// A malformed, idle, ended, or locked user's cookie is refused and cleared. One whose token no
+// session has is refused alone, since a fresh sign-in may have given the browser a new one while
+// the request was on its way.
 #[tokio::test]
 async fn dead_session_cookies_are_refused() {
     let clock = TestClock::new();
@@ -89,7 +91,7 @@ async fn dead_session_cookies_are_refused() {
     let start = clock.now();
 
     let unknown = SessionToken::generate().expect("Failed to generate a token");
-    assert_dead(&get(&server, &path, Some(&unknown), &[]).await);
+    assert_unknown(&get(&server, &path, Some(&unknown), &[]).await);
     let malformed = server
         .client
         .get(server.api_url(&path))
@@ -185,7 +187,12 @@ async fn dead_session_cookies_read_as_anonymous_on_public_paths() {
             get(&server, &private_path, Some(dead), &[]).await.status(),
             StatusCode::NOT_FOUND
         );
-        assert_dead(&get(&server, &user_path(owner), Some(dead), &[]).await);
+        assert_eq!(
+            get(&server, &user_path(owner), Some(dead), &[])
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
     assert_eq!(
         get(&server, &private_path, Some(&live), &[]).await.status(),
@@ -618,7 +625,9 @@ async fn get_session_needs_a_session_cookie() {
     }
 }
 
-// Ending the session deletes it and clears the cookie, from the console's own origin only.
+// Ending the session deletes it and clears the cookie, from the console's own origin only. Ending
+// one that has already ended, or whose token was replaced, clears the cookie too: its reader asked
+// to sign out.
 #[tokio::test]
 async fn delete_session_ends_it() {
     let server = TestServer::new().await;
@@ -649,7 +658,8 @@ async fn delete_session_ends_it() {
                 .expect("Invalid header")
         )
     );
-    assert_dead(&get(&server, "/v0/auth/session", Some(&token), &[]).await);
+    assert_unknown(&get(&server, "/v0/auth/session", Some(&token), &[]).await);
+    assert_dead(&delete_session(&server, &token, &[same_origin()]).await);
 
     // The reader's other session lives on.
     assert_eq!(
@@ -916,6 +926,12 @@ fn assert_dead(resp: &reqwest::Response) {
                 .expect("Invalid header")
         )
     );
+}
+
+/// The refusal of a token that no session has, which leaves the browser's cookie alone.
+fn assert_unknown(resp: &reqwest::Response) {
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(cleared_cookie(resp.headers()), None);
 }
 
 fn cleared_cookie(headers: &HeaderMap) -> Option<String> {

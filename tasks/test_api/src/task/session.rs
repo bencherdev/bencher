@@ -6,6 +6,7 @@ use std::{
     fmt, fs,
     path::PathBuf,
     process::Command,
+    sync::{Arc, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -345,7 +346,8 @@ pub struct BrowserSession {
     agent: ureq::Agent,
     url: Url,
     email: String,
-    cookie: String,
+    /// The session's cookie, which its clones share as a browser's tabs do.
+    cookie: Arc<Mutex<String>>,
     api_log: ApiLog,
     /// Who signed in.
     user: JsonUser,
@@ -388,7 +390,7 @@ impl BrowserSession {
             agent,
             url: url.clone(),
             email: email.to_owned(),
-            cookie: signed_in.cookies,
+            cookie: Arc::new(Mutex::new(signed_in.cookies)),
             api_log: api_log.clone(),
             user,
         })
@@ -401,21 +403,29 @@ impl BrowserSession {
     }
 
     /// Prove the session again by the code in the email the API writes to its log, as the fresh
-    /// sign-in dialog does.
+    /// sign-in dialog does, and keep the session's new cookie that the API answers with.
     fn prove_again(&self) -> anyhow::Result<()> {
         let mark = self.api_log.mark()?;
         let pending = emailed(self.post("/v0/auth/fresh/email", None)?.ok()?, &self.email)?;
         let code = logged(&self.api_log, &mark, &self.email, code)?;
-        send(
+        let proved = send(
             &self.agent,
             &self.url,
             "POST",
             "/v0/auth/fresh/code",
-            Some(&format!("{}; {pending}", self.cookie)),
+            Some(&format!("{}; {pending}", self.cookie())),
             Some(&serde_json::json!({ "code": code })),
         )?
         .ok()?;
+        *self.cookie.lock().unwrap_or_else(PoisonError::into_inner) = proved.cookies;
         Ok(())
+    }
+
+    fn cookie(&self) -> String {
+        self.cookie
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Name the session's user `name` with the slug `slug`.
@@ -496,7 +506,7 @@ impl BrowserSession {
             &self.url,
             "GET",
             path,
-            Some(&self.cookie),
+            Some(&self.cookie()),
             None,
         )?
         .ok()?
@@ -515,7 +525,7 @@ impl BrowserSession {
             &self.url,
             method,
             path,
-            Some(&self.cookie),
+            Some(&self.cookie()),
             Some(body),
         )?
         .ok()?
@@ -529,7 +539,7 @@ impl BrowserSession {
             &self.url,
             "DELETE",
             path,
-            Some(&self.cookie),
+            Some(&self.cookie()),
             None,
         )?
         .status)
@@ -541,7 +551,7 @@ impl BrowserSession {
             &self.url,
             "POST",
             path,
-            Some(&self.cookie),
+            Some(&self.cookie()),
             body,
         )
     }
@@ -654,6 +664,7 @@ mod tests {
         fs,
         io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _},
         net::{TcpListener, TcpStream},
+        sync::{Arc, Mutex},
         thread,
         time::{Duration, Instant},
     };
@@ -664,43 +675,84 @@ mod tests {
 
     /// The answer to a sign-in start for an address at its cap, which sends no email.
     const CAPPED: &str = r#"{"email":"courage@nowhere.com","wait":40}"#;
+    /// The refusal of an action that needs a fresh sign-in.
+    const STALE: &str = r#"{"error_code":"fresh_sign_in"}"#;
     /// How long the API waits for a connection or a request before it fails the test, so a client
     /// that sends fewer requests than it answers fails instead of hanging.
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// Answer the requests to an API at the URL `client` gets, each in turn with the next status
-    /// and JSON body of `answers`, and return what `client` returns. The client may send each
-    /// request on the connection it kept from the last or on a new one.
-    fn with_api<T>(answers: &[(u16, &str)], client: impl FnOnce(&Url) -> T) -> T {
+    /// What the API does with a request: the line it logs, the cookie it sets, its status, and its
+    /// JSON body.
+    #[derive(Default)]
+    struct Reply {
+        log: Option<&'static str>,
+        cookie: Option<&'static str>,
+        status: u16,
+        body: &'static str,
+    }
+
+    /// Answer the requests to an API at the URL `client` gets, each in turn with the next of
+    /// `replies`, logging to `api_log`, and return what `client` returns with the cookies that each
+    /// request sent. The client may send each request on the connection it kept from the last or on
+    /// a new one.
+    fn with_api<T>(
+        api_log: &ApiLog,
+        replies: &[Reply],
+        client: impl FnOnce(&Url) -> T,
+    ) -> (T, Vec<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap())
             .parse()
             .unwrap();
         thread::scope(|scope| {
-            scope.spawn(|| {
+            let api = scope.spawn(|| {
                 let mut connection = None;
-                for (status, body) in answers {
+                let mut sent = Vec::new();
+                for Reply {
+                    log,
+                    cookie,
+                    status,
+                    body,
+                } in replies
+                {
                     loop {
                         let stream =
                             connection.get_or_insert_with(|| BufReader::new(accept(&listener)));
-                        if read_request(stream) {
+                        if let Some(cookies) = read_request(stream) {
+                            sent.push(cookies);
                             break;
                         }
                         connection = None;
                     }
+                    if let Some(line) = log {
+                        append(api_log, line);
+                    }
+                    let set_cookie =
+                        cookie.map_or_default(|cookie| format!("Set-Cookie: {cookie}\r\n"));
                     let stream = connection.as_mut().unwrap().get_mut();
                     write!(
                         stream,
                         "HTTP/1.1 {status} Answered\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\n\r\n{body}",
+                         {set_cookie}Content-Length: {}\r\n\r\n{body}",
                         body.len()
                     )
                     .unwrap();
                 }
+                sent
             });
-            client(&url)
+            let answer = client(&url);
+            (answer, api.join().unwrap())
         })
+    }
+
+    /// Write `line` to the end of the API's log.
+    fn append(api_log: &ApiLog, line: &str) {
+        let ApiLog::File(path) = api_log else {
+            panic!("The test's API logs to a file");
+        };
+        let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(file, "{line}").unwrap();
     }
 
     /// The next connection to `listener`, which reads in blocking mode for at most [`WAIT`],
@@ -723,9 +775,10 @@ mod tests {
         }
     }
 
-    /// Read the next request off `stream`, its body whole, or return false if the client closed it
-    /// first. A body left unread would make closing the connection reset it.
-    fn read_request(stream: &mut BufReader<TcpStream>) -> bool {
+    /// Read the next request off `stream`, its body whole, and return its cookies, or none if the
+    /// client closed it first. A body left unread would make closing the connection reset it.
+    fn read_request(stream: &mut BufReader<TcpStream>) -> Option<String> {
+        let mut cookies = String::new();
         let mut length = 0;
         let mut chunked = false;
         let mut started = false;
@@ -733,7 +786,7 @@ mod tests {
             let mut line = String::new();
             if stream.read_line(&mut line).unwrap_or_default() == 0 {
                 assert!(!started, "The client closed a request before its end");
-                return false;
+                return None;
             }
             if line == "\r\n" {
                 break;
@@ -746,11 +799,13 @@ mod tests {
                 length = value.trim().parse().unwrap();
             } else if name.eq_ignore_ascii_case("transfer-encoding") {
                 chunked = value.trim().eq_ignore_ascii_case("chunked");
+            } else if name.eq_ignore_ascii_case("cookie") {
+                value.trim().clone_into(&mut cookies);
             }
         }
         if !chunked {
             stream.read_exact(&mut vec![0; length]).unwrap();
-            return true;
+            return Some(cookies);
         }
         // Each chunk is its size in hex on a line of its own, then its bytes and a line end, up to
         // a chunk of size 0.
@@ -761,12 +816,12 @@ mod tests {
             stream.read_exact(&mut vec![0; size]).unwrap();
             stream.read_line(&mut String::new()).unwrap();
             if size == 0 {
-                return true;
+                return Some(cookies);
             }
         }
     }
 
-    /// Run `client` with an API log that never holds an email.
+    /// Run `client` with an API log that is empty at first.
     fn with_empty_log<T>(name: &str, client: impl FnOnce(ApiLog) -> T) -> T {
         let path = std::env::temp_dir().join(format!("test_api-{}-{name}.log", std::process::id()));
         fs::write(&path, "").unwrap();
@@ -775,14 +830,40 @@ mod tests {
         answer
     }
 
+    /// Courage's session on the API at `url`, as a sign-in leaves it.
+    fn courage(url: &Url, api_log: ApiLog) -> BrowserSession {
+        BrowserSession {
+            agent: agent(),
+            url: url.clone(),
+            email: "courage@nowhere.com".to_owned(),
+            cookie: Arc::new(Mutex::new("bencher_session=signed-in".to_owned())),
+            api_log,
+            user: serde_json::from_value(serde_json::json!({
+                "uuid": "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0",
+                "name": "Courage",
+                "slug": "courage",
+                "email": "courage@nowhere.com",
+                "admin": false,
+                "locked": false,
+            }))
+            .unwrap(),
+        }
+    }
+
     // Kills a sign-in that waits for the email of a start the cap answered, which fails only once
     // the log's whole wait is out, and then as no email to the address.
     #[test]
     fn a_sign_in_at_the_cap_fails_at_once_with_the_wait() {
         let refused = with_empty_log("sign_in", |api_log| {
-            with_api(&[(202, CAPPED)], |url| {
+            let capped = Reply {
+                status: 202,
+                body: CAPPED,
+                ..Reply::default()
+            };
+            let (refused, _cookies) = with_api(&api_log, &[capped], |url| {
                 BrowserSession::sign_in(url, "courage@nowhere.com", &api_log).unwrap_err()
-            })
+            });
+            refused
         });
         assert_eq!(
             refused.to_string(),
@@ -794,32 +875,83 @@ mod tests {
     #[test]
     fn a_proof_again_at_the_cap_fails_at_once_with_the_wait() {
         let refused = with_empty_log("prove_again", |api_log| {
-            with_api(
-                &[(403, r#"{"error_code":"fresh_sign_in"}"#), (202, CAPPED)],
-                |url| {
-                    let session = BrowserSession {
-                        agent: agent(),
-                        url: url.clone(),
-                        email: "courage@nowhere.com".to_owned(),
-                        cookie: "bencher_session=signed-in".to_owned(),
-                        api_log,
-                        user: serde_json::from_value(serde_json::json!({
-                            "uuid": "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0",
-                            "name": "Courage",
-                            "slug": "courage",
-                            "email": "courage@nowhere.com",
-                            "admin": false,
-                            "locked": false,
-                        }))
-                        .unwrap(),
-                    };
-                    session.create_user_key("courage", "seed").unwrap_err()
+            let replies = [
+                Reply {
+                    status: 403,
+                    body: STALE,
+                    ..Reply::default()
                 },
-            )
+                Reply {
+                    status: 202,
+                    body: CAPPED,
+                    ..Reply::default()
+                },
+            ];
+            let (refused, _cookies) = with_api(&api_log, &replies, |url| {
+                courage(url, api_log.clone())
+                    .create_user_key("courage", "seed")
+                    .unwrap_err()
+            });
+            refused
         });
         assert_eq!(
             refused.to_string(),
             "Too many emails to courage@nowhere.com. Try again in 40 seconds."
+        );
+    }
+
+    // A proof again gives the session a new cookie, which the action that needed it sends, and each
+    // later request of the session and of its clones.
+    // Kills a session that goes on with the cookie its proof replaced.
+    #[test]
+    fn a_proof_again_keeps_the_sessions_new_cookie() {
+        let replies = [
+            Reply {
+                status: 403,
+                body: STALE,
+                ..Reply::default()
+            },
+            Reply {
+                log: Some(
+                    r#"{"msg":"\nTo: <courage@nowhere.com>\nSubject: Your Bencher code is 612491\n"}"#,
+                ),
+                cookie: Some("bencher_pending=asked; HttpOnly"),
+                status: 202,
+                body: r#"{"email":"courage@nowhere.com","resend_after":60}"#,
+            },
+            Reply {
+                cookie: Some("bencher_session=proved; HttpOnly"),
+                status: 200,
+                body: r#"{"proved":"2026-11-14T15:33:32Z"}"#,
+                ..Reply::default()
+            },
+            Reply {
+                status: 201,
+                ..Reply::default()
+            },
+            Reply {
+                status: 200,
+                ..Reply::default()
+            },
+        ];
+        let cookies = with_empty_log("new_cookie", |api_log| {
+            let ((), cookies) = with_api(&api_log, &replies, |url| {
+                let session = courage(url, api_log.clone());
+                let clone = session.clone();
+                session.fresh(|| session.post("/v0/keys", None)).unwrap();
+                clone.get("/v0/keys").unwrap();
+            });
+            cookies
+        });
+        assert_eq!(
+            cookies,
+            [
+                "bencher_session=signed-in",
+                "bencher_session=signed-in",
+                "bencher_session=signed-in; bencher_pending=asked",
+                "bencher_session=proved",
+                "bencher_session=proved",
+            ]
         );
     }
 

@@ -21,8 +21,8 @@ use bencher_api_tests::{
 };
 use bencher_json::{
     Clock, DateTime, JsonFreshSignIn, JsonOAuthUrl, JsonProved, JsonProviderSignIn, JsonSignInAs,
-    JsonSignInEmail, SessionToken, SessionTokenHash, SignInCode, SignInProvider, TRIES_LEFT,
-    UserKey,
+    JsonSignInEmail, SessionToken, SessionTokenHash, SessionUuid, SignInCode, SignInProvider,
+    TRIES_LEFT, UserKey,
 };
 use bencher_schema::{
     context::RateLimiting,
@@ -282,11 +282,12 @@ async fn old_session_jwt_is_refused() {
     }
 }
 
-// A code proves the session that asked for it again and makes nothing: no session, no account,
-// no cookie but the cleared pending one, and the email reads as a fresh sign-in's.
+// A code proves the session that asked for it again, with a new token, and makes nothing: no
+// session, no account, no cookie but the session's new one and the cleared pending one, and the
+// email reads as a fresh sign-in's.
 // Kills a proof that signs in anew, moves no proof time, or keeps its pending sign-in.
 #[tokio::test]
-async fn email_code_moves_proved_and_nothing_else() {
+async fn email_code_moves_proved_and_the_token_and_nothing_else() {
     let Harness {
         server, clock, log, ..
     } = Harness::new().await;
@@ -307,12 +308,16 @@ async fn email_code_moves_proved_and_nothing_else() {
 
     let resp = browser.prove(&server, &code).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(cookies(resp.headers()), [pending_clear()]);
+    let replaced = browser.take_new_session(resp.headers());
+    assert_eq!(
+        cookies(resp.headers()),
+        [pending_clear(), session_set(browser.session())]
+    );
     let JsonProved { proved } = resp.json().await.expect("Invalid answer");
     assert_eq!(proved, clock.now());
     assert_eq!(
         Snapshot::of(&server),
-        before.proved(browser.session(), clock.now())
+        before.proved(&replaced, browser.session(), clock.now())
     );
     assert_eq!(pending_sign_ins(&server), 0);
 
@@ -322,10 +327,11 @@ async fn email_code_moves_proved_and_nothing_else() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 }
 
-// A link proves the session again at once in the browser that asked for it, and makes nothing.
+// A link proves the session again at once in the browser that asked for it, with a new token, and
+// makes nothing.
 // Kills a link that signs in anew, or proves a session other than the one that asked.
 #[tokio::test]
-async fn email_link_moves_proved_and_nothing_else() {
+async fn email_link_moves_proved_and_the_token_and_nothing_else() {
     let Harness {
         server, clock, log, ..
     } = Harness::new().await;
@@ -341,19 +347,88 @@ async fn email_link_moves_proved_and_nothing_else() {
 
     let resp = browser.link(&server, &link, false).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(cookies(resp.headers()), [pending_clear()]);
+    let replaced = browser.take_new_session(resp.headers());
+    assert_eq!(
+        cookies(resp.headers()),
+        [pending_clear(), session_set(browser.session())]
+    );
     let json: JsonSignInAs = resp.json().await.expect("Invalid answer");
     assert_eq!(json.email.as_ref(), ADA);
     assert!(json.signed_in.is_none());
     assert_eq!(json.proved, Some(clock.now()));
     assert_eq!(
         Snapshot::of(&server),
-        before.proved(browser.session(), clock.now())
+        before.proved(&replaced, browser.session(), clock.now())
     );
     assert_ne!(proved_of(&server, &other), clock.now());
 
     let resp = browser.link(&server, &link, false).await;
     assert_ended(resp).await;
+}
+
+// A fresh sign-in, by a code, a link, or a provider, gives the session a new token, which the
+// answer keeps in the browser that proved itself: its next request creates a key. The token that
+// it replaces is worth nothing from then on, at a read and at a guarded action, and the refusal
+// leaves the browser's cookie alone, as a request on its way with the old one must not sign the
+// browser out. The session stays the same one.
+// Kills a proof that keeps the token, one that leaves the old one alive beside the new, a refusal
+// that clears the new cookie, and a new session in place of the old.
+#[tokio::test]
+async fn fresh_sign_in_replaces_the_sessions_token() {
+    let github = GitHubServer::start(github_account(42, "ada-gh", ADA)).await;
+    let Harness {
+        server, clock, log, ..
+    } = Harness::with_providers(&github.base()).await;
+    let user = server.signup("Ada", ADA).await;
+    pin(&server, &user, SignInProvider::Github, "42", "ada-gh");
+
+    for proof in Proof::ALL {
+        let mut browser = Browser::signed_in(&server.session(&user));
+        let uuid = session_uuid(&server, browser.session());
+        clock.advance(HOUR);
+
+        let resp = proof.send(&server, &log, &mut browser).await;
+        assert_eq!(resp.status(), StatusCode::OK, "{proof:?}");
+        let replaced = Browser::signed_in(&browser.take_new_session(resp.headers()));
+        assert_ne!(replaced.session(), browser.session(), "{proof:?}");
+        assert_eq!(session_uuid(&server, browser.session()), uuid, "{proof:?}");
+
+        let resp = send(&server, Method::GET, "/v0/auth/session", &replaced, None).await;
+        assert_replaced(resp, proof).await;
+        let keys = format!("/v0/users/{}/keys", user.slug);
+        let key = json!({"name": format!("{proof:?}")});
+        let resp = send(&server, Method::POST, &keys, &replaced, Some(&key)).await;
+        assert_replaced(resp, proof).await;
+
+        let resp = send(&server, Method::POST, &keys, &browser, Some(&key)).await;
+        assert_eq!(resp.status(), StatusCode::CREATED, "{proof:?}");
+    }
+    github.received().await;
+}
+
+// An email change that a session asked for before its fresh sign-in confirms after it, in the
+// session's browser, and not with the token that the fresh sign-in replaced.
+// Kills a new token that ends what waits for the session.
+#[tokio::test]
+async fn email_change_confirms_after_a_fresh_sign_in() {
+    let Harness { server, log, .. } = Harness::new().await;
+    let user = server.signup("Ada", ADA).await;
+    let mut browser = Browser::signed_in(&server.session(&user));
+    let new_email = "ada-new@example.com";
+    let secret = server.email_change(&user, Some(browser.session()), new_email);
+
+    let resp = Proof::Code.send(&server, &log, &mut browser).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let replaced = Browser::signed_in(&browser.take_new_session(resp.headers()));
+
+    let path = "/v0/auth/email/change/confirm";
+    let body = json!({"secret": secret.as_ref()});
+    let resp = send(&server, Method::POST, path, &replaced, Some(&body)).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(error(resp).await.0, "email_change_elsewhere");
+    let resp = send(&server, Method::POST, path, &browser, Some(&body)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(email_of(&server, &user), new_email);
 }
 
 // A link opened in any browser but the one that asked, confirmed or not, and signed in as the
@@ -386,6 +461,7 @@ async fn email_link_proves_only_in_the_browser_that_asked() {
 
     let resp = browser.link(&server, &link, false).await;
     assert_eq!(resp.status(), StatusCode::OK);
+    browser.take_new_session(resp.headers());
     assert_eq!(proved_of(&server, browser.session()), clock.now());
 }
 
@@ -447,7 +523,9 @@ async fn email_code_works_once_in_the_session_that_asked_with_five_tries() {
 
     browser.start(&server).await;
     let (code, _link) = log.sign_in();
-    assert_eq!(browser.prove(&server, &code).await.status(), StatusCode::OK);
+    let resp = browser.prove(&server, &code).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    browser.take_new_session(resp.headers());
     assert_ended(browser.prove(&server, &code).await).await;
 }
 
@@ -705,6 +783,7 @@ async fn email_code_counts_against_the_address_budget() {
 
     let resp = browser.link(&server, &link, false).await;
     assert_eq!(resp.status(), StatusCode::OK);
+    browser.take_new_session(resp.headers());
     assert_eq!(proved_of(&server, browser.session()), clock.now());
 }
 
@@ -735,7 +814,9 @@ async fn resend_waits_a_minute_and_proves_the_same_session() {
 
     assert_ended(old.prove(&server, &old_code).await).await;
     assert_ended(browser.link(&server, &old_link, false).await).await;
-    assert_eq!(browser.prove(&server, &code).await.status(), StatusCode::OK);
+    let resp = browser.prove(&server, &code).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    browser.take_new_session(resp.headers());
     assert_eq!(proved_of(&server, browser.session()), clock.now());
 }
 
@@ -793,8 +874,8 @@ async fn fresh_email_at_the_cap_answers_its_wait() {
     assert_eq!(log.sign_in_emails().len(), emails);
 }
 
-// A provider account pinned to the session's user proves the session again and makes nothing; an
-// account pinned to another user, or to no one, proves nothing and makes nothing.
+// A provider account pinned to the session's user proves the session again, with a new token, and
+// makes nothing; an account pinned to another user, or to no one, proves nothing and makes nothing.
 // Kills a fresh sign-in that proves by any account, signs in, links, pins, or emails.
 #[tokio::test]
 async fn provider_proves_only_by_the_account_pinned_to_the_reader() {
@@ -815,7 +896,7 @@ async fn provider_proves_only_by_the_account_pinned_to_the_reader() {
     let grace = server.signup("Grace", "grace@example.com").await;
     pin(&server, &ada, SignInProvider::Github, "42", "ada-gh");
     pin(&server, &grace, SignInProvider::Github, "43", "grace-gh");
-    let browser = Browser::signed_in(&server.session(&ada));
+    let mut browser = Browser::signed_in(&server.session(&ada));
     clock.advance(HOUR);
     let emails = log.sign_in_emails().len();
 
@@ -824,14 +905,18 @@ async fn provider_proves_only_by_the_account_pinned_to_the_reader() {
     clock.advance(MINUTE);
     let resp = browser.finish(&server, "github", &started).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(cookies(resp.headers()), [provider_clear()]);
+    let replaced = browser.take_new_session(resp.headers());
+    assert_eq!(
+        cookies(resp.headers()),
+        [session_set(browser.session()), provider_clear()]
+    );
     let json: JsonProviderSignIn = resp.json().await.expect("Invalid answer");
     assert!(json.signed_in.is_none() && json.inbox.is_none());
     assert_eq!(json.proved, Some(clock.now()));
     let proved = clock.now();
     assert_eq!(
         Snapshot::of(&server),
-        before.proved(browser.session(), proved)
+        before.proved(&replaced, browser.session(), proved)
     );
 
     for account in ["grace's", "pinned to no one, with ada's email", "a new one"] {
@@ -972,6 +1057,38 @@ async fn fresh_lists_the_providers_pinned_to_the_reader() {
         providers(&github_only, &ada).await,
         [SignInProvider::Github]
     );
+}
+
+/// The ways to sign in again, each of which gives the session a new token.
+#[derive(Debug, Clone, Copy)]
+enum Proof {
+    Code,
+    Link,
+    Provider,
+}
+
+impl Proof {
+    const ALL: [Self; 3] = [Self::Code, Self::Link, Self::Provider];
+
+    /// Sign in again in `browser`, by the emailed code or link in `log`, or by GitHub.
+    async fn send(
+        self,
+        server: &TestServer,
+        log: &LogCapture,
+        browser: &mut Browser,
+    ) -> reqwest::Response {
+        if let Self::Provider = self {
+            let started = browser.start_provider(server, "github").await;
+            return browser.finish(server, "github", &started).await;
+        }
+        browser.start(server).await;
+        let (code, link) = log.sign_in();
+        if let Self::Code = self {
+            browser.prove(server, &code).await
+        } else {
+            browser.link(server, &link, false).await
+        }
+    }
 }
 
 /// The five actions that need a fresh sign-in.
@@ -1210,6 +1327,15 @@ impl Browser {
         self.session.as_ref().expect("Not signed in")
     }
 
+    /// Keep the session cookie that an answer sets, as a browser does, and return the one it
+    /// replaces.
+    fn take_new_session(&mut self, headers: &HeaderMap) -> SessionToken {
+        let token = session_cookie_set(headers).expect("No session cookie");
+        self.session
+            .replace(token.parse().expect("Invalid session token"))
+            .expect("Not signed in")
+    }
+
     /// Ask for a fresh sign-in by email, keeping its pending cookie.
     async fn start(&mut self, server: &TestServer) {
         let resp = send(server, Method::POST, "/v0/auth/fresh/email", self, None).await;
@@ -1399,14 +1525,15 @@ impl Snapshot {
         }
     }
 
-    /// The same, but for the session of `token` proved at `now`.
-    fn proved(mut self, token: &SessionToken, now: DateTime) -> Self {
-        let hash = SessionTokenHash::from(token).to_string();
+    /// The same, but for the session of `replaced` proved at `now`, which gave it `token`.
+    fn proved(mut self, replaced: &SessionToken, token: &SessionToken, now: DateTime) -> Self {
+        let hash = SessionTokenHash::from(replaced).to_string();
         let session = self
             .sessions
             .iter_mut()
             .find(|session| session.0 == hash)
             .expect("No such session");
+        session.0 = SessionTokenHash::from(token).to_string();
         session.5 = now.timestamp();
         self
     }
@@ -1417,6 +1544,14 @@ fn proved_of(server: &TestServer, token: &SessionToken) -> DateTime {
     schema::session::table
         .filter(schema::session::token_hash.eq(SessionTokenHash::from(token)))
         .select(schema::session::proved)
+        .first(&mut server.db_conn())
+        .expect("No such session")
+}
+
+fn session_uuid(server: &TestServer, token: &SessionToken) -> SessionUuid {
+    schema::session::table
+        .filter(schema::session::token_hash.eq(SessionTokenHash::from(token)))
+        .select(schema::session::uuid)
         .first(&mut server.db_conn())
         .expect("No such session")
 }
@@ -1522,6 +1657,17 @@ async fn assert_fresh_sign_in_needed(resp: reqwest::Response, action: Action) {
     assert_eq!(error(resp).await.0, "fresh_sign_in", "{action:?}");
 }
 
+/// The refusal of a token that `proof` replaced, which sets no cookie.
+async fn assert_replaced(resp: reqwest::Response, proof: Proof) {
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{proof:?}");
+    assert_eq!(cookies(resp.headers()), Vec::<String>::new(), "{proof:?}");
+    assert_eq!(
+        error(resp).await.1,
+        invalid_credential_message(),
+        "{proof:?}"
+    );
+}
+
 async fn assert_ended(resp: reqwest::Response) {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(error(resp).await.0, "sign_in_ended");
@@ -1566,6 +1712,16 @@ fn pending_cookie(headers: &HeaderMap) -> Option<String> {
 
 fn session_cookie_set(headers: &HeaderMap) -> Option<String> {
     cookie_value(headers, SessionCookie::new(&console_url()).name())
+}
+
+/// The `Set-Cookie` value that signs a browser in with `token`.
+fn session_set(token: &SessionToken) -> String {
+    SessionCookie::new(&console_url())
+        .set(token)
+        .expect("Invalid cookie")
+        .to_str()
+        .expect("Invalid header")
+        .to_owned()
 }
 
 fn pending_clear() -> String {
@@ -1662,23 +1818,26 @@ impl Harness {
         Self::with_options(TestServerOptions::default()).await
     }
 
-    async fn with_options(options: TestServerOptions) -> Self {
+    /// The server is built at the call, so a caller's future never holds the options.
+    fn with_options(options: TestServerOptions) -> impl Future<Output = Self> {
         let clock = TestClock::new();
         let log = LogCapture::default();
         let server = TestServer::new_with_options(TestServerOptions {
             clock: Some(clock.clock()),
             log: Some(log.logger()),
             ..options
-        })
-        .await;
-        let admin = server.signup("Admin", "admin@license.example").await;
-        let org = server.create_org(&admin, "Licensed").await;
-        server.license_org(&admin, &org).await;
-        Self {
-            server,
-            clock,
-            log,
-            admin,
+        });
+        async move {
+            let server = server.await;
+            let admin = server.signup("Admin", "admin@license.example").await;
+            let org = server.create_org(&admin, "Licensed").await;
+            server.license_org(&admin, &org).await;
+            Self {
+                server,
+                clock,
+                log,
+                admin,
+            }
         }
     }
 

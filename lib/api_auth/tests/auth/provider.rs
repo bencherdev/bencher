@@ -1944,7 +1944,12 @@ async fn harness(github: &Url, google: &Url) -> Harness {
 }
 
 /// A server with `options`, and clients to `github` and `google` unless the options hold theirs.
-async fn harness_with(github: &Url, google: &Url, options: TestServerOptions) -> Harness {
+/// It is built at the call, so a caller's future never holds the options.
+fn harness_with(
+    github: &Url,
+    google: &Url,
+    options: TestServerOptions,
+) -> impl Future<Output = Harness> + use<> {
     let log = LogCapture::default();
     let clock = TestClock::new();
     let server = TestServer::new_with_options(TestServerOptions {
@@ -1957,16 +1962,18 @@ async fn harness_with(github: &Url, google: &Url, options: TestServerOptions) ->
             .google_client
             .or_else(|| Some(google_client().with_base_url(google))),
         ..options
-    })
-    .await;
-    let admin = server.signup("Admin User", "admin@license.example").await;
-    let org = server.create_org(&admin, "Licensed").await;
-    server.license_org(&admin, &org).await;
-    Harness {
-        server,
-        log,
-        clock,
-        admin,
+    });
+    async move {
+        let server = server.await;
+        let admin = server.signup("Admin User", "admin@license.example").await;
+        let org = server.create_org(&admin, "Licensed").await;
+        server.license_org(&admin, &org).await;
+        Harness {
+            server,
+            log,
+            clock,
+            admin,
+        }
     }
 }
 

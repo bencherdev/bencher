@@ -21,7 +21,7 @@ import {
 	test,
 } from "./fixtures";
 import { mailMark, mailed, mailedLink, mailedSignIn } from "./mail";
-import { inSession, signInByEmail, signUp } from "./session";
+import { inSession, sessionOf, signInByEmail, signUp } from "./session";
 
 const HOUR = 60 * 60;
 const CONFIRM = "Confirm Bencher Email Change";
@@ -91,8 +91,9 @@ test.describe("a new email", () => {
 		expect(urls.filter((url) => url.includes(secret))).toEqual([]);
 
 		expect(await apiEmail(request, reader)).toBe(newEmail);
+		// The fresh sign-in gave the session that asked a new cookie.
 		const kept = await inSession<{ user: JsonUser }>(
-			reader,
+			{ session: await sessionOf(asking.context()) },
 			"GET",
 			"/v0/auth/session",
 		);

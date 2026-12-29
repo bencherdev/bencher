@@ -15,6 +15,11 @@ en utilisant les variables d'environnement suivantes :
   Défini à la même valeur sur les deux serveurs, le serveur API fait confiance à l'adresse IP du navigateur que relaie le serveur Console,
   et n'accepte une session que sur une requête que relaie le serveur Console.
   Par défaut, ceci n'est pas défini.
+- `BENCHER_CLIENT_IP_HEADER`: L'en-tête dans lequel votre propre proxy devant le serveur Console indique l'adresse IP du navigateur, par exemple `X-Real-IP` ou `X-Forwarded-For`.
+  Avec `BENCHER_RELAY_SECRET` défini, le serveur Console relaie la dernière adresse de cet en-tête, et aucune adresse si l'en-tête est absent ou si sa dernière entrée n'est pas une adresse IP.
+  Le proxy doit écraser cet en-tête à chaque requête, ou y ajouter à la fin l'adresse qui se connecte à lui.
+  Sinon, chaque client peut choisir sa propre adresse et contourner les limites de débit.
+  Par défaut, ceci n'est pas défini, et le serveur Console relaie l'adresse qui se connecte à lui, c'est-à-dire celle du proxy s'il y en a un.
 - `OAUTH_GITHUB`: Définissez sur `true` pour activer `Login with GitHub` en utilisant une [Application GitHub auto-hébergée][github app].
   Cela nécessite une [licence Bencher Plus Enterprise][bencher plus enterprise] valide pour au moins une organisation sur le serveur. Par défaut, ceci n'est pas défini.
 - `OAUTH_GOOGLE`: Définissez sur `true` pour activer `Login with Google` en utilisant un [Google OAuth2 auto-hébergé][google oauth2].

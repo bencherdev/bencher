@@ -389,7 +389,11 @@ test.describe("as the project's Maintainer", () => {
 
 for (const [reader, storageState, refused] of [
 	["signed out", signedOut, []],
-	["signed in to a session that ended", signedIn(ended(seed.member)), ["POST"]],
+	[
+		"signed in to a session that ended",
+		signedIn(ended(seed.member)),
+		["POST", "POST"],
+	],
 ] as const) {
 	test.describe(reader, () => {
 		test.use({ storageState });
@@ -414,7 +418,8 @@ for (const [reader, storageState, refused] of [
 			});
 			await page.goto(returnUrl(project));
 			await signsIn(page, project);
-			// Only the API knows a session has ended, so the page asks it once.
+			// Only the API knows a session has ended, so the page asks it, and once
+			// more, since a fresh sign-in may have replaced the cookie it sent.
 			expect(exchanged).toEqual(refused);
 			exchanged.length = 0;
 

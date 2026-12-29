@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { API_PATH } from "../next/api";
 
 export interface RelayConfig {
@@ -7,6 +8,10 @@ export interface RelayConfig {
 	apiUrl: string;
 	/** Shared with the API, which then trusts the client address the relay sends. */
 	secret: string | undefined;
+	/** The header in which the operator's own proxy names the reader's address. */
+	clientIpHeader: string | undefined;
+	/** Tells the operator of a self-hosted console what it lacks to know its readers apart. */
+	warn?: ((message: string) => void) | undefined;
 	fetch?: typeof globalThis.fetch;
 }
 
@@ -19,6 +24,10 @@ interface Relayed {
 
 const RELAY_SECRET = "Bencher-Relay-Secret";
 const RELAY_CLIENT_IP = "Bencher-Client-IP";
+const NO_SECRET =
+	"BENCHER_RELAY_SECRET is not set, so the API server cannot tell the addresses of the Console's readers apart. Set it to the value of the API server's `security.relay_secret`.";
+const UNNAMED_PROXY =
+	"A request has an X-Forwarded-For header, and BENCHER_CLIENT_IP_HEADER is not set. Behind a proxy, the Console then relays the address of the proxy as every reader's. Set it to the header that the proxy overwrites with the reader's address.";
 /** The API's paths the relay serves, so its other paths never answer on the console's origin. */
 const RELAYED = "/v0/";
 
@@ -53,6 +62,8 @@ export const relay = async (
 		internalApiUrl,
 		apiUrl,
 		secret,
+		clientIpHeader,
+		warn,
 		fetch = globalThis.fetch.bind(globalThis),
 	}: RelayConfig,
 ): Promise<Response> => {
@@ -71,10 +82,17 @@ export const relay = async (
 	}
 	if (secret) {
 		headers.set(RELAY_SECRET, secret);
-		const address = clientAddress(relayed);
+		const address = clientIpHeader
+			? namedAddress(request.headers, clientIpHeader)
+			: clientAddress(relayed);
 		if (address) {
 			headers.set(RELAY_CLIENT_IP, address);
 		}
+		if (!clientIpHeader && request.headers.has("x-forwarded-for")) {
+			warn?.(UNNAMED_PROXY);
+		}
+	} else {
+		warn?.(NO_SECRET);
 	}
 
 	const init: RequestInit & { duplex: "half" } = {
@@ -145,6 +163,33 @@ const clientAddress = (relayed: Relayed) => {
 	} catch {
 		return undefined;
 	}
+};
+
+/**
+ * The reader's address in the header `name`, which the operator's proxy sets.
+ * Only the last entry of a list is the proxy's own: a client can write the
+ * earlier ones. None when that is no address, as the address that connects is
+ * the proxy's.
+ */
+const namedAddress = (headers: Headers, name: string) => {
+	try {
+		const last = headers.get(name)?.split(",").at(-1)?.trim() ?? "";
+		return isIP(last) ? last : undefined;
+	} catch {
+		// `name` is no header's name.
+		return undefined;
+	}
+};
+
+/** `tell`, for the first time that it is given each message. */
+export const onceEach = (tell: (message: string) => void) => {
+	const told = new Set<string>();
+	return (message: string) => {
+		if (!told.has(message)) {
+			told.add(message);
+			tell(message);
+		}
+	};
 };
 
 /** The headers of one hop alone: the standard ones, and any `Connection` names. */

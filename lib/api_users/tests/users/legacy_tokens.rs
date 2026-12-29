@@ -443,7 +443,7 @@ fn seed_plaintext_token(
 /// in.
 async fn restart(server: TestServer) -> (TestServer, RangeInclusive<i64>) {
     let start = DateTime::now().timestamp();
-    let server = server.restart(TestServerOptions::default()).await;
+    let server = Box::pin(server.restart(TestServerOptions::default())).await;
     (server, start..=DateTime::now().timestamp())
 }
 

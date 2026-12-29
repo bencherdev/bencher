@@ -68,6 +68,22 @@ export const readerOf = ({ uuid, slug, name, admin }: ReaderOf): Reader => ({
 	...(admin ? { admin: true as const } : {}),
 });
 
+/**
+ * What `ask` answers, asked once more when it is refused with a 401: a fresh
+ * sign-in, here or in another tab, gives the session a new cookie, which a
+ * request already on its way does not carry. Only a session that ended is
+ * refused twice.
+ */
+export const askInSession = async (ask: () => Promise<Response>) => {
+	const response = await ask();
+	if (response.status === 401) {
+		// An unread `no-store` body holds its connection.
+		await response.text();
+		return ask();
+	}
+	return response;
+};
+
 /** Sign in, then come back to `path`. */
 export const signInHref = (path: string) =>
 	`/auth/login?${new URLSearchParams({ back: toBase64(path) })}`;

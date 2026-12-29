@@ -25,6 +25,9 @@ const CODES: ReadonlySet<string> = new Set<RefusalCode>([
 	"invalid_unsubscribe",
 ]);
 
+/** The `error_code` of a 401 to a session that ended, or whose cookie was replaced. */
+const INVALID_CREDENTIAL = "invalid_credential";
+
 const TRIES_LEFT = "Bencher-Tries-Left";
 
 export interface Refused {
@@ -43,12 +46,17 @@ export type Answer<T> = { ok: true; data: T } | { ok: false; refused: Refused };
 export const browserTimeZone = () =>
 	Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Ask the API, through the console's relay, as the browser's own cookies. */
+/**
+ * Ask the API, through the console's relay, as the browser's own cookies: once
+ * more when it refuses the session, as `askInSession` does, and never again for
+ * a sign-in that ended, which is a 401 too.
+ */
 export const ask = async <T>(
 	method: "GET" | "POST" | "PUT" | "DELETE",
 	path: string,
 	body?: unknown,
 	fetch = globalThis.fetch.bind(globalThis),
+	again = false,
 ): Promise<Answer<T>> => {
 	let response: Response;
 	try {
@@ -71,11 +79,15 @@ export const ask = async <T>(
 	// An unread `no-store` body holds its connection.
 	const text = await response.text().catch(() => "");
 	if (!response.ok) {
+		const code = codeOf(text);
+		if (code === INVALID_CREDENTIAL && !again) {
+			return ask(method, path, body, fetch, true);
+		}
 		return {
 			ok: false,
 			refused: {
 				status: response.status,
-				code: codeOf(text),
+				code: isRefusal(code) ? code : undefined,
 				retryAfter: count(response.headers.get("Retry-After")),
 				triesLeft: count(response.headers.get(TRIES_LEFT)),
 			},
@@ -84,16 +96,16 @@ export const ask = async <T>(
 	return { ok: true, data: (text ? JSON.parse(text) : undefined) as T };
 };
 
-const codeOf = (text: string): RefusalCode | undefined => {
+const codeOf = (text: string): unknown => {
 	try {
-		const code: unknown = JSON.parse(text)?.error_code;
-		return typeof code === "string" && CODES.has(code)
-			? (code as RefusalCode)
-			: undefined;
+		return JSON.parse(text)?.error_code;
 	} catch {
 		return undefined;
 	}
 };
+
+const isRefusal = (code: unknown): code is RefusalCode =>
+	typeof code === "string" && CODES.has(code);
 
 const count = (value: string | null): number | undefined => {
 	const parsed = value === null ? Number.NaN : Number(value);

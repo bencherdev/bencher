@@ -95,6 +95,38 @@ test("an error code this page does not know is none", async () => {
 	}
 });
 
+// A fresh sign-in, in another tab, gives the session a new cookie, and refuses a
+// request on its way with the old one. Kills a door that forgets the reader for
+// it, one that asks a session that ended more than once again, and one that
+// sends a sign-in's own refusal again.
+test("a session refused with a 401 is asked once more", async () => {
+	const answered = async (...codes: (string | undefined)[]) => {
+		let sent = 0;
+		const answer = await ask("GET", "/v0/auth/session", undefined, async () => {
+			const code = codes[sent];
+			sent += 1;
+			return code === undefined
+				? new Response("{}")
+				: refusal(401, { error_code: code });
+		});
+		return { ok: answer.ok, sent };
+	};
+	const refused = "invalid_credential";
+	expect(await answered(refused, undefined)).toEqual({ ok: true, sent: 2 });
+	expect(await answered(refused, refused, undefined)).toEqual({
+		ok: false,
+		sent: 2,
+	});
+	expect(await answered("sign_in_ended", undefined)).toEqual({
+		ok: false,
+		sent: 1,
+	});
+	expect(await answered("provider_refused", undefined)).toEqual({
+		ok: false,
+		sent: 1,
+	});
+});
+
 // The relay marks every answer `no-store`, so an unread body holds its
 // connection. Kills a refusal whose body is left unread.
 test("a refused answer's body is read", async () => {

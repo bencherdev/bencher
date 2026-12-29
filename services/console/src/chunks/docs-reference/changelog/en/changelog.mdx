@@ -34,6 +34,11 @@
 - The [callback](/docs/concepts/images/#--callback-url-url) of a Bare Metal Job now fails when it is not delivered within 24 hours of the end of the Job, also after a restart of the API server. Before, it could wait without a limit
 - Fix the errors of a failed checkout or plan change to say what failed, and to leave out the billing provider's own error text
 - Fix a Runner that does not update itself, such as one started with `--no-auto-update`: it now refuses an update that the server sends, logs a warning, and connects again
+- Signing in again to confirm that it is you now gives your browser session a new cookie, and the old one stops working at once. Every tab of the browser goes on without a break
+- The browser sessions of a user now share a request limit of their own, with the numbers of [`plus.rate_limiting.user.requests`](/docs/reference/server-config/#plusrate_limiting). An API key or a connected app that reaches its limit no longer keeps its user out of the Console
+- An app and the `bencher` CLI can now disconnect themselves even when the user's request limit is used up
+- **Self-Hosted:** add the [`BENCHER_CLIENT_IP_HEADER`](/docs/reference/console-config/) setting to the Console server. It names the header in which your own proxy sends the browser's IP address. The proxy must overwrite the header, or append the address that connects to it
+- **Self-Hosted:** the Console server now logs a warning when `BENCHER_RELAY_SECRET` is not set, and when a request has an `X-Forwarded-For` header that no setting names
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

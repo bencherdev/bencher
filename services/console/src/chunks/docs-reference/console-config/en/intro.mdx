@@ -15,6 +15,11 @@ using the following environment variables:
   Set to the same value on both servers, the API server trusts the browser's IP address that the Console server relays,
   and honors a session only on a request the Console server relays.
   By default, this is not set.
+- `BENCHER_CLIENT_IP_HEADER`: The header in which your own proxy in front of the Console server names the browser's IP address, such as `X-Real-IP` or `X-Forwarded-For`.
+  With `BENCHER_RELAY_SECRET` set, the Console server relays the last address in this header, and no address if the header is missing or its last entry is not an IP address.
+  The proxy must overwrite this header on every request, or append the address that connects to it.
+  Otherwise, every client can choose its own address and get past the rate limits.
+  By default, this is not set, and the Console server relays the address that connects to it, which behind a proxy is the proxy's.
 - `OAUTH_GITHUB`: Set to `true` to enable `Login with GitHub` using a [Self-Hosted GitHub App][github app].
   This requires a valid [Bencher Plus Enterprise license][bencher plus enterprise] for at least one organization on the server. By default, this is not set.
 - `OAUTH_GOOGLE`: Set to `true` to enable `Login with Google` using a [Self-Hosted Google OAuth2][google oauth2].

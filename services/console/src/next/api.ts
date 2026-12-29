@@ -1,3 +1,4 @@
+import { askInSession } from "./reader";
 import { MAX_URL_LENGTH, URI_TOO_LONG } from "./url";
 
 /** Where the browser reaches the API: the console's own origin, which relays it. */
@@ -56,7 +57,7 @@ export const createApi = ({
 	signInAgain,
 }: {
 	fetch?: typeof globalThis.fetch;
-	/** The session ended: the API refused a read or a change with a 401. */
+	/** The session ended: the API refused a read or a change with a 401, twice. */
 	onUnauthorized: () => void;
 	/**
 	 * A change needs a fresh sign-in: asks the reader to sign in again, and
@@ -86,13 +87,17 @@ export const createApi = ({
 		}
 		let response: Response;
 		try {
-			response = await fetch(target, {
-				...(init.method ? { method: init.method } : {}),
-				headers,
-				...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-				signal: init.signal ?? null,
-				keepalive: init.keepalive ?? false,
-			});
+			response = await askInSession(() =>
+				fetch(target, {
+					...(init.method ? { method: init.method } : {}),
+					headers,
+					...(init.body === undefined
+						? {}
+						: { body: JSON.stringify(init.body) }),
+					signal: init.signal ?? null,
+					keepalive: init.keepalive ?? false,
+				}),
+			);
 		} catch (error) {
 			if (error instanceof DOMException && error.name === "AbortError") {
 				throw error;

@@ -20,6 +20,8 @@ const RETRYABLE_STATUSES = [502, 503, 504];
 
 interface RetryConfig extends InternalAxiosRequestConfig {
 	__retryCount?: number;
+	/** Whether a 401 has sent it again. */
+	__askedAgain?: boolean;
 }
 
 const isRetryableError = (error: AxiosError): boolean => {
@@ -45,6 +47,11 @@ api.interceptors.response.use(
 			return Promise.reject(error);
 		}
 		if (endsSession(error)) {
+			// A fresh sign-in, in another tab, may have changed the session's cookie on its way.
+			if (!config.__askedAgain) {
+				config.__askedAgain = true;
+				return api(config);
+			}
 			signInAgain();
 			return Promise.reject(error);
 		}

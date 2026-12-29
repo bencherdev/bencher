@@ -30,7 +30,10 @@ const DEFAULT_RUNS_PER_HOUR_LIMIT: usize = 1 << 10;
 const DEFAULT_RUNS_PER_DAY_LIMIT: usize = 1 << 12;
 
 pub(super) struct UserRateLimiter {
+    /// The requests of a user's API keys, API tokens, and OAuth grants, all together.
     requests: RateLimiter<UserUuid>,
+    /// The requests of a user's browser sessions, all together, with the limits of `requests`.
+    session_requests: RateLimiter<UserUuid>,
     attempts: RateLimiter<UserUuid>,
     credentials: RateLimiter<UserUuid>,
     organizations: RateLimiter<UserUuid>,
@@ -192,6 +195,7 @@ impl UserRateLimiter {
     ) -> Self {
         Self {
             requests: RateLimiter::new(requests),
+            session_requests: RateLimiter::new(requests),
             attempts: RateLimiter::new(attempts),
             credentials: RateLimiter::new(credentials),
             organizations: RateLimiter::new(organizations),
@@ -212,6 +216,7 @@ impl UserRateLimiter {
 
     pub fn prune(&self) -> usize {
         self.requests.prune()
+            + self.session_requests.prune()
             + self.attempts.prune()
             + self.credentials.prune()
             + self.organizations.prune()
@@ -222,6 +227,7 @@ impl UserRateLimiter {
     pub fn snapshot(&self) -> UserRateLimiterSnapshot {
         UserRateLimiterSnapshot {
             requests: self.requests.snapshot(),
+            session_requests: self.session_requests.snapshot(),
             attempts: self.attempts.snapshot(),
             credentials: self.credentials.snapshot(),
             organizations: self.organizations.snapshot(),
@@ -233,6 +239,7 @@ impl UserRateLimiter {
     pub fn restore(&self, snapshot: UserRateLimiterSnapshot) {
         let UserRateLimiterSnapshot {
             requests,
+            session_requests,
             attempts,
             credentials,
             organizations,
@@ -240,6 +247,7 @@ impl UserRateLimiter {
             runs,
         } = snapshot;
         self.requests.restore(requests);
+        self.session_requests.restore(session_requests);
         self.attempts.restore(attempts);
         self.credentials.restore(credentials);
         self.organizations.restore(organizations);
@@ -248,7 +256,18 @@ impl UserRateLimiter {
     }
 
     pub fn check_request(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
-        if let Some(interval) = self.requests.check(user_uuid) {
+        Self::check_requests(&self.requests, user_uuid)
+    }
+
+    pub fn check_session_request(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
+        Self::check_requests(&self.session_requests, user_uuid)
+    }
+
+    fn check_requests(
+        requests: &RateLimiter<UserUuid>,
+        user_uuid: UserUuid,
+    ) -> Result<(), dropshot::HttpError> {
+        if let Some(interval) = requests.check(user_uuid) {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RequestMax(
                 interval_kind(interval),
@@ -319,5 +338,43 @@ impl UserRateLimiter {
         } else {
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A wait leaves its key with no events in every window, as a key whose events have all aged
+    // out has none.
+    // Kills a prune that leaves out a limiter, whose map then grows for as long as the server runs.
+    #[test]
+    fn prune_drops_the_idle_keys_of_every_limiter() {
+        let user = UserRateLimiter::default();
+        let UserRateLimiter {
+            requests,
+            session_requests,
+            attempts,
+            credentials,
+            organizations,
+            invites,
+            runs,
+        } = &user;
+        let user_uuid = UserUuid::new();
+        for limiter in [
+            requests,
+            session_requests,
+            attempts,
+            credentials,
+            organizations,
+            invites,
+            runs,
+        ] {
+            assert_eq!(limiter.wait(user_uuid), None);
+        }
+
+        // Each of the 7 has a minute, an hour, and a day.
+        assert_eq!(user.prune(), 21);
+        assert_eq!(user.prune(), 0);
     }
 }

@@ -113,14 +113,19 @@ impl QuerySession {
         now.timestamp() >= (self.last_used + RENEWAL_INTERVAL).timestamp()
     }
 
-    /// Record that the session's reader proved who they are at `now`, and change nothing else.
+    /// Record that the session's reader proved who they are at `now`, and give the session
+    /// `token`, a new one, so that a copy of its earlier token is worth nothing from then on.
     pub fn prove(
         conn: &mut DbConnection,
         id: SessionId,
+        token: &SessionToken,
         now: DateTime,
     ) -> diesel::QueryResult<usize> {
         diesel::update(schema::session::table.filter(schema::session::id.eq(id)))
-            .set(schema::session::proved.eq(now))
+            .set((
+                schema::session::token_hash.eq(SessionTokenHash::from(token)),
+                schema::session::proved.eq(now),
+            ))
             .execute(conn)
     }
 
@@ -222,13 +227,7 @@ impl InsertSession {
         user_agent: Option<&str>,
         now: DateTime,
     ) -> Result<(Self, SessionToken), HttpError> {
-        let token = SessionToken::generate().map_err(|e| {
-            issue_error(
-                "Failed to generate a session token",
-                "Failed to generate a session token:",
-                e,
-            )
-        })?;
+        let token = new_session_token()?;
         let session = Self {
             uuid: SessionUuid::new(),
             user_id,
@@ -257,6 +256,17 @@ impl InsertSession {
             .execute(conn)?;
         Ok(())
     }
+}
+
+/// A new token for a session, which no row holds.
+pub fn new_session_token() -> Result<SessionToken, HttpError> {
+    SessionToken::generate().map_err(|e| {
+        issue_error(
+            "Failed to generate a session token",
+            "Failed to generate a session token:",
+            e,
+        )
+    })
 }
 
 /// A label for the device a `User-Agent` names, such as "Firefox on macOS",

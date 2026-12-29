@@ -534,8 +534,16 @@ impl RateLimiting {
         self.public.check_run(remote_ip)
     }
 
+    /// Charge a request of one of the user's API keys, API tokens, or OAuth grants, which share 1
+    /// limit.
     pub fn user_request(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
         self.user.check_request(user_uuid)
+    }
+
+    /// Charge a request of one of the user's browser sessions, which share 1 limit of their own, so
+    /// that no key, token, or grant keeps its user from the pages that revoke it.
+    pub fn session_request(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
+        self.user.check_session_request(user_uuid)
     }
 
     pub fn auth_attempt(&self, user_uuid: UserUuid) -> Result<(), HttpError> {

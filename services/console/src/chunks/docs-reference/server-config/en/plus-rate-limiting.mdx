@@ -43,6 +43,8 @@ If not specified, the listed default values will be used.
 #### `user`
 
 The `user` rate limiter applies per authenticated user.
+The `requests` limits apply twice: once to all browser sessions of a user together, and once to all API keys, API tokens, and connected apps of the user together.
+So a key that has reached its limit never keeps its user from the page that revokes it.
 Each sub-field contains `minute`, `hour`, and `day` limits.
 The entire section is optional.
 If not specified, the listed default values will be used.
