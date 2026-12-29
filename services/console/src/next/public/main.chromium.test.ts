@@ -232,9 +232,10 @@ test("the public plot opens a pinned point's commit through the project's URL", 
 // every project the reader cannot read, and a session asked after for a
 // reader the project let in.
 test("a reader refused a project asks whether their session ended, and forgets it when it has", async () => {
-	for (const [session, kept] of [
-		[401, false],
-		[200, true],
+	// A refused session is asked for once more, before the hint goes.
+	for (const [session, times, kept] of [
+		[401, 2, false],
+		[200, 1, true],
 	] as const) {
 		localStorage.setItem(
 			READER_KEY,
@@ -268,7 +269,7 @@ test("a reader refused a project asks whether their session ended, and forgets i
 			.toEqual([
 				"/api/v0/projects/hashbrown",
 				"/api/v0/projects/hashbrown",
-				"/api/v0/auth/session",
+				...Array(times).fill("/api/v0/auth/session"),
 			]);
 		await expect
 			.poll(() => localStorage.getItem(READER_KEY) !== null)

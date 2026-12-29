@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { BrowserContext } from "@playwright/test";
 import type { JsonUser, JsonUserKeyCreated } from "../src/types/bencher";
 import { unique } from "./api";
 import { RELAY, type Reader, SESSION_COOKIE, expect } from "./fixtures";
@@ -65,6 +66,15 @@ export const inSession = <T>(
 		cookie: [SESSION_COOKIE, reader.session],
 		body,
 	});
+
+/** The session that a browser is signed in to now, by its cookie, which a fresh sign-in replaces. */
+export const sessionOf = async (context: BrowserContext) => {
+	const cookies = (await context.cookies()).filter(
+		({ name }) => name === SESSION_COOKIE,
+	);
+	expect(cookies).toHaveLength(1);
+	return cookies[0]?.value ?? "";
+};
 
 /** A new session for `email`, signed in as a browser signs in: by the email's code. */
 export const signInByEmail = async (

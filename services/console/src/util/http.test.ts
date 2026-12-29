@@ -1,5 +1,42 @@
-import { describe, expect, test } from "vitest";
+import axios, { AxiosError } from "axios";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { apiUrl, getOptions, postOptions, pathOptions } from "./http";
+
+const { adapter } = axios.defaults;
+
+afterEach(() => {
+	Object.assign(axios.defaults, { adapter });
+});
+
+describe("httpPost", () => {
+	// A fresh sign-in, in another tab, gives the session a new cookie, and
+	// refuses a request on its way with the old one. Kills a classic page that
+	// signs the reader out for it.
+	test("a request refused with a 401 goes again", async () => {
+		const statuses = [401, 201];
+		const sent: unknown[] = [];
+		axios.defaults.adapter = async (config) => {
+			sent.push(config.data);
+			const status = statuses.shift() ?? 500;
+			const response = {
+				status,
+				statusText: "",
+				headers: {},
+				data: {},
+				config,
+			};
+			if (status === 201) {
+				return response;
+			}
+			throw new AxiosError("No", undefined, config, undefined, response);
+		};
+		// The page's client takes the adapter as it is made.
+		vi.resetModules();
+		const { httpPost } = await import("./http");
+		expect((await httpPost("/v0/projects", { name: "x" })).status).toBe(201);
+		expect(sent).toEqual(['{"name":"x"}', '{"name":"x"}']);
+	});
+});
 
 describe("apiUrl", () => {
 	// Kills a classic page that reads the API anywhere but the console's own relay.

@@ -231,6 +231,36 @@ test("a 401 for the session forgets the reader, and one for a key does not", asy
 	expect(forget).toHaveBeenCalledTimes(2);
 });
 
+// A fresh sign-in, in another tab, gives the session a new cookie, and refuses a
+// request on its way with the old one. Kills a page that forgets the reader for
+// it, and one that sends a refused key again.
+test("a session refused once is asked again, and a key is not", async () => {
+	const sent: string[] = [];
+	const fetch = vi.fn(async (input: RequestInfo | URL) => {
+		const path = String(input);
+		const status = sent.includes(path) ? 200 : 401;
+		sent.push(path);
+		return new Response(
+			JSON.stringify({ url: "http://127.0.0.1:49152/callback?code=c" }),
+			{ status },
+		);
+	});
+	const forget = vi.fn();
+	const effects = consentEffects(async () => {}, forget, fetch);
+
+	expect(await effects.session()).toBeDefined();
+	expect(
+		await effects.decide(UUID, { approve: true }, Credential.Session),
+	).toEqual({ to: "http://127.0.0.1:49152/callback?code=c" });
+	expect(forget).not.toHaveBeenCalled();
+
+	sent.length = 0;
+	expect(
+		await effects.decide(UUID, { approve: true, key: "k" }, Credential.Key),
+	).toEqual({ refusal: Refusal.KeyRefused });
+	expect(sent).toHaveLength(1);
+});
+
 // Kills the Bencher CLI drawn as an outside app, without its device, or with
 // a pasted key to approve it, which only a browser session can.
 test("the Bencher CLI shows its device and approves with the session", async () => {

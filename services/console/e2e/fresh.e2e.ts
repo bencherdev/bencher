@@ -9,6 +9,7 @@ import { typeCode } from "./door";
 import {
 	RELAY,
 	type Reader,
+	SESSION_COOKIE,
 	consolePath,
 	expect,
 	provedAgo,
@@ -17,7 +18,7 @@ import {
 	test,
 } from "./fixtures";
 import { mailMark, mailedSignIn } from "./mail";
-import { inSession, signUp } from "./session";
+import { fromConsole, inSession, sessionOf, signUp } from "./session";
 
 const HOUR = 60 * 60;
 
@@ -77,6 +78,78 @@ test.describe("Sign in again", () => {
 		).toHaveCount(1);
 	});
 
+	// A fresh sign-in gives the session a new cookie, which every tab of the
+	// browser shares. Kills a proof that leaves a copy of the old cookie alive,
+	// a refusal of the old one that takes the new one from the browser, and a
+	// console that signs the reader out for a request that the proof overtook.
+	test("a fresh sign-in replaces the cookie, and every tab goes on", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(
+			/^403 POST \/api\/v0\/users\/[^/]+\/keys$/,
+			/^401 GET \/api\/v0\/users\/[^/]+\/keys/,
+		);
+		const { reader, context, page } = await stale(newContext);
+		const name = unique("overtaken-key");
+		const mark = mailMark();
+		await createKey(page, reader, name);
+		await again(page).getByRole("button", { name: "Email a code" }).click();
+		const { code } = await mailedSignIn(reader.user.email, mark);
+
+		// Another tab's request leaves with the old cookie, and reaches the API
+		// only once the proof has replaced it.
+		const tab = await context.newPage();
+		// The console asks for no list again within 30 seconds, also in another
+		// tab, so this one's clock is past them.
+		await tab.clock.install({ time: Date.now() + 31_000 });
+		let prove = () => {};
+		const proved = new Promise<void>((resolve) => {
+			prove = resolve;
+		});
+		let overtaken = 0;
+		await tab.route(
+			`${RELAY}/v0/users/*/keys**`,
+			async (route) => {
+				overtaken += 1;
+				await proved;
+				const { pathname, search } = new URL(route.request().url());
+				const refused = await fromConsole<unknown>(
+					"GET",
+					`${pathname.slice("/api".length)}${search}`,
+					{ cookie: [SESSION_COOKIE, reader.session] },
+				);
+				expect(refused.status).toBe(401);
+				expect([...refused.cookies]).toEqual([]);
+				await route.fulfill({ status: refused.status, json: refused.data });
+			},
+			{ times: 1 },
+		);
+		await tab.goto(keysPath(reader));
+		await expect.poll(() => overtaken).toBe(1);
+
+		await typeCode(page, code);
+		await expect(reveal(page)).toContainText(name);
+		prove();
+		const row = (from: Page) =>
+			from
+				.getByRole("table", { name: "Active keys" })
+				.getByRole("row", { name: new RegExp(name) });
+		await expect(row(tab)).toHaveCount(1);
+		await expect(tab).toHaveURL(new RegExp(`${keysPath(reader)}$`));
+		await reveal(page).getByRole("button", { name: "Done" }).click();
+		await expect(row(page)).toHaveCount(1);
+
+		const session = await sessionOf(context);
+		expect(session).not.toBe(reader.session);
+		expect(
+			(await inSession({ session }, "GET", "/v0/auth/session")).status,
+		).toBe(200);
+		expect((await inSession(reader, "GET", "/v0/auth/session")).status).toBe(
+			401,
+		);
+	});
+
 	// Kills a link that signs in anew, or that the asking tab never hears, so
 	// its dialog waits for a code the reader will not type, and a used link
 	// that sends a signed in reader to the door's Use another email.
@@ -100,10 +173,12 @@ test.describe("Sign in again", () => {
 		await expect(tab).toHaveURL(/\/console\//);
 		await expect(again(page)).toBeHidden();
 		await expect(reveal(page)).toContainText(name);
-		const cookies = await context.cookies();
-		expect(cookies.filter(({ name }) => name.includes("session"))).toEqual([
-			expect.objectContaining({ value: reader.session }),
-		]);
+		// The same session, by its new cookie.
+		const session = await sessionOf(context);
+		expect(session).not.toBe(reader.session);
+		expect((await inSession(reader, "GET", "/v0/auth/session")).status).toBe(
+			401,
+		);
 
 		const used = await context.newPage();
 		await used.goto(link.toString());

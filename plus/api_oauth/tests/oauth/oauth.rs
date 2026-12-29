@@ -658,7 +658,7 @@ async fn a_dead_or_unrelayed_session_cookie_cannot_approve() {
         .expect("Failed to lock the user");
     let unknown = session_cookie(&SessionToken::generate().expect("Failed to make a token"));
 
-    for cookie in [&locked, &unknown] {
+    for (cookie, clears) in [(&locked, true), (&unknown, false)] {
         let uuid = consent_request(&harness.authorize(&request()).await);
         let resp = harness
             .decide(
@@ -668,9 +668,12 @@ async fn a_dead_or_unrelayed_session_cookie_cannot_approve() {
             )
             .await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-        assert!(
-            header(&resp, "set-cookie").contains("Max-Age=0"),
-            "a dead session is cleared"
+        // A session that the server does not know may have a new token by now.
+        assert_eq!(
+            resp.headers()
+                .get("set-cookie")
+                .is_some_and(|cookie| cookie.as_bytes().ends_with(b"Max-Age=0")),
+            clears
         );
         assert!(!harness.authorization(uuid).is_answered());
     }

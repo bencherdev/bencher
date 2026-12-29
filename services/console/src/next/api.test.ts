@@ -47,6 +47,55 @@ describe("createApi", () => {
 		}
 	});
 
+	// A fresh sign-in, in this tab or another, gives the session a new cookie, and
+	// refuses a request on its way with the old one. Kills a console that signs the
+	// reader out for it, one that loses the change it carried, and one that asks a
+	// session that ended more than once again.
+	test("a request that a fresh sign-in overtook goes again, once", async () => {
+		const overtaken = (...statuses: number[]) => {
+			const sent: [string | undefined, unknown][] = [];
+			const refused: Response[] = [];
+			let ended = 0;
+			const client = api(
+				async (_url, init) => {
+					const status = statuses[sent.length] ?? 500;
+					sent.push([init?.method, init?.body]);
+					const response = new Response(JSON.stringify({ status }), { status });
+					if (status === 401) {
+						refused.push(response);
+					}
+					return response;
+				},
+				() => {
+					ended += 1;
+				},
+			);
+			return { client, sent, refused, ended: () => ended };
+		};
+
+		const read = overtaken(401, 200);
+		expect((await read.client.get("/v0/x")).data).toEqual({ status: 200 });
+		expect(read.ended()).toBe(0);
+		// An unread `no-store` body holds its connection.
+		expect(read.refused.map(({ bodyUsed }) => bodyUsed)).toEqual([true]);
+
+		const change = overtaken(401, 201);
+		await change.client.send("POST", "/v0/x", { name: "ci" });
+		expect(change.ended()).toBe(0);
+		expect(change.sent).toEqual([
+			["POST", '{"name":"ci"}'],
+			["POST", '{"name":"ci"}'],
+		]);
+
+		const over = overtaken(401, 401, 200);
+		await expect(over.client.get("/v0/x")).rejects.toMatchObject({
+			status: 401,
+			kind: "unauthorized",
+		});
+		expect(over.ended()).toBe(1);
+		expect(over.sent).toHaveLength(2);
+	});
+
 	// Kills a change that ends with the page it was made on, though it asked to outlive it.
 	test("a change outlives its page where it asks to", async () => {
 		calls = [];

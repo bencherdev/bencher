@@ -18,7 +18,7 @@ use bencher_schema::{
         user::{
             auth::{AuthSession, AuthUser},
             provider::{InsertProviderState, ProviderPin, ProviderSecrets, QueryProviderState},
-            session::{QuerySession, cookie::ProviderCookie},
+            session::{QuerySession, cookie::ProviderCookie, new_session_token},
         },
     },
     public_conn, write_transaction,
@@ -33,7 +33,9 @@ use serde::Deserialize;
 use slog::Logger;
 use url::Url;
 
-use crate::sign_in::{admit, email::sign_in_context, ended, fresh::session_of, start_error};
+use crate::sign_in::{
+    admit, email::sign_in_context, ended, fresh::session_of, session_cookie, start_error,
+};
 
 mod link;
 
@@ -279,8 +281,8 @@ pub async fn auth_provider_finish_post(
 }
 
 /// Prove `fresh`, the session that started the sign-in, again by the provider account, only if
-/// the session has not ended and the account is pinned to its user, who is not locked. A fresh
-/// sign-in never pins, links, or makes anything.
+/// the session has not ended and the account is pinned to its user, who is not locked, and answer
+/// with the cookie of its new token. A fresh sign-in never pins, links, or makes anything.
 async fn prove_again(
     context: &ApiContext,
     fresh: Option<&QuerySession>,
@@ -289,6 +291,7 @@ async fn prove_again(
     let Some(fresh) = fresh else {
         return Err(provider_refused());
     };
+    let token = new_session_token()?;
     let now = context.clock.now();
     let proved = write_transaction!(context, |conn| {
         let Some(user) = account.pin.user(conn)? else {
@@ -300,7 +303,7 @@ async fn prove_again(
         if user.id != session.user_id || user.locked {
             return Ok(false);
         }
-        QuerySession::prove(conn, session.id, now).map(|proved| proved == 1)
+        QuerySession::prove(conn, session.id, &token, now).map(|proved| proved == 1)
     })
     .map_err(|e: diesel::result::Error| {
         issue_error(
@@ -309,15 +312,18 @@ async fn prove_again(
             e,
         )
     })?;
-    if proved {
-        Ok(Post::pub_response_ok(JsonProviderSignIn {
-            signed_in: None,
-            inbox: None,
-            proved: Some(now),
-        }))
-    } else {
-        Err(provider_refused())
+    if !proved {
+        return Err(provider_refused());
     }
+    let mut response = Post::pub_response_ok(JsonProviderSignIn {
+        signed_in: None,
+        inbox: None,
+        proved: Some(now),
+    });
+    response
+        .headers_mut()
+        .append(SET_COOKIE, session_cookie(context, &token)?);
+    Ok(response)
 }
 
 /// The providers pinned to the reader that this server signs in with.

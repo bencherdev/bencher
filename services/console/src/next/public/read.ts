@@ -1,3 +1,4 @@
+import { askInSession } from "../reader";
 import { MAX_URL_LENGTH, URI_TOO_LONG } from "../url";
 
 /** A failed read: the status the API answered with, if it answered. */
@@ -21,9 +22,9 @@ export const reads =
 		}
 		let response: Response;
 		try {
-			response = await fetch(target, {
-				credentials: asReader ? "same-origin" : "omit",
-			});
+			response = await (asReader
+				? askInSession(() => fetch(target, { credentials: "same-origin" }))
+				: fetch(target, { credentials: "omit" }));
 		} catch {
 			throw new Refusal(undefined);
 		}

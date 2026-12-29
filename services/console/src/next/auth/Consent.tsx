@@ -27,6 +27,7 @@ import {
 } from "../../components/auth/authorize/consent";
 import { signInPath } from "../../components/auth/authorize/path";
 import { scopeText } from "../../components/auth/authorize/scope";
+import { askInSession } from "../reader";
 import type {
 	JsonOAuthAuthorization,
 	JsonOAuthDecision,
@@ -440,9 +441,9 @@ export const consentEffects = (
 		},
 		session: async () => {
 			try {
-				const response = await fetch("/api/v0/auth/session", {
-					cache: "no-store",
-				});
+				const response = await askInSession(() =>
+					fetch("/api/v0/auth/session", { cache: "no-store" }),
+				);
 				const text = await response.text();
 				if (response.status === 401) {
 					forget();
@@ -454,15 +455,18 @@ export const consentEffects = (
 		},
 		decide: async (uuid, decision, credential) => {
 			try {
-				const response = await fetch(path(uuid), {
-					...REQUEST,
-					// Only the session's approval rides on its cookie.
-					credentials:
-						credential === Credential.Session ? "same-origin" : "omit",
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(decision),
-				});
+				const send = (credentials: RequestCredentials) =>
+					fetch(path(uuid), {
+						...REQUEST,
+						credentials,
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(decision),
+					});
+				// Only the session's approval rides on its cookie.
+				const response = await (credential === Credential.Session
+					? askInSession(() => send("same-origin"))
+					: send("omit"));
 				const text = await response.text();
 				if (!response.ok) {
 					const refused = refusal(response.status, credential, errorCode(text));

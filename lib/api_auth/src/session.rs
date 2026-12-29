@@ -61,7 +61,11 @@ pub async fn auth_session_delete(
     bearer_token: BearerToken,
 ) -> Result<ResponseDeleted, HttpError> {
     let context = rqctx.context();
-    let auth_user = AuthUser::from_token(context, bearer_token).await?;
+    // The reader asked to sign out, so a session that has ended, or whose token was replaced,
+    // clears the cookie too.
+    let auth_user = AuthUser::from_pub_token(context, bearer_token)
+        .await?
+        .ok_or_else(|| dead_session(&context.console_url))?;
     let session = session_of(&auth_user)?;
     QuerySession::delete(write_conn!(context), session.id, session.uuid)
         .map_err(|e| issue_error("Failed to end a session", "Failed to end a session:", e))?;

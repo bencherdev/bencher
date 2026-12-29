@@ -780,15 +780,7 @@ impl SignedIn {
         #[cfg(all(feature = "plus", not(feature = "otel")))]
         let _ = sso_joined;
 
-        let session_cookie = SessionCookie::new(&context.console_url)
-            .set(&token)
-            .map_err(|e| {
-                issue_error(
-                    "Failed to set the session cookie",
-                    "Failed to set the session cookie:",
-                    e,
-                )
-            })?;
+        let session_cookie = session_cookie(context, &token)?;
         let SignInContext {
             invite: _,
             claim: _,
@@ -809,6 +801,22 @@ impl SignedIn {
         };
         Ok((json, session_cookie))
     }
+}
+
+/// The cookie that signs this browser in to the session of `token`.
+pub(crate) fn session_cookie(
+    context: &ApiContext,
+    token: &SessionToken,
+) -> Result<HeaderValue, HttpError> {
+    SessionCookie::new(&context.console_url)
+        .set(token)
+        .map_err(|e| {
+            issue_error(
+                "Failed to set the session cookie",
+                "Failed to set the session cookie:",
+                e,
+            )
+        })
 }
 
 /// Notify every admin of the new account, with its profile on the server's GitHub for a GitHub

@@ -203,8 +203,13 @@ write: `BENCHER_READER`, `BENCHER_THEME`, and `BENCHER_CONSOLE_SHELL`
 (`src/next/memory.ts`). `BENCHER_READER` is the reader hint
 (`src/next/reader.ts`): the signed in user's UUID, slug, and name, which
 authenticates nothing. The session rides in its HttpOnly cookie alone, so no
-request from the console carries `Authorization`, and a 401 from `/api` clears
-the hint and the cache and goes to sign in with `back`. The landing reads `BENCHER_BMF_VERSIONS`, the recency
+request from the console carries `Authorization`. A fresh sign-in gives the
+session a new cookie. On a path that needs a session, a request on its way with
+the old one gets a 401 and goes again, once; a second 401 from `/api` clears
+the hint and the cache and goes to sign in with `back`. A path open to the
+public answers that request as it answers a reader who is not signed in, so a
+private project's data is a 404, which the console does not ask for again until
+the reader does. The landing reads `BENCHER_BMF_VERSIONS`, the recency
 of the projects the browser has opened, the same way. Change a key or its
 shape on both sides at once.
 

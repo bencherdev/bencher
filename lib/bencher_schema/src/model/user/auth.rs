@@ -66,9 +66,13 @@ impl AuthUser {
         context: &ApiContext,
         bearer_token: BearerToken,
     ) -> Result<Self, HttpError> {
-        Self::from_pub_token(context, bearer_token)
+        Self::authenticate(context, bearer_token)
             .await?
-            .ok_or_else(|| dead_session(&context.console_url))
+            .map_err(|dead| match dead {
+                // The browser may hold the session's new cookie by now, which this must not clear.
+                DeadSession::Unknown => invalid_credential(),
+                DeadSession::Ended => dead_session(&context.console_url),
+            })
     }
 
     /// [`Self::from_token`] for a path open to the public, where a dead session cookie leaves the
@@ -77,6 +81,16 @@ impl AuthUser {
         context: &ApiContext,
         bearer_token: BearerToken,
     ) -> Result<Option<Self>, HttpError> {
+        Self::authenticate(context, bearer_token)
+            .await
+            .map(Result::ok)
+    }
+
+    /// The user of the credential, or why its session cookie is dead.
+    async fn authenticate(
+        context: &ApiContext,
+        bearer_token: BearerToken,
+    ) -> Result<Result<Self, DeadSession>, HttpError> {
         let now = context.clock.now();
         let (auth_user, renewal) = {
             // Check out a single connection for the entire auth flow:
@@ -103,11 +117,11 @@ impl AuthUser {
                     (query_user, AuthCredential::CliGrant, None)
                 },
                 BearerToken::Session(cookie) => {
-                    let Some((query_user, query_session)) =
-                        Self::user_from_session(context, conn, &cookie, now)?
-                    else {
-                        return Ok(None);
-                    };
+                    let (query_user, query_session) =
+                        match Self::user_from_session(context, conn, &cookie, now)? {
+                            Ok(found) => found,
+                            Err(dead) => return Ok(Err(dead)),
+                        };
                     let renewal = query_session
                         .needs_renewal(now)
                         .then_some(Renewal::Session(query_session.id));
@@ -131,7 +145,7 @@ impl AuthUser {
             Self::renew(context, renewal, now);
         }
 
-        Ok(Some(auth_user))
+        Ok(Ok(auth_user))
     }
 
     /// Renew a session or record a token's use, unless the writer is busy or the write fails:
@@ -195,13 +209,13 @@ impl AuthUser {
 
     /// Authenticate by a session cookie: one the API honors, from the console's own origin when
     /// the request changes state, of a session that has not ended, whose user is not locked.
-    /// A session that is malformed, unknown, ended, or a locked user's is dead, as `None`.
+    /// Any other session is dead.
     fn user_from_session(
         context: &ApiContext,
         conn: &mut DbConnection,
         cookie: &CookieCredential,
         now: DateTime,
-    ) -> Result<Option<(QueryUser, QuerySession)>, HttpError> {
+    ) -> Result<Result<(QueryUser, QuerySession), DeadSession>, HttpError> {
         let console_url = &context.console_url;
         let Some(value) = cookie.honored(console_url, &context.relay) else {
             return Err(missing_credential());
@@ -222,7 +236,7 @@ impl AuthUser {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SessionAuthFailed(
                 bencher_otel::SessionAuthFailureReason::Invalid,
             ));
-            return Ok(None);
+            return Ok(Err(DeadSession::Ended));
         };
         let lookup = QuerySession::from_token(conn, &token)
             .optional()
@@ -239,24 +253,24 @@ impl AuthUser {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SessionAuthFailed(
                 bencher_otel::SessionAuthFailureReason::NotFound,
             ));
-            return Ok(None);
+            return Ok(Err(DeadSession::Unknown));
         };
         if query_session.is_expired(now) {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SessionAuthFailed(
                 bencher_otel::SessionAuthFailureReason::Expired,
             ));
-            return Ok(None);
+            return Ok(Err(DeadSession::Ended));
         }
         if query_user.locked {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SessionAuthFailed(
                 bencher_otel::SessionAuthFailureReason::Locked,
             ));
-            return Ok(None);
+            return Ok(Err(DeadSession::Ended));
         }
 
-        Ok(Some((query_user, query_session)))
+        Ok(Ok((query_user, query_session)))
     }
 
     /// Authenticate via a `bencher_user_*` API key.
@@ -615,6 +629,15 @@ impl AuthSession {
     pub fn is_fresh(&self, now: DateTime) -> bool {
         now.timestamp() < (self.proved + FRESH_SIGN_IN_WINDOW).timestamp()
     }
+}
+
+/// Why a session cookie signs no one in.
+#[derive(Debug, Clone, Copy)]
+enum DeadSession {
+    /// No session has its token: the session was deleted, or a fresh sign-in gave it a new one.
+    Unknown,
+    /// Its token is malformed, or its session has expired or is a locked user's.
+    Ended,
 }
 
 /// A write a use of a credential leaves for after the request has read what it needs.

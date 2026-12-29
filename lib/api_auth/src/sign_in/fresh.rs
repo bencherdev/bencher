@@ -1,13 +1,13 @@
 //! A fresh sign-in: the signed-in reader proves who they are again, by an email to their own
-//! address or by a provider pinned to them, which moves the session's last proof to now and makes
-//! nothing else.
+//! address or by a provider pinned to them, which moves the session's last proof to now, gives the
+//! session a new token, and makes nothing else.
 
 use bencher_endpoint::{
     CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
 };
 use bencher_json::{
     DateTime, Email, JsonFreshSignIn, JsonProved, JsonSignInAs, JsonSignInCode, JsonSignInEmail,
-    LinkSecret, SignInRefusal,
+    LinkSecret, SessionToken, SignInRefusal,
 };
 #[cfg(feature = "plus")]
 use bencher_schema::context::SignInEmailCeiling;
@@ -16,7 +16,7 @@ use bencher_schema::{
     error::{ErrorCode, api_error, issue_error},
     model::user::{
         auth::{AuthSession, AuthUser},
-        session::{QuerySession, SessionId, cookie::PendingCookie},
+        session::{QuerySession, SessionId, cookie::PendingCookie, new_session_token},
         sign_in::QueryPendingSignIn,
     },
     public_conn, write_transaction,
@@ -28,7 +28,7 @@ use super::{
     Emailed, TxError, admit, binding, capped,
     code::{Redeemed, redeem},
     email::resend,
-    email_fresh, ended,
+    email_fresh, ended, session_cookie,
 };
 
 const NOT_A_SESSION: &str = "Only a browser session can sign in again";
@@ -185,6 +185,7 @@ pub async fn auth_fresh_code_post(
     // A fresh sign-in makes no account, so it has no use for a time zone.
     let JsonSignInCode { code, time_zone: _ } = body.into_inner();
     let binding = binding(context, &rqctx.request).ok_or_else(ended)?;
+    let token = new_session_token()?;
     let now = context.clock.now();
 
     write_transaction!(context, |conn| {
@@ -194,7 +195,7 @@ pub async fn auth_fresh_code_post(
             return Ok(Redeemed::Ended);
         };
         redeem(conn, context, &pending, &code, now, |conn| {
-            prove_again(conn, &pending, session_id, now)
+            prove_again(conn, &pending, session_id, &token, now)
         })
     })
     .map_err(TxError::into_http)?
@@ -202,9 +203,9 @@ pub async fn auth_fresh_code_post(
     .then_some(())
     .ok_or_else(ended)?;
     let mut response = Post::auth_response_ok(JsonProved { proved: now });
-    response
-        .headers_mut()
-        .append(SET_COOKIE, PendingCookie::new(&context.console_url).clear());
+    let headers = response.headers_mut();
+    headers.append(SET_COOKIE, PendingCookie::new(&context.console_url).clear());
+    headers.append(SET_COOKIE, session_cookie(context, &token)?);
     Ok(response)
 }
 
@@ -222,6 +223,7 @@ pub(super) async fn link(
             ASKED_ELSEWHERE,
         ));
     }
+    let token = new_session_token()?;
     let now = context.clock.now();
     let proved = write_transaction!(context, |conn| {
         let Some(pending) = QueryPendingSignIn::from_link(conn, secret, now)? else {
@@ -230,7 +232,7 @@ pub(super) async fn link(
         let Some(session_id) = pending.session_id else {
             return Ok(false);
         };
-        prove_again(conn, &pending, session_id, now)
+        prove_again(conn, &pending, session_id, &token, now)
     })
     .map_err(TxError::into_http)?;
     if !proved {
@@ -241,26 +243,28 @@ pub(super) async fn link(
         signed_in: None,
         proved: Some(now),
     });
-    response
-        .headers_mut()
-        .append(SET_COOKIE, PendingCookie::new(&context.console_url).clear());
+    let headers = response.headers_mut();
+    headers.append(SET_COOKIE, PendingCookie::new(&context.console_url).clear());
+    headers.append(SET_COOKIE, session_cookie(context, &token)?);
     Ok(response)
 }
 
 /// End the fresh sign-in, so neither its code nor its link works again, and move the last proof
-/// of `session_id`, the session it was asked for, to `now`; whether it proved that session. A row
-/// asked for any other session, or for none, proves nothing and ends nothing.
+/// of `session_id`, the session it was asked for, to `now`, with `token` as its new token; whether
+/// it proved that session. A row asked for any other session, or for none, proves nothing and ends
+/// nothing.
 fn prove_again(
     conn: &mut DbConnection,
     pending: &QueryPendingSignIn,
     session_id: SessionId,
+    token: &SessionToken,
     now: DateTime,
 ) -> Result<bool, TxError> {
     if pending.session_id != Some(session_id) {
         return Ok(false);
     }
     QueryPendingSignIn::end(conn, pending.id)?;
-    Ok(QuerySession::prove(conn, session_id, now)? == 1)
+    Ok(QuerySession::prove(conn, session_id, token, now)? == 1)
 }
 
 /// The browser session the reader signed in to, which alone can sign in again.
