@@ -81,6 +81,13 @@ const approve = (page: Page) =>
 const main = (page: Page) => page.getByRole("main");
 const hint = (page: Page) =>
 	page.evaluate((key) => localStorage.getItem(key), READER_KEY);
+const keyField = (page: Page) =>
+	page.getByLabel("Or approve with a user API key");
+/** A session signed in since the page drew itself for a reader who is not signed in. */
+const signInElsewhere = async (page: Page) => {
+	await expect(keyField(page)).toBeVisible();
+	await page.context().addCookies([sessionCookie(seed.member.session)]);
+};
 const signedInAs = (page: Page, email: string) =>
 	expect(main(page)).toContainText(new RegExp(`signed in as\\s*${email}`));
 
@@ -343,7 +350,7 @@ test.describe("signed out", () => {
 			}
 		});
 		const { state } = await connect(page);
-		await page.context().addCookies([sessionCookie(seed.member.session)]);
+		await signInElsewhere(page);
 		await page.getByRole("button", { name: "Deny" }).click();
 
 		const query = await arrived(page);
@@ -375,10 +382,9 @@ test.describe("signed out", () => {
 			}
 		});
 		const { state } = await connect(page);
-		// A session signed in since the page drew, which a key's approval leaves out.
-		await page.context().addCookies([sessionCookie(seed.member.session)]);
+		await signInElsewhere(page);
 		const key = seed.outsider.key;
-		await page.getByLabel("Or approve with a user API key").fill(`  ${key}  `);
+		await keyField(page).fill(`  ${key}  `);
 		await page.getByRole("button", { name: "Approve with key" }).click();
 
 		const query = await arrived(page);
@@ -479,9 +485,7 @@ test.describe("signed out", () => {
 			}
 		});
 		const { uuid } = await connect(page);
-		await page
-			.getByLabel("Or approve with a user API key")
-			.fill(`bencher_run_${"a".repeat(30)}`);
+		await keyField(page).fill(`bencher_run_${"a".repeat(30)}`);
 		await page.getByRole("button", { name: "Approve with key" }).click();
 
 		await expect(
@@ -721,11 +725,7 @@ test.describe("accessibility", () => {
 	// Kills contrast, names, and roles that fail axe in either theme.
 	for (const [who, storageState, ready] of [
 		["signed in", signedIn(seed.member), (page: Page) => approve(page)],
-		[
-			"signed out",
-			signedOut,
-			(page: Page) => page.getByLabel("Or approve with a user API key"),
-		],
+		["signed out", signedOut, keyField],
 	] as const) {
 		test.describe(who, () => {
 			test.use({ storageState });
