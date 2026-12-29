@@ -4,6 +4,8 @@ pub mod project;
 pub mod runner;
 pub mod server;
 pub mod spec;
+#[cfg(feature = "plus")]
+pub mod stored_json;
 pub mod user;
 
 // https://docs.rs/chrono/latest/chrono/naive/struct.NaiveDateTime.html#impl-Display-for-NaiveDateTime

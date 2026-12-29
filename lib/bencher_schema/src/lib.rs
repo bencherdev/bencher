@@ -398,30 +398,8 @@ mod tests {
     /// migration adds.
     fn assert_rebuild_keeps_all(version: &str, without_new: impl Fn(&str) -> String) {
         let (mut conn, migration) = before_migration(version);
-        let tables = texts(
-            &mut conn,
-            "SELECT name AS text FROM sqlite_master WHERE type = 'table'
-                AND name NOT LIKE 'sqlite_%' AND name != '__diesel_schema_migrations'
-                ORDER BY name",
-        );
-        for table in &tables {
-            for (n, every_column) in [(1, true), (2, false)] {
-                // The one server is its first row.
-                if table != "server" || n == 1 {
-                    insert_row(&mut conn, table, n, every_column);
-                }
-            }
-        }
-        let dumps: Vec<String> = tables.iter().map(|table| dump(&mut conn, table)).collect();
-        let rows = |conn: &mut SqliteConnection| -> Vec<String> {
-            dumps.iter().flat_map(|dump| texts(conn, dump)).collect()
-        };
+        let rows = fill_tables(&mut conn);
         let (schema_before, rows_before) = (schema(&mut conn), rows(&mut conn));
-        assert_eq!(
-            rows_before.len(),
-            2 * tables.len() - 1,
-            "every table is filled"
-        );
 
         conn.run_migration(&migration)
             .expect("Failed to run the migration");
@@ -587,6 +565,100 @@ mod tests {
                 .is_err_and(|e| e.to_string().contains("foreign_keys_must_be_off")),
             "{migrated:?}"
         );
+    }
+
+    // Kills a setup migration that changes a table that was there or any of its rows, or a down
+    // migration that leaves something behind.
+    #[test]
+    fn setup_migration_adds_2_tables_and_their_lookups_and_nothing_else() {
+        let (mut conn, migration) = before_migration(&version_of("oauth_setup"));
+        let rows = fill_tables(&mut conn);
+        let (before, rows_before) = (schema(&mut conn), rows(&mut conn));
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration");
+        let up = schema(&mut conn);
+        let (added, kept): (Vec<_>, Vec<_>) =
+            up.iter().cloned().partition(|sql| !before.contains(sql));
+        assert_eq!(kept, before);
+        assert_eq!(rows(&mut conn), rows_before);
+        let tables: Vec<_> = added
+            .iter()
+            .filter(|sql| sql.starts_with("table"))
+            .collect();
+        assert_eq!(tables.len(), 2, "{tables:?}");
+        // A repository is looked up by its name in each table that can name it.
+        for (table, name, column) in [
+            (
+                "project_setup",
+                "index_project_setup_repository",
+                "repository",
+            ),
+            (
+                "linked_repository",
+                "index_linked_repository_full_name",
+                "lower(full_name)",
+            ),
+        ] {
+            let index = format!("index{name}{table}CREATEINDEX{name}ON{table}({column})");
+            assert!(added.contains(&index), "{index}: {added:?}");
+        }
+        assert!(
+            added.iter().all(|sql| {
+                [
+                    "oauth_setup",
+                    "project_setup",
+                    "index_linked_repository_full_name",
+                ]
+                .iter()
+                .any(|name| sql.contains(name))
+            }),
+            "{added:?}"
+        );
+
+        conn.revert_migration(&migration)
+            .expect("Failed to revert the migration");
+        assert_eq!(schema(&mut conn), before);
+        assert_eq!(rows(&mut conn), rows_before);
+
+        conn.run_migration(&migration)
+            .expect("Failed to run the migration again");
+        assert_eq!(schema(&mut conn), up);
+        assert_eq!(rows(&mut conn), rows_before);
+    }
+
+    /// Fill every table, and get what reads every row of each, with the columns it has now.
+    fn fill_tables(
+        conn: &mut SqliteConnection,
+    ) -> impl Fn(&mut SqliteConnection) -> Vec<String> + use<> {
+        let tables = texts(
+            conn,
+            "SELECT name AS text FROM sqlite_master WHERE type = 'table'
+                AND name NOT LIKE 'sqlite_%' AND name != '__diesel_schema_migrations'
+                ORDER BY name",
+        );
+        conn.batch_execute("PRAGMA ignore_check_constraints = ON")
+            .expect("Failed to lift the constraints");
+        for table in &tables {
+            for (n, every_column) in [(1, true), (2, false)] {
+                // The one server is its first row.
+                if table != "server" || n == 1 {
+                    insert_row(conn, table, n, every_column);
+                }
+            }
+        }
+        conn.batch_execute("PRAGMA ignore_check_constraints = OFF")
+            .expect("Failed to put the constraints back");
+        let dumps: Vec<String> = tables.iter().map(|table| dump(conn, table)).collect();
+        let rows = move |conn: &mut SqliteConnection| -> Vec<String> {
+            dumps.iter().flat_map(|dump| texts(conn, dump)).collect()
+        };
+        assert_eq!(
+            rows(conn).len(),
+            2 * tables.len() - 1,
+            "every table is filled"
+        );
+        rows
     }
 
     fn texts(conn: &mut SqliteConnection, query: &str) -> Vec<String> {

@@ -1,0 +1,11 @@
+DROP INDEX IF EXISTS index_linked_repository_full_name;
+DROP INDEX IF EXISTS index_project_setup_repository;
+DROP INDEX IF EXISTS index_project_setup_grant;
+DROP INDEX IF EXISTS index_project_setup_user;
+DROP TABLE IF EXISTS project_setup;
+DROP INDEX IF EXISTS index_oauth_setup_expiration;
+DROP INDEX IF EXISTS index_oauth_setup_project;
+DROP INDEX IF EXISTS index_oauth_setup_checkout_organization;
+DROP INDEX IF EXISTS index_oauth_setup_repository;
+DROP INDEX IF EXISTS index_oauth_setup_user;
+DROP TABLE IF EXISTS oauth_setup;
