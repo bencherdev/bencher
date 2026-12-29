@@ -518,7 +518,7 @@ async fn setup_is_never_approved_without_its_choices() {
     assert_error(
         harness.approve(uuid, &harness.fresh_cookie(&user)).await,
         StatusCode::BAD_REQUEST,
-        "invalid_body",
+        "setup_choice_missing",
     )
     .await;
     let setup = setup(&harness, uuid).await;

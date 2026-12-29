@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use super::setup::JsonSetupProposal;
+use super::setup::{JsonSetupChoice, JsonSetupProposal};
 use crate::ProjectUuid;
 
 crate::typed_uuid::typed_uuid!(OAuthAuthorizationUuid);
@@ -149,6 +149,9 @@ pub struct JsonOAuthDecision {
     /// A user API key to approve with, in place of the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<UserKey>,
+    /// What the person chose, to approve a request that proposes a setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<JsonSetupChoice>,
 }
 
 /// Where to send the user's browser with the answer.
@@ -157,4 +160,12 @@ pub struct JsonOAuthDecision {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonOAuthRedirect {
     pub url: Url,
+    /// Whether the browser has to wait, because the answer goes to a Bencher CLI that does not
+    /// listen now. Absent when the browser can leave.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
+    /// The promise of the Bencher CLI to listen that this answer uses up. Absent when nobody
+    /// listens, and when the answer needs no listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promise: Option<u32>,
 }

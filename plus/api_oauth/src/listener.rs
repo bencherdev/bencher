@@ -3,13 +3,13 @@ use bencher_json::{JsonOAuthListen, JsonOAuthListener};
 use bencher_schema::{
     context::ApiContext,
     error::{ErrorCode, api_error, issue_error},
-    model::user::oauth_setup::{OAuthSetupEnd, QueryOAuthSetup},
+    model::user::oauth_setup::QueryOAuthSetup,
     write_transaction,
 };
 use diesel::OptionalExtension as _;
 use dropshot::{HttpError, Path, RequestContext, endpoint};
 
-use crate::authorization::{ANSWERED, NOT_FOUND, OAuthAuthorizationParams, charge_public_request};
+use crate::authorization::{NOT_FOUND, OAuthAuthorizationParams, charge_public_request, ended};
 
 #[endpoint {
     method = OPTIONS,
@@ -60,11 +60,7 @@ pub async fn oauth_listener_put(
     })?;
     match listener {
         Some(Ok(listener)) => Ok(Put::pub_response_ok(listener)),
-        Some(Err(OAuthSetupEnd::Denied | OAuthSetupEnd::Redeemed)) => {
-            Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED))
-        },
-        Some(Err(OAuthSetupEnd::Expired)) | None => {
-            Err(api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND))
-        },
+        Some(Err(end)) => Err(ended(end)),
+        None => Err(api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND)),
     }
 }

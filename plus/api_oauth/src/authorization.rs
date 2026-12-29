@@ -9,7 +9,7 @@ use bencher_schema::{
     model::user::{
         auth::{AuthCredential, AuthUser, BearerToken},
         oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
-        oauth_setup::QueryOAuthSetup,
+        oauth_setup::{OAuthSetupEnd, QueryOAuthSetup},
         session::cookie::CookieCredential,
     },
     public_conn, write_transaction,
@@ -20,16 +20,17 @@ use http::Response;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::response::{client_redirect, json};
+use crate::{
+    press::press,
+    response::{client_redirect, json},
+};
 
 pub(crate) const NOT_FOUND: &str = "No such request to connect, or it expired";
 pub(crate) const ANSWERED: &str = "This request to connect has already been answered";
-const CLI_NEEDS_A_SESSION: &str =
+pub(crate) const CLI_NEEDS_A_SESSION: &str =
     "Only a browser session can approve the Bencher CLI. Sign in to approve it.";
-const SETUP_NEEDS_ITS_CHOICES: &str =
-    "This request proposes a setup, so it cannot be approved without the choices for it";
+const NO_SETUP: &str = "This request proposes no setup, so it takes no choices for one";
 const CLI_NEEDS_A_SERVER_ADMIN: &str = "Only a server admin can approve the Bencher CLI as admin";
-/// The refusal's code, for the consent page to tell a reader who cannot approve an admin grant.
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OAuthAuthorizationParams {
@@ -118,6 +119,8 @@ fn check_live(authorization: &QueryOAuthAuthorization, now: DateTime) -> Result<
 ///
 /// Approve an app's pending request to connect, as the user of the session or user API key,
 /// or deny it, which needs no credential. Either way, the response is where to send the browser.
+/// A request with a setup is approved with the choices for it, as often as the user who approved it
+/// first likes, until its code is exchanged.
 #[endpoint {
     method = POST,
     path = "/v0/oauth/authorizations/{authorization}",
@@ -129,14 +132,24 @@ pub async fn oauth_authorization_post(
     body: SecretBody<JsonOAuthDecision>,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let issuer = context.oauth.as_ref().map(OAuthServer::issuer);
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();
-    let JsonOAuthDecision { approve, key } = body.into_inner();
+    let JsonOAuthDecision {
+        approve,
+        key,
+        setup: choice,
+    } = body.into_inner();
     let now = context.clock.now();
 
-    let (answer, code) = if approve {
+    let (answered, code) = if approve {
         let (auth_user, auth_time) = approver(&rqctx, key).await?;
-        check_approval(context, authorization, &auth_user, now).await?;
+        let (pending, query_setup, _) = with_setup(context, authorization).await?;
+        if let Some(setup) = &query_setup {
+            return press(context, &pending, setup, &auth_user, choice, now).await;
+        }
+        check_approval(context, &pending, &auth_user, now)?;
+        if choice.is_some() {
+            return Err(api_error(ErrorCode::InvalidBody, NO_SETUP));
+        }
         let code = OAuthCode::generate();
         let code_hash = OAuthCodeHash::from(&code);
         let answer = write_transaction!(context, |conn| {
@@ -149,24 +162,21 @@ pub async fn oauth_authorization_post(
                 &code_hash,
                 now,
             )
+            .map(|answer| (answer, None))
         });
         (answer, Some(code))
     } else {
         charge_public_request(&rqctx)?;
-        let answer = write_transaction!(context, |conn| QueryOAuthAuthorization::deny(
-            conn,
-            authorization,
-            now
-        ));
+        let answer = write_transaction!(context, |conn| {
+            let answer = QueryOAuthAuthorization::deny(conn, authorization, now)?;
+            let query_setup =
+                QueryOAuthSetup::from_authorization(conn, authorization).optional()?;
+            Ok::<_, diesel::result::Error>((answer, query_setup))
+        });
         (answer, None)
     };
-    let authorization = match answer.map_err(|error| {
-        issue_error(
-            "Failed to answer an OAuth authorization request",
-            "Failed to answer an OAuth authorization request:",
-            error,
-        )
-    })? {
+    let (answered, query_setup) = answered.map_err(not_recorded)?;
+    let authorization = match answered {
         OAuthAnswer::Recorded(authorization) => *authorization,
         OAuthAnswer::Missing => return Err(api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND)),
         OAuthAnswer::Repeated => return Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED)),
@@ -181,9 +191,10 @@ pub async fn oauth_authorization_post(
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsent(
                 bencher_otel::OAuthConsentKind::LoginRequired,
             ));
-            return redirect(
-                issuer,
+            return answer(
+                context,
                 &authorization,
+                query_setup.as_ref(),
                 &[
                     ("error", "login_required"),
                     (
@@ -191,10 +202,28 @@ pub async fn oauth_authorization_post(
                         "The user has not signed in recently enough",
                     ),
                 ],
+                now,
             );
         },
     };
 
+    recorded(
+        context,
+        &authorization,
+        query_setup.as_ref(),
+        code.as_ref(),
+        now,
+    )
+}
+
+/// The answer that the user gave: an approval, with its `code`, or else a denial.
+fn recorded(
+    context: &ApiContext,
+    authorization: &QueryOAuthAuthorization,
+    query_setup: Option<&QueryOAuthSetup>,
+    code: Option<&OAuthCode>,
+    now: DateTime,
+) -> Result<Response<Body>, HttpError> {
     if let Some(code) = code {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsent(
@@ -204,62 +233,99 @@ pub async fn oauth_authorization_post(
                 bencher_otel::OAuthConsentKind::ApproveSession
             },
         ));
-        redirect(issuer, &authorization, &[("code", code.as_ref())])
+        answer(
+            context,
+            authorization,
+            query_setup,
+            &[("code", code.as_ref())],
+            now,
+        )
     } else {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsent(
             bencher_otel::OAuthConsentKind::Deny,
         ));
-        redirect(
-            issuer,
-            &authorization,
+        answer(
+            context,
+            authorization,
+            query_setup,
             &[
                 ("error", "access_denied"),
                 ("error_description", "The user denied the request"),
             ],
+            now,
         )
     }
 }
 
 /// Where to send the browser with the answer to a request: its client's redirect URI, with `params`
-/// and the configured `issuer`, if any.
-fn redirect(
-    issuer: Option<&bencher_json::OAuthIssuer>,
+/// and the configured issuer, if any. The browser waits while the answer to a setup goes to a CLI
+/// that does not listen.
+pub(crate) fn answer(
+    context: &ApiContext,
     authorization: &QueryOAuthAuthorization,
+    query_setup: Option<&QueryOAuthSetup>,
     params: &[(&str, &str)],
+    now: DateTime,
 ) -> Result<Response<Body>, HttpError> {
+    let query_setup = query_setup.filter(|_| authorization.redirect_uri.is_loopback());
+    let promise = query_setup
+        .and_then(|query_setup| query_setup.listener(now))
+        .map(|listener| listener.promise);
     let url = client_redirect(
         &authorization.redirect_uri,
         params,
         authorization.state.as_ref(),
-        issuer,
+        context.oauth.as_ref().map(OAuthServer::issuer),
     );
-    json(&JsonOAuthRedirect { url })
+    json(&JsonOAuthRedirect {
+        url,
+        hold: query_setup.is_some() && promise.is_none(),
+        promise,
+    })
 }
 
-/// Refuse an approval that the request does not take from `auth_user`: one of a request that has
-/// expired, one of the Bencher CLI that [`cli_approver`] refuses, and one of a setup.
-async fn check_approval(
+/// Refuse an approval that a request without a setup does not take from `auth_user`: one of a
+/// request that has expired, and one of the Bencher CLI that [`cli_approver`] refuses.
+fn check_approval(
     context: &ApiContext,
-    uuid: OAuthAuthorizationUuid,
+    pending: &QueryOAuthAuthorization,
     auth_user: &AuthUser,
     now: DateTime,
 ) -> Result<(), HttpError> {
-    let (pending, setup, _) = with_setup(context, uuid).await?;
-    check_live(&pending, now)?;
+    check_live(pending, now)?;
     if pending.client_id.is_bencher_cli() {
-        cli_approver(context, auth_user, &pending)?;
-    }
-    if setup.is_some() {
-        return Err(api_error(ErrorCode::InvalidBody, SETUP_NEEDS_ITS_CHOICES));
+        cli_approver(context, auth_user, pending)?;
     }
     Ok(())
+}
+
+/// The refusal of a request with a setup that ended.
+pub(crate) fn ended(end: OAuthSetupEnd) -> HttpError {
+    match end {
+        OAuthSetupEnd::Denied | OAuthSetupEnd::Redeemed => {
+            api_error(ErrorCode::OAuthRequestAnswered, ANSWERED)
+        },
+        OAuthSetupEnd::Expired => api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND),
+    }
+}
+
+/// The failure to write an answer. A setup can go with its row while it is answered.
+pub(crate) fn not_recorded(error: diesel::result::Error) -> HttpError {
+    if matches!(error, diesel::result::Error::NotFound) {
+        return api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND);
+    }
+    issue_error(
+        "Failed to answer an OAuth authorization request",
+        "Failed to answer an OAuth authorization request:",
+        error,
+    )
 }
 
 /// Refuse an approval of the Bencher CLI that is not a browser session signed in within the fresh
 /// sign-in window, or that asks for server admin from a reader without it, which a later refresh
 /// token could otherwise carry far past the session.
-fn cli_approver(
+pub(crate) fn cli_approver(
     context: &ApiContext,
     auth_user: &AuthUser,
     pending: &QueryOAuthAuthorization,

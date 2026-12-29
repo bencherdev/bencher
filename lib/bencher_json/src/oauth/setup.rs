@@ -82,7 +82,7 @@ pub struct JsonSetupGitHub {
 
 /// What a person chose for a proposed setup.
 #[typeshare::typeshare]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonSetupChoice {
     /// The repository, unless the checkout has no remote.
@@ -100,7 +100,7 @@ pub struct JsonSetupChoice {
     /// The visibility of a new project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visibility: Option<Visibility>,
-    /// Buy Pro for the organization first.
+    /// Buy Pro for the organization of a new project first.
     #[serde(default)]
     pub pro: bool,
 }
@@ -236,6 +236,24 @@ pub enum SetupTarget {
     },
 }
 
+/// Why the server refuses to set up what a person approved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupRefusalReason {
+    /// The project was deleted.
+    ProjectGone,
+    /// The organization was deleted.
+    OrganizationGone,
+    /// The person has lost the role that the setup needs.
+    RoleLost,
+    /// The organization, or the person, has reached a limit for something new.
+    CreationLimit,
+    /// Another approval of the same setup made the project with the other visibility.
+    OtherVisibility,
+    /// The organization has no plan or license that the setup needs.
+    PlanEnded,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SetupTargetError {
     #[error("The setup names an existing project and also describes a new one")]
@@ -255,10 +273,10 @@ impl JsonSetupChoice {
             organization,
             name,
             visibility,
-            pro: _,
+            pro,
         } = self;
         if let Some(project) = project {
-            return if organization.is_none() && name.is_none() && visibility.is_none() {
+            return if organization.is_none() && name.is_none() && visibility.is_none() && !pro {
                 Ok(SetupTarget::Existing(*project))
             } else {
                 Err(SetupTargetError::ExistingAndNew)
@@ -489,7 +507,9 @@ mod tests {
         assert_eq!(organization, Some(ORGANIZATION.parse().unwrap()));
         assert_eq!(name.as_ref(), "widgets");
 
-        for (field, value) in new.as_object().unwrap() {
+        let mut paid = new;
+        paid["pro"] = json!(true);
+        for (field, value) in paid.as_object().unwrap() {
             let both = json!({ "project": PROJECT, field: value });
             assert!(
                 matches!(choice(both).target(), Err(SetupTargetError::ExistingAndNew)),

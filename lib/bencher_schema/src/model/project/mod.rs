@@ -418,6 +418,24 @@ impl QueryProject {
         }
     }
 
+    /// Insert the project, and connect the user to it as a `Maintainer`. A name that is taken gets a
+    /// number.
+    /// This runs in its caller's write transaction, which has judged the user and the limit. Once
+    /// that commits, the caller owes a [`Self::created`].
+    #[cfg(feature = "plus")]
+    pub fn insert_numbered(
+        conn: &mut DbConnection,
+        query_organization: &QueryOrganization,
+        project: JsonNewProject,
+        user_id: UserId,
+    ) -> Result<Self, InsertRefusal> {
+        let name = Self::unique_name(conn, query_organization.id, project.name)?;
+        let project = JsonNewProject { name, ..project };
+        let insert_project = InsertProject::from_json(conn, query_organization, project);
+        let id = Self::insert_with_maintainer(conn, &insert_project, user_id)?;
+        Ok(insert_project.into_query(id))
+    }
+
     fn is_allowed_create(
         context: &ApiContext,
         auth_user: &AuthUser,
@@ -455,7 +473,8 @@ impl QueryProject {
         Ok(id)
     }
 
-    async fn created(log: &Logger, context: &ApiContext, query_project: &Self) {
+    /// Tell the rest of the server of a project whose transaction has committed.
+    pub async fn created(log: &Logger, context: &ApiContext, query_project: &Self) {
         slog::debug!(log, "Created project: {query_project:?}");
 
         #[cfg(feature = "plus")]
@@ -861,7 +880,7 @@ impl InsertProject {
     }
 
     #[cfg(feature = "plus")]
-    fn rate_limit_conn(
+    pub fn rate_limit_conn(
         conn: &mut DbConnection,
         rate_limiting: &crate::context::RateLimiting,
         query_organization: &QueryOrganization,

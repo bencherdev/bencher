@@ -1,12 +1,12 @@
 use bencher_json::{
     DateTime, JsonOAuthListener, JsonOAuthSetup, JsonSetupChoice, JsonSetupProposal, NonEmpty,
     OAuthAuthorizationUuid, OAuthCodeHash, OAuthListenSeconds, OAuthSetupState, ProjectUuid,
-    RepositoryKey, RepositoryUrl,
+    RepositoryKey, RepositoryUrl, ResourceName,
 };
 use chrono::TimeDelta;
 use diesel::{
-    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
-    SelectableHelper as _,
+    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
+    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
     dsl::{exists, max},
     sqlite::Sqlite,
 };
@@ -18,7 +18,11 @@ use super::{
 };
 use crate::{
     context::DbConnection,
-    model::{project::ProjectId, stored_json::StoredJson},
+    model::{
+        organization::OrganizationId,
+        project::{ProjectId, QueryProject},
+        stored_json::StoredJson,
+    },
     schema::{self, oauth_setup as oauth_setup_table},
 };
 
@@ -120,6 +124,43 @@ impl QueryOAuthSetup {
         Ok(choice.flatten().map(|StoredJson(choice)| choice))
     }
 
+    /// The project in the organization that another approval of the same setup made while this
+    /// request was open: one for a new project with the same name, for the same `repository`. A
+    /// checkout with no remote has none, since nothing says that another one holds the same code.
+    ///
+    /// The names are the chosen ones: the project has another one if its name was taken.
+    pub fn twin(
+        &self,
+        conn: &mut DbConnection,
+        organization_id: OrganizationId,
+        repository: Option<&RepositoryUrl>,
+        name: &ResourceName,
+    ) -> diesel::QueryResult<Option<QueryProject>> {
+        let Some(repository) = repository else {
+            return Ok(None);
+        };
+        let made = schema::oauth_setup::table
+            .inner_join(
+                schema::project::table
+                    .on(schema::oauth_setup::project_id.eq(schema::project::id.nullable())),
+            )
+            .filter(schema::oauth_setup::repository.eq(repository.key()))
+            .filter(schema::oauth_setup::authorization.ne(self.authorization))
+            .filter(schema::oauth_setup::redeemed.ge(self.created))
+            .filter(schema::project::organization_id.eq(organization_id))
+            .filter(schema::project::deleted.is_null())
+            .order((
+                schema::oauth_setup::redeemed.desc(),
+                schema::oauth_setup::id.desc(),
+            ))
+            .select((schema::oauth_setup::choice, QueryProject::as_select()))
+            .load::<(Option<StoredJson<JsonSetupChoice>>, QueryProject)>(conn)?;
+        Ok(made.into_iter().find_map(|(choice, project)| {
+            let StoredJson(choice) = choice?;
+            (choice.project.is_none() && choice.name.as_ref() == Some(name)).then_some(project)
+        }))
+    }
+
     /// Whether the user can still answer the request, also with another choice than before.
     pub fn is_open(&self, query_authorization: &QueryOAuthAuthorization, now: DateTime) -> bool {
         self.end(query_authorization, now).is_none()
@@ -146,7 +187,8 @@ impl QueryOAuthSetup {
         })
     }
 
-    fn end(
+    /// How the request ended, if it did.
+    pub fn end(
         &self,
         query_authorization: &QueryOAuthAuthorization,
         now: DateTime,
@@ -189,17 +231,21 @@ impl QueryOAuthSetup {
         let is_open = self.is_open(query_authorization, now);
         JsonOAuthSetup {
             state: self.state(query_authorization, now),
-            listener: self
-                .listening
-                .filter(|until| is_open && until.timestamp() > now.timestamp())
-                .map(|until| JsonOAuthListener {
-                    until,
-                    promise: self.promise.0,
-                }),
+            listener: self.listener(now).filter(|_| is_open),
             proposal: is_open.then_some(self.proposal.0),
             code_expiration: self.code_expiration,
             project,
         }
+    }
+
+    /// The CLI's newest promise to listen, while it holds.
+    pub fn listener(&self, now: DateTime) -> Option<JsonOAuthListener> {
+        self.listening
+            .filter(|until| until.timestamp() > now.timestamp())
+            .map(|until| JsonOAuthListener {
+                until,
+                promise: self.promise.0,
+            })
     }
 
     /// Record what the user chose, which ends the code of an earlier press. The first press moves
