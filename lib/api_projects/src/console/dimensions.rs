@@ -17,7 +17,7 @@ use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
     error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
-    macros::sql::lower,
+    macros::{search::holds, sql::lower},
     model::{
         project::{
             QueryProject, benchmark::BenchmarkId, branch::BranchId, measure::MeasureId,
@@ -30,7 +30,6 @@ use bencher_schema::{
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, JoinOnDsl as _,
     NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
-    TextExpressionMethods as _,
     dsl::{count, count_star, exists, max},
 };
 use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
@@ -68,10 +67,9 @@ macro_rules! page {
             };
             if let Some(search) = $query_params.search.as_ref() {
                 query = query.filter(
-                    schema::$table::name
-                        .like(search)
-                        .or(schema::$table::slug.like(search))
-                        .or(schema::$table::uuid.like(search)),
+                    holds(schema::$table::name, search)
+                        .or(holds(schema::$table::slug, search))
+                        .or(holds(schema::$table::uuid, search)),
                 );
             }
             query

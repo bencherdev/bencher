@@ -128,6 +128,21 @@ export const createApi = ({
 	};
 };
 
+/** The most bytes of a search that the API takes, as many as the longest name in any list. */
+const SEARCH_MAX_BYTES = 1024;
+
+/**
+ * Asks for the rows whose name, slug, or UUID holds `text`, or for every row when it is empty.
+ * A longer text than the API takes is cut to the whole characters that fit.
+ */
+export const addSearch = (params: URLSearchParams, text: string) => {
+	if (text) {
+		const bytes = new Uint8Array(SEARCH_MAX_BYTES);
+		const fits = new TextEncoder().encodeInto(text, bytes).read;
+		params.set("search", text.slice(0, fits));
+	}
+};
+
 const json = async <T>(response: Response) => {
 	const text = await response.text();
 	return (text ? JSON.parse(text) : undefined) as T;

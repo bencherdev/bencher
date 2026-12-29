@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
 use bencher_json::{DateTime, JsonSignInCode, JsonSignedIn, SignInCode, SignInRefusal, TRIES_LEFT};
 use bencher_schema::{
     context::{ApiContext, DbConnection},
@@ -9,7 +9,7 @@ use bencher_schema::{
     },
     write_transaction,
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 use http::{
     HeaderValue,
     header::{RETRY_AFTER, SET_COOKIE},
@@ -40,7 +40,7 @@ pub async fn auth_code_options(
 }]
 pub async fn auth_code_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonSignInCode>,
+    body: SecretBody<JsonSignInCode>,
 ) -> Result<ResponseOk<JsonSignedIn>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();

@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseOk, SecretBody};
 use bencher_json::{
     DateTime, JsonOAuthAuthorization, JsonOAuthDecision, JsonOAuthRedirect, Jwt,
     OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OAuthScope, ProjectKey, UserKey,
@@ -14,7 +14,7 @@ use bencher_schema::{
     public_conn, write_transaction,
 };
 use diesel::OptionalExtension as _;
-use dropshot::{Body, HttpError, Path, RequestContext, TypedBody, endpoint};
+use dropshot::{Body, HttpError, Path, RequestContext, endpoint};
 use http::Response;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -100,7 +100,7 @@ async fn live(
 pub async fn oauth_authorization_post(
     rqctx: RequestContext<ApiContext>,
     path_params: Path<OAuthAuthorizationParams>,
-    body: TypedBody<JsonOAuthDecision>,
+    body: SecretBody<JsonOAuthDecision>,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
     let issuer = context.oauth.as_ref().map(OAuthServer::issuer);

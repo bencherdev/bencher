@@ -8,6 +8,7 @@ use bencher_schema::{
     auth_conn,
     context::ApiContext,
     error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
+    macros::search::holds,
     model::user::{
         QueryUser, UserId,
         auth::{AuthUser, BearerToken},
@@ -16,10 +17,7 @@ use bencher_schema::{
     },
     schema, write_transaction,
 };
-use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    TextExpressionMethods as _,
-};
+use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -158,11 +156,8 @@ fn get_ls_query<'q>(
         query = query.filter(schema::token::name.eq(name));
     }
     if let Some(search) = query_params.search.as_ref() {
-        query = query.filter(
-            schema::token::name
-                .like(search)
-                .or(schema::token::uuid.like(search)),
-        );
+        query =
+            query.filter(holds(schema::token::name, search).or(holds(schema::token::uuid, search)));
     }
 
     match pagination_params.order() {

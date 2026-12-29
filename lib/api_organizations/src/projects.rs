@@ -15,6 +15,7 @@ use bencher_schema::{
         BEARER_AUTH_FORMAT, BencherResource, ErrorCode, api_error, resource_not_found_err,
         resource_not_found_error,
     },
+    macros::search::holds,
     model::{
         organization::QueryOrganization,
         project::{InsertProject, ProjectId, QueryProject},
@@ -28,7 +29,7 @@ use bencher_schema::{
 };
 use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, TextExpressionMethods as _,
+    RunQueryDsl as _,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
@@ -212,10 +213,9 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::project::name
-                .like(search)
-                .or(schema::project::slug.like(search))
-                .or(schema::project::uuid.like(search)),
+            holds(schema::project::name, search)
+                .or(holds(schema::project::slug, search))
+                .or(holds(schema::project::uuid, search)),
         );
     }
 

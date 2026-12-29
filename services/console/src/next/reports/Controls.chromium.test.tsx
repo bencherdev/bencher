@@ -173,6 +173,32 @@ test("the branch and testbed menus ask the API for the most recently used matchi
 	await expect.poll(() => asked("testbeds", "mac")).toBe(true);
 });
 
+// Kills a branch or a testbed menu that sends a longer text than the API takes.
+test("the branch and testbed menus cut a pasted text to what the API takes", async () => {
+	await page.viewport(1280, 720);
+	const { api, requests } = fakeApi(() => ({
+		data: { branches: [], testbeds: [] },
+	}));
+	mount(api);
+	for (const [filter, resource] of [
+		["branch", "branches"],
+		["testbed", "testbeds"],
+	] as const) {
+		await page.getByRole("button", { name: `${filter} any` }).click();
+		await page.getByRole("searchbox").fill("a".repeat(2000));
+		await expect
+			.poll(
+				() =>
+					requests
+						.filter(({ pathname }) => pathname.endsWith(`/${resource}`))
+						.at(-1)
+						?.searchParams.get("search")?.length,
+			)
+			.toBe(1024);
+		await userEvent.keyboard("{Escape}");
+	}
+});
+
 // Kills options that blink empty while a new search loads, and a pick that
 // writes anything but the slug.
 test("options stay while the next search loads, and a pick filters by slug", async () => {

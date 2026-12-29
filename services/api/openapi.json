@@ -23665,7 +23665,9 @@
         ]
       },
       "Search": {
-        "type": "string"
+        "description": "The text that a name, slug, or UUID in a list holds, of at most 1,024 bytes. Every character means itself, and the case of an ASCII letter does not matter.",
+        "type": "string",
+        "maxLength": 1024
       },
       "OrganizationPermission": {
         "type": "string",

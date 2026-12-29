@@ -12,12 +12,19 @@ plus = ["bencher_schema/plus"]
 otel = ["bencher_schema/otel"]
 
 [dependencies]
+async-trait.workspace = true
 bencher_schema.workspace = true
 dropshot.workspace = true
 http.workspace = true
 paste.workspace = true
 schemars.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+hegeltest.workspace = true
+pretty_assertions.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
 
 [lints]
 workspace = true

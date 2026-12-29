@@ -5,7 +5,7 @@ use bencher_json::{
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::HttpError;
 
-use super::{ProjectId, QueryProject, variant::InsertVariant};
+use super::{ProjectId, QueryProject, report::creations::ReportCreations, variant::InsertVariant};
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
@@ -61,10 +61,10 @@ impl QueryBenchmark {
 
     pub async fn get_or_create(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         benchmark: &BenchmarkNameId,
     ) -> Result<BenchmarkId, HttpError> {
-        let mut query_benchmark = Self::get_or_create_inner(context, project_id, benchmark).await?;
+        let mut query_benchmark = Self::get_or_create_inner(context, creations, benchmark).await?;
 
         if query_benchmark.archived.is_some() {
             let update_benchmark = UpdateBenchmark::unarchive();
@@ -83,9 +83,10 @@ impl QueryBenchmark {
 
     async fn get_or_create_inner(
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         benchmark: &BenchmarkNameId,
     ) -> Result<Self, HttpError> {
+        let project_id = creations.project_id();
         let query_benchmark = Self::from_name_id(auth_conn!(context), project_id, benchmark);
 
         let http_error = match query_benchmark {
@@ -102,7 +103,9 @@ impl QueryBenchmark {
             NameId::Name(name) => JsonNewBenchmark { name, slug: None },
         };
 
-        match Self::create(context, project_id, json_benchmark).await {
+        #[cfg(feature = "plus")]
+        creations.benchmark(context).await?;
+        match Self::insert(context, project_id, json_benchmark).await {
             Ok(benchmark) => Ok(benchmark),
             Err(e) if crate::error::is_conflict(&e) => {
                 // Another concurrent request created this benchmark — re-lookup
@@ -121,12 +124,20 @@ impl QueryBenchmark {
         #[cfg(feature = "plus")]
         InsertBenchmark::rate_limit(context, project_id).await?;
 
+        Self::insert(context, project_id, json_benchmark).await
+    }
+
+    async fn insert(
+        context: &ApiContext,
+        project_id: ProjectId,
+        json_benchmark: JsonNewBenchmark,
+    ) -> Result<Self, HttpError> {
         let insert_benchmark =
             InsertBenchmark::from_json(auth_conn!(context), project_id, json_benchmark);
 
         // A benchmark is born with its empty variant, in the benchmark's own
         // transaction, so no benchmark ever exists without one. `write_transaction!`
-        // does not nest, so `create` must never be called from inside another one.
+        // does not nest, so `insert` must never be called from inside another one.
         write_transaction!(context, |conn| {
             diesel::insert_into(schema::benchmark::table)
                 .values(&insert_benchmark)

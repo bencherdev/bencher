@@ -15,6 +15,7 @@ use bencher_schema::{
         ErrorCode, api_error, resource_conflict_err, resource_not_found_err, resource_write_err,
         touched, with_token_hint,
     },
+    macros::search::holds,
     model::{
         project::{
             ProjectId, QueryProject,
@@ -27,10 +28,7 @@ use bencher_schema::{
     },
     schema, write_conn, write_transaction,
 };
-use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    TextExpressionMethods as _,
-};
+use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -186,9 +184,7 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::project_key::name
-                .like(search)
-                .or(schema::project_key::uuid.like(search)),
+            holds(schema::project_key::name, search).or(holds(schema::project_key::uuid, search)),
         );
     }
 

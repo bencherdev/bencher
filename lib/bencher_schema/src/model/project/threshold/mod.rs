@@ -28,7 +28,7 @@ use super::{
     ProjectId, QueryProject,
     branch::{BranchId, QueryBranch, head::HeadId, start_point::StartPoint, version::VersionId},
     measure::{MeasureId, QueryMeasure},
-    report::warning::ReportWarnings,
+    report::{creations::ReportCreations, warning::ReportWarnings},
     testbed::{QueryTestbed, TestbedId},
 };
 use crate::{
@@ -1013,7 +1013,7 @@ impl InsertThreshold {
     pub async fn from_report_json(
         log: &Logger,
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         branch_id: BranchId,
         testbed_id: TestbedId,
         json_thresholds: Option<JsonReportThresholds>,
@@ -1035,6 +1035,7 @@ impl InsertThreshold {
             return Ok(());
         }
 
+        let project_id = creations.project_id();
         let mut current_thresholds = schema::threshold::table
             .filter(schema::threshold::project_id.eq(project_id))
             .filter(schema::threshold::branch_id.eq(branch_id))
@@ -1050,7 +1051,7 @@ impl InsertThreshold {
         // Phase 1: Pre-resolve all measure IDs (may trigger get_or_create writes)
         // and read current model state.
         let declared = Self::declared_thresholds(
-            log, context, project_id, branch_id, testbed_id, models, warnings,
+            log, context, creations, branch_id, testbed_id, models, warnings,
         )
         .await?;
         let mut actions = Vec::new();
@@ -1129,7 +1130,7 @@ impl InsertThreshold {
     async fn declared_thresholds(
         log: &Logger,
         context: &ApiContext,
-        project_id: ProjectId,
+        creations: &mut ReportCreations,
         branch_id: BranchId,
         testbed_id: TestbedId,
         models: Option<JsonReportThresholdModels>,
@@ -1143,7 +1144,7 @@ impl InsertThreshold {
                 for (measure, model) in models {
                     let Some(measure_id) = past_the_ceiling(
                         log,
-                        QueryMeasure::get_or_create(context, project_id, &measure).await,
+                        QueryMeasure::get_or_create(context, creations, &measure).await,
                     )?
                     else {
                         warnings.skip(ReportWarningResource::Threshold);
@@ -1179,7 +1180,7 @@ impl InsertThreshold {
                     };
                     let Some(measure_id) = past_the_ceiling(
                         log,
-                        QueryMeasure::get_or_create(context, project_id, &measure).await,
+                        QueryMeasure::get_or_create(context, creations, &measure).await,
                     )?
                     else {
                         warnings.skip(ReportWarningResource::Threshold);

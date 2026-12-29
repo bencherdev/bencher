@@ -43,7 +43,7 @@ pub(super) mod snapshot;
 mod user;
 
 use bandwidth::BandwidthRateLimiter;
-use email::{EmailKey, EmailRequesterKey};
+use email::{EmailKey, EmailRequesterKey, SelfHostedStats};
 use ip_key::IpKey;
 use project::ProjectRateLimiter;
 use public::PublicRateLimiter;
@@ -66,6 +66,9 @@ const DEFAULT_EMAILS_PER_MINUTE_LIMIT: usize = 2;
 const DEFAULT_EMAILS_PER_HOUR_LIMIT: usize = 6;
 const DEFAULT_EMAILS_PER_DAY_LIMIT: usize = 12;
 
+/// The most reports of stats, from every self-hosted server together, that one day emails.
+const SELF_HOSTED_STATS_EMAILS_PER_DAY: usize = 1 << 6;
+
 pub struct RateLimiting {
     // Database-backed rate limits
     window: Duration,
@@ -86,6 +89,8 @@ pub struct RateLimiting {
     sign_in_email_ceiling: RateLimiter<EmailKey>,
     /// Fresh sign-in emails one session asks for, from every requester.
     fresh_sign_in_email_ceiling: RateLimiter<SessionUuid>,
+    /// Emails of the stats that self-hosted servers send without a sign-in, from all of them.
+    self_hosted_stats_email: RateLimiter<SelfHostedStats>,
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -222,6 +227,7 @@ impl Default for RateLimiting {
             sign_in_email: RateLimiter::new(email_limits(None)),
             sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(None))),
             fresh_sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(None))),
+            self_hosted_stats_email: RateLimiter::new(per_day(SELF_HOSTED_STATS_EMAILS_PER_DAY)),
         }
     }
 }
@@ -256,6 +262,7 @@ impl From<JsonRateLimiting> for RateLimiting {
             sign_in_email: RateLimiter::new(email_limits(email)),
             sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(email))),
             fresh_sign_in_email_ceiling: RateLimiter::new(email_ceiling(email_limits(email))),
+            self_hosted_stats_email: RateLimiter::new(per_day(SELF_HOSTED_STATS_EMAILS_PER_DAY)),
         }
     }
 }
@@ -333,6 +340,7 @@ impl RateLimiting {
                 hour: usize::MAX,
                 day: usize::MAX,
             }),
+            self_hosted_stats_email: RateLimiter::new(per_day(usize::MAX)),
         }
     }
 
@@ -371,12 +379,22 @@ impl RateLimiting {
             + self.sign_in_email.prune()
             + self.sign_in_email_ceiling.prune()
             + self.fresh_sign_in_email_ceiling.prune()
+            + self.self_hosted_stats_email.prune()
     }
 
     pub fn window(&self) -> (DateTime, DateTime) {
         let end_time = chrono::Utc::now();
         let start_time = end_time - self.window;
         (start_time.into(), end_time.into())
+    }
+
+    /// The most that one project or organization creates in the window, by whether it is claimed.
+    pub fn claimable_limit(&self, is_claimed: bool) -> u32 {
+        if is_claimed {
+            self.claimed_limit
+        } else {
+            self.unclaimed_limit
+        }
     }
 
     pub fn check_claimable_limit<FUn, FCl>(
@@ -607,6 +625,20 @@ impl RateLimiting {
         }
     }
 
+    /// Whether the day has room for one more email of a self-hosted server's stats, which this
+    /// takes. Stats past the limit take none, so they never hold up the next day's.
+    pub fn self_hosted_stats_email(&self) -> bool {
+        let has_room = self
+            .self_hosted_stats_email
+            .reserve(SelfHostedStats::Every)
+            .is_ok();
+        #[cfg(feature = "otel")]
+        if !has_room {
+            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SelfHostedStatsEmailMax);
+        }
+        has_room
+    }
+
     pub fn check_oci_bandwidth(
         &self,
         org_uuid: OrganizationUuid,
@@ -634,6 +666,7 @@ impl RateLimiting {
             sign_in_email: self.sign_in_email.snapshot(),
             sign_in_email_ceiling: self.sign_in_email_ceiling.snapshot(),
             fresh_sign_in_email_ceiling: self.fresh_sign_in_email_ceiling.snapshot(),
+            self_hosted_stats_email: self.self_hosted_stats_email.snapshot(),
         };
         let snapshot_path = Self::snapshot_path(db_path)?;
         let partial_path = snapshot_path.with_extension("json.partial");
@@ -695,6 +728,7 @@ impl RateLimiting {
             sign_in_email,
             sign_in_email_ceiling,
             fresh_sign_in_email_ceiling,
+            self_hosted_stats_email,
         } = snapshot;
         self.public.restore(public);
         self.user.restore(user);
@@ -705,6 +739,8 @@ impl RateLimiting {
         self.sign_in_email_ceiling.restore(sign_in_email_ceiling);
         self.fresh_sign_in_email_ceiling
             .restore(fresh_sign_in_email_ceiling);
+        self.self_hosted_stats_email
+            .restore(self_hosted_stats_email);
         slog::info!(log, "Restored rate limiting state from {snapshot_path}");
         Ok(())
     }
@@ -869,10 +905,15 @@ fn email_limits(email: Option<JsonRateLimits>) -> RateLimits {
 /// The limit on the sign-in emails held to one day's ceiling, from every requester: twice what
 /// one requester may have sent to one address in a day.
 fn email_ceiling(limits: RateLimits) -> RateLimits {
+    per_day(limits.day.saturating_mul(2))
+}
+
+/// A limit on a day alone.
+fn per_day(day: usize) -> RateLimits {
     RateLimits {
         minute: usize::MAX,
         hour: usize::MAX,
-        day: limits.day.saturating_mul(2),
+        day,
     }
 }
 

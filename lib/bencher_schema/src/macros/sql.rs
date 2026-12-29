@@ -48,6 +48,11 @@ diesel::define_sql_function! {
 }
 
 diesel::define_sql_function! {
+    /// `SQLite` `instr(x, y)`: the place of the first `y` in `x`, counted from 1, or 0 for none.
+    fn instr(x: diesel::sql_types::Text, y: diesel::sql_types::Text) -> diesel::sql_types::Integer;
+}
+
+diesel::define_sql_function! {
     /// `SQLite` `length(x)` of a JSONB blob: its bytes, which are read from the row's header.
     #[sql_name = "length"]
     fn jsonb_length(x: diesel::sql_types::Nullable<diesel::sql_types::Jsonb>) -> diesel::sql_types::Nullable<diesel::sql_types::Integer>;

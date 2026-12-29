@@ -34,6 +34,7 @@ use diesel::{
     sql_types::BigInt,
 };
 
+use creations::ReportCreations;
 use dropshot::HttpError;
 use report_benchmark::ReportBenchmarkId;
 use results::{ParseRecord, ReportBmfVersion, ReportResults, result_write_error};
@@ -122,6 +123,7 @@ use super::{
     threshold::{InsertThreshold, boundary::QueryBoundary, check_report_thresholds_shape},
 };
 
+pub mod creations;
 pub mod report_benchmark;
 pub mod results;
 pub mod warning;
@@ -269,10 +271,11 @@ impl QueryReport {
         .await?;
 
         // Insert the thresholds for the report
+        let mut creations = ReportCreations::new(project_id);
         InsertThreshold::from_report_json(
             log,
             context,
-            project_id,
+            &mut creations,
             branch_id,
             testbed_id,
             json_report.thresholds.take(),
@@ -483,6 +486,7 @@ impl QueryReport {
                 priority,
                 #[cfg(feature = "plus")]
                 query_project,
+                creations,
             )
             .await?;
         #[cfg(feature = "plus")]
@@ -738,6 +742,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
+        creations: ReportCreations,
     ) -> Result<(), HttpError> {
         let iterations: Vec<Vec<&str>> = results.iter().map(|&result| vec![result]).collect();
         self.process_iteration_results(
@@ -755,6 +760,7 @@ impl QueryReport {
             priority,
             #[cfg(feature = "plus")]
             query_project,
+            creations,
         )
         .await
     }
@@ -777,6 +783,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
+        creations: ReportCreations,
     ) -> Result<(), HttpError> {
         self.process_iterations(
             log,
@@ -793,6 +800,7 @@ impl QueryReport {
             priority,
             #[cfg(feature = "plus")]
             query_project,
+            creations,
             #[cfg(feature = "plus")]
             results::counters::RunnerCounters::default(),
             None::<fn(&mut DbConnection) -> diesel::QueryResult<()>>,
@@ -839,6 +847,7 @@ impl QueryReport {
             priority,
             #[cfg(feature = "plus")]
             query_project,
+            ReportCreations::new(self.project_id),
             #[cfg(feature = "plus")]
             counters,
             Some(finish),
@@ -864,6 +873,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
+        creations: ReportCreations,
         #[cfg(feature = "plus")] counters: results::counters::RunnerCounters,
         finish: Option<F>,
     ) -> Result<(), HttpError>
@@ -879,6 +889,7 @@ impl QueryReport {
             #[cfg(feature = "plus")]
             query_project.organization_id,
         );
+        report_results.creations = creations;
         #[cfg(feature = "plus")]
         {
             report_results.queue_each_iteration = finish.is_none();

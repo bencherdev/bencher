@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query";
 import { For } from "solid-js";
-import type { Api } from "../api";
+import { type Api, addSearch } from "../api";
 import { useProject } from "../project";
 import { useQueryResult } from "../query";
 import { Clear, FilterMenu, type Listed } from "./Controls";
@@ -134,9 +134,7 @@ const useListed = (
 		placeholderData: (previous: Matched | undefined) => previous,
 		queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Matched> => {
 			const params = new URLSearchParams({ per_page: String(OPTIONS) });
-			if (text()) {
-				params.set("search", text());
-			}
+			addSearch(params, text());
 			if (archived) {
 				params.set("archived", "true");
 			}

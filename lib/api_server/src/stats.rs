@@ -1,9 +1,11 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk};
+use bencher_endpoint::{
+    CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
+};
 use bencher_json::{
     BooleanParam, JsonServerStats, JsonUuid, SelfHostedStartup, SelfHostedStats, ServerUuid,
 };
 use bencher_schema::{
-    auth_conn,
+    HeaderMap, auth_conn,
     context::{ApiContext, DbConnection},
     error::{ErrorCode, api_error, issue_error},
     model::{
@@ -13,10 +15,13 @@ use bencher_schema::{
     public_conn,
 };
 use diesel::Connection as _;
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
+
+/// The most bytes that the stats of one self-hosted server hold.
+const STATS_MAX_BYTES: usize = 1 << 20;
 
 #[endpoint {
     method = OPTIONS,
@@ -63,34 +68,53 @@ async fn get_one_inner(log: &Logger, context: &ApiContext) -> Result<JsonServerS
 #[endpoint {
     method = POST,
     path =  "/",
-    tags = ["stats"]
+    tags = ["stats"],
+    request_body_max_bytes = STATS_MAX_BYTES,
 }]
 pub async fn root_server_stats_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonServerStats>,
+    body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
-    post_inner(&rqctx.log, rqctx.context(), body.into_inner()).await?;
+    post_inner(
+        &rqctx.log,
+        rqctx.context(),
+        rqctx.request.headers(),
+        body.into_inner(),
+    )
+    .await?;
     Ok(Post::auth_response_accepted(()))
 }
 
 #[endpoint {
     method = POST,
     path =  "/v0/server/stats",
-    tags = ["stats"]
+    tags = ["stats"],
+    request_body_max_bytes = STATS_MAX_BYTES,
 }]
 pub async fn server_stats_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonServerStats>,
+    body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
-    post_inner(&rqctx.log, rqctx.context(), body.into_inner()).await?;
+    post_inner(
+        &rqctx.log,
+        rqctx.context(),
+        rqctx.request.headers(),
+        body.into_inner(),
+    )
+    .await?;
     Ok(Post::auth_response_accepted(()))
 }
 
 async fn post_inner(
     log: &Logger,
     context: &ApiContext,
+    headers: &HeaderMap,
     json_server_stats: JsonServerStats,
 ) -> Result<(), HttpError> {
+    if let Some(remote_ip) = context.remote_ip(log, headers) {
+        context.rate_limiting.public_request(remote_ip)?;
+    }
+
     if !context.is_bencher_cloud {
         return Err(api_error(
             ErrorCode::StatsCloudOnly,
@@ -107,6 +131,13 @@ async fn post_inner(
         )
     })?;
     slog::info!(log, "Self-Hosted Stats: {server_stats:?}");
+    if !context.rate_limiting.self_hosted_stats_email() {
+        slog::warn!(
+            log,
+            "Skipping the email of these stats: the day's emails of self-hosted stats are sent"
+        );
+        return Ok(());
+    }
     QueryServer::send_stats_to_backend(
         log,
         public_conn!(context),

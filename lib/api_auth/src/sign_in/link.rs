@@ -1,10 +1,10 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
 use bencher_json::{BindingSecretHash, JsonSignInAs, JsonSignInLink};
 use bencher_schema::{
     context::ApiContext, error::issue_error, model::user::sign_in::QueryPendingSignIn, public_conn,
     write_transaction,
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 use http::header::SET_COOKIE;
 
 use super::{Presented, TxError, admit, binding, ended, finish, fresh, prove};
@@ -34,7 +34,7 @@ pub async fn auth_link_options(
 }]
 pub async fn auth_link_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonSignInLink>,
+    body: SecretBody<JsonSignInLink>,
 ) -> Result<ResponseOk<JsonSignInAs>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();

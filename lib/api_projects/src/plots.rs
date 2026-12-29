@@ -11,6 +11,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{resource_not_found_err, resource_write_err, touched, with_auth_hint, with_token_hint},
+    macros::search::holds,
     model::{
         project::{
             QueryProject,
@@ -25,7 +26,7 @@ use bencher_schema::{
 };
 use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _,
-    NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, TextExpressionMethods as _,
+    NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
 };
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
@@ -178,10 +179,8 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::plot::title
-                .nullable()
-                .like(search)
-                .or(schema::plot::uuid.like(search)),
+            holds(schema::plot::title.assume_not_null(), search)
+                .or(holds(schema::plot::uuid, search)),
         );
     }
 

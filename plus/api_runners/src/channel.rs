@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use bencher_billing::{Biller, CustomerId, MeteredPlanBilling};
+use bencher_endpoint::Unquoted;
 #[cfg(feature = "otel")]
 use bencher_json::runner::PauseReason;
 use bencher_json::{
@@ -2255,7 +2256,7 @@ where
 
         match msg {
             Message::Text(text) => {
-                let runner_msg: RunnerMessage = serde_json::from_str(&text)?;
+                let Unquoted::<RunnerMessage>(runner_msg) = serde_json::from_str(&text)?;
                 match runner_msg {
                     RunnerMessage::Ready(ready) => {
                         record_status(log, context, channel, RunnerReport::ready(&ready)).await;
@@ -2948,10 +2949,10 @@ where
 
         match msg {
             Message::Text(text) => {
-                let runner_msg: RunnerMessage = match serde_json::from_str(&text) {
+                let Unquoted::<RunnerMessage>(runner_msg) = match serde_json::from_str(&text) {
                     Ok(msg) => msg,
                     Err(e) => {
-                        slog::warn!(log, "Invalid message"; "error" => %e, "text" => text.to_string());
+                        slog::warn!(log, "Invalid message"; "error" => %e, "bytes" => text.len());
                         // Do NOT reset heartbeat for invalid JSON
                         continue;
                     },

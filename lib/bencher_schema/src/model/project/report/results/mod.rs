@@ -68,7 +68,7 @@ use held::{HeldResults, ReportLimits};
 pub use reader::ParseRecord;
 use reader::ResultsReader;
 
-use super::{QueryReport, ReportId, warning::ReportWarnings};
+use super::{QueryReport, ReportId, creations::ReportCreations, warning::ReportWarnings};
 
 /// `ReportResults` is used to process the report results.
 pub struct ReportResults {
@@ -88,6 +88,9 @@ pub struct ReportResults {
     pub benchmark_cache: HashMap<BenchmarkNameId, Option<BenchmarkId>>,
     pub variant_cache: HashMap<(BenchmarkId, ParameterSet), Option<VariantId>>,
     pub measure_cache: HashMap<MeasureNameId, Option<MeasureId>>,
+    /// What the report created before its results, such as a measure of its thresholds, and what it
+    /// creates for them.
+    pub creations: ReportCreations,
     pub threshold_cache: HashMap<MeasureId, Vec<Threshold>>,
     /// What the thresholds compare the report's results with.
     pub histories: Histories,
@@ -132,6 +135,7 @@ impl ReportResults {
             benchmark_cache: HashMap::new(),
             variant_cache: HashMap::new(),
             measure_cache: HashMap::new(),
+            creations: ReportCreations::new(report.project_id),
             threshold_cache: HashMap::new(),
             histories: Histories::new(report, MAX_REPORT_COMPARISONS),
             #[cfg(feature = "plus")]
@@ -729,7 +733,7 @@ impl ReportResults {
         } else {
             let benchmark_id = past_the_ceiling(
                 log,
-                QueryBenchmark::get_or_create(context, self.project_id, &benchmark).await,
+                QueryBenchmark::get_or_create(context, &mut self.creations, &benchmark).await,
             )?;
             self.benchmark_cache.insert(benchmark, benchmark_id);
             benchmark_id
@@ -751,7 +755,8 @@ impl ReportResults {
         } else {
             let variant_id = past_the_ceiling(
                 log,
-                QueryVariant::get_or_create(context, self.project_id, benchmark_id, &key.1).await,
+                QueryVariant::get_or_create(context, &mut self.creations, benchmark_id, &key.1)
+                    .await,
             )?;
             self.variant_cache.insert(key, variant_id);
             variant_id
@@ -770,8 +775,13 @@ impl ReportResults {
         } else {
             let measure_id = past_the_ceiling(
                 log,
-                QueryMeasure::get_or_create_with_units(context, self.project_id, &measure, units)
-                    .await,
+                QueryMeasure::get_or_create_with_units(
+                    context,
+                    &mut self.creations,
+                    &measure,
+                    units,
+                )
+                .await,
             )?;
             self.measure_cache.insert(measure, measure_id);
             measure_id

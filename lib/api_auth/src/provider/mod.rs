@@ -2,7 +2,7 @@
 //! Sign in with GitHub or Google: a state row that only the browser that started it can finish,
 //! once, a PKCE exchange, and the one rule that links a provider account to a user.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
@@ -23,7 +23,7 @@ use bencher_schema::{
     },
     public_conn, write_transaction,
 };
-use dropshot::{HttpError, Path, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
 use http::{
     HeaderValue,
     header::{CACHE_CONTROL, SET_COOKIE},
@@ -70,7 +70,7 @@ pub async fn auth_provider_start_options(
 pub async fn auth_provider_start_post(
     rqctx: RequestContext<ApiContext>,
     path_params: Path<ProviderParams>,
-    body: TypedBody<JsonProviderStart>,
+    body: SecretBody<JsonProviderStart>,
 ) -> Result<ResponseOk<JsonOAuthUrl>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();
@@ -204,7 +204,7 @@ pub async fn auth_provider_finish_options(
 pub async fn auth_provider_finish_post(
     rqctx: RequestContext<ApiContext>,
     path_params: Path<ProviderParams>,
-    body: TypedBody<JsonProviderFinish>,
+    body: SecretBody<JsonProviderFinish>,
 ) -> Result<ResponseOk<JsonProviderSignIn>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();

@@ -32,6 +32,7 @@ mod profiles;
 mod project_key_auth;
 mod projects;
 mod report_correction;
+mod report_creations;
 mod report_license;
 mod report_limits;
 mod report_thresholds;

@@ -58,6 +58,72 @@ async fn benchmarks_list_and_not_found() {
     }
 }
 
+// GET /v0/projects/{project}/benchmarks and its console page - a search for a whole name, however
+// long and in either case, finds its benchmark alone, with the total of what the search finds
+// Kills: a limit on a search under the longest name, or a total that the search does not narrow.
+#[tokio::test]
+async fn benchmarks_search_finds_a_whole_name() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "benchmarksearch@example.com")
+        .await;
+    let org = server.create_org(&user, "Benchmark Org").await;
+    let project = server
+        .create_project(&user, &org, "Benchmark Project")
+        .await;
+    let path = format!("projects/{}/benchmarks", project.slug);
+    let get = async |path: &str, search: &str| -> (Option<String>, serde_json::Value) {
+        let resp = server
+            .client
+            .get(server.api_url(&format!("/v0/{path}")))
+            .query(&[("search", search)])
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK, "{search}");
+        let total = resp
+            .headers()
+            .get("X-Total-Count")
+            .and_then(|total| total.to_str().ok())
+            .map(ToOwned::to_owned);
+        (total, resp.json().await.expect("Failed to parse response"))
+    };
+    let shared = "Suite::Case_".repeat(85);
+    let names = ["::a", "::b"].map(|case| format!("{shared}{case}"));
+    for name in &names {
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/{path}")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&serde_json::json!({ "name": name }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+    }
+
+    for name in &names {
+        for search in [name.clone(), name.to_lowercase(), name.to_uppercase()] {
+            let (total, benchmarks) = get(&path, &search).await;
+            assert_eq!(total.as_deref(), Some("1"), "{search}");
+            assert_eq!(benchmarks[0]["name"], **name, "{search}");
+            let (_, page) = get(&format!("console/{path}"), &search).await;
+            assert_eq!(page["total"], 1, "{search}");
+            assert_eq!(page["active"], 2, "{search}");
+            assert_eq!(page["benchmarks"][0]["name"], **name, "{search}");
+        }
+    }
+    let (total, _) = get(&path, "suite::case").await;
+    assert_eq!(total.as_deref(), Some("2"));
+}
+
 // Every benchmark is born with exactly one empty variant, so no benchmark
 // row may exist without one.
 #[expect(clippy::expect_used, reason = "test assertion")]

@@ -235,6 +235,7 @@ pub enum ApiCounter {
     // Self-hosted specific metrics
     SelfHostedServerStartup(Uuid),
     SelfHostedServerStats(Uuid),
+    SelfHostedStatsEmailMax,
 }
 
 impl ApiCounter {
@@ -306,7 +307,7 @@ impl ApiCounter {
 
             Self::Create(_) | Self::CreateMax(_) => "{resource}",
 
-            Self::EmailSend | Self::EmailSendFailed => "{email}",
+            Self::EmailSend | Self::EmailSendFailed | Self::SelfHostedStatsEmailMax => "{email}",
 
             Self::OciBlobPush | Self::OciBlobPull => "{blob}",
             Self::OciManifestPush | Self::OciManifestPull => "{manifest}",
@@ -450,6 +451,7 @@ impl ApiCounter {
             // Self-hosted specific metrics
             Self::SelfHostedServerStartup(_) => "self_hosted.server.startup",
             Self::SelfHostedServerStats(_) => "self_hosted.server.stats",
+            Self::SelfHostedStatsEmailMax => "self_hosted.stats.email.max",
         }
     }
 
@@ -643,6 +645,9 @@ impl ApiCounter {
             // Self-hosted specific metrics
             Self::SelfHostedServerStartup(_) => "Counts the number of self-hosted server startups",
             Self::SelfHostedServerStats(_) => "Counts the number of self-hosted server stats sent",
+            Self::SelfHostedStatsEmailMax => {
+                "Counts the number of self-hosted server stats not emailed past the day's limit"
+            },
         }
     }
 
@@ -696,7 +701,8 @@ impl ApiCounter {
             | Self::RunnerJobTimeout
             | Self::RunnerJobReturn
             | Self::RunnerLateResultDiscarded
-            | Self::RunnerDisconnect => Vec::new(),
+            | Self::RunnerDisconnect
+            | Self::SelfHostedStatsEmailMax => Vec::new(),
             Self::Run(priority)
             | Self::MetricsCreate(priority)
             | Self::OciBandwidthMax(priority) => vec![priority_attribute(priority)],

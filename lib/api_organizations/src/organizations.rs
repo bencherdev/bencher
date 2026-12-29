@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    SecretBody, TotalCount,
 };
 use bencher_json::{
     JsonDirection, JsonNewOrganization, JsonOrganization, JsonOrganizations, JsonPagination,
@@ -13,16 +13,14 @@ use bencher_schema::{
     auth_conn,
     context::ApiContext,
     error::{ErrorCode, api_error, resource_not_found_err, resource_write_err, touched},
+    macros::search::holds,
     model::{
         organization::{InsertOrganization, QueryOrganization, UpdateOrganization},
         user::auth::{AuthUser, BearerToken},
     },
     schema, write_conn,
 };
-use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    TextExpressionMethods as _,
-};
+use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -147,10 +145,9 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::organization::name
-                .like(search)
-                .or(schema::organization::slug.like(search))
-                .or(schema::organization::uuid.like(search)),
+            holds(schema::organization::name, search)
+                .or(holds(schema::organization::slug, search))
+                .or(holds(schema::organization::uuid, search)),
         );
     }
 
@@ -268,7 +265,7 @@ pub async fn organization_patch(
     rqctx: RequestContext<ApiContext>,
     bearer_token: BearerToken,
     path_params: Path<OrganizationParams>,
-    body: TypedBody<JsonUpdateOrganization>,
+    body: SecretBody<JsonUpdateOrganization>,
 ) -> Result<ResponseOk<JsonOrganization>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(

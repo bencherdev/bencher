@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated, SecretBody};
 use bencher_json::{
     JsonNewRun, JsonReport, ProjectResourceId, ProjectSlug, ResourceName, RunContext,
 };
@@ -24,7 +24,7 @@ use bencher_schema::{
     },
     public_conn,
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 use slog::Logger;
 
 #[endpoint {
@@ -50,7 +50,7 @@ pub async fn run_options(_rqctx: RequestContext<ApiContext>) -> Result<CorsRespo
 pub async fn run_post(
     rqctx: RequestContext<ApiContext>,
     pub_project_bearer_token: PubProjectBearerToken,
-    body: TypedBody<JsonNewRun>,
+    body: SecretBody<JsonNewRun>,
 ) -> Result<ResponseCreated<JsonReport>, HttpError> {
     let api_actor = ApiActor::from_token(
         &rqctx.log,

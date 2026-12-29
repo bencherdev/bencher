@@ -93,3 +93,10 @@ pub(super) enum EmailRequesterKeyError {
     #[error("Invalid requester: {0}")]
     Requester(std::net::AddrParseError),
 }
+
+/// Every self-hosted server that sends its stats: each names itself, so they share one limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SelfHostedStats {
+    Every,
+}

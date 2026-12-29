@@ -7,7 +7,7 @@ import type {
 	JsonPlot,
 	JsonVariant,
 } from "../../types/bencher";
-import type { Api } from "../api";
+import { type Api, addSearch } from "../api";
 import { totalOf } from "../list/pages";
 import type { ExploreQuery, Parameters } from "../query/query";
 import { perfSearch, requestKey } from "./request";
@@ -119,9 +119,7 @@ export const searchQuery = (
 			per_page: String(OPTIONS),
 			sort: "last_used",
 		});
-		if (text) {
-			params.set("search", text);
-		}
+		addSearch(params, text);
 		const { data } = await api.get<
 			JsonConsoleBranches &
 				JsonConsoleTestbeds &

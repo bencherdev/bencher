@@ -12,7 +12,7 @@ import type {
 	JsonThreshold,
 	JsonVariant,
 } from "../../types/bencher";
-import type { Api } from "../api";
+import { type Api, addSearch } from "../api";
 import { NARROW } from "../plot/narrow";
 import { type FetchPage, type Page, pageQuery, totalOf } from "../list/pages";
 import { batchSize } from "../list/rows";
@@ -291,10 +291,8 @@ export const rowQuery = (
 ) => ({
 	queryKey: ["console", dimension, slug, "row", ref, archived],
 	queryFn: async ({ signal }: { signal: AbortSignal }) => {
-		const search = new URLSearchParams({
-			search: ref,
-			per_page: String(SEARCH_PAGE),
-		});
+		const search = new URLSearchParams({ per_page: String(SEARCH_PAGE) });
+		addSearch(search, ref);
 		if (archived) {
 			search.set("archived", "true");
 		}

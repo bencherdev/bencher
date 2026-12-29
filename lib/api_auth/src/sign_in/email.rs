@@ -1,4 +1,6 @@
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Post, ResponseAccepted, ResponseDeleted};
+use bencher_endpoint::{
+    CorsResponse, Delete, Endpoint, Post, ResponseAccepted, ResponseDeleted, SecretBody,
+};
 use bencher_json::{
     DateTime, Email, InviteSecret, JsonEmailResend, JsonEmailSignIn, JsonSignInEmail,
     OrganizationUuid, SignInRefusal,
@@ -20,7 +22,7 @@ use bencher_schema::{
     },
     public_conn, write_conn,
 };
-use dropshot::{HttpError, RequestContext, RequestInfo, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, RequestInfo, endpoint};
 use http::header::{RETRY_AFTER, SET_COOKIE};
 use slog::Logger;
 
@@ -52,7 +54,7 @@ pub async fn auth_email_options(
 }]
 pub async fn auth_email_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonEmailSignIn>,
+    body: SecretBody<JsonEmailSignIn>,
 ) -> Result<ResponseAccepted<JsonSignInEmail>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();
@@ -190,7 +192,7 @@ pub async fn auth_email_resend_options(
 }]
 pub async fn auth_email_resend_post(
     rqctx: RequestContext<ApiContext>,
-    body: TypedBody<JsonEmailResend>,
+    body: SecretBody<JsonEmailResend>,
 ) -> Result<ResponseAccepted<JsonSignInEmail>, HttpError> {
     let log = &rqctx.log;
     let context = rqctx.context();

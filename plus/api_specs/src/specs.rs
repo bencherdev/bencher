@@ -10,16 +10,14 @@ use bencher_schema::{
     auth_conn,
     context::ApiContext,
     error::{resource_conflict_err, resource_not_found_err, resource_write_err, touched},
+    macros::search::holds,
     model::{
         spec::{InsertSpec, QuerySpec, SpecId, UpdateSpec},
         user::{admin::AdminUser, auth::BearerToken},
     },
     schema, write_conn, write_transaction,
 };
-use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    TextExpressionMethods as _,
-};
+use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -118,10 +116,9 @@ fn get_ls_query<'q>(
     }
     if let Some(search) = query_params.search.as_ref() {
         query = query.filter(
-            schema::spec::name
-                .like(search)
-                .or(schema::spec::slug.like(search))
-                .or(schema::spec::uuid.like(search)),
+            holds(schema::spec::name, search)
+                .or(holds(schema::spec::slug, search))
+                .or(holds(schema::spec::uuid, search)),
         );
     }
     if !query_params.archived {
