@@ -287,12 +287,15 @@ test.describe("on a phone", () => {
 	});
 });
 
-test("axe finds nothing on a report with a profile, or with none to draw", async ({
-	page,
-}) => {
+test("axe finds nothing on a report with a profile", async ({ page }) => {
 	await axeInBothThemes(page, `${REPORTS}/${change}#profile`, () =>
 		expect(graph(page)).toBeInViewport(),
 	);
+});
+
+test("axe finds nothing on a report with no profile to draw", async ({
+	page,
+}) => {
 	await axeInBothThemes(page, `${REPORTS}/${evicted}#profile`, () =>
 		expect(section(page).getByText("This profile was evicted")).toBeVisible(),
 	);

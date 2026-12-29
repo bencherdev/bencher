@@ -254,16 +254,15 @@ for (const [width, where] of [
 	});
 }
 
-// Kills an iteration combo, a readout of iterations, or a row tag whose names,
-// roles, or colors fail axe in either theme or on a phone.
-test("the combo, the readout of iterations, and the row tags pass axe in both themes", async ({
+// Kills an iteration combo or a readout of iterations whose names, roles, or
+// colors fail axe in either theme or on a phone.
+test("the combo and the readout of iterations pass axe in both themes", async ({
 	page,
 	request,
 }) => {
-	const explored = await latencyPlot(request);
 	await axeInBothThemes(
 		page,
-		explored,
+		await latencyPlot(request),
 		async () => {
 			await expect(page.getByRole("figure").getByRole("status")).toContainText(
 				iterationRow(3, NEWEST[2] ?? ""),
@@ -274,23 +273,27 @@ test("the combo, the readout of iterations, and the row tags pass axe in both th
 			await pinNewest(page);
 		},
 	);
-	const report = reportPath(await newestRun(request));
+});
+
+// Kills a row tag, or a report's own combo or readout of iterations, whose
+// names, roles, or colors fail axe in either theme or on a phone.
+test("a report's combo, readout of iterations, and row tags pass axe in both themes", async ({
+	page,
+	request,
+}) => {
+	const plot = page.getByRole("region", { name: `${LATENCY}, full plot` });
 	await axeInBothThemes(
 		page,
-		report,
+		reportPath(await newestRun(request)),
 		async () => {
-			await expect(
-				page
-					.getByRole("region", { name: `${LATENCY}, full plot` })
-					.getByRole("status"),
-			).toContainText(iterationRow(3, NEWEST[2] ?? ""));
+			await expect(plot.getByRole("status")).toContainText(
+				iterationRow(3, NEWEST[2] ?? ""),
+			);
 		},
 		async () => {
 			await expect(combo(page)).toBeVisible();
 			await page.getByRole("button", { name: `Expand ${LATENCY}` }).click();
-			await pinNewest(
-				page.getByRole("region", { name: `${LATENCY}, full plot` }),
-			);
+			await pinNewest(plot);
 		},
 	);
 });
