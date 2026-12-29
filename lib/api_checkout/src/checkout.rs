@@ -1,5 +1,6 @@
 #![cfg(feature = "plus")]
 
+use bencher_billing::CheckoutReturn;
 use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated};
 use bencher_json::{
     organization::plan::DEFAULT_PRICE_NAME,
@@ -74,7 +75,7 @@ async fn checkouts_post_inner(
 
     // TODO Dynamic pricing
     let price_name = DEFAULT_PRICE_NAME;
-    let return_url = context
+    let success = context
         .console_url
         .clone()
         .join(&format!(
@@ -88,7 +89,11 @@ async fn checkouts_post_inner(
             query_organization.uuid,
             &customer,
             price_name,
-            return_url.as_ref(),
+            CheckoutReturn {
+                success,
+                cancel: None,
+                expires_at: None,
+            },
         )
         .await
         .map_err(|e| {

@@ -4,10 +4,12 @@
 //! The stub holds Stripe objects fully expanded and answers a read with the fields the
 //! request did not expand collapsed to their ids, as Stripe does. It records every
 //! request, a subscription update merges its `metadata` and `cancel_at_period_end` into the
-//! stored object, a subscription cancel marks it canceled, and a meter event is answered as
-//! Stripe makes it. A test can hold every answer back for a while, or every answer or those to
-//! reads alone until it releases them, as a Stripe that stalls does, or set one answer to every
-//! request, as a Stripe that fails does.
+//! stored object, a subscription cancel marks it canceled, a checkout session is made and
+//! expired, and a meter event is answered as Stripe makes it. The answer to a request with an
+//! idempotency key is the one to each later request with the same key. A test pays a checkout
+//! session, can hold every answer back for a while, or every answer or those to reads alone until
+//! it releases them, as a Stripe that stalls does, can set one answer to every request, as a Stripe
+//! that fails does, and can stop at 1 request to change something before its answer.
 #![expect(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -15,7 +17,7 @@
 )]
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -25,11 +27,18 @@ use stripe_shared::ProductId;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::{TcpListener, TcpStream},
-    sync::watch,
+    sync::{oneshot, watch},
     task::JoinSet,
 };
 
+use bencher_json::organization::plan::DEFAULT_PRICE_NAME;
+use stripe_shared::{Price, PriceBillingScheme, PriceType};
+use stripe_types::{Currency, Expandable};
+
 use crate::products::{Product, Products};
+
+/// Far longer than a request takes to come to the stub.
+const REACHED_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// One request the stub answered.
 #[derive(Debug, Clone)]
@@ -40,6 +49,7 @@ pub struct StubRequest {
     pub query: Vec<(String, String)>,
     /// The decoded form body, as `key=value` pairs.
     pub form: Vec<(String, String)>,
+    pub idempotency_key: Option<String>,
 }
 
 impl StubRequest {
@@ -75,6 +85,78 @@ struct StubState {
     delay: Option<Duration>,
     /// The status and the body of every answer, in place of one from the objects.
     answer: Option<(u16, String)>,
+    /// The request that a test waits for.
+    hold: Option<Hold>,
+    /// The method and the path that Stripe answers with an error, and its status.
+    broken: Option<(&'static str, &'static str, u16)>,
+    /// The first request with each idempotency key.
+    keyed: HashMap<String, Keyed>,
+}
+
+#[derive(Debug)]
+struct Keyed {
+    form: Vec<(String, String)>,
+    /// None while the stub is still at it.
+    answer: Option<(u16, String)>,
+}
+
+impl StubState {
+    /// The answer to a request whose idempotency key an earlier one had. Stripe refuses it while it
+    /// still answers the earlier one, and when it asks for something else.
+    fn replay(&mut self, request: &StubRequest) -> Option<(u16, String)> {
+        let key = request.idempotency_key.clone()?;
+        match self.keyed.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(Keyed {
+                    form: request.form.clone(),
+                    answer: None,
+                });
+                None
+            },
+            Entry::Occupied(entry) => {
+                let Keyed { form, answer } = entry.get();
+                Some(if let Some(answer) = answer {
+                    if *form == request.form {
+                        answer.clone()
+                    } else {
+                        error(
+                            400,
+                            "idempotency_error",
+                            "The first request was another one",
+                        )
+                    }
+                } else {
+                    error(409, "idempotency_error", "The first request goes on")
+                })
+            },
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Hold {
+    method: &'static str,
+    /// The end of the path.
+    path: &'static str,
+    reached: oneshot::Sender<()>,
+    released: oneshot::Receiver<()>,
+}
+
+/// A request that the stub holds before it looks at it, until this drops.
+pub struct HeldRequest {
+    reached: Option<oneshot::Receiver<()>>,
+    _release: oneshot::Sender<()>,
+}
+
+impl HeldRequest {
+    /// Wait until the request has come, which fails the test when none does.
+    pub async fn reached(&mut self) {
+        let reached = self.reached.take().unwrap();
+        tokio::time::timeout(REACHED_TIMEOUT, reached)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
 
 /// The answers that the stub holds back.
@@ -99,54 +181,16 @@ impl StripeStub {
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(StubState {
             objects,
-            requests: Vec::new(),
-            delay: None,
-            answer: None,
+            ..StubState::default()
         }));
         let (held, holds) = watch::channel(Held::None);
         let mut server = JoinSet::new();
         let shared = Arc::clone(&state);
         server.spawn(async move {
-            // Each answer waits on its own, so one held back holds up no other.
-            let mut answers = JoinSet::new();
-            while let Ok((mut stream, _)) = listener.accept().await {
-                let Some(request) = read_request(&mut stream).await else {
-                    continue;
-                };
-                let is_read = request.method == "GET";
-                let (status, body, delay) = {
-                    let mut state = shared.lock().unwrap();
-                    let (status, body) = state
-                        .answer
-                        .clone()
-                        .unwrap_or_else(|| answer(&mut state.objects, &request));
-                    state.requests.push(request);
-                    (status, body, state.delay)
-                };
-                let mut holds = holds.clone();
-                answers.spawn(async move {
-                    if let Some(delay) = delay {
-                        tokio::time::sleep(delay).await;
-                    }
-                    let is_free = |held: &Held| match held {
-                        Held::None => true,
-                        Held::Reads => !is_read,
-                        Held::All => false,
-                    };
-                    if holds.wait_for(is_free).await.is_err() {
-                        return;
-                    }
-                    let response = format!(
-                        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
-                        reason = if status == 200 { "OK" } else { "Error" },
-                        length = body.len(),
-                    );
-                    stream
-                        .write_all(response.as_bytes())
-                        .await
-                        .unwrap_or_default();
-                    stream.shutdown().await.unwrap_or_default();
-                });
+            // Each connection is on its own, so an answer held back holds up no other.
+            let mut connections = JoinSet::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                connections.spawn(serve(stream, Arc::clone(&shared), holds.clone()));
             }
         });
         Self {
@@ -175,7 +219,8 @@ impl StripeStub {
         self.state.lock().unwrap().delay = Some(delay);
     }
 
-    /// Answer every request with `status` and `body` from now on.
+    /// Answer every request with `status` and `body` from now on, but for one with the idempotency
+    /// key of an earlier one.
     pub fn answer_all(&self, status: u16, body: &Value) {
         self.state.lock().unwrap().answer = Some((status, body.to_string()));
     }
@@ -193,6 +238,61 @@ impl StripeStub {
     /// Send the answers held back, and those to come at once.
     pub fn release(&self) {
         self.held.send_replace(Held::None);
+    }
+
+    /// Hold the next request with `method` whose path ends with `path`, before it changes anything.
+    /// The stub answers every other request meanwhile.
+    pub fn hold_request(&self, method: &'static str, path: &'static str) -> HeldRequest {
+        let (reached, is_reached) = oneshot::channel();
+        let (release, released) = oneshot::channel();
+        self.state.lock().unwrap().hold = Some(Hold {
+            method,
+            path,
+            reached,
+            released,
+        });
+        HeldRequest {
+            reached: Some(is_reached),
+            _release: release,
+        }
+    }
+
+    /// Answer each request with this method and path with an error of this status from now on, or
+    /// none.
+    pub fn set_broken(&self, broken: Option<(&'static str, &'static str, u16)>) {
+        self.state.lock().unwrap().broken = broken;
+    }
+
+    /// The checkout session as the stub now holds it.
+    pub fn session(&self, id: &str) -> Value {
+        self.state.lock().unwrap().objects.sessions[id].clone()
+    }
+
+    /// Pay an open checkout session, which makes the subscription that it returns.
+    pub fn pay(&self, session: &str) -> String {
+        let objects = &mut self.state.lock().unwrap().objects;
+        let paid = objects.sessions.get_mut(session).unwrap();
+        assert_eq!(paid["status"], "open", "{paid}");
+        let id = format!("sub_of_{session}");
+        paid["status"] = json!("complete");
+        paid["payment_status"] = json!("paid");
+        paid["url"] = Value::Null;
+        paid["subscription"] = json!(id);
+        let organization = paid["subscription_data"]["metadata"]["organization"]
+            .as_str()
+            .unwrap();
+        let mut subscription = cloud_plan(&id, "active", pro_item(), organization);
+        subscription["customer"] = objects.customers[paid["customer"].as_str().unwrap()].clone();
+        objects.subscriptions.insert(id.clone(), subscription);
+        id
+    }
+
+    /// Let an open checkout session reach its end.
+    pub fn run_out(&self, session: &str) {
+        let objects = &mut self.state.lock().unwrap().objects;
+        let ended = objects.sessions.get_mut(session).unwrap();
+        assert_eq!(ended["status"], "open", "{ended}");
+        close(ended);
     }
 
     /// Hold `subscription` in place of the one with its id, as Stripe does after a renewal or
@@ -219,19 +319,113 @@ impl StripeStub {
     }
 }
 
-/// The products as a biller for the stub holds them, with no configured prices, so nothing
-/// read from them can come from the configuration.
+/// Answer the 1 request of a connection, beside those of every other one.
+async fn serve(
+    mut stream: TcpStream,
+    state: Arc<Mutex<StubState>>,
+    mut holds: watch::Receiver<Held>,
+) {
+    let Some(request) = read_request(&mut stream).await else {
+        return;
+    };
+    let replayed = state.lock().unwrap().replay(&request);
+    if let Some((status, body)) = replayed {
+        state.lock().unwrap().requests.push(request);
+        return respond(stream, status, &body).await;
+    }
+    let hold = state
+        .lock()
+        .unwrap()
+        .hold
+        .take_if(|hold| hold.method == request.method && request.path.ends_with(hold.path));
+    if let Some(hold) = hold {
+        hold.reached.send(()).unwrap();
+        // The test lets it go by a drop
+        hold.released.await.unwrap_err();
+    }
+    let is_read = request.method == "GET";
+    let (status, body, delay) = {
+        let mut state = state.lock().unwrap();
+        let broken = state
+            .broken
+            .filter(|(method, path, _)| *method == request.method && *path == request.path);
+        let (status, body) = if let Some((_, _, status)) = broken {
+            error(status, "api_error", "Stripe is broken")
+        } else if let Some(answer) = &state.answer {
+            answer.clone()
+        } else {
+            answer(&mut state.objects, &request)
+        };
+        if let Some(key) = &request.idempotency_key {
+            state.keyed.get_mut(key).unwrap().answer = Some((status, body.clone()));
+        }
+        state.requests.push(request);
+        (status, body, state.delay)
+    };
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
+    }
+    let is_free = |held: &Held| match held {
+        Held::None => true,
+        Held::Reads => !is_read,
+        Held::All => false,
+    };
+    if holds.wait_for(is_free).await.is_err() {
+        return;
+    }
+    respond(stream, status, &body).await;
+}
+
+async fn respond(mut stream: TcpStream, status: u16, body: &str) {
+    let response = format!(
+        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
+        reason = if status == 200 { "OK" } else { "Error" },
+        length = body.len(),
+    );
+    stream
+        .write_all(response.as_bytes())
+        .await
+        .unwrap_or_default();
+    stream.shutdown().await.unwrap_or_default();
+}
+
+/// The products as a biller for the stub holds them, with prices for a checkout that no
+/// subscription of the stub has, so nothing read from one can come from the configuration.
 pub(crate) fn products() -> Products {
+    let product = |id: &str, price: &str| Product {
+        id: ProductId::from(id),
+        metered: HashMap::from([(DEFAULT_PRICE_NAME.to_owned(), configured_price(price, id))]),
+    };
     Products {
-        pro: Product {
-            id: ProductId::from(PRO_PRODUCT),
-            metered: HashMap::new(),
-        },
+        pro: product(PRO_PRODUCT, "price_pro_configured"),
         enterprise: ProductId::from(ENTERPRISE_PRODUCT),
-        bare_metal: Product {
-            id: ProductId::from(BARE_METAL_PRODUCT),
-            metered: HashMap::new(),
-        },
+        bare_metal: product(BARE_METAL_PRODUCT, "price_bare_metal_configured"),
+    }
+}
+
+/// A price on `product` as a biller holds it.
+pub(crate) fn configured_price(id: &str, product: &str) -> Price {
+    Price {
+        active: false,
+        billing_scheme: PriceBillingScheme::PerUnit,
+        created: 0,
+        currency: Currency::USD,
+        currency_options: None,
+        custom_unit_amount: None,
+        id: id.into(),
+        livemode: false,
+        lookup_key: None,
+        metadata: HashMap::new(),
+        nickname: None,
+        product: Expandable::Id(ProductId::from(product)),
+        recurring: None,
+        tax_behavior: None,
+        tiers: None,
+        tiers_mode: None,
+        transform_quantity: None,
+        type_: PriceType::Recurring,
+        unit_amount: Some(100),
+        unit_amount_decimal: None,
     }
 }
 
@@ -280,19 +474,7 @@ fn answer(objects: &mut StubObjects, request: &StubRequest) -> (u16, String) {
             found(&collapse_subscription(subscription.clone(), &expand, ""))
         },
         ("GET", ["v1", "customers"]) => {
-            let email = request.query_value("email");
-            let mut customers: Vec<Value> = Vec::new();
-            let subscribed = objects.subscriptions.values().map(|sub| &sub["customer"]);
-            for customer in objects.customers.values().chain(subscribed) {
-                let mut customer = customer.clone();
-                let is_listed = customers
-                    .iter()
-                    .any(|listed| listed["id"] == customer["id"]);
-                if !is_listed && customer["email"].as_str() == email {
-                    collapse(&mut customer["invoice_settings"]["default_payment_method"]);
-                    customers.push(customer);
-                }
-            }
+            let customers = customers(objects, request.query_value("email"));
             found(&list(&request.path, &customers))
         },
         ("GET", ["v1", "subscriptions"]) => {
@@ -306,6 +488,32 @@ fn answer(objects: &mut StubObjects, request: &StubRequest) -> (u16, String) {
             found(&list(&request.path, &subscriptions))
         },
         ("POST", ["v1", "billing", "meter_events"]) => found(&meter_event(&request.form)),
+        ("POST", ["v1", "customers"]) => {
+            let id = format!("cus_stub_{}", objects.customers.len() + 1);
+            let made = new_customer(&id, &request.form);
+            objects.customers.insert(id, made.clone());
+            found(&made)
+        },
+        ("POST", ["v1", "checkout", "sessions"]) => {
+            let id = format!("cs_stub_{}", objects.sessions.len() + 1);
+            let made = new_session(&id, &request.form);
+            objects.sessions.insert(id, made.clone());
+            found(&made)
+        },
+        ("POST", ["v1", "checkout", "sessions", id, "expire"]) => {
+            let Some(session) = objects.sessions.get_mut(*id) else {
+                return missing("checkout session", id);
+            };
+            if session["status"] != "open" {
+                return error(
+                    400,
+                    "invalid_request_error",
+                    "Only Checkout Sessions with a status in [\"open\"] can be expired.",
+                );
+            }
+            close(session);
+            found(session)
+        },
         ("GET", ["v1", "checkout", "sessions", id]) => {
             let Some(session) = objects.sessions.get(*id) else {
                 return missing("checkout session", id);
@@ -322,6 +530,23 @@ fn answer(objects: &mut StubObjects, request: &StubRequest) -> (u16, String) {
         },
         _ => missing("resource", &request.path),
     }
+}
+
+/// The customers with this email, those of the subscriptions included.
+fn customers(objects: &StubObjects, email: Option<&str>) -> Vec<Value> {
+    let mut customers: Vec<Value> = Vec::new();
+    let subscribed = objects.subscriptions.values().map(|sub| &sub["customer"]);
+    for customer in objects.customers.values().chain(subscribed) {
+        let mut customer = customer.clone();
+        let is_listed = customers
+            .iter()
+            .any(|listed| listed["id"] == customer["id"]);
+        if !is_listed && customer["email"].as_str() == email {
+            collapse(&mut customer["invoice_settings"]["default_payment_method"]);
+            customers.push(customer);
+        }
+    }
+    customers
 }
 
 /// A subscription with every field that `expand` (under `prefix`) does not name collapsed
@@ -349,13 +574,50 @@ fn collapse_subscription(mut subscription: Value, expand: &[String], prefix: &st
     subscription
 }
 
+fn form_value<'f>(form: &'f [(String, String)], name: &str) -> Option<&'f str> {
+    form.iter()
+        .find_map(|(key, value)| (key == name).then_some(value.as_str()))
+}
+
+/// The customer that `form` creates.
+fn new_customer(id: &str, form: &[(String, String)]) -> Value {
+    let field = |name| json!(form_value(form, name));
+    let mut made = customer(&json!({ "uuid": field("metadata[uuid]") }), None);
+    made["id"] = json!(id);
+    made["name"] = field("name");
+    made["email"] = field("email");
+    made
+}
+
+/// The open checkout session that `form` creates, with what it says of the subscription, which a
+/// payment makes.
+fn new_session(id: &str, form: &[(String, String)]) -> Value {
+    let field = |name| form_value(form, name);
+    let mut made = session(id, "");
+    made["status"] = json!("open");
+    made["payment_status"] = json!("unpaid");
+    made["subscription"] = Value::Null;
+    made["url"] = json!(format!("https://checkout.stripe.com/c/pay/{id}"));
+    for name in ["customer", "success_url", "cancel_url"] {
+        made[name] = json!(field(name));
+    }
+    if let Some(expires_at) = field("expires_at") {
+        made["expires_at"] = json!(expires_at.parse::<i64>().unwrap());
+    }
+    made["subscription_data"]["metadata"]["organization"] =
+        json!(field("subscription_data[metadata][organization]"));
+    made
+}
+
+/// End a checkout session that nobody paid.
+fn close(session: &mut Value) {
+    session["status"] = json!("expired");
+    session["url"] = Value::Null;
+}
+
 /// The meter event that `form` creates, as Stripe answers it.
 fn meter_event(form: &[(String, String)]) -> Value {
-    let field = |name: &str| {
-        form.iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    };
+    let field = |name: &str| form_value(form, name);
     let payload: serde_json::Map<String, Value> = form
         .iter()
         .filter_map(|(key, value)| {
@@ -391,6 +653,13 @@ fn found(value: &Value) -> (u16, String) {
     (200, value.to_string())
 }
 
+fn error(status: u16, kind: &str, message: &str) -> (u16, String) {
+    (
+        status,
+        json!({ "error": { "type": kind, "message": message } }).to_string(),
+    )
+}
+
 fn missing(kind: &str, id: &str) -> (u16, String) {
     (
         404,
@@ -419,14 +688,15 @@ async fn read_request(stream: &mut TcpStream) -> Option<StubRequest> {
         }
     };
     let head = String::from_utf8_lossy(&buffer[..head_end]).into_owned();
-    let length = head
-        .lines()
-        .find_map(|line| {
+    let header = |wanted: &str| {
+        head.lines().find_map(|line| {
             let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().ok())
-                .flatten()
+            name.eq_ignore_ascii_case(wanted)
+                .then(|| value.trim().to_owned())
         })
+    };
+    let length = header("content-length")
+        .and_then(|length| length.parse::<usize>().ok())
         .unwrap_or_default();
     while buffer.len() < head_end + length {
         let read = stream.read(&mut chunk).await.ok()?;
@@ -445,6 +715,7 @@ async fn read_request(stream: &mut TcpStream) -> Option<StubRequest> {
         path: path.to_owned(),
         query: pairs(query),
         form: pairs(&body),
+        idempotency_key: header("idempotency-key"),
     })
 }
 
@@ -752,6 +1023,7 @@ pub fn subscription(
     subscription
 }
 
+/// A checkout session that was paid, which made `subscription`.
 pub fn session(id: &str, subscription: &str) -> Value {
     json!({
         "id": id,
@@ -766,6 +1038,7 @@ pub fn session(id: &str, subscription: &str) -> Value {
         "payment_method_types": ["card"],
         "payment_status": "paid",
         "shipping_options": [],
+        "status": "complete",
         "subscription": subscription,
     })
 }

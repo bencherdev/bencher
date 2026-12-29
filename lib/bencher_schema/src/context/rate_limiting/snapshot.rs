@@ -48,6 +48,9 @@ pub(super) struct UserRateLimiterSnapshot {
     /// Missing from a snapshot saved before the limit existed.
     #[serde(default)]
     pub repository_reads: GenericRateLimiterSnapshot<UserUuid>,
+    /// Missing from a snapshot saved before the limit existed.
+    #[serde(default)]
+    pub checkouts: GenericRateLimiterSnapshot<UserUuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,6 +119,7 @@ mod tests {
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
                 repository_reads: empty_limiter_snapshot(),
+                checkouts: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -222,6 +226,7 @@ mod tests {
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
                 repository_reads: empty_limiter_snapshot(),
+                checkouts: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -310,6 +315,7 @@ mod tests {
                 invites: window_sized_limiter_snapshot(user, now_secs),
                 runs: window_sized_limiter_snapshot(user, now_secs),
                 repository_reads: window_sized_limiter_snapshot(user, now_secs),
+                checkouts: window_sized_limiter_snapshot(user, now_secs),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: window_sized_limiter_snapshot(project, now_secs),
@@ -362,6 +368,7 @@ mod tests {
                 invites: empty_limiter_snapshot(),
                 runs: empty_limiter_snapshot(),
                 repository_reads: empty_limiter_snapshot(),
+                checkouts: empty_limiter_snapshot(),
             },
             project: ProjectRateLimiterSnapshot {
                 requests: empty_limiter_snapshot(),
@@ -393,6 +400,7 @@ mod tests {
         limiter.user_invite(user).unwrap();
         limiter.claimed_run(user).unwrap();
         limiter.repository_read(user).unwrap();
+        limiter.setup_checkout(user).unwrap();
         limiter.project_request(project).unwrap();
         limiter.project_run(project).unwrap();
         limiter.runner_request(runner).unwrap();
@@ -431,6 +439,7 @@ mod tests {
         limiter.user_invite(user).unwrap();
         limiter.claimed_run(user).unwrap();
         limiter.repository_read(user).unwrap();
+        limiter.setup_checkout(user).unwrap();
         limiter.project_request(project).unwrap();
         limiter.project_run(project).unwrap();
         limiter.runner_request(RunnerUuid::new()).unwrap();
@@ -559,10 +568,32 @@ mod tests {
         assert_eq!(sent(&RateLimiting::max()), 100);
     }
 
-    // Kills a limit on the reads of an hour or of a day that is another one, or that a restart
-    // forgets: 1 person could then use up what GitHub lets the whole server read.
+    /// A limit that no setting changes: its name in the snapshot, what counts 1 more, and how many
+    /// it takes in a minute, an hour, and a day.
+    type FixedLimit = (
+        &'static str,
+        fn(&crate::context::RateLimiting, UserUuid) -> Result<(), dropshot::HttpError>,
+        [u32; 3],
+    );
+
+    const FIXED_LIMITS: [FixedLimit; 2] = [
+        (
+            "repository_reads",
+            crate::context::RateLimiting::repository_read,
+            [16, 32, 128],
+        ),
+        (
+            "checkouts",
+            crate::context::RateLimiting::setup_checkout,
+            [8, 16, 32],
+        ),
+    ];
+
+    // Kills a limit of an hour or of a day that is another one, or that a restart forgets: 1 person
+    // could then use up what GitHub lets the whole server read, or make every press at a checkout
+    // slower.
     #[test]
-    fn repository_reads_of_an_hour_and_a_day_survive_a_restart() {
+    fn a_fixed_limit_of_an_hour_and_a_day_survives_a_restart() {
         use crate::context::RateLimiting;
 
         let log = slog::Logger::root(slog::Discard, slog::o!());
@@ -571,48 +602,62 @@ mod tests {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        for (window, bucket_secs, age_secs, limit) in [
-            ("hour", 5 * 60, 2 * 60, 32),
-            ("day", 2 * 60 * 60, 2 * 60 * 60, 128),
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let db_path = dir.path().join("bencher.db");
-            let snapshot_path = dir.path().join("rate_limiting.json");
-            RateLimiting::default().save(&db_path, &log).unwrap();
-            let saved = std::fs::read_to_string(&snapshot_path).unwrap();
-            let mut json: serde_json::Value = serde_json::from_str(&saved).unwrap();
-            let bucket = bencher_rate_limiter::epoch_bucket(now_secs - age_secs, bucket_secs);
-            json["user"]["repository_reads"][window]["events"][user.to_string()] =
-                serde_json::json!([[bucket, limit - 1]]);
-            std::fs::write(&snapshot_path, json.to_string()).unwrap();
+        for (name, count, [_, hour, day]) in FIXED_LIMITS {
+            for (window, bucket_secs, age_secs, limit) in [
+                ("hour", 5 * 60, 2 * 60, hour),
+                ("day", 2 * 60 * 60, 2 * 60 * 60, day),
+            ] {
+                let dir = tempfile::tempdir().unwrap();
+                let db_path = dir.path().join("bencher.db");
+                let snapshot_path = dir.path().join("rate_limiting.json");
+                RateLimiting::default().save(&db_path, &log).unwrap();
+                let saved = std::fs::read_to_string(&snapshot_path).unwrap();
+                let mut json: serde_json::Value = serde_json::from_str(&saved).unwrap();
+                let bucket = bencher_rate_limiter::epoch_bucket(now_secs - age_secs, bucket_secs);
+                json["user"][name][window]["events"][user.to_string()] =
+                    serde_json::json!([[bucket, limit - 1]]);
+                std::fs::write(&snapshot_path, json.to_string()).unwrap();
 
-            let restored = RateLimiting::default();
-            restored.load(&db_path, &log).unwrap();
-            restored.repository_read(user).expect(window);
-            restored.repository_read(user).expect_err(window);
+                let restored = RateLimiting::default();
+                restored.load(&db_path, &log).unwrap();
+                let case = format!("{name} of a {window}");
+                count(&restored, user).expect(&case);
+                count(&restored, user).expect_err(&case);
+            }
         }
     }
 
-    // Kills a refused read that counts: a person who tries again would use up the hour and the day
-    // with no read made.
+    // Kills a refusal that counts: a person who tries again would use up the hour and the day with
+    // nothing done.
     #[test]
-    fn a_refused_repository_read_uses_up_nothing() {
+    fn a_refusal_of_a_fixed_limit_uses_up_nothing() {
         use crate::context::RateLimiting;
 
         let limiter = RateLimiting::default();
         let user = UserUuid::from(uuid::Uuid::nil());
-        for _ in 0..16 {
-            limiter.repository_read(user).unwrap();
-        }
-        for _ in 0..100 {
-            limiter.repository_read(user).unwrap_err();
+        for (name, count, [minute, ..]) in FIXED_LIMITS {
+            for _ in 0..minute {
+                count(&limiter, user).expect(name);
+            }
+            for _ in 0..100 {
+                count(&limiter, user).expect_err(name);
+            }
         }
 
-        let GenericRateLimiterSnapshot { minute, hour, day } =
-            limiter.user.snapshot().repository_reads;
-        for window in [minute, hour, day] {
-            let counted: u32 = window.events[&user].iter().map(|(_, count)| count).sum();
-            assert_eq!(counted, 16);
+        let UserRateLimiterSnapshot {
+            repository_reads,
+            checkouts,
+            ..
+        } = limiter.user.snapshot();
+        for (snapshot, (name, _, [counted, ..])) in
+            [repository_reads, checkouts].into_iter().zip(FIXED_LIMITS)
+        {
+            let GenericRateLimiterSnapshot { minute, hour, day } = snapshot;
+            for window in [minute, hour, day] {
+                let events = &window.events[&user];
+                let sum = events.iter().map(|(_, count)| count).sum::<u32>();
+                assert_eq!(sum, counted, "{name}");
+            }
         }
     }
 
@@ -641,6 +686,7 @@ mod tests {
             ("", "self_hosted_stats_email"),
             ("/user", "session_requests"),
             ("/user", "repository_reads"),
+            ("/user", "checkouts"),
         ];
         for missing in newer.chunks(1).chain([newer.as_slice()]) {
             let mut json = saved.clone();

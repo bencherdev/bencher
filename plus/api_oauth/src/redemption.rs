@@ -61,6 +61,8 @@ impl Redemption {
         let Judged {
             place,
             organization,
+            private: _,
+            subscription: _,
         } = match place(context, &auth_user, query_setup, choice, now).await? {
             Ok(judged) => judged,
             Err(refusal) => return Ok(Err(refusal)),

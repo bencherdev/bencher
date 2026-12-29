@@ -92,7 +92,7 @@ async fn github(repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
 }
 
 /// The choice of a new project.
-fn new(repository: &str, org: &TestOrg, name: &str, visibility: &str) -> Value {
+pub(super) fn new(repository: &str, org: &TestOrg, name: &str, visibility: &str) -> Value {
     json!({
         "repository": repository,
         "organization": org.uuid,
@@ -107,7 +107,7 @@ fn without(mut choice: Value, field: &str) -> Value {
     choice
 }
 
-async fn press(
+pub(super) async fn press(
     world: &World,
     uuid: OAuthAuthorizationUuid,
     user: &TestUser,
@@ -137,7 +137,11 @@ async fn decide(
 }
 
 /// Ask for a new code, as the user in a session.
-async fn ask(world: &World, uuid: OAuthAuthorizationUuid, user: &TestUser) -> reqwest::Response {
+pub(super) async fn ask(
+    world: &World,
+    uuid: OAuthAuthorizationUuid,
+    user: &TestUser,
+) -> reqwest::Response {
     code_request(world, uuid)
         .headers(world.harness.server.fresh_session(user))
         .send()
@@ -145,7 +149,7 @@ async fn ask(world: &World, uuid: OAuthAuthorizationUuid, user: &TestUser) -> re
         .unwrap()
 }
 
-fn code_request(world: &World, uuid: OAuthAuthorizationUuid) -> reqwest::RequestBuilder {
+pub(super) fn code_request(world: &World, uuid: OAuthAuthorizationUuid) -> reqwest::RequestBuilder {
     let path = format!("/v0/oauth/authorizations/{uuid}/code");
     world
         .harness
@@ -153,7 +157,7 @@ fn code_request(world: &World, uuid: OAuthAuthorizationUuid) -> reqwest::Request
         .post(world.harness.server.api_url(&path))
 }
 
-async fn json(resp: reqwest::Response) -> Value {
+pub(super) async fn json(resp: reqwest::Response) -> Value {
     let status = resp.status();
     let body = resp.json::<Value>().await.unwrap();
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -161,7 +165,7 @@ async fn json(resp: reqwest::Response) -> Value {
 }
 
 /// The code of an answer, which goes to the CLI.
-fn code_of(answer: &Value) -> String {
+pub(super) fn code_of(answer: &Value) -> String {
     let url: Url = answer["url"].as_str().unwrap().parse().unwrap();
     assert!(url.as_str().starts_with(LOOPBACK), "{url}");
     let answer = query(&url);
@@ -170,11 +174,11 @@ fn code_of(answer: &Value) -> String {
 }
 
 /// The code that a press of Ada makes.
-async fn approve(world: &World, uuid: OAuthAuthorizationUuid, choice: &Value) -> String {
+pub(super) async fn approve(world: &World, uuid: OAuthAuthorizationUuid, choice: &Value) -> String {
     code_of(&json(press(world, uuid, &world.ada, choice).await).await)
 }
 
-async fn new_code(world: &World, uuid: OAuthAuthorizationUuid) -> String {
+pub(super) async fn new_code(world: &World, uuid: OAuthAuthorizationUuid) -> String {
     code_of(&json(ask(world, uuid, &world.ada).await).await)
 }
 
@@ -190,13 +194,13 @@ async fn exchange_with(world: &World, code: &str, verifier: &str) -> reqwest::Re
 }
 
 /// The project that the code is exchanged for.
-async fn redeem(world: &World, code: &str) -> QueryProject {
+pub(super) async fn redeem(world: &World, code: &str) -> QueryProject {
     let tokens = json(exchange_with(world, code, VERIFIER).await).await;
     stored_project(world, tokens["project"].as_str().unwrap())
 }
 
 /// Check that the exchange of the code is refused for `reason`.
-async fn assert_refused(world: &World, code: &str, reason: &str) -> Value {
+pub(super) async fn assert_refused(world: &World, code: &str, reason: &str) -> Value {
     let resp = exchange_with(world, code, VERIFIER).await;
     let status = resp.status();
     let body = resp.json::<Value>().await.unwrap();
@@ -216,7 +220,7 @@ where
 }
 
 /// The answer to a request while `change` happens between its check and its write.
-async fn send_behind<F>(
+pub(super) async fn send_behind<F>(
     world: &World,
     request: reqwest::RequestBuilder,
     change: F,
@@ -248,7 +252,7 @@ fn exchange_request(world: &World, code: &str) -> reqwest::RequestBuilder {
 }
 
 /// Check that a code is refused as one that works no more.
-async fn assert_dead(world: &World, code: &str) {
+pub(super) async fn assert_dead(world: &World, code: &str) {
     assert_invalid_grant(exchange_with(world, code, VERIFIER).await).await;
 }
 
@@ -276,7 +280,7 @@ async fn set_up(world: &World, proposal: &Value, choice: &Value) -> QueryProject
     redeem(world, &approve(world, uuid, choice).await).await
 }
 
-fn stored_project(world: &World, uuid: &str) -> QueryProject {
+pub(super) fn stored_project(world: &World, uuid: &str) -> QueryProject {
     schema::project::table
         .filter(schema::project::uuid.eq(uuid))
         .first(&mut world.harness.server.db_conn())
@@ -298,13 +302,13 @@ fn access_of(world: &World, project: ProjectId) -> Option<(u64, String)> {
         .map(|access| (access.repository_id.into(), access.full_name.to_string()))
 }
 
-async fn state(world: &World, uuid: OAuthAuthorizationUuid) -> Value {
+pub(super) async fn state(world: &World, uuid: OAuthAuthorizationUuid) -> Value {
     let request = json(world.harness.view(uuid).await).await;
     request["setup"]["state"].clone()
 }
 
 /// How many organizations, projects, setups, accesses, sign-ins, and tokens there are.
-fn counts(world: &World) -> [i64; 6] {
+pub(super) fn counts(world: &World) -> [i64; 6] {
     let conn = &mut world.harness.server.db_conn();
     [
         schema::organization::table.count().get_result(conn),
@@ -1051,13 +1055,19 @@ async fn a_setup_with_pro_needs_the_plan() {
         ]
     };
 
-    // The subscription is the one thing that an organization with no plan lacks
+    // The subscription is the one thing that an organization with no plan lacks, and a person who
+    // asks for Pro can buy it
     let none = "has no Bencher Plus plan";
-    for (name, subscription, reason) in [
-        ("Never", None, none),
-        ("Canceled", Some("sub_canceled"), none),
-        ("Gone", Some("sub_gone"), none),
-        ("Past Due", Some("sub_past_due"), "plan is not active"),
+    for (name, subscription, reason, can_buy) in [
+        ("Never", None, none, true),
+        ("Canceled", Some("sub_canceled"), none, true),
+        ("Gone", Some("sub_gone"), none, true),
+        (
+            "Past Due",
+            Some("sub_past_due"),
+            "plan is not active",
+            false,
+        ),
     ] {
         let org = world.org(name).await;
         if let Some(subscription) = subscription {
@@ -1065,7 +1075,13 @@ async fn a_setup_with_pro_needs_the_plan() {
         }
         for choice in choices(&org) {
             let uuid = world.propose(&proposal).await;
-            let resp = press(&world, uuid, ada, &choice).await;
+            let pressed = press(&world, uuid, ada, &choice).await;
+            let resp = if can_buy && choice["pro"] == true {
+                assert_eq!(state(&world, uuid).await, "checkout", "{name}");
+                ask(&world, uuid, ada).await
+            } else {
+                pressed
+            };
             assert_eq!(resp.status(), StatusCode::PAYMENT_REQUIRED, "{name}");
             let body = resp.json::<Value>().await.unwrap();
             assert_eq!(body["error_code"], "plan_required", "{name}");
@@ -1110,25 +1126,14 @@ async fn a_setup_with_pro_needs_the_plan() {
     set_up(&world, &proposal, &new(WIDGETS, &org, "free", "public")).await;
 }
 
-// Kills a press that leaves the code of an earlier choice working while the new one is not paid.
+// Kills a press that is refused for want of a plan and that changes anything.
 #[tokio::test]
-async fn a_press_that_needs_a_plan_ends_the_code_of_an_earlier_one() {
+async fn a_press_without_its_plan_leaves_everything_as_it_was() {
     let stub = stripe(vec![]).await;
     let world = World::cloud(&[], &stub).await;
     let org = world.org("Ada Org").await;
-    let free = new(WIDGETS, &org, WIDGETS_NAME, "public");
-    let paid = with(free.clone(), "pro", json!(true));
     let uuid = world.propose(&proposal(&[origin(WIDGETS)])).await;
-    let code = approve(&world, uuid, &free).await;
-
-    let resp = press(&world, uuid, &world.ada, &paid).await;
-    assert_error(resp, StatusCode::PAYMENT_REQUIRED, "plan_required").await;
-    assert_dead(&world, &code).await;
-    assert_ne!(state(&world, uuid).await, "approved");
-    let options = json(world.view(uuid, &world.ada).await).await;
-    assert_eq!(options["selected"], paid);
-
-    // One that no plan could help leaves everything as it was
+    let free = new(WIDGETS, &org, WIDGETS_NAME, "public");
     let code = approve(&world, uuid, &free).await;
     let private = new(WIDGETS, &org, WIDGETS_NAME, "private");
     let resp = press(&world, uuid, &world.ada, &private).await;
@@ -1582,11 +1587,7 @@ async fn a_setup_that_is_gone_is_not_found() {
 // that tells it of what was there before.
 #[tokio::test]
 async fn the_server_hears_of_what_a_setup_makes() {
-    let exporter = InMemoryMetricExporter::default();
-    let meters = SdkMeterProvider::builder()
-        .with_reader(PeriodicReader::builder(exporter.clone()).build())
-        .build();
-    opentelemetry::global::set_meter_provider(meters.clone());
+    let (exporter, meters) = metrics();
     let made = || {
         meters.force_flush().unwrap();
         ["organization.create", "project.create"].map(|name| counted(&exporter, name))
@@ -1606,8 +1607,18 @@ async fn the_server_hears_of_what_a_setup_makes() {
     assert_eq!(made(), [1, 2]);
 }
 
+/// Keep the server's metrics in memory, from before the server starts.
+pub(super) fn metrics() -> (InMemoryMetricExporter, SdkMeterProvider) {
+    let exporter = InMemoryMetricExporter::default();
+    let meters = SdkMeterProvider::builder()
+        .with_reader(PeriodicReader::builder(exporter.clone()).build())
+        .build();
+    opentelemetry::global::set_meter_provider(meters.clone());
+    (exporter, meters)
+}
+
 /// What the counter says in the newest export.
-fn counted(exporter: &InMemoryMetricExporter, name: &str) -> u64 {
+pub(super) fn counted(exporter: &InMemoryMetricExporter, name: &str) -> u64 {
     let exports = exporter.get_finished_metrics().unwrap();
     let Some(newest) = exports.last() else {
         return 0;

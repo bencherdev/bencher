@@ -13,8 +13,12 @@ default = []
 plus = [
     "dep:bencher_json",
     "dep:bencher_license",
+    "dep:hex",
     "dep:serde",
+    "dep:sha2",
     "dep:thiserror",
+    "dep:tokio",
+    "dep:url",
     "dep:uuid",
     "dep:async-stripe",
     "dep:async-stripe-billing",
@@ -26,7 +30,7 @@ plus = [
     "dep:async-stripe-types",
 ]
 # A Stripe stand-in on localhost and a biller that calls it, for the API's tests
-test-stub = ["plus", "dep:serde_json", "dep:tokio"]
+test-stub = ["plus", "dep:serde_json", "tokio/io-util", "tokio/net", "tokio/rt"]
 
 [dependencies]
 async-stripe = { workspace = true, optional = true, features = ["rustls-aws-lc-rs", "rustls-tls-webpki-roots"] }
@@ -39,10 +43,13 @@ async-stripe-shared = { workspace = true, optional = true }
 async-stripe-types = { workspace = true, optional = true }
 bencher_json = { workspace = true, optional = true, features = ["server", "plus"] }
 bencher_license = { workspace = true, optional = true, features = ["plus"] }
+hex = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["io-util", "net", "rt", "sync"] }
+tokio = { workspace = true, optional = true, features = ["sync", "time"] }
+url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -52,7 +59,7 @@ pretty_assertions.workspace = true
 rand.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "sync"] }
+tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

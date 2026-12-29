@@ -21,6 +21,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
+    checkout::abandon,
     press::press,
     response::{client_redirect, json},
 };
@@ -120,7 +121,8 @@ fn check_live(authorization: &QueryOAuthAuthorization, now: DateTime) -> Result<
 /// Approve an app's pending request to connect, as the user of the session or user API key,
 /// or deny it, which needs no credential. Either way, the response is where to send the browser.
 /// A request with a setup is approved with the choices for it, as often as the user who approved it
-/// first likes, until its code is exchanged.
+/// first likes, until its code is exchanged. With Pro for an organization that has no plan, the
+/// response leads to Stripe, and the setup gets its code once the plan is recorded.
 #[endpoint {
     method = POST,
     path = "/v0/oauth/authorizations/{authorization}",
@@ -144,7 +146,10 @@ pub async fn oauth_authorization_post(
         let (auth_user, auth_time) = approver(&rqctx, key).await?;
         let (pending, query_setup, _) = with_setup(context, authorization).await?;
         if let Some(setup) = &query_setup {
-            return press(context, &pending, setup, &auth_user, choice, now).await;
+            return press(
+                &rqctx.log, context, &pending, setup, &auth_user, choice, now,
+            )
+            .await;
         }
         check_approval(context, &pending, &auth_user, now)?;
         if choice.is_some() {
@@ -173,6 +178,12 @@ pub async fn oauth_authorization_post(
                 QueryOAuthSetup::from_authorization(conn, authorization).optional()?;
             Ok::<_, diesel::result::Error>((answer, query_setup))
         });
+        // A person who denies the setup does not mean to pay for it
+        if let Ok((OAuthAnswer::Recorded(_), Some(query_setup))) = &answer
+            && let Some(session) = &query_setup.checkout
+        {
+            abandon(&rqctx.log, context, session).await;
+        }
         (answer, None)
     };
     let (answered, query_setup) = answered.map_err(not_recorded)?;

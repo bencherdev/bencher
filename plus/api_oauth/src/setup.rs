@@ -1,9 +1,9 @@
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet, VecDeque},
-    time::Duration,
 };
 
+use bencher_billing::PlanId;
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
@@ -17,7 +17,7 @@ use bencher_rbac::organization;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{ErrorCode, api_error, issue_error, service_unavailable_error},
+    error::{ErrorCode, api_error, issue_error},
     model::{
         organization::{
             OrganizationId, QueryOrganization,
@@ -32,24 +32,28 @@ use bencher_schema::{
         stored_json::StoredJson,
         user::{
             auth::{AuthUser, BearerToken},
-            oauth_setup::QueryOAuthSetup,
+            oauth_setup::{OAuthSetupCheckout, QueryOAuthSetup},
         },
     },
     schema,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, dsl::max};
+use diesel::{
+    ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _, SelectableHelper as _, dsl::max,
+};
 use dropshot::{HttpError, Path, RequestContext, endpoint};
 use futures_concurrency::future::{Join as _, TryJoin as _};
 
-use crate::authorization::{NOT_FOUND, OAuthAuthorizationParams, with_setup};
+use crate::{
+    authorization::{NOT_FOUND, OAuthAuthorizationParams, with_setup},
+    checkout::{Checkout, in_time, offered, sessions},
+};
 
 const NEEDS_A_SESSION: &str =
     "Only a browser session can see what a setup can be for. Sign in to see it.";
 const PROJECT: &str = "Failed to view a project that a setup names";
 /// The git remote that leads to the repository that a fork is of.
 const UPSTREAM: &str = "upstream";
-/// How long the reads of Stripe may take, all together.
-const STRIPE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[endpoint {
     method = OPTIONS,
@@ -107,6 +111,8 @@ async fn get_inner(
     let StoredJson(proposal) = &query_setup.proposal;
     let plans = context.biller.is_some();
     if !is_open {
+        let stored = stored_checkouts(auth_conn!(context), auth_user, &query_setup, now)?;
+        let checkouts = Checkout::read(context, auth_user, stored, now).await?;
         return Ok(JsonSetupOptions {
             repositories: Vec::new(),
             organizations: Vec::new(),
@@ -114,6 +120,7 @@ async fn get_inner(
             no_access: Vec::new(),
             new_name: proposal.name.clone(),
             selected: nothing(None),
+            checkout: offered(checkouts, authorization),
             plans,
         });
     }
@@ -126,6 +133,7 @@ async fn get_inner(
         projects,
         organizations,
         chosen,
+        checkouts,
     } = auth_conn!(context, |conn| Rows::read(
         conn,
         context,
@@ -135,12 +143,15 @@ async fn get_inner(
         issuer.as_ref(),
         now,
     ))?;
-    let organizations = tokio::time::timeout(
-        STRIPE_TIMEOUT,
-        with_plans(context, auth_user, organizations),
+    let (organizations, sessions) = in_time(
+        (
+            with_plans(context, auth_user, organizations),
+            sessions(context, checkouts),
+        )
+            .try_join(),
     )
-    .await
-    .map_err(|elapsed| service_unavailable_error(ErrorCode::BillingUnavailable, elapsed))??;
+    .await?;
+    let checkouts = Checkout::list(sessions, &organizations);
 
     let new_name = new_name(proposal, &matches);
     let selected = if let Some(choice) = chosen {
@@ -172,8 +183,28 @@ async fn get_inner(
         no_access: matches.no_access,
         new_name,
         selected,
+        checkout: offered(checkouts, authorization),
         plans,
     })
+}
+
+/// The checkouts that can matter to the reader: the one of this setup, which nobody else has pressed
+/// Approve for, and those of their other setups.
+fn stored_checkouts(
+    conn: &mut DbConnection,
+    reader: &AuthUser,
+    query_setup: &QueryOAuthSetup,
+    now: DateTime,
+) -> Result<Vec<OAuthSetupCheckout>, HttpError> {
+    let others = QueryOAuthSetup::checkouts(conn, reader.id, None, now)
+        .map_err(failed("Failed to list the checkouts of a user"))?
+        .into_iter()
+        .filter(|checkout| checkout.authorization != query_setup.authorization);
+    Ok(query_setup
+        .to_checkout()
+        .into_iter()
+        .chain(others)
+        .collect())
 }
 
 /// The choice of `repository`, with no project.
@@ -238,6 +269,9 @@ pub(crate) struct Home {
     pub organization: Option<OrganizationUuid>,
     /// Whether it has the plan that the project needs, if it needs one.
     pub private: SetupPrivate,
+    /// The subscription that this was judged by, if the project needs a plan. One that has ended
+    /// counts too.
+    pub subscription: Option<PlanId>,
 }
 
 impl Default for Home {
@@ -246,6 +280,7 @@ impl Default for Home {
         Self {
             organization: None,
             private: SetupPrivate::Available,
+            subscription: None,
         }
     }
 }
@@ -267,22 +302,26 @@ impl Home {
         })?
         .into_iter()
         .filter(|Organization { json, plan: _ }| chosen.is_none() || json.uuid == chosen)
-        .collect();
+        .collect::<Vec<_>>();
         if !needs_plan {
             return Ok(Self {
                 organization: chosen.or_else(|| first_uuid(organizations)),
                 ..Self::default()
             });
         }
-        let organizations = tokio::time::timeout(STRIPE_TIMEOUT, with_plan(context, organizations))
-            .await
-            .map_err(|elapsed| {
-                service_unavailable_error(ErrorCode::BillingUnavailable, elapsed)
-            })??;
+        let mut subscriptions = organizations
+            .iter()
+            .filter_map(|Organization { json, plan }| {
+                Some((json.uuid?, plan.as_ref()?.subscription()?))
+            })
+            .collect::<HashMap<_, _>>();
+        let organizations = in_time(with_plan(context, organizations)).await?;
         let home = home(&organizations, needs_plan);
+        let organization = chosen.or_else(|| home.and_then(|home| home.uuid));
         Ok(Self {
-            organization: chosen.or_else(|| home.and_then(|home| home.uuid)),
+            organization,
             private: home.map_or(SetupPrivate::Unavailable, |home| home.private),
+            subscription: organization.and_then(|uuid| subscriptions.remove(&uuid)),
         })
     }
 
@@ -302,6 +341,23 @@ fn first_uuid(organizations: Vec<Organization>) -> Option<OrganizationUuid> {
         .into_iter()
         .next()
         .and_then(|Organization { json, plan: _ }| json.uuid)
+}
+
+/// The subscription of the organization as the server stores it.
+pub(crate) fn subscription(
+    conn: &mut DbConnection,
+    organization: OrganizationUuid,
+) -> diesel::QueryResult<Option<PlanId>> {
+    let plan = schema::plan::table
+        .inner_join(
+            schema::organization::table
+                .on(schema::plan::organization_id.eq(schema::organization::id)),
+        )
+        .filter(schema::organization::uuid.eq(organization))
+        .select(QueryPlan::as_select())
+        .first(conn)
+        .optional()?;
+    Ok(plan.as_ref().and_then(QueryPlan::subscription))
 }
 
 /// The repository that the person chose, with what the CLI says of it, if it is one that the
@@ -588,6 +644,7 @@ struct Rows {
     /// What the reader chose before, as long as they still can: on this request, or else for the
     /// same repository in a setup that waits for a payment.
     chosen: Option<JsonSetupChoice>,
+    checkouts: Vec<OAuthSetupCheckout>,
 }
 
 impl Rows {
@@ -637,6 +694,7 @@ impl Rows {
             projects,
             organizations,
             chosen,
+            checkouts: stored_checkouts(conn, reader, query_setup, now)?,
         })
     }
 }
@@ -937,6 +995,23 @@ fn newest_reports(
         }
     }
     Ok(newest)
+}
+
+/// Those of the organizations where the reader can buy a plan, with the plans that they have now.
+pub(crate) async fn buyers(
+    context: &ApiContext,
+    auth_user: &AuthUser,
+    uuids: HashSet<OrganizationUuid>,
+    now: DateTime,
+) -> Result<Vec<JsonSetupOrganization>, HttpError> {
+    let organizations = auth_conn!(context, |conn| {
+        let reader = auth_user.without_admin(conn)?;
+        Organization::read(conn, context, &reader, &[], now)
+    })?
+    .into_iter()
+    .filter(|Organization { json, plan: _ }| json.uuid.is_some_and(|uuid| uuids.contains(&uuid)))
+    .collect();
+    with_plan(context, organizations).await
 }
 
 async fn with_plan(

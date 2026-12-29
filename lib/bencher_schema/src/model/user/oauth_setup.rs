@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+
 use bencher_json::{
     DateTime, JsonOAuthListener, JsonOAuthSetup, JsonSetupChoice, JsonSetupProposal, NonEmpty,
-    OAuthAuthorizationUuid, OAuthCodeHash, OAuthListenSeconds, OAuthSetupState, ProjectUuid,
-    RepositoryKey, RepositoryUrl, ResourceName,
+    OAuthAuthorizationUuid, OAuthCodeHash, OAuthListenSeconds, OAuthSetupState, OrganizationUuid,
+    ProjectUuid, RepositoryKey, RepositoryUrl, ResourceName,
+    organization::member::OrganizationRole,
 };
 use chrono::TimeDelta;
 use diesel::{
@@ -30,6 +33,11 @@ crate::macros::typed_id::typed_id!(OAuthSetupId);
 
 /// How long a request lasts from its first press, for a code to end and another to take its place.
 const PRESSED: TimeDelta = TimeDelta::minutes(30);
+/// How long a request lasts from the first press that goes to a checkout, for the payment and then
+/// for the code.
+const PAYING: TimeDelta = TimeDelta::minutes(60);
+/// How long a checkout session can be paid. Stripe takes no less than 30 minutes, by its own clock.
+const SESSION: TimeDelta = TimeDelta::minutes(35);
 /// How long a setup says how its request ended.
 const ENDED: TimeDelta = TimeDelta::hours(1);
 /// How long a setup waits for a payment that comes late.
@@ -37,6 +45,10 @@ const CHECKOUT: TimeDelta = TimeDelta::days(7);
 /// How long a setup is kept for another request that asks for the same, which is as long as a
 /// request can last.
 const REDEEMED: TimeDelta = TimeDelta::hours(2);
+/// How many checkouts of 1 person are read beside those that can still be paid, since each one is a
+/// request to Stripe. A payment is recorded at the next setup, so hardly any stand behind as many
+/// others.
+const CHECKOUTS: usize = 8;
 
 /// What a request of the Bencher CLI proposes to set up, and what the user made of it.
 ///
@@ -60,6 +72,8 @@ pub struct QueryOAuthSetup {
     pub code_expiration: Option<DateTime>,
     /// The newest Stripe checkout session.
     pub checkout: Option<NonEmpty>,
+    /// The organization that the checkout is for. A later choice can be for another one.
+    pub checkout_organization: Option<OrganizationUuid>,
     /// The project that the code was exchanged for.
     pub project_id: Option<ProjectId>,
     pub redeemed: Option<DateTime>,
@@ -122,6 +136,104 @@ impl QueryOAuthSetup {
             .first(conn)
             .optional()?;
         Ok(choice.flatten().map(|StoredJson(choice)| choice))
+    }
+
+    /// The newest checkouts of the user, or for an `organization` its [`Self::to_checkouts`], the
+    /// newest setup first. A setup whose code was exchanged has none left, unless it went to another
+    /// organization than its checkout.
+    pub fn checkouts(
+        conn: &mut DbConnection,
+        user_id: UserId,
+        organization: Option<OrganizationUuid>,
+        now: DateTime,
+    ) -> diesel::QueryResult<Vec<OAuthSetupCheckout>> {
+        let query_setups = schema::oauth_setup::table
+            .filter(schema::oauth_setup::user_id.eq(user_id))
+            .filter(schema::oauth_setup::checkout.is_not_null())
+            .filter(schema::oauth_setup::expiration.gt(now))
+            .order(schema::oauth_setup::id.desc())
+            .select(Self::as_select())
+            .load(conn)?;
+        let left = query_setups
+            .iter()
+            .filter(|setup| setup.redeemed.is_none() || !setup.is_for_checkout());
+        Ok(if organization.is_some() {
+            Self::to_checkouts(
+                left.filter(|setup| setup.checkout_organization == organization),
+                now,
+            )
+        } else {
+            left.filter_map(Self::to_checkout).take(CHECKOUTS).collect()
+        })
+    }
+
+    /// The [`Self::to_checkouts`] of other people for the `organization`, the newest setup first.
+    pub fn checkouts_of_others(
+        conn: &mut DbConnection,
+        user_id: UserId,
+        organization: OrganizationUuid,
+        others: OtherBuyers,
+        now: DateTime,
+    ) -> diesel::QueryResult<Vec<OAuthSetupCheckout>> {
+        let leaders = schema::organization_role::table
+            .inner_join(schema::organization::table)
+            .filter(schema::organization::uuid.eq(organization))
+            .filter(schema::organization_role::role.eq(OrganizationRole::Leader))
+            .select(schema::organization_role::user_id.nullable());
+        let mut query = schema::oauth_setup::table
+            .filter(schema::oauth_setup::checkout_organization.eq(organization))
+            .filter(schema::oauth_setup::user_id.ne(user_id))
+            .filter(schema::oauth_setup::expiration.gt(now))
+            .into_boxed();
+        if others == OtherBuyers::Leaders {
+            query = query.filter(schema::oauth_setup::user_id.eq_any(leaders));
+        }
+        let query_setups = query
+            .order(schema::oauth_setup::id.desc())
+            .select(Self::as_select())
+            .load(conn)?;
+        Ok(Self::to_checkouts(query_setups.iter(), now))
+    }
+
+    /// Every checkout that can still be paid, and the newest others of each person. So no checkout
+    /// hides one that somebody can pay, and nobody's hide those of another.
+    fn to_checkouts<'a>(
+        newest_first: impl Iterator<Item = &'a Self>,
+        now: DateTime,
+    ) -> Vec<OAuthSetupCheckout> {
+        let mut people = HashMap::<Option<UserId>, usize>::new();
+        newest_first
+            .filter(|setup| {
+                let newer = people.entry(setup.user_id).or_default();
+                *newer += 1;
+                *newer <= CHECKOUTS || setup.can_be_paid(now)
+            })
+            .filter_map(Self::to_checkout)
+            .collect()
+    }
+
+    /// Whether the checkout is so new that its session can be open. The end of the row says when the
+    /// session was made, or a later time.
+    fn can_be_paid(&self, now: DateTime) -> bool {
+        self.expiration.timestamp() > (now + (CHECKOUT - SESSION)).timestamp()
+    }
+
+    /// The newest checkout of this setup.
+    pub fn to_checkout(&self) -> Option<OAuthSetupCheckout> {
+        Some(OAuthSetupCheckout {
+            authorization: self.authorization,
+            session: self.checkout.clone()?,
+            organization: self.checkout_organization?,
+        })
+    }
+
+    /// Whether the setup has a checkout for the organization that it goes to.
+    fn is_for_checkout(&self) -> bool {
+        self.checkout.is_some()
+            && self
+                .choice
+                .as_ref()
+                .is_some_and(|StoredJson(choice)| choice.organization == self.checkout_organization)
     }
 
     /// The project in the organization that another approval of the same setup made while this
@@ -215,7 +327,7 @@ impl QueryOAuthSetup {
             Some(OAuthSetupEnd::Expired) => OAuthSetupState::Ended,
             // A press ends the code of an earlier one, so a code is newer than any checkout
             None if self.code_expiration.is_some() => OAuthSetupState::Approved,
-            None if self.checkout.is_some() => OAuthSetupState::Checkout,
+            None if self.is_for_checkout() => OAuthSetupState::Checkout,
             None => OAuthSetupState::Pending,
         }
     }
@@ -248,8 +360,47 @@ impl QueryOAuthSetup {
             })
     }
 
+    /// Move the end of the request for a checkout session that is about to be made, and answer when
+    /// the session has to end, which is never after the request. Only the first one moves it. A later
+    /// one ends the request if too little of it is left.
+    ///
+    /// The setup waits for the payment from here on, so a session that is never made has moved the
+    /// end too, and no chain of presses keeps a request open.
+    pub fn begin_checkout(
+        conn: &mut DbConnection,
+        authorization: OAuthAuthorizationUuid,
+        now: DateTime,
+    ) -> diesel::QueryResult<Result<DateTime, OAuthSetupEnd>> {
+        let (query_authorization, query_setup) = match Self::open(conn, authorization, now)? {
+            Ok(open) => open,
+            Err(end) => return Ok(Err(end)),
+        };
+        let query_request = schema::oauth_authorization::table
+            .filter(schema::oauth_authorization::uuid.eq(authorization));
+        let session_end = now + SESSION;
+        let is_first = query_setup.expiration.timestamp()
+            <= (query_authorization.expiration + ENDED).timestamp();
+        if is_first {
+            diesel::update(query_request)
+                .set(schema::oauth_authorization::expiration.eq(now + PAYING))
+                .execute(conn)?;
+        } else if session_end.timestamp() > query_authorization.expiration.timestamp() {
+            diesel::update(query_request)
+                .set(schema::oauth_authorization::expiration.eq(now))
+                .execute(conn)?;
+            return Ok(Err(OAuthSetupEnd::Expired));
+        }
+        diesel::update(
+            schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
+        )
+        .set(schema::oauth_setup::expiration.eq(now + CHECKOUT))
+        .execute(conn)?;
+        Ok(Ok(session_end))
+    }
+
     /// Record what the user chose, which ends the code of an earlier press. The first press moves
-    /// the end of the request, and no later one does.
+    /// the end of the request, and no later one does. The setup keeps its checkout, also for a choice
+    /// of another organization, since it can be paid.
     pub fn press(
         conn: &mut DbConnection,
         authorization: OAuthAuthorizationUuid,
@@ -263,7 +414,8 @@ impl QueryOAuthSetup {
             Err(end) => return Ok(Err(end)),
         };
         let request_end = if query_setup.user_id.is_none() {
-            now + PRESSED
+            // One that goes to a checkout has moved it further already
+            latest(query_authorization.expiration, now + PRESSED)
         } else {
             query_authorization.expiration
         };
@@ -322,21 +474,26 @@ impl QueryOAuthSetup {
         Ok(Ok(()))
     }
 
-    /// Record the newest checkout session, which was made at `now`.
+    /// Record the newest checkout session, which was made at `now` for the organization of the choice.
     pub fn checkout(
         conn: &mut DbConnection,
         authorization: OAuthAuthorizationUuid,
         session: &NonEmpty,
         now: DateTime,
     ) -> diesel::QueryResult<Result<(), OAuthSetupEnd>> {
-        if let Err(end) = Self::open(conn, authorization, now)? {
-            return Ok(Err(end));
-        }
+        let (_, query_setup) = match Self::open(conn, authorization, now)? {
+            Ok(open) => open,
+            Err(end) => return Ok(Err(end)),
+        };
+        let organization = query_setup
+            .choice
+            .and_then(|StoredJson(choice)| choice.organization);
         diesel::update(
             schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
         )
         .set((
             schema::oauth_setup::checkout.eq(session),
+            schema::oauth_setup::checkout_organization.eq(organization),
             schema::oauth_setup::expiration.eq(now + CHECKOUT),
         ))
         .execute(conn)?;
@@ -466,6 +623,25 @@ impl QueryOAuthSetup {
     }
 }
 
+/// The checkout session of a setup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OAuthSetupCheckout {
+    pub authorization: OAuthAuthorizationUuid,
+    /// The Stripe checkout session.
+    pub session: NonEmpty,
+    /// The organization that the plan is for.
+    pub organization: OrganizationUuid,
+}
+
+/// The other people whose checkouts for an organization count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherBuyers {
+    /// Whoever can still pay.
+    All,
+    /// Whoever can record a payment.
+    Leaders,
+}
+
 /// How a request with a setup ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OAuthSetupEnd {
@@ -512,7 +688,8 @@ fn latest(left: DateTime, right: DateTime) -> DateTime {
 mod tests {
     use bencher_json::{
         DateTime, JsonSetupChoice, JsonSetupProposal, OAuthAuthorizationUuid, OAuthClientId,
-        OAuthCode, OAuthCodeHash,
+        OAuthCode, OAuthCodeHash, OAuthSetupState, OrganizationUuid,
+        organization::member::OrganizationRole,
     };
     use chrono::TimeDelta;
     use diesel::{
@@ -522,7 +699,7 @@ mod tests {
     };
     use pretty_assertions::assert_eq;
 
-    use super::{OAuthSetupEnd, OAuthSetupPromise, QueryOAuthSetup};
+    use super::{OAuthSetupEnd, OAuthSetupPromise, OtherBuyers, QueryOAuthSetup};
     use crate::{
         macros::sql::last_insert_rowid,
         model::{
@@ -586,11 +763,54 @@ mod tests {
         .unwrap()
     }
 
+    /// A second user.
+    fn create_grace(conn: &mut SqliteConnection) -> UserId {
+        create_person(conn, "Grace")
+    }
+
+    fn create_person(conn: &mut SqliteConnection, name: &str) -> UserId {
+        let person = InsertUser::new(
+            conn,
+            name.parse().unwrap(),
+            None,
+            format!("{name}@example.com").parse().unwrap(),
+            None,
+            at(0),
+        );
+        diesel::insert_into(schema::user::table)
+            .values(person)
+            .execute(conn)
+            .unwrap();
+        diesel::select(last_insert_rowid())
+            .get_result(conn)
+            .unwrap()
+    }
+
     /// A request with a setup, made at `at(0)`.
     fn propose(conn: &mut SqliteConnection) -> OAuthAuthorizationUuid {
         request()
             .insert_with_setup(conn, proposal(), at(0))
             .unwrap()
+    }
+
+    /// A checkout of the user for the organization, made at `at(1)`.
+    fn buy(
+        conn: &mut SqliteConnection,
+        user_id: UserId,
+        organization: OrganizationUuid,
+        session: &str,
+    ) {
+        let uuid = propose(conn);
+        let choice = JsonSetupChoice {
+            organization: Some(organization),
+            ..choice()
+        };
+        QueryOAuthSetup::press(conn, uuid, user_id, at(1), choice, at(1))
+            .unwrap()
+            .unwrap();
+        QueryOAuthSetup::checkout(conn, uuid, &session.parse().unwrap(), at(1))
+            .unwrap()
+            .unwrap();
     }
 
     fn press(
@@ -791,6 +1011,284 @@ mod tests {
         assert_goes_at(&mut conn, uuid, at(20) + TimeDelta::days(7));
     }
 
+    // Kills a payment that goes with a setup that is done. One for a repository stays for as long as
+    // the checkouts for the repository, so this one has none.
+    #[test]
+    fn a_redeemed_setup_without_a_repository_waits_for_its_payment() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let project_id = create_base_entities(&mut conn).project_id;
+        let uuid = propose(&mut conn);
+        let choice = JsonSetupChoice {
+            repository: None,
+            ..choice()
+        };
+        QueryOAuthSetup::press(&mut conn, uuid, user_id, at(10), choice, at(10))
+            .unwrap()
+            .unwrap();
+        QueryOAuthSetup::checkout(&mut conn, uuid, &"cs_test".parse().unwrap(), at(10))
+            .unwrap()
+            .unwrap();
+        redeem(&mut conn, uuid, project_id, at(11));
+
+        assert_goes_at(&mut conn, uuid, at(10) + TimeDelta::days(7));
+    }
+
+    // Kills a session that outlives its request, a second move of the request's end, one also for a
+    // session that was never made, and a request that stays open with too little time.
+    #[test]
+    fn a_checkout_moves_the_end_of_its_request_once() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let begin = |conn: &mut SqliteConnection, uuid, now| {
+            QueryOAuthSetup::begin_checkout(conn, uuid, now).unwrap()
+        };
+
+        let first = propose(&mut conn);
+        let later = propose(&mut conn);
+        press(&mut conn, later, user_id, at(29));
+        for (uuid, begun) in [(first, 10), (later, 58)] {
+            let end = at(begun + 60);
+            assert_eq!(begin(&mut conn, uuid, at(begun)), Ok(at(begun + 35)));
+            press(&mut conn, uuid, user_id, at(begun));
+            assert_eq!(authorization(&mut conn, uuid).expiration, end);
+
+            let last = at(begun + 25);
+            assert_eq!(begin(&mut conn, uuid, last), Ok(end));
+            press(&mut conn, uuid, user_id, last);
+            assert_eq!(authorization(&mut conn, uuid).expiration, end);
+            // The row waits for the payment from there on
+            assert_eq!(setup(&mut conn, uuid).expiration, last + TimeDelta::days(7));
+
+            let too_late = last + TimeDelta::seconds(1);
+            let ended = Err(OAuthSetupEnd::Expired);
+            assert_eq!(begin(&mut conn, uuid, too_late), ended);
+            assert!(authorization(&mut conn, uuid).is_expired(too_late));
+            assert_eq!(begin(&mut conn, uuid, too_late), ended);
+        }
+    }
+
+    // Kills a checkout that takes the organization of a later choice, or that is lost to it, one that
+    // a setup waits for although it goes elsewhere, and one that is lost with a setup that is done.
+    #[test]
+    fn a_setup_keeps_its_checkout_and_the_organization_of_it() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let project_id = create_base_entities(&mut conn).project_id;
+        let organization = OrganizationUuid::new();
+        let choose = |conn: &mut SqliteConnection, uuid, organization, now| {
+            let choice = JsonSetupChoice {
+                organization,
+                ..choice()
+            };
+            QueryOAuthSetup::press(conn, uuid, user_id, now, choice, now)
+                .unwrap()
+                .unwrap();
+        };
+        let checkouts = |conn: &mut SqliteConnection, only| {
+            QueryOAuthSetup::checkouts(conn, user_id, only, at(5))
+                .unwrap()
+                .into_iter()
+                .map(|checkout| {
+                    assert_eq!(checkout.organization, organization);
+                    checkout.session.to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+        let state = |conn: &mut SqliteConnection, uuid| {
+            let query_authorization = authorization(conn, uuid);
+            setup(conn, uuid).state(&query_authorization, at(5))
+        };
+        let mut made = Vec::new();
+        for session in ["cs_first", "cs_second", "cs_third"] {
+            let uuid = propose(&mut conn);
+            choose(&mut conn, uuid, Some(organization), at(1));
+            QueryOAuthSetup::checkout(&mut conn, uuid, &session.parse().unwrap(), at(1))
+                .unwrap()
+                .unwrap();
+            choose(&mut conn, uuid, Some(organization), at(2));
+            assert_eq!(state(&mut conn, uuid), OAuthSetupState::Checkout);
+            made.push(uuid);
+        }
+        let all = ["cs_third", "cs_second", "cs_first"];
+        assert_eq!(checkouts(&mut conn, None), all);
+
+        choose(&mut conn, made[0], None, at(3));
+        choose(&mut conn, made[1], Some(OrganizationUuid::new()), at(3));
+        for uuid in [made[0], made[1]] {
+            assert_eq!(state(&mut conn, uuid), OAuthSetupState::Pending);
+        }
+        assert_eq!(checkouts(&mut conn, None), all);
+        assert_eq!(checkouts(&mut conn, Some(organization)), all);
+        let other = Some(OrganizationUuid::new());
+        assert_eq!(checkouts(&mut conn, other), Vec::<String>::new());
+
+        // Its plan is recorded once the setup of its own organization is done
+        for uuid in made.iter().copied() {
+            redeem(&mut conn, uuid, project_id, at(4));
+        }
+        assert_eq!(checkouts(&mut conn, None), ["cs_second", "cs_first"]);
+        // The setup itself still knows it
+        let redeemed = setup(&mut conn, made[2]).to_checkout().unwrap();
+        assert_eq!(redeemed.session.as_ref(), "cs_third");
+        assert_eq!(redeemed.authorization, made[2]);
+    }
+
+    // Kills a list that asks Stripe for each checkout that the user has ever left, one that keeps the
+    // oldest, one whose checkouts for another organization leave no room, and one for an organization
+    // that leaves out a session that somebody can still pay.
+    #[test]
+    fn only_the_newest_checkouts_are_read() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let (first, second) = (OrganizationUuid::new(), OrganizationUuid::new());
+        let organizations = [[first; 15], [second; 15]].concat();
+        for (index, organization) in organizations.into_iter().enumerate() {
+            let uuid = propose(&mut conn);
+            let choice = JsonSetupChoice {
+                organization: Some(organization),
+                ..choice()
+            };
+            QueryOAuthSetup::press(&mut conn, uuid, user_id, at(1), choice, at(1))
+                .unwrap()
+                .unwrap();
+            let session = format!("cs_{index}").parse().unwrap();
+            QueryOAuthSetup::checkout(&mut conn, uuid, &session, at(1))
+                .unwrap()
+                .unwrap();
+        }
+        let ended = at(1 + 35);
+        for (only, now, newest, count) in [
+            (None, at(1), 29, 8),
+            (Some(first), before(ended), 14, 15),
+            (Some(first), ended, 14, 8),
+            (Some(second), before(ended), 29, 15),
+            (Some(second), ended, 29, 8),
+        ] {
+            let sessions = QueryOAuthSetup::checkouts(&mut conn, user_id, only, now)
+                .unwrap()
+                .into_iter()
+                .map(|checkout| checkout.session.to_string())
+                .collect::<Vec<_>>();
+            let expected = (0..count)
+                .map(|older| format!("cs_{}", newest - older))
+                .collect::<Vec<_>>();
+            assert_eq!(sessions, expected);
+        }
+    }
+
+    // Kills a list that has the user's own checkouts, those for another organization, those that have
+    // ended, or each one that the others have ever left, and one where the checkouts of 1 person hide
+    // that of another, or a session that somebody can still pay.
+    #[test]
+    fn a_leader_finds_the_checkouts_of_the_others() {
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let grace_id = create_grace(&mut conn);
+        let reader_id = UserId::default();
+        let organization_id = create_base_entities(&mut conn).organization_id;
+        let organization: OrganizationUuid = schema::organization::table
+            .filter(schema::organization::id.eq(organization_id))
+            .select(schema::organization::uuid)
+            .first(&mut conn)
+            .unwrap();
+        for leader in [user_id, grace_id] {
+            diesel::insert_into(schema::organization_role::table)
+                .values((
+                    schema::organization_role::user_id.eq(leader),
+                    schema::organization_role::organization_id.eq(organization_id),
+                    schema::organization_role::role.eq(OrganizationRole::Leader),
+                    schema::organization_role::created.eq(at(0)),
+                    schema::organization_role::modified.eq(at(0)),
+                ))
+                .execute(&mut conn)
+                .unwrap();
+        }
+        buy(&mut conn, grace_id, organization, "cs_grace");
+        for index in 0..10 {
+            buy(&mut conn, user_id, organization, &format!("cs_{index}"));
+        }
+        buy(&mut conn, user_id, OrganizationUuid::new(), "cs_elsewhere");
+
+        let mut others = |user_id, others, now| {
+            QueryOAuthSetup::checkouts_of_others(&mut conn, user_id, organization, others, now)
+                .unwrap()
+                .into_iter()
+                .map(|checkout| checkout.session.to_string())
+                .collect::<Vec<_>>()
+        };
+        let newest = |count| {
+            let newest = (0..10).rev().take(count);
+            newest
+                .map(|index| format!("cs_{index}"))
+                .collect::<Vec<_>>()
+        };
+        let and_grace = |count| [newest(count), vec!["cs_grace".to_owned()]].concat();
+        let ended = at(1 + 35);
+        let end = at(1) + TimeDelta::days(7);
+        for buyers in [OtherBuyers::All, OtherBuyers::Leaders] {
+            assert_eq!(others(grace_id, buyers, before(ended)), newest(10));
+            assert_eq!(others(grace_id, buyers, ended), newest(8));
+            assert_eq!(others(reader_id, buyers, before(ended)), and_grace(10));
+            assert_eq!(others(reader_id, buyers, before(end)), and_grace(8));
+            assert_eq!(others(user_id, buyers, before(end)), ["cs_grace"]);
+            assert_eq!(others(user_id, buyers, end), Vec::<String>::new());
+        }
+
+        // Whoever has lost the role can still pay, and cannot record it
+        diesel::delete(schema::organization_role::table)
+            .execute(&mut conn)
+            .unwrap();
+        for (buyers, expected) in [
+            (OtherBuyers::All, vec!["cs_grace".to_owned()]),
+            (OtherBuyers::Leaders, vec![]),
+        ] {
+            let found = QueryOAuthSetup::checkouts_of_others(
+                &mut conn,
+                user_id,
+                organization,
+                buyers,
+                at(1),
+            )
+            .unwrap()
+            .into_iter()
+            .map(|checkout| checkout.session.to_string())
+            .collect::<Vec<_>>();
+            assert_eq!(found, expected, "{buyers:?}");
+        }
+    }
+
+    // Kills a limit on the checkouts of all people together, which leaves out a session that somebody
+    // can still pay.
+    #[test]
+    fn many_checkouts_of_several_people_are_all_found() {
+        let mut conn = setup_test_db();
+        let organization = OrganizationUuid::new();
+        let mut sessions = Vec::new();
+        for name in ["Ada", "Grace", "Barbara", "Radia"] {
+            let user_id = create_person(&mut conn, name);
+            for index in 0..10 {
+                let session = format!("cs_{name}_{index}");
+                buy(&mut conn, user_id, organization, &session);
+                sessions.insert(0, session);
+            }
+        }
+
+        let found = QueryOAuthSetup::checkouts_of_others(
+            &mut conn,
+            UserId::default(),
+            organization,
+            OtherBuyers::All,
+            before(at(1 + 35)),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|checkout| checkout.session.to_string())
+        .collect::<Vec<_>>();
+        assert_eq!(found.len(), 40);
+        assert_eq!(found, sessions);
+    }
+
     // Kills a choice of a checkout that the user left and that comes back after they have finished
     // another setup of the repository, at once or days later, and one that is lost to a setup of
     // another repository, or to one that was finished before the checkout.
@@ -896,21 +1394,7 @@ mod tests {
             let mut conn = setup_test_db();
             let user_id = create_user(&mut conn);
             let project_id = create_base_entities(&mut conn).project_id;
-            let other = InsertUser::new(
-                &mut conn,
-                "Grace".parse().unwrap(),
-                None,
-                "grace@example.com".parse().unwrap(),
-                None,
-                at(0),
-            );
-            diesel::insert_into(schema::user::table)
-                .values(other)
-                .execute(&mut conn)
-                .unwrap();
-            let other_id = diesel::select(last_insert_rowid())
-                .get_result(&mut conn)
-                .unwrap();
+            let other_id = create_grace(&mut conn);
             let choose = |conn: &mut SqliteConnection, user_id, repository: &str, now| {
                 let uuid = request().insert_with_setup(conn, proposal(), now).unwrap();
                 let choice = JsonSetupChoice {
@@ -991,6 +1475,7 @@ mod tests {
         ] {
             let ended = rows(&mut conn, uuid);
             for written in [
+                QueryOAuthSetup::begin_checkout(&mut conn, uuid, now).map(|begun| begun.map(drop)),
                 QueryOAuthSetup::press(&mut conn, uuid, user_id, now, choice(), now),
                 QueryOAuthSetup::code(&mut conn, uuid, &code_hash, now),
                 QueryOAuthSetup::checkout(&mut conn, uuid, &"cs".parse().unwrap(), now),

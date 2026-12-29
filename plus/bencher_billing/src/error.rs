@@ -1,4 +1,4 @@
-use bencher_json::{DateTime, PlanLevel, PlanStatus};
+use bencher_json::{DateTime, NonEmpty, PlanLevel, PlanStatus};
 use bencher_license::LicenseError;
 use stripe_billing::{Subscription, SubscriptionId};
 use stripe_checkout::CheckoutSession;
@@ -6,6 +6,7 @@ use stripe_payment::PaymentMethodId;
 use stripe_product::PriceId;
 use stripe_shared::{Customer, CustomerId};
 use thiserror::Error;
+use tokio::time::error::Elapsed;
 
 /// Why a request to Stripe failed, or what it answered cannot be used.
 ///
@@ -52,6 +53,10 @@ pub enum BillingCause {
     NoCheckoutUrl(Box<CheckoutSession>),
     #[error("Failed to to find checkout session subscription: {0:?}")]
     NoSubscription(Box<CheckoutSession>),
+    #[error("Failed to read checkout session status: {0:?}")]
+    CheckoutStatus(Box<CheckoutSession>),
+    #[error("Stripe refused to expire the open checkout session {0}")]
+    NotExpired(NonEmpty),
 
     #[error("Failed to cast integer: {0}")]
     IntError(#[from] std::num::TryFromIntError),
@@ -61,6 +66,8 @@ pub enum BillingCause {
     IdempotencyKey(#[from] stripe::IdempotentKeyError),
     #[error("Email collision: {0:#?} {1:#?}")]
     EmailCollision(Box<Customer>, Vec<Customer>),
+    #[error("Stripe took too long to make a customer: {0}")]
+    CustomerTimeout(#[from] Elapsed),
     #[error("Failed to find price: {0}")]
     PriceNotFound(String),
     #[error("Multiple subscriptions: {0:#?} {1:#?}")]

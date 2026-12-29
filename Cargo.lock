@@ -175,6 +175,7 @@ name = "api_checkout"
 version = "0.6.24"
 dependencies = [
  "bencher_api_tests",
+ "bencher_billing",
  "bencher_endpoint",
  "bencher_json",
  "bencher_otel",
@@ -225,6 +226,7 @@ version = "0.6.24"
 dependencies = [
  "async-trait",
  "bencher_api_tests",
+ "bencher_billing",
  "bencher_cimd",
  "bencher_egress",
  "bencher_endpoint",
@@ -987,14 +989,17 @@ dependencies = [
  "bencher_json",
  "bencher_license",
  "chrono",
+ "hex",
  "literally",
  "pretty_assertions",
  "rand 0.10.4",
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
+ "url",
  "uuid",
 ]
 

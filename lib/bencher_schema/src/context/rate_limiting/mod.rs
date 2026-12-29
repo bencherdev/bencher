@@ -178,6 +178,8 @@ pub enum RateLimitingError {
     UserInvites(bencher_rate_limiter::Interval),
     #[error("Too many repository reads for user. Please, try again in {0} seconds.")]
     UserRepositoryReads(u64),
+    #[error("Too many checkouts for user. Please, try again in {0} seconds.")]
+    UserCheckouts(u64),
 
     #[error("Too many refused requests for OAuth credential per {0}. Please, try again later.")]
     OAuthRefusals(bencher_rate_limiter::Interval),
@@ -216,6 +218,7 @@ impl RateLimitingError {
             | Self::UserOrganizations(_)
             | Self::UserInvites(_)
             | Self::UserRepositoryReads(_)
+            | Self::UserCheckouts(_)
             | Self::OAuthRefusals(_)
             | Self::CiExchanges(_) => ErrorCode::RateLimited,
         }
@@ -586,6 +589,10 @@ impl RateLimiting {
     /// Charge a user for a read of a repository that they name, before the server asks GitHub.
     pub fn repository_read(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
         self.user.reserve_repository_read(user_uuid)
+    }
+
+    pub fn setup_checkout(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
+        self.user.reserve_checkout(user_uuid)
     }
 
     /// Charge a request of a project key or a CI token to its project, whose credentials share 1

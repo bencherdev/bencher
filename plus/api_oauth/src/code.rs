@@ -15,15 +15,17 @@ use bencher_schema::{
 };
 use dropshot::{Body, HttpError, Path, RequestContext, endpoint};
 use http::Response;
+use slog::Logger;
 
 use crate::{
     authorization::{NOT_FOUND, OAuthAuthorizationParams, answer, ended, not_recorded, with_setup},
+    checkout::{EarlierCheckout, log_lost},
     judge::place,
 };
 
 const NEEDS_A_SESSION: &str =
     "Only a browser session can get a new code for a setup. Sign in to get one.";
-const PRESSED_AGAIN: &str =
+pub(crate) const PRESSED_AGAIN: &str =
     "The setup was approved again with other choices, and has a newer answer than this one";
 
 #[endpoint {
@@ -41,8 +43,8 @@ pub async fn oauth_code_options(
 /// Make a new code for a setup
 ///
 /// Make another code for a setup that the user of the session has approved, in place of any code
-/// that it has, as long as its request is open. The choices are judged again. The response is where
-/// to send the browser.
+/// that it has, as long as its request is open. The choices are judged again, and a checkout that
+/// nobody has to pay any more ends. The response is where to send the browser.
 /// It needs no new sign-in, since the setup keeps the one of its approval.
 #[endpoint {
     method = POST,
@@ -60,10 +62,11 @@ pub async fn oauth_code_post(
         return Err(api_error(ErrorCode::SessionRequired, NEEDS_A_SESSION));
     }
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();
-    post_inner(context, authorization, &auth_user).await
+    post_inner(&rqctx.log, context, authorization, &auth_user).await
 }
 
 async fn post_inner(
+    log: &Logger,
     context: &ApiContext,
     authorization: OAuthAuthorizationUuid,
     auth_user: &AuthUser,
@@ -78,9 +81,18 @@ async fn post_inner(
         return Err(ended(end));
     }
     let StoredJson(choice) = query_setup.choice.as_ref().ok_or_else(not_found)?;
-    if let Err(refusal) = place(context, auth_user, &query_setup, choice, now).await? {
-        return Err(refusal.into_http_error(context));
-    }
+    let judged = match place(context, auth_user, &query_setup, choice, now).await? {
+        Ok(judged) => judged,
+        Err(refusal) => {
+            log_lost(log, context, auth_user, &query_setup, now).await;
+            return Err(refusal.into_http_error(context));
+        },
+    };
+    // The plan can be from elsewhere, and a checkout still open
+    EarlierCheckout::read(context, auth_user, &query_setup, now)
+        .await?
+        .leave(log, context, auth_user, judged.paying(), now)
+        .await?;
 
     let code = OAuthCode::generate();
     let code_hash = OAuthCodeHash::from(&code);

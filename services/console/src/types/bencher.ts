@@ -4119,6 +4119,18 @@ export interface JsonSession {
 	expiration: string;
 }
 
+/** The checkout of a plan that a setup needs. */
+export interface JsonSetupCheckout {
+	/** The Stripe checkout session. */
+	session: NonEmpty;
+	/** The organization that the plan is for. */
+	organization: Uuid;
+	/** Whether the reader has paid, and the subscription has not ended since. */
+	paid: boolean;
+	/** Whether the organization has a plan. */
+	recorded: boolean;
+}
+
 export enum SetupCiAccess {
 	/** A job of the repository gets a token with no key. */
 	Granted = "granted",
@@ -4255,6 +4267,11 @@ export interface JsonSetupOptions {
 	new_name: ResourceName;
 	/** What is selected at first. */
 	selected: JsonSetupChoice;
+	/**
+	 * A checkout that the reader has paid and whose plan is not recorded yet, also one of another
+	 * setup of theirs, or else the one of this setup.
+	 */
+	checkout?: JsonSetupCheckout;
 	/** Whether this server sells plans. */
 	plans: boolean;
 }

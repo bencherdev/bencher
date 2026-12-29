@@ -14,7 +14,8 @@ mod products;
 pub mod stripe_stub;
 
 pub use biller::{
-    Attachment, Biller, HeldLicense, LicenseTerm, LicensedPlan, MeteredPlanBilling, PlanId,
+    Attachment, Biller, CheckoutReturn, CheckoutSession, CheckoutStatus, HeldLicense, LicenseTerm,
+    LicensedPlan, MeteredPlanBilling, PlanId,
 };
 pub use error::{
     AttachError, AttachRefusal, BillingCause, BillingError, LicenseTermError, PlanItemError,

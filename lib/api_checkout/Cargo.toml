@@ -9,6 +9,8 @@ publish = false
 [features]
 default = []
 plus = [
+    "dep:bencher_billing",
+    "bencher_billing/plus",
     "dep:bencher_rbac",
     "dep:dropshot",
     "bencher_endpoint/plus",
@@ -20,6 +22,7 @@ sentry = ["dep:sentry", "bencher_schema/sentry"]
 otel = ["dep:bencher_otel", "bencher_endpoint/otel", "bencher_schema/otel"]
 
 [dependencies]
+bencher_billing = { workspace = true, optional = true }
 bencher_endpoint = { workspace = true, optional = true }
 bencher_json = { workspace = true, optional = true, features = [
     "server",
