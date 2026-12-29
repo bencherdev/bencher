@@ -3,7 +3,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use bencher_json::{OAuthAccessToken, OAuthRefreshToken, UserUuid};
+use bencher_json::{
+    OAuthAccessToken, OAuthRefreshToken, PROD_BENCHER_API_URL_STR, PROD_BENCHER_URL_STR, UserUuid,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
@@ -69,6 +71,10 @@ pub enum AuthError {
         host: String,
         err: bencher_json::ValidError,
     },
+    #[error(
+        "The server at {host} names {PROD_BENCHER_URL_STR} as its Bencher Console, which is only for Bencher Cloud at {PROD_BENCHER_API_URL_STR}, so the CLI did not sign in. Check `--host` or `BENCHER_HOST`. If the server is yours, set `console.url` in its config to its own Bencher Console."
+    )]
+    CloudConsole { host: String },
     #[error("Failed to find who signed in to {host}: {err}")]
     User {
         host: String,
@@ -90,6 +96,7 @@ impl AuthError {
             Self::Stdin(..) | Self::BadCode => CliCode::Cli(CliErrorCode::SignInCodeInvalid),
             Self::Console { err, .. } | Self::User { err, .. } => crate::code::client_code(err),
             Self::ConsoleUrl { .. } => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
+            Self::CloudConsole { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
         }
     }
 }
