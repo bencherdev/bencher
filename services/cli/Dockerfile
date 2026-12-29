@@ -1,5 +1,5 @@
 # https://hub.docker.com/_/rust
-FROM rust:1.100.1-bookworm AS builder
+FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 
 RUN apt-get update \
     && apt-get install -y \
@@ -10,7 +10,11 @@ RUN apt-get update \
 
 WORKDIR /tmp/mold
 ARG MOLD_VERSION
-RUN curl -L --retry 10 --silent --show-error https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz | tar -C /usr/local --strip-components=1 -xzf -
+COPY docker/checksums/mold.sha256 mold.sha256
+RUN MOLD_ARCHIVE="mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz" \
+    && curl -L --fail --retry 10 --silent --show-error -O "https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/${MOLD_ARCHIVE}" \
+    && sha256sum --check --ignore-missing mold.sha256 \
+    && tar -C /usr/local --strip-components=1 -xzf "${MOLD_ARCHIVE}"
 RUN "$(realpath /usr/bin/ld)" != /usr/local/bin/mold && sudo ln -sf /usr/local/bin/mold "$(realpath /usr/bin/ld)"; true
 
 WORKDIR /usr/src/bencher/.cargo
@@ -78,6 +82,7 @@ RUN cargo init --bin gen_installer
 RUN cargo init --bin gen_pkg
 RUN cargo init --bin gen_notes
 RUN cargo init --bin gen_types
+RUN cargo init --bin lint_docker
 RUN cargo init --bin merge_tests
 RUN cargo init --bin test_api
 RUN cargo init --bin test_console
@@ -104,7 +109,7 @@ COPY services/cli/Cargo.toml Cargo.toml
 RUN cargo build --release -p bencher_cli
 
 # https://github.com/GoogleContainerTools/distroless/blob/main/cc/README.md
-FROM gcr.io/distroless/cc-debian12
+FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa
 
 COPY --from=builder /usr/src/bencher/target/release/bencher /usr/bin/bencher
 

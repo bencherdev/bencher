@@ -13,7 +13,7 @@ if [[ "$(uname -m)" == "aarch64" ]]; then
     PROFILE="--profiling"
 fi
 
-wasm-pack build ../../lib/bencher_valid --target web "$PROFILE" --no-default-features --features "wasm$PLUS"
+wasm-pack build ../../lib/bencher_valid --target web "$PROFILE" "$@" --no-default-features --features "wasm$PLUS"
 
 # wasm-pack copies over the LICENSE.md file
 # https://github.com/rustwasm/wasm-pack/issues/407

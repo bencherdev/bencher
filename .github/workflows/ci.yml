@@ -51,6 +51,7 @@ jobs:
               - 'plus/**'
               - 'services/api/**'
               - 'docker/bench.Dockerfile'
+              - 'docker/checksums/**'
               - 'services/cli/**'
               - 'services/runner/**'
               - 'tasks/**'
@@ -516,6 +517,7 @@ jobs:
       litestream-version: "0.5.17"
       cargo-chef-version: "0.1.77"
       sccache-version: "0.16.0"
+      wasm-pack-version: "0.12.1"
       is-fork: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

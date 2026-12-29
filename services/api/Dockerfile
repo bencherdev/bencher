@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # https://hub.docker.com/_/rust
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS base
 
@@ -13,7 +13,11 @@ RUN apt-get update \
 
 WORKDIR /tmp/mold
 ARG MOLD_VERSION
-RUN curl -L --retry 10 --silent --show-error https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz | tar -C /usr/local --strip-components=1 -xzf -
+COPY docker/checksums/mold.sha256 mold.sha256
+RUN MOLD_ARCHIVE="mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz" \
+    && curl -L --fail --retry 10 --silent --show-error -O "https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/${MOLD_ARCHIVE}" \
+    && sha256sum --check --ignore-missing mold.sha256 \
+    && tar -C /usr/local --strip-components=1 -xzf "${MOLD_ARCHIVE}"
 RUN "$(realpath /usr/bin/ld)" != /usr/local/bin/mold && sudo ln -sf /usr/local/bin/mold "$(realpath /usr/bin/ld)"; true
 
 # cargo-chef caches the dependency build as its own layer; sccache caches each crate's
@@ -36,9 +40,11 @@ FROM base AS litestream
 WORKDIR /tmp/litestream
 ARG LITESTREAM_VERSION
 ARG TARGETARCH
+COPY docker/checksums/litestream.sha256 litestream.sha256
 RUN LITESTREAM_ARCH=$(case "${TARGETARCH}" in amd64) echo "x86_64" ;; arm64) echo "arm64" ;; *) echo "${TARGETARCH}" ;; esac) && \
     LITESTREAM_BIN="litestream-${LITESTREAM_VERSION}-linux-${LITESTREAM_ARCH}" && \
     wget "https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/${LITESTREAM_BIN}.tar.gz" && \
+    sha256sum --check --ignore-missing litestream.sha256 && \
     tar -xzf "${LITESTREAM_BIN}.tar.gz"
 
 FROM chef AS builder

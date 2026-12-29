@@ -215,6 +215,9 @@ When adding a new crate, update all four `Dockerfile`s:
 - [`services/api/Dockerfile`](./services/api/Dockerfile) copies the whole workspace (`COPY . .`), so it usually needs no change
 - [`services/cli/Dockerfile`](./services/cli/Dockerfile), [`services/console/Dockerfile`](./services/console/Dockerfile), and [`docker/bench.Dockerfile`](./docker/bench.Dockerfile) stub out unused workspace members with `cargo init --lib`, so each needs a stub line for the new crate
 
+A Dockerfile names each image that it reads by its digest, and the command after a download checks its SHA-256: `curl <url> && sha256sum --check <sums> && <use>`. `cargo lint-docker`, which Lint runs, fails on one that does not.
+The sums are in `docker/checksums`, one file for each tool (`services/otel-collector` holds its own), beside the name of the archive. The name has the version in it, so a new version of a tool needs its sums there first, one for each architecture that is built, or the build stops with `no file was verified`. Take them from the publisher's release, not from the build that failed.
+
 ## CI Path Filters
 
 When adding a new crate or changing crate dependencies, update the path filters in `.github/workflows/ci.yml` (`changes` job) for any affected filter (`rust`, `cli`, `runner`, `console`, `action`, `docker`, `nix`).
