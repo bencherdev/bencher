@@ -11,7 +11,8 @@ use bencher_api_tests::{TestServer, TestUser, helpers::seed_token, session_cooki
 use bencher_json::{
     DateTime, JsonUser, JsonUserKeyCreated, SessionToken, UserKey, UserUuid, user::JsonUsers,
 };
-use diesel::RunQueryDsl as _;
+use bencher_schema::schema;
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
 use serde_json::json;
 
@@ -231,32 +232,32 @@ async fn users_update_slug() {
     assert_eq!(new_slug, "new-user-slug");
 }
 
-// PATCH /v0/users/{user} - non-admin cannot set admin flag
+// Fails if a user who is no server admin can send the admin or the locked field for themselves in a
+// fresh session, or if the answer names the wrong field.
 #[tokio::test]
-async fn users_update_admin_forbidden() {
-    let server = TestServer::new().await;
-    let _admin = server.signup("Admin", "adminupd@example.com").await;
-    let user = server.signup("Test User", "useradmin@example.com").await;
+async fn users_update_admin_and_locked_server_admin_only() {
+    let (server, admin, user) = setup_admin_and_user().await;
 
-    let body = serde_json::json!({
-        "admin": true
-    });
+    for field in ["admin", "locked"] {
+        let resp = server
+            .client
+            .patch(server.api_url(&format!("/v0/users/{}", user.slug)))
+            .headers(server.fresh_session(&user))
+            .json(&json!({ "name": "Renamed", field: true }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{field}");
+        let error: serde_json::Value = resp.json().await.expect("Failed to parse the error");
+        assert_eq!(error["error_code"], "not_a_server_admin", "{error}");
+        let message = error["message"].as_str().expect("No message");
+        assert!(message.contains(&format!("`{field}`")), "{message}");
 
-    let user_slug: &str = user.slug.as_ref();
-    let resp = server
-        .client
-        .patch(server.api_url(&format!("/v0/users/{}", user_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    // Non-admin cannot set admin flag
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let viewed = view_user(&server, &admin, &user).await;
+        assert_eq!(viewed.name, user.name, "{field}");
+        assert!(!viewed.admin, "{field}");
+        assert!(!viewed.locked, "{field}");
+    }
 }
 
 // PATCH /v0/users/{user} - updating name does NOT revoke tokens
@@ -404,6 +405,39 @@ async fn users_update_admin_and_locked_resend_allowed() {
     let body = serde_json::json!({ "admin": false, "locked": true });
     let status = patch_user(&server, admin_key.as_ref(), &user, &body).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+// Fails if an update that resends the admin and locked values it read writes them over a change made
+// since, which gives a demoted user their power back or unlocks a locked one.
+#[tokio::test]
+async fn users_update_resend_never_undoes_a_newer_change() {
+    let (server, admin, user) = setup_admin_and_user().await;
+    let target = schema::user::table.filter(schema::user::uuid.eq(user.uuid));
+    diesel::update(target)
+        .set(schema::user::admin.eq(true))
+        .execute(&mut server.db_conn())
+        .expect("Failed to make the user an admin");
+
+    let body = serde_json::json!({ "name": "Renamed", "admin": true, "locked": false });
+    let mut writer = server.hold_the_writer().await;
+    let (status, ()) = tokio::join!(
+        patch_user_in_session(&server, &admin, &user, &body),
+        async {
+            // The update has read the user, and waits to write.
+            writer.until_queued(1).await;
+            diesel::update(target)
+                .set((schema::user::admin.eq(false), schema::user::locked.eq(true)))
+                .execute(writer.conn())
+                .expect("Failed to demote and lock the user");
+            drop(writer);
+        }
+    );
+    assert_eq!(status, StatusCode::OK);
+
+    let user = view_user(&server, &admin, &user).await;
+    assert_eq!(user.name.as_ref(), "Renamed");
+    assert!(!user.admin, "a demoted user is an admin again");
+    assert!(user.locked, "a locked user is unlocked");
 }
 
 // Fails if locking a user leaves any of their sessions to work again once they are unlocked,

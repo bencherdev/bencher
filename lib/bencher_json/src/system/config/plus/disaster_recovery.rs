@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bencher_valid::{Sanitize, Secret};
+use bencher_valid::{Sanitize, Secret, sanitize_url};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,24 @@ impl JsonCheckpoint {
 
 impl Sanitize for JsonDisasterRecovery {
     fn sanitize(&mut self) {
-        self.replica.sanitize();
+        let Self {
+            replica,
+            snapshot:
+                None
+                | Some(JsonSnapshot {
+                    interval: _,
+                    retention: _,
+                }),
+            validation: None | Some(JsonValidation { interval: _ }),
+            checkpoint:
+                None
+                | Some(JsonCheckpoint {
+                    interval: _,
+                    min_page_count: _,
+                    truncate_page_n: _,
+                }),
+        } = self;
+        replica.sanitize();
     }
 }
 
@@ -95,10 +112,24 @@ pub enum JsonReplica {
 impl Sanitize for JsonReplica {
     fn sanitize(&mut self) {
         match self {
-            Self::File { .. } => {},
+            Self::File {
+                path: _,
+                sync_interval: _,
+            } => {},
             Self::S3 {
-                secret_access_key, ..
-            } => secret_access_key.sanitize(),
+                bucket: _,
+                path: _,
+                endpoint,
+                region: _,
+                access_key_id: _,
+                secret_access_key,
+                sync_interval: _,
+            } => {
+                if let Some(endpoint) = endpoint {
+                    sanitize_url(endpoint);
+                }
+                secret_access_key.sanitize();
+            },
         }
     }
 }
@@ -107,7 +138,7 @@ impl Sanitize for JsonReplica {
 mod db {
     use std::path::PathBuf;
 
-    use bencher_valid::Secret;
+    use bencher_valid::{Secret, without_credentials};
     use serde::Serialize;
 
     use crate::system::config::LogLevel;
@@ -250,7 +281,8 @@ mod db {
                 } => Self::S3 {
                     bucket,
                     path,
-                    endpoint,
+                    // Litestream logs its endpoint, and signs its requests with the access key.
+                    endpoint: endpoint.map(without_credentials),
                     region,
                     access_key_id,
                     secret_access_key,
@@ -455,6 +487,34 @@ mod db {
   }
 }"#
         );
+    }
+
+    // Kills a config that gives Litestream the user name or the password of its endpoint, and one
+    // that changes an endpoint without them.
+    #[test]
+    fn litestream_gets_no_endpoint_credentials() {
+        for (configured, given) in [
+            (
+                "https://muriel:hunter2@s3.example.com",
+                "https://s3.example.com/",
+            ),
+            ("https://s3.example.com", "https://s3.example.com"),
+            ("localhost:9000", "localhost:9000"),
+        ] {
+            let LitestreamReplica::S3 { endpoint, .. } = JsonReplica::S3 {
+                bucket: "bucket".to_owned(),
+                path: None,
+                endpoint: Some(configured.to_owned()),
+                region: None,
+                access_key_id: "access_key_id".to_owned(),
+                secret_access_key: "secret_access_key".parse().unwrap(),
+                sync_interval: None,
+            }
+            .into() else {
+                panic!("expected S3")
+            };
+            assert_eq!(endpoint.as_deref(), Some(given));
+        }
     }
 
     #[test]

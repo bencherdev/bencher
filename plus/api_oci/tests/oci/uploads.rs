@@ -12,10 +12,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
-use bencher_api_tests::oci::compute_digest;
+use bencher_api_tests::oci::{compute_digest, oci_error_codes};
 use bencher_api_tests::{TestServer, TestUser};
 use bencher_token::OciAction;
-use http::StatusCode;
+use http::{Method, StatusCode};
 
 /// Helper to extract session ID from Location header
 fn extract_session_id(location: &str) -> Option<String> {
@@ -939,6 +939,45 @@ async fn upload_cancel() {
     assert_eq!(check_resp.status(), StatusCode::NOT_FOUND);
 }
 
+// An upload belongs to the project that it was started in. Kills a request that finds it, or ends
+// it, under the name of another project or of none.
+#[tokio::test]
+async fn upload_of_another_project() {
+    const BLOB: &[u8] = b"the bytes of the upload";
+
+    let server = TestServer::new().await;
+    let user = server.signup("Own User", "uploadown@example.com").await;
+    let org = server.create_org(&user, "Own Org").await;
+    let project = server.create_project(&user, &org, "Own Project").await;
+    let other = server.create_project(&user, &org, "Other Project").await;
+    let token = server.oci_push_token(&user, &project);
+    let upload = start_upload(&server, project.slug.as_ref(), &token).await;
+    let session_id = extract_session_id(&upload).expect("Invalid location format");
+    let digest = compute_digest(BLOB);
+
+    for name in [other.slug.as_ref(), "missing-project"] {
+        for (method, query) in [
+            (Method::GET, String::new()),
+            (Method::PATCH, String::new()),
+            (Method::PUT, format!("?digest={digest}")),
+            (Method::DELETE, String::new()),
+        ] {
+            let path = format!("/v2/{name}/blobs/uploads/{session_id}{query}");
+            let resp = server
+                .client
+                .request(method.clone(), server.api_url(&path))
+                .send()
+                .await
+                .expect("Request failed");
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{method} {path}");
+            let codes = oci_error_codes(resp).await;
+            assert_eq!(codes, ["BLOB_UPLOAD_UNKNOWN"], "{method} {path}");
+        }
+    }
+
+    finish_upload(&server, &upload, BLOB, BLOB).await;
+}
+
 // Upload to a cancelled session should return 404
 #[tokio::test]
 async fn upload_to_cancelled_session() {
@@ -1130,7 +1169,7 @@ async fn upload_session_options() {
     let resp = server
         .client
         .request(
-            reqwest::Method::OPTIONS,
+            Method::OPTIONS,
             server.api_url("/v2/test-project/blobs/uploads/some-session-id"),
         )
         .send()

@@ -6,10 +6,13 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{TestClock, TestProject, TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{
+    TestClock, TestProject, TestServer, TestServerOptions, TestUser, helpers::set_visibility,
+};
 use bencher_json::{
     ArtifactUuid, DateTime, JobStatus, JobUuid, JsonArtifact, JsonArtifactUpload, JsonClaimedJob,
     JsonJob, JsonReport, PollTimeout, Priority, ReportUuid, Sha256, SpecUuid, Timeout,
+    project::Visibility,
     runner::{JsonFailedArtifact, JsonIterationOutput, JsonReady, JsonRunnerMetadata},
 };
 use bencher_schema::{
@@ -621,6 +624,39 @@ async fn a_token_is_refused_outside_its_execution() {
     let (status, body) = lab.start(&token, job.report, 0, "a.bin", 1).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "after it expires: {body}");
     assert_eq!(lab.rows(job.report), Vec::new(), "no row was written");
+}
+
+// Fails if a token tells a private project that is not its job's from one that does not exist.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_finds_no_private_project_but_its_own() {
+    let (lab, mut runner) = lab("strangers", None).await;
+    let job = lab.job(&["a.bin"], 1);
+    let claimed = runner.claim().await;
+    runner.running().await;
+    let token = claimed_artifacts(&claimed).token.as_ref();
+    let org = lab.server.create_org(&lab.user, "Stranger Org").await;
+    let stranger = lab
+        .server
+        .create_project(&lab.user, &org, "Stranger Project")
+        .await;
+    let start = async |project: &str| {
+        let url = format!("/v0/projects/{project}/reports/{}/uploads", job.report);
+        let request = lab.server.client.post(lab.server.api_url(&url));
+        let new = serde_json::json!({ "iteration": 0, "path": "a.bin", "size": 1 });
+        let (status, body) = send(token, request.json(&new)).await;
+        let mut body = parse::<serde_json::Value>(&body.replace(project, "project"));
+        body["request_id"].take();
+        (status, body)
+    };
+    let slug: &str = stranger.slug.as_ref();
+
+    let (status, body) = start(slug).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a public project: {body}");
+
+    set_visibility(&lab.server, &stranger, Visibility::Private);
+    let missing = start("missing-project").await;
+    assert_eq!(missing.0, StatusCode::NOT_FOUND, "{}", missing.1);
+    assert_eq!(start(slug).await, missing);
 }
 
 // Fails if the token outlives its execution's end.

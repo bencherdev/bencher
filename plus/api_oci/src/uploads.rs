@@ -36,12 +36,13 @@ use crate::blobs::UPLOADS_REF;
 use crate::error::storage_error;
 use crate::response::{DOCKER_CONTENT_DIGEST, DOCKER_UPLOAD_UUID, oci_cors_headers};
 use crate::route::RepositoryPath;
+use bencher_json::ProjectUuid;
 use bencher_json::oci::{OCI_ERROR_BLOB_UPLOAD_INVALID, OCI_ERROR_BLOB_UPLOAD_UNKNOWN};
 use bencher_oci_storage::{
-    Digest, OciStorageError, PhaseOutcome, UploadId, UploadPhase, UploadPhaseTimer,
+    Digest, OciStorageError, PhaseOutcome, UploadId, UploadPhase, UploadPhaseTimer, UploadSession,
     UploadWriteError,
 };
-use bencher_schema::context::ApiContext;
+use bencher_schema::{context::ApiContext, model::project::QueryProject};
 use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext, StreamingBody};
 use http::Response;
 use serde::Deserialize;
@@ -106,6 +107,29 @@ impl From<UploadWriteError<HttpError>> for UploadError {
     }
 }
 
+/// The upload that a request names, and its project
+///
+/// The session ID is the credential, so no answer before it is verified depends on the project.
+/// A missing project has no session, so it answers as a project without this one.
+async fn open_session(
+    context: &ApiContext,
+    repository: &RepositoryPath,
+    upload_id: &UploadId,
+) -> Result<(QueryProject, UploadSession), HttpError> {
+    let project = resolve_project(context, &repository.project).await.ok();
+    let project_uuid = project
+        .as_ref()
+        .map_or_else(ProjectUuid::new, |project| project.uuid);
+    let session = context
+        .oci_storage()
+        .upload_session(upload_id, &project_uuid)
+        .await
+        .map_err(storage_error)?;
+    project
+        .map(|project| (project, session))
+        .ok_or_else(|| storage_error(OciStorageError::UploadNotFound(upload_id.to_string())))
+}
+
 /// Get upload status
 pub(crate) async fn upload_status(
     rqctx: RequestContext<ApiContext>,
@@ -124,22 +148,12 @@ pub(crate) async fn upload_status(
 
     let repository_name = repository.to_string();
 
-    // Resolve project for stable storage paths
-    let project = resolve_project(context, &repository.project).await?;
-    let project_uuid = project.uuid;
-
     // Parse upload ID
     let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
 
-    // Get storage
-    let storage = context.oci_storage();
-
     // Load the upload, which must belong to this project
-    let size = storage
-        .upload_session(&upload_id, &project_uuid)
-        .await
-        .map_err(storage_error)?
-        .offset();
+    let (_project, session) = open_session(context, &repository, &upload_id).await?;
+    let size = session.offset();
 
     // Build 204 No Content response with Range header (OCI spec)
     let location = format!("/v2/{repository_name}/blobs/uploads/{upload_id}");
@@ -201,25 +215,18 @@ async fn append_chunk(
 
     let repository_name = repository.to_string();
 
-    // Resolve project for stable storage paths
-    let project = resolve_project(context, &repository.project).await?;
-    let project_uuid = project.uuid;
+    // Parse upload ID
+    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
+
+    // Load the upload, which must belong to this project, for its committed size
+    let (project, session) = open_session(context, repository, &upload_id).await?;
+    let current_size = session.offset();
 
     // Check bandwidth limit before transfer
     let (org_uuid, owner) = check_upload_bandwidth(context, &project).await?;
 
-    // Parse upload ID
-    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
-
     // Get storage
     let storage = context.oci_storage();
-
-    // Load the upload, which must belong to this project, for its committed size
-    let session = storage
-        .upload_session(&upload_id, &project_uuid)
-        .await
-        .map_err(storage_error)?;
-    let current_size = session.offset();
 
     // Parse Content-Range header upfront (before streaming) if present
     // Content-Range format can be:
@@ -394,25 +401,18 @@ async fn complete_upload(
 
     let repository_name = repository.to_string();
 
-    // Resolve project for stable storage paths
-    let project = resolve_project(context, &repository.project).await?;
-    let project_uuid = project.uuid;
-
-    // Check bandwidth limit before transfer
-    let (org_uuid, owner) = check_upload_bandwidth(context, &project).await?;
-
     // Parse upload ID and expected digest
     let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
     let expected_digest: Digest = crate::error::parse_digest(&query.digest)?;
 
+    // Load the upload, which must belong to this project
+    let (project, session) = open_session(context, repository, &upload_id).await?;
+
+    // Check bandwidth limit before transfer
+    let (org_uuid, owner) = check_upload_bandwidth(context, &project).await?;
+
     // Get storage
     let storage = context.oci_storage();
-
-    // Load the upload, which must belong to this project
-    let session = storage
-        .upload_session(&upload_id, &project_uuid)
-        .await
-        .map_err(storage_error)?;
 
     // Stream optional final data to storage and complete with digest verification.
     // On error, cancel the upload session to avoid orphaned state: a session
@@ -476,24 +476,15 @@ pub(crate) async fn upload_cancel(
     // Apply public rate limiting based on IP
     apply_public_rate_limit(&rqctx.log, context, &rqctx)?;
 
-    // Resolve project for stable storage paths
-    let project = resolve_project(context, &repository.project).await?;
-    let project_uuid = project.uuid;
-
     // Parse upload ID
     let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
 
-    // Get storage
-    let storage = context.oci_storage();
-
     // Validate upload belongs to this project
-    storage
-        .validate_upload_repository(&upload_id, &project_uuid)
-        .await
-        .map_err(storage_error)?;
+    let (_project, _session) = open_session(context, &repository, &upload_id).await?;
 
     // Cancel the upload
-    storage
+    context
+        .oci_storage()
         .cancel_upload(&upload_id)
         .await
         .map_err(storage_error)?;

@@ -73,25 +73,22 @@ async fn get_inner(
     auth_user: &AuthUser,
 ) -> Result<JsonConsoleProject, HttpError> {
     auth_conn!(context, |conn| {
-        let query_project = QueryProject::from_resource_id(conn, &path_params.project)?;
+        // A public project is open to every signed in reader, member or not.
+        let query_project = QueryProject::is_allowed_view(
+            conn,
+            &context.rbac,
+            #[cfg(feature = "plus")]
+            &context.rate_limiting,
+            &path_params.project,
+            auth_user,
+        )?;
         // Permissions come from the roles the token loaded, so they cost no statement.
         let allowed = |permission| {
-            query_project
-                .try_allowed(&context.rbac, auth_user, permission)
-                .is_ok()
+            QueryProject::is_permitted(Some(&query_project), &context.rbac, auth_user, permission)
         };
-        // A public project is open to every signed in reader, member or not.
-        let view = query_project.is_public() || allowed(Permission::View);
-        if !view {
-            return Err(query_project
-                .auth_state_authenticated()
-                .auth_error(&path_params.project, Permission::View));
-        }
-        #[cfg(feature = "plus")]
-        context.rate_limiting.project_request(query_project.uuid)?;
 
         let permissions = JsonConsolePermissions {
-            view,
+            view: true,
             create: allowed(Permission::Create),
             edit: allowed(Permission::Edit),
             delete: allowed(Permission::Delete),

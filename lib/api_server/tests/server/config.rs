@@ -2,6 +2,8 @@
 //! Integration tests for server config endpoints.
 
 use bencher_api_tests::TestServer;
+#[cfg(feature = "plus")]
+use bencher_api_tests::{LogCapture, bearer};
 use bencher_json::system::config::JsonConsole;
 use http::StatusCode;
 
@@ -67,8 +69,9 @@ async fn config_get_as_admin() {
     assert_eq!(config["security"]["secret_key"], REDACTED);
 }
 
-// Kills a config served with the key that signs ID tokens, which would let any admin credential
-// forge them, or with the relay secret, which would let it forge any reader's address.
+// Kills a config served or logged with the key that signs ID tokens, which would let any admin
+// credential forge them, with the relay secret, which would let it forge any reader's address, or
+// with the server's TLS key.
 #[cfg(feature = "plus")]
 #[tokio::test]
 async fn config_get_redacts_the_signing_key() {
@@ -82,7 +85,11 @@ async fn config_get_redacts_the_signing_key() {
                 "secret_key": "not-the-default-secret-key",
                 "relay_secret": "not-a-relay-secret",
             },
-            "server": {"bind_address": "127.0.0.1:61016", "request_body_max_bytes": 1 << 22},
+            "server": {
+                "bind_address": "127.0.0.1:61016",
+                "request_body_max_bytes": 1 << 22,
+                "tls": {"type": "as_bytes", "certs": [1, 2], "key": [31, 80, 8]},
+            },
             "logging": {"name": "Bencher API", "log": {"stderr_terminal": {"level": "info"}}},
             "database": {"file": "data/bencher.db"},
             "plus": {"oauth": {
@@ -101,28 +108,50 @@ async fn config_get_redacts_the_signing_key() {
     unsafe {
         std::env::set_var(bencher_config::BENCHER_CONFIG_PATH, &path);
     }
-    let server = TestServer::new().await;
+    let log = LogCapture::default();
+    let server = TestServer::new_with_log(log.logger()).await;
     let admin = server
         .signup("Admin User", "signingadmin@example.com")
         .await;
 
-    let resp = server
-        .client
-        .get(server.api_url("/v0/server/config"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-    let _removed = std::fs::remove_file(&path);
-
+    let get = async || {
+        server
+            .client
+            .get(server.api_url("/v0/server/config"))
+            .headers(bearer(&admin.token))
+            .send()
+            .await
+            .expect("Request failed")
+    };
+    let resp = get().await;
     assert_eq!(resp.status(), StatusCode::OK);
     let config: serde_json::Value = resp.json().await.expect("Failed to parse response");
     assert_eq!(config["security"]["secret_key"], REDACTED);
     assert_eq!(config["security"]["relay_secret"], REDACTED);
     assert_eq!(config["plus"]["oauth"]["signing_key"], REDACTED);
+    let tls = serde_json::json!({"type": "as_bytes", "certs": [1, 2], "key": []});
+    assert_eq!(config["server"]["tls"], tls);
+
+    // A config that does not parse is an error with neither the config nor the value in it.
+    std::fs::write(&path, r#"{"security": {"secret_key": 318008}}"#).expect("Failed to write");
+    let resp = get().await;
+    let _removed = std::fs::remove_file(&path);
+    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let error = resp.text().await.expect("Failed to read the error");
+    assert!(error.contains("security.secret_key"), "{error}");
+    assert!(!error.contains("318008"), "{error}");
+
+    let log = log.lines().join("\n");
+    assert!(log.contains("Loaded config from file"), "{log}");
+    for secret in [
+        "not-the-default-secret-key",
+        "not-a-relay-secret",
+        "PRIVATE KEY",
+        "31,80,8",
+        "318008",
+    ] {
+        assert!(!log.contains(secret), "{secret} in {log}");
+    }
 }
 
 // GET /v0/server/config - non-admin cannot view config

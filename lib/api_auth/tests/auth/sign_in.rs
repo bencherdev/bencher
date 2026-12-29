@@ -967,6 +967,17 @@ async fn new_account_is_made_only_at_proof() {
     assert!(!user.new);
     assert_eq!(admin_notices(&log), 1);
     assert_eq!(users(&server), 2);
+
+    // An admin who is locked hears of nobody.
+    diesel::update(schema::user::table.filter(schema::user::uuid.eq(user.user.uuid)))
+        .set((schema::user::admin.eq(true), schema::user::locked.eq(true)))
+        .execute(&mut server.db_conn())
+        .expect("Failed to lock an admin");
+    let pending = start(&server, "alan@example.com", None).await;
+    let (code, _link) = log.sign_in();
+    let user = signed_in(&server, redeem_code(&server, Some(&pending), &code).await).await;
+    assert!(user.new);
+    assert_eq!(admin_notices(&log), 2);
 }
 
 // A sign-up from the console takes the browser's time zone, sent with the code or the link that

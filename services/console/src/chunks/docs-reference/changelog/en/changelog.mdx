@@ -14,6 +14,11 @@
 - Fix a slow search of a Project with very many Benchmarks
 - A Report that creates many Benchmarks, Variants, or Measures is now stored faster: the API server counts the Project's daily limits once for the Report, and no longer for each new item
 - An error about a request that takes a secret, such as a sign-in code, now names where the request is wrong and what was expected, and quotes none of it
+- A private Project now gives a caller without access the same answer as a Project that does not exist, in the REST API, the [Bencher MCP](/docs/agents/mcp-server/), and the container registry
+- An update of a user now writes the `admin` and `locked` values only when the request changes them, and an admin who is locked no longer gets the notices for server admins
+- Fix the delete of a Project or an Organization when another one has the slug that the deleted one takes
+- **Self-Hosted:** the log of the server config, `GET /v0/server/config`, and the errors of the registry's S3 storage hold no user name or password of a URL in the config. A server config that does not parse is named by the field and its place, without the value
+- **Self-Hosted:** the server config file and the Litestream config are now readable for their owner only
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

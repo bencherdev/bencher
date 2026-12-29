@@ -12,6 +12,10 @@ pub struct JsonGoogle {
 
 impl Sanitize for JsonGoogle {
     fn sanitize(&mut self) {
-        self.client_secret.sanitize();
+        let Self {
+            client_id: _,
+            client_secret,
+        } = self;
+        client_secret.sanitize();
     }
 }

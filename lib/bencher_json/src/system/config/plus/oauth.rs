@@ -70,10 +70,11 @@ impl<'de> Deserialize<'de> for JsonOAuthServerClient {
 
 impl Sanitize for JsonOAuthServer {
     fn sanitize(&mut self) {
-        // Destructured so that a new field has to be considered.
         let Self {
+            // None of these URLs parses with a user name or a password.
             issuer: _,
             resources: _,
+            // What a client publishes of itself, which is refused with a secret in it.
             clients: _,
             signing_key,
         } = self;

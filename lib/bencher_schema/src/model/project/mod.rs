@@ -20,7 +20,7 @@ use crate::{
     error::{
         BencherResource, ErrorCode, InsertRefusal, ProjectAuthState, api_error, assert_parentage,
         issue_error, resource_conflict_err, resource_conflict_error, resource_not_found_err,
-        resource_write_err, touched,
+        resource_not_found_error, resource_write_err, touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_uuid},
@@ -111,6 +111,18 @@ impl QueryProject {
             .map_err(resource_not_found_err!(Project, slug.clone()))
     }
 
+    /// The answer for a project that does not exist, and for a private one that refuses the caller.
+    pub fn not_found(project: &ProjectResourceId) -> HttpError {
+        resource_not_found_error(
+            BencherResource::Project,
+            project,
+            diesel::result::Error::NotFound,
+        )
+    }
+
+    /// The project, or a new one if no project has the slug.
+    /// A private project that refuses the user answers as a missing one, unless a missing one would
+    /// be created: then the project is returned, and the caller refuses the user.
     pub async fn get_or_create<NameFn>(
         log: &Logger,
         context: &ApiContext,
@@ -122,18 +134,25 @@ impl QueryProject {
         NameFn: FnOnce() -> Result<ResourceName, HttpError>,
     {
         let query_project = Self::from_resource_id(auth_conn!(context), project);
-
-        let http_error = match query_project {
-            Ok(project) => return Ok(project),
-            Err(e) => e,
-        };
-
-        let project_slug = match project.clone() {
-            ProjectResourceId::Uuid(_) => return Err(http_error),
-            ProjectResourceId::Slug(slug) => slug,
-        };
-
-        Self::get_or_create_inner(log, context, public_user, project_name_fn, project_slug).await
+        let is_open = Self::is_public_or_permitted(
+            query_project.as_ref().ok(),
+            &context.rbac,
+            public_user.auth_user(),
+            Permission::Create,
+        );
+        match (query_project, project) {
+            (Ok(query_project), _) if is_open => Ok(query_project),
+            (Ok(_), ProjectResourceId::Uuid(_)) => Err(Self::not_found(project)),
+            (Ok(query_project), ProjectResourceId::Slug(_)) => {
+                project_name_fn()?;
+                Ok(query_project)
+            },
+            (Err(http_error), ProjectResourceId::Uuid(_)) => Err(http_error),
+            (Err(_), ProjectResourceId::Slug(slug)) => {
+                Self::get_or_create_inner(log, context, public_user, project_name_fn, slug.clone())
+                    .await
+            },
+        }
     }
 
     pub async fn get_or_create_from_context<NameFn, SlugFn>(
@@ -476,12 +495,6 @@ impl QueryProject {
         ProjectAuthState::new(self.is_public(), api_actor.is_auth())
     }
 
-    /// Access-denial state for paths that already require authentication
-    /// (no `ApiActor` in scope, the principal is always an authenticated user).
-    pub fn auth_state_authenticated(&self) -> ProjectAuthState {
-        ProjectAuthState::new(self.is_public(), true)
-    }
-
     #[cfg(not(feature = "plus"))]
     pub fn is_visibility_public(visibility: Visibility) -> Result<(), HttpError> {
         visibility
@@ -513,32 +526,86 @@ impl QueryProject {
         auth_user: &AuthUser,
         permission: Permission,
     ) -> Result<Self, HttpError> {
-        let query_project = Self::from_resource_id(conn, project)?;
-        query_project
-            .try_allowed(rbac, auth_user, permission)
-            .map_err(|_e| {
-                query_project
-                    .auth_state_authenticated()
-                    .auth_error(project, permission)
-            })?;
+        let query_project = Self::find_allowed(conn, project, permission, true, |query_project| {
+            Self::is_permitted(query_project, rbac, auth_user, permission)
+        })?;
         #[cfg(feature = "plus")]
         rate_limiting.project_request(query_project.uuid)?;
         Ok(query_project)
     }
 
-    fn is_allowed_public(&self, rbac: &Rbac, public_user: &PublicUser) -> Result<(), HttpError> {
-        // Check to see if the project is public
-        // If so, anyone can access it
-        if self.is_public() {
-            Ok(())
-        } else if let PublicUser::Auth(auth_user) = public_user {
-            // If there is an `AuthUser` then validate access
-            // Verify that the user is allowed
-            self.try_allowed(rbac, auth_user, Permission::View)
+    /// The project, if it is public or the user may view it.
+    pub fn is_allowed_view(
+        conn: &mut DbConnection,
+        rbac: &Rbac,
+        #[cfg(feature = "plus")] rate_limiting: &crate::context::RateLimiting,
+        project: &ProjectResourceId,
+        auth_user: &AuthUser,
+    ) -> Result<Self, HttpError> {
+        let permission = Permission::View;
+        let query_project = Self::find_allowed(conn, project, permission, true, |query_project| {
+            Self::is_public_or_permitted(query_project, rbac, Some(auth_user), permission)
+        })?;
+        #[cfg(feature = "plus")]
+        rate_limiting.project_request(query_project.uuid)?;
+        Ok(query_project)
+    }
+
+    /// The project, if `is_allowed` lets the caller at it.
+    ///
+    /// `is_allowed` judges a missing project too, so that a private project which refuses the
+    /// caller and a missing one get the same answer for the same work.
+    fn find_allowed<F>(
+        conn: &mut DbConnection,
+        project: &ProjectResourceId,
+        permission: Permission,
+        is_authenticated: bool,
+        is_allowed: F,
+    ) -> Result<Self, HttpError>
+    where
+        F: FnOnce(Option<&Self>) -> bool,
+    {
+        let query_project = Self::from_resource_id(conn, project);
+        let is_allowed = is_allowed(query_project.as_ref().ok());
+        let query_project = query_project?;
+        if is_allowed {
+            Ok(query_project)
         } else {
-            // Private project + anonymous: outer caller wraps to info-hiding 404
-            Err(api_error(ErrorCode::AuthenticationRequired, self.uuid))
+            Err(
+                ProjectAuthState::new(query_project.is_public(), is_authenticated)
+                    .auth_error(project, permission),
+            )
         }
+    }
+
+    /// Whether the project is public, or the roles of the user, if any, permit this on it.
+    pub fn is_public_or_permitted(
+        project: Option<&Self>,
+        rbac: &Rbac,
+        auth_user: Option<&AuthUser>,
+        permission: Permission,
+    ) -> bool {
+        project.is_some_and(Self::is_public)
+            || auth_user
+                .is_some_and(|auth_user| Self::is_permitted(project, rbac, auth_user, permission))
+    }
+
+    /// Whether the user's roles permit this on the project. For a missing project, they are checked
+    /// against one that no row has, which takes the work of a private project.
+    pub fn is_permitted(
+        project: Option<&Self>,
+        rbac: &Rbac,
+        auth_user: &AuthUser,
+        permission: Permission,
+    ) -> bool {
+        let project = project.map_or_else(
+            || Project {
+                id: ProjectId::default().to_string(),
+                organization_id: OrganizationId::default().to_string(),
+            },
+            Project::from,
+        );
+        rbac.is_allowed_unwrap(auth_user, permission, project)
     }
 
     pub fn is_allowed_actor_pub(
@@ -548,26 +615,28 @@ impl QueryProject {
         project: &ProjectResourceId,
         api_actor: &ApiActor,
     ) -> Result<Self, HttpError> {
-        let query_project = Self::from_resource_id(conn, project)?;
-        query_project
-            .is_allowed_actor_inner(rbac, api_actor)
-            .map_err(|_e| {
-                query_project
-                    .auth_state(api_actor)
-                    .auth_error(project, Permission::View)
-            })?;
+        let permission = Permission::View;
+        let is_auth = api_actor.is_auth();
+        let query_project = Self::find_allowed(
+            conn,
+            project,
+            permission,
+            is_auth,
+            |query_project| match api_actor {
+                ApiActor::Public(public_user) => Self::is_public_or_permitted(
+                    query_project,
+                    rbac,
+                    public_user.auth_user(),
+                    permission,
+                ),
+                ApiActor::ProjectKey(project_key_actor) => project_key_actor.is_of(query_project),
+            },
+        )?;
         #[cfg(feature = "plus")]
-        if api_actor.is_auth() {
+        if is_auth {
             rate_limiting.project_request(query_project.uuid)?;
         }
         Ok(query_project)
-    }
-
-    fn is_allowed_actor_inner(&self, rbac: &Rbac, api_actor: &ApiActor) -> Result<(), HttpError> {
-        match api_actor {
-            ApiActor::Public(public_user) => self.is_allowed_public(rbac, public_user),
-            ApiActor::ProjectKey(project_key_actor) => project_key_actor.verify_project(self.id),
-        }
     }
 
     pub fn is_allowed_actor_auth(
@@ -578,27 +647,19 @@ impl QueryProject {
         api_actor: &ApiActor,
         permission: Permission,
     ) -> Result<Self, HttpError> {
-        let query_project = Self::from_resource_id(conn, project)?;
-        let auth_error = || {
-            query_project
-                .auth_state(api_actor)
-                .auth_error(project, permission)
-        };
-        match api_actor {
-            // Anonymous on public → 401; anonymous on private → 404 info-hide
-            // (same as nonexistent, so callers cannot distinguish).
-            ApiActor::Public(PublicUser::Public(_)) => return Err(auth_error()),
-            ApiActor::Public(PublicUser::Auth(auth_user)) => {
-                query_project
-                    .try_allowed(rbac, auth_user, permission)
-                    .map_err(|_e| auth_error())?;
+        let is_auth = api_actor.is_auth();
+        let query_project = Self::find_allowed(
+            conn,
+            project,
+            permission,
+            is_auth,
+            |query_project| match api_actor {
+                ApiActor::Public(public_user) => public_user.auth_user().is_some_and(|auth_user| {
+                    Self::is_permitted(query_project, rbac, auth_user, permission)
+                }),
+                ApiActor::ProjectKey(project_key_actor) => project_key_actor.is_of(query_project),
             },
-            ApiActor::ProjectKey(project_key_actor) => {
-                project_key_actor
-                    .verify_project(query_project.id)
-                    .map_err(|_e| auth_error())?;
-            },
-        }
+        )?;
         #[cfg(feature = "plus")]
         rate_limiting.project_request(query_project.uuid)?;
         Ok(query_project)
@@ -635,6 +696,7 @@ impl QueryProject {
     /// Soft-delete this project: set the `deleted` timestamp and replace
     /// the name/slug with valid `Deleted {uuid}` / `deleted-{uuid}` sentinels
     /// to free the UNIQUE constraints for reuse.
+    /// The slug gets a suffix if another project has it.
     /// Also cleans up the search index (Plus feature).
     pub async fn soft_delete(
         &self,
@@ -659,6 +721,13 @@ impl QueryProject {
         })?;
         // The project's artifacts are evicted with it, so its rows hold no bytes.
         write_transaction!(context, |conn| {
+            let deleted_slug = ok_slug!(
+                conn,
+                &deleted_name,
+                Some(deleted_slug),
+                project,
+                QueryProject
+            );
             diesel::update(schema::project::table.filter(schema::project::id.eq(self.id)))
                 .set((
                     schema::project::deleted.eq(now),
@@ -1374,6 +1443,11 @@ mod tests {
     /// Who may reach a project, and the status of each refusal, against the documented rules.
     #[cfg(feature = "plus")]
     mod access {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
         use bencher_json::{DateTime, ProjectUuid, ResourceId, project::Visibility};
         use bencher_rbac::{
             init_rbac,
@@ -1383,6 +1457,7 @@ mod tests {
         use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
         use dropshot::{ClientErrorStatusCode, ErrorStatusCode, HttpError};
         use hegel::{TestCase, generators as gs};
+        use oso::{Oso, PolarClass};
 
         use crate::{
             context::{DbConnection, RateLimiting, Rbac},
@@ -1661,33 +1736,7 @@ mod tests {
                     }),
                     _ => ApiActor::Public(PublicUser::Public(None)),
                 };
-                let resource = ResourceId::Uuid(project_uuid);
-                let found = match entry {
-                    Entry::Actor(permission) => QueryProject::is_allowed_actor_auth(
-                        conn,
-                        &self.rbac,
-                        &self.rate_limiting,
-                        &resource,
-                        &api_actor,
-                        permission,
-                    ),
-                    Entry::Public => QueryProject::is_allowed_actor_pub(
-                        conn,
-                        &self.rbac,
-                        &self.rate_limiting,
-                        &resource,
-                        &api_actor,
-                    ),
-                    Entry::User(permission) => QueryProject::is_allowed(
-                        conn,
-                        &self.rbac,
-                        &self.rate_limiting,
-                        &resource,
-                        auth_user.as_ref().unwrap(),
-                        permission,
-                    ),
-                };
-                match found {
+                match self.ask(conn, project_uuid, &api_actor, auth_user.as_ref(), entry) {
                     Ok(query_project) => {
                         assert_eq!(query_project.id, project_id);
                         Outcome::Allowed
@@ -1695,10 +1744,110 @@ mod tests {
                     Err(HttpError { status_code, .. }) => Outcome::Refused(status_code),
                 }
             }
+
+            fn ask(
+                &self,
+                conn: &mut DbConnection,
+                project: ProjectUuid,
+                api_actor: &ApiActor,
+                auth_user: Option<&AuthUser>,
+                entry: Entry,
+            ) -> Result<QueryProject, HttpError> {
+                let resource = ResourceId::Uuid(project);
+                match entry {
+                    Entry::Actor(permission) => QueryProject::is_allowed_actor_auth(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        api_actor,
+                        permission,
+                    ),
+                    Entry::Public => QueryProject::is_allowed_actor_pub(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        api_actor,
+                    ),
+                    Entry::User(permission) => QueryProject::is_allowed(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        auth_user.unwrap(),
+                        permission,
+                    ),
+                }
+            }
         }
 
         fn uuid() -> String {
             uuid::Uuid::new_v4().to_string()
+        }
+
+        /// Counts the checks of a user's roles, each of which it refuses.
+        #[derive(Clone, Default)]
+        struct Checks(Arc<AtomicUsize>);
+
+        impl PolarClass for Checks {}
+
+        impl Checks {
+            fn rbac(&self) -> Rbac {
+                let mut oso = Oso::new();
+                oso.register_class(
+                    Self::get_polar_class_builder()
+                        .add_method("refuse", |checks: &Self| {
+                            checks.0.fetch_add(1, Ordering::Relaxed);
+                            false
+                        })
+                        .build(),
+                )
+                .unwrap();
+                oso.register_constant(self.clone(), "checks").unwrap();
+                oso.load_str("allow(_actor, _action, _resource) if checks.refuse();")
+                    .unwrap();
+                oso.into()
+            }
+
+            fn take(&self) -> usize {
+                self.0.swap(0, Ordering::Relaxed)
+            }
+        }
+
+        // Kills a lookup that answers for a missing project before it checks the user's roles,
+        // since the time that the check takes then tells a private project from a missing one.
+        #[test]
+        fn a_missing_project_takes_the_role_checks_of_a_private_one() {
+            let mut conn = setup_test_db();
+            let mut world = World::new(&mut conn);
+            let auth_user = world.user(&mut conn, &Standing::NONE);
+            let api_actor = ApiActor::from(auth_user.clone());
+            let checks = Checks::default();
+            world.rbac = checks.rbac();
+            let (_, private) = world.projects[1];
+
+            for project in [private, ProjectUuid::new()] {
+                for entry in [
+                    Entry::Actor(Permission::Edit),
+                    Entry::Public,
+                    Entry::User(Permission::Edit),
+                ] {
+                    world
+                        .ask(&mut conn, project, &api_actor, Some(&auth_user), entry)
+                        .unwrap_err();
+                    assert_eq!(checks.take(), 1, "{entry:?} to {project}");
+                }
+                QueryProject::is_allowed_view(
+                    &mut conn,
+                    &world.rbac,
+                    &world.rate_limiting,
+                    &ResourceId::Uuid(project),
+                    &auth_user,
+                )
+                .unwrap_err();
+                assert_eq!(checks.take(), 1, "a view of {project}");
+            }
         }
 
         #[hegel::composite]

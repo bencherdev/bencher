@@ -15,7 +15,7 @@ use bencher_json::{Jwt, OrganizationUuid, Priority, ProjectResourceId, ResourceN
 use bencher_oci_storage::UploadOwner;
 use bencher_rbac::project::Permission;
 use bencher_schema::{
-    context::ApiContext,
+    context::{ApiContext, DbConnection},
     error::{is_conflict, is_not_found},
     model::{
         organization::QueryOrganization,
@@ -181,8 +181,7 @@ pub async fn validate_pull_access(
 
     // Project tokens can pull from their own project regardless of claimed status
     if let OciPullIdentity::Project(pk_claims) = &identity {
-        let project = resolve_project(context, project_id).await?;
-        verify_project_token(&project, pk_claims)?;
+        let project = resolve_token_project(context, project_id, pk_claims).await?;
         context.rate_limiting.project_request(project.uuid)?;
         return Ok(project);
     }
@@ -190,28 +189,31 @@ pub async fn validate_pull_access(
     // Public tokens can only pull from unclaimed projects
     if matches!(identity, OciPullIdentity::Public) {
         let conn = public_conn!(context);
-        if let Ok(project) = QueryProject::from_resource_id(conn, project_id) {
-            let is_claimed = project
-                .organization(conn)
-                .map_err(|e| {
-                    HttpError::for_internal_error(format!("Failed to get organization: {e}"))
-                })?
-                .is_claimed(conn)
-                .map_err(|e| {
-                    HttpError::for_internal_error(format!("Failed to check claimed status: {e}"))
-                })?;
-            if is_claimed {
-                return Err(unauthorized_with_www_authenticate(rqctx, Some(&scope)));
-            }
+        if let Ok(project) = QueryProject::from_resource_id(conn, project_id)
+            && project.is_public()
+            && is_claimed(conn, &project)?
+        {
+            return Err(unauthorized_with_www_authenticate(rqctx, Some(&scope)));
         }
     }
 
     apply_pull_rate_limit(rqctx, &identity).await?;
 
-    let project = resolve_project(context, project_id).await?;
-    if let OciPullIdentity::Auth(claims) = &identity {
-        check_user_permission(&rqctx.log, context, claims, &project).await?;
-    }
+    let project = match &identity {
+        OciPullIdentity::Auth(claims) => {
+            resolve_user_project(&rqctx.log, context, project_id, claims).await?
+        },
+        OciPullIdentity::Public => {
+            let project = resolve_project(context, project_id).await?;
+            if !project.is_public() {
+                return Err(repository_not_found(project_id));
+            }
+            project
+        },
+        OciPullIdentity::Runner(_) | OciPullIdentity::Project(_) => {
+            resolve_project(context, project_id).await?
+        },
+    };
     context.rate_limiting.project_request(project.uuid)?;
     Ok(project)
 }
@@ -235,8 +237,7 @@ pub async fn require_push_access(
     // Try project token first
     if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
         validate_oci_scope(&pk_claims.oci, &repository_str, &OciAction::Push)?;
-        let project = resolve_project(context, &repository.project).await?;
-        verify_project_token(&project, &pk_claims)?;
+        let project = resolve_token_project(context, &repository.project, &pk_claims).await?;
         context.rate_limiting.project_request(project.uuid)?;
         return Ok(());
     }
@@ -249,34 +250,31 @@ pub async fn require_push_access(
 
     apply_user_rate_limit(&rqctx.log, context, &claims).await?;
 
-    let project = resolve_project(context, &repository.project).await?;
-    check_user_permission(&rqctx.log, context, &claims, &project).await?;
+    let project = resolve_user_project(&rqctx.log, context, &repository.project, &claims).await?;
     context.rate_limiting.project_request(project.uuid)?;
 
     Ok(())
 }
 
-/// Check a user token's user against the project, on the push start's terms:
+/// [`resolve_project`] for a user token, whose user is checked on the push start's terms:
 /// a claimed project needs Create permission, and an unclaimed project allows any user.
+/// A private project that refuses the user answers as a missing one, for the same work.
 ///
 /// A token lives until it expires, and in that time its user can lose their role or a claim
 /// can take the project, so every request of a user token checks again.
-async fn check_user_permission(
+async fn resolve_user_project(
     log: &Logger,
     context: &ApiContext,
+    project_id: &ProjectResourceId,
     claims: &AuthOciClaims,
-    project: &QueryProject,
-) -> Result<(), HttpError> {
+) -> Result<QueryProject, HttpError> {
     let conn = public_conn!(context);
-    let is_claimed = project
-        .organization(conn)
-        .map_err(|e| HttpError::for_internal_error(format!("Failed to get organization: {e}")))?
-        .is_claimed(conn)
-        .map_err(|e| {
-            HttpError::for_internal_error(format!("Failed to check claimed status: {e}"))
-        })?;
-    if !is_claimed {
-        return Ok(());
+    let project = QueryProject::from_resource_id(conn, project_id).ok();
+    if let Some(project) = &project
+        && project.is_public()
+        && !is_claimed(conn, project)?
+    {
+        return Ok(project.clone());
     }
 
     let query_user = QueryUser::get_with_email(conn, claims.email()).map_err(|_err| {
@@ -287,18 +285,37 @@ async fn check_user_permission(
         )
     })?;
     let auth_user = AuthUser::load(conn, query_user)?;
+    let is_permitted = QueryProject::is_permitted(
+        project.as_ref(),
+        &context.rbac,
+        &auth_user,
+        Permission::Create,
+    );
+    match project {
+        Some(project) if is_permitted => Ok(project),
+        Some(project) if project.is_public() => {
+            slog::info!(log, "OCI RBAC check failed"; "project" => %project.uuid, "user" => %auth_user.user.uuid);
+            Err(insufficient_permissions())
+        },
+        _ => Err(repository_not_found(project_id)),
+    }
+}
+
+fn insufficient_permissions() -> HttpError {
+    HttpError::for_client_error(
+        Some(OCI_ERROR_DENIED.to_owned()),
+        ClientErrorStatusCode::FORBIDDEN,
+        "Insufficient permissions".to_owned(),
+    )
+}
+
+/// Whether the project's organization is claimed
+fn is_claimed(conn: &mut DbConnection, project: &QueryProject) -> Result<bool, HttpError> {
     project
-        .try_allowed(&context.rbac, &auth_user, Permission::Create)
-        .inspect_err(|e| {
-            slog::info!(log, "OCI RBAC check failed"; "error" => %e);
-        })
-        .map_err(|_err| {
-            HttpError::for_client_error(
-                Some(OCI_ERROR_DENIED.to_owned()),
-                ClientErrorStatusCode::FORBIDDEN,
-                "Insufficient permissions".to_owned(),
-            )
-        })
+        .organization(conn)
+        .map_err(|e| HttpError::for_internal_error(format!("Failed to get organization: {e}")))?
+        .is_claimed(conn)
+        .map_err(|e| HttpError::for_internal_error(format!("Failed to check claimed status: {e}")))
 }
 
 /// Result of push access validation (for operations that may create projects)
@@ -306,13 +323,14 @@ pub struct PushAccess {
     /// The project being pushed to (existing or newly created)
     pub project: QueryProject,
     /// OCI claims if authenticated, None if unauthenticated push to unclaimed project
-    #[expect(dead_code, reason = "May be used in the future for audit logging")]
     pub claims: Option<AuthOciClaims>,
 }
 
 /// Validate push access for OCI operations and get or create the project
 ///
 /// This function implements the claimed/unclaimed project logic with auto-creation:
+/// - If the project is private and refuses the user → by UUID, returns the `NOT_FOUND` error of a
+///   missing project; by slug, refuses the push as below, since a missing one would be created
 /// - If the project exists and is claimed → requires auth token with Create permission
 /// - If the project exists and is unclaimed → allows public or auth tokens
 /// - If the project doesn't exist:
@@ -338,8 +356,7 @@ pub async fn validate_push_access(
     // Project tokens bypass the standard auth flow — the key is the authorization
     if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
         validate_oci_scope(&pk_claims.oci, &repository_str, &OciAction::Push)?;
-        let project = resolve_project(context, project_id).await?;
-        verify_project_token(&project, &pk_claims)?;
+        let project = resolve_token_project(context, project_id, &pk_claims).await?;
         slog::info!(
             log,
             "OCI push with project token";
@@ -364,6 +381,14 @@ pub async fn validate_push_access(
     // which includes the `.await` — holding the connection across that would deadlock
     // under containerd's ~19 concurrent layer pushes.
     let existing_project = QueryProject::from_resource_id(public_conn!(context), project_id).ok();
+    let is_open = QueryProject::is_public_or_permitted(
+        existing_project.as_ref(),
+        &context.rbac,
+        public_user.auth_user(),
+        Permission::Create,
+    );
+    let existing_project = existing_project
+        .filter(|_project| is_open || matches!(project_id, ProjectResourceId::Slug(_)));
     let push_access = match existing_project {
         Some(project) => {
             handle_existing_project(log, rqctx, context, project, &public_user, claims).await
@@ -426,10 +451,16 @@ async fn handle_existing_project(
         (organization, is_claimed)
     };
 
-    if is_claimed {
-        handle_claimed_project(log, rqctx, context, project, public_user, claims).await
+    // A private project is its members' alone, even once its organization has none left.
+    let push_access = if is_claimed || !project.is_public() {
+        handle_claimed_project(log, rqctx, context, project, public_user, claims).await?
     } else {
-        handle_unclaimed_project(log, context, project, organization, public_user, claims).await
+        PushAccess { project, claims }
+    };
+    if is_claimed {
+        Ok(push_access)
+    } else {
+        handle_unclaimed_project(log, context, push_access, organization, public_user).await
     }
 }
 
@@ -469,13 +500,7 @@ async fn handle_claimed_project(
         .inspect_err(|e| {
             slog::info!(log, "OCI RBAC check failed"; "error" => %e);
         })
-        .map_err(|_err| {
-            HttpError::for_client_error(
-                Some(OCI_ERROR_DENIED.to_owned()),
-                ClientErrorStatusCode::FORBIDDEN,
-                "Insufficient permissions".to_owned(),
-            )
-        })?;
+        .map_err(|_err| insufficient_permissions())?;
 
     Ok(PushAccess {
         project,
@@ -487,11 +512,11 @@ async fn handle_claimed_project(
 async fn handle_unclaimed_project(
     log: &Logger,
     context: &ApiContext,
-    project: QueryProject,
+    push_access: PushAccess,
     organization: QueryOrganization,
     public_user: &PublicUser,
-    claims: Option<AuthOciClaims>,
 ) -> Result<PushAccess, HttpError> {
+    let PushAccess { project, claims } = &push_access;
     slog::info!(
         log,
         "Allowing push to unclaimed project";
@@ -535,7 +560,7 @@ async fn handle_unclaimed_project(
             })?;
     }
 
-    Ok(PushAccess { project, claims })
+    Ok(push_access)
 }
 
 /// Handle push to a non-existent project (UUID → 404, slug → auto-create)
@@ -550,11 +575,7 @@ async fn handle_nonexistent_project(
     match repository {
         ProjectResourceId::Uuid(uuid) => {
             slog::debug!(log, "OCI push to non-existent project by UUID"; "uuid" => %uuid);
-            Err(HttpError::for_client_error(
-                Some(OCI_ERROR_NAME_UNKNOWN.to_owned()),
-                ClientErrorStatusCode::NOT_FOUND,
-                format!("Repository not found: {uuid}"),
-            ))
+            Err(repository_not_found(repository))
         },
         ProjectResourceId::Slug(slug) => {
             slog::info!(
@@ -650,12 +671,19 @@ pub fn apply_public_rate_limit(
     Ok(())
 }
 
-fn verify_project_token(
-    project: &QueryProject,
+/// [`resolve_project`] for a project token, which is good for its own project alone.
+/// Another project that is private answers as a missing one.
+async fn resolve_token_project(
+    context: &ApiContext,
+    project_id: &ProjectResourceId,
     claims: &ProjectOciClaims,
-) -> Result<(), HttpError> {
+) -> Result<QueryProject, HttpError> {
+    let project = resolve_project(context, project_id).await?;
     if project.uuid == claims.project_uuid() {
-        return Ok(());
+        return Ok(project);
+    }
+    if !project.is_public() {
+        return Err(repository_not_found(project_id));
     }
     Err(HttpError::for_client_error(
         Some(OCI_ERROR_DENIED.to_owned()),
@@ -674,13 +702,17 @@ pub async fn resolve_project(
     resource_id: &ProjectResourceId,
 ) -> Result<QueryProject, HttpError> {
     let conn = public_conn!(context);
-    QueryProject::from_resource_id(conn, resource_id).map_err(|_e| {
-        HttpError::for_client_error(
-            Some(OCI_ERROR_NAME_UNKNOWN.to_owned()),
-            ClientErrorStatusCode::NOT_FOUND,
-            format!("Repository not found: {resource_id}"),
-        )
-    })
+    QueryProject::from_resource_id(conn, resource_id)
+        .map_err(|_e| repository_not_found(resource_id))
+}
+
+/// The answer for a missing project, and for a private one that refuses the caller
+fn repository_not_found(resource_id: &ProjectResourceId) -> HttpError {
+    HttpError::for_client_error(
+        Some(OCI_ERROR_NAME_UNKNOWN.to_owned()),
+        ClientErrorStatusCode::NOT_FOUND,
+        format!("Repository not found: {resource_id}"),
+    )
 }
 
 /// Build a `PublicUser` from an OCI Bearer token.

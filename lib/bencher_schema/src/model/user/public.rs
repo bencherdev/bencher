@@ -59,11 +59,15 @@ impl PublicUser {
         matches!(self, Self::Auth(_))
     }
 
-    pub fn user_id(&self) -> Option<UserId> {
+    pub fn auth_user(&self) -> Option<&AuthUser> {
         match self {
             Self::Public(_) => None,
-            Self::Auth(auth_user) => Some(auth_user.id),
+            Self::Auth(auth_user) => Some(auth_user),
         }
+    }
+
+    pub fn user_id(&self) -> Option<UserId> {
+        self.auth_user().map(|auth_user| auth_user.id)
     }
 }
 

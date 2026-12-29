@@ -163,9 +163,11 @@ impl QueryUser {
         .execute(conn)
     }
 
+    /// The server admins to notify, which leaves out one who is locked.
     pub fn get_admins(conn: &mut DbConnection) -> Result<Vec<Self>, HttpError> {
         schema::user::table
             .filter(schema::user::admin.eq(true))
+            .filter(schema::user::locked.eq(false))
             .load::<Self>(conn)
             .map_err(resource_not_found_err!(User, true))
     }

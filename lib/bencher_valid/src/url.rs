@@ -1,13 +1,16 @@
 use derive_more::Display;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use std::str::FromStr;
+use std::{mem, str::FromStr};
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ValidError;
+use crate::{Sanitize, ValidError};
+
+/// Stands for a URL that is hidden whole. It is a URL itself, so every field can hold it.
+const SANITIZED_URL: &str = "https://************";
 
 #[typeshare::typeshare]
 #[derive(Debug, Display, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -46,6 +49,35 @@ impl Url {
 
     pub fn is_web(&self) -> bool {
         is_valid_web_url(&self.0)
+    }
+}
+
+impl Sanitize for Url {
+    fn sanitize(&mut self) {
+        sanitize_url(&mut self.0);
+    }
+}
+
+/// Drop the user name and the password of a URL, which can be kept as any text.
+pub fn sanitize_url(url: &mut String) {
+    *url = without_credentials(mem::take(url));
+    // The text can have no scheme, or a password with a `/` or a `#` in it. Then the credentials do
+    // not parse as such, but an `@` still ends them.
+    if url.contains('@') {
+        SANITIZED_URL.clone_into(url);
+    }
+}
+
+/// The URL without its user name and password, or the same text if it has none.
+pub fn without_credentials(url: String) -> String {
+    let Ok(mut parsed) = ::url::Url::parse(&url) else {
+        return url;
+    };
+    let has_credentials = !parsed.username().is_empty() || parsed.password().is_some();
+    if has_credentials && parsed.set_username("").is_ok() && parsed.set_password(None).is_ok() {
+        parsed.into()
+    } else {
+        url
     }
 }
 
@@ -95,7 +127,7 @@ fn parse(url: &str) -> Option<::url::Url> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Url, is_valid_url, is_valid_web_url};
+    use super::{SANITIZED_URL, Url, is_valid_url, is_valid_web_url, sanitize_url};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -154,6 +186,33 @@ mod tests {
             "://missing-scheme.com",
         ] {
             assert_eq!(false, is_valid_url(url), "{url}");
+        }
+    }
+
+    // Kills a URL that is shown with a user name or a password, also in text that is no URL or that
+    // reads as one with another host, and a change to text without them.
+    #[test]
+    fn sanitize_url_hides_credentials() {
+        assert_eq!(true, is_valid_url(SANITIZED_URL));
+        for (url, sanitized) in [
+            (
+                "https://muriel:hunter2@s3.example.com:9000/path",
+                "https://s3.example.com:9000/path",
+            ),
+            ("https://muriel@s3.example.com", "https://s3.example.com/"),
+            ("https://:hunter2@s3.example.com", "https://s3.example.com/"),
+            ("muriel:hunter2@s3.example.com", SANITIZED_URL),
+            ("muriel@s3.example.com", SANITIZED_URL),
+            ("https://muriel:hunt/er2@s3.example.com", SANITIZED_URL),
+            ("https://muriel:4/hunter2@s3.example.com", SANITIZED_URL),
+            ("https://muriel:hunt#er2@s3.example.com", SANITIZED_URL),
+            ("https://s3.example.com", "https://s3.example.com"),
+            ("s3.example.com:9000", "s3.example.com:9000"),
+            ("", ""),
+        ] {
+            let mut text = url.to_owned();
+            sanitize_url(&mut text);
+            assert_eq!(text, sanitized, "{url}");
         }
     }
 

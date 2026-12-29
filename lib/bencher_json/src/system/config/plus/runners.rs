@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use bencher_valid::{GracePeriod, HeartbeatTimeout, Url};
+use bencher_valid::{GracePeriod, HeartbeatTimeout, Sanitize, Url};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,17 @@ pub struct JsonRunners {
     /// When set, it replaces the default base URL for both the stable and the canary channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_base_url: Option<Url>,
+}
+
+impl Sanitize for JsonRunners {
+    fn sanitize(&mut self) {
+        let Self {
+            heartbeat_timeout: _,
+            job_timeout_grace_period: _,
+            update_base_url,
+        } = self;
+        update_base_url.sanitize();
+    }
 }
 
 fn default_heartbeat_timeout() -> HeartbeatTimeout {

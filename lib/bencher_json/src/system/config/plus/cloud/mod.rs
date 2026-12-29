@@ -26,11 +26,20 @@ pub struct JsonCloud {
 
 impl Sanitize for JsonCloud {
     fn sanitize(&mut self) {
-        self.billing.sanitize();
-        self.license_pem.sanitize();
-        self.sentry.sanitize();
-        self.index.sanitize();
-        self.turnstile.sanitize();
+        let Self {
+            billing,
+            license_pem,
+            sentry,
+            otel,
+            index,
+            turnstile,
+        } = self;
+        billing.sanitize();
+        license_pem.sanitize();
+        sentry.sanitize();
+        otel.sanitize();
+        index.sanitize();
+        turnstile.sanitize();
     }
 }
 

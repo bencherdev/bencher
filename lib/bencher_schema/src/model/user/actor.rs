@@ -13,7 +13,7 @@ use crate::{
     error::{invalid_credential, issue_error},
     model::{
         project::{
-            ProjectId,
+            ProjectId, QueryProject,
             key::{ProjectKeyId, QueryProjectKey},
         },
         user::UserId,
@@ -39,6 +39,11 @@ pub struct ProjectKeyActor {
 }
 
 impl ProjectKeyActor {
+    /// Whether the key is of the project, if there is one.
+    pub fn is_of(&self, project: Option<&QueryProject>) -> bool {
+        project.is_some_and(|project| project.id == self.project_id)
+    }
+
     pub fn verify_project(&self, project_id: ProjectId) -> Result<(), HttpError> {
         if project_id == self.project_id {
             Ok(())

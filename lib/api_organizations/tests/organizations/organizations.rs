@@ -7,6 +7,8 @@
 
 use bencher_api_tests::TestServer;
 use bencher_json::{JsonNewOrganization, JsonOrganization, JsonOrganizations, OrganizationUuid};
+use bencher_schema::schema;
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
 
 // GET /v0/organizations - requires auth
@@ -483,6 +485,51 @@ async fn organizations_soft_delete_get_by_uuid() {
         .await
         .expect("Request failed");
     assert_eq!(get_resp.status(), StatusCode::NOT_FOUND);
+}
+
+// A soft delete renames the organization and its projects, and it works too when others have the
+// slugs that they would take.
+#[tokio::test]
+async fn organizations_soft_delete_past_taken_slugs() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "orgsdtaken@example.com").await;
+    let other = server.signup("Other User", "orgsdtaker@example.com").await;
+
+    for is_taken in [false, true] {
+        let org = server.create_org(&user, "Taken Delete Org").await;
+        // The last delete let go of it.
+        assert_eq!(org.slug.to_string(), "taken-delete-org");
+        let project = server
+            .create_project(&user, &org, "Taken Delete Project")
+            .await;
+        let deleted = format!("deleted-{}", org.uuid);
+        if is_taken {
+            let taker = server
+                .create_org(&other, &deleted.replacen('-', " ", 1))
+                .await;
+            assert_eq!(taker.slug.to_string(), deleted);
+            server
+                .create_project(&other, &taker, &format!("deleted {}", project.uuid))
+                .await;
+        }
+
+        let resp = server
+            .client
+            .delete(server.api_url(&format!("/v0/organizations/{}", org.slug)))
+            .headers(server.fresh_session(&user))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT, "taken: {is_taken}");
+
+        let slug = schema::organization::table
+            .filter(schema::organization::uuid.eq(org.uuid))
+            .select(schema::organization::slug)
+            .first::<String>(&mut server.db_conn())
+            .expect("Failed to find the deleted organization");
+        assert_eq!(slug != deleted, is_taken, "{slug}");
+        assert!(slug.starts_with(&deleted), "{slug}");
+    }
 }
 
 // Second soft-delete returns 404 (idempotent)

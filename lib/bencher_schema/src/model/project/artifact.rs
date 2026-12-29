@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use bencher_json::{
     ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, ArtifactUuid, DateTime, JobUuid,
     JsonArtifact, JsonArtifactUpload, JsonJobConfig, JsonNewArtifact, Jwt, PlanLevel, PlanStatus,
-    ProjectUuid, ReportUuid, project::report::Iteration, runner::JsonJobOutput,
+    ProjectResourceId, ProjectUuid, ReportUuid, project::report::Iteration, runner::JsonJobOutput,
     unclaimed_artifacts,
 };
 use bencher_oci_storage::{
@@ -306,10 +306,17 @@ impl ExecutionUpload {
         self.execution
     }
 
-    /// Refuses a project but the execution's own.
-    pub fn check_project(&self, query_project: &QueryProject) -> Result<(), HttpError> {
+    /// The project that the request names, if it is the execution's own.
+    pub fn find_project(
+        &self,
+        conn: &mut DbConnection,
+        project: &ProjectResourceId,
+    ) -> Result<QueryProject, HttpError> {
+        let query_project = QueryProject::from_resource_id(conn, project)?;
         if query_project.id == self.project_id {
-            Ok(())
+            Ok(query_project)
+        } else if !query_project.is_public() {
+            Err(QueryProject::not_found(project))
         } else {
             Err(api_error(
                 ErrorCode::ExecutionTokenScope,

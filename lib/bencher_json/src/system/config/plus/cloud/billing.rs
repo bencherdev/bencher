@@ -14,7 +14,16 @@ pub struct JsonBilling {
 
 impl Sanitize for JsonBilling {
     fn sanitize(&mut self) {
-        self.secret_key.sanitize();
+        let Self {
+            secret_key,
+            products:
+                JsonProducts {
+                    pro: JsonProduct { id: _, metered: _ },
+                    enterprise: JsonEnterpriseProduct { id: _ },
+                    bare_metal: JsonProduct { id: _, metered: _ },
+                },
+        } = self;
+        secret_key.sanitize();
     }
 }
 
