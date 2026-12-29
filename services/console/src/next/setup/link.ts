@@ -16,20 +16,10 @@ export type Granted = Pick<JsonGitHubRepository, "full_name"> & {
 const path = (project: string, part: string) =>
 	`/v0/projects/${encodeURIComponent(project)}/${part}`;
 
-/** The repository that was approved, if GitHub's answer has the grant to link it. */
-export const grantedOf = (
-	{ repositories }: JsonGitHubRepositories,
-	approved: string | undefined,
-): Granted | undefined => {
-	const key = approved?.toLowerCase();
-	for (const { full_name, installation_url, grant } of repositories) {
-		const { origin } = new URL(installation_url);
-		if (grant && `${origin}/${full_name}`.toLowerCase() === key) {
-			return { full_name, grant };
-		}
-	}
-	return undefined;
-};
+/** The setup's own repository in GitHub's answer, which the API knows also under a new name. */
+export const ownOf = ({ repositories }: JsonGitHubRepositories) =>
+	// Compared as text, so the generated enum stays out of the page.
+	repositories.find(({ link }) => (link as string | undefined) === "own");
 
 /**
  * Link the repository, and then give its jobs CI access, in one press. The API
@@ -51,16 +41,26 @@ export const linkRepository = async (
 	}
 };
 
-/** Give the repository's jobs CI access, unless the project has one that works. */
+/**
+ * Give the repository's jobs CI access, unless the project has one that works.
+ * One that nothing has proved and no job has used takes its first job only
+ * under its own name, so the repository's new name needs one of its own.
+ */
 export const giveAccess = async (
 	api: Api,
 	project: string,
 	repository: string,
 ) => {
 	const { data } = await api.get<JsonProjectCi>(path(project, "ci"));
-	if (!isLive(data.access, Date.now())) {
-		const access: JsonNewCiAccess = { repository };
-		await api.send("PUT", path(project, "ci"), access);
+	const { access } = data;
+	const isOther =
+		access !== undefined &&
+		access.proven === undefined &&
+		access.last_used === undefined &&
+		access.repository !== repository;
+	if (isOther || !isLive(access, Date.now())) {
+		const created: JsonNewCiAccess = { repository };
+		await api.send("PUT", path(project, "ci"), created);
 	}
 };
 

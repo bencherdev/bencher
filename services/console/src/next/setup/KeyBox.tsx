@@ -2,7 +2,12 @@ import Icon from "@bencherdev/ui/Icon";
 import Copy from "./Copy";
 
 /** A key's secret, which nothing keeps once the page is gone. */
-const KeyBox = (props: { number: number; value: string }) => {
+const KeyBox = (props: {
+	number: number;
+	value: string;
+	/** Whether to copy it is the page's one primary action. */
+	primary?: boolean;
+}) => {
 	let shown: HTMLSpanElement | undefined;
 	return (
 		<div class="su-keybox">
@@ -21,7 +26,12 @@ const KeyBox = (props: { number: number; value: string }) => {
 				>
 					{props.value}
 				</span>
-				<Copy text={props.value} what="the key" shown={() => shown} />
+				<Copy
+					text={props.value}
+					what="the key"
+					shown={() => shown}
+					variant={props.primary ? "primary" : "secondary"}
+				/>
 			</div>
 		</div>
 	);

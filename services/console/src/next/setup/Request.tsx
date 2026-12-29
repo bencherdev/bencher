@@ -90,8 +90,9 @@ const Request = (props: { uuid: string }) => {
 			step: "approved",
 			name: "Approved",
 			mark: "ask",
-			data: device(),
-			state: "Waiting for the code",
+			data: device() ? [{ text: device() ?? "" }] : [],
+			state: { kind: "text", text: "Waiting for the code" },
+			actions: [],
 		},
 		todoRow("repository_linked"),
 		todoRow("baseline"),
@@ -103,7 +104,7 @@ const Request = (props: { uuid: string }) => {
 		<Switch fallback={<ContentSkeleton />}>
 			<Match when={isApproved()}>
 				<Page name={repository()} room steps={<Steps rows={rows()} />}>
-					<Wait text={`Waiting for ${device() ?? "the CLI"}`} />
+					<Wait mark="now" text={`Waiting for ${device() ?? "the CLI"}`} />
 					<div class="su-line">
 						<Show when={isLate()}>
 							<span class="spacer" />

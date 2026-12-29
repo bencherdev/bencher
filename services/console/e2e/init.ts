@@ -56,3 +56,14 @@ export const redeem = async (request: APIRequestContext, code: string) => {
 	});
 	expect(token.status()).toBe(200);
 };
+
+/** The code on the page that a person takes to their CLI. */
+export const codeOn = async (page: Page) => {
+	const main = page.getByRole("main");
+	await expect(main).toContainText(/bencher_code_[A-Za-z0-9]{30}/);
+	return (
+		/bencher_code_[A-Za-z0-9]{30}/.exec(
+			(await main.textContent()) ?? "",
+		)?.[0] ?? ""
+	);
+};

@@ -1,42 +1,42 @@
-import Banner from "@bencherdev/ui/Banner";
-import Button from "@bencherdev/ui/Button";
 import { Match, Show, Switch, createEffect, createSignal } from "solid-js";
 import ContentSkeleton from "../ContentSkeleton";
 import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
 import type { batchQuery } from "../runs/query";
+import After from "./After";
 import FirstRun from "./FirstRun";
 import Page, { ReadOnly, Wait } from "./Page";
 import { serverOf } from "./prompt";
-import { POLL, stepsQuery } from "./query";
+import { useSteps } from "./query";
 import Start, { BEFORE } from "./Start";
 import Steps from "./Steps";
-import { rowsOf } from "./steps";
 import type { Way } from "./Tabs";
+import Unread from "./Unread";
 
 /** The setup of a project, at its own address or at the root of a project with no runs. */
 const ProjectSetup = (props: {
 	/** The root's list of runs, which takes over once it has one. */
 	poll?: (() => ReturnType<typeof batchQuery>) | undefined;
+	/** Hears whether the page shows a key that nothing else has. */
+	onHold?: ((holds: boolean) => void) | undefined;
 }) => {
 	const { api, slug, host } = useProject();
 	const navigate = useProjectNavigate();
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));
-	const { poll } = props;
-	if (poll) {
-		useQueryResult(() => ({ ...poll(), refetchInterval: POLL }));
-	}
 	const project = () => bootstrap().data;
 	const manage = () => project()?.permissions.manage === true;
 	/** A reader of a public project with no role in it, whom the API tells nothing of a setup. */
 	const isStranger = () => project()?.member === false && !manage();
 	// A server without Bencher Plus sends nothing here, and has no setup from a repository.
 	const hasSetups = () => project()?.setup_open !== undefined;
-	const steps = useQueryResult(() => ({
-		...stepsQuery(api, slug()),
+	const { steps, poll: pace } = useSteps(api, slug, () => ({
 		enabled: hasSetups() && !isStranger(),
 	}));
+	const { poll } = props;
+	if (poll) {
+		useQueryResult(() => ({ ...poll(), refetchInterval: pace() }));
+	}
 	const [way, setWay] = createSignal<Way>("agent");
 	const server = serverOf(host);
 	useEntityTitle("Runs", () =>
@@ -48,10 +48,9 @@ const ProjectSetup = (props: {
 			navigate(`/${slug()}`, { replace: true });
 		}
 	});
-	const rows = () => {
-		const setup = steps().data?.setup;
-		return setup ? rowsOf(setup) : BEFORE;
-	};
+	const setup = () => steps().data?.setup;
+	/** Whether the steps on the page are older than the poll says: its newest read failed, or waits for a network. */
+	const isBehind = () => steps().isError || steps().isPaused;
 
 	return (
 		<Switch fallback={<ContentSkeleton />}>
@@ -74,14 +73,32 @@ const ProjectSetup = (props: {
 							manage={manage()}
 						/>
 						<Show when={poll}>
-							<Wait text="Waiting for the first report" />
+							<Wait mark="now" text="Waiting for the first report" />
 						</Show>
 					</Page>
 				)}
 			</Match>
+			<Match when={setup() && project()}>
+				{(project) => (
+					<Show when={setup()}>
+						{(setup) => (
+							<After
+								setup={setup()}
+								at={steps().dataUpdatedAt}
+								unread={isBehind() ? () => void steps().refetch() : undefined}
+								project={project()}
+								server={server}
+								way={way()}
+								onWay={setWay}
+								onHold={props.onHold}
+							/>
+						)}
+					</Show>
+				)}
+			</Match>
 			<Match when={steps().data && project()}>
 				{(project) => (
-					<Page name={project().project.name} steps={<Steps rows={rows()} />}>
+					<Page name={project().project.name} steps={<Steps rows={BEFORE} />}>
 						<Show when={manage()} fallback={<ReadOnly />}>
 							<Start
 								server={server}
@@ -101,12 +118,7 @@ const ProjectSetup = (props: {
 			</Match>
 			<Match when={steps().error}>
 				<main class="page">
-					<Banner status="error" role="alert" class="load-error">
-						<span class="grow">The setup did not load</span>
-						<Button size="sm" onClick={() => void steps().refetch()}>
-							Retry
-						</Button>
-					</Banner>
+					<Unread onRetry={() => void steps().refetch()} />
 				</main>
 			</Match>
 		</Switch>

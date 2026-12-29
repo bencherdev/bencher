@@ -14,9 +14,11 @@ import { page } from "vitest/browser";
 import {
 	GitHubInstallationPermission,
 	type JsonGitHubRepositories,
+	type JsonGitHubRepository,
 	type JsonProjectGitHub,
 	LinkedRepositoryReason,
 	LinkedRepositoryStatus,
+	SetupLink,
 } from "../../types/bencher";
 import { AccountContext } from "../account/context";
 import type { Reader } from "../reader";
@@ -26,13 +28,13 @@ import { type CacheStore, persistCache } from "../cache";
 import { CONSOLE_PATH, PROJECTS_PATH } from "../paths";
 import { ProjectContext } from "../project";
 import Connections, {
-	away,
 	githubQuery,
 	hold,
 	recheck,
 } from "../settings/Connections";
 import { type Sent, bootstrapOf, fakeApi } from "../settings/testing";
-import { LEFT_KEY } from "../setup/left";
+import { answerFor, keepAnswer } from "../setup/answer";
+import { LEFT_KEY, away } from "../setup/left";
 import GitHub from "./GitHub";
 
 let dispose: (() => void) | undefined;
@@ -41,6 +43,7 @@ afterEach(() => {
 	dispose?.();
 	dispose = undefined;
 	hold(undefined);
+	keepAnswer("hashbrown", undefined);
 	vi.useRealTimers();
 	Reflect.deleteProperty(window, RETURN_KEY);
 	localStorage.clear();
@@ -368,10 +371,20 @@ test("a link the API reconnects soon after the return shows as connected", async
 /** A link state that the setup page started. */
 const SETUP_STATE = `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify({ sub: "u", project: "p", setup: true })).replace(/=+$/, "")}.c2ln`;
 const SETUP_PAGE = `${PROJECTS_PATH}/hashbrown/setup`;
-const SETUP = "/v0/projects/hashbrown/setup";
 const CI = "/v0/projects/hashbrown/ci";
 const NAME = "pompeii-llc/hashbrown";
-const SETUP_EXCHANGED: JsonGitHubRepositories = { ...EXCHANGED, setup: true };
+/** GitHub's answer for the setup's own repository, unless it is told otherwise. */
+const setupExchanged = (
+	repository: Partial<JsonGitHubRepository> = {},
+): JsonGitHubRepositories => ({
+	...EXCHANGED,
+	setup: true,
+	repositories: EXCHANGED.repositories.map((own) => ({
+		...own,
+		link: SetupLink.Own,
+		...repository,
+	})),
+});
 /** An API error as the console reads one. */
 const refusal = (status: number, code: string, message = "The API's reason") =>
 	new ApiError(
@@ -382,15 +395,13 @@ const refusal = (status: number, code: string, message = "The API's reason") =>
 const setupPage = () => page.getByRole("heading", { name: "The setup page" });
 
 describe("a return to a setup", () => {
-	/** The return of a trip that the setup page started, over a setup of `repository`. */
+	/** The return of a trip that the setup page started. */
 	const back = ({
-		repository = `https://github.example/${NAME}`,
 		access,
-		exchanged = SETUP_EXCHANGED,
+		exchanged = setupExchanged(),
 		refuse = {},
 		kept = { code: CODE, state: SETUP_STATE },
 	}: {
-		repository?: string | undefined;
 		/** The project's CI access, if it has one. */
 		access?: object;
 		exchanged?: JsonGitHubRepositories;
@@ -409,13 +420,6 @@ describe("a return to a setup", () => {
 			},
 			read: async (path) => {
 				reads.push(path);
-				if (path === SETUP) {
-					const refused = refuse[`GET ${path}`]?.shift();
-					if (refused) {
-						throw refused;
-					}
-					return answered({ project: { slug: "hashbrown" }, repository });
-				}
 				if (path === CI) {
 					return answered({ access });
 				}
@@ -436,7 +440,7 @@ describe("a return to a setup", () => {
 	];
 	const LINKED = ["PUT", LINK, { grant: GRANT }];
 	const GRANTED = ["PUT", CI, { repository: NAME }];
-	const live = { expiration: "2099-01-01T00:00:00Z" };
+	const live = { repository: NAME, expiration: "2099-01-01T00:00:00Z" };
 
 	// Kills a trip from the setup page that ends in Connections, or that needs
 	// a second press for the link or for the CI access.
@@ -471,41 +475,49 @@ describe("a return to a setup", () => {
 		}
 	});
 
-	// Kills a link to a repository that nobody approved: another one, and one
-	// of the same name on another host.
-	test("only the approved repository is linked", async () => {
-		for (const repository of [
-			"https://github.example/pompeii-llc/other",
-			`https://gitlab.com/${NAME}`,
-		]) {
-			const { changes } = back({ repository });
+	// Kills a link to a repository that nobody approved, by its name or by its
+	// place in the list, and an answer that the setup page never says.
+	test("only the setup's own repository is linked", async () => {
+		for (const link of [SetupLink.Change, SetupLink.Refused, undefined]) {
+			const { changes, history } = back({
+				exchanged: setupExchanged({ link } as Partial<JsonGitHubRepository>),
+			});
 			await expect.element(setupPage()).toBeVisible();
+			expect(history.get()).toBe(SETUP_PAGE);
 			expect(changes()).toEqual([EXCHANGE]);
+			expect(answerFor("hashbrown")).toEqual({ kind: "missing" });
 			dispose?.();
 		}
 	});
 
-	test("its name on GitHub has no case", async () => {
+	// Kills a renamed repository that is linked by its old name, or not at all.
+	test("the setup's own repository is linked under its new name", async () => {
 		const { changes } = back({
-			repository: "https://github.example/Pompeii-LLC/HashBrown",
-			access: live,
+			exchanged: setupExchanged({ full_name: "globex/hashbrown" }),
 		});
 		await expect.element(setupPage()).toBeVisible();
-		expect(changes()).toEqual([EXCHANGE, LINKED]);
+		expect(changes()).toEqual([
+			EXCHANGE,
+			LINKED,
+			["PUT", CI, { repository: "globex/hashbrown" }],
+		]);
+		expect(answerFor("hashbrown")).toBeUndefined();
 	});
 
-	// Kills a link asked for without a grant, which only an installation gives.
-	test("a repository that the app does not hold yet is not linked", async () => {
-		const [{ grant: _, ...repository } = { grant: "" }] =
-			SETUP_EXCHANGED.repositories;
-		const { changes } = back({
-			exchanged: {
-				...SETUP_EXCHANGED,
-				repositories: [repository as never],
-			},
-		});
+	// Kills a link asked for without a grant, and an installation that waits for
+	// an approval that nobody tells of.
+	test("a repository whose installation needs an approval is not linked", async () => {
+		const exchanged = setupExchanged();
+		for (const repository of exchanged.repositories) {
+			delete repository.grant;
+		}
+		const { changes } = back({ exchanged });
 		await expect.element(setupPage()).toBeVisible();
 		expect(changes()).toEqual([EXCHANGE]);
+		expect(answerFor("hashbrown")).toEqual({
+			kind: "approval",
+			href: "https://github.example/organizations/pompeii-llc",
+		});
 	});
 
 	// Kills an access asked for before the link stands, a refusal that says
@@ -560,19 +572,6 @@ describe("a return to a setup", () => {
 		expect(changes()).toEqual([EXCHANGE, LINKED, GRANTED, GRANTED]);
 	});
 
-	test("a setup that does not load says why, and loads again", async () => {
-		const { changes } = back({
-			access: live,
-			refuse: { [`GET ${SETUP}`]: [refusal(503, "billing_unavailable")] },
-		});
-		await expect
-			.element(page.getByRole("alert"))
-			.toHaveTextContent("The setup did not load: The API's reason");
-		await page.getByRole("button", { name: "Try again" }).click();
-		await expect.element(setupPage()).toBeVisible();
-		expect(changes()).toEqual([EXCHANGE, LINKED]);
-	});
-
 	// Kills a code that expired with no way on but Connections.
 	test("a refused exchange starts the trip again", async () => {
 		const left = vi.spyOn(away, "to").mockImplementation(() => {});
@@ -618,6 +617,34 @@ describe("a return to a setup", () => {
 			.element(page.getByRole("alert"))
 			.toHaveTextContent("Bencher did not read your GitHub repositories");
 		expect(sent).toEqual([]);
+	});
+
+	// Kills an answer that is lost and told as a thing that did not happen, which
+	// the API has done.
+	test("an answer that is lost says no more than that", async () => {
+		const lost = () =>
+			new ApiError(undefined, "network", "TypeError: Failed to fetch");
+		for (const [refused, kept] of [
+			[`PUT ${LINK}`, undefined],
+			[`PUT ${CI}`, undefined],
+			[`POST ${INSTALL}`, { state: SETUP_STATE, action: "request" }],
+		] as const) {
+			const { changes } = back({
+				...(kept ? { kept } : {}),
+				refuse: { [refused]: [lost()] },
+			});
+			await expect
+				.element(page.getByRole("alert"))
+				.toHaveTextContent(/^Bencher did not answer/);
+			const before = changes().length;
+			await page
+				.getByRole("alert")
+				.getByRole("button", { name: /Link|Grant|Try/ })
+				.click();
+			await expect.element(setupPage()).toBeVisible();
+			expect(changes().length).toBeGreaterThan(before);
+			dispose?.();
+		}
 	});
 
 	test("a request that is refused says why, and can be tried again", async () => {

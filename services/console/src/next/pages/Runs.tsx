@@ -125,6 +125,8 @@ const Runs = () => {
 		quiet() && ever().data === undefined && ever().errorUpdatedAt === 0;
 	const empty = () => quiet() && ever().data?.total === 0;
 	const [Setup, setSetup] = createSignal<SetupView>();
+	/** The project whose setup shows a key that only it has, so no run takes its place. */
+	const [holder, setHolder] = createSignal<string>();
 	// Its code waits for the answer: a project whose runs are older than the window keeps the list.
 	createEffect(() => {
 		if (empty() && !Setup()) {
@@ -244,7 +246,7 @@ const Runs = () => {
 
 	return (
 		<Show
-			when={!empty()}
+			when={!empty() && holder() !== slug()}
 			fallback={
 				<Show when={Setup()} fallback={<ContentSkeleton />}>
 					{(View) => {
@@ -254,6 +256,7 @@ const Runs = () => {
 								poll={() =>
 									batchQuery(api, slug(), search(), { page: 1, perPage })
 								}
+								onHold={(holds) => setHolder(holds ? slug() : undefined)}
 							/>
 						);
 					}}

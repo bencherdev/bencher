@@ -4,6 +4,9 @@ import type { Api } from "../api";
 /** The state that the last trip to GitHub left with, since GitHub names none after some answers. */
 export const LEFT_KEY = "BENCHER_GITHUB_STATE";
 
+/** Where a trip leaves for GitHub. */
+export const away = { to: (url: string) => location.assign(url) };
+
 /** The page of GitHub that a setup's link starts at, whose state this tab keeps until it is back. */
 export const startTrip = async (
 	api: Pick<Api, "get">,
