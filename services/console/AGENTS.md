@@ -367,6 +367,11 @@ The build job and both deploy jobs run it, and so should any manual deploy: it
 is the only thing standing between a forgotten `CLOUDFLARE_ENV` and a
 production overwrite.
 
+Both deploy jobs also stop before the deploy when the Worker has no
+`BENCHER_RELAY_SECRET`, by its name in `npx wrangler secret list`: the API
+honors no session that a relay without the secret passes on. A new environment
+needs the secret, and its Worker, before its first deploy from CI.
+
 `workerd` disallowing WebAssembly code generation (which Shiki needs) is why
 `prerenderEnvironment` is `"node"`.
 

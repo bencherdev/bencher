@@ -13,6 +13,11 @@ Bencher Console UI는 별도의 설정이 필요하지 않습니다.
   두 서버에 같은 값을 설정하면, API 서버는 Console 서버가 중계하는 브라우저의 IP 주소를 신뢰하고,
   Console 서버가 중계한 요청에서만 세션을 인정합니다.
   기본적으로 설정되어 있지 않습니다.
+- `BENCHER_CLIENT_IP_HEADER`: Console 서버 앞에 있는 자체 프록시가 브라우저의 IP 주소를 넣는 헤더입니다. 예를 들어 `X-Real-IP` 또는 `X-Forwarded-For`입니다.
+  `BENCHER_RELAY_SECRET`이 설정되어 있으면 Console 서버는 이 헤더의 마지막 주소를 중계하며, 헤더가 없거나 마지막 항목이 IP 주소가 아니면 주소를 중계하지 않습니다.
+  프록시는 모든 요청에서 이 헤더를 덮어쓰거나, 자신에게 연결한 주소를 끝에 추가해야 합니다.
+  그렇지 않으면 모든 클라이언트가 자신의 주소를 마음대로 정하고 속도 제한을 우회할 수 있습니다.
+  기본적으로 설정되어 있지 않으며, Console 서버는 자신에게 연결한 주소를 중계합니다. 프록시 뒤에서는 그것이 프록시의 주소입니다.
 - `OAUTH_GITHUB`: [셀프 호스팅 GitHub 앱][github app]을 사용한 `Login with GitHub`을 활성화하려면 `true`로 설정하세요.
   이 기능은 서버에 있는 조직 중 최소 하나에 유효한 [Bencher Plus Enterprise 라이선스][bencher plus enterprise]가 필요합니다. 기본적으로 설정되어 있지 않습니다.
 - `OAUTH_GOOGLE`: [셀프 호스팅 Google OAuth2][google oauth2]를 사용한 `Login with Google`을 활성화하려면 `true`로 설정하세요.

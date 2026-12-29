@@ -145,6 +145,16 @@ jobs:
       - name: Verify Deploy Target
         working-directory: ./services/console
         run: npm run deploy-target dev-console
+      # Without the secret, the API trusts neither the reader's address nor the session that the Worker relays.
+      - name: Verify Relay Secret
+        working-directory: ./services/console
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler secret list --name dev-console --format json \
+            | jq --null-input --exit-status 'any(inputs[]; .name == "BENCHER_RELAY_SECRET")' \
+            || { echo "::error::Found no BENCHER_RELAY_SECRET among the secrets of the dev-console Worker, or could not list them"; exit 1; }
       - name: Deploy Console UI to Cloudflare Dev
         working-directory: ./services/console
         env:
@@ -258,6 +268,16 @@ jobs:
       - name: Verify Deploy Target
         working-directory: ./services/console
         run: npm run deploy-target console
+      # Without the secret, the API trusts neither the reader's address nor the session that the Worker relays.
+      - name: Verify Relay Secret
+        working-directory: ./services/console
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler secret list --name console --format json \
+            | jq --null-input --exit-status 'any(inputs[]; .name == "BENCHER_RELAY_SECRET")' \
+            || { echo "::error::Found no BENCHER_RELAY_SECRET among the secrets of the console Worker, or could not list them"; exit 1; }
       - name: Deploy Console UI to Cloudflare Prod
         working-directory: ./services/console
         env:

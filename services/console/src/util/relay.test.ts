@@ -8,7 +8,7 @@ import {
 import { type AddressInfo, connect } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { type RelayConfig, relay } from "./relay";
+import { type RelayConfig, onceEach, relay } from "./relay";
 
 /** What the API received. */
 interface Received {
@@ -113,6 +113,7 @@ const to = (
 	internalApiUrl: undefined,
 	apiUrl,
 	secret: undefined,
+	clientIpHeader: undefined,
 	...config,
 });
 
@@ -410,6 +411,116 @@ describe("relay", () => {
 		expect(valuesOf(none, "bencher-client-ip")).toEqual([]);
 		expect(valuesOf(nowhere, "bencher-relay-secret")).toEqual(["relay-secret"]);
 		expect(valuesOf(nowhere, "bencher-client-ip")).toEqual([]);
+	});
+
+	// Kills a relay that takes the address of the proxy in front of it, or an
+	// entry that the client wrote, for the reader's, once its operator named the
+	// header that the proxy sets.
+	test("sends the last entry of the header that the operator names", async () => {
+		const { url, received } = await api();
+		const send = async (name: string, ...values: string[]) => {
+			const headers = new Headers();
+			for (const value of values) {
+				headers.append(name, value);
+			}
+			await relay(
+				reader("/api/v0/x", { headers }),
+				to(url, { secret: "relay-secret", clientIpHeader: name }),
+			);
+			return valuesOf(received.at(-1), "bencher-client-ip");
+		};
+
+		for (const [values, address] of [
+			[["203.0.113.7"], "203.0.113.7"],
+			[["2001:db8::7"], "2001:db8::7"],
+			[["198.51.100.66, 203.0.113.7"], "203.0.113.7"],
+			[["198.51.100.66,not an address,  203.0.113.7 "], "203.0.113.7"],
+			[["198.51.100.66", "203.0.113.7"], "203.0.113.7"],
+		] as const) {
+			for (const name of ["X-Forwarded-For", "X-Real-IP"]) {
+				expect(await send(name, ...values), values.join()).toEqual([address]);
+			}
+		}
+	});
+
+	// Kills a relay that falls back to the proxy's own address, or to an earlier
+	// entry, which the client wrote, when the header it is told to read has none.
+	test("sends no address when the named header holds none", async () => {
+		const { url, received } = await api();
+		for (const value of [
+			undefined,
+			"",
+			"unknown",
+			"203.0.113.7, unknown",
+			"203.0.113.7,",
+			"203.0.113.7:4711",
+			"203.0.113",
+			"203.0.113.777",
+			"[2001:db8::7]",
+		]) {
+			await relay(
+				reader("/api/v0/x", {
+					headers: {
+						"X-Real-IP": "203.0.113.9",
+						...(value === undefined ? {} : { "X-Forwarded-For": value }),
+					},
+				}),
+				to(url, { secret: "relay-secret", clientIpHeader: "X-Forwarded-For" }),
+			);
+			const sent = received.at(-1);
+			expect(valuesOf(sent, "bencher-relay-secret")).toEqual(["relay-secret"]);
+			expect(valuesOf(sent, "bencher-client-ip"), value).toEqual([]);
+		}
+
+		// No header has such a name, and the reader is answered all the same.
+		const answer = await relay(
+			reader("/api/v0/x"),
+			to(url, { secret: "relay-secret", clientIpHeader: "not a name" }),
+		);
+		expect(answer.status).toBe(200);
+		expect(valuesOf(received.at(-1), "bencher-client-ip")).toEqual([]);
+	});
+
+	// Kills a self-hosted console that keeps silent while the API cannot tell its
+	// readers apart, one that fills the log with a line for each request, one that
+	// warns of a proxy where none is, and one that warns an operator who set
+	// everything.
+	test("warns once of a missing secret, and once of a proxy that no setting names", async () => {
+		const { url } = await api();
+		const proxied = [
+			{},
+			{ "X-Forwarded-For": "203.0.113.7" },
+			{ "X-Forwarded-For": "203.0.113.8" },
+		];
+		const warned = async (
+			config: Partial<RelayConfig>,
+			requests: Record<string, string>[] = proxied,
+		) => {
+			const lines: string[] = [];
+			const warn = onceEach((line) => lines.push(line));
+			for (const headers of requests) {
+				await relay(
+					reader("/api/v0/x", { headers }),
+					to(url, { warn, ...config }),
+				);
+			}
+			return lines;
+		};
+
+		const [secret, ...rest] = await warned({});
+		expect(secret).toContain("BENCHER_RELAY_SECRET");
+		expect(rest).toEqual([]);
+		const [proxy, ...more] = await warned({ secret: "relay-secret" });
+		expect(proxy).toContain("BENCHER_CLIENT_IP_HEADER");
+		expect(proxy).not.toContain("203.0.113.");
+		expect(more).toEqual([]);
+		expect(await warned({ secret: "relay-secret" }, [{}])).toEqual([]);
+		expect(
+			await warned({
+				secret: "relay-secret",
+				clientIpHeader: "X-Forwarded-For",
+			}),
+		).toEqual([]);
 	});
 
 	// Kills a relay that prefers the API's public URL when the console's server
