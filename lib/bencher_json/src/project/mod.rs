@@ -21,6 +21,7 @@ pub mod boundary;
 pub mod branch;
 #[cfg(feature = "plus")]
 pub mod changepoint;
+pub mod ci;
 pub mod console;
 pub mod console_project;
 pub mod dimension;

@@ -1,6 +1,8 @@
 use std::{fmt, sync::LazyLock};
 
-use bencher_valid::{GitHubAppSlug, GitHubRepositoryName, NonEmpty};
+use bencher_valid::{
+    GitHubActionsIssuer, GitHubAppSlug, GitHubRepositoryName, NonEmpty, ValidError,
+};
 use url::Url;
 
 use crate::api::join_path;
@@ -92,8 +94,8 @@ impl GitHubHost {
 
     /// Who issues the tokens of the host's GitHub Actions jobs. An enterprise on github.com can
     /// have an issuer of its own, which is another one.
-    pub fn actions_issuer(&self) -> GitHubActionsIssuer {
-        GitHubActionsIssuer(self.actions().as_str().trim_end_matches('/').to_owned())
+    pub(crate) fn actions_issuer(&self) -> Result<GitHubActionsIssuer, ValidError> {
+        self.actions().as_str().trim_end_matches('/').parse()
     }
 
     pub(crate) fn actions_key_set(&self) -> Url {
@@ -159,22 +161,6 @@ impl GitHubHost {
 impl fmt::Display for GitHubHost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.root.as_str().trim_end_matches('/'))
-    }
-}
-
-/// The `iss` claim of every OIDC token that a host's GitHub Actions jobs get, as GitHub writes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitHubActionsIssuer(String);
-
-impl AsRef<str> for GitHubActionsIssuer {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for GitHubActionsIssuer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
     }
 }
 
@@ -269,7 +255,8 @@ mod tests {
     }
 
     // Kills an issuer with a slash at its end, one that another spelling of the root changes, and a
-    // GitHub Enterprise Server issued for by github.com or without its port or its path.
+    // GitHub Enterprise Server issued for by github.com or without its port or its path. Kills an
+    // issuer of a root that no web server has.
     #[test]
     fn each_host_has_one_actions_issuer() {
         for (root, expected) in [
@@ -290,8 +277,12 @@ mod tests {
                 "http://github.example.com:8080/enterprise/_services/token",
             ),
         ] {
-            assert_eq!(host(root).actions_issuer().as_ref(), expected, "{root}");
+            let issuer = host(root).actions_issuer().unwrap();
+            assert_eq!(issuer.as_ref(), expected, "{root}");
         }
+        host("ftp://github.example.com")
+            .actions_issuer()
+            .unwrap_err();
     }
 
     // Kills a repository of another host or port taken as this host's own, a name read from past the

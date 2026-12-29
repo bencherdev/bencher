@@ -128,6 +128,35 @@ diesel::table! {
 }
 
 diesel::table! {
+    ci_access (id) {
+        id -> Integer,
+        uuid -> Text,
+        project_id -> Integer,
+        user_id -> Integer,
+        issuer -> Text,
+        repository_id -> BigInt,
+        owner_id -> BigInt,
+        full_name -> Text,
+        proved -> Nullable<BigInt>,
+        created -> BigInt,
+        last_used -> Nullable<BigInt>,
+        ended -> Nullable<BigInt>,
+        end_reason -> Nullable<Integer>,
+    }
+}
+
+diesel::table! {
+    ci_token (id) {
+        id -> Integer,
+        ci_access_id -> Integer,
+        token_hash -> Text,
+        pull_request -> Nullable<BigInt>,
+        created -> BigInt,
+        expiration -> BigInt,
+    }
+}
+
+diesel::table! {
     commit (id) {
         id -> Integer,
         project_id -> Integer,
@@ -878,6 +907,9 @@ diesel::joinable!(changepoint -> variant (variant_id));
 diesel::joinable!(changepoint -> version (version_id));
 diesel::joinable!(changepoint_pending -> report (report_id));
 diesel::joinable!(changepoint_scan -> changepoint (changepoint_id));
+diesel::joinable!(ci_access -> project (project_id));
+diesel::joinable!(ci_access -> user (user_id));
+diesel::joinable!(ci_token -> ci_access (ci_access_id));
 diesel::joinable!(commit -> project (project_id));
 diesel::joinable!(email_change -> session (session_id));
 diesel::joinable!(email_change -> user (user_id));
@@ -973,6 +1005,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     changepoint,
     changepoint_pending,
     changepoint_scan,
+    ci_access,
+    ci_token,
     commit,
     email_change,
     head,

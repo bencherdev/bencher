@@ -4,6 +4,8 @@ mod architecture;
 mod artifact;
 mod brand;
 mod ci_id;
+mod ci_token;
+mod ci_token_hash;
 mod cpu;
 mod cvc;
 mod disk;
@@ -36,13 +38,16 @@ pub use architecture::Architecture;
 pub use artifact::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize};
 pub use brand::CardBrand;
 pub use ci_id::CiId;
+pub use ci_token::CiToken;
+pub use ci_token_hash::CiTokenHash;
 pub use cpu::Cpu;
 pub use cvc::CardCvc;
 pub use disk::Disk;
 pub use entitlements::Entitlements;
 pub use github::{
-    GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission,
-    GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName,
+    GitHubActionsIssuer, GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId,
+    GitHubInstallationPermission, GitHubIssueNumber, GitHubOwnerId, GitHubRepositoryId,
+    GitHubRepositoryName,
 };
 pub use grace_period::GracePeriod;
 pub use heartbeat_timeout::HeartbeatTimeout;
