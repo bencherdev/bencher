@@ -618,13 +618,14 @@ test("a malformed or unknown threshold is not found", async ({
 });
 
 // Kills a contrast or structure failure in either theme.
-test("Thresholds and a threshold pass axe in both themes", async ({
-	page,
-	request,
-}) => {
+test("Thresholds pass axe in both themes", async ({ page }) => {
 	await axeInBothThemes(page, thresholds(hashbrown.slug), async () => {
 		await expect(page.getByRole("link", { name: LATENCY })).toBeVisible();
 	});
+});
+
+// Kills a contrast or structure failure in either theme.
+test("a threshold passes axe in both themes", async ({ page, request }) => {
 	const uuid = await latencyThreshold(request);
 	await axeInBothThemes(page, thresholdPath(hashbrown.slug, uuid), async () => {
 		// On a phone the alerts sit below the cards, and only rows on screen are drawn.

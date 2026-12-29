@@ -280,12 +280,9 @@ test("a silenced or a withdrawn changepoint offers no change, and the API refuse
 });
 
 // Kills a contrast or structure failure in either theme, on a list with rows
-// no longer active and on a changepoint's page with its plot.
-test("Changepoints and a changepoint pass axe in both themes", async ({
-	page,
-	request,
-}) => {
-	const { project, changepoints: made } = await createChangepoints(request);
+// no longer active.
+test("Changepoints pass axe in both themes", async ({ page, request }) => {
+	const { project } = await createChangepoints(request);
 	await axeInBothThemes(
 		page,
 		changepoints(project.slug, "?status=dismissed"),
@@ -293,6 +290,12 @@ test("Changepoints and a changepoint pass axe in both themes", async ({
 			await expect(table(page)).toContainText(/Dismissed [A-Z][a-z]{2} \d+/);
 		},
 	);
+});
+
+// Kills a contrast or structure failure in either theme, on a changepoint's
+// page with its plot.
+test("a changepoint passes axe in both themes", async ({ page, request }) => {
+	const { project, changepoints: made } = await createChangepoints(request);
 	await axeInBothThemes(
 		page,
 		changepointPage(project.slug, made.blake3),
