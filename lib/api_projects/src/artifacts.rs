@@ -208,6 +208,7 @@ pub async fn proj_artifact_upload_patch(
             ),
         ));
     }
+    let chunk_size = session.part_size();
     // The project's organization is claimed, as every artifact upload requires.
     let query_organization = query_project.organization(auth_conn!(context))?;
     let owner = UploadOwner::Organization(query_organization.uuid);
@@ -228,7 +229,7 @@ pub async fn proj_artifact_upload_patch(
     Ok(Patch::auth_response_ok(JsonArtifactUpload {
         upload,
         offset: appended.offset,
-        chunk_size: artifact::chunk_size(context),
+        chunk_size,
     }))
 }
 

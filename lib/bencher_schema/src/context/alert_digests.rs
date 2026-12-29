@@ -7,7 +7,7 @@ use bencher_json::{Clock, DateTime};
 use bencher_token::TokenKey;
 use diesel::r2d2::{ConnectionManager, Pool};
 use slog::Logger;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -16,7 +16,10 @@ use super::{
     email_task::{Mailer, Sent, read_conn},
     with_grace,
 };
-use crate::model::user::digest::Digest;
+use crate::model::user::{
+    UserId,
+    digest::{Digest, DueDigest},
+};
 
 /// Owns the task that sends each user their daily alert digest.
 /// A server without SMTP runs no task and sends no digest.
@@ -53,6 +56,7 @@ impl AlertDigests {
             console_url,
             token_key,
             mailer: email.clone(),
+            after: None,
         };
         let task = tokio::spawn(run(sender, shutdown, log));
         Self {
@@ -77,7 +81,7 @@ impl AlertDigests {
 }
 
 /// Wake at the top of every UTC hour and send the digests due then, until `shutdown`.
-async fn run<M: Mailer>(sender: Sender<M>, shutdown: CancellationToken, log: Logger) {
+async fn run<M: Mailer>(mut sender: Sender<M>, shutdown: CancellationToken, log: Logger) {
     loop {
         let wait = tokio::time::sleep(until_the_hour(sender.clock.now()));
         if shutdown.run_until_cancelled(wait).await.is_none() {
@@ -102,33 +106,70 @@ struct Sender<M> {
     console_url: Url,
     token_key: TokenKey,
     mailer: M,
+    /// The user whose send ended the last wake early. The next wake starts after them and comes to
+    /// them last, so a send that always ends the wake never holds the other digests.
+    after: Option<UserId>,
+}
+
+/// Why a read for the digests failed.
+#[derive(Debug, thiserror::Error)]
+enum ReadError {
+    #[error("{0}")]
+    Database(#[from] diesel::result::Error),
+    #[error("The read did not end: {0}")]
+    Join(#[from] JoinError),
 }
 
 impl<M: Mailer> Sender<M> {
-    /// Send each digest due now, one after another, unless its user no longer gets it by their
-    /// turn, and move each user's mark past what their digest covered. Shutdown stops the wake
-    /// before the next user and cuts every wait, but a send in progress has
+    /// Select and send each digest due now, one after another, unless its user no longer gets it by
+    /// their turn, and move each user's mark past what their digest covered. A digest that cannot
+    /// be selected stays for the next wake, and the wake goes on. Shutdown stops the wake before
+    /// the next user and cuts every wait, but a send in progress has
     /// [`SHUTDOWN_GRACE`](super::SHUTDOWN_GRACE) more to finish and move its mark, so a restart
     /// does not send it again.
-    async fn wake(&self, log: &Logger, shutdown: &CancellationToken) {
+    async fn wake(&mut self, log: &Logger, shutdown: &CancellationToken) {
         let now = self.clock.now();
-        let digests = {
-            let Some(mut conn) = shutdown.run_until_cancelled(read_conn(&self.reader)).await else {
-                return;
-            };
-            Digest::select(&mut conn, now)
-        };
-        let digests = match digests {
-            Ok(digests) => digests,
-            Err(e) => {
-                slog::error!(log, "Failed to select the alert digests"; "error" => %e);
+        let due = self.read(move |conn| DueDigest::all(conn, now));
+        let due = match shutdown.run_until_cancelled(due).await {
+            Some(Ok(due)) => due,
+            Some(Err(e)) => {
+                slog::error!(log, "Failed to read the users whose alert digest is due"; "error" => %e);
+                #[cfg(feature = "sentry")]
+                sentry::capture_error(&e);
                 return;
             },
+            None => return,
         };
-        for digest in digests {
+        let mut due = due
+            .into_iter()
+            .filter_map(|due| {
+                due.inspect_err(|e| {
+                    slog::error!(log, "Failed to read a user whose alert digest may be due, the next wake tries again"; "error" => %e);
+                    #[cfg(feature = "sentry")]
+                    sentry::capture_error(e);
+                })
+                .ok()
+            })
+            .collect::<Vec<_>>();
+        let after = self.after.take();
+        let first = due.partition_point(|due| after.is_some_and(|after| due.user.id <= after));
+        due.rotate_left(first);
+        for due in due {
             if shutdown.is_cancelled() {
                 return;
             }
+            let user = due.user.uuid;
+            let digest = self.read(move |conn| due.select(conn));
+            let digest = match shutdown.run_until_cancelled(digest).await {
+                Some(Ok(digest)) => digest,
+                Some(Err(e)) => {
+                    slog::error!(log, "Failed to select an alert digest, the next wake tries again"; "user" => %user, "error" => %e);
+                    #[cfg(feature = "sentry")]
+                    sentry::capture_error(&e);
+                    continue;
+                },
+                None => return,
+            };
             let sent = if digest.projects.is_empty() {
                 shutdown
                     .run_until_cancelled(self.mark(log, &digest))
@@ -154,10 +195,24 @@ impl<M: Mailer> Sender<M> {
                 }
                 sent
             };
-            if let None | Some(Sent::Stop) = sent {
-                return;
+            match sent {
+                Some(Sent::Settled | Sent::Keep) => {},
+                Some(Sent::Stop) => {
+                    self.after = Some(digest.user.id);
+                    return;
+                },
+                None => return,
             }
         }
+    }
+
+    /// Run a read on a blocking thread with a connection of the read pool, held for it alone.
+    async fn read<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&mut DbConnection) -> diesel::QueryResult<T> + Send + 'static,
+    ) -> Result<T, ReadError> {
+        let mut conn = read_conn(&self.reader).await;
+        Ok(tokio::task::spawn_blocking(move || read(&mut conn)).await??)
     }
 
     /// Whether the user still gets the digest. A read that fails leaves the digest to the next
@@ -192,7 +247,7 @@ impl<M: Mailer> Sender<M> {
                 slog::warn!(log, "Failed to send an alert digest, the next wake tries again"; "user" => %user, "error" => %e);
             },
             Sent::Stop => {
-                slog::error!(log, "Failed to send an alert digest, so the wake stops and the next wake sends this one and the rest"; "user" => %user, "error" => %e);
+                slog::error!(log, "Failed to send an alert digest, so the wake stops and the next wake sends the rest and then this one"; "user" => %user, "error" => %e);
             },
         }
         sent
@@ -495,6 +550,71 @@ mod tests {
         harness.wake(&mailbox, at(15, 15, 0)).await;
         assert_eq!(mailbox.sent(), [first_email, second_email]);
         assert_eq!(harness.mark(second), end());
+    }
+
+    // A digest that cannot be selected holds no other user's, and its mark stays for the next wake.
+    // Kills a selection that fails for every user when it fails for 1.
+    #[tokio::test(start_paused = true)]
+    async fn a_digest_that_cannot_be_selected_is_left_to_the_next_wake() {
+        let harness = Harness::new();
+        let (first, first_email) = harness.user(14);
+        let (second, second_email) = harness.user(14);
+        harness.alert(at(15, 12, 0));
+        harness.join_an_unreadable_project(first);
+        let mailbox = Mailbox::new([]);
+
+        harness.wake(&mailbox, wake()).await;
+        assert_eq!(mailbox.sent(), std::slice::from_ref(&second_email));
+        assert_eq!(harness.mark(first), start());
+        assert_eq!(harness.mark(second), end());
+
+        harness.execute("UPDATE project SET name = 'Readable' WHERE name = ''");
+        harness.wake(&mailbox, at(15, 15, 0)).await;
+        assert_eq!(mailbox.sent(), [second_email, first_email]);
+        assert_eq!(harness.mark(first), end());
+    }
+
+    // A user whose row cannot be read holds no other user's digest.
+    #[tokio::test(start_paused = true)]
+    async fn a_user_who_cannot_be_read_holds_no_other_digest() {
+        let harness = Harness::new();
+        let (first, _) = harness.user(14);
+        let (second, second_email) = harness.user(14);
+        harness.alert(at(15, 12, 0));
+        harness.execute(&format!(
+            "UPDATE user SET time_zone = 'Nowhere/Nothing' WHERE id = {first}"
+        ));
+        let mailbox = Mailbox::new([]);
+
+        harness.wake(&mailbox, wake()).await;
+        assert_eq!(mailbox.sent(), [second_email]);
+        assert_eq!(harness.mark(first), start());
+        assert_eq!(harness.mark(second), end());
+    }
+
+    // The next wake starts after the user whose send ended the last one, and comes to them last, so
+    // a digest that never goes out, as one too large for the time of a send, holds no other.
+    #[tokio::test(start_paused = true)]
+    async fn a_send_that_ends_every_wake_holds_no_other_digest() {
+        let harness = Harness::new();
+        let (first, first_email) = harness.user(14);
+        let (second, second_email) = harness.user(14);
+        let (third, third_email) = harness.user(14);
+        harness.alert(at(15, 12, 0));
+        let sends = || Answer::During(Box::new(|| {}));
+        let mailbox = Mailbox::new([Answer::Fail(io()), sends(), sends(), Answer::Fail(io())]);
+        let mut sender = harness.sender(&mailbox, wake());
+
+        sender.wake(&discard(), &CancellationToken::new()).await;
+        assert_eq!(mailbox.sent(), std::slice::from_ref(&first_email));
+        sender.wake(&discard(), &CancellationToken::new()).await;
+        assert_eq!(
+            mailbox.sent(),
+            [first_email.clone(), second_email, third_email, first_email]
+        );
+        assert_eq!(harness.mark(first), start());
+        assert_eq!(harness.mark(second), end());
+        assert_eq!(harness.mark(third), end());
     }
 
     // A second wake in the same hour, as after a restart, finds the digest sent.
@@ -1103,6 +1223,7 @@ mod tests {
                 console_url: console_url(),
                 token_key: token_key(),
                 mailer,
+                after: None,
             }
         }
 
@@ -1137,7 +1258,7 @@ mod tests {
             mailbox: &Arc<Mailbox>,
             shutdown: &CancellationToken,
         ) -> JoinHandle<()> {
-            let sender = self.sender(mailbox, wake());
+            let mut sender = self.sender(mailbox, wake());
             let shutdown = shutdown.clone();
             tokio::spawn(async move { sender.wake(&discard(), &shutdown).await })
         }
@@ -1181,6 +1302,29 @@ mod tests {
                 .execute(&mut *conn)
                 .unwrap();
             (user, email)
+        }
+
+        fn execute(&self, sql: &str) {
+            self.connection
+                .try_lock()
+                .unwrap()
+                .batch_execute(sql)
+                .unwrap();
+        }
+
+        /// Make the user a member of an organization with a project whose name cannot be read.
+        fn join_an_unreadable_project(&self, user: UserId) {
+            self.execute(&format!(
+                "INSERT INTO organization (uuid, name, slug, created, modified)
+                    VALUES ('{organization}', 'Other', 'other', 0, 0);
+                INSERT INTO organization_role (user_id, organization_id, role, created, modified)
+                    SELECT {user}, id, 'leader', 0, 0 FROM organization WHERE slug = 'other';
+                INSERT INTO project (uuid, organization_id, name, slug, visibility, created, modified)
+                    SELECT '{project}', id, '', 'unreadable', 0, 0, 0
+                    FROM organization WHERE slug = 'other';",
+                organization = uuid(),
+                project = uuid(),
+            ));
         }
 
         /// An active alert created at `created`, in a report of its own.

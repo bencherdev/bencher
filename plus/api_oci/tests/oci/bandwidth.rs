@@ -99,6 +99,39 @@ async fn bandwidth_upload_session() {
     }
 }
 
+// PATCH /v2/{name}/blobs/uploads/{session} - The bytes that the server stores again spend the
+// bandwidth too, and a PUT that finishes the upload stores none again.
+#[tokio::test]
+async fn bandwidth_upload_appends() {
+    let registry = Registry::new("appends", TWO_READS).await;
+    let blob = vec![b'a'; MANIFEST];
+
+    // The manifest and the blob leave room for 1 more request.
+    let upload = registry.start_upload().await;
+    let patch = registry.send(Method::PATCH, &upload, blob.clone()).await;
+    assert_eq!(patch, StatusCode::ACCEPTED);
+    let finish = format!("{upload}?digest={}", compute_digest(&blob));
+    let put = registry.send(Method::PUT, &finish, Vec::new()).await;
+    assert_eq!(put, StatusCode::CREATED);
+
+    let upload = registry.start_upload().await;
+    let patch = registry.send(Method::PATCH, &upload, vec![b'b'; 10]).await;
+    assert_eq!(patch, StatusCode::ACCEPTED, "the finish spent nothing");
+
+    let registry = Registry::new("again", TWO_READS).await;
+    let upload = registry.start_upload().await;
+    for body in [blob, vec![b'c'; 1]] {
+        let patch = registry.send(Method::PATCH, &upload, body).await;
+        assert_eq!(patch, StatusCode::ACCEPTED);
+    }
+    let patch = registry.send(Method::PATCH, &upload, vec![b'd'; 1]).await;
+    assert_eq!(
+        patch,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the second stored the bytes of the first again"
+    );
+}
+
 /// A server whose organizations may each move a set number of bytes, with one manifest pushed.
 struct Registry {
     server: TestServer,
@@ -156,9 +189,9 @@ impl Registry {
         assert_eq!(resp.status(), StatusCode::CREATED, "the push fits");
         Self {
             token: server.oci_pull_token(&user, &project),
-            push_token,
             project: project.slug.to_string(),
             server,
+            push_token,
             subject,
         }
     }
@@ -172,6 +205,41 @@ impl Registry {
             .send()
             .await
             .expect("Request failed")
+    }
+
+    /// Starts an upload, and returns its path.
+    async fn start_upload(&self) -> String {
+        let resp = self
+            .server
+            .client
+            .post(
+                self.server
+                    .api_url(&format!("/v2/{}/blobs/uploads/", self.project)),
+            )
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&self.push_token),
+            )
+            .send()
+            .await
+            .expect("Start upload failed");
+        assert_eq!(resp.status(), StatusCode::ACCEPTED, "the upload starts");
+        resp.headers()
+            .get(http::header::LOCATION)
+            .and_then(|location| location.to_str().ok())
+            .expect("No upload location")
+            .to_owned()
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Vec<u8>) -> StatusCode {
+        self.server
+            .client
+            .request(method, self.server.api_url(path))
+            .body(body)
+            .send()
+            .await
+            .expect("Request failed")
+            .status()
     }
 
     /// Sends one request until it is refused for bandwidth, and returns how many were answered.

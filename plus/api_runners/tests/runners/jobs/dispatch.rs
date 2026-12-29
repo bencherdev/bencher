@@ -53,7 +53,7 @@ use bencher_schema::{
             threshold::alert::QueryAlert,
         },
         runner::{JobId, RecoveryError, settle_between_executions},
-        user::digest::Digest,
+        user::digest::DueDigest,
     },
     schema,
 };
@@ -175,11 +175,12 @@ async fn a_resent_result_lands_on_its_own_execution() {
     assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
 }
 
-/// A runner still on a job whose report was deleted changes nothing of the job sent next: not its
-/// status, its results, or its bill. Its heartbeat is answered with a cancel, its result ends the
-/// channel, and the result it sends again is acknowledged and dropped.
+/// A runner still on a job whose report was deleted is told to cancel it, and a result of it is
+/// acknowledged and dropped, on the same channel. Neither changes anything of the job sent next: not
+/// its status, its results, or its bill.
 ///
-/// Kills: a job that takes the ID of a deleted one, which the open channel holds.
+/// Kills: a job that takes the ID of a deleted one, which the open channel holds, and a result of a
+/// deleted job that ends the channel.
 #[tokio::test]
 async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
     let completed = |job| RunnerMessage::Completed {
@@ -191,13 +192,20 @@ async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
         results: Vec::new(),
         error: "The deleted job's error".to_owned(),
     };
-    for label in ["deleted-heartbeat", "deleted-completed", "deleted-failed"] {
+    for label in [
+        "deleted-running",
+        "deleted-heartbeat",
+        "deleted-completed",
+        "deleted-failed",
+    ] {
         let lab = Lab::without_heartbeat_timeout(label).await;
         let deleted = lab.job(Job::plus());
         let mut first = lab.runner("First").await;
         let mut second = lab.runner("Second").await;
         let execution = first.claim().await;
-        first.running().await;
+        if label != "deleted-running" {
+            first.running().await;
+        }
         lab.delete_report(deleted);
         let next = lab.job(Job::plus());
         let next_execution = second.claim().await;
@@ -205,15 +213,31 @@ async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
         lab.advance(61);
 
         let message = match label {
+            "deleted-running" => RunnerMessage::Running,
             "deleted-completed" => completed(execution.uuid),
             "deleted-failed" => failed(execution.uuid),
             _ => RunnerMessage::Heartbeat,
         };
-        first.send_only(message.clone()).await;
-        // The server is done with the message once it answers or closes the channel.
-        let answer = tokio::time::timeout(std::time::Duration::from_secs(10), first.ws.next())
-            .await
-            .unwrap_or_else(|_elapsed| panic!("{label}: no answer"));
+        let is_result = matches!(
+            message,
+            RunnerMessage::Completed { .. } | RunnerMessage::Failed { .. }
+        );
+        let answer = first.send(message).await;
+        if is_result {
+            assert!(
+                matches!(answer, ServerMessage::Ack { job: Some(job) } if job == execution.uuid),
+                "{label}: {answer:?}"
+            );
+        } else {
+            assert!(
+                matches!(answer, ServerMessage::Cancel),
+                "{label}: {answer:?}"
+            );
+            let canceled = RunnerMessage::Canceled {
+                job: execution.uuid,
+            };
+            first.resend(canceled).await;
+        }
 
         assert_eq!(
             get_status(&lab.server, next),
@@ -227,14 +251,6 @@ async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
         );
         assert_eq!(lab.stored(next), Vec::new(), "{label}");
         assert_eq!(lab.billed_minutes(next), None, "{label}: no bill");
-        let expected = match (&message, &answer) {
-            (RunnerMessage::Heartbeat, Some(Ok(Message::Text(text)))) => {
-                matches!(serde_json::from_str(text), Ok(ServerMessage::Cancel))
-            },
-            (RunnerMessage::Heartbeat, _) => false,
-            (_, answer) => matches!(answer, None | Some(Ok(Message::Close(_)) | Err(_))),
-        };
-        assert!(expected, "{label}: {answer:?}");
 
         let mut first = first.reconnect(&lab).await;
         first.resend(completed(execution.uuid)).await;
@@ -247,6 +263,35 @@ async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
         assert_eq!(lab.stored(next), vec![(0, 2.0)], "{label}: its own result");
         assert_eq!(lab.billed_minutes(next), Some(2), "{label}");
     }
+}
+
+/// A runner whose job cannot be read is not told to cancel it: its channel ends, and it goes on with
+/// the job.
+///
+/// Kills: a cancel for any failure of the read.
+#[tokio::test]
+async fn a_runner_whose_job_cannot_be_read_is_not_canceled() {
+    let lab = Lab::without_heartbeat_timeout("unread").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await.uuid;
+    runner.running().await;
+
+    lab.hide_executions(true);
+    runner.send_only(RunnerMessage::Heartbeat).await;
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(10), runner.ws.next())
+        .await
+        .expect("The channel stays open");
+    assert!(
+        matches!(answer, None | Some(Ok(Message::Close(_)) | Err(_))),
+        "{answer:?}"
+    );
+
+    lab.hide_executions(false);
+    let mut runner = runner.reconnect(&lab).await;
+    runner.complete(execution, 1.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0)]);
 }
 
 /// Between jobs of one tier, the job whose last execution went out longest ago goes next, and a
@@ -4300,7 +4345,10 @@ impl Lab {
             .expect("Invalid timestamp");
         let mut conn = self.server.db_conn();
         let mut sent = Vec::new();
-        for digest in Digest::select(&mut conn, now).expect("Failed to select the digests") {
+        for due in DueDigest::all(&mut conn, now).expect("Failed to read the due digests") {
+            let digest = due
+                .and_then(|due| due.select(&mut conn))
+                .expect("Failed to select a digest");
             if digest.user.uuid == self.admin.uuid {
                 sent.extend(
                     digest

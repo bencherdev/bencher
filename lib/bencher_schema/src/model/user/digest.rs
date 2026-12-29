@@ -12,6 +12,7 @@ use bencher_token::{TokenError, TokenKey};
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
     QueryDsl as _, RunQueryDsl as _,
+    connection::DefaultLoadingMode,
     dsl::{count_star, sql},
     sql_types::{BigInt, Bool},
 };
@@ -39,11 +40,49 @@ const MAX_ALERTS: usize = 8;
 const MAX_VERSIONS: usize = 8;
 /// The most changes a version lists.
 const MAX_CHANGES: usize = 3;
+/// The most projects that 1 statement of a selection names, each as 1 of the 32,766 variables that
+/// SQLite takes.
+const MAX_PROJECTS: usize = 1024;
 /// How long before the send a window ends: a report takes its time when its upload starts, so an
 /// upload still running at the send dates its alerts inside the window that just ended.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
 /// How long an email's unsubscribe link works, in seconds: a year.
 pub(crate) const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
+
+/// A user whose digest is due, and the window it covers.
+#[derive(Debug, Clone)]
+pub struct DueDigest {
+    pub user: QueryUser,
+    pub window: DigestWindow,
+}
+
+impl DueDigest {
+    /// Every user whose digest is due at `now`. A user who cannot be read is an error of their own.
+    pub fn all(
+        conn: &mut DbConnection,
+        now: DateTime,
+    ) -> diesel::QueryResult<Vec<diesel::QueryResult<Self>>> {
+        Ok(recipients()
+            .order(schema::user::id)
+            .load_iter::<QueryUser, DefaultLoadingMode>(conn)?
+            .filter_map(|user| {
+                user.map(|user| DigestWindow::due(&user, now).map(|window| Self { user, window }))
+                    .transpose()
+            })
+            .collect())
+    }
+
+    /// The digest, with what it lists.
+    pub fn select(self, conn: &mut DbConnection) -> diesel::QueryResult<Digest> {
+        let Self { user, window } = self;
+        let projects = DigestProject::select(conn, user.id, window)?;
+        Ok(Digest {
+            user,
+            window,
+            projects,
+        })
+    }
+}
 
 /// A user whose digest is due, the window it covers, and the projects it lists.
 #[derive(Debug, Clone)]
@@ -55,24 +94,6 @@ pub struct Digest {
 }
 
 impl Digest {
-    /// Every user whose digest is due at `now`, with what it lists.
-    pub fn select(conn: &mut DbConnection, now: DateTime) -> diesel::QueryResult<Vec<Self>> {
-        recipients()
-            .order(schema::user::id)
-            .load::<QueryUser>(conn)?
-            .into_iter()
-            .filter_map(|user| DigestWindow::due(&user, now).map(|window| (user, window)))
-            .map(|(user, window)| {
-                let projects = DigestProject::select(conn, user.id, window)?;
-                Ok(Self {
-                    user,
-                    window,
-                    projects,
-                })
-            })
-            .collect()
-    }
-
     /// Whether the user still gets the digest, at the email they had when it was selected.
     pub fn is_wanted(&self, conn: &mut DbConnection) -> diesel::QueryResult<bool> {
         recipients()
@@ -183,10 +204,20 @@ impl DigestProject {
                 schema::project::slug,
                 schema::project::name,
             ))
-            .load::<(ProjectId, ProjectUuid, ProjectSlug, ResourceName)>(conn)?;
-        if projects.is_empty() {
-            return Ok(Vec::new());
+            .load::<ProjectRow>(conn)?;
+        let mut listed = Vec::new();
+        for projects in projects.chunks(MAX_PROJECTS) {
+            listed.extend(Self::select_from(conn, projects, window)?);
         }
+        Ok(listed)
+    }
+
+    /// Those of `projects` that have a new alert or a new changepoint, in the same order.
+    fn select_from(
+        conn: &mut DbConnection,
+        projects: &[ProjectRow],
+        window: DigestWindow,
+    ) -> diesel::QueryResult<Vec<Self>> {
         let project_ids = projects.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
         let mut new_alerts = RankedAlert::select_new(conn, &project_ids, window)?;
         let mut new_versions = NewChangepoint::select_new(conn, &project_ids, window)?
@@ -213,10 +244,10 @@ impl DigestProject {
         };
 
         Ok(projects
-            .into_iter()
+            .iter()
             .filter_map(|(id, uuid, slug, name)| {
-                let alerts = new_alerts.remove(&id);
-                let versions = new_versions.remove(&id);
+                let alerts = new_alerts.remove(id);
+                let versions = new_versions.remove(id);
                 if alerts.is_none() && versions.is_none() {
                     return None;
                 }
@@ -229,16 +260,16 @@ impl DigestProject {
                     changepoints,
                 } = versions.unwrap_or_default();
                 Some(Self {
-                    uuid,
-                    slug,
-                    name,
+                    uuid: *uuid,
+                    slug: slug.clone(),
+                    name: name.clone(),
                     alerts: alerts
                         .into_iter()
                         .take(MAX_ALERTS)
                         .map(|ranked| ranked.alert)
                         .collect(),
                     more,
-                    outstanding: outstanding.get(&id).copied().unwrap_or_default(),
+                    outstanding: outstanding.get(id).copied().unwrap_or_default(),
                     versions: listed
                         .into_iter()
                         .map(|(version_id, mut version)| {
@@ -253,6 +284,8 @@ impl DigestProject {
             .collect())
     }
 }
+
+type ProjectRow = (ProjectId, ProjectUuid, ProjectSlug, ResourceName);
 
 #[derive(Debug, Clone)]
 pub struct DigestAlert {
@@ -860,7 +893,7 @@ mod tests {
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use pretty_assertions::assert_eq;
 
-    use super::{Digest, DigestWindow, Supersedes};
+    use super::{Digest, DigestWindow, DueDigest, Supersedes};
     use crate::{
         context::{FmtBody as _, list_unsubscribe_url},
         macros::sql::last_insert_rowid,
@@ -923,7 +956,7 @@ mod tests {
         alert(&mut conn, &dims, end() + minutes(30), 30.0, upper(10.0));
         alert(&mut conn, &dims, start() - minutes(1), 30.0, upper(10.0));
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         assert_eq!(
             summary(&digests),
             vec![(user, window(), vec![(project_uuid, vec![at_start], 0, 1)])]
@@ -978,7 +1011,7 @@ mod tests {
         set_status(&mut conn, dismissed, AlertStatus::Dismissed);
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(user, window(), vec![(project_uuid, vec![active], 0, 0)])]
         );
     }
@@ -1032,7 +1065,7 @@ mod tests {
         });
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(user, window(), vec![(project_uuid, vec![listed], 0, 1)])]
         );
 
@@ -1046,7 +1079,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(
                 user,
                 window(),
@@ -1076,7 +1109,43 @@ mod tests {
         alert(&mut conn, &dims, start() + minutes(1), 30.0, upper(10.0));
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
+            vec![(user, window(), listed)]
+        );
+    }
+
+    // A user gets the news of every project, by name, however many projects they have.
+    // Kills a statement with a variable for each project of its user, since SQLite takes 32,766.
+    #[test]
+    fn a_user_with_very_many_projects_gets_the_news_of_each() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        diesel::sql_query(
+            "INSERT INTO project (uuid, organization_id, name, slug, visibility, created, modified)
+            WITH RECURSIVE quiet (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM quiet WHERE n < 32766)
+            SELECT printf('00000000-0000-4000-8000-%012d', n), ?, printf('Quiet %05d', n),
+                printf('quiet-%05d', n), 0, 0, 0
+            FROM quiet",
+        )
+        .bind::<diesel::sql_types::Integer, _>(organization)
+        .execute(&mut conn)
+        .unwrap();
+
+        let listed = ["A project", "Quiet 16383 and a half", "Z project"]
+            .into_iter()
+            .map(|name| {
+                let (project, project_uuid) = project(&mut conn, organization, name);
+                let dims = dims(&mut conn, project, "main");
+                alert(&mut conn, &dims, start() - minutes(1), 30.0, upper(10.0));
+                let new = alert(&mut conn, &dims, start() + minutes(1), 30.0, upper(10.0));
+                (project_uuid, vec![new], 0, 1)
+            })
+            .collect();
+
+        assert_eq!(
+            summary(&digests(&mut conn, now())),
             vec![(user, window(), listed)]
         );
     }
@@ -1116,7 +1185,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(
                 user,
                 window(),
@@ -1136,7 +1205,7 @@ mod tests {
         alert(&mut conn, &dims, start() + minutes(1), 30.0, upper(10.0));
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(user, window(), Vec::new())]
         );
     }
@@ -1168,7 +1237,7 @@ mod tests {
         set_email_verified(&mut conn, unverified, None);
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(daily, window(), vec![(project_uuid, vec![new], 0, 0)])]
         );
     }
@@ -1207,7 +1276,7 @@ mod tests {
         };
         let all = vec![(project_uuid, vec![before, after], 0, 0)];
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![
                 (unverified, since, vec![(project_uuid, vec![after], 0, 1)]),
                 (verified, window(), all.clone()),
@@ -1244,7 +1313,7 @@ mod tests {
         let _one_tenth = alert(&mut conn, &dims, at(7), 11.0, upper(10.0));
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(
                 user,
                 window(),
@@ -1329,7 +1398,7 @@ mod tests {
         }
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(user, window(), vec![(busy_uuid, vec![new], 0, 2)])]
         );
     }
@@ -1387,7 +1456,7 @@ mod tests {
         archive_benchmark(&mut conn, benchmark.benchmark);
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![(
                 user,
                 window(),
@@ -1414,7 +1483,7 @@ mod tests {
         let two_days_ago = alert(&mut conn, &dims, utc(2027, 1, 13, 15, 0), 30.0, upper(10.0));
 
         assert_eq!(
-            summary(&Digest::select(&mut conn, now()).unwrap()),
+            summary(&digests(&mut conn, now())),
             vec![
                 (
                     later,
@@ -1446,7 +1515,7 @@ mod tests {
         let new_york_1 = user(&mut conn, "America/New_York", 1, long_ago);
         let kolkata_9 = user(&mut conn, "Asia/Kolkata", 9, long_ago);
         let mut ends = |now| {
-            summary(&Digest::select(&mut conn, now).unwrap())
+            summary(&digests(&mut conn, now))
                 .into_iter()
                 .map(|(user, window, _)| (user, window.end))
                 .collect::<Vec<_>>()
@@ -1483,11 +1552,7 @@ mod tests {
         let (project, _) = project(&mut conn, organization, "Project");
         let dims = dims(&mut conn, project, "main");
         alert(&mut conn, &dims, start(), 30.0, upper(10.0));
-        let digest = Digest::select(&mut conn, now())
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap();
+        let digest = digests(&mut conn, now()).into_iter().next().unwrap();
         let console_url: url::Url = "https://bencher.example".parse().unwrap();
         let token_key =
             TokenKey::new("https://bencher.example/".to_owned(), &DEFAULT_SECRET_KEY).unwrap();
@@ -1542,7 +1607,7 @@ mod tests {
             upper(10.0),
         );
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         let lines = digests[0].projects[0]
             .alerts
             .iter()
@@ -1635,7 +1700,7 @@ mod tests {
         }
 
         assert_eq!(
-            steps(&Digest::select(&mut conn, now()).unwrap()),
+            steps(&digests(&mut conn, now())),
             vec![(
                 project_uuid,
                 vec![
@@ -1716,7 +1781,7 @@ mod tests {
         confirm(&mut conn, &dims, &plain, start(), start() + minutes(10));
 
         assert_eq!(
-            moves(&Digest::select(&mut conn, now()).unwrap()),
+            moves(&digests(&mut conn, now())),
             vec![
                 ("plain".to_owned(), None),
                 ("chain".to_owned(), Some(moved_from(16, None))),
@@ -1767,7 +1832,7 @@ mod tests {
             start() + minutes(30),
         );
 
-        let first = Digest::select(&mut conn, now() - minutes(24 * 60)).unwrap();
+        let first = digests(&mut conn, now() - minutes(24 * 60));
         assert_eq!(
             steps(&first),
             vec![(project_uuid, vec![item(&mut conn, &listed)], 0, 1)]
@@ -1801,7 +1866,7 @@ mod tests {
         let listed_moved = moved(&mut conn, "listed-moved", 30.0, listed_id);
         let lost_moved = moved(&mut conn, "lost-moved", 40.0, lost_id);
 
-        let second = Digest::select(&mut conn, now()).unwrap();
+        let second = digests(&mut conn, now());
         assert_eq!(
             steps(&second),
             vec![(
@@ -1836,7 +1901,7 @@ mod tests {
         member(&mut conn, user, organization);
         let wake = utc(2024, 7, 11, 14, 0);
 
-        let digests = Digest::select(&mut conn, wake).unwrap();
+        let digests = digests(&mut conn, wake);
         assert_eq!(
             moves(&digests),
             vec![("changepoint-0".to_owned(), Some(Supersedes::ConfirmedAgain))]
@@ -1894,7 +1959,7 @@ mod tests {
         );
 
         assert_eq!(
-            steps(&Digest::select(&mut conn, now()).unwrap()),
+            steps(&digests(&mut conn, now())),
             vec![(
                 project_uuid,
                 vec![(
@@ -1943,7 +2008,7 @@ mod tests {
             .map(|new| item(&mut conn, new))
             .collect::<Vec<_>>();
         assert_eq!(
-            steps(&Digest::select(&mut conn, now()).unwrap()),
+            steps(&digests(&mut conn, now())),
             vec![(project_uuid, expected, 0, 2)]
         );
     }
@@ -1978,7 +2043,7 @@ mod tests {
             .take(2)
             .map(|(project_uuid, new)| (*project_uuid, vec![item(&mut conn, new)], 0, 1))
             .collect::<Vec<_>>();
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         assert_eq!(steps(&digests), expected);
         assert_eq!(
             summary(&digests)
@@ -2031,7 +2096,7 @@ mod tests {
         new(&mut conn, &latency, z, "z-two", step(5.0));
         new(&mut conn, &latency, w, "w", step(80.0));
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         let uuid = |conn: &mut diesel::SqliteConnection, version| version_uuid(conn, version);
         assert_eq!(
             steps(&digests),
@@ -2149,7 +2214,7 @@ mod tests {
             Ok(1)
         );
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         let change = digests
             .first()
             .and_then(|digest| digest.projects.first())
@@ -2202,7 +2267,7 @@ mod tests {
             .map(|new| item(&mut conn, new))
             .collect::<Vec<_>>();
         assert_eq!(
-            steps(&Digest::select(&mut conn, now()).unwrap()),
+            steps(&digests(&mut conn, now())),
             vec![(project_uuid, expected, 2, 11)]
         );
     }
@@ -2255,7 +2320,7 @@ mod tests {
             start() + minutes(2),
         );
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         let versions = &digests.first().unwrap().projects.first().unwrap().versions;
         assert_eq!(
             versions
@@ -2283,7 +2348,7 @@ mod tests {
         let quiet = dims(&mut conn, quiet, "quiet");
         alert(&mut conn, &quiet, start() - minutes(1), 30.0, upper(10.0));
 
-        let digests = Digest::select(&mut conn, now()).unwrap();
+        let digests = digests(&mut conn, now());
         assert_eq!(
             summary(&digests),
             vec![(user, window(), vec![(stepped_uuid, Vec::new(), 0, 0)])]
@@ -2325,6 +2390,15 @@ mod tests {
 
     fn minutes(minutes: i64) -> chrono::Duration {
         chrono::Duration::minutes(minutes)
+    }
+
+    /// Every digest due at `now`.
+    fn digests(conn: &mut diesel::SqliteConnection, now: DateTime) -> Vec<Digest> {
+        DueDigest::all(conn, now)
+            .unwrap()
+            .into_iter()
+            .map(|due| due.unwrap().select(conn).unwrap())
+            .collect()
     }
 
     fn summary(digests: &[Digest]) -> Summary {

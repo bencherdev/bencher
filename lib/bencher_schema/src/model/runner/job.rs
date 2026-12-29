@@ -1810,6 +1810,8 @@ impl JobTimeout {
                 });
                 let (execution, job_executions) = match state {
                     Ok(state) => state,
+                    // It went back to the queue, or its job was deleted.
+                    Err(diesel::result::Error::NotFound) => return,
                     Err(e) => {
                         slog::error!(log, "Failed to read execution for heartbeat timeout"; "execution_id" => ?execution_id, "error" => %e);
                         return;

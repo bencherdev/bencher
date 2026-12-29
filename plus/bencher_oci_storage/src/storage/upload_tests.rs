@@ -34,6 +34,7 @@ use super::{
     UploadWriteError, file_store,
 };
 use crate::buffers::{FILL_DEADLINE, RECALL_AFTER, UploadOwner};
+use crate::locks::Locks;
 use crate::types::Tag;
 
 /// The part size of every test session
@@ -255,13 +256,79 @@ async fn racing_patches_never_store_wrong_bytes(
     error
 }
 
-/// The loser replaces the winner's tail, which becomes the last part.
-async fn racing_tails_never_store_wrong_bytes(backend: Backend) {
-    let error = racing_patches_never_store_wrong_bytes(backend, PART + 4, 4).await;
-    assert!(
-        matches!(error, OciStorageError::UploadNotFound(_)),
-        "{error}"
-    );
+/// Each PATCH stores the tail again, and deletes the one that it replaces, so however many there
+/// are, a session holds one tail at most.
+async fn many_patches_leave_one_tail(backend: Backend) {
+    let fixture = fixture(backend);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(3 * PART + HALF_PART);
+
+    for (index, byte) in blob.chunks(1).enumerate() {
+        assert!(
+            patch(&fixture.storage, &upload_id, byte).await.committed,
+            "{index}"
+        );
+        let past_the_last_part = (index + 1) % PART != 0;
+        assert_eq!(
+            tails(&fixture, &upload_id).await.len(),
+            usize::from(past_the_last_part),
+            "{index}"
+        );
+    }
+
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// Two PATCH requests from one committed tail, one after the other or at once. The loser learns
+/// the committed range, though the winner deletes the tail that both go on from, and its own tail
+/// goes. The winner's stays, also when both end at one offset. Each says how many bytes of the
+/// tail it stored again, committed or not.
+async fn a_patch_that_loses_the_commit_leaves_the_winners_tail(backend: Backend) {
+    for at_once in [false, true] {
+        for lengths in [(4, 4), (4, 6)] {
+            let fixture = fixture(backend);
+            let storage = &fixture.storage;
+            let upload_id = start(storage).await;
+            let first = blob_bytes(PART + 4);
+            patch(storage, &upload_id, &first).await;
+            let bodies = [vec![1; lengths.0], vec![2; lengths.1]];
+            let load = || async { storage.uploads().load(&upload_id).await.unwrap() };
+            let sessions = [load().await, load().await];
+            if at_once {
+                // Neither commits before both have read the tail that they share.
+                fixture.faults.hold_commits(2);
+            }
+
+            let [one, other] = sessions;
+            let appended = if at_once {
+                tokio::join!(
+                    append(storage, one, &bodies[0]),
+                    append(storage, other, &bodies[1])
+                )
+            } else {
+                (
+                    append(storage, one, &bodies[0]).await,
+                    append(storage, other, &bodies[1]).await,
+                )
+            };
+
+            let what = format!("at once: {at_once}, {lengths:?}");
+            let (one, other) = appended;
+            assert_ne!(one.committed, other.committed, "{what}");
+            assert_eq!(one.offset, other.offset, "{what}");
+            // A loser that finds the tail gone stores nothing.
+            let restored = if at_once { (4, 4) } else { (4, 0) };
+            assert_eq!((one.restored, other.restored), restored, "{what}");
+            let winner = if one.committed {
+                &bodies[0]
+            } else {
+                &bodies[1]
+            };
+            assert_eq!(tails(&fixture, &upload_id).await.len(), 1, "{what}");
+            let blob = [first.as_slice(), winner].concat();
+            finish_and_check(&fixture, &upload_id, &blob).await;
+        }
+    }
 }
 
 /// The PATCH that loses the commit learns the range the winner committed, not its own.
@@ -290,16 +357,14 @@ async fn a_patch_that_loses_the_commit_learns_the_committed_range(backend: Backe
     );
 }
 
-/// A tail that changes after its commit, as the losing PATCH of a race can change
-/// it, makes the session unknown: neither a PATCH nor a finalize uses it.
+/// A tail that changes after its commit makes the session unknown: neither a PATCH nor a
+/// finalize uses it.
 async fn a_tail_changed_after_its_commit_makes_the_session_unknown(backend: Backend) {
     let fixture = fixture(backend);
     let upload_id = start(&fixture.storage).await;
     let blob = blob_bytes(PART + HALF_PART);
     patch(&fixture.storage, &upload_id, &blob).await;
-    let tail = fixture
-        .storage
-        .upload_tail_key(&upload_id, blob.len() as u64);
+    let tail = Path::from(tails(&fixture, &upload_id).await.remove(0));
     let changed: Vec<u8> = blob[PART..].iter().map(|byte| byte ^ 0xff).collect();
     fixture
         .raw
@@ -530,7 +595,8 @@ on_both_backends!(
     a_finalize_lost_before_cleanup_finishes_on_retry,
     a_finalize_lost_before_cleanup_is_swept,
     two_uploads_of_one_digest_both_finish,
-    racing_tails_never_store_wrong_bytes,
+    many_patches_leave_one_tail,
+    a_patch_that_loses_the_commit_leaves_the_winners_tail,
     a_patch_that_loses_the_commit_learns_the_committed_range,
     a_resumed_completing_session_with_another_digest_stores_nothing,
     a_resumed_promoting_session_with_another_digest_stores_nothing,
@@ -585,6 +651,53 @@ async fn a_blob_under_one_part_is_one_put_to_its_digest_key() {
     );
 }
 
+/// Each PATCH leaves a state, and a session takes only so many. It can still finish.
+#[tokio::test]
+async fn a_session_takes_so_many_patches() {
+    let fixture = fixture(Backend::Memory);
+    let storage = &fixture.storage;
+    let upload_id = start(storage).await;
+    patch(storage, &upload_id, b"some").await;
+    let states = storage.upload_states_prefix(&upload_id);
+    let state = fixture.raw_objects(&states).await.pop().unwrap();
+    let last = storage.upload_state_generation_key(&upload_id, 9_999);
+    fixture.raw.copy(&Path::from(state), &last).await.unwrap();
+
+    assert!(patch(storage, &upload_id, b" bytes").await.committed);
+    let error = storage
+        .append_upload(&upload_id, Bytes::from_static(b"more"))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, OciStorageError::BlobUploadInvalidContent(_)),
+        "{error}"
+    );
+    finish_and_check(&fixture, &upload_id, b"some bytes").await;
+}
+
+/// A state written before tails had names of their own holds its tail at its offset.
+#[tokio::test]
+async fn a_tail_without_a_name_is_at_its_offset() {
+    let fixture = fixture(Backend::Memory);
+    let storage = &fixture.storage;
+    let upload_id = start(storage).await;
+    patch(storage, &upload_id, b"some").await;
+    let tail = Path::from(tails(&fixture, &upload_id).await.remove(0));
+    let at_its_offset = storage.upload_tail_key(&upload_id, "4");
+    fixture.raw.rename(&tail, &at_its_offset).await.unwrap();
+    edit_state(&fixture, &upload_id, |state| {
+        let tail = state["phase"]["tail"].as_object_mut().unwrap();
+        tail.remove("name");
+    })
+    .await;
+
+    assert!(patch(storage, &upload_id, b" bytes").await.committed);
+
+    assert!(!fixture.raw_exists(&at_its_offset).await, "it is replaced");
+    finish_and_check(&fixture, &upload_id, b"some bytes").await;
+}
+
 /// A session whose hash state another build wrote is unknown, so the client
 /// starts the blob again.
 #[tokio::test]
@@ -592,19 +705,10 @@ async fn a_hash_state_this_binary_cannot_read_makes_the_session_unknown() {
     let fixture = fixture(Backend::Memory);
     let upload_id = start(&fixture.storage).await;
     patch(&fixture.storage, &upload_id, b"some bytes").await;
-    let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
-    let key = fixture
-        .storage
-        .upload_state_generation_key(&upload_id, session.generation());
-    let mut state: serde_json::Value =
-        serde_json::from_slice(&fixture.raw.get(&key).await.unwrap().bytes().await.unwrap())
-            .unwrap();
-    state["phase"]["hash"]["tag"] = "sha256/another-build".into();
-    fixture
-        .raw
-        .put(&key, serde_json::to_vec(&state).unwrap().into())
-        .await
-        .unwrap();
+    edit_state(&fixture, &upload_id, |state| {
+        state["phase"]["hash"]["tag"] = "sha256/another-build".into();
+    })
+    .await;
 
     for error in [
         fixture
@@ -928,24 +1032,8 @@ async fn a_part_keeps_no_frame_of_its_body() {
 async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
     let fixture = fixture(Backend::Memory);
     let project = project();
-    let content = serde_json::json!({
-        "schemaVersion": 2,
-        "mediaType": "application/vnd.oci.image.manifest.v1+json",
-        "config": {
-            "mediaType": "application/vnd.oci.image.config.v1+json",
-            "digest": Digest::from_sha256_bytes(b"config").to_string(),
-            "size": 6
-        },
-        "layers": []
-    })
-    .to_string();
-    let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
     let tag: Tag = "v1".parse().unwrap();
-    let digest = fixture
-        .storage
-        .put_manifest(&project, Bytes::from(content), Some(&tag), &manifest)
-        .await
-        .unwrap();
+    let digest = push_manifest(&fixture.storage, &tag).await;
     let tag_delete = Call::Delete(fixture.storage.tag_key(&project, tag.as_str()).to_string());
     fixture
         .faults
@@ -961,13 +1049,50 @@ async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
         fixture.storage.resolve_tag(&project, &tag).await.unwrap(),
         digest
     );
-    assert!(
-        fixture
-            .storage
-            .manifest_exists(&project, &digest)
-            .await
-            .unwrap()
+    assert!(manifest_exists(&fixture.storage, &digest).await);
+}
+
+/// A delete that comes while a push of its digest runs waits for its end, and so deletes the whole
+/// image, with the tag that the push writes last.
+#[tokio::test]
+async fn a_delete_waits_for_a_push_of_its_digest() {
+    let fixture = fixture(Backend::Memory);
+    let (storage, project) = (&fixture.storage, project());
+    let tag: Tag = "v1".parse().unwrap();
+    let digest = push_manifest(storage, &tag).await;
+
+    let gate = fixture.faults.hold_puts("/tags/");
+    let (_pushed, deleted, ()) = tokio::join!(
+        push_manifest(storage, &tag),
+        storage.delete_manifest(&project, &digest),
+        async { gate.add_permits(1) },
     );
+    deleted.unwrap();
+
+    storage.resolve_tag(&project, &tag).await.unwrap_err();
+    assert!(!manifest_exists(storage, &digest).await);
+}
+
+/// A push that comes while a delete of its digest runs waits for its end, and so stores the whole
+/// image again, with the manifest that the delete takes away last.
+#[tokio::test]
+async fn a_push_waits_for_a_delete_of_its_digest() {
+    let fixture = fixture(Backend::Memory);
+    let (storage, project) = (&fixture.storage, project());
+    let tag: Tag = "v1".parse().unwrap();
+    let digest = push_manifest(storage, &tag).await;
+
+    let gate = fixture.faults.hold_reads("/manifests/");
+    let (deleted, _pushed, ()) = tokio::join!(
+        storage.delete_manifest(&project, &digest),
+        push_manifest(storage, &tag),
+        async { gate.add_permits(1) },
+    );
+    deleted.unwrap();
+
+    let resolved = storage.resolve_tag(&project, &tag).await;
+    assert_eq!(resolved.unwrap(), digest);
+    assert!(manifest_exists(storage, &digest).await);
 }
 
 // ==================== The fill deadline ====================
@@ -1184,8 +1309,7 @@ async fn a_request_takes_a_buffer_before_it_reads_a_tail_back() {
     let upload_id = start(storage).await;
     let blob = blob_bytes(PART);
     patch(storage, &upload_id, &blob[..HALF_PART]).await;
-    let tail = storage.upload_tail_key(&upload_id, HALF_PART as u64);
-    let reads = Call::Get(tail.to_string());
+    let reads = Call::Get(tails(&fixture, &upload_id).await.remove(0));
     let held = storage.buffers.take(organization(2), PART as u64).await;
 
     let (appended, ()) = tokio::join!(patch(storage, &upload_id, &blob[HALF_PART..]), async {
@@ -1857,6 +1981,30 @@ where
     (fixture, upload_id, blob)
 }
 
+/// Pushes one manifest to the project's own repository under a tag, and returns its digest.
+async fn push_manifest(storage: &OciStorage, tag: &Tag) -> Digest {
+    let content = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": Digest::from_sha256_bytes(b"config").to_string(),
+            "size": 6
+        },
+        "layers": []
+    })
+    .to_string();
+    let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+    storage
+        .put_manifest(&project(), Bytes::from(content), Some(tag), &manifest)
+        .await
+        .unwrap()
+}
+
+async fn manifest_exists(storage: &OciStorage, digest: &Digest) -> bool {
+    storage.manifest_exists(&project(), digest).await.unwrap()
+}
+
 /// Finishes the session, and checks the blob and that the session is gone.
 async fn finish_and_check(fixture: &Fixture, upload_id: &UploadId, blob: &[u8]) {
     let digest = Digest::from_sha256_bytes(blob);
@@ -1887,6 +2035,28 @@ async fn assert_no_blob(fixture: &Fixture, blob: &[u8]) {
         !fixture.raw_exists(&fixture.blob_key(blob)).await,
         "nothing at the digest key"
     );
+}
+
+/// Changes the session's newest state in storage, as another build would have written it.
+async fn edit_state<F>(fixture: &Fixture, upload_id: &UploadId, edit: F)
+where
+    F: FnOnce(&mut serde_json::Value),
+{
+    let session = fixture.storage.uploads().load(upload_id).await.unwrap();
+    let key = fixture
+        .storage
+        .upload_state_generation_key(upload_id, session.generation());
+    let data = fixture.raw.get(&key).await.unwrap().bytes().await.unwrap();
+    let mut state = serde_json::from_slice(&data).unwrap();
+    edit(&mut state);
+    let data = serde_json::to_vec(&state).unwrap();
+    fixture.raw.put(&key, data.into()).await.unwrap();
+}
+
+/// The keys of the tails that the session holds.
+async fn tails(fixture: &Fixture, upload_id: &UploadId) -> Vec<String> {
+    let tails = fixture.storage.upload_prefix(upload_id).join("tail");
+    fixture.raw_objects(&tails).await
 }
 
 async fn assert_session_gone(fixture: &Fixture, upload_id: &UploadId) {
@@ -2090,6 +2260,7 @@ fn fixture(backend: Backend) -> Fixture {
         // One part's worth, so a second request waits while one part uploads
         buffers: BufferPool::new(0, PART as u64),
         session_locks: SessionLocks::default(),
+        manifest_locks: Locks::default(),
         log: log(),
         concurrency: 4,
         sweep: Mutex::new(Sweep {

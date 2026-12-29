@@ -8,23 +8,30 @@ use tokio::{
     time::Instant,
 };
 
+/// The most requests in flight to 1 host, which every organization shares.
 const HOST_SLOTS: usize = 64;
 const FALLBACK_PAUSE: Duration = Duration::from_mins(1);
 const MAX_PAUSE: Duration = Duration::from_hours(1);
 
 /// Paces every send: one at a time per credential, `spacing` apart and never while its rate limit
-/// pauses it, and at most 64 in flight per host. State lives only in memory.
+/// pauses it, and at most [`HOST_SLOTS`] in flight per host. State lives only in memory.
 pub(super) struct Governor {
     credentials: DashMap<CallbackCredential, Arc<AsyncMutex<Pace>>>,
     hosts: DashMap<CallbackHost, Arc<Semaphore>>,
     spacing: Duration,
 }
 
-/// A credential's turn and a host slot, held for one send.
+/// A credential's turn, held for one send and what it waits for.
 pub(super) struct Turn {
     pace: OwnedMutexGuard<Pace>,
-    slot: OwnedSemaphorePermit,
+    slots: Arc<Semaphore>,
     spacing: Duration,
+}
+
+/// A credential's turn with a slot of its host, held only while the request is sent.
+pub(super) struct Slot {
+    turn: Turn,
+    permit: OwnedSemaphorePermit,
 }
 
 #[derive(Default)]
@@ -55,9 +62,8 @@ impl Governor {
         }
     }
 
-    /// Wait for the credential's turn and its next allowed send, and only then for a host slot, so
-    /// a paused credential never holds one. `None` only if the slots close, which they never do.
-    pub(super) async fn turn(&self, credential: &CallbackCredential) -> Option<Turn> {
+    /// Wait for the credential's turn and its next allowed send.
+    pub(super) async fn turn(&self, credential: &CallbackCredential) -> Turn {
         let now = Instant::now();
         // `retain` and `entry` both hold the shard's lock, so an entry goes only while the map holds
         // its sole `Arc`.
@@ -81,25 +87,35 @@ impl Governor {
                 .or_insert_with(|| Arc::new(Semaphore::new(HOST_SLOTS)))
                 .value(),
         );
-        let slot = slots.acquire_owned().await.ok()?;
-        Some(Turn {
+        Turn {
             pace,
-            slot,
+            slots,
             spacing: self.spacing,
-        })
+        }
     }
 }
 
 impl Turn {
+    /// Wait for a slot of the host, just before the send, so a turn that waits for anything else
+    /// holds none of what the organizations share. `None` only if the slots close, which they never
+    /// do.
+    pub(super) async fn slot(self) -> Option<Slot> {
+        let permit = Arc::clone(&self.slots).acquire_owned().await.ok()?;
+        Some(Slot { turn: self, permit })
+    }
+}
+
+impl Slot {
     /// Free the host slot, and set the credential's next send `spacing` after this answer, or after
     /// the pause it returns when the answer is a rate limit.
     pub(super) fn settle(self, attempt: &CallbackAttempt, now: i64) -> Option<Duration> {
-        let Self {
+        let Self { turn, permit } = self;
+        drop(permit);
+        let Turn {
             mut pace,
-            slot,
+            slots: _,
             spacing,
-        } = self;
-        drop(slot);
+        } = turn;
         let pause = if let Some((rate_limit, _)) = rate_limit(attempt) {
             pace.limited = pace.limited.saturating_add(1);
             Some(pause(rate_limit, pace.limited, now))
@@ -159,18 +175,23 @@ fn pause(rate_limit: &RateLimit, limited: u32, now: i64) -> Duration {
 mod tests {
     use std::time::Duration;
 
-    use bencher_callback::{CallbackAttempt, CallbackCredential, CallbackRequest, RateLimit};
+    use bencher_callback::{CallbackAttempt, CallbackCredential, RateLimit};
+    use bencher_json::OrganizationUuid;
     use http::{HeaderMap, StatusCode};
 
-    use super::Governor;
+    use super::{Governor, Slot};
     use crate::context::callbacks::CallbackSchedule;
 
     fn credential(url: &str) -> CallbackCredential {
-        CallbackCredential::of(&CallbackRequest {
-            url: url.parse().unwrap(),
-            headers: HeaderMap::new(),
-            body: "{}".to_owned(),
-        })
+        CallbackCredential::of(
+            OrganizationUuid::default(),
+            &url.parse().unwrap(),
+            &HeaderMap::new(),
+        )
+    }
+
+    async fn slot(governor: &Governor, credential: &CallbackCredential) -> Slot {
+        governor.turn(credential).await.slot().await.unwrap()
     }
 
     fn tracked(governor: &Governor, credential: &CallbackCredential) -> (bool, bool) {
@@ -194,17 +215,17 @@ mod tests {
             },
         );
 
-        governor.turn(&first).await.unwrap().settle(&delivered, 0);
+        slot(&governor, &first).await.settle(&delivered, 0);
         assert_eq!(tracked(&governor, &first), (true, true));
 
         // Its second has passed, so the next touch takes it away.
         tokio::time::advance(Duration::from_secs(1)).await;
-        let turn = governor.turn(&second).await.unwrap();
+        let sending = slot(&governor, &second).await;
         assert_eq!(tracked(&governor, &first), (false, false));
-        turn.settle(&limited, 0);
+        sending.settle(&limited, 0);
 
         tokio::time::advance(Duration::from_secs(1)).await;
-        governor.turn(&first).await.unwrap().settle(&delivered, 0);
+        slot(&governor, &first).await.settle(&delivered, 0);
         assert_eq!(
             tracked(&governor, &second),
             (true, false),
@@ -212,7 +233,7 @@ mod tests {
         );
 
         tokio::time::advance(Duration::from_mins(10)).await;
-        governor.turn(&first).await.unwrap().settle(&delivered, 0);
+        slot(&governor, &first).await.settle(&delivered, 0);
         assert_eq!(tracked(&governor, &second), (false, false));
     }
 }

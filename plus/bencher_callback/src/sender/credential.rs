@@ -1,26 +1,23 @@
 use aws_lc_rs::digest::{Context, SHA256, SHA256_OUTPUT_LEN};
-use http::header::AUTHORIZATION;
+use bencher_json::OrganizationUuid;
+use http::{HeaderMap, header::AUTHORIZATION};
 use url::Url;
 
-use super::CallbackRequest;
-
-/// Whose rate limit a callback spends at its host: the `Authorization` value it is sent with, held
-/// only as a SHA-256. Callbacks without one share their host's.
+/// Whose rate limit a callback spends at its host: the organization's, for the `Authorization` value
+/// it is sent with, held only as a SHA-256. An organization's callbacks without one share theirs.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct CallbackCredential {
     host: CallbackHost,
+    /// The organization whose callback it is, so no rate limit reaches the callbacks of another.
+    /// A request for a GitHub App installation has none.
+    organization: Option<OrganizationUuid>,
     /// The `Authorization` header, or else the URL's userinfo, which the client sends as basic auth
     /// unless the header replaces it.
     authorization: Option<[u8; SHA256_OUTPUT_LEN]>,
 }
 
 impl CallbackCredential {
-    pub fn of(request: &CallbackRequest) -> Self {
-        let CallbackRequest {
-            url,
-            headers,
-            body: _,
-        } = request;
+    pub fn of(organization: OrganizationUuid, url: &Url, headers: &HeaderMap) -> Self {
         let authorization = if let Some(value) = headers.get(AUTHORIZATION) {
             Some(sha256(&[value.as_bytes()]))
         } else if !url.username().is_empty() || url.password().is_some() {
@@ -34,6 +31,7 @@ impl CallbackCredential {
         };
         Self {
             host: CallbackHost::of(url),
+            organization: Some(organization),
             authorization,
         }
     }
@@ -44,8 +42,8 @@ impl CallbackCredential {
         let installation = installation.to_string();
         Self {
             host: CallbackHost::of(url),
-            // A header value never holds a NUL, so no stored callback shares this credential.
-            authorization: Some(sha256(&[b"\0installation", installation.as_bytes()])),
+            organization: None,
+            authorization: Some(sha256(&[installation.as_bytes()])),
         }
     }
 
@@ -83,21 +81,25 @@ fn sha256(parts: &[&[u8]]) -> [u8; SHA256_OUTPUT_LEN] {
 
 #[cfg(test)]
 mod tests {
+    use bencher_json::OrganizationUuid;
     use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 
     use super::CallbackCredential;
-    use crate::CallbackRequest;
 
     fn credential(url: &str, authorization: Option<&'static str>) -> CallbackCredential {
+        credential_of(OrganizationUuid::default(), url, authorization)
+    }
+
+    fn credential_of(
+        organization: OrganizationUuid,
+        url: &str,
+        authorization: Option<&'static str>,
+    ) -> CallbackCredential {
         let mut headers = HeaderMap::new();
         if let Some(authorization) = authorization {
             headers.insert(AUTHORIZATION, HeaderValue::from_static(authorization));
         }
-        CallbackCredential::of(&CallbackRequest {
-            url: url.parse().unwrap(),
-            headers,
-            body: "{}".to_owned(),
-        })
+        CallbackCredential::of(organization, &url.parse().unwrap(), &headers)
     }
 
     #[test]
@@ -160,6 +162,23 @@ mod tests {
                 != credential("https://user:other@api.github.com/", None),
             "each userinfo is its own credential"
         );
+    }
+
+    #[test]
+    fn a_credential_is_its_organizations_alone() {
+        const HOOK: &str = "https://receiver.example/hook";
+        let organization = OrganizationUuid::new();
+        for authorization in [None, Some("Bearer token")] {
+            let credential = credential_of(organization, HOOK, authorization);
+            assert!(
+                credential == credential_of(organization, HOOK, authorization),
+                "{authorization:?}"
+            );
+            assert!(
+                credential != credential_of(OrganizationUuid::new(), HOOK, authorization),
+                "{authorization:?}"
+            );
+        }
     }
 
     // Kills keying a minted request by anything but its host and its installation, which would

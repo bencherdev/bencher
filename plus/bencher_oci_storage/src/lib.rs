@@ -17,6 +17,7 @@ mod e_tag;
 mod error;
 mod file_multipart;
 mod job_output;
+mod locks;
 mod metrics;
 #[cfg(test)]
 mod mock_s3;

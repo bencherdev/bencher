@@ -17,6 +17,7 @@ use object_store::aws::AmazonS3;
 use object_store::client::{
     HttpClient, HttpConnector as _, HttpErrorKind, HttpRequestBody, ReqwestConnector,
 };
+use object_store::list::{PaginatedListOptions, PaginatedListStore as _};
 use object_store::multipart::{MultipartStore as _, PartId};
 use object_store::signer::{SignedUrlOptions, Signer as _};
 use object_store::{ClientOptions, MultipartId, ObjectStoreExt as _, path::Path};
@@ -110,6 +111,27 @@ impl PartCopy {
             client,
             log,
         })
+    }
+
+    /// Lists at most `max` prefixes 1 segment under `prefix` in 1 request, and returns whether
+    /// more follow. The object store trait lists them all.
+    pub(crate) async fn list_prefixes(
+        &self,
+        prefix: &Path,
+        max: usize,
+    ) -> Result<(Vec<Path>, bool), OciStorageError> {
+        let options = PaginatedListOptions {
+            delimiter: Some("/".into()),
+            max_keys: Some(max),
+            ..PaginatedListOptions::default()
+        };
+        let listed = metrics::time(
+            StorageOperation::List,
+            self.s3.list_paginated(Some(&format!("{prefix}/")), options),
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+        Ok((listed.result.common_prefixes, listed.page_token.is_some()))
     }
 
     /// Opens a multipart upload at `destination`, and returns its ID.

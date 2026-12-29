@@ -703,10 +703,10 @@ impl Poster<'_> {
         link: QueryLinkedRepository,
         credential: &CallbackCredential,
     ) -> Option<Result<GitHubInstallationToken, Ended>> {
-        let turn = self
+        let slot = self
             .0
             .shutdown
-            .run_until_cancelled(self.0.governor.turn(credential))
+            .run_until_cancelled(async { self.0.governor.turn(credential).await.slot().await })
             .await??;
         let started = Instant::now();
         let minted = self
@@ -721,7 +721,7 @@ impl Poster<'_> {
         } = match minted {
             Ok((link, token)) => {
                 let attempt = CallbackAttempt::Delivered(StatusCode::OK);
-                let pause = turn.settle(&attempt, self.0.clock.timestamp());
+                let pause = slot.settle(&attempt, self.0.clock.timestamp());
                 log_request(
                     log,
                     &post.claim,
@@ -753,7 +753,7 @@ impl Poster<'_> {
         } else {
             None
         };
-        let pause = turn.settle(&attempt, self.0.clock.timestamp());
+        let pause = slot.settle(&attempt, self.0.clock.timestamp());
         log_request(log, &post.claim, stage, &attempt, started.elapsed(), pause);
         #[cfg(feature = "sentry")]
         self.0.alarm(&post.claim, credential, &attempt);
@@ -786,10 +786,10 @@ impl Poster<'_> {
     where
         F: Future<Output = Result<T, GitHubApiError>>,
     {
-        let turn = self
+        let slot = self
             .0
             .shutdown
-            .run_until_cancelled(self.0.governor.turn(credential))
+            .run_until_cancelled(async { self.0.governor.turn(credential).await.slot().await })
             .await??;
         let started = Instant::now();
         let answer = self
@@ -800,7 +800,7 @@ impl Poster<'_> {
             .map_err(answered);
         let delivered = CallbackAttempt::Delivered(StatusCode::OK);
         let attempt = answer.as_ref().err().unwrap_or(&delivered);
-        let pause = turn.settle(attempt, self.0.clock.timestamp());
+        let pause = slot.settle(attempt, self.0.clock.timestamp());
         log_request(log, &post.claim, stage, attempt, started.elapsed(), pause);
         #[cfg(feature = "sentry")]
         self.0.alarm(&post.claim, credential, attempt);

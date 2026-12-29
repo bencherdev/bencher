@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -78,12 +78,14 @@ impl CallbackSchedule {
 struct Tasks {
     running: JoinSet<()>,
     /// The job and the kind of each live task.
-    claims: HashMap<task::Id, (JobId, Kind)>,
+    claims: HashSet<(JobId, Kind)>,
+    /// The claim of each live task.
+    claimed: HashMap<task::Id, (JobId, Kind)>,
     closed: bool,
 }
 
 /// What a task does for its job.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Callback,
     /// Start the job's GitHub check, once the job has committed.
@@ -211,18 +213,16 @@ impl Callbacks {
                 Ok((id, ())) => (id, Ok(())),
                 Err(e) => (e.id(), Err(e)),
             };
-            tasks.claims.remove(&id);
+            if let Some(claim) = tasks.claimed.remove(&id) {
+                tasks.claims.remove(&claim);
+            }
             log_join(log, joined);
         }
         if tasks.closed {
             slog::debug!(log, "Not firing a job task during shutdown"; "job_id" => ?job_id, "kind" => ?kind);
             return;
         }
-        if tasks
-            .claims
-            .values()
-            .any(|claimed| *claimed == (job_id, kind))
-        {
+        if !tasks.claims.insert((job_id, kind)) {
             return;
         }
         let delivery = Arc::clone(&self.delivery);
@@ -238,7 +238,7 @@ impl Callbacks {
                 }
             })
             .id();
-        tasks.claims.insert(id, (job_id, kind));
+        tasks.claimed.insert(id, (job_id, kind));
     }
 
     // A spawn and a drain share one lock, so no task starts once a drain has begun.
@@ -305,7 +305,10 @@ mod tests {
             },
         },
         run_migrations, schema, test_db,
-        test_util::{JobFixture, create_job, create_job_fixture},
+        test_util::{
+            JobFixture, create_branch_with_head, create_job, create_job_fixture, create_report,
+            create_testbed, create_version,
+        },
     };
 
     const USERINFO_MARKER: &str = "USERINFO-6b1f";
@@ -530,13 +533,62 @@ mod tests {
             plaintext: &[u8],
             key: &CallbackKey,
         ) -> (JobId, JobUuid) {
+            self.job_sealed_on(self.fixture, status, plaintext, key)
+                .await
+        }
+
+        async fn job_sealed_on(
+            &self,
+            fixture: JobFixture,
+            status: JobStatus,
+            plaintext: &[u8],
+            key: &CallbackKey,
+        ) -> (JobId, JobUuid) {
             let conn = &mut *self.connection.lock().await;
-            let job_id = create_job(conn, self.fixture, status);
+            let job_id = create_job(conn, fixture, status);
             let job_uuid = QueryJob::get(conn, job_id).unwrap().uuid;
             InsertJobCallback::pending(job_id, key.seal(job_uuid, plaintext).unwrap(), at(-1))
                 .insert(conn)
                 .unwrap();
             (job_id, job_uuid)
+        }
+
+        /// Another organization, with a report for jobs to run on.
+        async fn other_organization(&self) -> JobFixture {
+            let conn = &mut *self.connection.lock().await;
+            let uuid = || JobUuid::new().to_string();
+            conn.batch_execute(&format!(
+                "INSERT INTO organization (uuid, name, slug, created, modified)
+                    VALUES ('{}', 'Other', 'other', 0, 0);
+                INSERT INTO project (uuid, organization_id, name, slug, visibility, created, modified)
+                    SELECT '{}', id, 'Other', 'other', 0, 0, 0
+                    FROM organization WHERE slug = 'other';",
+                uuid(),
+                uuid(),
+            ))
+            .unwrap();
+            let (project_id, organization_id) = schema::project::table
+                .filter(schema::project::slug.eq("other"))
+                .select((schema::project::id, schema::project::organization_id))
+                .first(conn)
+                .unwrap();
+            let branch =
+                create_branch_with_head(conn, project_id, &uuid(), "main", "main", &uuid());
+            let testbed = create_testbed(conn, project_id, &uuid(), "localhost", "localhost");
+            let version = create_version(conn, project_id, &uuid(), 0, None);
+            JobFixture {
+                project_id,
+                organization_id,
+                report_id: create_report(
+                    conn,
+                    &uuid(),
+                    project_id,
+                    branch.head_id,
+                    version,
+                    testbed,
+                ),
+                spec_id: self.fixture.spec_id,
+            }
         }
 
         fn fire(&self, job_id: JobId) {
@@ -1233,11 +1285,22 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_delivery_stops_once_its_write_finds_no_pending_callback() {
-        let harness = Harness::new([
-            Answer::Status(500),
-            Answer::Status(500),
-            Answer::Status(500),
-        ]);
+        let harness = Harness::new([Answer::Slow(Duration::from_secs(5))]);
+        let (job_id, _) = harness.job(JobStatus::Processed, &callback()).await;
+
+        harness.fire(job_id);
+        harness.until_sent(1).await;
+        // While its receiver takes its time to answer.
+        harness.delete_the_report().await;
+        harness.callbacks.drain(&harness.log).await;
+
+        assert_eq!(harness.sent(), 1);
+        assert_eq!(harness.logged("Job callback is no longer pending").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_deleted_while_it_waits_is_not_sent_again() {
+        let harness = Harness::new([Answer::Status(500)]);
         let (job_id, _) = harness.job(JobStatus::Processed, &callback()).await;
 
         harness.fire(job_id);
@@ -1250,9 +1313,7 @@ mod tests {
         harness.delete_the_report().await;
         harness.callbacks.drain(&harness.log).await;
 
-        // The retry finds no callback to record, so there is no third attempt.
-        assert_eq!(harness.sent(), 2);
-        assert_eq!(harness.logged("Job callback is no longer pending").len(), 1);
+        assert_eq!(harness.sent(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1697,6 +1758,121 @@ mod tests {
             harness.settled(limited).await,
             (JobCallbackState::Delivered, 2, Some(200), false)
         );
+    }
+
+    // Kills a pause that every organization shares: of the callbacks to a host without a credential
+    // of their own, or of those with the same one.
+    #[tokio::test(start_paused = true)]
+    async fn a_rate_limit_pauses_only_its_own_organization() {
+        for authorization in [None, Some("Bearer token")] {
+            let harness = Harness::new([Answer::Limited(429, retry_after(3600))]);
+            let callback = JsonNewCallback::new(
+                RECEIVER,
+                authorization.map(|value| ("Authorization".to_owned(), value.to_owned())),
+                Some(serde_json::json!({ "job": { "uuid": "{{ job.uuid }}" } })),
+            )
+            .unwrap();
+            let (limited, limited_uuid) = harness.job(JobStatus::Processed, &callback).await;
+            let (waiting, waiting_uuid) = harness.job(JobStatus::Processed, &callback).await;
+            let other = harness.other_organization().await;
+            let mut others = Vec::new();
+            for _ in 0..2 {
+                let sealed = serde_json::to_vec(&callback).unwrap();
+                others.push(
+                    harness
+                        .job_sealed_on(other, JobStatus::Processed, &sealed, &harness.key)
+                        .await,
+                );
+            }
+            let fired = Instant::now();
+
+            harness.fire(limited);
+            harness.until_sent(1).await;
+            harness.fire(waiting);
+            for (job_id, _) in &others {
+                harness.fire(*job_id);
+            }
+            harness.callbacks.drain(&harness.log).await;
+
+            assert_eq!(
+                harness.sent_jobs(),
+                [
+                    (fired, limited_uuid),
+                    (fired, others[0].1),
+                    (fired + Duration::from_secs(1), others[1].1),
+                    (fired + Duration::from_hours(1), waiting_uuid),
+                    (
+                        fired + Duration::from_hours(1) + Duration::from_secs(1),
+                        limited_uuid
+                    ),
+                ],
+                "{authorization:?}"
+            );
+        }
+    }
+
+    // A callback reads its report only once its turn has come, and again for each attempt, so one
+    // that waits holds none. Without a read connection, the read of a report shows in the log.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_that_waits_holds_no_report() {
+        let harness = Harness::new([Answer::Limited(429, retry_after(3600)), Answer::Status(500)]);
+        let (limited, _) = harness.job(JobStatus::Processed, &callback()).await;
+        let (waiting, _) = harness
+            .job(JobStatus::Processed, &callback_with(None))
+            .await;
+        harness.fire(limited);
+        harness.until_sent(1).await;
+
+        let held = [harness.reader.get().unwrap(), harness.reader.get().unwrap()];
+        harness.fire(waiting);
+        tokio::time::sleep(Duration::from_mins(59)).await;
+        assert_eq!(harness.logged(NO_READ_CONNECTION), Vec::<String>::new());
+        drop(held);
+        // The limited callback's retry goes a second after it.
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        harness.until_sent(3).await;
+
+        // While the callback with the report waits to retry.
+        let held = [harness.reader.get().unwrap(), harness.reader.get().unwrap()];
+        tokio::time::sleep(Duration::from_secs(16)).await;
+        assert_eq!(harness.logged(NO_READ_CONNECTION).len(), 1);
+        drop(held);
+        harness.callbacks.drain(&harness.log).await;
+        assert_eq!(
+            harness.settled(waiting).await,
+            (JobCallbackState::Delivered, 2, Some(200), false)
+        );
+    }
+
+    // The organizations share the slots of a host, so one whose reports take long to read holds
+    // none of them until it sends.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_that_waits_for_its_report_holds_no_host_slot() {
+        let harness = Harness::new([]);
+        for token in 0..64 {
+            let callback = JsonNewCallback::new(
+                RECEIVER,
+                [("Authorization".to_owned(), format!("Bearer token-{token}"))],
+                None,
+            )
+            .unwrap();
+            let (job_id, _) = harness.job(JobStatus::Processed, &callback).await;
+            harness.fire(job_id);
+        }
+        let _held = [harness.reader.get().unwrap(), harness.reader.get().unwrap()];
+        harness.until_logged(NO_READ_CONNECTION).await;
+        for _ in 0..256 {
+            tokio::task::yield_now().await;
+        }
+
+        let (job_id, _) = harness
+            .job(JobStatus::Processed, &callback_to(RECEIVER, "Bearer other"))
+            .await;
+        harness.fire(job_id);
+        harness.until_settled(job_id).await;
+        assert_eq!(harness.sent(), 1);
+        harness.shutdown.cancel();
+        harness.drain_after_shutdown().await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -291,8 +291,9 @@ async fn append_chunk(
         .await?;
     let new_size = appended.offset;
 
-    // Record bandwidth usage for this chunk
-    record_oci_bandwidth(context, org_uuid, appended.received);
+    // Record bandwidth usage for this chunk, with what the upload stored again for it
+    let stored = appended.received.saturating_add(appended.restored);
+    record_oci_bandwidth(context, org_uuid, stored);
 
     // Post-stream validation: verify bytes received matches Content-Range expected length.
     // Note: Data has already been appended to the upload session at this point.
@@ -304,7 +305,7 @@ async fn append_chunk(
     let length_mismatch = expected_len.is_some_and(|expected| appended.received != expected);
     if !appended.committed || length_mismatch {
         let message = if let Some(expected) = expected_len
-            && length_mismatch
+            && appended.committed
         {
             format!(
                 "Received {} bytes, but Content-Range has {expected}",

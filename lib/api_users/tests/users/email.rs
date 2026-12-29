@@ -16,7 +16,7 @@ use bencher_json::{
     SessionTokenHash, TokenUuid, system::config::JsonSmtp,
 };
 #[cfg(feature = "plus")]
-use bencher_schema::model::user::digest::Digest;
+use bencher_schema::model::user::digest::DueDigest;
 use bencher_schema::{context::Messenger, schema};
 use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -595,9 +595,10 @@ fn stored_email_verified(server: &TestServer, user: &TestUser) -> Option<DateTim
 #[cfg(feature = "plus")]
 fn digests(server: &TestServer, user: &TestUser) -> Vec<(Email, DateTime)> {
     let due = DateTime::try_from(server.now().timestamp() + 2 * 86_400).expect("Invalid time");
-    Digest::select(&mut server.db_conn(), due)
-        .expect("Failed to select the digests")
+    DueDigest::all(&mut server.db_conn(), due)
+        .expect("Failed to read the due digests")
         .into_iter()
+        .map(|digest| digest.expect("Failed to read a user whose digest is due"))
         .filter(|digest| digest.user.uuid == user.uuid)
         .map(|digest| (digest.user.email, digest.window.start))
         .collect()
