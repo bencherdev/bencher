@@ -12,7 +12,7 @@ Primero, escribe [toda la configuración del servidor API][server config] en un 
 con `console.url` en el nuevo puerto del servidor de la Consola.
 `BENCHER_CONFIG` reemplaza toda la configuración predeterminada, y no se combina con ella, así que conserva todos los campos de abajo.
 `server.bind_address` conserva el puerto `6610`, que es el puerto dentro del contenedor.
-Reemplaza `secret_key` por un secreto propio, largo y aleatorio, y consérvalo: uno nuevo cierra la sesión de todos.
+Reemplaza `secret_key` por la salida de `openssl rand -hex 32`, y consérvala: con una nueva, los callbacks pendientes fallan y los enlaces para darse de baja de los correos ya enviados dejan de funcionar.
 
 <OtherPortsConfig />
 

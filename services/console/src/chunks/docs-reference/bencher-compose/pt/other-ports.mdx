@@ -12,7 +12,7 @@ Primeiro, escreva [a configuração inteira do servidor da API][server config] e
 com `console.url` na nova porta do servidor Console.
 `BENCHER_CONFIG` substitui toda a configuração padrão e não é mesclada com ela, então mantenha todos os campos abaixo.
 `server.bind_address` mantém a porta `6610`, que é a porta dentro do contêiner.
-Substitua `secret_key` por um segredo seu, longo e aleatório, e guarde-o: um novo segredo desconecta todo mundo.
+Substitua `secret_key` pela saída de `openssl rand -hex 32`, e guarde-a: com uma nova, os callbacks pendentes falham e os links de cancelamento de inscrição dos e-mails já enviados deixam de funcionar.
 
 <OtherPortsConfig />
 

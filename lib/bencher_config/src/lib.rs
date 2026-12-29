@@ -25,6 +25,7 @@ use tempfile as _;
 mod config_tx;
 mod owner_only;
 mod plus;
+mod published_secret;
 #[cfg(test)]
 mod test_log;
 
@@ -34,6 +35,7 @@ pub use config_tx::{ConfigTx, ConfigTxError};
 pub use owner_only::write_owner_only;
 #[cfg(feature = "plus")]
 pub use plus::{Plus, PlusError};
+pub use published_secret::PublishedSecretError;
 
 pub const API_NAME: &str = "Bencher API";
 

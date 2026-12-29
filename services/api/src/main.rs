@@ -121,12 +121,16 @@ async fn run(
     let config = Config::load_or_default(log)
         .await
         .map_err(ApiError::Config)?;
+    // Before a restore opens the database.
+    let config_tx = ConfigTx::new(config).map_err(ApiError::ConfigTxError)?;
+    #[cfg(feature = "plus")]
+    let config = config_tx.config();
 
     #[cfg(all(feature = "plus", feature = "sentry"))]
-    let _guard = init_sentry(log, &config);
+    let _guard = init_sentry(log, config);
 
     #[cfg(all(feature = "plus", feature = "otel"))]
-    let _otel_guard = bencher_otel_provider::run_open_telemetry(log, &config)
+    let _otel_guard = bencher_otel_provider::run_open_telemetry(log, config)
         .inspect_err(|e| {
             error!(log, "Failed to run OpenTelemetry: {e}");
             #[cfg(feature = "sentry")]
@@ -144,12 +148,12 @@ async fn run(
         let config_path = PathBuf::from("etc/litestream.yml");
         #[cfg(not(debug_assertions))]
         let config_path = PathBuf::from("/etc/litestream.yml");
-        let litestream = Litestream::new(log, &config, disaster_recovery, config_path)?;
+        let litestream = Litestream::new(log, config, disaster_recovery, config_path)?;
         litestream.restore(log).await?;
         // The server replicates once its checks pass, a license among them on Bencher
         // Self-Hosted, and before it serves.
         let (server, mut replicator) =
-            Box::pin(create_api_server_with(config, || litestream.replicate())).await?;
+            Box::pin(create_api_server_with(config_tx, || litestream.replicate())).await?;
         let result = serve_until_stopped(log, server, async {
             replicator.stopped().await.map_err(Into::into)
         })
@@ -160,7 +164,7 @@ async fn run(
         return result;
     }
 
-    let server = create_api_server(config).await?;
+    let server = create_api_server(config_tx).await?;
     serve_until_stopped(log, server, std::future::pending()).await
 }
 
@@ -583,15 +587,15 @@ fn terminate(child: &Child) -> Result<(), LitestreamError> {
     kill(Pid::from_raw(pid), Signal::SIGTERM).map_err(LitestreamError::Terminate)
 }
 
-async fn create_api_server(config: Config) -> Result<HttpServer<ApiContext>, ApiError> {
-    create_api_server_with(config, || ())
+async fn create_api_server(config_tx: ConfigTx) -> Result<HttpServer<ApiContext>, ApiError> {
+    create_api_server_with(config_tx, || ())
         .await
         .map(|(server, ())| server)
 }
 
 /// The API server, with `before_serve` run once its checks pass and before it serves.
 async fn create_api_server_with<B, T>(
-    config: Config,
+    config_tx: ConfigTx,
     before_serve: B,
 ) -> Result<(HttpServer<ApiContext>, T), ApiError>
 where
@@ -600,7 +604,6 @@ where
     #[cfg(feature = "otel")]
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ServerStartup);
 
-    let config_tx = ConfigTx { config };
     config_tx
         .into_server_with::<Api, _, _>(before_serve)
         .await
@@ -629,7 +632,9 @@ mod tests {
     use std::sync::mpsc;
 
     #[cfg(feature = "plus")]
-    use bencher_json::system::config::JsonSmtp;
+    use bencher_config::ConfigTx;
+    #[cfg(feature = "plus")]
+    use bencher_json::{JsonConfig, system::config::JsonSmtp};
     #[cfg(feature = "plus")]
     use bencher_schema::model::runner::JobId;
     #[cfg(all(feature = "plus", unix))]
@@ -692,11 +697,16 @@ mod tests {
 
     /// A server without disaster recovery, on a free port, with its database in `dir`.
     #[cfg(feature = "plus")]
-    fn config_in(dir: &Path) -> bencher_config::Config {
+    fn config_in(dir: &Path) -> ConfigTx {
+        ConfigTx::new(json_in(dir).into()).unwrap()
+    }
+
+    #[cfg(feature = "plus")]
+    fn json_in(dir: &Path) -> JsonConfig {
         let mut json = bencher_config::Config::default().into_inner();
         json.server.bind_address = "127.0.0.1:0".parse().unwrap();
         json.database.file = dir.join("bencher.db");
-        json.into()
+        json
     }
 
     /// Start a server without disaster recovery, send this process `sent`, which the stop signal
@@ -769,7 +779,7 @@ mod tests {
         for path in [new, old] {
             super::Litestream::new(
                 &discard(),
-                &config_in(dir.path()),
+                config_in(dir.path()).config(),
                 disaster_recovery.clone(),
                 path.clone(),
             )
@@ -1132,9 +1142,11 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let smtp = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut json = config_in(dir.path()).into_inner();
+        let mut json = json_in(dir.path());
         json.smtp = Some(smtp_at(smtp.local_addr().unwrap()));
-        let server = super::create_api_server(json.into()).await.unwrap();
+        let server = super::create_api_server(ConfigTx::new(json.into()).unwrap())
+            .await
+            .unwrap();
         let context = server.app_private();
         let connection = context.database.connection.clone();
         insert_usage_alert_to_send(&mut *connection.lock().await);
@@ -1535,9 +1547,8 @@ mod tests {
     async fn a_failed_start_leaves_no_replica_running() {
         let dir = tempfile::tempdir().unwrap();
         let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut json = bencher_config::Config::default().into_inner();
+        let mut json = json_in(dir.path());
         json.server.bind_address = held.local_addr().unwrap();
-        json.database.file = dir.path().join("bencher.db");
         // The replica holds the only write end of the pipe, so the read ends once the replica
         // does.
         let (replica_out, replica_in) = std::io::pipe().unwrap();
@@ -1545,8 +1556,10 @@ mod tests {
         let mut replica = tokio::process::Command::new("sleep");
         replica.arg("600").stdout(replica_in);
 
-        let started =
-            super::create_api_server_with(json.into(), || Replicator::start(replica)).await;
+        let started = super::create_api_server_with(ConfigTx::new(json.into()).unwrap(), || {
+            Replicator::start(replica)
+        })
+        .await;
 
         assert!(
             matches!(&started, Err(ApiError::ConfigTxError(error)) if error.is_bind_error()),
@@ -1554,6 +1567,64 @@ mod tests {
         );
         drop(started);
         ended(&mut replica_out).await;
+    }
+
+    // Fails if a server whose secret is an example of the documentation restores or opens its
+    // database before it is refused, with its configuration in the environment or in a file.
+    #[cfg(all(feature = "plus", unix))]
+    #[tokio::test]
+    async fn an_example_secret_stops_the_start_before_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bencher.json");
+        let mut json = json_in(dir.path());
+        json.security.secret_key = "UJu7Cpxb-zFaJYqXD-3mDDSDyj-ZvfxZFZs-X58xjxPy"
+            .parse()
+            .unwrap();
+        let mut config = serde_json::to_value(json).unwrap();
+        config["plus"] = serde_json::json!({
+            "disaster_recovery": {
+                "replica": { "scheme": "file", "path": dir.path().join("replica") },
+            },
+        });
+        std::fs::write(&path, config.to_string()).unwrap();
+
+        // The file alone, then the same configuration in the environment.
+        for (name, value) in [
+            (
+                bencher_config::BENCHER_CONFIG_PATH,
+                path.as_os_str().to_owned(),
+            ),
+            (bencher_config::BENCHER_CONFIG, config.to_string().into()),
+        ] {
+            #[expect(
+                unsafe_code,
+                reason = "the server reads its configuration from the environment"
+            )]
+            // SAFETY: nextest runs every test in its own process, so no other thread reads the
+            // environment.
+            unsafe {
+                std::env::set_var(name, value);
+            }
+            let started = super::run(
+                &discard(),
+                #[cfg(feature = "sentry")]
+                sentry::init(()),
+            )
+            .await;
+
+            assert!(
+                matches!(
+                    &started,
+                    Err(ApiError::ConfigTxError(
+                        bencher_config::ConfigTxError::PublishedSecret(
+                            bencher_config::PublishedSecretError::SecretKey
+                        )
+                    ))
+                ),
+                "{name}: {started:?}"
+            );
+            assert!(!dir.path().join("bencher.db").exists(), "{name}");
+        }
     }
 
     // Fails if a server that could not bind its port does not ask whether another instance holds
