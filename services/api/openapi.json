@@ -9056,6 +9056,82 @@
         }
       }
     },
+    "/v0/projects/{project}/setup/key": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Create a key for CI in a project's setup",
+        "description": "Create an API key for the project that does not end, and make it the setup's own. It takes the place of the key that the setup had, which is revoked if no report has come with it. The plaintext key is only returned once in the response. Requires `manage` permission on the project and a user session: neither a user API key nor a deprecated user API token can create a project key. A user session needs a sign-in within the last 10 minutes.",
+        "operationId": "proj_setup_key_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "successful creation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonProjectKeyCreated"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/setup/steps": {
       "get": {
         "tags": [
