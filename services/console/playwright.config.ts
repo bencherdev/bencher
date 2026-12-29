@@ -15,8 +15,8 @@ export default defineConfig({
 	testMatch: "**/*.e2e.ts",
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
-	// 1 less than a CI runner's cores: a slow runner fails tests when the workers use them all.
-	workers: process.env.CI ? 3 : "50%",
+	// 1 for each of a CI runner's cores.
+	workers: process.env.CI ? 4 : "50%",
 	retries: 0,
 	reporter: process.env.CI ? [["list"], ["github"]] : "list",
 	use: {
