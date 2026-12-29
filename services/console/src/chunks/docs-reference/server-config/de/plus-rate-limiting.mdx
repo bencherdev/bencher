@@ -70,16 +70,19 @@ Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.
 #### `project`
 
 Der `project`-Ratenbegrenzer gilt pro Projekt.
+Die `requests`-Limits zählen nur Anfragen mit einem Projekt-API-Schlüssel (`bencher_run_*`), alle Schlüssel des Projekts zusammen.
+Die Anfragen eines Benutzers zählen stattdessen zu den `user`-Limits und nicht authentifizierte Anfragen zu den `public`-Limits.
+Die `runs`-Limits zählen jeden Benchmark-Lauf im Projekt, egal wer ihn sendet, und ein Lauf mit einem Projekt-API-Schlüssel zählt nur zu ihnen.
 Jedes Unterfeld enthält `minute`-, `hour`- und `day`-Limits.
 Der gesamte Abschnitt ist optional.
 Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.
 
 |       Name       | Beispiel | Standard | Erforderlich |                           Beschreibung                                      |
 | :--------------: | :------: | :------: | :----------: | :-------------------------------------------------------------------------: |
-|     requests     | \{ ... \} |   ---   |     Nein     | Spezifiziert Anfrage-Ratenlimits pro Projekt.                               |
-| requests.minute  |  2048   |  2048   |     Nein     | Maximale Anfragen pro Minute pro Projekt.                                   |
-|  requests.hour   |  8192   |  8192   |     Nein     | Maximale Anfragen pro Stunde pro Projekt.                                   |
-|   requests.day   |  16384  |  16384  |     Nein     | Maximale Anfragen pro Tag pro Projekt.                                      |
+|     requests     | \{ ... \} |   ---   |     Nein     | Spezifiziert Ratenlimits pro Projekt für Anfragen mit einem Projekt-API-Schlüssel. |
+| requests.minute  |  2048   |  2048   |     Nein     | Maximale Anfragen mit einem Projekt-API-Schlüssel pro Minute pro Projekt.   |
+|  requests.hour   |  8192   |  8192   |     Nein     | Maximale Anfragen mit einem Projekt-API-Schlüssel pro Stunde pro Projekt.   |
+|   requests.day   |  16384  |  16384  |     Nein     | Maximale Anfragen mit einem Projekt-API-Schlüssel pro Tag pro Projekt.      |
 |       runs       | \{ ... \} |   ---   |     Nein     | Spezifiziert Benchmark-Lauf-Ratenlimits pro Projekt.                        |
 |   runs.minute    |   64    |   64    |     Nein     | Maximale Benchmark-Läufe pro Minute pro Projekt.                           |
 |    runs.hour     |  1024   |  1024   |     Nein     | Maximale Benchmark-Läufe pro Stunde pro Projekt.                           |

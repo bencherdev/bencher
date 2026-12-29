@@ -521,34 +521,26 @@ impl QueryProject {
     pub fn is_allowed(
         conn: &mut DbConnection,
         rbac: &Rbac,
-        #[cfg(feature = "plus")] rate_limiting: &crate::context::RateLimiting,
         project: &ProjectResourceId,
         auth_user: &AuthUser,
         permission: Permission,
     ) -> Result<Self, HttpError> {
-        let query_project = Self::find_allowed(conn, project, permission, true, |query_project| {
+        Self::find_allowed(conn, project, permission, true, |query_project| {
             Self::is_permitted(query_project, rbac, auth_user, permission)
-        })?;
-        #[cfg(feature = "plus")]
-        rate_limiting.project_request(query_project.uuid)?;
-        Ok(query_project)
+        })
     }
 
     /// The project, if it is public or the user may view it.
     pub fn is_allowed_view(
         conn: &mut DbConnection,
         rbac: &Rbac,
-        #[cfg(feature = "plus")] rate_limiting: &crate::context::RateLimiting,
         project: &ProjectResourceId,
         auth_user: &AuthUser,
     ) -> Result<Self, HttpError> {
         let permission = Permission::View;
-        let query_project = Self::find_allowed(conn, project, permission, true, |query_project| {
+        Self::find_allowed(conn, project, permission, true, |query_project| {
             Self::is_public_or_permitted(query_project, rbac, Some(auth_user), permission)
-        })?;
-        #[cfg(feature = "plus")]
-        rate_limiting.project_request(query_project.uuid)?;
-        Ok(query_project)
+        })
     }
 
     /// The project, if `is_allowed` lets the caller at it.
@@ -633,7 +625,7 @@ impl QueryProject {
             },
         )?;
         #[cfg(feature = "plus")]
-        if is_auth {
+        if let ApiActor::ProjectKey(_) = api_actor {
             rate_limiting.project_request(query_project.uuid)?;
         }
         Ok(query_project)
@@ -661,7 +653,9 @@ impl QueryProject {
             },
         )?;
         #[cfg(feature = "plus")]
-        rate_limiting.project_request(query_project.uuid)?;
+        if let ApiActor::ProjectKey(_) = api_actor {
+            rate_limiting.project_request(query_project.uuid)?;
+        }
         Ok(query_project)
     }
 
@@ -1773,7 +1767,6 @@ mod tests {
                     Entry::User(permission) => QueryProject::is_allowed(
                         conn,
                         &self.rbac,
-                        &self.rate_limiting,
                         &resource,
                         auth_user.unwrap(),
                         permission,
@@ -1841,7 +1834,6 @@ mod tests {
                 QueryProject::is_allowed_view(
                     &mut conn,
                     &world.rbac,
-                    &world.rate_limiting,
                     &ResourceId::Uuid(project),
                     &auth_user,
                 )

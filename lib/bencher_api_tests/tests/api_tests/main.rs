@@ -4,4 +4,5 @@ mod code_budget;
 mod console_changepoints;
 mod github_actions;
 mod private_projects;
+mod request_limits;
 mod session_jwts;

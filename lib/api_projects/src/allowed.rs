@@ -55,17 +55,13 @@ async fn get_inner(
     path_params: ProjAllowedParams,
     auth_user: &AuthUser,
 ) -> Result<JsonAllowed, HttpError> {
-    match QueryProject::is_allowed(
+    let allowed = QueryProject::is_allowed(
         auth_conn!(context),
         &context.rbac,
-        #[cfg(feature = "plus")]
-        &context.rate_limiting,
         &path_params.project,
         auth_user,
         Permission::from(path_params.permission).into(),
-    ) {
-        Ok(_) => Ok(JsonAllowed { allowed: true }),
-        Err(e) if e.status_code == http::StatusCode::TOO_MANY_REQUESTS => Err(e),
-        Err(_) => Ok(JsonAllowed { allowed: false }),
-    }
+    )
+    .is_ok();
+    Ok(JsonAllowed { allowed })
 }

@@ -556,7 +556,6 @@ async fn is_allowed(
     QueryProject::is_allowed(
         auth_conn!(context),
         &context.rbac,
-        &context.rate_limiting,
         project,
         auth_user,
         Permission::Manage,

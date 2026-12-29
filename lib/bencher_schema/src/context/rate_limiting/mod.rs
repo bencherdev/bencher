@@ -142,7 +142,9 @@ pub enum RateLimitingError {
         limit_gib: u64,
     },
 
-    #[error("Too many requests for project per {0}. Please, try again later.")]
+    #[error(
+        "Too many requests with the API keys of this project per {0}. Please, try again later."
+    )]
     ProjectRequests(bencher_rate_limiter::Interval),
     #[error("Too many runs for project per {0}. Please, try again later.")]
     ProjectRuns(bencher_rate_limiter::Interval),
@@ -556,6 +558,8 @@ impl RateLimiting {
         self.user.check_run(user_uuid)
     }
 
+    /// Charge a request of a project key to its project, whose keys share 1 limit. A user's request
+    /// is charged to the user, and an anonymous one to its address.
     pub fn project_request(&self, project_uuid: ProjectUuid) -> Result<(), HttpError> {
         self.project.check_request(project_uuid)
     }
@@ -656,8 +660,8 @@ impl RateLimiting {
         remote_ip::remote_ip(log, headers, relayed)
     }
 
-    pub fn save(&self, db_path: &Path, log: &Logger) -> Result<(), RateLimitingPersistError> {
-        let snapshot = RateLimitingSnapshot {
+    fn snapshot(&self) -> RateLimitingSnapshot {
+        RateLimitingSnapshot {
             public: self.public.snapshot(),
             user: self.user.snapshot(),
             project: self.project.snapshot(),
@@ -667,7 +671,17 @@ impl RateLimiting {
             sign_in_email_ceiling: self.sign_in_email_ceiling.snapshot(),
             fresh_sign_in_email_ceiling: self.fresh_sign_in_email_ceiling.snapshot(),
             self_hosted_stats_email: self.self_hosted_stats_email.snapshot(),
-        };
+        }
+    }
+
+    /// What [`Self::save`] writes, for a test of which limits a request counts toward.
+    #[cfg(feature = "test-db")]
+    pub fn snapshot_json(&self) -> serde_json::Result<serde_json::Value> {
+        serde_json::to_value(self.snapshot())
+    }
+
+    pub fn save(&self, db_path: &Path, log: &Logger) -> Result<(), RateLimitingPersistError> {
+        let snapshot = self.snapshot();
         let snapshot_path = Self::snapshot_path(db_path)?;
         let partial_path = snapshot_path.with_extension("json.partial");
         let json = serde_json::to_string(&snapshot).map_err(RateLimitingPersistError::Serialize)?;

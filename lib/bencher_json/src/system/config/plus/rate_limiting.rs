@@ -40,7 +40,9 @@ pub struct JsonUserRateLimiter {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonProjectRateLimiter {
+    /// Requests with the API keys of one project, all of its keys together.
     pub requests: Option<JsonRateLimits>,
+    /// Runs in one project, whoever sends them.
     pub runs: Option<JsonRateLimits>,
 }
 

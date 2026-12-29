@@ -199,23 +199,21 @@ pub async fn validate_pull_access(
 
     apply_pull_rate_limit(rqctx, &identity).await?;
 
-    let project = match &identity {
+    match &identity {
         OciPullIdentity::Auth(claims) => {
-            resolve_user_project(&rqctx.log, context, project_id, claims).await?
+            resolve_user_project(&rqctx.log, context, project_id, claims).await
         },
         OciPullIdentity::Public => {
             let project = resolve_project(context, project_id).await?;
             if !project.is_public() {
                 return Err(repository_not_found(project_id));
             }
-            project
+            Ok(project)
         },
         OciPullIdentity::Runner(_) | OciPullIdentity::Project(_) => {
-            resolve_project(context, project_id).await?
+            resolve_project(context, project_id).await
         },
-    };
-    context.rate_limiting.project_request(project.uuid)?;
-    Ok(project)
+    }
 }
 
 /// Require push access for an OCI operation (simple ops like delete, not project creation).
@@ -250,8 +248,7 @@ pub async fn require_push_access(
 
     apply_user_rate_limit(&rqctx.log, context, &claims).await?;
 
-    let project = resolve_user_project(&rqctx.log, context, &repository.project, &claims).await?;
-    context.rate_limiting.project_request(project.uuid)?;
+    resolve_user_project(&rqctx.log, context, &repository.project, &claims).await?;
 
     Ok(())
 }
@@ -389,18 +386,14 @@ pub async fn validate_push_access(
     );
     let existing_project = existing_project
         .filter(|_project| is_open || matches!(project_id, ProjectResourceId::Slug(_)));
-    let push_access = match existing_project {
+    match existing_project {
         Some(project) => {
             handle_existing_project(log, rqctx, context, project, &public_user, claims).await
         },
         None => {
             handle_nonexistent_project(log, rqctx, context, project_id, &public_user, claims).await
         },
-    }?;
-    context
-        .rate_limiting
-        .project_request(push_access.project.uuid)?;
-    Ok(push_access)
+    }
 }
 
 /// Apply rate limiting for push operations based on authentication status.

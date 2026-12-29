@@ -7,12 +7,14 @@
 )]
 //! Integration tests for project key authentication.
 
-use bencher_api_tests::{TestServer, TestUser, helpers::seed_token};
+use bencher_api_tests::{TestServer, TestUser, bearer, helpers::seed_token};
 use bencher_json::{
     JsonAlerts, JsonBenchmark, JsonBenchmarks, JsonBranch, JsonBranches, JsonMeasure, JsonMeasures,
     JsonPlot, JsonPlots, JsonProject, JsonProjectKey, JsonProjectKeyCreated, JsonProjectKeys,
     JsonReport, JsonReports, JsonTestbed, JsonTestbeds, JsonThreshold, JsonThresholds, ProjectKey,
+    system::config::JsonRateLimiting,
 };
+use bencher_schema::context::RateLimiting;
 use http::{HeaderMap, Method, StatusCode};
 use serde::de::DeserializeOwned;
 
@@ -705,4 +707,125 @@ async fn project_keys_sort_created() {
         names("sort=created&direction=desc").await,
         ["bravo", "alpha", "charlie"]
     );
+}
+
+/// How many requests a minute the keys of a project may send together.
+const PROJECT_LIMIT: usize = 4;
+/// How many requests a minute a user may send.
+const USER_LIMIT: usize = 16;
+/// The answer to a key over the limit of its project.
+const PROJECT_LIMITED: &str = "Too many requests with the API keys of this project per minute.";
+
+/// A server with a low limit for each project and each user, a public project with its key, the
+/// Leader of its organization, and a user with no role there.
+async fn limited() -> (TestServer, String, TestUser, ProjectKey, TestUser) {
+    let limits: JsonRateLimiting = serde_json::from_value(serde_json::json!({
+        "project": { "requests": { "minute": PROJECT_LIMIT } },
+        "user": { "requests": { "minute": USER_LIMIT } },
+    }))
+    .expect("Invalid rate limits");
+    let server = TestServer::new_with_rate_limiting(RateLimiting::from(limits)).await;
+    // The first user is the server admin, who may do anything.
+    server.signup("Admin", "limitadmin@example.com").await;
+    let leader = server.signup("Leader", "limitleader@example.com").await;
+    let org = server.create_org(&leader, "Limit Org").await;
+    let project = server.create_project(&leader, &org, "Limit Project").await;
+    let key = server.create_project_key(&leader, &project, "ci-key").await;
+    let stranger = server.signup("Stranger", "limitstranger@example.com").await;
+    let project_url = server.api_url(&format!("/v0/projects/{}", project.uuid));
+    (server, project_url, leader, key.key, stranger)
+}
+
+async fn answer(
+    server: &TestServer,
+    method: Method,
+    url: &str,
+    headers: HeaderMap,
+) -> (StatusCode, String) {
+    let resp = server
+        .client
+        .request(method, url)
+        .headers(headers)
+        .send()
+        .await
+        .expect("Request failed");
+    let status = resp.status();
+    (status, resp.text().await.expect("Failed to read the body"))
+}
+
+// Whoever reads a project counts toward their own limit, and its keys have the limit of the project
+// to themselves. Kills a reader who counts toward the project, and a user whom no limit holds.
+#[tokio::test]
+async fn readers_leave_the_request_limit_of_a_project_to_its_keys() {
+    let (server, project_url, leader, key, stranger) = limited().await;
+    for read in 0..USER_LIMIT {
+        for (reader, headers) in [
+            ("nobody", HeaderMap::new()),
+            ("a stranger", bearer(&stranger.token)),
+        ] {
+            let (status, body) = answer(&server, Method::GET, &project_url, headers).await;
+            assert_eq!(status, StatusCode::OK, "read {read} by {reader}: {body}");
+        }
+    }
+    let (status, body) = answer(&server, Method::GET, &project_url, bearer(&stranger.token)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(
+        body.contains("Too many requests for user per minute."),
+        "{body}"
+    );
+
+    for token in [leader.token.as_str(), key.as_ref()] {
+        let (status, body) = answer(&server, Method::GET, &project_url, bearer(token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
+// The keys of a project share its limit, which holds nobody else. Kills a limit for each key, a
+// Leader who is refused over the limit of the keys, and an answer about it to another project's key.
+#[tokio::test]
+async fn a_leader_still_manages_a_project_whose_key_used_up_its_request_limit() {
+    let (server, project_url, leader, key, stranger) = limited().await;
+    let keys_url = format!("{project_url}/keys");
+    let session = server.fresh_session(&leader);
+    let resp = server
+        .client
+        .post(&keys_url)
+        .headers(session.clone())
+        .json(&serde_json::json!({ "name": "second-key" }))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let second: JsonProjectKeyCreated = resp.json().await.expect("Failed to parse key");
+    let org = server.create_org(&stranger, "Other Org").await;
+    let other = server
+        .create_project(&stranger, &org, "Other Project")
+        .await;
+    let other_key = server.create_project_key(&stranger, &other, "other").await;
+
+    for _ in 0..PROJECT_LIMIT {
+        let (status, body) = answer(&server, Method::GET, &project_url, bearer(key.as_ref())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    for key in [&key, &second.key] {
+        let (status, body) = answer(&server, Method::GET, &project_url, bearer(key.as_ref())).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        assert!(body.contains(PROJECT_LIMITED), "{body}");
+    }
+    let refused = bearer(other_key.key.as_ref());
+    let (status, body) = answer(&server, Method::GET, &project_url, refused).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let listed = list_keys(&server, &keys_url, &session).await;
+    assert_eq!(names(&listed), ["ci-key", "second-key"]);
+    let used_up = format!("{keys_url}/{}", listed[0].uuid);
+    for (method, url, expected) in [
+        (Method::GET, &project_url, StatusCode::OK),
+        (Method::DELETE, &used_up, StatusCode::NO_CONTENT),
+        (Method::DELETE, &project_url, StatusCode::NO_CONTENT),
+    ] {
+        let what = format!("{method} {url}");
+        let (status, body) = answer(&server, method, url, session.clone()).await;
+        assert_eq!(status, expected, "{what}: {body}");
+    }
 }

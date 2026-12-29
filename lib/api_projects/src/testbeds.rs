@@ -471,8 +471,6 @@ async fn delete_inner(
     let query_project = QueryProject::is_allowed(
         auth_conn!(context),
         &context.rbac,
-        #[cfg(feature = "plus")]
-        &context.rate_limiting,
         &path_params.project,
         auth_user,
         Permission::Delete,
