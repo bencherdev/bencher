@@ -236,13 +236,13 @@ async fn finish(
     .await
 }
 
-async fn offset(
+async fn view(
     server: &TestServer,
     user: &TestUser,
     project: &TestProject,
     report: ReportUuid,
     upload: ArtifactUuid,
-) -> u64 {
+) -> JsonArtifactUpload {
     let (status, body) = send(
         Some(&user.token),
         server
@@ -251,9 +251,17 @@ async fn offset(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    serde_json::from_str::<JsonArtifactUpload>(&body)
-        .expect("Failed to parse the upload")
-        .offset
+    serde_json::from_str(&body).expect("Failed to parse the upload")
+}
+
+async fn offset(
+    server: &TestServer,
+    user: &TestUser,
+    project: &TestProject,
+    report: ReportUuid,
+    upload: ArtifactUuid,
+) -> u64 {
+    view(server, user, project, report, upload).await.offset
 }
 
 /// Upload `data` in one chunk and finish it, returning the finish's status and body.
@@ -467,6 +475,48 @@ async fn a_file_larger_than_a_chunk_goes_up_in_chunks_and_resumes_after_an_inter
         download(&server, Some(&user.token), &project, report, artifact.uuid).await;
     assert_eq!(status, StatusCode::OK);
     assert!(bytes == data, "the download differs from the upload");
+}
+
+// Fails if any answer names a chunk with which a file needs more chunks than an upload takes, since
+// the client that sends chunks of that size could never finish it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_of_too_many_chunks_goes_up_in_larger_ones() {
+    const MAX_CHUNKS: usize = 10_000;
+    let unlimited = ArtifactLimit {
+        per_run: u64::MAX,
+        total: u64::MAX,
+    };
+    let Fixture {
+        server,
+        user,
+        project,
+        ..
+    } = fixture_with(
+        "larger-chunks",
+        ArtifactLimits {
+            free: unlimited,
+            pro: unlimited,
+        },
+    )
+    .await;
+    let report = new_report(&server, &user, &project).await;
+    let chunk = server.context().oci_storage.chunk_size();
+
+    for (size, expected) in [
+        (1, chunk),
+        (MAX_CHUNKS * chunk, chunk),
+        (MAX_CHUNKS * chunk + 1, chunk + 1),
+    ] {
+        let started = started(&server, &user, &project, report, "big.bin", size).await;
+        let viewed = view(&server, &user, &project, report, started.upload).await;
+        let (status, body) = patch(&server, &user, &project, report, started.upload, 0, b"x").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let sent: JsonArtifactUpload = serde_json::from_str(&body).expect("Failed to parse");
+
+        for answer in [started, viewed, sent] {
+            assert_eq!(answer.chunk_size, expected as u64, "{size}");
+        }
+    }
 }
 
 /// Sends the headers of a chunk and half of its bytes, then drops the connection.

@@ -26,7 +26,9 @@ use tokio::task::{JoinError, JoinSet};
 use super::session::{
     Finished, HashState, Phase, Progress, Promotion, SessionState, Tail, UploadSession, generation,
 };
-use super::{OciStorage, OciStorageError, is_not_found, report_cleanup_error, storage_error};
+use super::{
+    MAX_PARTS, OciStorage, OciStorageError, is_not_found, report_cleanup_error, storage_error,
+};
 use crate::buffers::{Buffer, FILL_DEADLINE, UploadOwner, Waited};
 use crate::e_tag::{md5_hex, unquoted};
 use crate::metrics::{self, FinalizeOutcome};
@@ -35,6 +37,10 @@ use crate::part_copy::{
 };
 use crate::recording::RecordingMultipart;
 use crate::types::{Digest, UploadId};
+
+/// Most appends that one session takes, since each leaves a state in storage until the session
+/// ends. A client that sends whole parts needs no more.
+const MAX_APPENDS: u64 = MAX_PARTS;
 
 /// Most parts one request uploads at once
 const PARTS_IN_FLIGHT: usize = 4;
@@ -50,6 +56,8 @@ const FIRST_CHUNK: u64 = 64 * 1024;
 pub struct Appended {
     /// The bytes the body held
     pub received: u64,
+    /// The bytes of the session's tail that the request read back and stored again with its own
+    pub restored: u64,
     /// The bytes the session holds, with this body's when it committed
     pub offset: u64,
     /// Whether this body's bytes are in the session. A request that loses the
@@ -124,15 +132,16 @@ impl<'a> Uploads<'a> {
         ))
     }
 
-    /// Creates a session's first state.
+    /// Creates a session with its first state.
     pub(super) async fn create(
         &self,
-        upload_id: &UploadId,
+        upload_id: UploadId,
         state: SessionState,
-    ) -> Result<(), OciStorageError> {
-        let key = self.storage.upload_state_generation_key(upload_id, 0);
+    ) -> Result<UploadSession, OciStorageError> {
+        let in_use = self.storage.session_locks.share(&upload_id).await;
+        let key = self.storage.upload_state_generation_key(&upload_id, 0);
         if self.put_state(&key, &state).await? {
-            Ok(())
+            Ok(UploadSession::new(upload_id, 0, state, in_use))
         } else {
             Err(OciStorageError::Storage(format!(
                 "Upload session {upload_id} already exists"
@@ -208,11 +217,29 @@ impl<'a> Uploads<'a> {
             )
             .into());
         };
+        if session.generation() >= MAX_APPENDS {
+            return Err(OciStorageError::BlobUploadInvalidContent(format!(
+                "The upload took {MAX_APPENDS} chunks, the most that one takes. Start it again with larger chunks."
+            ))
+            .into());
+        }
         let mut writer = PartWriter::new(*self, &session, owner, progress);
         let appended = self
             .append_parts(&session, progress, &mut writer, body)
             .await;
         self.discard_uncommitted(&writer).await;
+        // A request that commits first deletes the tail that this one goes on from.
+        if let Err(UploadWriteError::Storage(OciStorageError::UploadNotFound(_))) = &appended {
+            let newest = self.load(session.id()).await?;
+            if newest.generation() > session.generation() {
+                return Ok(Appended {
+                    received: writer.received,
+                    restored: 0,
+                    offset: newest.offset(),
+                    committed: false,
+                });
+            }
+        }
         appended
     }
 
@@ -233,6 +260,7 @@ impl<'a> Uploads<'a> {
         if writer.received == 0 {
             return Ok(Appended {
                 received: 0,
+                restored: 0,
                 offset: progress.offset,
                 committed: true,
             });
@@ -251,13 +279,19 @@ impl<'a> Uploads<'a> {
             ..session.state().clone()
         };
         let committed = writer.commit(session, state).await?.is_some();
+        let replaced = self.stored_tail(session, progress);
+        let restored = replaced.as_ref().map_or(0, |tail| tail.length);
         let offset = if committed {
+            if let Some(StoredTail { key, .. }) = replaced {
+                self.delete_tail(&key).await;
+            }
             writer.offset
         } else {
             self.load(session.id()).await?.offset()
         };
         Ok(Appended {
             received: writer.received,
+            restored,
             offset,
             committed,
         })
@@ -727,6 +761,22 @@ impl<'a> Uploads<'a> {
         )))
     }
 
+    /// The tail that the session's state names. One without a name is at the state's offset.
+    fn stored_tail(self, session: &UploadSession, progress: &Progress) -> Option<StoredTail> {
+        let tail = progress.tail.clone()?;
+        let name = tail
+            .name
+            .clone()
+            .unwrap_or_else(|| progress.offset.to_string());
+        let full = progress.parts.len() as u64 * session.state().part_size;
+        Some(StoredTail {
+            key: self.storage.upload_tail_key(session.id(), &name),
+            tail,
+            length: progress.offset.saturating_sub(full),
+            recalled: false,
+        })
+    }
+
     /// Reads a tail back, and requires the bytes that were stored.
     async fn read_tail(
         &self,
@@ -760,9 +810,10 @@ impl<'a> Uploads<'a> {
         }
     }
 
-    /// Deletes a recalled part's bytes that the request did not read back, and aborts the
-    /// staging upload that it opened, when no committed state names it. A commit whose
-    /// answer is lost may name it, so that one stays for the sweep.
+    /// Deletes a recalled part's bytes that the request did not read back, and, when no
+    /// committed state names them, deletes the tail that the request stored and aborts the
+    /// staging upload that it opened. A commit whose answer is lost may name them, so those
+    /// stay for the sweep.
     async fn discard_uncommitted(&self, writer: &PartWriter<'_>) {
         if let Some(StoredTail {
             key,
@@ -770,10 +821,15 @@ impl<'a> Uploads<'a> {
             ..
         }) = &writer.tail
         {
-            self.delete_recalled(key).await;
+            self.delete_tail(key).await;
+        }
+        if writer.kept {
+            return;
+        }
+        if let Some(key) = &writer.new_tail {
+            self.delete_tail(key).await;
         }
         if writer.opened
-            && !writer.kept
             && let Some(upload) = &writer.upload
             && let Err(e) = self
                 .storage
@@ -789,9 +845,9 @@ impl<'a> Uploads<'a> {
         }
     }
 
-    async fn delete_recalled(&self, key: &Path) {
+    async fn delete_tail(&self, key: &Path) {
         if let Err(e) = self.storage.delete_key(key).await {
-            report_cleanup_error(&self.storage.log, "upload: delete a recalled part", &e);
+            report_cleanup_error(&self.storage.log, "upload: delete a tail", &e);
         }
     }
 
@@ -862,7 +918,7 @@ struct PartWriter<'a> {
     upload: Option<MultipartId>,
     /// Whether this request opened the staging upload
     opened: bool,
-    /// Whether a committed state may name the staging upload
+    /// Whether a committed state may name the staging upload and the new tail
     kept: bool,
     /// The `ETag` of each part, committed or uploaded, or `None` while it uploads
     parts: Vec<Option<String>>,
@@ -872,6 +928,8 @@ struct PartWriter<'a> {
     buffer: PartBuffer,
     /// The bytes past the last full part, while they are in storage and not in the buffer
     tail: Option<StoredTail>,
+    /// The tail that this request stored for its commit
+    new_tail: Option<Path>,
     hasher: Sha256,
     /// The bytes in the session, with this body's
     offset: u64,
@@ -909,22 +967,12 @@ impl<'a> PartWriter<'a> {
         owner: UploadOwner,
         progress: &Progress,
     ) -> Self {
-        let part_size = session.state().part_size;
-        let full = progress.parts.len() as u64 * part_size;
-        let tail = progress.tail.as_ref().map(|tail| StoredTail {
-            key: uploads
-                .storage
-                .upload_tail_key(session.id(), progress.offset),
-            tail: tail.clone(),
-            length: progress.offset.saturating_sub(full),
-            recalled: false,
-        });
         Self {
             uploads,
             upload_id: session.id().clone(),
             owner,
             key: uploads.storage.upload_data_key(session.id()),
-            part_size,
+            part_size: session.state().part_size,
             max_size: session.state().max_size(uploads.storage.max_body_size),
             upload: session.state().upload.clone(),
             opened: false,
@@ -933,7 +981,8 @@ impl<'a> PartWriter<'a> {
             in_flight: JoinSet::new(),
             failure: None,
             buffer: PartBuffer::default(),
-            tail,
+            tail: uploads.stored_tail(session, progress),
+            new_tail: None,
             // A session loads only with a hash state this binary reads.
             hasher: progress.hash.hasher().unwrap_or_default(),
             offset: progress.offset,
@@ -1026,7 +1075,7 @@ impl<'a> PartWriter<'a> {
             .read_tail(&self.upload_id, key, tail, *length)
             .await?;
         if *recalled {
-            self.uploads.delete_recalled(key).await;
+            self.uploads.delete_tail(key).await;
         }
         self.tail = None;
         self.buffer.buffer = Some(buffer);
@@ -1077,8 +1126,8 @@ impl<'a> PartWriter<'a> {
         Ok(())
     }
 
-    /// Commits the session's next state, and records whether a committed state
-    /// may name the staging upload: when this commit wins, or when its answer is lost.
+    /// Commits the session's next state, and records whether a committed state may name the
+    /// staging upload and the new tail: when this commit wins, or when its answer is lost.
     async fn commit(
         &mut self,
         session: &UploadSession,
@@ -1132,23 +1181,22 @@ impl<'a> PartWriter<'a> {
             .ok_or_else(|| OciStorageError::Storage("A part upload never finished".to_owned()))
     }
 
-    /// Stores the bytes past the last full part as the tail that the session commits at the
-    /// new offset.
+    /// Stores the bytes past the last full part as the tail that the session commits.
     async fn store_tail(&mut self) -> Result<Option<Tail>, OciStorageError> {
         if self.buffer.length == 0 {
             return Ok(None);
         }
-        let storage = self.uploads.storage;
-        let key = storage.upload_tail_key(&self.upload_id, self.offset);
-        self.store_buffer(&key).await.map(Some)
+        let name = uuid::Uuid::new_v4().to_string();
+        let key = self.uploads.storage.upload_tail_key(&self.upload_id, &name);
+        self.new_tail = Some(key.clone());
+        self.store_buffer(&key, Some(name)).await.map(Some)
     }
 
-    /// Stores the bytes of a recalled part at a key of their own, since another request of the
-    /// session can commit a tail at the same offset.
+    /// Stores the bytes of a recalled part at a key of their own.
     async fn store_recalled(&mut self) -> Result<(), OciStorageError> {
         let key = self.uploads.storage.upload_recalled_key(&self.upload_id);
         let length = self.buffer.length;
-        let tail = self.store_buffer(&key).await?;
+        let tail = self.store_buffer(&key, None).await?;
         self.tail = Some(StoredTail {
             key,
             tail,
@@ -1159,12 +1207,16 @@ impl<'a> PartWriter<'a> {
     }
 
     /// Stores the bytes in the buffer, and gives it back.
-    async fn store_buffer(&mut self, key: &Path) -> Result<Tail, OciStorageError> {
+    async fn store_buffer(
+        &mut self,
+        key: &Path,
+        name: Option<String>,
+    ) -> Result<Tail, OciStorageError> {
         let (chunks, buffer) = self.buffer.take();
         let payload = PutPayload::from_iter(chunks);
         let (md5, e_tag) = self.uploads.put_checked(key, payload).await?;
         drop(buffer);
-        Ok(Tail { md5, e_tag })
+        Ok(Tail { name, md5, e_tag })
     }
 }
 

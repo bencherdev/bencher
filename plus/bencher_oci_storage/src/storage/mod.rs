@@ -95,7 +95,7 @@ const DATA: &str = "data";
 /// Key prefix for an upload session's state generations
 const STATES: &str = "states";
 
-/// Key prefix for an upload session's tails, by offset
+/// Key prefix for an upload session's tails
 const TAIL: &str = "tail";
 
 /// Key prefix for the bytes of an upload session's parts that gave their buffers back
@@ -399,11 +399,9 @@ impl OciStorage {
         self.upload_prefix(upload_id).join(STATES)
     }
 
-    /// Returns the key of the tail a session commits at `offset`
-    fn upload_tail_key(&self, upload_id: &UploadId, offset: u64) -> Path {
-        self.upload_prefix(upload_id)
-            .join(TAIL)
-            .join(offset.to_string())
+    /// Returns the key of a session's tail by its name
+    fn upload_tail_key(&self, upload_id: &UploadId, name: &str) -> Path {
+        self.upload_prefix(upload_id).join(TAIL).join(name)
     }
 
     /// Returns a new key for the bytes of a recalled part, which only its request knows
@@ -585,7 +583,8 @@ impl OciStorage {
         &self,
         repository: &ProjectUuid,
     ) -> Result<UploadId, OciStorageError> {
-        self.start_session(repository, Destination::Blob).await
+        let session = self.start_session(repository, Destination::Blob).await?;
+        Ok(session.id().clone())
     }
 
     /// Starts an upload session for an artifact of the project, which takes
@@ -594,7 +593,7 @@ impl OciStorage {
         &self,
         project: &ProjectUuid,
         artifact: ArtifactUpload,
-    ) -> Result<UploadId, OciStorageError> {
+    ) -> Result<UploadSession, OciStorageError> {
         self.start_session(project, Destination::Artifact(artifact))
             .await
     }
@@ -603,10 +602,9 @@ impl OciStorage {
         &self,
         repository: &ProjectUuid,
         destination: Destination,
-    ) -> Result<UploadId, OciStorageError> {
+    ) -> Result<UploadSession, OciStorageError> {
         self.spawn_stale_upload_cleanup();
 
-        let upload_id = UploadId::new();
         let max_size = match &destination {
             Destination::Blob => self.max_body_size,
             Destination::Artifact(artifact) => artifact.size.into(),
@@ -624,8 +622,7 @@ impl OciStorage {
                 tail: None,
             }),
         };
-        self.uploads().create(&upload_id, state).await?;
-        Ok(upload_id)
+        self.uploads().create(UploadId::new(), state).await
     }
 
     /// Appends data to an in-progress upload, and commits it.
@@ -2124,7 +2121,7 @@ mod tests {
             "_uploads/3f8d9c1e-0000-4000-8000-000000000abc/states/00000000000000000007"
         );
         assert_eq!(
-            storage.upload_tail_key(&upload_id, 1234).as_ref(),
+            storage.upload_tail_key(&upload_id, "1234").as_ref(),
             "_uploads/3f8d9c1e-0000-4000-8000-000000000abc/tail/1234"
         );
         assert_eq!(
@@ -2184,7 +2181,7 @@ mod tests {
             "registry/_uploads/3f8d9c1e-0000-4000-8000-000000000abc/states/00000000000000000007"
         );
         assert_eq!(
-            storage.upload_tail_key(&upload_id, 1234).as_ref(),
+            storage.upload_tail_key(&upload_id, "1234").as_ref(),
             "registry/_uploads/3f8d9c1e-0000-4000-8000-000000000abc/tail/1234"
         );
         assert_eq!(
@@ -2279,7 +2276,7 @@ mod tests {
                 "upload state key for {raw}"
             );
             assert_eq!(
-                storage.upload_tail_key(&upload_id, 1234).as_ref(),
+                storage.upload_tail_key(&upload_id, "1234").as_ref(),
                 format!("{encoded}/_uploads/{UPLOAD}/tail/1234"),
                 "upload tail key for {raw}"
             );
@@ -4300,14 +4297,11 @@ mod tests {
     }
 
     async fn store_artifact(storage: &OciStorage, project: &ProjectUuid, data: &[u8]) -> Digest {
-        let upload_id = storage
+        let session = storage
             .start_artifact_upload(project, artifact(data.len() as u64))
             .await
             .unwrap();
-        let session = storage
-            .artifact_upload_session(&upload_id, project)
-            .await
-            .unwrap();
+        let upload_id = session.id().clone();
         let digest = Digest::from_sha256_bytes(data);
         storage
             .complete_upload_body(
@@ -4374,12 +4368,8 @@ mod tests {
     #[tokio::test]
     async fn an_artifact_session_takes_no_byte_past_its_declared_size() {
         let storage = in_memory(None);
-        let upload_id = storage
-            .start_artifact_upload(&project(), artifact(4))
-            .await
-            .unwrap();
         let session = storage
-            .artifact_upload_session(&upload_id, &project())
+            .start_artifact_upload(&project(), artifact(4))
             .await
             .unwrap();
         assert_eq!(session.artifact(), Some(&artifact(4)));
@@ -4406,10 +4396,11 @@ mod tests {
     async fn a_session_loads_only_for_its_own_destination() {
         let storage = in_memory(None);
         let blob = storage.start_upload(&project()).await.unwrap();
-        let artifact = storage
+        let session = storage
             .start_artifact_upload(&project(), artifact(1))
             .await
             .unwrap();
+        let artifact = session.id().clone();
 
         storage.upload_session(&blob, &project()).await.unwrap();
         storage
@@ -4535,10 +4526,12 @@ mod tests {
         let storage = in_memory(None);
         let data = b"kept";
         let digest = Digest::from_sha256_bytes(data);
-        let upload_id = storage
+        let session = storage
             .start_artifact_upload(&project(), artifact(data.len() as u64))
             .await
             .unwrap();
+        let upload_id = session.id().clone();
+        drop(session);
         for _finish in 0..2 {
             let session = storage
                 .artifact_upload_session(&upload_id, &project())

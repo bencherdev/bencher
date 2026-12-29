@@ -74,6 +74,12 @@ impl UploadSession {
         }
     }
 
+    /// The bytes that each part but the last holds. A client that sends this many at a time needs
+    /// no more appends than a session takes, and none of them stores a byte again.
+    pub fn part_size(&self) -> u64 {
+        self.state.part_size
+    }
+
     /// The bytes the session holds.
     pub fn offset(&self) -> u64 {
         match &self.state.phase {
@@ -157,12 +163,16 @@ pub(super) struct Progress {
     /// The `ETag` of each full part, in order
     pub parts: Vec<String>,
     pub hash: HashState,
-    /// The bytes past the last full part, at the tail key for `offset`
+    /// The bytes past the last full part
     pub tail: Option<Tail>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Tail {
+    /// The name of the tail's object, which no other request stores, and which goes only once a
+    /// later state replaces it. A state written before tails had names holds its tail at its offset.
+    #[serde(default)]
+    pub name: Option<String>,
     /// The hex MD5 of the tail's bytes, which every read of the tail checks
     pub md5: String,
     /// The `ETag` the store gave the tail

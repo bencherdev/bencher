@@ -501,7 +501,7 @@ pub async fn start_upload(
         path,
         size,
     } = new_artifact;
-    let upload_id = context
+    let session = context
         .oci_storage
         .start_artifact_upload(
             &query_project.uuid,
@@ -515,9 +515,9 @@ pub async fn start_upload(
         .await
         .map_err(artifact_storage_error)?;
     Ok(JsonArtifactUpload {
-        upload: artifact_uuid(&upload_id)?,
-        offset: 0,
-        chunk_size: chunk_size(context),
+        upload: artifact_uuid(session.id())?,
+        offset: session.offset(),
+        chunk_size: session.part_size(),
     })
 }
 
@@ -532,7 +532,7 @@ pub async fn upload_status(
     Ok(JsonArtifactUpload {
         upload,
         offset: session.offset(),
-        chunk_size: chunk_size(context),
+        chunk_size: session.part_size(),
     })
 }
 
@@ -1236,11 +1236,6 @@ fn storage_digest(digest: &ArtifactDigest) -> Result<Digest, HttpError> {
         .as_ref()
         .parse()
         .map_err(|e| api_error(ErrorCode::UploadInvalid, e))
-}
-
-/// The largest chunk a client sends in one request.
-pub fn chunk_size(context: &ApiContext) -> u64 {
-    context.oci_storage.chunk_size() as u64
 }
 
 /// The answer to a failed storage request of an artifact upload.
