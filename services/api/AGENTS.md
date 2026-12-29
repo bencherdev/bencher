@@ -100,6 +100,18 @@ Default builds include all features. Build without: `cargo build --no-default-fe
 The API server includes an OCI Distribution Spec compliant container registry,
 registered at `/v2/` paths.
 
+## CI Tokens (Plus Feature)
+
+A GitHub Actions job of a repository with CI access exchanges GitHub's OIDC token for a `bencher_ci_` token, which works for 15 minutes and for one project.
+Every endpoint refuses it with `ci_token_not_allowed`, unless its handler takes `PubCiBearerToken` with `ApiActor::from_ci_token`, or calls `ApiActor::new_with_ci`.
+
+`an_operation_refuses_a_ci_token_unless_it_is_listed` in `bencher_api_tests` sends the token to every operation of `openapi.json`, so a new endpoint is refused with no change there, and one that takes the token fails the test until it is in `ALLOWED`.
+Before you open an endpoint to the token:
+
+- A job has no permission: `is_allowed_actor_auth` refuses `ApiActor::Ci` for each one. `is_allowed_actor_pub` allows it its own project alone, and the endpoint judges what the job changes there, as `proj_branch_patch` and the artifact uploads do.
+- Hold what the job made by `ci_access_id` and never by the token, as a long run gets a new token on its way.
+- The number of a pull request that a job sends is a claim. Only the one in the token is GitHub's.
+
 ## MCP Server (Plus Feature)
 
 The API server includes a stateless MCP (Model Context Protocol) server

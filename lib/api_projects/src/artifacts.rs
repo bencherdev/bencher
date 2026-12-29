@@ -28,7 +28,7 @@ use bencher_schema::{
             },
         },
         user::{
-            actor::{ApiActor, PubProjectBearerToken},
+            actor::{ApiActor, PubCiBearerToken, PubProjectBearerToken},
             public::PublicUser,
         },
     },
@@ -95,14 +95,19 @@ pub async fn proj_artifact_uploads_options(
 }]
 pub async fn proj_artifact_upload_post(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjArtifactUploadsParams>,
     body: TypedBody<JsonNewArtifact>,
 ) -> Result<ResponseCreated<JsonArtifactUpload>, HttpError> {
     let path_params = path_params.into_inner();
     let context = rqctx.context();
-    let (query_project, execution) =
-        upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let (query_project, execution) = upload_project(
+        &rqctx,
+        bearer_token,
+        &path_params.project,
+        path_params.report,
+    )
+    .await?;
     let new_artifact = body.into_inner();
     if let Some(execution) = &execution {
         execution.check_new(path_params.report, &new_artifact)?;
@@ -157,7 +162,7 @@ pub async fn proj_artifact_upload_options(
 }]
 pub async fn proj_artifact_upload_get(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjArtifactUploadParams>,
 ) -> Result<ResponseOk<JsonArtifactUpload>, HttpError> {
     let path_params = path_params.into_inner();
@@ -188,7 +193,7 @@ pub async fn proj_artifact_upload_get(
 }]
 pub async fn proj_artifact_upload_patch(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjArtifactUploadParams>,
     query_params: Query<ProjArtifactChunkQuery>,
     body: StreamingBody,
@@ -249,14 +254,19 @@ pub async fn proj_artifact_upload_patch(
 }]
 pub async fn proj_artifact_upload_put(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjArtifactUploadParams>,
     body: TypedBody<JsonArtifactFinish>,
 ) -> Result<ResponseCreated<JsonArtifact>, HttpError> {
     let path_params = path_params.into_inner();
     let context = rqctx.context();
-    let (query_project, execution) =
-        upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let (query_project, execution) = upload_project(
+        &rqctx,
+        bearer_token,
+        &path_params.project,
+        path_params.report,
+    )
+    .await?;
     let ProjArtifactUploadParams { report, upload, .. } = path_params;
     let execution = if let Some(execution) = &execution {
         execution
@@ -351,7 +361,7 @@ pub async fn proj_artifact_upload_delete(
     path_params: Path<ProjArtifactUploadParams>,
 ) -> Result<ResponseDeleted, HttpError> {
     let path_params = path_params.into_inner();
-    let query_project = upload_project_of(&rqctx, bearer_token, &path_params).await?;
+    let query_project = upload_project_of(&rqctx, bearer_token.into(), &path_params).await?;
     artifact::cancel_upload(
         rqctx.context(),
         &query_project,
@@ -497,11 +507,16 @@ fn content_disposition(file_name: &str) -> String {
 /// an upload of its own execution.
 async fn upload_project_of(
     rqctx: &RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: &ProjArtifactUploadParams,
 ) -> Result<QueryProject, HttpError> {
-    let (query_project, execution) =
-        upload_project(rqctx, bearer_token, &path_params.project).await?;
+    let (query_project, execution) = upload_project(
+        rqctx,
+        bearer_token,
+        &path_params.project,
+        path_params.report,
+    )
+    .await?;
     if let Some(execution) = execution {
         execution
             .check_upload(
@@ -519,12 +534,15 @@ async fn upload_project_of(
 /// may create reports in, or the project of the job of the execution whose runner's token the
 /// request sends, with what that token may upload.
 ///
+/// A job's CI token uploads only to a report of its own CI access.
+///
 /// The claim comes first, so that an upload to an unclaimed project says how to claim it, even
 /// to a caller with no credential.
 async fn upload_project(
     rqctx: &RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     project: &ProjectResourceId,
+    report: ReportUuid,
 ) -> Result<(QueryProject, Option<ExecutionUpload>), HttpError> {
     let context = rqctx.context();
     if let Some(execution) =
@@ -535,7 +553,7 @@ async fn upload_project(
         return Ok((query_project, Some(execution)));
     }
     let api_actor =
-        ApiActor::from_token(&rqctx.log, context, rqctx.request.headers(), bearer_token).await?;
+        ApiActor::from_ci_token(&rqctx.log, context, rqctx.request.headers(), bearer_token).await?;
     let query_project = QueryProject::is_allowed_actor_pub(
         actor_conn!(context, &api_actor),
         &context.rbac,
@@ -545,18 +563,22 @@ async fn upload_project(
     )?;
     artifact::check_claimed(auth_conn!(context), context, &query_project)?;
     let allowed = match &api_actor {
-        ApiActor::Public(PublicUser::Public(_)) | ApiActor::Ci(_) => Err(()),
+        ApiActor::Public(PublicUser::Public(_)) => Err(()),
         ApiActor::Public(PublicUser::Auth(auth_user)) => query_project
             .try_allowed(&context.rbac, auth_user, Permission::Create)
             .map_err(drop),
         ApiActor::ProjectKey(project_key_actor) => project_key_actor
             .verify_project(query_project.id)
             .map_err(drop),
+        ApiActor::Ci(ci_actor) => ci_actor.verify_project(query_project.id).map_err(drop),
     };
     allowed.map_err(|()| {
         query_project
             .auth_state(&api_actor)
             .auth_error(project, Permission::Create)
     })?;
+    if let ApiActor::Ci(ci_actor) = &api_actor {
+        artifact::check_ci_access(auth_conn!(context), &query_project, report, ci_actor)?;
+    }
     Ok((query_project, None))
 }

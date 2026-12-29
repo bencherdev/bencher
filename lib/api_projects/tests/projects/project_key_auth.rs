@@ -714,7 +714,8 @@ const PROJECT_LIMIT: usize = 4;
 /// How many requests a minute a user may send.
 const USER_LIMIT: usize = 16;
 /// The answer to a key over the limit of its project.
-const PROJECT_LIMITED: &str = "Too many requests with the API keys of this project per minute.";
+const PROJECT_LIMITED: &str =
+    "Too many requests with the API keys and CI tokens of this project per minute.";
 
 /// A server with a low limit for each project and each user, a public project with its key, the
 /// Leader of its organization, and a user with no role there.

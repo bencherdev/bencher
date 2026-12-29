@@ -72,9 +72,9 @@ Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.
 #### `project`
 
 Der `project`-Ratenbegrenzer gilt pro Projekt.
-Die `requests`-Limits zählen nur Anfragen mit einem Projekt-API-Schlüssel (`bencher_run_*`), alle Schlüssel des Projekts zusammen.
+Die `requests`-Limits zählen nur Anfragen mit einem Projekt-API-Schlüssel (`bencher_run_*`) oder einem CI-Token des Projekts (`bencher_ci_*`), alle zusammen.
 Die Anfragen eines Benutzers zählen stattdessen zu den `user`-Limits und nicht authentifizierte Anfragen zu den `public`-Limits.
-Die `runs`-Limits zählen jeden Benchmark-Lauf im Projekt, egal wer ihn sendet, und ein Lauf mit einem Projekt-API-Schlüssel zählt nur zu ihnen.
+Die `runs`-Limits zählen jeden Benchmark-Lauf im Projekt, egal wer ihn sendet, und ein Lauf mit einem Projekt-API-Schlüssel oder einem CI-Token zählt nur zu ihnen.
 Jedes Unterfeld enthält `minute`-, `hour`- und `day`-Limits.
 Der gesamte Abschnitt ist optional.
 Wenn nicht angegeben, werden die aufgelisteten Standardwerte verwendet.

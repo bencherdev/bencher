@@ -209,6 +209,20 @@ impl SharedExtractor for PubProjectBearerToken {
     }
 }
 
+impl PubCiBearerToken {
+    /// The request's bearer credential, if it is a JSON Web Token.
+    pub fn jwt(&self) -> Option<Jwt> {
+        self.0.jwt()
+    }
+}
+
+/// For an endpoint that refuses a CI token and shares its handler with one that takes it.
+impl From<PubProjectBearerToken> for PubCiBearerToken {
+    fn from(pub_project_bearer_token: PubProjectBearerToken) -> Self {
+        Self(pub_project_bearer_token)
+    }
+}
+
 #[async_trait]
 impl SharedExtractor for PubCiBearerToken {
     async fn from_request<Context: ServerContext>(

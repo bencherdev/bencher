@@ -17,7 +17,7 @@ use bencher_schema::{
     model::{
         project::{QueryProject, UpdateProject},
         user::{
-            actor::{ApiActor, PubProjectBearerToken},
+            actor::{ApiActor, PubCiBearerToken},
             auth::{AuthUser, BearerToken},
         },
     },
@@ -61,10 +61,10 @@ pub async fn project_options(
 }]
 pub async fn project_get(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjectParams>,
 ) -> Result<ResponseOk<JsonProject>, HttpError> {
-    let api_actor = ApiActor::from_token(
+    let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),
         #[cfg(feature = "plus")]

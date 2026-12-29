@@ -7,19 +7,19 @@ use bencher_rbac::project::Permission;
 use bencher_schema::model::{
     project::{report::NewRunJob, testbed::RunTestbed},
     runner::SourceIp,
-    user::auth::ci_token_not_allowed,
+    user::actor::CiActor,
 };
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{ErrorCode, api_error, with_auth_hint},
+    error::{ErrorCode, api_error, invalid_credential, with_auth_hint},
     model::{
         project::{
             QueryProject,
             report::{NewRunReport, QueryReport, ReportOrigin},
         },
         user::{
-            actor::{ApiActor, ProjectKeyActor, PubProjectBearerToken},
+            actor::{ApiActor, ProjectKeyActor, PubCiBearerToken},
             public::PublicUser,
         },
     },
@@ -50,15 +50,15 @@ pub async fn run_options(_rqctx: RequestContext<ApiContext>) -> Result<CorsRespo
 }]
 pub async fn run_post(
     rqctx: RequestContext<ApiContext>,
-    pub_project_bearer_token: PubProjectBearerToken,
+    pub_ci_bearer_token: PubCiBearerToken,
     body: SecretBody<JsonNewRun>,
 ) -> Result<ResponseCreated<JsonReport>, HttpError> {
-    let api_actor = ApiActor::from_token(
+    let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),
         #[cfg(feature = "plus")]
         rqctx.request.headers(),
-        pub_project_bearer_token,
+        pub_ci_bearer_token,
     )
     .await?;
 
@@ -84,23 +84,25 @@ pub async fn post_run(
     #[cfg(feature = "plus")] headers: &http::HeaderMap,
     json_run: JsonNewRun,
 ) -> Result<JsonReport, HttpError> {
-    match api_actor {
-        ApiActor::ProjectKey(project_key_actor) => {
-            post_inner_project_key(
+    match &api_actor {
+        ApiActor::Public(public_user) => {
+            post_inner(
                 log,
                 context,
-                project_key_actor,
+                public_user,
                 #[cfg(feature = "plus")]
                 headers,
                 json_run,
             )
             .await
         },
-        ApiActor::Public(public_user) => {
-            post_inner(
+        ApiActor::ProjectKey(ProjectKeyActor { project_id, .. }) => {
+            let query_project = QueryProject::get(auth_conn!(context), *project_id)?;
+            post_inner_project(
                 log,
                 context,
-                &public_user,
+                &query_project,
+                &api_actor,
                 #[cfg(feature = "plus")]
                 headers,
                 json_run,
@@ -108,7 +110,10 @@ pub async fn post_run(
             .await
         },
         #[cfg(feature = "plus")]
-        ApiActor::Ci(_) => Err(ci_token_not_allowed()),
+        ApiActor::Ci(CiActor { project_id, .. }) => {
+            let query_project = QueryProject::get(auth_conn!(context), *project_id)?;
+            post_inner_project(log, context, &query_project, &api_actor, headers, json_run).await
+        },
     }
 }
 
@@ -216,20 +221,28 @@ async fn post_inner(
     .await
 }
 
-async fn post_inner_project_key(
+/// Submit a run by a credential of the project alone, where every run by it goes.
+async fn post_inner_project(
     log: &Logger,
     context: &ApiContext,
-    project_key_actor: ProjectKeyActor,
+    query_project: &QueryProject,
+    api_actor: &ApiActor,
     #[cfg(feature = "plus")] headers: &http::HeaderMap,
     json_run: JsonNewRun,
 ) -> Result<JsonReport, HttpError> {
-    let query_project = QueryProject::get(auth_conn!(context), project_key_actor.project_id)?;
+    let verify_project = |target: &QueryProject| {
+        if target.id == query_project.id {
+            Ok(())
+        } else {
+            Err(invalid_credential())
+        }
+    };
 
     // Verify the run targets this project (if explicitly specified or derived from image)
     match TargetProject::find(&json_run) {
         Some(TargetProject::Explicit(project_rid)) => {
             let target = QueryProject::from_resource_id(auth_conn!(context), &project_rid)?;
-            project_key_actor.verify_project(target.id).map_err(|e| {
+            verify_project(&target).map_err(|e| {
                 if target.is_public() {
                     e
                 } else {
@@ -245,26 +258,25 @@ async fn post_inner_project_key(
             if let Ok(target) = QueryProject::from_resource_id(auth_conn!(context), &project_rid)
                 && target.is_public()
             {
-                project_key_actor.verify_project(target.id)?;
+                verify_project(&target)?;
             }
         },
         None => {},
     }
 
-    slog::info!(log, "New run via project key"; "project" => ?query_project.uuid);
+    slog::info!(log, "New run via a credential of the project"; "project" => ?query_project.uuid);
 
-    // A server admin can make a key for an unclaimed project.
+    // A server admin can make a key for an unclaimed project, and give a repository CI access to it.
     let is_claimed = query_project
         .organization(auth_conn!(context))?
         .is_claimed(auth_conn!(context))?;
 
-    let api_actor = ApiActor::ProjectKey(project_key_actor);
     create_run_report(
         log,
         context,
-        &query_project,
+        query_project,
         is_claimed,
-        &api_actor,
+        api_actor,
         #[cfg(feature = "plus")]
         headers,
         json_run,
@@ -316,6 +328,12 @@ async fn create_run_report(
 
     // Before the log, as the repository's URL can hold a password.
     let origin = json_run.context.as_mut().map_or_default(ReportOrigin::take);
+    #[cfg(feature = "plus")]
+    let origin = if let ApiActor::Ci(ci_actor) = api_actor {
+        job_origin(context, ci_actor, &origin)
+    } else {
+        origin
+    };
     slog::info!(log, "New run requested"; "project" => ?query_project, "run" => ?json_run, "origin" => ?origin);
 
     let idempotency_key = json_run.idempotency_key.take();
@@ -342,6 +360,23 @@ async fn create_run_report(
         api_actor,
     ))
     .await
+}
+
+/// Where a job's run comes from: the repository of its CI access, and the pull request that GitHub
+/// named for the job. For a job that GitHub names none for, as in the second workflow of a pull
+/// request from a fork, it is the one that the job itself `sent`.
+#[cfg(feature = "plus")]
+fn job_origin(context: &ApiContext, ci_actor: &CiActor, sent: &ReportOrigin) -> ReportOrigin {
+    let CiActor {
+        access_id: _,
+        project_id: _,
+        repository,
+        pull_request,
+    } = ci_actor;
+    ReportOrigin {
+        repository: Some(context.github_actions.host().repository(repository).into()),
+        pull_request: pull_request.or(sent.pull_request),
+    }
 }
 
 /// The project that a run targets.

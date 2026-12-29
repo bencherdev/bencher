@@ -79,9 +79,9 @@ If not specified, the listed default values will be used.
 #### `project`
 
 The `project` rate limiter applies per project.
-The `requests` limits count only the requests that send a project API key (`bencher_run_*`), all keys of the project together.
+The `requests` limits count only the requests that send a project API key (`bencher_run_*`) or a CI token of the project (`bencher_ci_*`), all of them together.
 A user's requests count toward the `user` limits instead, and unauthenticated requests toward the `public` limits.
-The `runs` limits count every benchmark run in the project, whoever sends it, and a run that sends a project API key counts toward them alone.
+The `runs` limits count every benchmark run in the project, whoever sends it, and a run that sends a project API key or a CI token counts toward them alone.
 Each sub-field contains `minute`, `hour`, and `day` limits.
 The entire section is optional.
 If not specified, the listed default values will be used.

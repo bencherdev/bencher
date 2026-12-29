@@ -20,7 +20,20 @@ use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 
 /// The operations that take a CI token, for its own project.
-const ALLOWED: [&str; 0] = [];
+pub(super) const ALLOWED: [&str; 10] = [
+    "proj_artifact_upload_get",
+    "proj_artifact_upload_patch",
+    "proj_artifact_upload_post",
+    "proj_artifact_upload_put",
+    // It archives the branch and changes nothing else of it.
+    ARCHIVE,
+    "proj_branches_get",
+    "proj_job_get",
+    "proj_report_get",
+    "project_get",
+    "run_post",
+];
+const ARCHIVE: &str = "proj_branch_patch";
 
 /// The operations that read no credential, so a request with a CI token is one without it.
 const NO_CREDENTIAL: [&str; 9] = [
@@ -133,7 +146,7 @@ impl Job {
     /// The request that the published operation takes, with no credential.
     fn request(&self, operation: &Operation) -> RequestBuilder {
         let Operation {
-            id: _,
+            id,
             method,
             path,
             parameters,
@@ -161,6 +174,8 @@ impl Job {
             .query(&query);
         if *method == Method::GET {
             request
+        } else if id == ARCHIVE {
+            request.json(&json!({ "archived": true }))
         } else {
             request.json(&json!({}))
         }

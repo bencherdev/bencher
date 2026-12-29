@@ -22,7 +22,7 @@ use bencher_schema::{
             report::warning::ReportWarnings,
         },
         user::{
-            actor::{ApiActor, PubProjectBearerToken},
+            actor::{ApiActor, PubCiBearerToken, PubProjectBearerToken},
             auth::{AuthUser, BearerToken},
         },
     },
@@ -98,7 +98,7 @@ pub async fn proj_branches_get(
     pagination_params: Query<ProjBranchesPagination>,
     query_params: Query<ProjBranchesQuery>,
 ) -> Result<ResponseOk<JsonBranches>, HttpError> {
-    let api_actor = ApiActor::new(&rqctx).await?;
+    let api_actor = ApiActor::new_with_ci(&rqctx).await?;
     let (json, total_count) = get_ls_inner(
         rqctx.context(),
         &api_actor,
@@ -385,11 +385,11 @@ pub async fn get_one_inner(
 }]
 pub async fn proj_branch_patch(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjBranchParams>,
     body: TypedBody<JsonUpdateBranch>,
 ) -> Result<ResponseOk<JsonBranch>, HttpError> {
-    let api_actor = ApiActor::from_token(
+    let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),
         #[cfg(feature = "plus")]
@@ -422,15 +422,34 @@ pub async fn patch_inner(
             "Project keys cannot rename branches",
         ));
     }
-    let query_project = QueryProject::is_allowed_actor_auth(
-        auth_conn!(context),
-        &context.rbac,
+    let query_project = match api_actor {
+        // A job may edit nothing, so its one change is judged here.
         #[cfg(feature = "plus")]
-        &context.rate_limiting,
-        &path_params.project,
-        api_actor,
-        Permission::Edit,
-    )?;
+        ApiActor::Ci(_) => {
+            if !json_branch.is_archive_only() {
+                return Err(api_error(
+                    ErrorCode::CiTokenNotAllowed,
+                    "The token that a job gets through a project's CI access can archive a branch, and change nothing else of it. Use an API key.",
+                ));
+            }
+            QueryProject::is_allowed_actor_pub(
+                auth_conn!(context),
+                &context.rbac,
+                &context.rate_limiting,
+                &path_params.project,
+                api_actor,
+            )?
+        },
+        ApiActor::Public(_) | ApiActor::ProjectKey(_) => QueryProject::is_allowed_actor_auth(
+            auth_conn!(context),
+            &context.rbac,
+            #[cfg(feature = "plus")]
+            &context.rate_limiting,
+            &path_params.project,
+            api_actor,
+            Permission::Edit,
+        )?,
+    };
     let query_branch =
         QueryBranch::from_resource_id(auth_conn!(context), query_project.id, &path_params.branch)?;
 

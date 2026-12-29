@@ -251,7 +251,7 @@ pub async fn proj_job_get(
     rqctx: RequestContext<ApiContext>,
     path_params: Path<ProjJobParams>,
 ) -> Result<ResponseOk<JsonJob>, HttpError> {
-    let api_actor = ApiActor::new(&rqctx).await?;
+    let api_actor = ApiActor::new_with_ci(&rqctx).await?;
     let json = get_one_inner(
         rqctx.context(),
         path_params.into_inner(),

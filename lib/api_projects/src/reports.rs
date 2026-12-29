@@ -33,7 +33,7 @@ use bencher_schema::{
             },
         },
         user::{
-            actor::{ApiActor, PubProjectBearerToken},
+            actor::{ApiActor, PubCiBearerToken, PubProjectBearerToken},
             auth::{AuthUser, BearerToken},
         },
     },
@@ -483,10 +483,10 @@ pub async fn proj_report_options(
 }]
 pub async fn proj_report_get(
     rqctx: RequestContext<ApiContext>,
-    bearer_token: PubProjectBearerToken,
+    bearer_token: PubCiBearerToken,
     path_params: Path<ProjReportParams>,
 ) -> Result<ResponseOk<JsonReport>, HttpError> {
-    let api_actor = ApiActor::from_token(
+    let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),
         #[cfg(feature = "plus")]
