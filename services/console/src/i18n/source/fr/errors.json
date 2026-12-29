@@ -136,6 +136,7 @@
 	"The Server does not exist, or it is private and the request has no credential that can view it.": "Le Serveur n'existe pas, ou il est privé et la requête n'a aucun identifiant qui permet de le voir.",
 	"The Linked Repository does not exist, or it is private and the request has no credential that can view it.": "Le Dépôt lié n'existe pas, ou il est privé et la requête n'a aucun identifiant qui permet de le voir.",
 	"The CI Access does not exist, or it is private and the request has no credential that can view it.": "L'Accès CI n'existe pas, ou il est privé et la requête n'a aucun identifiant qui permet de le voir.",
+	"The Project Setup does not exist, or it is private and the request has no credential that can view it.": "La Configuration du projet n'existe pas, ou elle est privée et la requête n'a aucun identifiant qui permet de la voir.",
 	"The Changepoint does not exist, or it is private and the request has no credential that can view it.": "Le Changepoint n'existe pas, ou il est privé et la requête n'a aucun identifiant qui permet de le voir.",
 	"The Artifact does not exist, or it is private and the request has no credential that can view it.": "L'Artefact n'existe pas, ou il est privé et la requête n'a aucun identifiant qui permet de le voir.",
 	"The write conflicts with an existing Organization.": "L'écriture entre en conflit avec une Organisation qui existe déjà.",

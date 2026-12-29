@@ -22,12 +22,14 @@ use bencher_schema::{
         organization::{
             OrganizationId, QueryOrganization,
             license::OrganizationLicense,
-            plan::{QueryPlan, billing_unavailable, subscription_is_live},
+            plan::{QueryPlan, billing_unavailable, in_time},
         },
         project::{
             QueryProject,
             ci_access::{CiGrant, QueryCiAccess, SetupRepository},
-            project_setup::{ManagedProjects, ProjectRepository, github_name, github_url},
+            project_setup::{
+                ManagedProjects, ProjectRepository, github_name, github_url, read_repository,
+            },
         },
         stored_json::StoredJson,
         user::{
@@ -46,7 +48,7 @@ use futures_concurrency::future::{Join as _, TryJoin as _};
 
 use crate::{
     authorization::{NOT_FOUND, OAuthAuthorizationParams, with_setup},
-    checkout::{Checkout, in_time, offered, sessions},
+    checkout::{Checkout, offered, sessions},
 };
 
 const NEEDS_A_SESSION: &str =
@@ -472,26 +474,16 @@ impl Repository {
         Ok(arrange(host, proposed, parents))
     }
 
-    /// GitHub is asked only for a repository that it can have. A failure tells no more than a
-    /// repository that GitHub does not show.
-    ///
-    /// GitHub limits the reads of the whole server, and the reader chooses the names, so each read
-    /// is charged to them first.
+    /// GitHub is asked only for a repository that it can have.
     async fn read(
         context: &ApiContext,
         reader: UserUuid,
         remote: JsonSetupRemote,
         now: DateTime,
     ) -> Result<Self, HttpError> {
-        let github = &context.github_actions;
-        let name = github_name(github.host(), &remote.repository);
+        let name = github_name(context.github_actions.host(), &remote.repository);
         let read = if let Some(name) = &name {
-            let asker = reader.into();
-            if !github.holds_repository(now, asker, name) {
-                context.rate_limiting.repository_read(reader)?;
-            }
-            let read = github.read_repository(now, asker, name).await;
-            read.ok().flatten()
+            read_repository(context, reader, name, now).await?
         } else {
             None
         };
@@ -948,12 +940,10 @@ impl Organization {
         let Some(biller) = &context.biller else {
             return Ok(json);
         };
-        let live = if let Some(subscription) = plan.as_ref().and_then(QueryPlan::subscription) {
-            biller
-                .plan_level_status(subscription)
+        let live = if let Some(plan) = &plan {
+            plan.live(biller)
                 .await
                 .map_err(|e| billing_unavailable(&e))?
-                .filter(|(_, status)| subscription_is_live(Some(*status)))
         } else {
             None
         };

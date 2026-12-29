@@ -41,6 +41,8 @@ pub mod profile;
 #[cfg(feature = "plus")]
 pub mod registry;
 pub mod report;
+#[cfg(feature = "plus")]
+pub mod setup;
 pub mod testbed;
 pub mod threshold;
 pub mod variant;

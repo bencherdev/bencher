@@ -136,6 +136,7 @@
 	"The Server does not exist, or it is private and the request has no credential that can view it.": "サーバーが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
 	"The Linked Repository does not exist, or it is private and the request has no credential that can view it.": "リンクされたリポジトリが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
 	"The CI Access does not exist, or it is private and the request has no credential that can view it.": "CIアクセスが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
+	"The Project Setup does not exist, or it is private and the request has no credential that can view it.": "プロジェクトのセットアップが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
 	"The Changepoint does not exist, or it is private and the request has no credential that can view it.": "チェンジポイントが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
 	"The Artifact does not exist, or it is private and the request has no credential that can view it.": "アーティファクトが存在しないか、非公開であり、リクエストにそれを閲覧できる認証情報がありません。",
 	"The write conflicts with an existing Organization.": "書き込みが、既に存在する組織と競合しています。",

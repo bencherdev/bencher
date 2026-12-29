@@ -136,6 +136,7 @@
 	"server_not_found": "APIサーバーを再起動して自身のサーバー行を記録させてから、再試行してください。再び失敗する場合は、メッセージを添えて問題を報告してください。",
 	"linked_repository_not_found": "Bencher Consoleのプロジェクト設定で、プロジェクトのGitHubリポジトリをリンクしてください。[リンクされたリポジトリ](/ja/docs/guides/github-app/#リンクされたリポジトリ)を参照してください。",
 	"ci_access_not_found": "Bencher ConsoleのプロジェクトのConnectionsでリポジトリにCIアクセスを付与するか、CIでAPIキーを使用してください。",
+	"project_setup_not_found": "目的のプロジェクトであることを確認してください。まだセットアップがない場合は、そのリポジトリからセットアップし、Bencher Consoleで承認してください。",
 	"changepoint_not_found": "チェンジポイントのUUIDと、認証情報がそれを閲覧できることを確認してください。[`bencher changepoint list`](/ja/docs/reference/cli/changepoint/list/)で、プロジェクトのチェンジポイントを一覧表示してください。非公開のプロジェクトには、それを閲覧できるAPIキーを`--key`に設定する必要があります。",
 	"artifact_not_found": "レポートとアーティファクトのUUIDと、認証情報がそれを閲覧できることを確認してください。[`bencher report view`](/ja/docs/reference/cli/report/view/)でレポートを表示してください。非公開のプロジェクトには、それを閲覧できるAPIキーを`--key`に設定する必要があります。",
 	"organization_conflict": "組織に別の名前またはスラッグを選ぶか、[`bencher organization update`](/ja/docs/reference/cli/organization/update/)で既存の組織を更新してください。",

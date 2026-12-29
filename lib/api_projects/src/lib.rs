@@ -37,6 +37,7 @@ pub mod projects;
 mod registry;
 pub mod reports;
 mod search;
+mod setup;
 pub mod testbeds;
 pub mod thresholds;
 pub mod variants;
@@ -144,6 +145,10 @@ impl bencher_endpoint::Registrar for Api {
             api_description.register(ci::proj_ci_token_post)?;
             api_description.register(registry::proj_registry_credential_post)?;
         }
+
+        // Setups
+        #[cfg(feature = "plus")]
+        setup::register(api_description, http_options)?;
 
         // Console
         if http_options {

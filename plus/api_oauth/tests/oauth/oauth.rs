@@ -2488,6 +2488,7 @@ async fn authorization_server_metadata() {
             "authorization_response_iss_parameter_supported": true,
             "scopes_supported": ["projects:read", "projects:write", "offline_access"],
             "service_documentation": "https://bencher.dev/docs/agents/mcp-server/",
+            "bencher_setup_supported": true,
         })
     );
 

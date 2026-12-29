@@ -136,6 +136,7 @@
 	"server_not_found": "API 서버가 자신의 서버 행을 기록하도록 API 서버를 다시 시작한 다음, 다시 시도하세요. 다시 실패하면 메시지와 함께 문제를 보고하세요.",
 	"linked_repository_not_found": "Bencher Console의 프로젝트 설정에서 프로젝트의 GitHub 저장소를 연결하세요. [연결된 저장소](/ko/docs/guides/github-app/#연결된-저장소)를 참조하세요.",
 	"ci_access_not_found": "Bencher Console의 프로젝트에 있는 Connections에서 저장소에 CI 액세스를 부여하거나, CI에서 API 키를 사용하세요.",
+	"project_setup_not_found": "원하는 프로젝트가 맞는지 확인하세요. 아직 설정이 없으면 프로젝트의 저장소에서 설정한 뒤 Bencher Console에서 설정을 승인하세요.",
 	"changepoint_not_found": "changepoint UUID를 확인하고, 자격 증명이 이를 볼 수 있는지 확인하세요. [`bencher changepoint list`](/ko/docs/reference/cli/changepoint/list/)로 프로젝트의 changepoint를 나열하세요. 비공개 프로젝트에는 `--key`를 프로젝트를 볼 수 있는 API 키로 설정해야 합니다.",
 	"artifact_not_found": "보고서 UUID와 아티팩트 UUID를 확인하고, 자격 증명이 이를 볼 수 있는지 확인하세요. [`bencher report view`](/ko/docs/reference/cli/report/view/)로 보고서를 보세요. 비공개 프로젝트에는 `--key`를 프로젝트를 볼 수 있는 API 키로 설정해야 합니다.",
 	"organization_conflict": "조직에 다른 이름이나 슬러그를 선택하거나, [`bencher organization update`](/ko/docs/reference/cli/organization/update/)로 기존 조직을 업데이트하세요.",

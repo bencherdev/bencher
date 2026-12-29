@@ -3878,6 +3878,128 @@ export interface JsonProjectKeyCreated {
 	expiration: string;
 }
 
+/** How a repository stands to a project that has a setup. */
+export enum SetupLookup {
+	/** The setups of the repository are this one alone. */
+	Only = "only",
+	/** The project names the repository, and the setups of the repository are not this one alone. */
+	Several = "several",
+	/**
+	 * Another repository holds the project, by its link or its CI access. Only a person can change
+	 * that, in the project's Connections.
+	 */
+	Held = "held",
+	/** The same, and a person has approved this repository for the project. */
+	Wanted = "wanted",
+	/** The project names another repository or none, and an approval can change that. */
+	Other = "other",
+}
+
+/** The plan of a project's organization, and what it allows of a bare metal job. */
+export interface JsonSetupPlan {
+	level: PlanLevel;
+	/** How long a job can take when it asks for no time, in seconds. Free allows no more. */
+	job_timeout_seconds: Timeout;
+	/** How many jobs of the organization run at once. Absent when there is no limit. */
+	concurrent_jobs?: number;
+}
+
+/** What a bare metal run needs. */
+export interface JsonSetupBareMetal {
+	/** The registry that takes the image, with its port if it has one. */
+	registry: NonEmpty;
+	/** The name of the project's image in the registry, with no tag. */
+	image: string;
+	/** The platform that the image is for, as Docker names it. */
+	platform: string;
+	/** The spec of a run that names none. */
+	spec: Slug;
+	/** The testbed of a run that names none. */
+	testbed: ResourceName;
+}
+
+export enum SetupCiAccess {
+	/** A job of the repository gets a token with no key. */
+	Granted = "granted",
+	/** CI needs a key. */
+	Key = "key",
+	/** A person must act before a job of the repository gets a token. */
+	None = "none",
+}
+
+/** Why a job of the repository gets no token. */
+export enum SetupCiReason {
+	/** The project's CI access or its link names another repository. */
+	OtherRepository = "other_repository",
+	/** The GitHub App is suspended. */
+	Suspended = "suspended",
+	/** No job used the access in time. */
+	Unused = "unused",
+	/** A person removed the access. */
+	Removed = "removed",
+	/** The GitHub App was uninstalled, or the repository was removed from its installation. */
+	Uninstalled = "uninstalled",
+	/** The repository belongs to another owner now. */
+	OwnerChanged = "owner_changed",
+}
+
+/** How a CI job gets its results to the pull request. */
+export enum SetupCiJob {
+	/** The job waits for the results and posts them itself. */
+	Wait = "wait",
+	/** The job exits once it has submitted the benchmark, and Bencher posts the results. */
+	Detach = "detach",
+}
+
+/** How a repository's CI reaches a project. */
+export interface JsonSetupCi {
+	access: SetupCiAccess;
+	/** Why no job gets a token, if a person must act first. */
+	reason?: SetupCiReason;
+	/** The repository of the project's CI access, or else its linked repository. */
+	repository?: string;
+	/** Whether the project's linked repository proved the access. */
+	proven: boolean;
+	job: SetupCiJob;
+}
+
+/** A project as a person set it up from a repository, and how the caller's repository stands to it. */
+export interface JsonProjectSetup {
+	project: JsonProject;
+	organization: Slug;
+	/** The repository of the project, if it has one. */
+	repository?: RepositoryUrl;
+	/** The default branch of the repository, if the approval named one. */
+	default_branch?: BranchName;
+	/** The directory of the project below the repository's root, if any. */
+	directory?: SetupDirectory;
+	/**
+	 * Whether the person who approved the setup can push to the repository, as the GitHub CLI told
+	 * them. Absent when nobody knows.
+	 */
+	push?: boolean;
+	/**
+	 * The repository that a person approved while another one held the project. It gets the project
+	 * once a person changes the repository in the project's Connections.
+	 */
+	wanted?: RepositoryUrl;
+	/** How the caller's repository stands to the project. Absent when the caller gives none. */
+	lookup?: SetupLookup;
+	/** When a person last approved the setup. */
+	approved: string;
+	/** Absent on a server that sells no plans. */
+	plan?: JsonSetupPlan;
+	/** What a bare metal run needs. Absent on a server that has no runner for one. */
+	bare_metal?: JsonSetupBareMetal;
+	/**
+	 * How CI of the caller's repository reaches the project, or that of the project's own when the
+	 * caller gives none.
+	 */
+	ci: JsonSetupCi;
+	/** The setup page of the project in the Bencher Console. */
+	url: Url;
+}
+
 /** A fresh sign-in, which proved the session again and changed nothing else. */
 export interface JsonProved {
 	proved: string;
@@ -4131,51 +4253,6 @@ export interface JsonSetupCheckout {
 	recorded: boolean;
 }
 
-export enum SetupCiAccess {
-	/** A job of the repository gets a token with no key. */
-	Granted = "granted",
-	/** CI needs a key. */
-	Key = "key",
-	/** A person must act before a job of the repository gets a token. */
-	None = "none",
-}
-
-/** Why a job of the repository gets no token. */
-export enum SetupCiReason {
-	/** The project's CI access or its link names another repository. */
-	OtherRepository = "other_repository",
-	/** The GitHub App is suspended. */
-	Suspended = "suspended",
-	/** No job used the access in time. */
-	Unused = "unused",
-	/** A person removed the access. */
-	Removed = "removed",
-	/** The GitHub App was uninstalled, or the repository was removed from its installation. */
-	Uninstalled = "uninstalled",
-	/** The repository belongs to another owner now. */
-	OwnerChanged = "owner_changed",
-}
-
-/** How a CI job gets its results to the pull request. */
-export enum SetupCiJob {
-	/** The job waits for the results and posts them itself. */
-	Wait = "wait",
-	/** The job exits once it has submitted the benchmark, and Bencher posts the results. */
-	Detach = "detach",
-}
-
-/** How a repository's CI reaches a project. */
-export interface JsonSetupCi {
-	access: SetupCiAccess;
-	/** Why no job gets a token, if a person must act first. */
-	reason?: SetupCiReason;
-	/** The repository of the project's CI access, or else its linked repository. */
-	repository?: string;
-	/** Whether the project's linked repository proved the access. */
-	proven: boolean;
-	job: SetupCiJob;
-}
-
 /** Who can see a repository, as the server itself reads it. */
 export enum RepositoryVisibility {
 	Public = "public",
@@ -4274,6 +4351,18 @@ export interface JsonSetupOptions {
 	checkout?: JsonSetupCheckout;
 	/** Whether this server sells plans. */
 	plans: boolean;
+}
+
+/** One of the setups of a repository. */
+export interface JsonSetupSummary {
+	project: Uuid;
+	slug: Slug;
+	name: ResourceName;
+	organization: Slug;
+	/** The directory of the project below the repository's root, if any. */
+	directory?: SetupDirectory;
+	/** When a person last approved the setup. */
+	approved: string;
 }
 
 /**

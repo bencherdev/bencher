@@ -1,4 +1,4 @@
-use std::{collections::HashSet, pin::Pin, time::Duration};
+use std::collections::HashSet;
 
 use bencher_billing::{
     Biller, BillingCause, BillingError, CheckoutReturn, CheckoutSession, CheckoutStatus,
@@ -10,9 +10,9 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{ErrorCode, api_error, issue_error, service_unavailable_error},
+    error::{ErrorCode, api_error, issue_error},
     model::{
-        organization::plan::{billing_unavailable, with_billing_cause},
+        organization::plan::{billing_unavailable, in_time, with_billing_cause},
         user::{
             auth::AuthUser,
             oauth_setup::{OAuthSetupCheckout, OtherBuyers, QueryOAuthSetup},
@@ -29,9 +29,6 @@ use crate::{
     setup::{buyers, subscription},
 };
 
-/// How long the calls to Stripe of 1 step may take, all together. The options have 1 step, and a
-/// press has several, one after the other.
-const STRIPE_TIMEOUT: Duration = Duration::from_secs(10);
 const UNRECORDED: &str = "A payment for this setup went through, and its plan is not recorded yet. Reload the page to record it, and then approve the setup again.";
 const STRAY: &str = "You have paid for the plan of another organization with this setup, and that plan cannot be recorded now. This setup keeps the payment. To buy Pro for this organization, deny this setup, and run `bencher init` again. Or make a choice that needs no payment.";
 const PAID_BY_ANOTHER: &str = "Another Leader of the organization has already paid for its plan, and it is recorded once they open their setup again. Approve this setup with Free or for another organization until then.";
@@ -145,24 +142,6 @@ pub(crate) async fn sessions(
         .await
         .map_err(|e: BillingError| billing_unavailable(&e))?;
     Ok(sessions.into_iter().flatten().collect())
-}
-
-/// The answer of Stripe, unless it takes too long.
-///
-/// The type of the answer's future is erased here: it holds Stripe's own types, which nest too deep
-/// for the compiler to look through them again in each caller.
-pub(crate) fn in_time<'a, T>(
-    answer: impl Future<Output = Result<T, HttpError>> + Send + 'a,
-) -> impl Future<Output = Result<T, HttpError>> + Send
-where
-    T: 'a,
-{
-    let answer: Pin<Box<dyn Future<Output = Result<T, HttpError>> + Send + 'a>> = Box::pin(answer);
-    async move {
-        tokio::time::timeout(STRIPE_TIMEOUT, answer)
-            .await
-            .map_err(|elapsed| service_unavailable_error(ErrorCode::BillingUnavailable, elapsed))?
-    }
 }
 
 /// The checkout of an earlier press on the same request, which a new press has to deal with first,

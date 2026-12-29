@@ -1,0 +1,398 @@
+#![cfg(feature = "plus")]
+
+use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
+use bencher_json::{
+    Architecture, DateTime, GitHubRepositoryId, OperatingSystem, PlanLevel, ProjectResourceId,
+    ProjectSlug, RepositoryUrl, Timeout, UserUuid,
+    project::setup::{
+        JsonProjectSetup, JsonSetupBareMetal, JsonSetupPlan, JsonSetupSummary, JsonSetups,
+    },
+};
+use bencher_schema::{
+    auth_conn,
+    context::{ApiContext, DbConnection},
+    error::{BencherResource, issue_error, resource_not_found_error, with_token_hint},
+    model::{
+        organization::plan::{QueryPlan, billing_unavailable, in_time},
+        project::{
+            ci_access::{CiGrant, QueryCiAccess},
+            project_setup::{
+                ManagedProjects, ProjectRepository, QueryProjectSetup, github_name, read_repository,
+            },
+        },
+        spec::QuerySpec,
+        stored_json::StoredJson,
+        user::auth::{AuthUser, BearerToken},
+    },
+};
+use dropshot::{
+    ApiDescription, ApiDescriptionRegisterError, HttpError, Path, Query, RequestContext, endpoint,
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use url::Url;
+
+use crate::github::is_allowed;
+
+/// The most setups in a list.
+const MAX_SETUPS: usize = 64;
+/// How many jobs of an organization on Free run at once.
+const FREE_JOBS: u32 = 1;
+/// The platform of an `x86_64` Linux image, as Docker names it.
+const LINUX_AMD64: &str = "linux/amd64";
+const SETUP: &str = "Failed to view the setup of a project";
+
+pub(super) fn register(
+    api_description: &mut ApiDescription<ApiContext>,
+    http_options: bool,
+) -> Result<(), ApiDescriptionRegisterError> {
+    if http_options {
+        api_description.register(proj_setup_options)?;
+        api_description.register(setups_options)?;
+    }
+    api_description.register(proj_setup_get)?;
+    api_description.register(setups_get)?;
+    Ok(())
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ProjSetupParams {
+    /// The slug or UUID for a project.
+    pub project: ProjectResourceId,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ProjSetupQuery {
+    /// The caller's own repository, such as `https://github.com/acme/widgets`.
+    pub repository: Option<RepositoryUrl>,
+    /// The ID of the caller's repository on GitHub, if it is on the server's GitHub. Without it, the
+    /// server asks GitHub for the ID.
+    pub repository_id: Option<GitHubRepositoryId>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetupsQuery {
+    /// The caller's own repository, such as `https://github.com/acme/widgets`.
+    pub repository: RepositoryUrl,
+    /// The ID of the caller's repository on GitHub, if it is on the server's GitHub. Without it, the
+    /// server asks GitHub for the ID.
+    pub repository_id: Option<GitHubRepositoryId>,
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/projects/{project}/setup",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<ProjSetupParams>,
+    _query_params: Query<ProjSetupQuery>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Get.into()]))
+}
+
+/// View a project's setup
+///
+/// View what a person approved when they set the project up from a repository, with the plan, the
+/// CI access, and what a bare metal run needs.
+/// With the caller's own repository, the answer says how it stands to the project.
+/// The user must have `manage` permissions for the project.
+#[endpoint {
+    method = GET,
+    path =  "/v0/projects/{project}/setup",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_get(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<ProjSetupParams>,
+    query_params: Query<ProjSetupQuery>,
+) -> Result<ResponseOk<JsonProjectSetup>, HttpError> {
+    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
+    let json = get_one_inner(
+        rqctx.context(),
+        path_params.into_inner(),
+        query_params.into_inner(),
+        &auth_user,
+    )
+    .await
+    .map_err(with_token_hint)?;
+    Ok(Get::auth_response_ok(json))
+}
+
+async fn get_one_inner(
+    context: &ApiContext,
+    ProjSetupParams { project }: ProjSetupParams,
+    ProjSetupQuery {
+        repository,
+        repository_id,
+    }: ProjSetupQuery,
+    auth_user: &AuthUser,
+) -> Result<JsonProjectSetup, HttpError> {
+    let query_project = is_allowed(context, &project, auth_user).await?;
+    let query_setup = QueryProjectSetup::get(auth_conn!(context), query_project.id)
+        .map_err(failed)?
+        .ok_or_else(|| {
+            resource_not_found_error(
+                BencherResource::ProjectSetup,
+                &project,
+                "nobody has set the project up from a repository",
+            )
+        })?;
+
+    let now = context.clock.now();
+    let caller = if let Some(repository) = repository {
+        let reader = auth_user.user.uuid;
+        Some(caller_repository(context, reader, repository, repository_id, now).await)
+    } else {
+        None
+    };
+    let issuer = CiGrant::issuer(context).await?.ok();
+    let slug = query_project.slug.clone();
+    let url = setup_url(context, &slug)?;
+    let github = &context.github_actions;
+    let host = github.host();
+    let (json, query_plan) = auth_conn!(context, |conn| {
+        let named = ProjectRepository::of(conn, host, github.issuer(), query_project.id, now)
+            .map_err(failed)?;
+        let lookup = if let Some(caller) = &caller {
+            let managed = managed(conn, context, auth_user)?;
+            let lookup = query_setup.lookup(conn, host, github.issuer(), &managed, caller, now);
+            Some(lookup.map_err(failed)?)
+        } else {
+            None
+        };
+        let linking = context.github_linking(conn)?;
+        let ci = QueryCiAccess::setup(
+            conn,
+            query_project.id,
+            caller
+                .as_ref()
+                .or(named.as_ref())
+                .and_then(|repository| repository.to_setup_repository(host))
+                .as_ref(),
+            issuer.as_ref(),
+            linking,
+            now,
+        )?;
+        let QueryProjectSetup {
+            default_branch,
+            directory,
+            push,
+            wanted,
+            approved,
+            ..
+        } = query_setup
+            .for_named(conn, github.issuer(), named.as_ref(), now)
+            .map_err(failed)?;
+        let query_organization = query_project.organization(conn)?;
+        let query_plan = QueryPlan::of_organization(conn, query_organization.id).map_err(failed)?;
+        let json = JsonProjectSetup {
+            project: query_project.into_json_for_organization(
+                conn,
+                &query_organization,
+                linking,
+            )?,
+            organization: query_organization.slug,
+            repository: named.map(|named| named.url),
+            default_branch,
+            directory,
+            push,
+            wanted: wanted.map(|StoredJson(wanted)| wanted.repository),
+            lookup,
+            approved,
+            plan: None,
+            bare_metal: bare_metal(conn, context, &slug)?,
+            ci,
+            url,
+        };
+        (json, query_plan)
+    });
+    Ok(JsonProjectSetup {
+        plan: plan(context, query_plan.as_ref()).await?,
+        ..json
+    })
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/setups",
+    tags = ["setup"]
+}]
+pub async fn setups_options(
+    _rqctx: RequestContext<ApiContext>,
+    _query_params: Query<SetupsQuery>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Get.into()]))
+}
+
+/// List the setups of a repository
+///
+/// List the projects that were set up from the repository and that the user can manage by a role of
+/// their own, the newest approval first and at most 64.
+/// A repository with a new name on GitHub is found by its ID.
+#[endpoint {
+    method = GET,
+    path =  "/v0/setups",
+    tags = ["setup"]
+}]
+pub async fn setups_get(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    query_params: Query<SetupsQuery>,
+) -> Result<ResponseOk<JsonSetups>, HttpError> {
+    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
+    let json = get_ls_inner(rqctx.context(), query_params.into_inner(), &auth_user)
+        .await
+        .map_err(with_token_hint)?;
+    Ok(Get::auth_response_ok(json))
+}
+
+async fn get_ls_inner(
+    context: &ApiContext,
+    SetupsQuery {
+        repository,
+        repository_id,
+    }: SetupsQuery,
+    auth_user: &AuthUser,
+) -> Result<JsonSetups, HttpError> {
+    let now = context.clock.now();
+    let reader = auth_user.user.uuid;
+    let caller = caller_repository(context, reader, repository, repository_id, now).await;
+    let github = &context.github_actions;
+    let issuer = github.issuer();
+    auth_conn!(context, |conn| {
+        let managed = managed(conn, context, auth_user)?;
+        QueryProjectSetup::of_repository(conn, github.host(), issuer, &managed, &caller, now)
+            .map_err(failed)?
+            .into_iter()
+            .take(MAX_SETUPS)
+            .map(|(query_project, named, query_setup)| {
+                let organization = query_project.organization(conn)?.slug;
+                let QueryProjectSetup {
+                    directory,
+                    approved,
+                    ..
+                } = query_setup
+                    .for_named(conn, issuer, Some(&named), now)
+                    .map_err(failed)?;
+                Ok(JsonSetupSummary {
+                    project: query_project.uuid,
+                    slug: query_project.slug,
+                    name: query_project.name,
+                    organization,
+                    directory,
+                    approved,
+                })
+            })
+            .collect()
+    })
+}
+
+/// The caller's repository. Its ID counts only on the server's one GitHub, which is asked for it when
+/// the caller does not know it. Without an answer, or past the reader's limit, the name decides.
+async fn caller_repository(
+    context: &ApiContext,
+    reader: UserUuid,
+    url: RepositoryUrl,
+    repository_id: Option<GitHubRepositoryId>,
+    now: DateTime,
+) -> ProjectRepository {
+    let id = if let Some(name) = github_name(context.github_actions.host(), &url) {
+        if repository_id.is_some() {
+            repository_id
+        } else {
+            let read = read_repository(context, reader, &name, now).await;
+            read.ok().flatten().map(|read| read.id)
+        }
+    } else {
+        None
+    };
+    ProjectRepository { url, id }
+}
+
+/// The projects that the user can manage by a role of their own, as the sign-in of the Bencher CLI
+/// that a setup makes can.
+fn managed(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    auth_user: &AuthUser,
+) -> Result<ManagedProjects, HttpError> {
+    let reader = auth_user.without_admin(conn)?;
+    Ok(ManagedProjects::new(&context.rbac, &reader))
+}
+
+/// The plan as Stripe has it now, on a server that sells plans.
+async fn plan(
+    context: &ApiContext,
+    query_plan: Option<&QueryPlan>,
+) -> Result<Option<JsonSetupPlan>, HttpError> {
+    let Some(biller) = &context.biller else {
+        return Ok(None);
+    };
+    let live = if let Some(query_plan) = query_plan {
+        in_time(async {
+            query_plan
+                .live(biller)
+                .await
+                .map_err(|e| billing_unavailable(&e))
+        })
+        .await?
+    } else {
+        None
+    };
+    // The plan of a Self-Hosted deal is for the organization of another server.
+    let is_metered = query_plan.is_some_and(|plan| plan.metered_plan.is_some());
+    let is_paid = is_metered && live.is_some_and(|(_, status)| status.is_active());
+    let (job_timeout_seconds, concurrent_jobs) = if is_paid {
+        (Timeout::PLUS_DEFAULT, None)
+    } else {
+        (Timeout::FREE_MAX, Some(FREE_JOBS))
+    };
+    Ok(Some(JsonSetupPlan {
+        level: live.map_or(PlanLevel::Free, |(level, _)| level),
+        job_timeout_seconds,
+        concurrent_jobs,
+    }))
+}
+
+/// What a bare metal run needs that names no spec, if a runner takes one.
+fn bare_metal(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    project: &ProjectSlug,
+) -> Result<Option<JsonSetupBareMetal>, HttpError> {
+    let Some(query_spec) = QuerySpec::get_fallback(conn)? else {
+        return Ok(None);
+    };
+    let is_amd64 =
+        query_spec.os == OperatingSystem::Linux && query_spec.architecture == Architecture::X86_64;
+    if !is_amd64 || !query_spec.has_runner(conn).map_err(failed)? {
+        return Ok(None);
+    }
+    let registry = context.registry_host()?;
+    Ok(Some(JsonSetupBareMetal {
+        image: format!("{registry}/{project}"),
+        registry,
+        platform: LINUX_AMD64.to_owned(),
+        spec: query_spec.slug,
+        testbed: query_spec.name,
+    }))
+}
+
+/// The setup page of the project in the console.
+fn setup_url(context: &ApiContext, project: &ProjectSlug) -> Result<Url, HttpError> {
+    let path = format!("/console/projects/{project}/setup");
+    context.console_url.join(&path).map_err(|e| {
+        issue_error(
+            "Failed to create the URL of a setup page",
+            &format!("Failed to join {} and {path}", context.console_url),
+            e,
+        )
+    })
+}
+
+fn failed(error: diesel::result::Error) -> HttpError {
+    issue_error(SETUP, SETUP, error)
+}

@@ -1,5 +1,7 @@
 #![cfg(feature = "plus")]
 
+use std::{pin::Pin, time::Duration};
+
 use bencher_billing::{
     Biller, BillingError, HeldLicense, LicenseTerm, LicensedPlan, MeteredPlanBilling,
     PlanId as SubscriptionPlanId,
@@ -9,7 +11,10 @@ use bencher_json::{
     PlanLevel, PlanStatus, Priority, organization::plan::JsonReportLicense, project::Visibility,
 };
 use bencher_license::{LicenseClaims, LicenseError, Licensor};
-use diesel::{BelongingToDsl as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    BelongingToDsl as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _,
+};
 use dropshot::HttpError;
 use slog::Logger;
 
@@ -58,6 +63,29 @@ impl QueryPlan {
             .clone()
             .map(SubscriptionPlanId::from)
             .or_else(|| self.licensed_plan.clone().map(SubscriptionPlanId::from))
+    }
+
+    /// The plan of the organization, if it has one.
+    pub fn of_organization(
+        conn: &mut DbConnection,
+        organization_id: OrganizationId,
+    ) -> diesel::QueryResult<Option<Self>> {
+        schema::plan::table
+            .filter(schema::plan::organization_id.eq(organization_id))
+            .first(conn)
+            .optional()
+    }
+
+    /// The level and the status of the subscription as Stripe has it now, unless it has ended.
+    pub async fn live(
+        &self,
+        biller: &Biller,
+    ) -> Result<Option<(PlanLevel, PlanStatus)>, BillingError> {
+        let Some(subscription) = self.subscription() else {
+            return Ok(None);
+        };
+        let subscription = biller.plan_level_status(subscription).await?;
+        Ok(subscription.filter(|(_, status)| subscription_is_live(Some(*status))))
     }
 
     pub async fn to_metered_plan(&self, biller: &Biller) -> Result<Option<JsonPlan>, HttpError> {
@@ -603,6 +631,26 @@ impl PlanKind {
             Self::Licensed(license) => license.after_report(log, context, organization_id).await,
             Self::Metered(_) | Self::None => None,
         }
+    }
+}
+
+/// How long the calls to Stripe of 1 step of a request may take, all together.
+const STRIPE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The answer of Stripe, unless it takes too long.
+///
+/// The type of the answer's future is erased here: it holds Stripe's own types, which nest too deep
+/// for the compiler to look through them again in each caller.
+pub fn in_time<'a, F, T>(answer: F) -> impl Future<Output = Result<T, HttpError>> + Send
+where
+    F: Future<Output = Result<T, HttpError>> + Send + 'a,
+    T: 'a,
+{
+    let answer: Pin<Box<dyn Future<Output = Result<T, HttpError>> + Send + 'a>> = Box::pin(answer);
+    async move {
+        tokio::time::timeout(STRIPE_TIMEOUT, answer)
+            .await
+            .map_err(|elapsed| service_unavailable_error(ErrorCode::BillingUnavailable, elapsed))?
     }
 }
 

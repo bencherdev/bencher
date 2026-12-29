@@ -84,6 +84,7 @@ async fn cli_signs_in_without_oauth_config() {
         false
     );
     assert_eq!(metadata["scopes_supported"], json!(["admin", "user"]));
+    assert_eq!(metadata["bencher_setup_supported"], true);
 
     let uuid = consent_request(&harness.authorize(&cli_request()).await);
     let resp = harness.view(uuid).await;

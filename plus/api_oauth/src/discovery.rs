@@ -211,6 +211,8 @@ struct AuthorizationServer<'a> {
     revocation_endpoint_auth_methods_supported: [&'static str; 1],
     client_id_metadata_document_supported: bool,
     authorization_response_iss_parameter_supported: bool,
+    /// Whether [`AUTHORIZE_PATH`] takes a setup. An older server ignores one.
+    bencher_setup_supported: bool,
     scopes_supported: Vec<String>,
     service_documentation: &'static str,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
@@ -245,6 +247,7 @@ impl<'a> AuthorizationServer<'a> {
             revocation_endpoint_auth_methods_supported: [NO_CLIENT_AUTHENTICATION],
             client_id_metadata_document_supported: true,
             authorization_response_iss_parameter_supported: true,
+            bencher_setup_supported: true,
             scopes_supported: SCOPES
                 .iter()
                 .chain(identity_scopes)
@@ -274,6 +277,8 @@ struct CliAuthorizationServer<'a> {
     revocation_endpoint_auth_methods_supported: [&'static str; 1],
     client_id_metadata_document_supported: bool,
     authorization_response_iss_parameter_supported: bool,
+    /// Whether [`AUTHORIZE_PATH`] takes a setup. An older server ignores one.
+    bencher_setup_supported: bool,
     scopes_supported: [OAuthScope; 2],
 }
 
@@ -292,6 +297,7 @@ impl<'a> CliAuthorizationServer<'a> {
             revocation_endpoint_auth_methods_supported: [NO_CLIENT_AUTHENTICATION],
             client_id_metadata_document_supported: false,
             authorization_response_iss_parameter_supported: false,
+            bencher_setup_supported: true,
             scopes_supported: CLI_SCOPES,
         }
     }

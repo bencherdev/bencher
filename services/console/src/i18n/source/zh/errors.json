@@ -136,6 +136,7 @@
 	"The Server does not exist, or it is private and the request has no credential that can view it.": "该服务器不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
 	"The Linked Repository does not exist, or it is private and the request has no credential that can view it.": "该关联仓库不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
 	"The CI Access does not exist, or it is private and the request has no credential that can view it.": "该 CI 访问权限不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
+	"The Project Setup does not exist, or it is private and the request has no credential that can view it.": "该项目设置不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
 	"The Changepoint does not exist, or it is private and the request has no credential that can view it.": "该变点不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
 	"The Artifact does not exist, or it is private and the request has no credential that can view it.": "该工件不存在，或者它是私有的，而请求中没有可以查看它的凭证。",
 	"The write conflicts with an existing Organization.": "该写入与一个已存在的组织冲突。",
