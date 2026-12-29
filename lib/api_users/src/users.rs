@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount, TypedBody};
 use bencher_json::{
     DateTime, JsonDirection, JsonPagination, JsonUpdateUser, JsonUser, Sanitize as _, Search,
     UserName, UserResourceId, user::JsonUsers,
@@ -20,7 +20,7 @@ use bencher_schema::{
     schema, write_transaction,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -216,6 +216,7 @@ pub async fn user_patch(
     path_params: Path<UserParams>,
     body: TypedBody<JsonUpdateUser>,
 ) -> Result<ResponseOk<JsonUser>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(
         &rqctx.log,

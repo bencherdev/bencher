@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewPlot, JsonPagination, JsonPlot, JsonPlots, PlotUuid, ProjectResourceId,
@@ -28,7 +28,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _,
     NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -213,6 +213,7 @@ pub async fn proj_plot_post(
     path_params: Path<ProjPlotsParams>,
     body: TypedBody<JsonNewPlot>,
 ) -> Result<ResponseCreated<JsonPlot>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -342,6 +343,7 @@ pub async fn proj_plot_patch(
     path_params: Path<ProjPlotParams>,
     body: TypedBody<JsonUpdatePlot>,
 ) -> Result<ResponseOk<JsonPlot>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

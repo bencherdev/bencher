@@ -14,14 +14,12 @@
 use std::fmt;
 use std::str::FromStr;
 
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Patch, Post, Put};
+use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Patch, Post, Put, StreamingBody};
 use bencher_json::ProjectResourceId;
 use bencher_json::oci::{OCI_ERROR_NAME_INVALID, OCI_ERROR_NAME_UNKNOWN, OCI_ERROR_UNSUPPORTED};
 use bencher_oci_storage::{ProjectUuid, Repository, RepositoryName};
 use bencher_schema::context::ApiContext;
-use dropshot::{
-    Body, ClientErrorStatusCode, HttpError, Path, RequestContext, StreamingBody, endpoint,
-};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, Path, RequestContext, endpoint};
 use http::{Method, Response};
 use schemars::JsonSchema;
 use serde::Deserialize;

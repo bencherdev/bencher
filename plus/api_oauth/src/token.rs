@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, UntypedBody};
 use bencher_json::{
     DateTime, OAuthClientId, OAuthCode, OAuthCodeHash, OAuthCodeVerifier, OAuthResource,
     OAuthScopes, OAuthTokenHash, ProjectUuid, UserUuid,
@@ -22,7 +22,7 @@ use bencher_schema::{
     write_transaction,
 };
 use diesel::OptionalExtension as _;
-use dropshot::{Body, HttpError, RequestContext, UntypedBody, endpoint};
+use dropshot::{Body, HttpError, RequestContext, endpoint};
 use http::{HeaderMap, Response};
 use serde::Serialize;
 use slog::Logger;
@@ -86,6 +86,7 @@ pub async fn oauth_token_post(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<Response<Body>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     let authority = Authority::new(&rqctx)?;
     let now = context.clock.now();

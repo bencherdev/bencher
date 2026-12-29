@@ -1,4 +1,6 @@
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Patch, ResponseDeleted, ResponseOk};
+use bencher_endpoint::{
+    CorsResponse, Delete, Endpoint, Get, Patch, ResponseDeleted, ResponseOk, TypedBody,
+};
 use bencher_json::{
     BmfVersion, JsonProject, ProjectResourceId, Sanitize as _, project::JsonUpdateProject,
 };
@@ -24,7 +26,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -114,6 +116,7 @@ pub async fn project_patch(
     path_params: Path<ProjectParams>,
     body: TypedBody<JsonUpdateProject>,
 ) -> Result<ResponseOk<JsonProject>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let context = rqctx.context();
     let json = patch_inner(

@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount, TypedBody};
 use bencher_json::{
     AlertUuid, JsonAlert, JsonAlerts, JsonDirection, JsonPagination, ProjectResourceId,
     project::alert::{AlertStatus, JsonUpdateAlert},
@@ -22,7 +22,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use futures::stream::{FuturesOrdered, StreamExt as _};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -469,6 +469,7 @@ pub async fn proj_alert_patch(
     path_params: Path<ProjAlertParams>,
     body: TypedBody<JsonUpdateAlert>,
 ) -> Result<ResponseOk<JsonAlert>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TypedBody};
 use bencher_json::{
     AlertUuid, BenchmarkName, Boundary, BranchName, BranchSlug, BranchUuid, CommitTitle, DateTime,
     DateTimeMillis, GitHash, HeadUuid, MeasureUuid, MetricName, ParameterSet, ProjectResourceId,
@@ -64,7 +64,7 @@ use diesel::{
     sql_types::{Bool, Integer},
     sqlite::Sqlite,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -1668,6 +1668,7 @@ pub async fn proj_console_alerts_patch(
     path_params: Path<ProjConsoleAlertsParams>,
     body: TypedBody<JsonUpdateAlerts>,
 ) -> Result<ResponseOk<JsonUpdatedAlerts>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

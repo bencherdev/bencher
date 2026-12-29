@@ -2,7 +2,7 @@
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, Put, ResponseAccepted, ResponseDeleted, ResponseOk,
-    SecretBody,
+    SecretBody, UntypedBody,
 };
 use bencher_github_client::{
     GitHubApp, GitHubClient, GitHubInstallationChange, GitHubInstallationPermission,
@@ -35,7 +35,7 @@ use bencher_schema::{
     schema, write_transaction,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, QueryResult, RunQueryDsl as _};
-use dropshot::{HttpError, Path, RequestContext, UntypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -129,6 +129,7 @@ pub async fn proj_github_put(
     path_params: Path<ProjGitHubParams>,
     body: SecretBody<JsonNewLinkedRepository>,
 ) -> Result<ResponseOk<JsonLinkedRepository>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let github_app = github_app(rqctx.context())?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     auth_user.check_fresh_sign_in(rqctx.context())?;
@@ -361,6 +362,7 @@ pub async fn github_exchange_post(
     bearer_token: BearerToken,
     body: SecretBody<JsonOAuth>,
 ) -> Result<ResponseOk<JsonGitHubRepositories>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let (github_client, github_app) = github(rqctx.context())?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     rqctx
@@ -476,6 +478,7 @@ pub async fn github_webhook_post(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<ResponseAccepted<()>, HttpError> {
+    let body = body.read(&rqctx).await?;
     webhook_inner(
         &rqctx.log,
         rqctx.context(),

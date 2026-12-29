@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewSpec, JsonPagination, JsonSpec, JsonSpecs, JsonUpdateSpec, ResourceName,
@@ -18,7 +18,7 @@ use bencher_schema::{
     schema, write_conn, write_transaction,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -155,6 +155,7 @@ pub async fn specs_post(
     bearer_token: BearerToken,
     body: TypedBody<JsonNewSpec>,
 ) -> Result<ResponseCreated<JsonSpec>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let _admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     let json = post_inner(rqctx.context(), body.into_inner()).await?;
     Ok(Post::auth_response_created(json))
@@ -241,6 +242,7 @@ pub async fn spec_patch(
     path_params: Path<SpecParams>,
     body: TypedBody<JsonUpdateSpec>,
 ) -> Result<ResponseOk<JsonSpec>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let _admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(rqctx.context(), path_params.into_inner(), body.into_inner()).await?;
     Ok(Patch::auth_response_ok(json))

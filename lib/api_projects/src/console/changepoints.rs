@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TypedBody};
 use bencher_json::{
     BranchUuid, ChangepointUuid, DateTime, MeasureUuid, ProjectResourceId, SpecUuid, TestbedUuid,
     VersionUuid,
@@ -44,7 +44,7 @@ use diesel::{
     sql_types::{BigInt, Bool},
     sqlite::Sqlite,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -331,6 +331,7 @@ pub async fn proj_console_changepoints_patch(
     path_params: Path<ProjConsoleChangepointsParams>,
     body: TypedBody<JsonUpdateChangepoints>,
 ) -> Result<ResponseOk<JsonUpdatedChangepoints>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseAccepted, ResponseDeleted,
-    ResponseOk, TotalCount,
+    ResponseOk, TotalCount, TypedBody,
 };
 use bencher_json::{
     Email, JsonAuthAck, JsonDirection, JsonMember, JsonMembers, JsonPagination,
@@ -26,7 +26,7 @@ use bencher_schema::{
     schema, write_conn, write_transaction,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -228,6 +228,7 @@ pub async fn org_member_post(
     path_params: Path<OrgMembersParams>,
     body: TypedBody<JsonNewMember>,
 ) -> Result<ResponseAccepted<JsonAuthAck>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     check_inviter(rqctx.context(), &auth_user)?;
     let json = post_inner(
@@ -388,6 +389,7 @@ pub async fn org_member_patch(
     path_params: Path<OrgMemberParams>,
     body: TypedBody<JsonUpdateMember>,
 ) -> Result<ResponseOk<JsonMember>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json_update = body.into_inner();
     if json_update.role.is_some() {

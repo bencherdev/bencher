@@ -133,6 +133,7 @@ pub async fn oauth_authorization_post(
     path_params: Path<OAuthAuthorizationParams>,
     body: SecretBody<JsonOAuthDecision>,
 ) -> Result<Response<Body>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();
     let JsonOAuthDecision {

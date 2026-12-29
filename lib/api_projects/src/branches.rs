@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     BranchName, BranchResourceId, HeadUuid, JsonBranch, JsonBranches, JsonDirection, JsonNewBranch,
@@ -32,7 +32,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -221,6 +221,7 @@ pub async fn proj_branch_post(
     path_params: Path<ProjBranchesParams>,
     body: TypedBody<JsonNewBranch>,
 ) -> Result<ResponseCreated<JsonBranch>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -389,6 +390,7 @@ pub async fn proj_branch_patch(
     path_params: Path<ProjBranchParams>,
     body: TypedBody<JsonUpdateBranch>,
 ) -> Result<ResponseOk<JsonBranch>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),

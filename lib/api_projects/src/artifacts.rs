@@ -7,7 +7,7 @@
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, Put, ResponseCreated, ResponseDeleted,
-    ResponseOk,
+    ResponseOk, StreamingBody, TypedBody,
 };
 use bencher_json::{
     ArtifactUuid, JobUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
@@ -33,7 +33,7 @@ use bencher_schema::{
         },
     },
 };
-use dropshot::{Body, HttpError, Path, Query, RequestContext, StreamingBody, TypedBody, endpoint};
+use dropshot::{Body, HttpError, Path, Query, RequestContext, endpoint};
 use http::Response;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -99,6 +99,7 @@ pub async fn proj_artifact_upload_post(
     path_params: Path<ProjArtifactUploadsParams>,
     body: TypedBody<JsonNewArtifact>,
 ) -> Result<ResponseCreated<JsonArtifactUpload>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let path_params = path_params.into_inner();
     let context = rqctx.context();
     let (query_project, execution) = upload_project(
@@ -217,6 +218,7 @@ pub async fn proj_artifact_upload_patch(
     // The project's organization is claimed, as every artifact upload requires.
     let query_organization = query_project.organization(auth_conn!(context))?;
     let owner = UploadOwner::Organization(query_organization.uuid);
+    let body = body.read(&rqctx).await?;
     let appended = context
         .oci_storage
         .append_upload_body(session, owner, body.into_stream())
@@ -258,6 +260,7 @@ pub async fn proj_artifact_upload_put(
     path_params: Path<ProjArtifactUploadParams>,
     body: TypedBody<JsonArtifactFinish>,
 ) -> Result<ResponseCreated<JsonArtifact>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let path_params = path_params.into_inner();
     let context = rqctx.context();
     let (query_project, execution) = upload_project(

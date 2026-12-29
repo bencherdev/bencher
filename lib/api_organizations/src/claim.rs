@@ -1,4 +1,4 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated, TypedBody};
 use bencher_json::{JsonNewClaim, JsonOrganization, OrganizationResourceId};
 use bencher_schema::{
     auth_conn,
@@ -8,7 +8,7 @@ use bencher_schema::{
         user::auth::{AuthUser, BearerToken},
     },
 };
-use dropshot::{HttpError, Path, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -45,6 +45,7 @@ pub async fn org_claim_post(
     path_params: Path<OrgClaimParams>,
     body: TypedBody<JsonNewClaim>,
 ) -> Result<ResponseCreated<JsonOrganization>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let log = &rqctx.log;
     let json = post_inner(

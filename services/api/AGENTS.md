@@ -61,7 +61,7 @@ Outputs to: [`services/console/src/types/bencher.ts`](../console/src/types/bench
 
 ## Secrets in Requests
 
-An endpoint whose body holds a secret, a token, a key, or a code takes it as a `SecretBody` of `bencher_endpoint`, not as Dropshot's `TypedBody`: serde quotes what it cannot read, and the refusal goes to the answer and to the log. Anything else that parses a secret, such as a form, reads it as an `Unquoted`. `no_endpoint_that_takes_a_secret_quotes_its_body` in `api_server` sends a body of the wrong type to every endpoint, and lists those that take no secret and those that take no JSON.
+An endpoint whose body holds a secret, a token, a key, or a code takes it as a `SecretBody` of `bencher_endpoint`, not as a `TypedBody`: serde quotes what it cannot read, and the refusal goes to the answer and to the log. Anything else that parses a secret, such as a form, reads it as an `Unquoted`. `no_endpoint_that_takes_a_secret_quotes_its_body` in `api_server` sends a body of the wrong type to every endpoint, and lists those that take no secret and those that take no JSON.
 
 ## Database
 

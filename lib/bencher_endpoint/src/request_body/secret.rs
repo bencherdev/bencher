@@ -9,18 +9,17 @@ use serde::de::DeserializeOwned;
 
 use crate::Unquoted;
 
-/// The body of a request that takes a secret: a [`TypedBody`] whose refusal, in the answer and in
-/// the log, says where the body is wrong and what was expected there, and quotes none of it.
-pub struct SecretBody<T>(T);
+/// What an endpoint reads of a [`SecretBody`](super::SecretBody).
+pub struct SecretContent<T>(T);
 
-impl<T> SecretBody<T> {
+impl<T> SecretContent<T> {
     pub fn into_inner(self) -> T {
         self.0
     }
 }
 
 #[async_trait]
-impl<T> ExclusiveExtractor for SecretBody<T>
+impl<T> ExclusiveExtractor for SecretContent<T>
 where
     T: JsonSchema + DeserializeOwned + Send + Sync + 'static,
 {

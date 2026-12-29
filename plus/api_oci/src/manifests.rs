@@ -10,13 +10,14 @@
 
 use std::pin::pin;
 
+use bencher_endpoint::StreamingBody;
 use bencher_json::oci::Manifest;
 use bencher_oci_storage::{
     Digest, MAX_CONCURRENCY, OciError, OciStorage, ProjectUuid, Reference, Repository,
 };
 use bencher_schema::context::ApiContext;
 use bytes::{Bytes, BytesMut};
-use dropshot::{Body, HttpError, RequestContext, StreamingBody};
+use dropshot::{Body, HttpError, RequestContext};
 use futures::stream::{self, TryStreamExt as _};
 use http::Response;
 
@@ -321,6 +322,7 @@ async fn read_body(
     body: StreamingBody,
 ) -> Result<Bytes, HttpError> {
     let max = rqctx.server.config.default_request_body_max_bytes;
+    let body = body.read(rqctx).await?;
     let mut stream = pin!(body.into_stream());
     let mut bytes = BytesMut::new();
     while let Some(chunk) = stream.try_next().await? {

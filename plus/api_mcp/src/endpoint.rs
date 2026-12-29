@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use bencher_endpoint::UntypedBody;
 use bencher_schema::context::ApiContext;
 use bytes::Bytes;
-use dropshot::{Body, HttpError, RequestContext, UntypedBody, endpoint};
+use dropshot::{Body, HttpError, RequestContext, endpoint};
 use http::{HeaderMap, HeaderValue, Request, Response, StatusCode, header};
 use http_body_util::Full;
 use rmcp::{
@@ -47,11 +48,12 @@ pub async fn mcp_post(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<Response<Body>, HttpError> {
+    let body = body.read(&rqctx).await?;
     // Invalid or expired credentials fail the whole request with a `401` whatever its method,
     // just like the REST API; anonymous requests may still read public projects.
     let caller = Caller::new(&rqctx, called_tool(body.as_bytes())).await?;
 
-    let request = mcp_request(&rqctx, &body);
+    let request = mcp_request(&rqctx, body.as_bytes());
     let config = server_config(rqctx.request_body_max_bytes());
     let server = Arc::new(BencherMcp::new(rqctx, caller));
     let handler = Arc::clone(&server);
@@ -80,8 +82,8 @@ fn called_tool(body: &[u8]) -> Option<McpTool> {
     }
 }
 
-fn mcp_request(rqctx: &RequestContext<ApiContext>, body: &UntypedBody) -> Request<Full<Bytes>> {
-    let mut request = Request::new(Full::new(Bytes::copy_from_slice(body.as_bytes())));
+fn mcp_request(rqctx: &RequestContext<ApiContext>, body: &[u8]) -> Request<Full<Bytes>> {
+    let mut request = Request::new(Full::new(Bytes::copy_from_slice(body)));
     request.method_mut().clone_from(rqctx.request.method());
     request.uri_mut().clone_from(rqctx.request.uri());
     let headers = request.headers_mut();

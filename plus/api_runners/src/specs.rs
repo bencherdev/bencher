@@ -1,5 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, ResponseCreated, ResponseDeleted, ResponseOk,
+    TypedBody,
 };
 use bencher_json::{
     JsonNewRunnerSpec, JsonRunner, JsonSpec, JsonSpecs, RunnerResourceId, SpecResourceId,
@@ -16,7 +17,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -89,6 +90,7 @@ pub async fn runner_specs_post(
     path_params: Path<RunnerSpecsParams>,
     body: TypedBody<JsonNewRunnerSpec>,
 ) -> Result<ResponseCreated<JsonRunner>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let _admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     let json = post_inner(
         &rqctx.log,

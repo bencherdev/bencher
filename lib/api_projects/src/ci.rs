@@ -2,7 +2,7 @@
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, Put, ResponseCreated, ResponseDeleted, ResponseOk,
-    SecretBody,
+    SecretBody, TypedBody,
 };
 use bencher_github_client::GitHubActionsError;
 use bencher_json::{
@@ -35,7 +35,7 @@ use bencher_schema::{
     public_conn, write_conn, write_transaction,
 };
 use diesel::QueryResult;
-use dropshot::{HttpError, Path, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -124,6 +124,7 @@ pub async fn proj_ci_put(
     path_params: Path<ProjCiParams>,
     body: TypedBody<JsonNewCiAccess>,
 ) -> Result<ResponseOk<JsonCiAccess>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
         return Err(api_error(
@@ -307,6 +308,7 @@ pub async fn proj_ci_token_post(
     path_params: Path<ProjCiParams>,
     body: SecretBody<JsonNewCiToken>,
 ) -> Result<ResponseCreated<JsonCiTokenCreated>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     if let Some(remote_ip) = context.remote_ip(&rqctx.log, rqctx.request.headers()) {
         context.rate_limiting.public_request(remote_ip)?;

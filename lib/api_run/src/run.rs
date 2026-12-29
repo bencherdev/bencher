@@ -53,6 +53,7 @@ pub async fn run_post(
     pub_ci_bearer_token: PubCiBearerToken,
     body: SecretBody<JsonNewRun>,
 ) -> Result<ResponseCreated<JsonReport>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_ci_token(
         &rqctx.log,
         rqctx.context(),

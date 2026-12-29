@@ -39,6 +39,7 @@ pub async fn oauth_listener_put(
     path_params: Path<OAuthAuthorizationParams>,
     body: SecretBody<JsonOAuthListen>,
 ) -> Result<ResponseOk<JsonOAuthListener>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     charge_public_request(&rqctx)?;
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();

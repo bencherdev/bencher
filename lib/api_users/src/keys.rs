@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewUserKey, JsonPagination, JsonUserKey, JsonUserKeyCreated, JsonUserKeys,
@@ -20,7 +20,7 @@ use bencher_schema::{
     schema, write_conn, write_transaction,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -208,6 +208,7 @@ pub async fn user_key_post(
     path_params: Path<UserKeysParams>,
     body: TypedBody<JsonNewUserKey>,
 ) -> Result<ResponseCreated<JsonUserKeyCreated>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     // Check only after successful authentication: an invalid or revoked key
     // still gets the opaque `Invalid credential` 401, while a valid key gets a
@@ -339,6 +340,7 @@ pub async fn user_key_patch(
     path_params: Path<UserKeyParams>,
     body: TypedBody<JsonUpdateUserKey>,
 ) -> Result<ResponseOk<JsonUserKey>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]

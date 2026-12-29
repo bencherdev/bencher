@@ -1,5 +1,5 @@
 use bencher_endpoint::{
-    CorsResponse, Endpoint, Get, Patch, Post, ResponseCreated, ResponseOk, TotalCount,
+    CorsResponse, Endpoint, Get, Patch, Post, ResponseCreated, ResponseOk, TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewRunner, JsonPagination, JsonRunner, JsonRunnerKey, JsonUpdateRunner,
@@ -18,7 +18,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -168,6 +168,7 @@ pub async fn runners_post(
     bearer_token: BearerToken,
     body: TypedBody<JsonNewRunner>,
 ) -> Result<ResponseCreated<JsonRunnerKey>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     admin_user.user().check_fresh_sign_in(rqctx.context())?;
     let json = post_inner(rqctx.context(), body.into_inner()).await?;
@@ -267,6 +268,7 @@ pub async fn runner_patch(
     path_params: Path<RunnerParams>,
     body: TypedBody<JsonUpdateRunner>,
 ) -> Result<ResponseOk<JsonRunner>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let _admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(
         &rqctx.log,

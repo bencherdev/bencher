@@ -75,6 +75,7 @@ pub async fn root_server_stats_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
+    let body = body.read(&rqctx).await?;
     post_inner(
         &rqctx.log,
         rqctx.context(),
@@ -95,6 +96,7 @@ pub async fn server_stats_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonServerStats>,
 ) -> Result<ResponseAccepted<()>, HttpError> {
+    let body = body.read(&rqctx).await?;
     post_inner(
         &rqctx.log,
         rqctx.context(),

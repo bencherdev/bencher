@@ -5,13 +5,15 @@
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
-//! No endpoint that takes a secret quotes a request that it cannot read.
+//! Every endpoint that takes JSON reads it before all else, and none that takes a secret quotes a
+//! request that it cannot read.
 
 use std::collections::BTreeSet;
 
-use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
-use bencher_json::{JsonOpenApiSpec, ProjectUuid};
-use http::{Method, StatusCode, header};
+use bencher_api_tests::{LogCapture, TestServer, TestServerOptions};
+use bencher_json::{JsonOpenApiSpec, ProjectUuid, system::config::JsonRateLimiting};
+use bencher_schema::context::RateLimiting;
+use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use serde_json::{Value, json};
 
 /// What a request holds in place of a secret.
@@ -152,7 +154,8 @@ async fn no_endpoint_that_takes_a_secret_quotes_its_body() {
         let endpoint = format!("{method} {path}");
         for body in [json!(SECRET), json!({ SECRET: SECRET })] {
             let before = log.lines().len();
-            let answer = send(&server, &admin, &method, &path, &body).await;
+            let session = server.fresh_session(&admin);
+            let answer = send(&server, session, &method, &path, &body).await;
             let logged = log.lines().split_off(before);
             // Refused before its body is read, a request shows nothing of how that is read.
             for refusal in ["bad parameter in URL path", "unable to parse query string"] {
@@ -189,6 +192,38 @@ async fn no_endpoint_that_takes_a_secret_quotes_its_body() {
         "an endpoint that takes no JSON is in the list, and a request to any other gets as far as \
          its body"
     );
+}
+
+// Fails if an endpoint that takes JSON checks the session or a limit on the address before it has
+// read the body, since a body that it cannot read then gets another answer.
+#[tokio::test]
+async fn every_endpoint_that_takes_json_reads_it_first() {
+    let none = json!({ "minute": 0 });
+    let limits: JsonRateLimiting = serde_json::from_value(json!({
+        "public": { "requests": none, "attempts": none, "runs": none },
+    }))
+    .expect("Invalid rate limits");
+    let log = LogCapture::default();
+    let server = TestServer::new_with_options(TestServerOptions {
+        cloud_routes: true,
+        log: Some(log.logger()),
+        rate_limiting: Some(RateLimiting::from(limits)),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let elsewhere = TestServer::new().await;
+    let stranger = elsewhere.signup("Stranger", "stranger@example.com").await;
+    let mut headers = elsewhere.fresh_session(&stranger);
+    headers.insert("X-Forwarded-For", HeaderValue::from_static("198.51.100.1"));
+
+    let mut others = BTreeSet::new();
+    for (method, path) in endpoints(&log) {
+        let answer = send(&server, headers.clone(), &method, &path, &json!(SECRET)).await;
+        if !answer.contains("unable to parse JSON body") {
+            others.insert(format!("{method} {path}"));
+        }
+    }
+    assert_eq!(others, WITHOUT_JSON.map(ToOwned::to_owned).into());
 }
 
 // Fails if the endpoints that take a secret in a form quote any of it, in the answer or in the log.
@@ -344,7 +379,7 @@ fn endpoints(log: &LogCapture) -> Vec<(Method, String)> {
 /// Send a body, with the secret as the token of a query too, and return the answer.
 async fn send(
     server: &TestServer,
-    admin: &TestUser,
+    headers: HeaderMap,
     method: &Method,
     path: &str,
     body: &Value,
@@ -363,7 +398,7 @@ async fn send(
         .client
         .request(method.clone(), server.api_url(&path))
         .query(&[("offset", "0"), ("token", SECRET)])
-        .headers(server.fresh_session(admin))
+        .headers(headers)
         .json(body)
         .send()
         .await

@@ -35,3 +35,16 @@ disallowed-macros = [
     # https://docs.rs/tokio/latest/tokio/macro.select.html
     { path = "tokio::select", reason = "https://blog.yoshuawuyts.com/futures-concurrency-3", replacement = "futures_concurrency::stream::Merge::merge", allow-invalid = true },
 ]
+
+disallowed-types = [
+    # https://docs.rs/dropshot/latest/dropshot/struct.MultipartBody.html
+    { path = "dropshot::MultipartBody", reason = "an endpoint takes a body as `TypedBody`, `SecretBody`, `UntypedBody`, `StreamingBody`, or `MultipartBody` of `bencher_endpoint`, which keep the rules for request bodies", allow-invalid = true },
+    # https://docs.rs/dropshot/latest/dropshot/struct.RawRequest.html
+    { path = "dropshot::RawRequest", reason = "an endpoint takes a body as `TypedBody`, `SecretBody`, `UntypedBody`, `StreamingBody`, or `MultipartBody` of `bencher_endpoint`, which keep the rules for request bodies", allow-invalid = true },
+    # https://docs.rs/dropshot/latest/dropshot/struct.StreamingBody.html
+    { path = "dropshot::StreamingBody", reason = "an endpoint takes a body as `TypedBody`, `SecretBody`, `UntypedBody`, `StreamingBody`, or `MultipartBody` of `bencher_endpoint`, which keep the rules for request bodies", allow-invalid = true },
+    # https://docs.rs/dropshot/latest/dropshot/struct.TypedBody.html
+    { path = "dropshot::TypedBody", reason = "an endpoint takes a body as `TypedBody`, `SecretBody`, `UntypedBody`, `StreamingBody`, or `MultipartBody` of `bencher_endpoint`, which keep the rules for request bodies", allow-invalid = true },
+    # https://docs.rs/dropshot/latest/dropshot/struct.UntypedBody.html
+    { path = "dropshot::UntypedBody", reason = "an endpoint takes a body as `TypedBody`, `SecretBody`, `UntypedBody`, `StreamingBody`, or `MultipartBody` of `bencher_endpoint`, which keep the rules for request bodies", allow-invalid = true },
+]

@@ -1,5 +1,5 @@
 use bencher_endpoint::{
-    CorsResponse, Endpoint, Get, Post, ResponseCreated, ResponseOk, TotalCount,
+    CorsResponse, Endpoint, Get, Post, ResponseCreated, ResponseOk, TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewProject, JsonPagination, JsonProject, JsonProjects,
@@ -31,7 +31,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -246,6 +246,7 @@ pub async fn org_project_post(
     path_params: Path<OrgProjectsParams>,
     body: TypedBody<JsonNewProject>,
 ) -> Result<ResponseCreated<JsonProject>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = post_inner(
         &rqctx.log,

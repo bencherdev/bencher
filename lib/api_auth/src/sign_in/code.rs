@@ -42,6 +42,7 @@ pub async fn auth_code_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonSignInCode>,
 ) -> Result<ResponseOk<JsonSignedIn>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let log = &rqctx.log;
     let context = rqctx.context();
     admit(log, context, &rqctx.request)?;

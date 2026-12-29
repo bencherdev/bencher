@@ -54,6 +54,7 @@ pub async fn auth_email_change_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonEmailChangeSecret>,
 ) -> Result<ResponseOk<JsonEmailChange>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
     let JsonEmailChangeSecret { secret } = body.into_inner();
@@ -100,6 +101,7 @@ pub async fn auth_email_change_confirm_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonEmailChangeSecret>,
 ) -> Result<ResponseOk<JsonEmailChange>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
     // A bearer credential wins over the cookie, and no bearer credential is a browser session.

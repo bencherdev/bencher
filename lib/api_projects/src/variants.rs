@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     BenchmarkResourceId, JsonDirection, JsonPagination, JsonVariant, JsonVariants, ParameterSet,
@@ -32,7 +32,7 @@ use bencher_schema::{
 use diesel::{
     BelongingToDsl as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, dsl::max,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -228,6 +228,7 @@ pub async fn proj_variant_post(
     path_params: Path<ProjVariantsParams>,
     body: TypedBody<JsonNewVariant>,
 ) -> Result<ResponseCreated<JsonVariant>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -370,6 +371,7 @@ pub async fn proj_variant_patch(
     path_params: Path<ProjVariantParams>,
     body: TypedBody<JsonUpdateVariant>,
 ) -> Result<ResponseOk<JsonVariant>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
