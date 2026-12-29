@@ -1,15 +1,15 @@
 use derive_more::Display;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ValidError;
+use crate::{ValidError, secret::SANITIZED_SECRET};
 
 // Metered
 #[typeshare::typeshare]
-#[derive(Debug, Display, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(Display, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
 #[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Text))]
@@ -17,6 +17,15 @@ pub struct MeteredPlanId(String);
 
 #[cfg(feature = "db")]
 crate::typed_string!(MeteredPlanId);
+
+// The ID is Stripe's, and an answer that quotes a plan's row does not name it.
+impl fmt::Debug for MeteredPlanId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("MeteredPlanId")
+            .field(&SANITIZED_SECRET)
+            .finish()
+    }
+}
 
 impl FromStr for MeteredPlanId {
     type Err = ValidError;
@@ -40,7 +49,7 @@ impl From<MeteredPlanId> for String {
 
 // License
 #[typeshare::typeshare]
-#[derive(Debug, Display, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(Display, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
 #[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Text))]
@@ -48,6 +57,15 @@ pub struct LicensedPlanId(String);
 
 #[cfg(feature = "db")]
 crate::typed_string!(LicensedPlanId);
+
+// The same as for a `MeteredPlanId`.
+impl fmt::Debug for LicensedPlanId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("LicensedPlanId")
+            .field(&SANITIZED_SECRET)
+            .finish()
+    }
+}
 
 impl FromStr for LicensedPlanId {
     type Err = ValidError;

@@ -73,8 +73,7 @@ impl QueryPlan {
         Ok(Some(json_plan.with_bare_metal_alert(alert)))
     }
 
-    /// The plan as not found, for a request to Stripe about it that failed with `error`. The plan's
-    /// columns can name its subscription too, so the client's message has only the plan's ID.
+    /// The plan as not found, for a request to Stripe about it that failed with `error`.
     pub fn billing_error(&self, error: &BillingError) -> HttpError {
         let http_error = resource_not_found_error(
             BencherResource::Plan,
@@ -132,7 +131,7 @@ impl QueryPlan {
             return Err(issue_error(
                 "Failed to find license for licensed plan",
                 &format!(
-                    "Failed to find license for plan ({self:?}) even though licensed plan exists ({licensed_plan:?}).",
+                    "Failed to find license for plan ({self:?}) even though licensed plan exists."
                 ),
                 "Failed to find license for licensed plan",
             ));
@@ -241,7 +240,7 @@ impl QueryPlan {
     where
         E: std::error::Error + 'static,
     {
-        let id = &self.licensed_plan;
+        let id = self.licensed_plan.as_ref().map(AsRef::<str>::as_ref);
         slog::error!(log, "{what} for licensed plan ({id:?}): {error}");
         #[cfg(feature = "sentry")]
         sentry::capture_error(error);
@@ -285,9 +284,10 @@ impl QueryPlan {
     }
 }
 
-/// The error for a client whose request failed on `cause`. A cause from Stripe can name the plan's
-/// subscription, so only the log and Sentry have it.
-pub fn with_billing_cause(mut http_error: HttpError, cause: &BillingError) -> HttpError {
+/// The answer `http_error` to a request that failed on `error`, whose cause only the log and Sentry
+/// get.
+pub fn with_billing_cause(mut http_error: HttpError, error: &BillingError) -> HttpError {
+    let cause = error.cause();
     #[cfg(feature = "sentry")]
     sentry::capture_error(cause);
     http_error.internal_message = format!("{}: {cause}", http_error.internal_message);

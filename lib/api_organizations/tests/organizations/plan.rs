@@ -1029,7 +1029,7 @@ mod self_hosted {
         for (subscription, says) in [
             ("sub_pro", "Enterprise product"),
             ("sub_no_series", "`series` metadata"),
-            ("sub_bad_series", "`series` metadata (0)"),
+            ("sub_bad_series", "`series` metadata is not a whole number"),
             ("sub_canceled", "is Canceled"),
             ("sub_ended", "already ended"),
             ("sub_incomplete", "is Incomplete"),
@@ -1417,8 +1417,8 @@ mod self_hosted {
     // Fails if a read of a licensed plan whose active subscription cannot be licensed now, for a
     // period that has already ended, without a count in its `series` metadata, off the Enterprise
     // product, or on a price that staff moved to bill every month, at a renewal or for a new
-    // count, fails the plan or the usage read, changes the license held, or does not say why in
-    // the log, or if a canceled one says anything.
+    // count, fails the plan or the usage read, changes the license held, or does not name the
+    // subscription and say why in the log, or if a canceled one says anything.
     #[tokio::test]
     async fn licensed_plan_read_keeps_the_license_it_cannot_renew() {
         let self_hosted = OrganizationUuid::new();
@@ -1441,7 +1441,7 @@ mod self_hosted {
                 "badseries",
                 deal("sub_kept", "active", renewed, json!({})),
                 Some("1,500"),
-                Some("`series` metadata (1,500)"),
+                Some("BadSeries(\"1,500\")"),
             ),
             (
                 "pro",
@@ -1506,7 +1506,10 @@ mod self_hosted {
                 .collect::<Vec<_>>();
             if let Some(says) = says {
                 assert!(
-                    !kept.is_empty() && kept.iter().all(|line| line.contains(says)),
+                    !kept.is_empty()
+                        && kept
+                            .iter()
+                            .all(|line| line.contains("sub_kept") && line.contains(says)),
                     "{label}: {kept:?}"
                 );
             } else {

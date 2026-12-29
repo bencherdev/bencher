@@ -81,8 +81,8 @@ enum ChannelError {
     #[error("{0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("{0}")]
-    Billing(#[from] bencher_billing::BillingError),
+    #[error("{}", .0.cause())]
+    Billing(bencher_billing::BillingError),
 
     #[error("The read of the subscription took longer than {SUBSCRIPTION_READ_TIMEOUT:?}")]
     SubscriptionReadTimeout(Elapsed),
@@ -556,7 +556,7 @@ async fn bill_stripe_best_effort(
     };
 
     if let Err(e) = biller.record_runner_usage(&customer_id, delta, when).await {
-        slog::warn!(log, "Failed to record runner billing"; "job_id" => ?job_id, "delta" => delta, "error" => %e);
+        slog::warn!(log, "Failed to record runner billing"; "job_id" => ?job_id, "delta" => delta, "error" => %e.cause());
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerMinutesBilledFailed);
         #[cfg(feature = "sentry")]
@@ -631,7 +631,7 @@ impl CheckedPlan {
         )
         .await
         .map_err(ChannelError::SubscriptionReadTimeout)?
-        .map_err(Into::into)
+        .map_err(ChannelError::Billing)
     }
 }
 
@@ -663,7 +663,10 @@ impl BillingState {
                         self.customer = CachedCustomer::None;
                         return Ok(None);
                     };
-                    let billing = biller.get_metered_plan_billing(&metered_plan_id).await?;
+                    let billing = biller
+                        .get_metered_plan_billing(&metered_plan_id)
+                        .await
+                        .map_err(ChannelError::Billing)?;
                     if billing.status.is_active() {
                         let customer_id = billing.customer_id.clone();
                         self.customer = CachedCustomer::Some(customer_id.clone());
@@ -749,7 +752,7 @@ impl BillingState {
     #[cfg(feature = "sentry")]
     fn report_err(&mut self, error: &bencher_billing::BillingError) {
         if self.first_failure() {
-            sentry::capture_error(error);
+            sentry::capture_error(error.cause());
         }
     }
 

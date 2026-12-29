@@ -1049,10 +1049,11 @@ async fn post_series_usage(
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ActiveSeriesBilledFailed);
             slog::warn!(
                 log,
-                "Failed to record active-series usage for organization ({organization_id}): {e}"
+                "Failed to record active-series usage for organization ({organization_id}): {}",
+                e.cause()
             );
             #[cfg(feature = "sentry")]
-            sentry::capture_error(&e);
+            sentry::capture_error(e.cause());
         } else {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ActiveSeriesBilled);

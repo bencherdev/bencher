@@ -2,6 +2,7 @@
 
 mod allowed;
 mod bare_metal_alert;
+mod billing_errors;
 mod claim;
 mod invites;
 mod members;

@@ -8,7 +8,7 @@ use stripe_product::{
 };
 use stripe_shared::PriceTier;
 
-use crate::BillingError;
+use crate::{BillingCause, BillingError};
 
 /// The Stripe products a subscription's items belong to, with the prices a self-serve
 /// checkout sells.
@@ -91,7 +91,7 @@ impl Product {
     pub fn price(&self, price_name: &str) -> Result<&StripePrice, BillingError> {
         self.metered
             .get(price_name)
-            .ok_or_else(|| BillingError::PriceNotFound(price_name.to_owned()))
+            .ok_or_else(|| BillingCause::PriceNotFound(price_name.to_owned()).into())
     }
 
     async fn pricing(

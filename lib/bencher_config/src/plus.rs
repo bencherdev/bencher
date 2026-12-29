@@ -53,7 +53,7 @@ pub enum PlusError {
     RedirectUrl(url::ParseError),
     #[error("Tried to init Bencher Cloud for other Console URL: {0}")]
     BencherCloud(Url),
-    #[error("Failed to setup billing: {0}")]
+    #[error("Failed to setup billing: {}", .0.cause())]
     Billing(bencher_billing::BillingError),
     #[error("{0}")]
     Index(#[from] bencher_schema::context::IndexError),

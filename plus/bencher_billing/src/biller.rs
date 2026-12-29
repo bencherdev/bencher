@@ -47,8 +47,8 @@ use stripe_shared::{
 use stripe_types::{Currency, Expandable};
 
 use crate::{
-    AttachError, AttachRefusal, BillingError, LicenseTermError, PlanItemError, PriceFacts,
-    PriceFactsError, RenewalError,
+    AttachError, AttachRefusal, BillingCause, BillingError, LicenseTermError, PlanItemError,
+    PriceFacts, PriceFactsError, RenewalError,
     products::{Products, to_json_tier},
 };
 
@@ -292,7 +292,7 @@ impl Biller {
             url: checkout_session
                 .url
                 .take()
-                .ok_or(BillingError::NoCheckoutUrl(Box::new(checkout_session)))?,
+                .ok_or(BillingCause::NoCheckoutUrl(Box::new(checkout_session)))?,
         })
     }
 
@@ -313,7 +313,7 @@ impl Biller {
                 let subscription = self
                     .get_checkout_subscription(checkout.as_ref())
                     .await
-                    .map_err(read_error(checkout.as_ref()))?;
+                    .map_err(read_error)?;
                 let Attachable { named, .. } = check_checkout(
                     &self.products,
                     Self::map_status(&subscription.status),
@@ -332,7 +332,7 @@ impl Biller {
                 let subscription = self
                     .get_plan_subscription(&id.into())
                     .await
-                    .map_err(read_error(id))?;
+                    .map_err(read_error)?;
                 if let Some(self_hosted) = self_hosted {
                     return self
                         .attach_licensed(&subscription, organization, *self_hosted, licensor)
@@ -437,7 +437,7 @@ impl Biller {
             .as_ref()
             .map(|subscription| subscription.id().clone())
         else {
-            return Err(BillingError::NoSubscription(Box::new(checkout_session)));
+            return Err(BillingCause::NoSubscription(Box::new(checkout_session)).into());
         };
         self.get_plan_subscription(&subscription_id).await
     }
@@ -465,11 +465,10 @@ impl Biller {
     ) -> Result<Option<(PlanLevel, PlanStatus)>, BillingError> {
         let subscription = match self.get_subscription(&plan_id.into()).await {
             Ok(subscription) => subscription,
-            Err(BillingError::Stripe(stripe::StripeError::Stripe(_, 404))) => return Ok(None),
-            Err(e) => return Err(e),
+            Err(e) => return if e.is_missing() { Ok(None) } else { Err(e) },
         };
         let (level, _) = plan_item(&self.products, &subscription.items.data)
-            .map_err(|e| BillingError::PlanItem(subscription.id.clone(), e))?;
+            .map_err(|e| BillingCause::PlanItem(subscription.id.clone(), e))?;
         Ok(Some((level, Self::map_status(&subscription.status))))
     }
 
@@ -494,10 +493,7 @@ impl Biller {
             if customers.data.is_empty() {
                 Ok(Some(customer.id))
             } else {
-                Err(BillingError::EmailCollision(
-                    Box::new(customer),
-                    customers.data,
-                ))
+                Err(BillingCause::EmailCollision(Box::new(customer), customers.data).into())
             }
         } else {
             Ok(None)
@@ -631,7 +627,7 @@ impl Biller {
         let subscription = self.get_plan_subscription(&subscription_id).await?;
         let plan = self.plan(&subscription)?;
         let (_, item) = plan_item(&self.products, &subscription.items.data)
-            .map_err(|e| BillingError::PlanItem(subscription.id.clone(), e))?;
+            .map_err(|e| BillingCause::PlanItem(subscription.id.clone(), e))?;
         let term = yearly(&item.price)
             .and_then(|()| series(&subscription.metadata))
             .and_then(|series| {
@@ -649,11 +645,11 @@ impl Biller {
     /// `organization` metadata names for.
     fn plan(&self, subscription: &Subscription) -> Result<JsonPlan, BillingError> {
         let Some(organization) = subscription.metadata.get(METADATA_ORGANIZATION) else {
-            return Err(BillingError::NoOrganization(subscription.id.clone()));
+            return Err(BillingCause::NoOrganization(subscription.id.clone()).into());
         };
         let organization = organization
             .parse()
-            .map_err(|e| BillingError::BadOrganizationUuid(organization.clone(), e))?;
+            .map_err(|e| BillingCause::BadOrganizationUuid(organization.clone(), e))?;
         json_plan(&self.products, subscription, organization)
     }
 
@@ -705,12 +701,12 @@ impl Biller {
             .items
             .data
             .first()
-            .ok_or_else(|| BillingError::NoSubscriptionItem(subscription_id.clone()))?;
+            .ok_or_else(|| BillingCause::NoSubscriptionItem(subscription_id.clone()))?;
         let current_period_start = item.current_period_start.try_into().map_err(|e| {
-            BillingError::DateTime(subscription_id.clone(), item.current_period_start, e)
+            BillingCause::DateTime(subscription_id.clone(), item.current_period_start, e)
         })?;
         let current_period_end = item.current_period_end.try_into().map_err(|e| {
-            BillingError::DateTime(subscription_id.clone(), item.current_period_end, e)
+            BillingCause::DateTime(subscription_id.clone(), item.current_period_end, e)
         })?;
         Ok(MeteredPlanBilling {
             status: Self::map_status(&subscription.status),
@@ -756,8 +752,13 @@ impl Biller {
     ) -> Result<Option<PlanStatus>, BillingError> {
         match self.get_subscription(subscription_id).await {
             Ok(subscription) => Ok(Some(Self::map_status(&subscription.status))),
-            Err(BillingError::Stripe(stripe::StripeError::Stripe(_, 404))) => Ok(None),
-            Err(e) => Err(e),
+            Err(e) => {
+                if e.is_missing() {
+                    Ok(None)
+                } else {
+                    Err(e)
+                }
+            },
         }
     }
 
@@ -916,7 +917,7 @@ fn json_plan(
         ..
     } = subscription;
     let (level, item) =
-        plan_item(products, &items.data).map_err(|e| BillingError::PlanItem(id.clone(), e))?;
+        plan_item(products, &items.data).map_err(|e| BillingCause::PlanItem(id.clone(), e))?;
     let PlanPrice {
         unit_amount,
         tiers,
@@ -936,7 +937,7 @@ fn json_plan(
         CollectionMethod::SendInvoice => None,
     };
     let date = |timestamp: i64| {
-        DateTime::try_from(timestamp).map_err(|e| BillingError::DateTime(id.clone(), timestamp, e))
+        DateTime::try_from(timestamp).map_err(|e| BillingCause::DateTime(id.clone(), timestamp, e))
     };
     Ok(JsonPlan {
         organization,
@@ -974,7 +975,7 @@ fn plan_collection_method(collection_method: &SubscriptionCollectionMethod) -> C
 /// error, since Bencher made it.
 fn plan_customer(customer: &Expandable<Customer>) -> Result<Option<JsonCustomer>, BillingError> {
     let Some(customer) = customer.as_object() else {
-        return Err(BillingError::NoCustomerInfo(customer.id().clone()));
+        return Err(BillingCause::NoCustomerInfo(customer.id().clone()).into());
     };
     let Some(uuid) = customer
         .metadata
@@ -984,15 +985,15 @@ fn plan_customer(customer: &Expandable<Customer>) -> Result<Option<JsonCustomer>
         return Ok(None);
     };
     let Some(name) = &customer.name else {
-        return Err(BillingError::NoName(customer.id.clone()));
+        return Err(BillingCause::NoName(customer.id.clone()).into());
     };
     let Some(email) = &customer.email else {
-        return Err(BillingError::NoEmail(customer.id.clone()));
+        return Err(BillingCause::NoEmail(customer.id.clone()).into());
     };
     Ok(Some(JsonCustomer {
         uuid: uuid
             .parse()
-            .map_err(|e| BillingError::BadUserUuid(uuid.clone(), e))?,
+            .map_err(|e| BillingCause::BadUserUuid(uuid.clone(), e))?,
         name: name.parse()?,
         email: email.parse()?,
     }))
@@ -1013,9 +1014,7 @@ fn plan_card(
         return Ok(None);
     };
     let Some(method_info) = method.as_object() else {
-        return Err(BillingError::NoDefaultPaymentMethodInfo(
-            method.id().clone(),
-        ));
+        return Err(BillingCause::NoDefaultPaymentMethodInfo(method.id().clone()).into());
     };
     let Some(card) = &method_info.card else {
         return Ok(None);
@@ -1036,7 +1035,7 @@ fn plan_price(price: &Price) -> Result<PlanPrice, BillingError> {
     let cents = price
         .unit_amount
         .or_else(|| tiers?.first()?.flat_amount)
-        .ok_or_else(|| BillingError::NoUnitAmount(price.id.clone()))?;
+        .ok_or_else(|| BillingCause::NoUnitAmount(price.id.clone()))?;
     Ok(PlanPrice {
         unit_amount: u64::try_from(cents)?,
         tiers: tiers.map(|tiers| tiers.iter().map(to_json_tier).collect()),
@@ -1073,14 +1072,12 @@ fn runner_minute(price: &Price) -> Option<f64> {
     Some(cents / f64::from(minutes))
 }
 
-/// An attach error for a Stripe read of `id`: not found when Stripe has no such object.
-fn read_error(id: &str) -> impl FnOnce(BillingError) -> AttachError + '_ {
-    move |error| {
-        if let BillingError::Stripe(stripe::StripeError::Stripe(_, 404)) = &error {
-            AttachError::NotFound(id.to_owned())
-        } else {
-            AttachError::Billing(error)
-        }
+/// An attach error for a read from Stripe: not found when Stripe has no such object.
+fn read_error(error: BillingError) -> AttachError {
+    if error.is_missing() {
+        AttachError::NotFound(error)
+    } else {
+        AttachError::Billing(error)
     }
 }
 
@@ -1304,7 +1301,7 @@ mod tests {
     use bencher_license::{Audience, GRACE_PERIOD, LicenseClaims, Licensor};
 
     use crate::{
-        AttachError, AttachRefusal, Attachment, Biller, BillingError, HeldLicense, LicenseTerm,
+        AttachError, AttachRefusal, Attachment, Biller, BillingCause, HeldLicense, LicenseTerm,
         LicenseTermError, PlanId, PlanItemError, PriceFacts, PriceFactsError, RenewalError,
         SeriesPrice, SeriesTier,
         stripe_stub::{
@@ -1493,8 +1490,8 @@ mod tests {
         let mut unpriced = make_price("price_unpriced", ENTERPRISE_PRODUCT);
         unpriced.unit_amount = None;
         assert!(matches!(
-            plan_price(&unpriced).unwrap_err(),
-            BillingError::NoUnitAmount(_)
+            plan_price(&unpriced).unwrap_err().cause(),
+            BillingCause::NoUnitAmount(_)
         ));
     }
 
@@ -2301,8 +2298,9 @@ mod tests {
             biller
                 .get_metered_plan(&"sub_bad_customer".parse().unwrap())
                 .await
-                .unwrap_err(),
-            BillingError::BadUserUuid(..)
+                .unwrap_err()
+                .cause(),
+            BillingCause::BadUserUuid(..)
         ));
     }
 
@@ -2331,7 +2329,7 @@ mod tests {
         });
         assert!(matches!(
             biller.attach(&plan, organization, &licensor()).await.unwrap_err(),
-            AttachError::NotFound(id) if id == "sub_raw"
+            AttachError::NotFound(error) if error.cause().to_string().contains("'sub_raw'")
         ));
         let paths: Vec<String> = stub.requests().into_iter().map(|r| r.path).collect();
         assert_eq!(paths, ["/v1/checkout/sessions/sub_raw"]);
@@ -2557,7 +2555,7 @@ mod tests {
                 .attach(&plan, OrganizationUuid::new(), &licensor())
                 .await
                 .unwrap_err(),
-            AttachError::Billing(BillingError::BadUserUuid(..))
+            AttachError::Billing(error) if matches!(error.cause(), BillingCause::BadUserUuid(..))
         ));
         assert_eq!(metadata_writes(&stub).len(), 0);
         assert_eq!(stub.subscription("sub_bad_customer")["metadata"], json!({}));
@@ -2578,7 +2576,7 @@ mod tests {
                 .attach(&plan, OrganizationUuid::new(), &licensor())
                 .await
                 .unwrap_err(),
-            AttachError::NotFound(id) if id == "sub_missing"
+            AttachError::NotFound(error) if error.cause().to_string().contains("'sub_missing'")
         ));
     }
 
@@ -2726,7 +2724,7 @@ mod tests {
                 .await
                 .unwrap_err();
             let AttachError::Refused(refusal) = error else {
-                panic!("not refused: {error}");
+                panic!("not refused: {error:?}");
             };
             refusal
         };
@@ -2799,7 +2797,7 @@ mod tests {
                 AttachError::Refused(AttachRefusal::Term(LicenseTermError::NotYearly(price)))
                     if price == "price_self_hosted"
             ),
-            "{error}"
+            "{error:?}"
         );
         assert_eq!(metadata_writes(&stub).len(), 0);
     }
@@ -3093,6 +3091,27 @@ mod tests {
             Some((PlanLevel::Enterprise, PlanStatus::Active))
         );
         assert_eq!(read("sub_gone").await.unwrap(), None);
+    }
+
+    // Fails if a plan reads as gone when Stripe fails for any reason but that it has no such
+    // subscription, which would leave a live subscription with no plan, or if a plan whose
+    // subscription is gone reads as a failure, which would keep its organization from a new one.
+    #[tokio::test]
+    async fn only_a_missing_subscription_reads_as_gone() {
+        let stub = StripeStub::new(objects(vec![], vec![])).await;
+        let biller = stub_biller(&stub);
+        let metered: MeteredPlanId = "sub_gone".parse().unwrap();
+        let licensed: LicensedPlanId = "sub_gone".parse().unwrap();
+
+        assert_eq!(biller.metered_plan_status(&metered).await.unwrap(), None);
+        assert_eq!(biller.licensed_plan_status(&licensed).await.unwrap(), None);
+        let level_status = biller.plan_level_status(metered.clone().into()).await;
+        assert_eq!(level_status.unwrap(), None);
+
+        stub.answer_all(500, &json!({ "error": { "type": "api_error" } }));
+        biller.metered_plan_status(&metered).await.unwrap_err();
+        biller.licensed_plan_status(&licensed).await.unwrap_err();
+        biller.plan_level_status(metered.into()).await.unwrap_err();
     }
 
     const TEST_BILLING_KEY: &str = "TEST_BILLING_KEY";
