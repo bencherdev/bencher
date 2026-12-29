@@ -27,6 +27,8 @@
 - A delete of an Image manifest by digest is now fast in a repository with many tags. It looks through at most 65,536 tags at a time, and it keeps the manifest in a Project with more than 512 named repositories
 - Fix a push of an Image beside a delete of the same digest, which could leave a tag that points at nothing
 - **Self-Hosted:** the registry with file storage now writes 1 copy of an Image layer when a client sends the end of its upload more than once, and holds less of it in memory
+- A Report on a Branch with many Reports is now checked much faster when its Benchmarks have only a few earlier results there: a Threshold reads those results, and no longer every Report of the Branch. The Boundary Limits and Alerts stay the same
+- Fix a Report with a [delta interquartile range Threshold](/docs/concepts/thresholds/#delta-interquartile-range) on a line with zeros next to each other, which got no answer
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
