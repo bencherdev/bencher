@@ -17,7 +17,8 @@ pub use biller::{
     Attachment, Biller, HeldLicense, LicenseTerm, LicensedPlan, MeteredPlanBilling, PlanId,
 };
 pub use error::{
-    AttachError, AttachRefusal, BillingError, LicenseTermError, PlanItemError, RenewalError,
+    AttachError, AttachRefusal, BillingCause, BillingError, LicenseTermError, PlanItemError,
+    RenewalError,
 };
 pub use price_facts::{
     Cents, CentsError, PriceFacts, PriceFactsError, RunnerMinutePrice, SeriesPrice, SeriesTier,

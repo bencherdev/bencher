@@ -6,7 +6,8 @@
 //! request, a subscription update merges its `metadata` and `cancel_at_period_end` into the
 //! stored object, a subscription cancel marks it canceled, and a meter event is answered as
 //! Stripe makes it. A test can hold every answer back for a while, or every answer or those to
-//! reads alone until it releases them, as a Stripe that stalls does.
+//! reads alone until it releases them, as a Stripe that stalls does, or set one answer to every
+//! request, as a Stripe that fails does.
 #![expect(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -64,6 +65,8 @@ struct StubState {
     requests: Vec<StubRequest>,
     /// How long every answer waits before it is sent.
     delay: Option<Duration>,
+    /// The status and the body of every answer, in place of one from the objects.
+    answer: Option<(u16, String)>,
 }
 
 /// The answers that the stub holds back.
@@ -90,6 +93,7 @@ impl StripeStub {
             objects,
             requests: Vec::new(),
             delay: None,
+            answer: None,
         }));
         let (held, holds) = watch::channel(Held::None);
         let mut server = JoinSet::new();
@@ -104,7 +108,10 @@ impl StripeStub {
                 let is_read = request.method == "GET";
                 let (status, body, delay) = {
                     let mut state = shared.lock().unwrap();
-                    let (status, body) = answer(&mut state.objects, &request);
+                    let (status, body) = state
+                        .answer
+                        .clone()
+                        .unwrap_or_else(|| answer(&mut state.objects, &request));
                     state.requests.push(request);
                     (status, body, state.delay)
                 };
@@ -123,7 +130,7 @@ impl StripeStub {
                     }
                     let response = format!(
                         "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}",
-                        reason = if status == 200 { "OK" } else { "Not Found" },
+                        reason = if status == 200 { "OK" } else { "Error" },
                         length = body.len(),
                     );
                     stream
@@ -160,6 +167,11 @@ impl StripeStub {
         self.state.lock().unwrap().delay = Some(delay);
     }
 
+    /// Answer every request with `status` and `body` from now on.
+    pub fn answer_all(&self, status: u16, body: &Value) {
+        self.state.lock().unwrap().answer = Some((status, body.to_string()));
+    }
+
     /// Hold every answer back until [`release`](Self::release).
     pub fn hold(&self) {
         self.held.send_replace(Held::All);
@@ -185,6 +197,17 @@ impl StripeStub {
             .objects
             .subscriptions
             .insert(id, subscription);
+    }
+
+    /// Hold the checkout `session` in place of the one with its id.
+    pub fn set_session(&self, session: Value) {
+        let id = session["id"].as_str().unwrap().to_owned();
+        self.state
+            .lock()
+            .unwrap()
+            .objects
+            .sessions
+            .insert(id, session);
     }
 }
 

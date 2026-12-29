@@ -7,8 +7,40 @@ use stripe_product::PriceId;
 use stripe_shared::{Customer, CustomerId};
 use thiserror::Error;
 
+/// Why a request to Stripe failed, or what it answered cannot be used.
+///
+/// The cause can quote Stripe's answer and what Bencher sent, which name the customer. So this has
+/// no `Display`, and no answer of the API can quote it: the cause is for the log and Sentry only.
+#[derive(Debug)]
+pub struct BillingError(BillingCause);
+
+impl BillingError {
+    /// The cause, for the log and Sentry only.
+    pub fn cause(&self) -> &BillingCause {
+        &self.0
+    }
+
+    /// Whether Stripe has no such object.
+    pub(crate) fn is_missing(&self) -> bool {
+        matches!(
+            self.0,
+            BillingCause::Stripe(stripe::StripeError::Stripe(_, 404))
+        )
+    }
+}
+
+impl<E> From<E> for BillingError
+where
+    BillingCause: From<E>,
+{
+    fn from(cause: E) -> Self {
+        Self(cause.into())
+    }
+}
+
+/// The cause of a [`BillingError`], for the log and Sentry only.
 #[derive(Debug, Error)]
-pub enum BillingError {
+pub enum BillingCause {
     #[error("Failed to validate: {0}")]
     Valid(#[from] bencher_json::ValidError),
     #[error("Failed to parse user UUID ({0}): {1}")]
@@ -51,29 +83,51 @@ pub enum BillingError {
     NoDefaultPaymentMethodInfo(PaymentMethodId),
     #[error("No unit amount for {0}")]
     NoUnitAmount(PriceId),
+    #[error("Refused to attach a subscription: {0:?}")]
+    AttachRefused(#[from] AttachRefusal),
 }
 
 /// Why a subscription was not attached to an organization.
-#[derive(Debug, Error)]
+///
+/// It has no `Display`, for the same reason as [`BillingError`].
+#[derive(Debug)]
 pub enum AttachError {
-    #[error("{0}")]
-    Refused(#[from] AttachRefusal),
-    #[error("Stripe has no subscription or checkout session {0}")]
-    NotFound(String),
-    #[error("{0}")]
-    Billing(#[from] BillingError),
-    #[error("Failed to sign the Self-Hosted license: {0}")]
-    License(#[from] LicenseError),
+    Refused(AttachRefusal),
+    /// Stripe has no such subscription or checkout session.
+    NotFound(BillingError),
+    Billing(BillingError),
+    License(LicenseError),
+}
+
+impl From<AttachRefusal> for AttachError {
+    fn from(refusal: AttachRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<BillingError> for AttachError {
+    fn from(error: BillingError) -> Self {
+        Self::Billing(error)
+    }
+}
+
+impl From<LicenseError> for AttachError {
+    fn from(error: LicenseError) -> Self {
+        Self::License(error)
+    }
 }
 
 /// Why a subscription cannot be attached to an organization.
+///
+/// The message is for the person who attaches it, so it leaves out the text that Stripe has, which
+/// only the `Debug` form holds.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AttachRefusal {
     #[error("The subscription is {0}")]
     Terminal(PlanStatus),
     #[error("The subscription has {0}")]
     PlanItem(PlanItemError),
-    #[error("The plan item's price ({0}) has no amount that the plan can show")]
+    #[error("The plan item's price has no amount that the plan can show")]
     Price(String),
     #[error("The subscription has no item on the bare metal product")]
     NoBareMetal,
@@ -89,31 +143,35 @@ pub enum AttachRefusal {
     Term(LicenseTermError),
     #[error("The subscription names no organization")]
     NoOrganization,
-    #[error("The subscription names another organization ({0})")]
+    #[error("The subscription names another organization")]
     OtherOrganization(String),
 }
 
 /// Why a read of a licensed plan whose subscription is active cannot sign a new license for it.
+///
+/// The message is for the log and Sentry only.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RenewalError {
-    #[error("{0}")]
+    #[error("{0} ({0:?})")]
     Term(LicenseTermError),
     #[error("A Self-Hosted license is signed only from the Enterprise product, not the {0} plan")]
     NotEnterprise(PlanLevel),
 }
 
 /// Why a subscription has no term that Bencher Cloud can sign a Self-Hosted license for.
+///
+/// The message leaves out the text that Stripe has, as that of an [`AttachRefusal`] does.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LicenseTermError {
     #[error(
-        "The plan item's price ({0}) does not bill once a year, and a Self-Hosted license is sold yearly"
+        "The plan item's price does not bill once a year, and a Self-Hosted license is sold yearly"
     )]
     NotYearly(String),
     #[error(
         "The subscription has no `series` metadata, the Benchmark Series that a Self-Hosted license covers"
     )]
     NoSeries,
-    #[error("The subscription's `series` metadata ({0}) is not a whole number greater than zero")]
+    #[error("The subscription's `series` metadata is not a whole number greater than zero")]
     BadSeries(String),
     #[error(
         "The subscription's current period has already ended: it ends ({term_end}) when or before it starts ({issued_at})"

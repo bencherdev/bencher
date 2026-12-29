@@ -1,13 +1,15 @@
 #![cfg(feature = "plus")]
 
-use bencher_billing::{AttachError, Attachment, Biller, PlanId as SubscriptionPlanId};
+use bencher_billing::{
+    AttachError, Attachment, Biller, BillingError, PlanId as SubscriptionPlanId,
+};
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
     SecretBody,
 };
 use bencher_json::{
     BENCHER_CALENDLY_URL, JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty,
-    OrganizationResourceId, OrganizationUuid, PlanLevel, PlanStatus,
+    OrganizationResourceId, PlanLevel, PlanStatus,
     organization::plan::{
         JsonNewPlan, JsonPlan, JsonPlanPortal, JsonPlanSubscription, JsonUpdatePlan,
     },
@@ -328,7 +330,7 @@ async fn post_inner(
     let attachment = biller
         .attach(&json_plan, query_organization.uuid, &context.licensor)
         .await
-        .map_err(|e| attach_http_error(e, query_organization.uuid))?;
+        .map_err(attach_http_error)?;
     match attachment {
         Attachment::Metered(metered_plan_id, json_plan) => {
             InsertPlan::metered_plan(write_conn!(context), metered_plan_id, &query_organization)?;
@@ -347,26 +349,45 @@ async fn post_inner(
     }
 }
 
-/// The HTTP error for an attach to `organization` that did not happen: a refusal is the
-/// request's fault, Stripe not having the id is not found, and a failed call or license is an
-/// issue.
-fn attach_http_error(error: AttachError, organization: OrganizationUuid) -> HttpError {
+/// The HTTP error for an attach that did not happen: a refusal is the request's fault, Stripe not
+/// having the id is not found, and a failed call or license is an issue.
+fn attach_http_error(error: AttachError) -> HttpError {
     match error {
-        AttachError::Refused(refusal) => api_error(ErrorCode::PlanAttachRefused, refusal),
-        error @ AttachError::NotFound(_) => api_error(ErrorCode::SubscriptionNotFound, error),
-        AttachError::Billing(error) => issue_error(
-            "Failed to attach subscription",
-            &format!("Failed to attach subscription to organization ({organization})."),
-            error,
-        ),
+        AttachError::Refused(refusal) => {
+            let http_error = api_error(ErrorCode::PlanAttachRefused, &refusal);
+            with_billing_cause(http_error, &refusal.into())
+        },
+        AttachError::NotFound(error) => {
+            let http_error = api_error(
+                ErrorCode::SubscriptionNotFound,
+                "Stripe has no such subscription or checkout session",
+            );
+            with_billing_cause(http_error, &error)
+        },
+        AttachError::Billing(error) => {
+            let http_error = issue_error(
+                "Failed to attach subscription",
+                "Failed to attach subscription to an organization.",
+                "The billing provider could not read or change the subscription",
+            );
+            with_billing_cause(http_error, &error)
+        },
         AttachError::License(error) => issue_error(
             "Failed to sign license",
-            &format!(
-                "Failed to sign license for subscription attached to organization ({organization})."
-            ),
+            "Failed to sign license for subscription attached to an organization.",
             error,
         ),
     }
+}
+
+/// The error for a request that needs to know what a plan's subscription is now, which failed with
+/// `error`.
+fn billing_unavailable(error: &BillingError) -> HttpError {
+    let http_error = service_unavailable_error(
+        ErrorCode::BillingUnavailable,
+        "The billing provider could not read the plan's subscription",
+    );
+    with_billing_cause(http_error, error)
 }
 
 /// Refuse a subscription that a plan row already holds, as a Bencher Cloud plan or as a
@@ -536,7 +557,7 @@ pub(crate) async fn refuse_enterprise_delete(
     let plan = biller
         .plan_level_status(plan_id)
         .await
-        .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
+        .map_err(|e| billing_unavailable(&e))?;
     if delete_ends_a_contract(plan) {
         Err(api_error(
             ErrorCode::EnterprisePlanLocked,
@@ -584,7 +605,7 @@ async fn prune_or_conflict_existing_plan(
         (None, Some(licensed_plan_id)) => biller.licensed_plan_status(licensed_plan_id).await,
         (None, None) => return Err(plan_conflict(query_organization, query_plan.clone())),
     }
-    .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
+    .map_err(|e| billing_unavailable(&e))?;
 
     if subscription_is_live(status) {
         // Still live in Stripe (active, trialing, or dunning): block, so we never orphan a
@@ -754,7 +775,7 @@ async fn delete_plan(
             let status = biller
                 .metered_plan_status(metered_plan_id)
                 .await
-                .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
+                .map_err(|e| billing_unavailable(&e))?;
             if subscription_is_live(status) {
                 biller
                     .cancel_metered_subscription(metered_plan_id)
@@ -770,7 +791,7 @@ async fn delete_plan(
             let status = biller
                 .licensed_plan_status(licensed_plan_id)
                 .await
-                .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
+                .map_err(|e| billing_unavailable(&e))?;
             if subscription_is_live(status) {
                 biller
                     .cancel_licensed_subscription(licensed_plan_id)
@@ -808,8 +829,8 @@ fn refuse_self_serve_cancel(level: PlanLevel) -> Result<(), HttpError> {
 
 #[cfg(test)]
 mod tests {
-    use bencher_billing::{AttachError, AttachRefusal, BillingError};
-    use bencher_json::{OrganizationUuid, PlanLevel, PlanStatus};
+    use bencher_billing::{AttachError, AttachRefusal, BillingCause};
+    use bencher_json::{PlanLevel, PlanStatus};
 
     use super::{
         attach_http_error, delete_ends_a_contract, refuse_self_serve_cancel, subscription_is_live,
@@ -863,19 +884,14 @@ mod tests {
     // session that Stripe does not have is not a 404, or a failed Stripe call is not a 500.
     #[test]
     fn attach_http_error_maps_each_error() {
-        let organization = OrganizationUuid::new();
-        let status = |error| attach_http_error(error, organization).status_code.as_u16();
+        let status = |error| attach_http_error(error).status_code.as_u16();
+        let cause = || BillingCause::PriceNotFound("default".to_owned()).into();
         assert_eq!(
             status(AttachError::Refused(AttachRefusal::NoBareMetal)),
             400
         );
-        assert_eq!(status(AttachError::NotFound("sub_missing".to_owned())), 404);
-        assert_eq!(
-            status(AttachError::Billing(BillingError::PriceNotFound(
-                "default".to_owned()
-            ))),
-            500
-        );
+        assert_eq!(status(AttachError::NotFound(cause())), 404);
+        assert_eq!(status(AttachError::Billing(cause())), 500);
     }
 
     #[test]

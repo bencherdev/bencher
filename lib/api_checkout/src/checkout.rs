@@ -11,7 +11,7 @@ use bencher_schema::{
     context::ApiContext,
     error::{ErrorCode, api_error, issue_error, with_token_hint},
     model::{
-        organization::QueryOrganization,
+        organization::{QueryOrganization, plan::with_billing_cause},
         user::auth::{AuthUser, BearerToken},
     },
 };
@@ -92,10 +92,14 @@ async fn checkouts_post_inner(
         )
         .await
         .map_err(|e| {
-            issue_error(
+            let http_error = issue_error(
                 "Failed to create checkout session",
-                &format!("Failed to create checkout session for {customer:?} using {price_name}."),
-                e,
-            )
+                &format!(
+                    "Failed to create checkout session for organization ({}) using {price_name}.",
+                    query_organization.id
+                ),
+                "The billing provider could not open the checkout",
+            );
+            with_billing_cause(http_error, &e)
         })
 }
