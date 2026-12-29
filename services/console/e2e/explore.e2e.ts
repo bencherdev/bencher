@@ -1709,11 +1709,10 @@ test("blank Explore passes axe in both themes", async ({ page }) => {
 	);
 });
 
-// Kills a source line, from an alert or from a report, whose link reads only
-// by its color or fails a contrast or a name in either theme.
-test("Explore opened from an alert or a report passes axe in both themes", async ({
+// Kills a source line, from an alert, whose link reads only by its color or
+// fails a contrast or a name in either theme.
+test("Explore opened from an alert passes axe in both themes", async ({
 	page,
-	request,
 }) => {
 	await axeInBothThemes(
 		page,
@@ -1730,7 +1729,14 @@ test("Explore opened from an alert or a report passes axe in both themes", async
 				.getByRole("link", { name: /^blake3 / })
 				.click(),
 	);
+});
 
+// Kills a source line, from a report, whose link reads only by its color or
+// fails a contrast or a name in either theme.
+test("Explore opened from a report passes axe in both themes", async ({
+	page,
+	request,
+}) => {
 	const response = await request.get(
 		`${seed.api_url}/v0/projects/${hashbrown.slug}/reports?branch=main&testbed=ubuntu-latest&per_page=1`,
 		{ headers: { Authorization: `Bearer ${seed.member.key}` } },

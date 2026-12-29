@@ -141,12 +141,13 @@ test.describe("on a phone", () => {
 	});
 });
 
-test("axe finds nothing on a changepoint with a profile diff, or with one side alone", async ({
-	page,
-}) => {
-	for (const changepoint of [changepoints.both, changepoints.evicted]) {
+for (const [name, changepoint] of [
+	["a profile diff", changepoints.both],
+	["one side alone", changepoints.evicted],
+] as const) {
+	test(`axe finds nothing on a changepoint with ${name}`, async ({ page }) => {
 		await axeInBothThemes(page, pageOf(changepoint, "#profile"), () =>
 			expect(graph(page)).toBeInViewport(),
 		);
-	}
-});
+	});
+}
