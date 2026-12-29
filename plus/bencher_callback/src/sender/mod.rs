@@ -111,6 +111,9 @@ pub enum CallbackFailure {
     /// Every attempt was a timeout, a connection error, 408, a 5xx, or a rate limit.
     #[display("exhausted")]
     Exhausted,
+    /// Its time to be sent ran out.
+    #[display("expired")]
+    Expired,
     /// The receiver answered with a status no retry can change.
     #[display("refused")]
     Refused,

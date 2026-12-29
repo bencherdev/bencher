@@ -5,6 +5,7 @@
 Optional: Gibt eine Callback-URL für einen abgelösten [Bare-Metal-Job][job] an.
 Die URL muss `https` verwenden.
 Die Organisation dieses Projekts muss einen aktiven [Bencher Plus-Plan][pricing] haben.
+Ein Callback, der nicht innerhalb von 24 Stunden nach dem Ende des Jobs zugestellt wird, schlägt fehl.
 
 Um Anfrage-Header anzugeben, verwenden Sie [die Option `--callback-header`](#--callback-header-name-value).
 Um den Anfragetext anzugeben, verwenden Sie [die Option `--callback-body`](#--callback-body-json).

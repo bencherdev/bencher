@@ -923,6 +923,15 @@ pub fn insert_pending_callback_with_body(
         .expect("Failed to insert the callback");
 }
 
+/// Set when a job ended, as the write that ends a job does.
+#[expect(clippy::expect_used, reason = "test helper")]
+pub fn set_job_completed(server: &TestServer, job_uuid: JobUuid, completed: DateTime) {
+    diesel::update(schema::job::table.filter(schema::job::uuid.eq(job_uuid)))
+        .set(schema::job::completed.eq(completed))
+        .execute(&mut server.db_conn())
+        .expect("Failed to set when the job ended");
+}
+
 /// The stored state of a job's callback.
 #[expect(clippy::expect_used, reason = "test helper")]
 pub fn callback_state(server: &TestServer, job_uuid: JobUuid) -> JobCallbackState {
@@ -936,7 +945,8 @@ pub fn callback_state(server: &TestServer, job_uuid: JobUuid) -> JobCallbackStat
 #[expect(clippy::expect_used, reason = "test helper")]
 pub async fn assert_one_callback(server: &TestServer, job_uuid: JobUuid, status: &str) {
     let request = one_delivered_callback(server, job_uuid).await;
-    let (report_uuid, project_uuid, project_slug): (
+    let (completed, report_uuid, project_uuid, project_slug): (
+        Option<DateTime>,
         ReportUuid,
         bencher_json::ProjectUuid,
         ProjectSlug,
@@ -944,12 +954,14 @@ pub async fn assert_one_callback(server: &TestServer, job_uuid: JobUuid, status:
         .inner_join(schema::report::table.inner_join(schema::project::table))
         .filter(schema::job::uuid.eq(job_uuid))
         .select((
+            schema::job::completed,
             schema::report::uuid,
             schema::project::uuid,
             schema::project::slug,
         ))
         .first(&mut server.db_conn())
         .expect("Failed to get the job's report and project");
+    assert!(completed.is_some(), "the job stored when it ended");
     let body: serde_json::Value =
         serde_json::from_str(&request.body).expect("The callback body is JSON");
     assert_eq!(

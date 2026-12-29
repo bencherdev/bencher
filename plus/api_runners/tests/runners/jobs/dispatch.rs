@@ -72,7 +72,7 @@ use super::{
         TEST_SOURCE_IP, WsStream, assert_one_callback, associate_runner_spec, connect_channel_ws,
         create_runner, create_sibling_report, create_test_report, get_project_id, get_runner_id,
         insert_pending_callback, insert_test_spec, recv_server_msg, runner_metadata,
-        send_runner_msg, set_job_status,
+        send_runner_msg, set_job_completed, set_job_status,
     },
     counters::restart_before_the_last_write,
     get_status,
@@ -4616,6 +4616,7 @@ impl Lab {
         self.run_until_stopped(&mut runner, Stop::BeforeCompleted)
             .await;
         set_job_status(&self.server, job, JobStatus::Completed);
+        set_job_completed(&self.server, job, self.server.context().clock.now());
         let (_, written) = RESTART_VALUES
             .split_last()
             .expect("A restart test runs its job");

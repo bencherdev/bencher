@@ -298,7 +298,7 @@ pub struct JsonNewRunJob {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdate: Option<DateTime>,
     /// An HTTP request to send once the job finishes, only for a claimed project of an organization
-    /// with a Bencher Plus plan
+    /// with a Bencher Plus plan. A callback not delivered within 24 hours of the job's end fails
     #[serde(skip_serializing_if = "Option::is_none")]
     pub callback: Option<JsonNewCallback>,
     /// For a detached run on GitHub Actions in the project's linked repository, Bencher posts the

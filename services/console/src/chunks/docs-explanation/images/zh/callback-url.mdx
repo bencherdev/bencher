@@ -5,6 +5,7 @@
 可选：为分离的[裸机 Job][job]指定回调 URL。
 URL 必须使用 `https`。
 该项目所属的组织必须拥有有效的 [Bencher Plus 计划][pricing]。
+如果回调在 Job 结束后 24 小时内未送达，则该回调失败。
 
 要指定请求头，请使用 [`--callback-header` 选项](#--callback-header-name-value)。
 要指定请求正文，请使用 [`--callback-body` 选项](#--callback-body-json)。
