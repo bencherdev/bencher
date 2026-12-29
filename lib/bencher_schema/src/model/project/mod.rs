@@ -29,7 +29,9 @@ use crate::{
         sql::last_insert_rowid,
     },
     model::{
-        organization::{GetOrInsertOrganization, QueryOrganization},
+        organization::{
+            GetOrInsertOrganization, QueryOrganization, organization_role::QueryOrganizationRole,
+        },
         user::{UserId, actor::ApiActor, auth::AuthUser, public::PublicUser},
     },
     schema::{self, project as project_table},
@@ -454,13 +456,17 @@ impl QueryProject {
             .map_err(|e| api_error(ErrorCode::PermissionDenied, e))
     }
 
-    /// Insert the project, and connect the user to it as a `Maintainer`.
+    /// Insert the project, and connect the user to it as a `Maintainer`, unless they do not belong
+    /// to its organization, such as a server admin: a project role alone grants its project.
     fn insert_with_maintainer(
         conn: &mut DbConnection,
         insert_project: &InsertProject,
         user_id: UserId,
     ) -> diesel::QueryResult<ProjectId> {
         let id = Self::insert(conn, insert_project)?;
+        if !QueryOrganizationRole::exists(conn, user_id, insert_project.organization_id)? {
+            return Ok(id);
+        }
         let timestamp = DateTime::now();
         let insert_proj_role = InsertProjectRole {
             user_id,

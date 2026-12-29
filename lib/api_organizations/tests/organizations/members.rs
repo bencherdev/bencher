@@ -7,13 +7,15 @@
 
 use bencher_api_tests::{
     TestOrg, TestServer, TestUser,
-    helpers::{assert_database_locked, grant_project_role, user_organizations},
+    helpers::{
+        assert_database_locked, grant_organization_role, grant_project_role, user_organizations,
+    },
 };
 use bencher_json::{
     InviteSecret, JsonMembers, OrganizationUuid, UserUuid,
     organization::member::{JsonNewMember, OrganizationRole},
 };
-use bencher_rbac::project::Role;
+use bencher_rbac::{organization, project::Role};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::{Method, StatusCode};
@@ -363,6 +365,34 @@ async fn removed_member_keeps_no_project_role() {
         let status = send(&server, user, Method::PATCH, &path, Some(&still)).await;
         assert_eq!(status, StatusCode::OK, "{path}");
     }
+}
+
+// POST /v0/organizations/{organization}/projects - only a member of the organization gets a role on
+// the project they create: its Leader does, and a server admin does once they are a Member of it, but
+// not before. Neither does a Leader whose own removal landed after the check of their permission, on
+// the writer.
+// Kills a create that gives a project role to a user outside the organization, and one that gives it
+// to a Leader alone.
+#[tokio::test]
+async fn only_a_member_gets_a_role_on_the_project_they_create() {
+    let server = TestServer::new().await;
+    let admin = server.signup("Admin", "createroleadmin@example.com").await;
+    let leader = server
+        .signup("Leader", "createroleleader@example.com")
+        .await;
+    let org = server.create_org(&leader, "Create Role Org").await;
+
+    let _made = server.create_project(&admin, &org, "Admin Made").await;
+    assert_eq!(project_roles(&server, &admin), 0);
+    grant_organization_role(&server, &admin, &org, organization::Role::Member);
+    let _made = server.create_project(&admin, &org, "Member Made").await;
+    assert_eq!(project_roles(&server, &admin), 1);
+    let _made = server.create_project(&leader, &org, "Leader Made").await;
+    assert_eq!(project_roles(&server, &leader), 1);
+
+    server.remove_after_the_check(&leader).await;
+    let _made = server.create_project(&leader, &org, "Made Late").await;
+    assert_eq!(project_roles(&server, &leader), 1);
 }
 
 // DELETE /v0/organizations/{organization}/members/{user} - a removed member's pending invitations
