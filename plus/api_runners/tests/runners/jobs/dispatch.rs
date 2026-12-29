@@ -4876,7 +4876,8 @@ impl Lab {
         };
         let version = ReportBmfVersion::job(report.bmf_version, None);
         let log = slog::Logger::root(slog::Discard, slog::o!());
-        let mut report_results = ReportResults::new(&report, branch_id, organization_id);
+        let now = self.server.context().clock.now();
+        let mut report_results = ReportResults::new(&report, now, branch_id, organization_id);
         // A job's report is queued for the changepoint task only once it is whole.
         report_results.queue_each_iteration = false;
         report_results

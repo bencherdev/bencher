@@ -4,7 +4,8 @@
     reason = "integration test file"
 )]
 //! The memory that a report takes follows its limits: its results take what it stores, not how much
-//! its payloads hold, and the histories of its lines take what its checks may compare.
+//! its payloads hold, and the histories of its lines take what its checks may compare, also while they
+//! are read.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -12,7 +13,7 @@ use std::{
 };
 
 use bencher_json::{
-    BmfVersion, DateTime, MetricName, ModelTest, ReportUuid, ThresholdUuid,
+    BmfVersion, DateTime, MetricName, ModelTest, ReportUuid, SampleSize, ThresholdUuid,
     project::report::{Adapter, Iteration, JsonFold, JsonReportSettings, MAX_CHECK_RESULTS},
 };
 use bencher_schema::{
@@ -125,38 +126,15 @@ fn the_histories_of_a_report_take_16_bytes_for_each_value() {
     let report = schema::report::table
         .first::<QueryReport>(&mut conn)
         .unwrap();
-    let detector = Detector {
-        head_id: report.head_id,
-        testbed_id: report.testbed_id,
-        spec_id: None,
-        measure_id: id(&mut conn, 1),
-        threshold: Threshold {
-            id: id(&mut conn, 1),
-            uuid: ThresholdUuid::default(),
-            project_id: ProjectId::default(),
-            parameters: None,
-            metric: MetricName::value(),
-            model: ThresholdModel {
-                id: ModelId::default(),
-                test: ModelTest::Iqr,
-                min_sample_size: None,
-                max_sample_size: None,
-                window: None,
-                lower_boundary: None,
-                upper_boundary: None,
-            },
-        },
-        family: None,
-    };
+    let detector = detector(&mut conn, &report, None);
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    let benchmark_id = id(&mut conn, 1);
 
-    let mut histories = Histories::new(&report, most_comparisons);
+    let mut histories = Histories::new(&report, DateTime::TEST, most_comparisons);
     let before = HELD.load(Ordering::Relaxed);
     for line in 1..=LINES + 1 {
         let variant_id = id(&mut conn, line);
         let history = histories
-            .next_check(&log, &mut conn, &detector, benchmark_id, variant_id)
+            .next_check(&log, &mut conn, &detector, variant_id)
             .unwrap();
         let compared = history.map(|history| {
             let compared = history.results().data.len();
@@ -171,6 +149,70 @@ fn the_histories_of_a_report_take_16_bytes_for_each_value() {
     // statement.
     let most = 16 * most_comparisons + (1 << 14);
     assert!(held <= most, "{held} bytes are held, not {most}");
+}
+
+/// The history of a line is read in the memory of twice the results that a check compares with, also
+/// when a version has many more, which all tie.
+///
+/// Kills: a read that holds all results of a version before it chooses the newest.
+#[test]
+fn a_history_is_read_in_memory_for_twice_its_results() {
+    const COMPARED: u32 = 1 << 8;
+    let results = 1 << 14;
+    let mut conn = tied_reports(1, results);
+    let report = schema::report::table
+        .first::<QueryReport>(&mut conn)
+        .unwrap();
+    let max_sample_size = SampleSize::try_from(COMPARED).unwrap();
+    let detector = detector(&mut conn, &report, Some(max_sample_size));
+    let log = slog::Logger::root(slog::Discard, slog::o!());
+    let variant_id = id(&mut conn, 1);
+
+    let mut histories = Histories::new(&report, DateTime::TEST, usize::MAX);
+    let before = HELD.load(Ordering::Relaxed);
+    MOST_HELD.store(before, Ordering::Relaxed);
+    let history = histories
+        .next_check(&log, &mut conn, &detector, variant_id)
+        .unwrap();
+    let compared = history.map(|history| history.results().data.len());
+    let most = MOST_HELD.load(Ordering::Relaxed) - before;
+
+    let expected = usize::try_from(COMPARED).unwrap();
+    assert_eq!(compared, Some(expected));
+    // A result is read with what orders it, in 32 bytes, and the connection caches the statements.
+    let limit = 2 * expected * 32 + (1 << 14);
+    assert!(most <= limit, "{most} bytes were held, not {limit}");
+}
+
+/// A threshold on the first measure of the report.
+fn detector(
+    conn: &mut SqliteConnection,
+    report: &QueryReport,
+    max_sample_size: Option<SampleSize>,
+) -> Detector {
+    Detector {
+        head_id: report.head_id,
+        testbed_id: report.testbed_id,
+        spec_id: None,
+        measure_id: id(conn, 1),
+        threshold: Threshold {
+            id: id(conn, 1),
+            uuid: ThresholdUuid::default(),
+            project_id: ProjectId::default(),
+            parameters: None,
+            metric: MetricName::value(),
+            model: ThresholdModel {
+                id: ModelId::default(),
+                test: ModelTest::Iqr,
+                min_sample_size: None,
+                max_sample_size,
+                window: None,
+                lower_boundary: None,
+                upper_boundary: None,
+            },
+        },
+        family: None,
+    }
 }
 
 /// A database with a report to check and `others` more, each of these with 1 result on every line,

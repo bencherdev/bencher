@@ -4,12 +4,12 @@ use std::{
 };
 
 use bencher_boundary::MetricsData;
-use bencher_json::{MetricName, Window, project::report::Iteration};
-use chrono::offset::Utc;
+use bencher_json::{DateTime, MetricName, Window, project::report::Iteration};
 use diesel::{
-    QueryResult, RunQueryDsl,
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, QueryResult, RunQueryDsl,
+    connection::DefaultLoadingMode,
     query_builder::{AstPass, Query, QueryFragment, QueryId},
-    sql_types::{BigInt, Double, Integer, Text},
+    sql_types::{BigInt, Double, Integer, Nullable, Text},
     sqlite::Sqlite,
 };
 use dropshot::HttpError;
@@ -21,7 +21,6 @@ use crate::{
     error::{ErrorCode, api_error},
     model::{
         project::{
-            benchmark::BenchmarkId,
             branch::{head::HeadId, version::VersionId},
             measure::MeasureId,
             report::{QueryReport, ReportId, whole_report},
@@ -31,7 +30,23 @@ use crate::{
         },
         spec::SpecId,
     },
+    schema,
 };
+
+/// The most reports that a read walks without a look at how many results its line has.
+const FIRST_WALK: usize = 1 << 7;
+
+/// The most reports that a read walks for each result that its line has.
+const REPORTS_PER_RESULT: usize = 1 << 2;
+
+/// The results wanted for each spare report that a read plans to walk, as a line misses from some.
+const RESULTS_PER_SPARE_REPORT: usize = 1 << 3;
+
+/// The most results that a read of the branch wants for SQLite to be the one that orders them.
+const ORDERED_BY_SQLITE: usize = 1 << 7;
+
+/// The most results that a read holds for each one that it wants, when it orders them itself.
+const HELD_PER_RESULT: usize = 1 << 1;
 
 /// The history of each line that a report checks, which it reads once for each threshold.
 ///
@@ -42,18 +57,21 @@ pub struct Histories {
     report: OwnReport,
     /// How many more values the checks may compare, or `None` once one did not fit.
     left: Option<usize>,
+    walk: Walk,
     lines: HashMap<(ThresholdId, VariantId), History>,
 }
 
 impl Histories {
-    pub fn new(report: &QueryReport, most_comparisons: usize) -> Self {
+    pub fn new(report: &QueryReport, now: DateTime, most_comparisons: usize) -> Self {
         Self {
             report: OwnReport {
                 id: report.id,
                 version_id: report.version_id,
                 start_time: report.start_time.timestamp(),
+                now: now.timestamp(),
             },
             left: Some(most_comparisons),
+            walk: Walk::default(),
             lines: HashMap::new(),
         }
     }
@@ -65,7 +83,6 @@ impl Histories {
         log: &Logger,
         conn: &mut DbConnection,
         detector: &Detector,
-        benchmark_id: BenchmarkId,
         variant_id: VariantId,
     ) -> Result<Option<&mut History>, HttpError> {
         let Some(left) = self.left else {
@@ -77,9 +94,9 @@ impl Histories {
                 log,
                 conn,
                 self.report,
+                &mut self.walk,
                 left,
                 detector,
-                benchmark_id,
                 variant_id,
             )?),
         };
@@ -101,6 +118,8 @@ struct OwnReport {
     id: ReportId,
     version_id: VersionId,
     start_time: i64,
+    /// When it is checked, which is where the window of each model ends.
+    now: i64,
 }
 
 /// The newest results of a line, which a threshold compares the next one with.
@@ -117,28 +136,29 @@ impl History {
         log: &Logger,
         conn: &mut DbConnection,
         report: OwnReport,
+        walk: &mut Walk,
         left: usize,
         detector: &Detector,
-        benchmark_id: BenchmarkId,
         variant_id: VariantId,
     ) -> Result<Self, HttpError> {
         let model = &detector.threshold.model;
-        let start_time = model.window.and_then(|window| window_start(log, window));
+        let start_time = model
+            .window
+            .and_then(|window| window_start(log, report.now, window));
         let limit = model.history_limit();
         let rows = HistoryQuery {
             report_id: report.id,
             head_id: detector.head_id,
             testbed_id: detector.testbed_id,
-            benchmark_id,
             variant_id,
             measure_id: detector.measure_id,
             metric_name: detector.threshold.metric.clone(),
             spec_id: detector.spec_id,
             start_time,
             // 1 more than may still be compared, which tells a history that does not fit.
-            limit: i64::try_from(limit.min(left.saturating_add(1))).unwrap_or(i64::MAX),
+            limit: limit.min(left.saturating_add(1)),
         }
-        .load::<HistoryRow>(conn)
+        .read(conn, walk)
         .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
 
         Ok(Self {
@@ -175,8 +195,7 @@ impl History {
 }
 
 /// When the window of a model starts.
-fn window_start(log: &Logger, window: Window) -> Option<i64> {
-    let now = Utc::now().timestamp();
+fn window_start(log: &Logger, now: i64, window: Window) -> Option<i64> {
     let start_time = now.checked_sub(window.into());
     if start_time.is_none() {
         debug_assert!(false, "window > i64::MIN");
@@ -238,55 +257,254 @@ struct HistoryQuery {
     report_id: ReportId,
     head_id: HeadId,
     testbed_id: TestbedId,
-    benchmark_id: BenchmarkId,
     variant_id: VariantId,
     measure_id: MeasureId,
     metric_name: MetricName,
     spec_id: Option<SpecId>,
     start_time: Option<i64>,
-    limit: i64,
+    limit: usize,
 }
 
-impl Query for HistoryQuery {
+impl HistoryQuery {
+    /// Walk the branch from its newest version for as long as the line has enough results for that,
+    /// and otherwise read these instead. So a read costs in proportion to the reports of the branch
+    /// or to the results of the line, whichever are fewer.
+    ///
+    /// The first read of a report also counts what it plans to walk. The limit can be another one for
+    /// each read, so all whose limits round up to the same power of 2 share the count.
+    fn read(&self, conn: &mut DbConnection, walk: &mut Walk) -> QueryResult<Vec<HistoryRow>> {
+        let mut rows = Vec::new();
+        let mut newest = None;
+        let mut walked = 0;
+        let planned = self.limit.next_power_of_two();
+        let mut next = FIRST_WALK.max(planned + planned.div_euclid(RESULTS_PER_SPARE_REPORT));
+        loop {
+            let Stretch { reports, after } =
+                walk.stretch(conn, self.head_id, self.testbed_id, newest, next)?;
+            walked += reports;
+            let few = walked.div_euclid(REPORTS_PER_RESULT);
+            if walked > FIRST_WALK && !self.line_has_more(conn, few)? {
+                return self.newest_of(conn, Start::Line, self.limit);
+            }
+
+            let start = Start::Branch { newest, after };
+            rows.extend(self.newest_of(conn, start, self.limit - rows.len())?);
+            if after.is_none() || rows.len() == self.limit {
+                return Ok(rows);
+            }
+            newest = after;
+            next = walked;
+        }
+    }
+
+    /// Whether the line has more results than this, on all branches and testbeds together.
+    fn line_has_more(&self, conn: &mut DbConnection, results: usize) -> QueryResult<bool> {
+        schema::report_benchmark::table
+            .filter(schema::report_benchmark::variant_id.eq(self.variant_id))
+            // The newest are on the pages that the history is read from next.
+            .order(schema::report_benchmark::report_id.desc())
+            .select(schema::report_benchmark::report_id)
+            .offset(to_i64(results))
+            .first::<ReportId>(conn)
+            .optional()
+            .map(|report_id| report_id.is_some())
+    }
+
+    /// The newest results among those that a statement finds, in order.
+    fn newest_of(
+        &self,
+        conn: &mut DbConnection,
+        start: Start,
+        limit: usize,
+    ) -> QueryResult<Vec<HistoryRow>> {
+        // SQLite drops early what is too old, but sorts each version on its own, which costs more than
+        // 1 sort of them all.
+        if limit > ORDERED_BY_SQLITE
+            && matches!(start, Start::Branch { .. })
+            && let Some(rows) = self.newest_by_version(conn, start, limit)?
+        {
+            return Ok(rows);
+        }
+        let statement = HistoryStatement {
+            query: self,
+            start,
+            limit: Some(to_i64(limit)),
+        };
+        statement.load(conn)
+    }
+
+    /// The newest results of a walk, or `None` when their versions have more than a read may hold.
+    fn newest_by_version(
+        &self,
+        conn: &mut DbConnection,
+        start: Start,
+        limit: usize,
+    ) -> QueryResult<Option<Vec<HistoryRow>>> {
+        let mut rows: Vec<HistoryRow> = Vec::new();
+        let statement = HistoryStatement {
+            query: self,
+            start,
+            limit: None,
+        };
+        for row in statement.load_iter::<HistoryRow, DefaultLoadingMode>(conn)? {
+            let row = row?;
+            if rows.len() >= limit {
+                if rows
+                    .last()
+                    .is_none_or(|last| last.version_id > row.version_id)
+                {
+                    break;
+                }
+                if rows.len() >= limit.saturating_mul(HELD_PER_RESULT) {
+                    return Ok(None);
+                }
+            }
+            rows.push(row);
+        }
+        rows.sort_unstable_by_key(|row| {
+            let newest = (row.version_id, row.start_time, row.iteration.0);
+            (Reverse(newest), row.report_id)
+        });
+        rows.truncate(limit);
+        Ok(Some(rows))
+    }
+}
+
+/// How the reads of a report walk its branch: each stretch by the version it starts at, or `None` for
+/// the newest, and by how many reports it may have.
+#[derive(Debug, Default)]
+struct Walk {
+    stretches: HashMap<(Option<VersionId>, usize), Stretch>,
+}
+
+/// Versions of a branch that follow each other, with all of their reports on the testbed.
+#[derive(Debug, Clone, Copy)]
+struct Stretch {
+    /// How many reports are walked, where a version without one counts as 1.
+    reports: usize,
+    /// The first version that is too much, or `None` at the end of the branch.
+    after: Option<VersionId>,
+}
+
+impl Walk {
+    fn stretch(
+        &mut self,
+        conn: &mut DbConnection,
+        head_id: HeadId,
+        testbed_id: TestbedId,
+        newest: Option<VersionId>,
+        most: usize,
+    ) -> QueryResult<Stretch> {
+        #[derive(diesel::QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = BigInt)]
+            reports: i64,
+            #[diesel(sql_type = Nullable<Integer>)]
+            oldest: Option<VersionId>,
+        }
+
+        let entry = match self.stretches.entry((newest, most)) {
+            Entry::Occupied(entry) => return Ok(*entry.get()),
+            Entry::Vacant(entry) => entry,
+        };
+        let Row { reports, oldest } = diesel::sql_query(
+            "SELECT count(*) AS reports, min(version_id) AS oldest FROM ( \
+                SELECT head_version.version_id FROM head_version \
+                LEFT JOIN report ON report.version_id = head_version.version_id \
+                    AND report.testbed_id = ? \
+                WHERE head_version.head_id = ? AND head_version.version_id <= coalesce(?, ?) \
+                ORDER BY head_version.version_id DESC LIMIT ? \
+            )",
+        )
+        .bind::<Integer, _>(testbed_id)
+        .bind::<Integer, _>(head_id)
+        .bind::<Nullable<Integer>, _>(newest)
+        .bind::<Integer, _>(i32::MAX)
+        .bind::<BigInt, _>(to_i64(most.saturating_add(1)))
+        .get_result(conn)?;
+        let reports = usize::try_from(reports).unwrap_or(usize::MAX);
+        Ok(*entry.insert(Stretch {
+            reports: reports.min(most),
+            after: oldest.filter(|_| reports > most),
+        }))
+    }
+}
+
+fn to_i64(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// 1 statement of a read.
+struct HistoryStatement<'q> {
+    query: &'q HistoryQuery,
+    start: Start,
+    /// How many of the newest results it gives, in order, or `None` for all of them by version only.
+    limit: Option<i64>,
+}
+
+/// Where a statement starts, which decides what it costs.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    /// At the versions of the branch, from `newest` as far as `after`, which is left out.
+    Branch {
+        newest: Option<VersionId>,
+        after: Option<VersionId>,
+    },
+    /// At all results of the line.
+    Line,
+}
+
+impl Query for HistoryStatement<'_> {
     type SqlType = (Double, Integer, BigInt, Integer, Integer);
 }
 
-impl QueryId for HistoryQuery {
+impl QueryId for HistoryStatement<'_> {
     type QueryId = ();
     // The optional filters change the SQL, so the prepared statement cache has to key
     // on the text it builds rather than on this type.
     const HAS_STATIC_QUERY_ID: bool = false;
 }
 
-impl<Conn> RunQueryDsl<Conn> for HistoryQuery {}
+impl<Conn> RunQueryDsl<Conn> for HistoryStatement<'_> {}
 
-impl QueryFragment<Sqlite> for HistoryQuery {
+impl QueryFragment<Sqlite> for HistoryStatement<'_> {
     fn walk_ast<'b>(&'b self, mut pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
         let Self {
+            query,
+            start,
+            limit,
+        } = self;
+        let HistoryQuery {
             report_id,
             head_id,
             testbed_id,
-            benchmark_id,
             variant_id,
             measure_id,
             metric_name,
             spec_id,
             start_time,
-            limit,
-        } = self;
+            limit: _,
+        } = query;
         pass.push_sql(
             "SELECT metric.value, head_version.version_id, report.start_time, report_benchmark.iteration, report.id \
-             FROM head_version \
-             CROSS JOIN report \
-             CROSS JOIN report_benchmark INDEXED BY index_report_benchmark_variant_report \
-             CROSS JOIN metric \
-             WHERE head_version.head_id = ",
+             FROM ",
         );
+        pass.push_sql(match start {
+            Start::Branch { .. } => {
+                "head_version \
+                 CROSS JOIN report \
+                 CROSS JOIN report_benchmark INDEXED BY index_report_benchmark_variant_report"
+            },
+            Start::Line => {
+                "report_benchmark INDEXED BY index_report_benchmark_variant_report \
+                 CROSS JOIN report \
+                 CROSS JOIN head_version"
+            },
+        });
+        pass.push_sql(" CROSS JOIN metric WHERE head_version.head_id = ");
         pass.push_bind_param::<Integer, _>(head_id)?;
         pass.push_sql(" AND report.testbed_id = ");
         pass.push_bind_param::<Integer, _>(testbed_id)?;
-        pass.push_sql(" AND report_benchmark.benchmark_id = ");
-        pass.push_bind_param::<Integer, _>(benchmark_id)?;
         pass.push_sql(" AND report_benchmark.variant_id = ");
         pass.push_bind_param::<Integer, _>(variant_id)?;
         pass.push_sql(" AND metric.measure_id = ");
@@ -306,33 +524,51 @@ impl QueryFragment<Sqlite> for HistoryQuery {
             pass.push_sql(" AND report.start_time >= ");
             pass.push_bind_param::<BigInt, _>(start_time)?;
         }
+        if let Start::Branch { newest, after } = start {
+            if let Some(newest) = newest {
+                pass.push_sql(" AND head_version.version_id <= ");
+                pass.push_bind_param::<Integer, _>(newest)?;
+            }
+            if let Some(after) = after {
+                pass.push_sql(" AND head_version.version_id > ");
+                pass.push_bind_param::<Integer, _>(after)?;
+            }
+        }
         pass.push_sql(" AND report.id <> ");
         pass.push_bind_param::<Integer, _>(report_id)?;
         pass.push_sql(" AND ");
         pass.push_sql(&whole_report("report.id"));
-        // Results that tie on all 3 come in the order of their reports, as SQLite walks them. With a
-        // 4th term for that, it would sort the whole history, and not stop at the limit.
-        pass.push_sql(
-            " ORDER BY head_version.version_id DESC, report.start_time DESC, report_benchmark.iteration DESC \
-             LIMIT ",
-        );
-        pass.push_bind_param::<BigInt, _>(limit)
+        pass.push_sql(" ORDER BY head_version.version_id DESC");
+        if let Some(limit) = limit {
+            // Results that tie on all 3 come in the order of their reports, as SQLite walks them. With
+            // a 4th term for that, it would sort the whole history, and not stop at the limit.
+            pass.push_sql(", report.start_time DESC, report_benchmark.iteration DESC LIMIT ");
+            pass.push_bind_param::<BigInt, _>(limit)?;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::{
+        cmp::Reverse,
+        num::NonZeroU32,
+        sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        },
+    };
 
     use bencher_json::{
         DateTime, MetricName, ModelTest, ParameterSet, SampleSize, ThresholdUuid, Window,
         project::report::Iteration,
     };
     use diesel::{
-        Connection as _, ExpressionMethods as _, IntoSql as _, QueryDsl as _, RunQueryDsl as _,
-        SqliteConnection,
-        connection::InstrumentationEvent,
+        ExpressionMethods as _, IntoSql as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
+        connection::SimpleConnection as _,
         sql_types::{BigInt, Double, Integer, Nullable},
+        sqlite::ProgressDecision,
     };
     use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
@@ -368,8 +604,10 @@ mod tests {
         },
     };
 
-    const FUTURE: i64 = 4_000_000_000;
-    const PAST: i64 = 1_000_000_000;
+    const NOW: i64 = 4_000_000_000;
+    const DAY: u32 = 86_400;
+    /// The second where the window of a day starts.
+    const DAY_START: i64 = NOW - 86_400;
 
     struct Fixture {
         conn: SqliteConnection,
@@ -379,6 +617,7 @@ mod tests {
         main_head: HeadId,
         feature_head: HeadId,
         testbed: TestbedId,
+        other_testbed: TestbedId,
         benchmark: BenchmarkId,
         variant: VariantId,
         measure: MeasureId,
@@ -491,13 +730,13 @@ mod tests {
 
         let test = DateTime::TEST.timestamp();
         // The oldest version's report starts last, so version order must win.
-        let r0 = seed.report(main.head_id, v0, testbed, FUTURE + 1);
+        let r0 = seed.report(main.head_id, v0, testbed, NOW + 1);
         let r1a = seed.report(main.head_id, v1, testbed, test);
         let r1b = seed.report(main.head_id, v1, testbed, test);
-        let r1c = seed.report(main.head_id, v1, testbed, FUTURE);
-        let r2f = seed.report(feature.head_id, v2_feature, testbed, FUTURE);
+        let r1c = seed.report(main.head_id, v1, testbed, NOW);
+        let r2f = seed.report(feature.head_id, v2_feature, testbed, NOW);
         let r2m = seed.report(main.head_id, v2_main, testbed, test);
-        let r2f_other_testbed = seed.report(feature.head_id, v2_feature, other_testbed, FUTURE);
+        let r2f_other_testbed = seed.report(feature.head_id, v2_feature, other_testbed, NOW);
         for report_id in [r0, r1a, r2f] {
             set_report_spec(seed.conn, report_id, spec);
         }
@@ -556,6 +795,7 @@ mod tests {
             main_head: main.head_id,
             feature_head: feature.head_id,
             testbed,
+            other_testbed,
             benchmark,
             variant,
             measure,
@@ -632,7 +872,8 @@ mod tests {
             .filter(schema::report::id.eq(report_id))
             .first::<QueryReport>(conn)
             .expect("Failed to get the report");
-        Histories::new(&report, most_comparisons)
+        let now = DateTime::try_from(NOW).expect("now");
+        Histories::new(&report, now, most_comparisons)
     }
 
     /// The history that the next check compares with, by the only threshold.
@@ -679,13 +920,7 @@ mod tests {
         };
         let log = slog::Logger::root(slog::Discard, slog::o!());
         histories
-            .next_check(
-                &log,
-                &mut fixture.conn,
-                &detector,
-                fixture.benchmark,
-                fixture.variant,
-            )
+            .next_check(&log, &mut fixture.conn, &detector, fixture.variant)
             .expect("Failed to read the history")
     }
 
@@ -693,7 +928,7 @@ mod tests {
     fn a_history_is_newest_version_first() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
-        let day = Some(86_400);
+        let day = Some(DAY);
 
         assert_eq!(
             history(&mut fixture, feature, false, None, None),
@@ -728,9 +963,9 @@ mod tests {
         assert_eq!(history(&mut fixture, main, true, day, Some(8)), [1.0]);
     }
 
-    /// Another report, newer than every one of main, with `count` results on the line, each with its
-    /// iteration as its value.
-    fn add_results(fixture: &mut Fixture, count: i32) {
+    /// Another report on a testbed, newer than every one of main, with `count` results on the line,
+    /// each with its iteration as its value.
+    fn add_results(fixture: &mut Fixture, testbed: TestbedId, count: i32) {
         let Fixture {
             conn,
             checked,
@@ -741,10 +976,11 @@ mod tests {
         } = fixture;
         diesel::sql_query(
             "INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, adapter, start_time, end_time, created) \
-            SELECT 'many', project_id, head_id, version_id, testbed_id, adapter, ?, end_time, created \
+            SELECT 'many', project_id, head_id, version_id, ?, adapter, ?, end_time, created \
             FROM report WHERE id = ?",
         )
-        .bind::<BigInt, _>(FUTURE)
+        .bind::<Integer, _>(testbed)
+        .bind::<BigInt, _>(NOW)
         .bind::<Integer, _>(*checked)
         .execute(conn)
         .expect("Failed to add the report");
@@ -777,8 +1013,9 @@ mod tests {
     #[test]
     fn a_history_is_at_most_the_newest_8_192_results() {
         let mut fixture = fixture();
-        add_results(&mut fixture, 8_200);
         let (checked, main) = (fixture.checked, fixture.main_head);
+        let testbed = fixture.testbed;
+        add_results(&mut fixture, testbed, 8_200);
 
         for (test, min, max, expected) in [
             (ModelTest::TTest, None, None, 8_192),
@@ -810,25 +1047,11 @@ mod tests {
     ///
     /// Kills: a check with exactly the values that are left that is skipped, or one with 1 more that
     /// is made, a check that costs nothing when it reads nothing, one with no values that ends the
-    /// checks, one that is made after the first that does not fit, and a read of far more than may
-    /// still be compared.
+    /// checks, and one that is made after the first that does not fit.
     #[test]
     fn the_checks_end_with_the_first_that_does_not_fit() {
         let mut fixture = fixture();
         let (checked, main) = (fixture.checked, fixture.main_head);
-        let limits = Arc::new(Mutex::new(Vec::new()));
-        let read = Arc::clone(&limits);
-        fixture
-            .conn
-            .set_instrumentation(move |event: InstrumentationEvent<'_>| {
-                if let InstrumentationEvent::StartQuery { query, .. } = event
-                    && let query = query.to_string()
-                    && query.contains("FROM head_version")
-                    && let Some((_, limit)) = query.trim_end_matches(']').rsplit_once(", ")
-                {
-                    read.lock().unwrap().push(limit.to_owned());
-                }
-            });
         let never = model(ModelTest::TTest, Some(8_193), None);
         let two = model(ModelTest::TTest, None, Some(2));
         let one = model(ModelTest::Static, None, None);
@@ -868,11 +1091,221 @@ mod tests {
                 assert_eq!(compared, expected, "threshold {threshold} of {most}");
             }
         }
-        assert_eq!(
-            *limits.lock().unwrap(),
-            ["10", "2", "1", "0", "9", "6"],
-            "how many results each read takes at most"
+    }
+
+    /// Where the reports of a branch are that have no result of the line.
+    #[derive(Debug, Clone, Copy)]
+    enum Quiet {
+        /// Each on a version of its own.
+        Versions,
+        /// All on 1 version, the newest of the branch.
+        OneVersion,
+        /// On another testbed, each on a version of its own.
+        AnotherTestbed,
+    }
+
+    /// Add `count` reports to main that are newer than each one it has.
+    fn add_quiet_reports(fixture: &mut Fixture, quiet: Quiet, count: i32) {
+        let testbed = match quiet {
+            Quiet::Versions | Quiet::OneVersion => fixture.testbed,
+            Quiet::AnotherTestbed => fixture.other_testbed,
+        };
+        let shared = matches!(quiet, Quiet::OneVersion);
+        let Fixture {
+            conn,
+            project,
+            main_head,
+            ..
+        } = fixture;
+        diesel::sql_query(
+            "INSERT INTO version (uuid, project_id, number) \
+            WITH RECURSIVE added (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM added WHERE n < ?) \
+            SELECT 'added-' || n, ?, 2 + n FROM added",
+        )
+        .bind::<Integer, _>(if shared { 1 } else { count })
+        .bind::<Integer, _>(*project)
+        .execute(conn)
+        .expect("Failed to add the versions");
+        diesel::sql_query(
+            "INSERT INTO head_version (head_id, version_id) \
+            SELECT ?, id FROM version WHERE uuid LIKE 'added-%'",
+        )
+        .bind::<Integer, _>(*main_head)
+        .execute(conn)
+        .expect("Failed to add the versions to the branch");
+        diesel::sql_query(
+            "INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, adapter, start_time, end_time, created) \
+            WITH RECURSIVE added (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM added WHERE n < ?) \
+            SELECT 'added-' || n, project_id, ?, version.id, ?, 0, ?, ?, ? \
+            FROM added INNER JOIN version ON version.uuid = 'added-' || iif(?, 1, n)",
+        )
+        .bind::<Integer, _>(count)
+        .bind::<Integer, _>(*main_head)
+        .bind::<Integer, _>(testbed)
+        .bind::<BigInt, _>(NOW)
+        .bind::<BigInt, _>(NOW)
+        .bind::<BigInt, _>(NOW)
+        .bind::<diesel::sql_types::Bool, _>(shared)
+        .execute(conn)
+        .expect("Failed to add the reports");
+    }
+
+    /// The line has `results` on another testbed, and none in the `reports` of its branch, so each
+    /// report is walked, and each result looked at, for nothing.
+    ///
+    /// Kills: a read that walks the whole branch for a line with few results, or that looks at all
+    /// results of a line for a branch with few reports, one that asks for more than it could still
+    /// save, a walk that counts versions and not the reports on them, or the other way around, one
+    /// that learns more of the branch than its reads need, and one that looks at the line too often.
+    #[test]
+    fn a_read_costs_as_much_as_the_fewer_of_the_reports_and_the_results() {
+        for quiet in [Quiet::Versions, Quiet::OneVersion, Quiet::AnotherTestbed] {
+            for (reports, results) in [
+                (1 << 14, 1),
+                (1 << 13, 1 << 8),
+                (1 << 15, 1 << 14),
+                (1 << 6, 1 << 12),
+            ] {
+                let mut fixture = fixture();
+                diesel::delete(schema::report_benchmark::table)
+                    .execute(&mut fixture.conn)
+                    .expect("Failed to empty the line");
+                let other_testbed = fixture.other_testbed;
+                add_results(&mut fixture, other_testbed, results);
+                add_quiet_reports(&mut fixture, quiet, reports);
+                for max in [2, 64, 8_192] {
+                    let checked = fixture.checked;
+                    let mut histories = histories(&mut fixture.conn, checked, usize::MAX);
+                    let (none, first) = steps(&mut histories, &mut fixture, 1, max);
+                    let (still_none, next) = steps(&mut histories, &mut fixture, 2, max);
+                    assert_eq!((none, still_none), (0, 0));
+
+                    let fewer = u32::try_from(reports.min(results)).expect("a count");
+                    let case = format!("{quiet:?} {reports} {results} {max}: {first} {next}");
+                    assert!(next <= 128 * (fewer + 32), "{case}");
+                    // The first read of the report learns what there is to walk, for all of them.
+                    assert!(first <= 512 * (fewer + 32) + 24 * max, "{case}");
+                }
+            }
+        }
+    }
+
+    /// The line has its newest result in the newest report of a branch that is much longer than the
+    /// first walk of a read, and its others at the oldest end. So a read has a result in hand when it
+    /// turns from the branch to the line.
+    ///
+    /// Kills: a read that looks at the line only while it has found nothing, and one that adds what it
+    /// has found to the results of the line, or that takes it off their limit.
+    #[test]
+    fn a_read_that_has_found_a_result_still_turns_to_its_line() {
+        let mut fixture = fixture();
+        add_quiet_reports(&mut fixture, Quiet::Versions, 1 << 14);
+        let newest = schema::report::table
+            .order(schema::report::version_id.desc())
+            .select(schema::report::id)
+            .first::<ReportId>(&mut fixture.conn)
+            .expect("Failed to get the newest report");
+        add_result(&mut fixture, newest, 0, Some(5.0));
+
+        let (checked, main) = (fixture.checked, fixture.main_head);
+        for (max, expected) in [
+            (64, vec![5.0, 4.0, 2.5, 2.2, 2.1, 2.0, 1.0]),
+            (3, vec![5.0, 4.0, 2.5]),
+        ] {
+            let read = history(&mut fixture, main, false, None, Some(max));
+            assert_eq!(read, expected, "at most {max}");
+
+            let mut histories = histories(&mut fixture.conn, checked, usize::MAX);
+            let first = steps(&mut histories, &mut fixture, 1, max);
+            let next = steps(&mut histories, &mut fixture, 2, max);
+            let case = format!("{max}: {first:?} {next:?}");
+            assert!(next.1 <= 128 * (7 + 32), "{case}");
+            assert!(first.1 <= 512 * (7 + 32) + 24 * max, "{case}");
+        }
+    }
+
+    /// The line has 6 results, on a branch with more reports than a read plans to walk. The limit of
+    /// each read is another one: each check leaves fewer values to compare, or each threshold has
+    /// another maximum.
+    ///
+    /// Kills: a branch that is counted again for each limit, and not once for each power of 2.
+    #[test]
+    fn reads_with_other_limits_share_what_they_learn_of_the_branch() {
+        const READS: u32 = 64;
+        let mut fixture = fixture();
+        add_quiet_reports(&mut fixture, Quiet::Versions, 1 << 14);
+        let checked = fixture.checked;
+        // How many values are left, how much less the maximum of each threshold is than the one
+        // before, and how many powers of 2 the limits of all reads round up to.
+        for (left, less, powers) in [(8_191, 0, 1), (4_200, 0, 2), (usize::MAX, 1, 1)] {
+            let mut histories = histories(&mut fixture.conn, checked, left);
+            let mut all = 0;
+            for (threshold, read) in (1..).zip(0..READS) {
+                let max = 8_192 - less * read;
+                let (compared, steps) = steps(&mut histories, &mut fixture, threshold, max);
+                assert_eq!(compared, 6);
+                all += steps;
+            }
+            let most = powers * 24 * 8_192 + READS * 128 * (6 + 32);
+            assert!(all <= most, "{left} left, {less} less: {all}, not {most}");
+        }
+    }
+
+    /// The line has results in most reports of a branch that is much longer than a read needs.
+    ///
+    /// Kills: a read that walks on once it has all that it wants, and one that plans to walk many
+    /// more reports than that takes.
+    #[test]
+    fn a_read_ends_with_the_last_result_that_it_wants() {
+        let mut fixture = fixture();
+        let reports = 1 << 12;
+        let spread = Spread {
+            reports,
+            per_version: 1,
+            stride: 1,
+            percent: 100,
+        };
+        spread_reports(&mut fixture, spread);
+        let checked = fixture.checked;
+        for max in [64, 256] {
+            let mut histories = histories(&mut fixture.conn, checked, usize::MAX);
+            let first = steps(&mut histories, &mut fixture, 1, max);
+            let next = steps(&mut histories, &mut fixture, 2, max);
+            for (compared, steps) in [first, next] {
+                assert_eq!(u32::try_from(compared), Ok(max));
+                let case = format!("{max} of {reports}: {first:?} {next:?}");
+                assert!(steps <= 128 * (max + 32), "{case}");
+            }
+        }
+    }
+
+    /// How many results of main a threshold compares with, and how many steps SQLite makes to read
+    /// them.
+    fn steps(
+        histories: &mut Histories,
+        fixture: &mut Fixture,
+        threshold: i32,
+        max: u32,
+    ) -> (usize, u32) {
+        const EVERY: NonZeroU32 = NonZeroU32::new(8).expect("8 is not 0");
+        let (main, threshold_id) = (
+            fixture.main_head,
+            threshold_id(&mut fixture.conn, threshold),
         );
+        let steps = Arc::new(AtomicU32::new(0));
+        let counted = Arc::clone(&steps);
+        fixture.conn.on_progress(EVERY, move || {
+            counted.fetch_add(EVERY.get(), Ordering::Relaxed);
+            ProgressDecision::Continue
+        });
+        let model = model(ModelTest::TTest, None, Some(max));
+        let compared = check_by(threshold_id, histories, fixture, main, false, model)
+            .expect("The report skipped the check")
+            .results()
+            .data
+            .len();
+        fixture.conn.remove_progress_handler();
+        (compared, steps.load(Ordering::Relaxed))
     }
 
     fn threshold_id(conn: &mut SqliteConnection, id: i32) -> ThresholdId {
@@ -889,8 +1322,8 @@ mod tests {
     fn a_history_has_a_jobs_report_once_whole() {
         let mut fixture = fixture();
         let (main, feature) = (fixture.main_head, fixture.feature_head);
-        // Main's version 1 report that starts in the future.
-        let (future, project_id): (ReportId, ProjectId) = schema::report::table
+        // Main's version 1 report that starts now.
+        let (newest, project_id): (ReportId, ProjectId) = schema::report::table
             .inner_join(schema::report_benchmark::table.inner_join(schema::metric::table))
             .filter(schema::metric::value.eq(2.5))
             .select((schema::report::id, schema::report::project_id))
@@ -906,7 +1339,7 @@ mod tests {
             crate::test_util::JobFixture {
                 project_id,
                 organization_id,
-                report_id: future,
+                report_id: newest,
                 spec_id: fixture.spec,
             },
             bencher_json::JobStatus::Completed,
@@ -921,7 +1354,7 @@ mod tests {
             [4.0, 2.2]
         );
         let model = model(ModelTest::TTest, None, None);
-        let mut own = histories(&mut fixture.conn, future, usize::MAX);
+        let mut own = histories(&mut fixture.conn, newest, usize::MAX);
         let checked = check(&mut own, &mut fixture, feature, false, model)
             .expect("The report skipped the check");
         assert_eq!(checked.results().data, [3.0, 2.2, 2.1, 2.0, 1.0]);
@@ -930,7 +1363,7 @@ mod tests {
 
         diesel::insert_into(schema::job_duration_by_report::table)
             .values((
-                schema::job_duration_by_report::report_id.eq(future),
+                schema::job_duration_by_report::report_id.eq(newest),
                 schema::job_duration_by_report::job_duration.eq(60),
             ))
             .execute(&mut fixture.conn)
@@ -940,7 +1373,7 @@ mod tests {
             [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
         );
         assert_eq!(
-            history_of(&mut fixture, future, feature, false, None, None),
+            history_of(&mut fixture, newest, feature, false, None, None),
             [3.0, 2.2, 2.1, 2.0, 1.0]
         );
     }
@@ -1020,12 +1453,208 @@ mod tests {
         .collect()
     }
 
+    /// How the reports of a test are spread, by the number of each.
+    #[derive(Debug, Clone, Copy)]
+    struct Spread {
+        reports: i32,
+        /// How many reports in a row share a version.
+        per_version: i32,
+        /// How far the version of a row is from the one before, so that a new report can be of an old
+        /// version.
+        stride: i32,
+        /// Of 100 reports, how many have results of the line.
+        percent: i32,
+    }
+
+    /// What the UUID of each of these reports starts with, before its number.
+    const SPREAD: &str = "00000000-0000-0000-0001-";
+
+    /// Spread reports over versions of main and of a feature branch that starts at the middle one, over
+    /// 2 testbeds, over jobs that are done, that are not, and none, and around the start of a window of
+    /// a day. Each has up to 3 results of the line, with values of their own.
+    fn spread_reports(fixture: &mut Fixture, spread: Spread) {
+        let Spread {
+            reports,
+            per_version,
+            stride,
+            percent,
+        } = spread;
+        let Fixture {
+            conn,
+            project,
+            main_head,
+            feature_head,
+            testbed,
+            other_testbed,
+            benchmark,
+            variant,
+            measure,
+            spec,
+            ..
+        } = fixture;
+        let (project, main, feature) = (
+            i32::from(*project),
+            i32::from(*main_head),
+            i32::from(*feature_head),
+        );
+        let (testbed, other_testbed) = (i32::from(*testbed), i32::from(*other_testbed));
+        let (benchmark, variant) = (i32::from(*benchmark), i32::from(*variant));
+        let (measure, spec) = (i32::from(*measure), i32::from(*spec));
+        let versions = (reports - 1).div_euclid(per_version) + 1;
+        conn.batch_execute(&format!(
+            "DELETE FROM report_benchmark;
+            CREATE TEMP TABLE spread (n INTEGER PRIMARY KEY);
+            INSERT INTO spread WITH RECURSIVE number (n) AS (
+                SELECT 0 UNION ALL SELECT n + 1 FROM number WHERE n + 1 < {reports}
+            ) SELECT n FROM number;
+            INSERT INTO version (uuid, project_id, number)
+            SELECT 'spread-' || n, {project}, 3 + n FROM spread WHERE n < {versions};
+            INSERT INTO head_version (head_id, version_id)
+            SELECT {main}, version.id FROM spread INNER JOIN version ON version.uuid = 'spread-' || n
+            WHERE n % 4 <> 3 OR n < {versions} / 2;
+            INSERT INTO head_version (head_id, version_id)
+            SELECT {feature}, version.id FROM spread INNER JOIN version ON version.uuid = 'spread-' || n
+            WHERE n % 4 = 3 OR n < {versions} / 2;
+            INSERT INTO report (uuid, project_id, head_id, version_id, testbed_id, spec_id, adapter, start_time, end_time, created)
+            SELECT printf('{SPREAD}%012d', n), {project}, {main}, version.id, iif(n % 9 = 8, {other_testbed}, {testbed}),
+                iif(n % 5 < 3, {spec}, NULL), 0, {DAY_START} - 1 + n % 7 % 3, {NOW}, {NOW}
+            FROM spread INNER JOIN version ON version.uuid = 'spread-' || (n / {per_version} * {stride} % {versions});
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT 'spread-' || n || '-' || iteration.value, report.id, iteration.value, {benchmark}, {variant}
+            FROM spread INNER JOIN report ON report.uuid = printf('{SPREAD}%012d', n)
+            INNER JOIN json_each('[0, 1, 2]') AS iteration ON iteration.value <= n % 3
+            WHERE n * 37 % 100 < {percent};
+            INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+            SELECT 'spread-' || id, id, {measure}, iif(id % 11 = 10, 'p99', 'value'), id FROM report_benchmark;
+            INSERT INTO job (uuid, report_id, project_id, organization_id, source_ip, spec_id, config, timeout, priority, status, created, modified)
+            SELECT 'spread-' || n, report.id, {project}, project.organization_id, '127.0.0.1', {spec}, '{{}}', 1, 0, 0, {NOW}, {NOW}
+            FROM spread INNER JOIN report ON report.uuid = printf('{SPREAD}%012d', n) INNER JOIN project ON project.id = {project}
+            WHERE n % 13 < 4;
+            INSERT INTO job_duration_by_report (report_id, job_duration)
+            SELECT report.id, 1 FROM spread INNER JOIN report ON report.uuid = printf('{SPREAD}%012d', n) WHERE n % 13 < 2;"
+        ))
+        .expect("Failed to spread the reports");
+    }
+
+    /// A result of the line on a branch and testbed, in a whole report.
+    #[derive(Debug, diesel::QueryableByName)]
+    struct OfLine {
+        #[diesel(sql_type = Double)]
+        value: f64,
+        #[diesel(sql_type = Integer)]
+        version_id: i32,
+        #[diesel(sql_type = BigInt)]
+        start_time: i64,
+        #[diesel(sql_type = Integer)]
+        iteration: i32,
+        #[diesel(sql_type = Integer)]
+        report_id: i32,
+        #[diesel(sql_type = Nullable<Integer>)]
+        spec_id: Option<i32>,
+    }
+
+    /// The results of the line on a branch and testbed that others may read, in no order.
+    fn results_of_line(fixture: &mut Fixture, head_id: HeadId) -> Vec<OfLine> {
+        diesel::sql_query(
+            "SELECT metric.value, report.version_id, report.start_time, report_benchmark.iteration, \
+                report.id AS report_id, report.spec_id \
+            FROM metric \
+            INNER JOIN report_benchmark ON report_benchmark.id = metric.report_benchmark_id \
+            INNER JOIN report ON report.id = report_benchmark.report_id \
+            INNER JOIN head_version ON head_version.version_id = report.version_id \
+            LEFT JOIN job ON job.report_id = report.id \
+            LEFT JOIN job_duration_by_report AS duration ON duration.report_id = report.id \
+            WHERE metric.name = 'value' AND report.testbed_id = ? AND head_version.head_id = ? \
+                AND (job.id IS NULL OR duration.report_id IS NOT NULL)",
+        )
+        .bind::<Integer, _>(fixture.testbed)
+        .bind::<Integer, _>(head_id)
+        .load(&mut fixture.conn)
+        .expect("Failed to load the results of the line")
+    }
+
+    /// A history has the same results in the same order wherever its read starts: at the branch, at
+    /// the line, or first at one and then at the other.
+    ///
+    /// Kills: a result that comes in another order when 2 tie on the version, the start, and the
+    /// iteration, a part of a walk that leaves out a version, that has one twice, or that ends within
+    /// one, results of a line that are read though they are of another branch or testbed, of another
+    /// spec, from before the window, or of a job's report that is not whole, and a read that stops at
+    /// the few results of a line, or at the reports of a branch, before it has all that it wants.
+    #[hegel::test]
+    fn property_a_history_is_the_same_wherever_its_read_starts(tc: TestCase) {
+        let spread = Spread {
+            reports: tc.draw(gs::integers::<i32>().min_value(1).max_value(640)),
+            per_version: tc.draw(gs::sampled_from(vec![1, 1, 2, 60, 640])),
+            stride: tc.draw(gs::sampled_from(vec![1, 1, 7])),
+            percent: tc.draw(gs::sampled_from(vec![1, 10, 30, 90, 100])),
+        };
+        let own = tc.draw(
+            gs::integers::<i32>()
+                .min_value(0)
+                .max_value(spread.reports - 1),
+        );
+        let on_main = tc.draw(gs::booleans());
+        let spec = tc.draw(gs::booleans());
+        let window = tc.draw(gs::booleans()).then_some(DAY);
+        let sizes = gs::optional(gs::sampled_from(vec![1, 2, 5, 64, 120, 130, 200]));
+        let sizes = tc.draw(gs::vecs(sizes).min_size(1).max_size(3));
+
+        let mut fixture = fixture();
+        spread_reports(&mut fixture, spread);
+        let own_id = schema::report::table
+            .filter(schema::report::uuid.eq(format!("{SPREAD}{own:012}")))
+            .select(schema::report::id)
+            .first::<ReportId>(&mut fixture.conn)
+            .expect("Failed to get the report under check");
+        let head_id = if on_main {
+            fixture.main_head
+        } else {
+            fixture.feature_head
+        };
+
+        let mut expected = results_of_line(&mut fixture, head_id);
+        expected.retain(|result| {
+            result.report_id != i32::from(own_id)
+                && (!spec || result.spec_id == Some(i32::from(fixture.spec)))
+                && window.is_none_or(|_day| result.start_time >= DAY_START)
+        });
+        expected.sort_by_key(|result| {
+            let newest = (result.version_id, result.start_time, result.iteration);
+            (Reverse(newest), result.report_id)
+        });
+        let expected: Vec<_> = expected.into_iter().map(|result| result.value).collect();
+
+        // The thresholds share what the first of them learns of the branch.
+        let mut histories = histories(&mut fixture.conn, own_id, usize::MAX);
+        for (threshold, max) in (1..).zip(sizes) {
+            let model = ThresholdModel {
+                window: window.map(|window| Window::try_from(window).expect("window")),
+                ..model(ModelTest::Percentage, None, max)
+            };
+            let threshold_id = threshold_id(&mut fixture.conn, threshold);
+            let history = check_by(
+                threshold_id,
+                &mut histories,
+                &mut fixture,
+                head_id,
+                spec,
+                model,
+            )
+            .expect("The report skipped the check");
+            let most = max.map_or(expected.len(), |max| usize::try_from(max).expect("a size"));
+            let expected: Vec<_> = expected.iter().copied().take(most).collect();
+            assert_eq!(history.results().data, expected, "at most {max:?}");
+        }
+    }
+
     /// Every iteration of a report is compared with what a query of all stored results gives once
     /// its earlier iterations are stored.
     ///
     /// Kills: a result of the report's own in another place than its version, its start, and its
     /// iteration give it, or than its report gives it when others tie on all 3, one that its window
-    /// leaves out, and a maximum that counts only the results of other reports.
+    /// leaves out, a window without the second where it starts, or with the one before, and a maximum
+    /// that counts only the results of other reports.
     #[hegel::test]
     fn property_a_history_is_what_a_query_after_each_iteration_reads(tc: TestCase) {
         let mut fixture = fixture();
@@ -1044,7 +1673,7 @@ mod tests {
         let mut own_id = None;
         for index in 0..=reports {
             let version_id = tc.draw(gs::sampled_from(versions.clone()));
-            let start_time = tc.draw(gs::sampled_from(vec![PAST, FUTURE, FUTURE + 1]));
+            let start_time = tc.draw(gs::sampled_from(vec![DAY_START - 1, DAY_START, NOW]));
             let report_id = Seed {
                 conn: &mut fixture.conn,
                 project_id: fixture.project,
@@ -1064,7 +1693,7 @@ mod tests {
         }
         let own_id = own_id.expect("the report under check is one of them");
         let spec = tc.draw(gs::booleans());
-        let window = tc.draw(gs::booleans()).then_some(86_400);
+        let window = tc.draw(gs::booleans()).then_some(DAY);
         let limit = tc.draw(gs::optional(
             gs::integers::<u32>().min_value(1).max_value(8),
         ));
@@ -1075,7 +1704,7 @@ mod tests {
 
         let mut histories = histories(&mut fixture.conn, own_id, usize::MAX);
         for iteration in tc.draw(gs::subsequences(vec![0, 1, 2, 3, 4])) {
-            let expected = stored_history(&mut fixture, spec, window.map(|_| FUTURE), limit);
+            let expected = stored_history(&mut fixture, spec, window.map(|_| DAY_START), limit);
             let history = check(&mut histories, &mut fixture, main, spec, model.clone())
                 .expect("The report skipped the check");
             assert_eq!(history.results().data, expected, "iteration {iteration}");

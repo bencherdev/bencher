@@ -4,9 +4,11 @@
     reason = "integration test file"
 )]
 //! What the checks of 1 report compare with: each at most the newest 8,192 results of its line, and
-//! all of them together at most 4,194,304 values.
+//! all of them together at most 4,194,304 values, whatever these are.
 
 use bencher_api_tests::TestServer;
+#[cfg(feature = "plus")]
+use bencher_json::DateTime;
 use bencher_json::{
     JsonReport, ProjectSlug,
     project::report::{JsonReportWarning, ReportWarningAction, ReportWarningResource},
@@ -26,7 +28,10 @@ struct Project {
 
 impl Project {
     async fn new(label: &str) -> Self {
-        let server = TestServer::new().await;
+        Self::on(TestServer::new().await, label).await
+    }
+
+    async fn on(server: TestServer, label: &str) -> Self {
         let user = server
             .signup("Test User", &format!("history{label}@example.com"))
             .await;
@@ -276,4 +281,64 @@ async fn a_minimum_that_no_check_reaches_switches_a_threshold_off() {
         .select(schema::model::min_sample_size)
         .load::<Option<i64>>(&mut project.server.db_conn());
     assert_eq!(models, Ok(vec![Some(100_000)]));
+}
+
+// The step from one zero to the next is no number, and the step from a zero to anything else has no
+// end, so the steps between these results have no quartiles.
+//
+// Kills steps that are sorted by an order in which one that is no number equals every other, which
+// can panic and leave the request without an answer.
+#[tokio::test]
+async fn a_line_with_zeros_next_to_each_other_is_checked_by_its_steps() {
+    let project = Project::new("zeros").await;
+    let values = (0..32u8).map(|index| {
+        if index % 3 == 2 {
+            f64::from(index)
+        } else {
+            0.0
+        }
+    });
+    let results: Vec<_> = values.map(|value| iteration(&[("a", value)])).collect();
+    project.report(1, &results, &serde_json::json!([])).await;
+
+    let steps = serde_json::json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "delta_iqr", "upper_boundary": 1.5 },
+    }]);
+    let report = project.report(2, &[iteration(&[("a", 0.0)])], &steps).await;
+
+    assert_eq!(report.warnings, None);
+    assert_eq!(project.checks(), [(0, None, None)]);
+}
+
+// The window of a day is checked at 00:00 on day 3, so it starts with the report of day 2. That
+// report has 2 iterations, and the second one is compared with the first too, which starts then as
+// well.
+//
+// Kills a window by any other clock than the server's, and one without the second where it starts, for
+// the results of other reports or for the report's own.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn a_window_has_the_second_where_it_starts() {
+    let day_3 = DateTime::try_from(1_704_240_000).expect("2024-01-03T00:00:00Z");
+    let project = Project::on(TestServer::new_at(day_3).await, "window").await;
+    let none = serde_json::json!([]);
+    project
+        .report(1, &[iteration(&[("a", 100.0)])], &none)
+        .await;
+    project.report(2, &[iteration(&[("a", 1.0)])], &none).await;
+
+    let day = serde_json::json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "percentage", "window": 86_400, "upper_boundary": 1.0 },
+    }]);
+    let iterations = [3.0, 2.0].map(|value| iteration(&[("a", value)]));
+    project.report(2, &iterations, &day).await;
+
+    assert_eq!(
+        project.checks(),
+        [(0, Some(1.0), Some(2.0)), (1, Some(2.0), Some(4.0))]
+    );
 }

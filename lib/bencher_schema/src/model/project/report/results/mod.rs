@@ -119,6 +119,7 @@ pub struct ReportResults {
 impl ReportResults {
     pub fn new(
         report: &QueryReport,
+        now: DateTime,
         branch_id: BranchId,
         #[cfg(feature = "plus")] organization_id: OrganizationId,
     ) -> Self {
@@ -137,7 +138,7 @@ impl ReportResults {
             measure_cache: HashMap::new(),
             creations: ReportCreations::new(report.project_id),
             threshold_cache: HashMap::new(),
-            histories: Histories::new(report, MAX_REPORT_COMPARISONS),
+            histories: Histories::new(report, now, MAX_REPORT_COMPARISONS),
             #[cfg(feature = "plus")]
             changepoint_cache: HashMap::new(),
             #[cfg(feature = "plus")]
@@ -531,13 +532,9 @@ impl ReportResults {
                     threshold: threshold.clone(),
                     family: self.family,
                 };
-                let history = self.histories.next_check(
-                    log,
-                    auth_conn!(context),
-                    &detector,
-                    benchmark_id,
-                    variant_id,
-                )?;
+                let history =
+                    self.histories
+                        .next_check(log, auth_conn!(context), &detector, variant_id)?;
                 let Some(history) = history else {
                     warnings.skip(ReportWarningResource::Threshold);
                     continue;
