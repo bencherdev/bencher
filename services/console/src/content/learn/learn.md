@@ -177,6 +177,7 @@ Intention + Obstacle
 permissionless pilot
 https://techcrunch.com/2023/09/05/create-a-permissionless-pilot-program-that-drives-sales-and-delights-customers/
 https://www.emergetools.com/explore
+
 - https://github.com/RazrFalcon/cargo-bloat
 - https://github.com/google/bloaty
 - https://github.com/rustwasm/twiggy

@@ -597,7 +597,7 @@ test.describe("signed out", () => {
 	}) => {
 		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { user } = await signUp();
-		const { uuid } = await connect(page);
+		await connect(page);
 		await page.getByRole("link", { name: "Sign in" }).click();
 		const { link } = await continueWithEmail(page, user.email);
 		expect(link.origin).toBe(seed.console_url);

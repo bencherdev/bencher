@@ -8,6 +8,7 @@ please alert the developer working with you and indicate that this is the case b
 ## Project Overview
 
 **Bencher Console** (`services/console`) - Web UI:
+
 - TypeScript
 - Astro
 - SolidJS
@@ -336,9 +337,8 @@ Import organization is an assist in Biome 2, and `biome.jsonc` turns assists off
 because the console does not enforce it. `npx biome ci .` therefore runs exactly
 what CI runs.
 
-Biome config lives in `biome.jsonc`, not `biome.json`. A `biome.json` containing
-comments makes Biome fall back to its built-in defaults **without reporting an
-error**, which silently widens the check to every file in `dist/`.
+Biome config lives in `biome.jsonc`, not `biome.json`. Biome refuses a
+`biome.json` that contains comments.
 
 Biome 2 only parses the frontmatter of an `.astro` file, so anything imported or
 bound for use in the template below it looks unused. The unused-symbol rules are
@@ -411,6 +411,8 @@ Architecture and schema diagrams are defined as Mermaid `.mmd` files in `diagram
 `npm run diagrams` is **not** run automatically by `npm run dev` or `npm run setup` because `mmdc` output is not deterministic and would produce noisy diffs on every dev startup. When modifying `.mmd` files, run `npm run diagrams` manually and commit the updated SVGs.
 
 `mmdc` draws in Puppeteer's own browser. No package's install script runs here (`.npmrc`), so install that browser once with `npx puppeteer browsers install chrome-headless-shell`.
+
+`diagrams/config.json` keeps Mermaid's `dagre` layout. The default of Mermaid 12 is another one, which places every node of a flowchart, state, or ER diagram anew.
 
 `schema.svg` is drawn with Mermaid 11.4.1 (`@mermaid-js/mermaid-cli` 11.12.0): the installed version draws an ER diagram with other classes, whose lines `docs.css` does not color, so they vanish in the dark theme, in a file 4 times the size.
 
@@ -518,6 +520,7 @@ It is imported by the content pages in [`services/console/src/content/docs-refer
 There is also a symlink at the repo root (`changelog.md`) that points to this file.
 
 When adding a changelog entry:
+
 1. If no `## Pending` section exists at the top, add one (e.g. `## Pending \`vX.Y.Z\``) above the latest released version.
 2. Append your entry to the **bottom** of the `Pending` section so entries stay in chronological order.
 3. Do not remove or reorder existing entries.

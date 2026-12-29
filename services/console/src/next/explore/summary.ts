@@ -6,12 +6,7 @@ import { parameterTag } from "../tag";
 import { namedFormula } from "./columns";
 
 type Dimension =
-	| "branches"
-	| "testbeds"
-	| "benchmarks"
-	| "sets"
-	| "measures"
-	| "metrics";
+	"branches" | "testbeds" | "benchmarks" | "sets" | "measures" | "metrics";
 
 /** Whether a chip cut short keeps what follows the last `/` or `::`, which only a list with an expression does not. */
 export const chipTail = (query: ExploreQuery, dimension: Dimension): boolean =>

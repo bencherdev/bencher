@@ -14,7 +14,7 @@
 		"wasm": "./build_wasm.sh",
 		"wasm:not-plus": "IS_BENCHER_PLUS=false npm run wasm",
 		"copy": "rm -rf ./public/download ./public/diagrams && cp -r ../cli/templates/output ./public/download && cp ../runner/templates/output/* ./public/download/ && cp ../api/openapi.json ./public/download/openapi.json && cp -r diagrams/output ./public/diagrams",
-		"diagrams": "mkdir -p diagrams/output && mmdc -i diagrams/architecture.mmd -o diagrams/output/architecture.svg && mmdc -i diagrams/schema.mmd -o diagrams/output/schema.svg && mmdc -i diagrams/bare-metal.mmd -o diagrams/output/bare-metal.svg && mmdc -i diagrams/runner-setup.mmd -o diagrams/output/runner-setup.svg && mmdc -i diagrams/runner-protocol.mmd -o diagrams/output/runner-protocol.svg && mmdc -i diagrams/job-status.mmd -o diagrams/output/job-status.svg",
+		"diagrams": "mkdir -p diagrams/output && mmdc -c diagrams/config.json -i diagrams/architecture.mmd -o diagrams/output/architecture.svg && mmdc -c diagrams/config.json -i diagrams/schema.mmd -o diagrams/output/schema.svg && mmdc -c diagrams/config.json -i diagrams/bare-metal.mmd -o diagrams/output/bare-metal.svg && mmdc -c diagrams/config.json -i diagrams/runner-setup.mmd -o diagrams/output/runner-setup.svg && mmdc -c diagrams/config.json -i diagrams/runner-protocol.mmd -o diagrams/output/runner-protocol.svg && mmdc -c diagrams/config.json -i diagrams/job-status.mmd -o diagrams/output/job-status.svg",
 		"setup": "npm run typeshare && npm run wasm && npm run copy",
 		"dev": "npm run setup && export BENCHER_API_URL=http://127.0.0.1:6610 && export OAUTH_GITHUB=true && export OAUTH_GOOGLE=true && astro dev --port 3000",
 		"dev:not-plus": "IS_BENCHER_PLUS=false npm run dev",
@@ -66,9 +66,9 @@
 		"@antithesishq/bombadil": "0.8.0",
 		"@axe-core/playwright": "^4.14.0",
 		"@bencherdev/ui": "file:../../packages/ui",
-		"@biomejs/biome": "^2.6.4",
+		"@biomejs/biome": "^2.6.12",
 		"@hegeldev/hegel": "0.6.5",
-		"@mermaid-js/mermaid-cli": "^11.17.0",
+		"@mermaid-js/mermaid-cli": "^12.2.0",
 		"@playwright/test": "^1.64.1",
 		"@sentry/core": "^11.23.0",
 		"@types/node": "^26.6.5",
@@ -89,6 +89,8 @@
 		"solid-devtools": {
 			"vite": "^8.0.0"
 		},
-		"css-what": "8.1.0"
+		"css-select": "7.0.0",
+		"css-what": "8.1.0",
+		"parse5": "8.1.1"
 	}
 }
