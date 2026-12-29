@@ -26,7 +26,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	vi.useRealTimers();
 });
 
@@ -279,10 +279,7 @@ test("a long list draws only the rows on screen", async () => {
 	expect(drawn).toBeLessThan(60);
 
 	const body = document.querySelector("tbody") as HTMLElement;
-	window.scrollTo({
-		top: body.getBoundingClientRect().top + 280 * 40,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: body.getBoundingClientRect().top + 280 * 40 });
 	await expect
 		.element(branches().getByRole("link", { name: "branch-280" }))
 		.toBeInTheDocument();
@@ -389,10 +386,7 @@ test("the next batch loads as the reader nears the end", async () => {
 	expect(reads.map((url) => url.searchParams.get("offset"))).toEqual(["0"]);
 
 	const body = document.querySelector("tbody") as HTMLElement;
-	window.scrollTo({
-		top: body.getBoundingClientRect().top + 26 * 40,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: body.getBoundingClientRect().top + 26 * 40 });
 	await expect
 		.element(branches().getByRole("link", { name: "branch-030" }))
 		.toBeInTheDocument();
@@ -479,7 +473,6 @@ const scrollToRow = (index: number) => {
 	const body = document.querySelector("tbody") as HTMLElement;
 	window.scrollTo({
 		top: body.getBoundingClientRect().top + window.scrollY + index * 40 - 80,
-		behavior: "instant",
 	});
 };
 
@@ -982,7 +975,6 @@ test("columns hold still as rows of other widths scroll into view", async () => 
 		const body = document.querySelector("tbody") as HTMLElement;
 		window.scrollTo({
 			top: body.getBoundingClientRect().top + window.scrollY + 280 * 40,
-			behavior: "instant",
 		});
 		await expect
 			.element(
@@ -994,7 +986,7 @@ test("columns hold still as rows of other widths scroll into view", async () => 
 		const after = columnEdges(branches().element());
 		expect(after.headers).toEqual(before.headers);
 		expect(after.cells).toEqual(before.headers);
-		window.scrollTo({ top: 0, behavior: "instant" });
+		window.scrollTo({ top: 0 });
 		dispose?.();
 		document.body.replaceChildren();
 	}

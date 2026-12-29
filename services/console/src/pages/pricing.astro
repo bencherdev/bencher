@@ -187,31 +187,6 @@ const description =
       </p>
     </section>
 
-    <script is:inline>
-      (() => {
-        const items = document.querySelectorAll(".pricing-faq-item");
-        const openFromHash = () => {
-          const hash = window.location.hash.slice(1);
-          if (!hash) return;
-          const target = document.getElementById(hash);
-          if (target && target.tagName === "DETAILS") {
-            target.open = true;
-            target.scrollIntoView({ block: "start", behavior: "smooth" });
-          }
-        };
-        openFromHash();
-        window.addEventListener("hashchange", openFromHash);
-        items.forEach((item) => {
-          item.addEventListener("toggle", () => {
-            if (item.open) {
-              history.replaceState(null, "", `#${item.id}`);
-            }
-          });
-        });
-      })();
-    </script>
-
-
     <section class="pricing-stewardship-section">
       <h2 id="stewardship" class="pricing-stewardship-title">Stewardship</h2>
       <p class="pricing-stewardship-lede">
@@ -239,6 +214,57 @@ const description =
   </div>
 
   <CallToAction />
+
+  {/* At the end, where the page is long enough to bring a question to the top. */}
+  <script is:inline>
+    (() => {
+      const items = [...document.querySelectorAll(".pricing-faq-item")];
+      // The open questions stay with the history entry. A reload and Back
+      // return to how far down the reader was, and that is the same place
+      // only with the same questions open above it.
+      const kept = () => history.state?.questions;
+      const keep = (url) => {
+        const questions = items.filter((item) => item.open).map((item) => item.id);
+        history.replaceState({ ...history.state, questions }, "", url);
+      };
+      const open = (questions) => {
+        for (const item of items) {
+          item.open ||= questions.includes(item.id);
+        }
+        keep();
+      };
+      const named = () => window.location.hash.slice(1);
+      const goThere = () =>
+        items.find((item) => item.id === named())?.scrollIntoView();
+      // The browser goes to the question only once every script of the page is
+      // in, and until then the reader would see the top of the page. On a reload
+      // and Back it returns to the reader's place sooner.
+      const isFirst = !kept();
+      open(kept() ?? [named()]);
+      if (isFirst) {
+        goThere();
+      }
+      window.addEventListener("hashchange", () => {
+        open([named()]);
+        // While the question was closed, the page could be too short for the
+        // browser to bring it to the top of a tall screen.
+        goThere();
+      });
+      items.forEach((item) => {
+        item.addEventListener("toggle", () => {
+          if (!item.open && item.id === named()) {
+            // A link to the place that the address names already is no
+            // hashchange, so it would leave the question closed.
+            keep(window.location.pathname + window.location.search);
+            return;
+          }
+          // Those that the script opened are kept, and leave the address be.
+          const byReader = item.open && !kept()?.includes(item.id);
+          keep(byReader ? `#${item.id}` : undefined);
+        });
+      });
+    })();
+  </script>
 </BaseLayout>
 
 <style>

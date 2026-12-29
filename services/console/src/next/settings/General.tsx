@@ -178,10 +178,8 @@ const ProjectForm = (props: { data: JsonConsoleProject }) => {
 	const location = useLocation();
 	onMount(() => {
 		if (location.hash === `#${BMF_VERSION_ROW}`) {
-			// A followed link has the router scroll smoothly to the row first, and during such a scroll the browser drops a turn of the wheel.
-			requestAnimationFrame(() =>
-				row?.scrollIntoView({ block: "center", behavior: "instant" }),
-			);
+			// A followed link has the router scroll the row to the top of the screen first.
+			requestAnimationFrame(() => row?.scrollIntoView({ block: "center" }));
 			move?.focus({ preventScroll: true });
 		}
 	});

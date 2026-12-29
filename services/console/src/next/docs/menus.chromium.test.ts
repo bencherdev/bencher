@@ -113,7 +113,7 @@ test.each([0, 2_000])(
 		await page.viewport(768, 844);
 		mount("top: 1000px; right: 12px");
 		document.body.style.height = "4000px";
-		const go = (top: number) => scrollTo({ top, behavior: "instant" });
+		const go = (top: number) => scrollTo({ top });
 		go(600);
 		await control().click();
 		await expect.poll(past).toEqual([]);

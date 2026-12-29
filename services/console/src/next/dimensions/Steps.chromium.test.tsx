@@ -550,7 +550,7 @@ test("changes reach the API one at a time, and a read between them shows neither
 
 /** A real tap, which moves the focus on its mousedown, after the finger has lifted. */
 const tap = async (element: Element) => {
-	element.scrollIntoView({ block: "center", behavior: "instant" });
+	element.scrollIntoView({ block: "center" });
 	const { left, top, width, height } = element.getBoundingClientRect();
 	await commands.touch("touchStart", [
 		{ id: 1, x: left + width / 2, y: top + height / 2 },

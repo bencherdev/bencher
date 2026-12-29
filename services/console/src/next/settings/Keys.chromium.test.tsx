@@ -509,12 +509,12 @@ test("after a new key, every key is listed once down to the last page", async ()
 				row.querySelector("b")?.textContent ?? "",
 			);
 		}
-		window.scrollBy({ top: 200, behavior: "instant" });
+		window.scrollBy({ top: 200 });
 		await new Promise((resolve) =>
 			requestAnimationFrame(() => setTimeout(resolve, 10)),
 		);
 	}
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const names = [...seen.entries()]
 		.sort(([a], [b]) => a - b)
 		.map(([, name]) => name);
@@ -554,21 +554,21 @@ test("a refused revoke while the next page loads still loads it", async () => {
 	const table = page.getByRole("table", { name: "Active keys" });
 	await expect.element(table).toBeVisible();
 	for (let step = 0; step < 20 && !asked.includes(2); step++) {
-		window.scrollBy({ top: 200, behavior: "instant" });
+		window.scrollBy({ top: 200 });
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 	expect(asked).toContain(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await page.getByRole("button", { name: "Revoke key-0000" }).click();
 	await page.getByRole("button", { name: "Revoke key", exact: true }).click();
 	await expect.element(page.getByRole("alert")).toBeVisible();
 	await expect.poll(() => asked.filter((each) => each === 2).length).toBe(2);
 	for (let step = 0; step < 40; step++) {
-		window.scrollBy({ top: 200, behavior: "instant" });
+		window.scrollBy({ top: 200 });
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 	await expect.element(table.getByText("key-0059")).toBeInTheDocument();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 /** 1,000 keys, the names at `cut` too long for their cell, at `width`, scrolled by the steps a wheel takes. */
@@ -635,7 +635,7 @@ const longList = async (
 	let watching = false;
 	const heights: number[] = [];
 	const scrollTo = async (top: number) => {
-		window.scrollTo({ top, behavior: "instant" });
+		window.scrollTo({ top });
 		await frame();
 		await frame();
 		most = Math.max(most, rows().length);
@@ -674,7 +674,7 @@ const longList = async (
 			observer.disconnect();
 			window.removeEventListener("scroll", before);
 			window.removeEventListener("scroll", after);
-			window.scrollTo({ top: 0, behavior: "instant" });
+			window.scrollTo({ top: 0 });
 			const sorted = [...times].sort((a, b) => a - b);
 			return {
 				shift,
@@ -857,7 +857,7 @@ test("a web font that lands with a scroll holds the row the scroll brought to th
 	await list.frame();
 	const height = list.rows()[1]?.getBoundingClientRect().height ?? 0;
 	await list.scrollTo(500 * height);
-	window.scrollBy({ top: 300, behavior: "instant" });
+	window.scrollBy({ top: 300 });
 	const row = list
 		.rows()
 		.find((each) => each.getBoundingClientRect().bottom > 0);

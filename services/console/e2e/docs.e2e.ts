@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
-import { THEME_KEY, blockStorage, expect, signedOut, test } from "./fixtures";
+import {
+	THEME_KEY,
+	blockStorage,
+	expect,
+	restingScroll,
+	signedOut,
+	test,
+} from "./fixtures";
 
 // A Concepts page.
 const CONCEPT = "/docs/concepts/thresholds/";
@@ -39,6 +46,51 @@ const themed = async (page: Page, path: string, theme: string) => {
 };
 
 test.use({ storageState: signedOut });
+
+// Kills a heading that a link leaves above the screen or under a bar that stays
+// there, one that a reload takes away, and a scroll that a turn of the wheel on
+// the way does not move.
+for (const [name, viewport] of [
+	["desktop", DESKTOP],
+	["phone", PHONE],
+] as const) {
+	test(`on a ${name} a link lands at its heading, and the reader scrolls on from there`, async ({
+		page,
+	}) => {
+		await page.setViewportSize(viewport);
+		const heading = page.locator('[id="--threshold-metric-metric"]');
+		const link = page.locator(
+			'.dz-prose a[href$="#--threshold-metric-metric"]:not(:is(h1, h2, h3, h4) a)',
+		);
+		const lands = async () => {
+			await expect(heading).toBeInViewport({ ratio: 1 });
+			await restingScroll(page);
+			const { top, shown } = await heading.evaluate((element) => {
+				const { left, top, height } = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(left + 4, top + height / 2);
+				return { top, shown: element.contains(hit) };
+			});
+			expect(top).toBeCloseTo(16, 0);
+			expect(shown).toBe(true);
+		};
+		await page.goto("/docs/concepts/bencher-run/");
+		await link.first().click();
+		await expect(page).toHaveURL(`${CONCEPT}#--threshold-metric-metric`);
+		await lands();
+		await page.reload();
+		await lands();
+
+		await page.goto(CONCEPT);
+		await link.first().click();
+		await page.mouse.move(viewport.width / 2, 300);
+		await page.mouse.wheel(0, 200);
+		await expect
+			.poll(() =>
+				heading.evaluate((element) => element.getBoundingClientRect().top),
+			)
+			.toBeCloseTo(16 - 200, 0);
+	});
+}
 
 test.describe("desktop", () => {
 	test.use({ viewport: DESKTOP });
@@ -176,7 +228,7 @@ test.describe("desktop", () => {
 					const columns = await page.evaluate((at) => {
 						const page = document.documentElement;
 						const end = page.scrollHeight - window.innerHeight;
-						window.scrollTo({ top: end * at, behavior: "instant" });
+						window.scrollTo({ top: end * at });
 						return [
 							...document.querySelectorAll<HTMLElement>(".dz-rail, .dz-side"),
 						]

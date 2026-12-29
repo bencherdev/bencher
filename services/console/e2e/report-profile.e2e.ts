@@ -109,7 +109,7 @@ test("a row's icon and its open row lead to the profile", async ({ page }) => {
 	await expect(graph(page)).toBeInViewport();
 	await expect(page).toHaveURL(/#profile$/);
 
-	await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+	await page.evaluate(() => window.scrollTo({ top: 0 }));
 	await table(page)
 		.getByRole("button", { name: /^Expand/ })
 		.first()
@@ -150,7 +150,8 @@ test("View draws the job's own files, and says why it cannot", async ({
 });
 
 // Kills a page whose own scroll lets the later lines load, which push the graph
-// off the screen, on a report that drew no profile before the click.
+// off the screen, on a report that drew no profile before the click, and one
+// that stays where it is after a press on the link while the page still scrolls.
 for (const wait of [50, 400]) {
 	test(`View holds the graph on the screen as the lines load, ${wait} ms on`, async ({
 		page,
@@ -176,11 +177,14 @@ for (const wait of [50, 400]) {
 		});
 		await expect(view).toBeAttached();
 		await expect(section(page)).toHaveCount(0);
-		await view.evaluate((link) =>
-			link.scrollIntoView({ block: "center", behavior: "instant" }),
-		);
+		await view.evaluate((link) => link.scrollIntoView({ block: "center" }));
 		await page.waitForTimeout(wait);
-		await view.evaluate((link: HTMLElement) => link.click());
+		// In one turn: lines that land between a press and its click move the link away.
+		await view.evaluate((link: HTMLElement) => {
+			window.scrollBy({ top: -1 });
+			link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+			link.click();
+		});
 		await expect(graph(page)).toBeVisible();
 		await still(page);
 		await expect(

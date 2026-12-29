@@ -1246,7 +1246,7 @@ test("an archive while the next page of variants is out skips no variant", async
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	release?.();
 	for (let step = 0; step < 60; step++) {
-		window.scrollBy({ top: 2000, behavior: "instant" });
+		window.scrollBy({ top: 2000 });
 		await new Promise((resolve) => setTimeout(resolve, 30));
 	}
 	await expect
@@ -1258,7 +1258,7 @@ test("an archive while the next page of variants is out skips no variant", async
 				).length,
 		)
 		.toBe(0);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a variant Undo sent before the archive it undoes, and a refusal that

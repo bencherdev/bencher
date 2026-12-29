@@ -213,9 +213,7 @@ describe("on the screen", () => {
 		...side,
 	});
 	const control = () => trigger().element().getBoundingClientRect();
-	const html = document.documentElement;
 	afterEach(() => {
-		html.removeAttribute("style");
 		document.body.removeAttribute("style");
 	});
 
@@ -230,7 +228,6 @@ describe("on the screen", () => {
 		"at %i px a menu is wholly on the screen at every edge, and at its control's side where it fits",
 		async (width) => {
 			await page.viewport(width, 700);
-			html.style.scrollBehavior = "auto";
 			const wide = width >= 768;
 			for (const [align, side, fits] of [
 				["start", { left: "12px" }, true],
@@ -290,71 +287,50 @@ describe("on the screen", () => {
 			await new Promise(requestAnimationFrame);
 		}
 	};
-	/** The page's place, once it has stopped. */
-	const rest = async () => {
-		for (let was = Number.NaN; was !== scrollY; ) {
-			was = scrollY;
-			await frames(5);
-		}
-		return scrollY;
-	};
-
-	// Kills a smooth scroll to the menu, which a table that holds its rows in
-	// place ends as the window changes its size.
-	test("a menu is back on the screen when the page scrolls at the same resize", async () => {
-		await down(390, 844);
-		const hold = async () => {
-			await frames(2);
-			scrollBy({ top: 0, behavior: "instant" });
-		};
-		addEventListener("resize", hold, { once: true });
-		await page.viewport(844, 390);
-		await rest();
-		expect(past()).toEqual([]);
-	});
-
 	// Kills a resize that takes the reader back to a menu scrolled away, as when
 	// a phone hides its address bar, and one that never returns to a menu that
 	// the reader has scrolled back to.
 	test("a resize leaves the page where the reader scrolled it, until the menu is back in view", async () => {
 		await down(390, 700);
-		scrollTo({ top: 1200, behavior: "instant" });
+		scrollTo({ top: 1200 });
 		await frames(2);
 		await page.viewport(390, 756);
-		expect(await rest()).toBe(1200);
+		await frames(5);
+		expect(scrollY).toBe(1200);
 
-		scrollTo({ top: 0, behavior: "instant" });
+		scrollTo({ top: 0 });
 		await frames(2);
 		await page.viewport(390, 400);
-		await rest();
-		expect(past()).toEqual([]);
+		await expect.poll(past).toEqual([]);
 	});
 
 	// Kills a menu that counts as scrolled away though a higher window shows it again.
 	test("a menu that a higher window shows again stays on the screen", async () => {
 		await down(390, 600);
-		await rest();
-		scrollTo({ top: 0, behavior: "instant" });
+		scrollTo({ top: 0 });
 		await frames(2);
 		expect(past()).not.toEqual([]);
 		await page.viewport(390, 844);
-		await rest();
-		expect(past()).toEqual([]);
+		await expect.poll(past).toEqual([]);
+		// Two sizes within a frame are one resize to the page.
+		await frames(2);
 		await page.viewport(390, 400);
-		await rest();
-		expect(past()).toEqual([]);
+		await expect.poll(past).toEqual([]);
 	});
 
-	// Kills a scroll into view, still under way, that counts as the reader's own.
-	test("a menu still on its way into view as the window gets lower comes into view", async () => {
-		await page.viewport(390, 844);
+	// Kills a menu that counts as scrolled away while the reader scrolls to the rest of it.
+	test("a menu that has grown past the screen comes into view as the window gets lower", async () => {
+		const [items, setItems] = createSignal(ITEMS);
+		await page.viewport(390, 700);
 		document.body.style.height = "3000px";
-		mount({ at: at({ left: "12px", top: "800px" }) });
-		(trigger().element() as HTMLElement).click();
-		await expect.poll(() => scrollY, { interval: 5 }).toBeGreaterThan(0);
-		await page.viewport(390, 500);
-		await rest();
-		expect(past()).toEqual([]);
+		mount({ at: at({ left: "12px", top: "400px" }), items });
+		await trigger().click();
+		setItems(Array.from({ length: 12 }, (_, at) => `branch-${at}`));
+		scrollBy({ top: 40 });
+		await frames(2);
+		expect(past()).not.toEqual([]);
+		await page.viewport(390, 690);
+		await expect.poll(past).toEqual([]);
 	});
 
 	// Kills a menu that counts as scrolled away because the screen was too low for it.
@@ -362,13 +338,11 @@ describe("on the screen", () => {
 		const many = Array.from({ length: 12 }, (_, at) => `branch-${at}`);
 		await down(390, 844, many);
 		await page.viewport(844, 250);
-		await rest();
-		expect(menuBox().top).toBeCloseTo(0);
-		scrollTo({ top: scrollY + 40, behavior: "instant" });
+		await expect.poll(() => menuBox().top).toBeCloseTo(0);
+		scrollTo({ top: scrollY + 40 });
 		await frames(2);
 		await page.viewport(390, 844);
-		await rest();
-		expect(past()).toEqual([]);
+		await expect.poll(past).toEqual([]);
 	});
 
 	// Kills a menu placed before what listens for the new width has moved its control.

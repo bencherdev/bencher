@@ -139,7 +139,7 @@ const keepOnScreen = (menu: HTMLElement) => {
 	/** How much of its height is on the screen, and whether a resize brings it back into view. */
 	let shown = Number.NEGATIVE_INFINITY;
 	let kept = true;
-	// Not once the reader scrolls it away; the scroll that brings it into view only shows more of it.
+	// Not once the reader scrolls it away, though a scroll that shows more of it is not that.
 	const look = () => {
 		const { top, bottom, height } = menu.getBoundingClientRect();
 		const now = Math.min(bottom, innerHeight) - Math.max(top, 0);
@@ -152,8 +152,7 @@ const keepOnScreen = (menu: HTMLElement) => {
 		requestAnimationFrame(() => {
 			place()();
 			if (keep) {
-				// At once: a list that holds its rows in place ends a smooth scroll.
-				menu.scrollIntoView({ block: "nearest", behavior: "instant" });
+				menu.scrollIntoView({ block: "nearest" });
 			}
 			look();
 		});

@@ -440,17 +440,17 @@ test("asks for the files once the reader comes near", async () => {
 		.toBeInTheDocument();
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(asked).toEqual([]);
-	document.getElementById("profile")?.scrollIntoView({ behavior: "instant" });
+	document.getElementById("profile")?.scrollIntoView();
 	await expect.element(graph()).toBeInTheDocument();
 	// And the next file waits for the reader again.
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	setOwn(artifact(BASE, { path: "b.pprof", profile: false }));
 	await expect.element(heading()).toHaveTextContent("b.pprof");
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(asked).toHaveLength(1);
-	document.getElementById("profile")?.scrollIntoView({ behavior: "instant" });
+	document.getElementById("profile")?.scrollIntoView();
 	await expect.poll(() => asked).toHaveLength(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a failure of the last file that is shown for the next one, and files

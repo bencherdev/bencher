@@ -543,7 +543,7 @@ describe("BMF version", () => {
 		await expect.poll(() => middles.length).toBeGreaterThan(0);
 		const away = middles.map((at) => Math.abs(at - 150));
 		expect(Math.max(...away)).toBeLessThan(5);
-		window.scrollTo({ top: 0, behavior: "instant" });
+		window.scrollTo({ top: 0 });
 		await page.viewport(414, 896);
 	});
 });

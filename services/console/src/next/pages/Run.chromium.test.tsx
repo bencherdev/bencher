@@ -142,8 +142,7 @@ const cells = (row: number) =>
 	[...document.querySelectorAll(`tr[aria-rowindex="${row}"] td`)].map((cell) =>
 		cell.textContent?.replace(/\s+/g, " ").trim(),
 	);
-const toBottom = () =>
-	window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
+const toBottom = () => window.scrollTo({ top: document.body.scrollHeight });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(async () => {
@@ -154,7 +153,7 @@ beforeEach(async () => {
 afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	vi.useRealTimers();
 });
 
@@ -990,7 +989,7 @@ test("the reports table's columns hold still as rows of other widths scroll into
 		const after = columnEdges(table().element());
 		expect(after.headers).toEqual(before.headers);
 		expect(after.cells).toEqual(before.headers);
-		window.scrollTo({ top: 0, behavior: "instant" });
+		window.scrollTo({ top: 0 });
 		dispose?.();
 		document.body.replaceChildren();
 	}

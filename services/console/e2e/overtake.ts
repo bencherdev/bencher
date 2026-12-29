@@ -24,7 +24,7 @@ export const dismissWhileNextBatchIsOut = async (
 		page.evaluate((name) => {
 			document
 				.querySelector(`table[aria-label="${name}"]`)
-				?.scrollIntoView({ block: "start", behavior: "instant" });
+				?.scrollIntoView({ block: "start" });
 		}, label);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -104,7 +104,7 @@ export const alertsTopToBottom = async (
 	await page.evaluate((name) => {
 		[...document.querySelectorAll("table")]
 			.find((each) => each.getAttribute("aria-label") === name)
-			?.scrollIntoView({ block: "start", behavior: "instant" });
+			?.scrollIntoView({ block: "start" });
 	}, label);
 	await expect(async () => {
 		const drawn = await drawnRows(page, label);

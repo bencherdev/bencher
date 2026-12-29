@@ -136,8 +136,7 @@ const drawn = () =>
 	[...document.querySelectorAll<HTMLElement>("tbody tr[aria-rowindex]")].map(
 		(row) => Number(row.getAttribute("aria-rowindex")),
 	);
-const toBottom = () =>
-	window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
+const toBottom = () => window.scrollTo({ top: document.body.scrollHeight });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(async () => {
@@ -147,7 +146,7 @@ beforeEach(async () => {
 afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	vi.useRealTimers();
 });
 
@@ -499,9 +498,7 @@ const reactivateSha256 = () =>
 /** On a phone the alerts sit below the cards, past the rows the list draws, until the reader scrolls to them. */
 const scrollToAlerts = async () => {
 	await expect.element(alertsTable()).toBeInTheDocument();
-	alertsTable()
-		.element()
-		.scrollIntoView({ block: "start", behavior: "instant" });
+	alertsTable().element().scrollIntoView({ block: "start" });
 };
 
 for (const width of [900, 390, 360]) {
@@ -889,7 +886,7 @@ test("under Active, a dismissal the API takes while the next batch is out leaves
 	await expect.element(dismissBench(0)).toBeVisible();
 	toBottom();
 	await expect.poll(() => lists().length).toBe(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await dismissBench(0).click();
 	await expect.poll(landed).toBe(1);
 	release();
@@ -936,7 +933,7 @@ test("under Active, a next batch that answers before a dismissal it overtook is 
 	await expect.element(dismissBench(0)).toBeVisible();
 	toBottom();
 	await expect.poll(() => lists().length).toBe(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await dismissBench(0).click();
 	await expect.poll(landed).toBe(1);
 	release();
@@ -989,7 +986,7 @@ test("under Active, a later batch retried while a dismissal is out is asked for 
 			return failed.query() !== null;
 		})
 		.toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await dismissBench(0).click();
 	await expect.poll(landed).toBe(1);
 	refuse = false;
@@ -1030,7 +1027,7 @@ test("under Active, a later batch retried after a dismissal landed is asked for 
 			return failed.query() !== null;
 		})
 		.toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await dismissBench(0).click();
 	await expect.poll(landed).toBe(1);
 	await wait(100);
@@ -1080,7 +1077,7 @@ test("under Active, a batch asked again from an overtaken batch's offset never d
 	await expect.element(dismissBench(0)).toBeVisible();
 	toBottom();
 	await expect.poll(() => lists().length).toBe(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	// The next batch answers while the dismissal that overtook it is out.
 	await dismissBench(0).click();
 	await expect.poll(landed).toBe(1);
@@ -1140,7 +1137,7 @@ test("a new view after three batches asks only for its first batch", async () =>
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await wait(100);
 	history.set({ value: `${PATH}?status=active` });
 	await expect.element(dismissBench(0)).toBeVisible();
@@ -1172,7 +1169,7 @@ test("under Active, returning to the window after dismissals reads only the firs
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	for (const id of [0, 1, 2]) {
 		await dismissBench(id).click();
 	}
@@ -1228,7 +1225,7 @@ test("under Active, a reread after a change the API made to no alert asks each l
 		String(perPage - 3),
 		String(2 * perPage - 3),
 	]);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 
 	// Another reader dismissed bench-4 first, so this dismissal changes nothing.
 	elsewhere(4);
@@ -1266,7 +1263,7 @@ test("under Active, alerts raised ahead while the reader was away push no alert 
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 
 	arrive(total, total + 1);
 	// The reader was away long enough for every batch to go stale.
@@ -1302,7 +1299,7 @@ test("under Active, an alert raised ahead of a row dismissed here reads only the
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await dismissBench(2).click();
 	await expect.poll(landed).toBe(1);
 
