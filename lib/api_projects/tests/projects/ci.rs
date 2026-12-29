@@ -36,7 +36,7 @@ use bencher_schema::{
             ci_access::{CiGrant, InsertCiAccess, NoCiGrant, QueryCiAccess, QueryCiToken},
             linked_repository::QueryLinkedRepository,
         },
-        user::UserId,
+        user::{QueryUser, UserId},
     },
     schema,
 };
@@ -990,27 +990,23 @@ async fn read(
     approved: serde_json::Value,
 ) -> Result<(u64, u64, String), NoCiGrant> {
     let approved: JsonNewCiAccess = serde_json::from_value(approved).expect("Invalid body");
-    CiGrant::read(
-        setup.server.context(),
-        project_id,
-        setup.leader_id(),
-        &approved,
-    )
-    .await
-    .expect("Failed to read")
-    .map(|grant| {
-        assert_eq!(grant.user_id, setup.leader_id(), "who approved it");
-        assert_eq!(
-            &grant.issuer,
-            setup.server.context().github_actions.issuer(),
-            "the issuer"
-        );
-        (
-            grant.repository_id.into(),
-            grant.owner_id.into(),
-            grant.full_name.to_string(),
-        )
-    })
+    let leader = QueryUser::get(&mut setup.server.db_conn(), setup.leader_id()).expect("No user");
+    CiGrant::read(setup.server.context(), project_id, &leader, &approved)
+        .await
+        .expect("Failed to read")
+        .map(|grant| {
+            assert_eq!(grant.user_id, setup.leader_id(), "who approved it");
+            assert_eq!(
+                &grant.issuer,
+                setup.server.context().github_actions.issuer(),
+                "the issuer"
+            );
+            (
+                grant.repository_id.into(),
+                grant.owner_id.into(),
+                grant.full_name.to_string(),
+            )
+        })
 }
 
 // Kills IDs from the request that win over the ones GitHub answers, that count without a real 404,

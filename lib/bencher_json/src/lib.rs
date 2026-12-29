@@ -71,8 +71,9 @@ pub use oauth::{
     },
     client::{JsonOAuthClientMetadata, OAuthClientMetadata, OAuthClientMetadataError},
     setup::{
-        JsonSetupChoice, JsonSetupGitHub, JsonSetupProposal, JsonSetupRemote, SetupTarget,
-        SetupTargetError,
+        JsonSetupChoice, JsonSetupGitHub, JsonSetupOptions, JsonSetupOrganization,
+        JsonSetupProject, JsonSetupProposal, JsonSetupRemote, JsonSetupRepository,
+        RepositoryVisibility, SetupMatch, SetupPrivate, SetupTarget, SetupTargetError,
     },
 };
 pub use organization::{

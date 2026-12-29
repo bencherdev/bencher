@@ -13,7 +13,7 @@ use bencher_api_tests::{
     TestServer,
     github::{GitHubServer, Issuer, job_claims, key_set},
 };
-use bencher_json::{Clock, DateTime};
+use bencher_json::{Clock, DateTime, UserUuid};
 use url::Url;
 
 fn clock() -> Clock {
@@ -67,7 +67,11 @@ async fn a_plain_server_reaches_no_github() {
     let read = server
         .context()
         .github_actions
-        .read_repository(DateTime::TEST, &"octocat/hello-world".parse().unwrap())
+        .read_repository(
+            DateTime::TEST,
+            UserUuid::default().into(),
+            &"octocat/hello-world".parse().unwrap(),
+        )
         .await;
 
     assert!(

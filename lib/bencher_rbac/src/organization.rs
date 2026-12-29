@@ -14,7 +14,7 @@ pub struct Organization {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     Member,
     Leader,

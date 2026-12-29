@@ -1029,7 +1029,7 @@ impl Harness {
     }
 
     /// The tokens of a CLI grant the user approved for `request` in a fresh session.
-    async fn tokens(&self, user: &TestUser, request: &[(&str, &str)]) -> Value {
+    pub(super) async fn tokens(&self, user: &TestUser, request: &[(&str, &str)]) -> Value {
         let uuid = consent_request(&self.authorize(request).await);
         let resp = self.approve(uuid, &self.fresh_cookie(user)).await;
         assert_eq!(resp.status(), StatusCode::OK);

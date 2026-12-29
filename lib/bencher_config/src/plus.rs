@@ -406,7 +406,11 @@ mod tests {
             .unwrap()
             .actions
             .with_base_url(github.base())
-            .read_repository(DateTime::now(), &"octo-cat/repo".parse().unwrap())
+            .read_repository(
+                DateTime::now(),
+                bencher_json::UserUuid::default().into(),
+                &"octo-cat/repo".parse().unwrap(),
+            )
             .await
             .unwrap();
 
@@ -635,7 +639,8 @@ mod tests {
             matches!(*key_set, GitHubKeySetError::Status(_)),
             "{key_set:?}"
         );
-        let read = actions.read_repository(now, &repository).await;
+        let reader = bencher_json::UserUuid::default().into();
+        let read = actions.read_repository(now, reader, &repository).await;
         assert!(matches!(read, Ok(None)), "{read:?}");
         let installation = app.unwrap().repository_installation(now, &repository).await;
         assert!(matches!(installation, Ok(None)), "{installation:?}");

@@ -189,6 +189,7 @@ pub enum ApiCounter {
     UserCredentialMax(IntervalKind),
     UserOrganizationMax(IntervalKind),
     UserInviteMax(IntervalKind),
+    UserRepositoryReadMax,
 
     Create(AuthorizationKind),
     CreateMax(AuthorizationKind),
@@ -269,6 +270,7 @@ impl ApiCounter {
             | Self::UserIpNotFound
             | Self::RequestMax(_, _)
             | Self::RunnerRequestMax(_)
+            | Self::UserRepositoryReadMax
             | Self::OciTagsList
             | Self::OAuthAuthorize
             | Self::OAuthAuthorizeFailed(_)
@@ -406,6 +408,7 @@ impl ApiCounter {
             Self::UserCredentialMax(_) => "user.credential.max",
             Self::UserOrganizationMax(_) => "user.organization.max",
             Self::UserInviteMax(_) => "user.invite.max",
+            Self::UserRepositoryReadMax => "user.repository_read.max",
 
             Self::Create(_) => "resource.create",
             Self::CreateMax(_) => "resource.create.max",
@@ -583,6 +586,9 @@ impl ApiCounter {
                 "Counts the number of user organization maximums reached"
             },
             Self::UserInviteMax(_) => "Counts the number of user invite maximums reached",
+            Self::UserRepositoryReadMax => {
+                "Counts the number of user repository read maximums reached"
+            },
 
             Self::Create(_) => "Counts the number of resource creations",
             Self::CreateMax(_) => "Counts the number of resource creation maximums reached",
@@ -682,6 +688,7 @@ impl ApiCounter {
             | Self::ThresholdCeilingSkip
             | Self::UserIp
             | Self::UserIpNotFound
+            | Self::UserRepositoryReadMax
             | Self::GitHubWebhookRefused
             | Self::UserInvite
             | Self::UserClaim

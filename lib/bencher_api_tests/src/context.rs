@@ -300,6 +300,7 @@ impl TestServer {
             busy_timeout: None,
             console_url: None,
             internal_console_url: None,
+            rbac: None,
         })
         .await
     }
@@ -327,7 +328,6 @@ impl TestServer {
     }
 
     #[cfg(feature = "plus")]
-    #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
     fn with_database(options: TestServerOptions, db_path: String, db_dir: TempDir) -> Self {
         let TestServerOptions {
             upload_timeout,
@@ -357,6 +357,7 @@ impl TestServer {
             busy_timeout,
             console_url,
             internal_console_url,
+            rbac,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
@@ -376,13 +377,14 @@ impl TestServer {
         );
         let console_url = console_url.unwrap_or_else(default_console_url);
         let messenger = messenger.unwrap_or_default();
-        let usage_alerts = usage_alerts(&log, &database, &tasks, &clock, &messenger, &console_url);
         let context = ApiContext {
+            // First, since it needs some of what the fields below take.
+            usage_alerts: usage_alerts(&log, &database, &tasks, &clock, &messenger, &console_url),
             console_url,
             internal_console_url,
             request_body_max_bytes: request_body_max_bytes(max_body_size),
             token_key: issuer_token_key(),
-            rbac: init_rbac().expect("Failed to init RBAC").into(),
+            rbac: policy(rbac),
             messenger,
             database,
             relay: Relay::new(relay_secret.as_ref()),
@@ -416,7 +418,6 @@ impl TestServer {
             changepoints: tasks.changepoints,
             // The digest task has its own tests, so a test server sends no digest.
             alert_digests: bencher_schema::context::AlertDigests::none(),
-            usage_alerts,
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
@@ -1141,6 +1142,8 @@ pub struct TestServerOptions {
     pub console_url: Option<url::Url>,
     /// Where the server itself reaches its console, when that is not `console_url`.
     pub internal_console_url: Option<url::Url>,
+    /// Unset, the policy of the API server. Boxed, since the futures of the tests hold the options.
+    pub rbac: Option<Box<bencher_schema::context::Rbac>>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.
@@ -1224,6 +1227,16 @@ fn code_key() -> CodeKey {
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
 fn callback_key() -> bencher_callback::CallbackKey {
     bencher_callback::CallbackKey::new(&DEFAULT_SECRET_KEY).expect("Failed to derive callback key")
+}
+
+/// The policy of the API server, unless a test has its own.
+#[cfg(feature = "plus")]
+#[expect(clippy::expect_used, reason = "test server setup with fallible init")]
+fn policy(rbac: Option<Box<bencher_schema::context::Rbac>>) -> bencher_schema::context::Rbac {
+    rbac.map_or_else(
+        || init_rbac().expect("Failed to init RBAC").into(),
+        |rbac| *rbac,
+    )
 }
 
 #[cfg(feature = "plus")]

@@ -29,6 +29,14 @@ const DEFAULT_RUNS_PER_MINUTE_LIMIT: usize = 1 << 6;
 const DEFAULT_RUNS_PER_HOUR_LIMIT: usize = 1 << 10;
 const DEFAULT_RUNS_PER_DAY_LIMIT: usize = 1 << 12;
 
+/// No setting changes this one: every user shares what GitHub lets the server read, which is 60 an
+/// hour for a server that reads as nobody.
+const REPOSITORY_READS: RateLimits = RateLimits {
+    minute: 1 << 4,
+    hour: 1 << 5,
+    day: 1 << 7,
+};
+
 pub(super) struct UserRateLimiter {
     /// The requests of a user's API keys, API tokens, and OAuth grants, all together.
     requests: RateLimiter<UserUuid>,
@@ -39,6 +47,7 @@ pub(super) struct UserRateLimiter {
     organizations: RateLimiter<UserUuid>,
     invites: RateLimiter<UserUuid>,
     runs: RateLimiter<UserUuid>,
+    repository_reads: RateLimiter<UserUuid>,
 }
 
 impl Default for UserRateLimiter {
@@ -86,6 +95,7 @@ impl Default for UserRateLimiter {
             organizations,
             invites,
             runs,
+            REPOSITORY_READS,
         )
     }
 }
@@ -180,6 +190,7 @@ impl From<JsonUserRateLimiter> for UserRateLimiter {
             organizations,
             invites,
             runs,
+            REPOSITORY_READS,
         )
     }
 }
@@ -192,6 +203,7 @@ impl UserRateLimiter {
         organizations: RateLimits,
         invites: RateLimits,
         runs: RateLimits,
+        repository_reads: RateLimits,
     ) -> Self {
         Self {
             requests: RateLimiter::new(requests),
@@ -201,6 +213,7 @@ impl UserRateLimiter {
             organizations: RateLimiter::new(organizations),
             invites: RateLimiter::new(invites),
             runs: RateLimiter::new(runs),
+            repository_reads: RateLimiter::new(repository_reads),
         }
     }
 
@@ -211,7 +224,7 @@ impl UserRateLimiter {
             day: usize::MAX,
         };
 
-        Self::new(max, max, max, max, max, max)
+        Self::new(max, max, max, max, max, max, max)
     }
 
     pub fn prune(&self) -> usize {
@@ -222,6 +235,7 @@ impl UserRateLimiter {
             + self.organizations.prune()
             + self.invites.prune()
             + self.runs.prune()
+            + self.repository_reads.prune()
     }
 
     pub fn snapshot(&self) -> UserRateLimiterSnapshot {
@@ -233,6 +247,7 @@ impl UserRateLimiter {
             organizations: self.organizations.snapshot(),
             invites: self.invites.snapshot(),
             runs: self.runs.snapshot(),
+            repository_reads: self.repository_reads.snapshot(),
         }
     }
 
@@ -245,6 +260,7 @@ impl UserRateLimiter {
             organizations,
             invites,
             runs,
+            repository_reads,
         } = snapshot;
         self.requests.restore(requests);
         self.session_requests.restore(session_requests);
@@ -253,6 +269,7 @@ impl UserRateLimiter {
         self.organizations.restore(organizations);
         self.invites.restore(invites);
         self.runs.restore(runs);
+        self.repository_reads.restore(repository_reads);
     }
 
     pub fn check_request(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
@@ -339,6 +356,18 @@ impl UserRateLimiter {
             Ok(())
         }
     }
+
+    /// Counts only a read that the server then makes, so whoever tries again does not wait longer.
+    pub fn reserve_repository_read(&self, user_uuid: UserUuid) -> Result<(), dropshot::HttpError> {
+        self.repository_reads
+            .reserve(user_uuid)
+            .map(drop)
+            .map_err(|wait| {
+                #[cfg(feature = "otel")]
+                bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserRepositoryReadMax);
+                RateLimitingError::UserRepositoryReads(wait.as_secs()).into_http_error()
+            })
+    }
 }
 
 #[cfg(test)]
@@ -359,6 +388,7 @@ mod tests {
             organizations,
             invites,
             runs,
+            repository_reads,
         } = &user;
         let user_uuid = UserUuid::new();
         for limiter in [
@@ -369,12 +399,13 @@ mod tests {
             organizations,
             invites,
             runs,
+            repository_reads,
         ] {
             assert_eq!(limiter.wait(user_uuid), None);
         }
 
-        // Each of the 7 has a minute, an hour, and a day.
-        assert_eq!(user.prune(), 21);
+        // Each of the 8 has a minute, an hour, and a day.
+        assert_eq!(user.prune(), 24);
         assert_eq!(user.prune(), 0);
     }
 }

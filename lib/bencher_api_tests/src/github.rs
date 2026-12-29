@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use aws_lc_rs::hmac;
 pub use bencher_github_client::test_server::{
-    Answer, HOLD, Issuer, Received, Server as GitHubServer, Unscripted, job_claims, key_set,
-    run_out,
+    Answer, ByPath as GitHubByPath, HOLD, Issuer, Received, Server as GitHubServer, Unscripted,
+    job_claims, key_set, run_out,
 };
 use bencher_github_client::{
     GitHubActions, GitHubApp, GitHubHost,

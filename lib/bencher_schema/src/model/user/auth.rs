@@ -1,4 +1,4 @@
-use std::ops::Deref;
+use std::{collections::HashMap, ops::Deref};
 
 use async_trait::async_trait;
 #[cfg(feature = "plus")]
@@ -358,6 +358,14 @@ impl AuthUser {
         Self::load_inner(conn, self.user.clone(), self.credential)
     }
 
+    /// The user with their roles of now, and without server admin.
+    #[cfg(feature = "plus")]
+    pub fn without_admin(&self, conn: &mut DbConnection) -> Result<Self, HttpError> {
+        let mut query_user = self.user.clone();
+        query_user.admin = false;
+        Self::load_inner(conn, query_user, self.credential)
+    }
+
     /// Load a user for an internal path, such as OCI, which is never a user session.
     pub fn load(conn: &mut DbConnection, query_user: QueryUser) -> Result<Self, HttpError> {
         Self::load_inner(conn, query_user, AuthCredential::ApiToken)
@@ -538,31 +546,53 @@ impl AuthUser {
         }
     }
 
+    /// The organizations in which the user has a role and may take `action`. The policy judges each
+    /// role once, however many organizations the user has it in.
     pub fn organizations(
         &self,
         rbac: &Rbac,
         action: bencher_rbac::organization::Permission,
     ) -> Vec<OrganizationId> {
+        let mut judged = HashMap::new();
         self.organizations
             .iter()
-            .filter_map(|org_id| {
-                rbac.is_allowed_unwrap(self, action, Organization::from(*org_id))
-                    .then_some(*org_id)
+            .copied()
+            .filter(|org_id| {
+                let organization = Organization::from(*org_id);
+                let role = self.rbac.organizations.get(&organization.id).copied();
+                *judged.entry(role).or_insert_with(|| {
+                    let user = self.rbac.in_organization(&organization);
+                    rbac.is_allowed_unwrap(user, action, organization)
+                })
             })
             .collect()
     }
 
+    /// The projects in which the user has a role and may take `action`. The policy judges each role
+    /// once, with the one in the organization, however many projects the user has it in.
     pub fn projects(
         &self,
         rbac: &Rbac,
         action: bencher_rbac::project::Permission,
     ) -> Vec<ProjectId> {
+        let mut judged = HashMap::new();
         self.projects
             .iter()
-            .filter_map(|org_project_id| {
-                rbac.is_allowed_unwrap(self, action, Project::from(*org_project_id))
-                    .then_some(org_project_id.project_id)
+            .filter(|org_project_id| {
+                let project = Project::from(**org_project_id);
+                let roles = (
+                    self.rbac
+                        .organizations
+                        .get(&project.organization_id)
+                        .copied(),
+                    self.rbac.projects.get(&project.id).copied(),
+                );
+                *judged.entry(roles).or_insert_with(|| {
+                    let user = self.rbac.in_project(&project);
+                    rbac.is_allowed_unwrap(user, action, project)
+                })
             })
+            .map(|org_project_id| org_project_id.project_id)
             .collect()
     }
 
@@ -829,5 +859,119 @@ impl From<OrgProjectId> for Project {
 impl ToPolar for &AuthUser {
     fn to_polar(self) -> PolarValue {
         self.rbac.clone().to_polar()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use bencher_rbac::{
+        Organization, Project, User as RbacUser, init_rbac,
+        organization::{
+            self,
+            Role::{Leader, Member},
+        },
+        project::{
+            self,
+            Role::{Developer, Maintainer, Viewer},
+        },
+    };
+    use diesel::RunQueryDsl as _;
+    use pretty_assertions::assert_eq;
+
+    use super::{AuthCredential, AuthUser, OrgProjectId};
+    use crate::{
+        context::Rbac,
+        model::{organization::OrganizationId, project::ProjectId, user::QueryUser},
+        schema,
+        test_util::{create_user, setup_test_db},
+    };
+
+    /// A user in 24 organizations with a project each, who has every pair of a role in the
+    /// organization and one in its project, twice.
+    fn with_every_role(query_user: QueryUser, admin: bool, locked: bool) -> AuthUser {
+        let mut organizations = Vec::new();
+        let mut projects = Vec::new();
+        let mut rbac = RbacUser {
+            admin,
+            locked,
+            organizations: HashMap::new(),
+            projects: HashMap::new(),
+        };
+        for id in 1..=24 {
+            let org_id = OrganizationId::from_raw(id);
+            let project_id = ProjectId::from_raw(100 - id);
+            organizations.push(org_id);
+            projects.push(OrgProjectId { org_id, project_id });
+            let org_role = match id.rem_euclid(3) {
+                0 => None,
+                1 => Some(Member),
+                _ => Some(Leader),
+            };
+            let project_role = match id.rem_euclid(4) {
+                0 => None,
+                1 => Some(Viewer),
+                2 => Some(Developer),
+                _ => Some(Maintainer),
+            };
+            rbac.organizations
+                .extend(org_role.map(|role| (org_id.to_string(), role)));
+            rbac.projects
+                .extend(project_role.map(|role| (project_id.to_string(), role)));
+        }
+        AuthUser {
+            user: query_user,
+            organizations,
+            projects,
+            rbac,
+            credential: AuthCredential::ApiToken,
+        }
+    }
+
+    // Kills a list that has more or less than what the policy allows in each organization and in
+    // each project alone.
+    #[test]
+    fn a_list_has_what_the_policy_allows() {
+        let mut conn = setup_test_db();
+        create_user(&mut conn);
+        let query_user = schema::user::table.first::<QueryUser>(&mut conn).unwrap();
+        let rbac = Rbac::from(init_rbac().unwrap());
+
+        for (admin, locked) in [(false, false), (false, true), (true, false), (true, true)] {
+            let auth_user = with_every_role(query_user.clone(), admin, locked);
+            for action in [
+                organization::Permission::View,
+                organization::Permission::Create,
+                organization::Permission::Manage,
+            ] {
+                let mut expected = auth_user.organizations.clone();
+                expected.retain(|org_id| {
+                    rbac.is_allowed_unwrap(&auth_user, action, Organization::from(*org_id))
+                });
+                assert_eq!(
+                    auth_user.organizations(&rbac, action),
+                    expected,
+                    "{action} {admin} {locked}"
+                );
+            }
+            for action in [
+                project::Permission::View,
+                project::Permission::Create,
+                project::Permission::Manage,
+            ] {
+                let expected = auth_user
+                    .projects
+                    .iter()
+                    .filter(|id| rbac.is_allowed_unwrap(&auth_user, action, Project::from(**id)))
+                    .map(|id| id.project_id)
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    auth_user.projects(&rbac, action),
+                    expected,
+                    "{action} {admin} {locked}"
+                );
+            }
+        }
     }
 }

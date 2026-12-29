@@ -43,6 +43,12 @@ pub struct StubRequest {
 }
 
 impl StubRequest {
+    fn query_value(&self, name: &str) -> Option<&str> {
+        self.query
+            .iter()
+            .find_map(|(key, value)| (key == name).then_some(value.as_str()))
+    }
+
     fn expand(&self) -> Vec<String> {
         self.query
             .iter()
@@ -57,6 +63,8 @@ impl StubRequest {
 pub struct StubObjects {
     pub subscriptions: HashMap<String, Value>,
     pub sessions: HashMap<String, Value>,
+    /// The customers with no subscription. Each other one is in its subscription.
+    pub customers: HashMap<String, Value>,
 }
 
 #[derive(Debug, Default)]
@@ -271,6 +279,32 @@ fn answer(objects: &mut StubObjects, request: &StubRequest) -> (u16, String) {
             subscription["status"] = json!("canceled");
             found(&collapse_subscription(subscription.clone(), &expand, ""))
         },
+        ("GET", ["v1", "customers"]) => {
+            let email = request.query_value("email");
+            let mut customers: Vec<Value> = Vec::new();
+            let subscribed = objects.subscriptions.values().map(|sub| &sub["customer"]);
+            for customer in objects.customers.values().chain(subscribed) {
+                let mut customer = customer.clone();
+                let is_listed = customers
+                    .iter()
+                    .any(|listed| listed["id"] == customer["id"]);
+                if !is_listed && customer["email"].as_str() == email {
+                    collapse(&mut customer["invoice_settings"]["default_payment_method"]);
+                    customers.push(customer);
+                }
+            }
+            found(&list(&request.path, &customers))
+        },
+        ("GET", ["v1", "subscriptions"]) => {
+            let customer = request.query_value("customer");
+            let subscriptions = objects
+                .subscriptions
+                .values()
+                .filter(|subscription| subscription["customer"]["id"].as_str() == customer)
+                .map(|subscription| collapse_subscription(subscription.clone(), &expand, "data."))
+                .collect::<Vec<_>>();
+            found(&list(&request.path, &subscriptions))
+        },
         ("POST", ["v1", "billing", "meter_events"]) => found(&meter_event(&request.form)),
         ("GET", ["v1", "checkout", "sessions", id]) => {
             let Some(session) = objects.sessions.get(*id) else {
@@ -346,6 +380,11 @@ fn collapse(field: &mut Value) {
     if let Some(id) = field.get("id").cloned() {
         *field = id;
     }
+}
+
+/// The only page of a list at `path`.
+fn list(path: &str, data: &[Value]) -> Value {
+    json!({ "object": "list", "data": data, "has_more": false, "url": path })
 }
 
 fn found(value: &Value) -> (u16, String) {

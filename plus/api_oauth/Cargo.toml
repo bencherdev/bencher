@@ -15,20 +15,24 @@ plus = [
     "bencher_egress/plus",
     "dep:bencher_endpoint",
     "bencher_endpoint/plus",
+    "dep:bencher_github_client",
     "dep:bencher_json",
     "bencher_json/plus",
     "bencher_otel?/plus",
+    "dep:bencher_rbac",
     "dep:bencher_schema",
     "bencher_schema/plus",
     "dep:bencher_token",
     "bencher_token/plus",
     "dep:diesel",
     "dep:dropshot",
+    "dep:futures-concurrency",
     "dep:http",
     "dep:schemars",
     "dep:serde",
     "dep:serde_json",
     "dep:slog",
+    "dep:tokio",
     "dep:url",
 ]
 otel = ["dep:bencher_otel"]
@@ -37,18 +41,22 @@ otel = ["dep:bencher_otel"]
 bencher_cimd = { workspace = true, optional = true }
 bencher_egress = { workspace = true, optional = true }
 bencher_endpoint = { workspace = true, optional = true }
+bencher_github_client = { workspace = true, optional = true }
 bencher_json = { workspace = true, features = ["server", "schema", "db"], optional = true }
 bencher_otel = { workspace = true, optional = true }
+bencher_rbac = { workspace = true, optional = true }
 bencher_schema = { workspace = true, optional = true }
 bencher_token = { workspace = true, optional = true }
 
 diesel = { workspace = true, optional = true }
 dropshot = { workspace = true, optional = true }
+futures-concurrency = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 slog = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["time"], optional = true }
 url = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -59,10 +67,11 @@ bencher_json = { workspace = true, features = ["server", "test-clock"] }
 diesel.workspace = true
 http.workspace = true
 jsonwebtoken.workspace = true
+oso.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 rustls.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "time"] }
 url.workspace = true
 
 [lints]

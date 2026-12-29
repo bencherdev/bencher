@@ -19,7 +19,7 @@ pub struct Project {
     pub organization_id: String,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     Viewer,
     Developer,

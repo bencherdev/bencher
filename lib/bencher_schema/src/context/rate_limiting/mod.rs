@@ -77,7 +77,8 @@ pub struct RateLimiting {
     plus_limit: u32,
     // In-memory rate limiters
     public: PublicRateLimiter,
-    user: UserRateLimiter,
+    /// Apart from the rest, so that a future which holds the limits stays small.
+    user: Box<UserRateLimiter>,
     project: ProjectRateLimiter,
     runner: RunnerRateLimiter,
     bandwidth: BandwidthRateLimiter,
@@ -175,6 +176,8 @@ pub enum RateLimitingError {
     UserOrganizations(bencher_rate_limiter::Interval),
     #[error("Too many invitation emails for user per {0}. Please, try again later.")]
     UserInvites(bencher_rate_limiter::Interval),
+    #[error("Too many repository reads for user. Please, try again in {0} seconds.")]
+    UserRepositoryReads(u64),
 
     #[error("Too many refused requests for OAuth credential per {0}. Please, try again later.")]
     OAuthRefusals(bencher_rate_limiter::Interval),
@@ -212,6 +215,7 @@ impl RateLimitingError {
             | Self::UserCredentials(_)
             | Self::UserOrganizations(_)
             | Self::UserInvites(_)
+            | Self::UserRepositoryReads(_)
             | Self::OAuthRefusals(_)
             | Self::CiExchanges(_) => ErrorCode::RateLimited,
         }
@@ -226,7 +230,7 @@ impl Default for RateLimiting {
             claimed_limit: DEFAULT_CLAIMED_LIMIT,
             plus_limit: DEFAULT_PLUS_LIMIT,
             public: PublicRateLimiter::default(),
-            user: UserRateLimiter::default(),
+            user: Box::default(),
             project: ProjectRateLimiter::default(),
             runner: RunnerRateLimiter::default(),
             bandwidth: BandwidthRateLimiter::default(),
@@ -262,7 +266,7 @@ impl From<JsonRateLimiting> for RateLimiting {
             claimed_limit: claimed_limit.unwrap_or(DEFAULT_CLAIMED_LIMIT),
             plus_limit: plus_limit.unwrap_or(DEFAULT_PLUS_LIMIT),
             public: public.map_or_else(PublicRateLimiter::default, Into::into),
-            user: user.map_or_else(UserRateLimiter::default, Into::into),
+            user: Box::new(user.map_or_else(UserRateLimiter::default, Into::into)),
             project: project.map_or_else(ProjectRateLimiter::default, Into::into),
             runner: runner.map_or_else(RunnerRateLimiter::default, Into::into),
             bandwidth: oci_bandwidth.map_or_else(BandwidthRateLimiter::default, Into::into),
@@ -325,7 +329,7 @@ impl RateLimiting {
             claimed_limit: u32::MAX,
             plus_limit: u32::MAX,
             public: PublicRateLimiter::max(),
-            user: UserRateLimiter::max(),
+            user: Box::new(UserRateLimiter::max()),
             project: ProjectRateLimiter::max(),
             runner: RunnerRateLimiter::max(),
             bandwidth: BandwidthRateLimiter::max(),
@@ -577,6 +581,11 @@ impl RateLimiting {
 
     pub fn claimed_run(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
         self.user.check_run(user_uuid)
+    }
+
+    /// Charge a user for a read of a repository that they name, before the server asks GitHub.
+    pub fn repository_read(&self, user_uuid: UserUuid) -> Result<(), HttpError> {
+        self.user.reserve_repository_read(user_uuid)
     }
 
     /// Charge a request of a project key to its project, whose keys share 1 limit. A user's request

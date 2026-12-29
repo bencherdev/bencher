@@ -82,7 +82,7 @@ pub async fn oauth_authorization_get(
 }
 
 /// A request, with its setup and the project that the setup made.
-async fn with_setup(
+pub(crate) async fn with_setup(
     context: &ApiContext,
     uuid: OAuthAuthorizationUuid,
 ) -> Result<
