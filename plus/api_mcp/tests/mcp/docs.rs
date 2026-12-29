@@ -712,7 +712,7 @@ async fn a_console_without_its_docs_is_a_tool_error() {
 #[tokio::test]
 async fn docs_tools_are_charged_to_a_project_key() {
     let rate_limiting: JsonRateLimiting =
-        serde_json::from_value(json!({"project": {"requests": {"minute": 2}}}))
+        serde_json::from_value(json!({"project": {"requests": {"minute": 1}}}))
             .expect("Invalid rate limiting");
     let options = TestServerOptions {
         rate_limiting: Some(RateLimiting::from(rate_limiting)),
@@ -722,7 +722,6 @@ async fn docs_tools_are_charged_to_a_project_key() {
     let user = server.signup("Docs Key", "docs-key@bencher.dev").await;
     let org = server.create_org(&user, "Docs Key Org").await;
     let project = server.create_project(&user, &org, "Docs Key Project").await;
-    // Creating the key is the project's first charged request
     let key = server.create_project_key(&user, &project, "mcp-key").await;
 
     let read = call_tool_request("read_docs", &json!({"url": "/docs/concepts/thresholds/"}));

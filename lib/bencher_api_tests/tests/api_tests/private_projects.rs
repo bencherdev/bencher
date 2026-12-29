@@ -58,7 +58,7 @@ const OTHERS: [&str; 28] = [
 ];
 /// The registry's endpoints hide each route in 1 path variable, so
 /// [`the_registry_answers_for_a_private_project_as_for_a_missing_one`] names them.
-const REGISTRY: &str = "/v2/{name}/{path}";
+pub(super) const REGISTRY: &str = "/v2/{name}/{path}";
 /// The endpoint that says whether the caller has a permission, which is a "no" in place of an error.
 const ALLOWED: &str = "proj_allowed_get";
 /// The code of the answer for a missing project.
@@ -68,7 +68,7 @@ const DIGEST: &str = "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c
 /// Names nothing in any project.
 const NOTHING: &str = "00000000-0000-4000-8000-000000000000";
 /// What each query needs to parse, all of it on every request.
-const QUERY: &str = "branches=00000000-0000-4000-8000-000000000000\
+pub(super) const QUERY: &str = "branches=00000000-0000-4000-8000-000000000000\
     &testbeds=00000000-0000-4000-8000-000000000000\
     &benchmarks=00000000-0000-4000-8000-000000000000\
     &measures=00000000-0000-4000-8000-000000000000\
@@ -91,25 +91,7 @@ async fn every_endpoint_answers_for_a_private_project_as_for_a_missing_one() {
         }
         walked += 1;
         let method: Method = method.parse().expect("Invalid method");
-        // Some updates refuse a field that they do not know, so each endpoint gets few of them too.
-        let bodies = if method == Method::GET {
-            vec![None]
-        } else {
-            vec![
-                Some(hidden.body()),
-                Some(json!({ "name": "Anything" })),
-                Some(json!({ "parameters": {} })),
-                Some(json!({ "test": "t_test", "upper_boundary": 0.99 })),
-                Some(json!({
-                    "branch": "main",
-                    "testbed": "localhost",
-                    "measure": "latency",
-                    "test": "t_test",
-                    "upper_boundary": 0.99,
-                })),
-                Some(json!({})),
-            ]
-        };
+        let bodies = hidden.bodies(&method);
         for name in hidden.names() {
             let mut answers = Vec::new();
             for (caller, body) in CALLERS
@@ -142,52 +124,13 @@ async fn every_endpoint_answers_for_a_private_project_as_for_a_missing_one() {
 #[tokio::test]
 async fn every_mcp_tool_answers_for_a_private_project_as_for_a_missing_one() {
     let hidden = Hidden::new().await;
-    let tools: Value = hidden
-        .mcp(Caller::Nobody, "tools/list", &json!({}))
-        .send()
-        .await
-        .expect("Request failed")
-        .json()
-        .await
-        .expect("Failed to parse the tools");
-    let tools = tools
-        .pointer("/result/tools")
-        .and_then(Value::as_array)
-        .expect("No tools");
-
     let mut walked = 0;
-    for tool in tools {
+    for tool in hidden.tools().await {
         if tool.pointer("/inputSchema/properties/project").is_none() {
             continue;
         }
         walked += 1;
-        let body = hidden.body();
-        let mut arguments: Value = tool
-            .pointer("/inputSchema/required")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(|required| {
-                let value = body.get(required).cloned();
-                (required, value.unwrap_or(json!(NOTHING)))
-            })
-            .collect();
-        let tool = tool["name"].as_str().expect("A tool without a name");
-        match tool {
-            // These need a model too, which their schemas cannot say.
-            "create_threshold" | "update_threshold" => {
-                arguments["test"] = json!("t_test");
-                arguments["upper_boundary"] = json!(0.99);
-            },
-            // This one takes each list as 1 string, as its endpoint's query does.
-            "query_perf" => {
-                for list in ["branches", "testbeds", "benchmarks", "measures"] {
-                    arguments[list] = json!(NOTHING);
-                }
-            },
-            _ => {},
-        }
+        let (tool, arguments) = hidden.call(&tool);
         let mut answers = Vec::new();
         for name in hidden.names() {
             for caller in CALLERS {
@@ -293,26 +236,7 @@ async fn a_private_project_without_members_is_open_to_nobody() {
 #[tokio::test]
 async fn the_registry_answers_for_a_private_project_as_for_a_missing_one() {
     let hidden = Hidden::new().await;
-    let session = format!("blobs/uploads/{NOTHING}");
-    // Each route, and whether it makes a project of a free slug.
-    let routes = [
-        (Method::HEAD, format!("blobs/{DIGEST}"), false),
-        (Method::GET, format!("blobs/{DIGEST}"), false),
-        (Method::DELETE, format!("blobs/{DIGEST}"), false),
-        (Method::POST, "blobs/uploads".to_owned(), true),
-        (Method::PUT, format!("blobs/uploads?digest={DIGEST}"), true),
-        (Method::GET, session.clone(), false),
-        (Method::PATCH, session.clone(), false),
-        (Method::PUT, format!("{session}?digest={DIGEST}"), false),
-        (Method::DELETE, session, false),
-        (Method::GET, "blobs/uploads/malformed".to_owned(), false),
-        (Method::HEAD, "manifests/v1".to_owned(), false),
-        (Method::GET, "manifests/v1".to_owned(), false),
-        (Method::PUT, "manifests/v1".to_owned(), true),
-        (Method::DELETE, "manifests/v1".to_owned(), false),
-        (Method::GET, "tags/list".to_owned(), false),
-        (Method::GET, format!("referrers/{DIGEST}"), false),
-    ];
+    let routes = registry_routes();
     for name in hidden.names() {
         for (method, route, makes) in &routes {
             let mut answers = Vec::new();
@@ -389,7 +313,7 @@ async fn a_push_that_would_make_the_private_project_says_only_that_it_is_refused
 
 /// Who asks for the private project, without access to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Caller {
+pub(super) enum Caller {
     Nobody,
     /// A signed-in user who is no member of the project's organization.
     Outsider,
@@ -397,7 +321,7 @@ enum Caller {
     Key,
 }
 
-const CALLERS: [Caller; 3] = [Caller::Nobody, Caller::Outsider, Caller::Key];
+pub(super) const CALLERS: [Caller; 3] = [Caller::Nobody, Caller::Outsider, Caller::Key];
 
 /// How a run names its project.
 #[derive(Debug, Clone, Copy)]
@@ -440,19 +364,19 @@ impl Name {
 }
 
 /// A server with a private project, and callers who have no access to it.
-struct Hidden {
-    server: TestServer,
-    organization: String,
-    private: TestProject,
-    outsider: TestUser,
+pub(super) struct Hidden {
+    pub server: TestServer,
+    pub organization: String,
+    pub private: TestProject,
+    pub outsider: TestUser,
     /// The outsider's own project, which the key is of.
-    own: TestProject,
-    key: String,
+    pub own: TestProject,
+    pub key: String,
 }
 
 impl Hidden {
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         // A GitHub that refuses every request, since none of these gets that far.
         let github: url::Url = "http://127.0.0.1:1".parse().expect("Invalid base");
         let server = TestServer::new_with_options(TestServerOptions {
@@ -515,11 +439,39 @@ impl Hidden {
         }
     }
 
-    fn request(&self, method: &Method, path: &str, headers: HeaderMap) -> RequestBuilder {
+    pub(super) fn request(
+        &self,
+        method: &Method,
+        path: &str,
+        headers: HeaderMap,
+    ) -> RequestBuilder {
         self.server
             .client
             .request(method.clone(), self.server.api_url(path))
             .headers(headers)
+    }
+
+    /// The bodies to try on an endpoint. Some updates refuse a field that they do not know, so each
+    /// endpoint gets few of them too.
+    pub(super) fn bodies(&self, method: &Method) -> Vec<Option<Value>> {
+        if method == Method::GET {
+            vec![None]
+        } else {
+            vec![
+                Some(self.body()),
+                Some(json!({ "name": "Anything" })),
+                Some(json!({ "parameters": {} })),
+                Some(json!({ "test": "t_test", "upper_boundary": 0.99 })),
+                Some(json!({
+                    "branch": "main",
+                    "testbed": "localhost",
+                    "measure": "latency",
+                    "test": "t_test",
+                    "upper_boundary": 0.99,
+                })),
+                Some(json!({})),
+            ]
+        }
     }
 
     /// What each JSON body needs to parse, all of it in every request.
@@ -554,7 +506,62 @@ impl Hidden {
         })
     }
 
-    fn mcp(&self, caller: Caller, method: &str, params: &Value) -> RequestBuilder {
+    /// The tools of the MCP server.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    pub(super) async fn tools(&self) -> Vec<Value> {
+        let tools: Value = self
+            .mcp(Caller::Nobody, "tools/list", &json!({}))
+            .send()
+            .await
+            .expect("Request failed")
+            .json()
+            .await
+            .expect("Failed to parse the tools");
+        tools
+            .pointer("/result/tools")
+            .and_then(Value::as_array)
+            .expect("No tools")
+            .clone()
+    }
+
+    /// The name of the tool, and the arguments that it needs to parse.
+    #[expect(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "test helper reading and writing JSON"
+    )]
+    pub(super) fn call(&self, tool: &Value) -> (String, Value) {
+        let body = self.body();
+        let mut arguments: Value = tool
+            .pointer("/inputSchema/required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|required| {
+                let value = body.get(required).cloned();
+                (required, value.unwrap_or(json!(NOTHING)))
+            })
+            .collect();
+        let tool = tool["name"].as_str().expect("A tool without a name");
+        match tool {
+            // These need a model too, which their schemas cannot say.
+            "create_threshold" | "update_threshold" => {
+                arguments["test"] = json!("t_test");
+                arguments["upper_boundary"] = json!(0.99);
+            },
+            // This one takes each list as 1 string, as its endpoint's query does.
+            "query_perf" => {
+                for list in ["branches", "testbeds", "benchmarks", "measures"] {
+                    arguments[list] = json!(NOTHING);
+                }
+            },
+            _ => {},
+        }
+        (tool.to_owned(), arguments)
+    }
+
+    pub(super) fn mcp(&self, caller: Caller, method: &str, params: &Value) -> RequestBuilder {
         // The MCP server reads no cookie.
         let headers = match caller {
             Caller::Outsider => bearer(&self.outsider.token),
@@ -584,7 +591,7 @@ impl Hidden {
 
     /// A request with the caller's token for the repository of `project` and every action.
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn registry(
+    pub(super) fn registry(
         &self,
         caller: Caller,
         method: &Method,
@@ -697,9 +704,32 @@ impl Answer {
     }
 }
 
+/// Each route of the registry, and whether it makes a project of a free slug.
+pub(super) fn registry_routes() -> [(Method, String, bool); 16] {
+    let session = format!("blobs/uploads/{NOTHING}");
+    [
+        (Method::HEAD, format!("blobs/{DIGEST}"), false),
+        (Method::GET, format!("blobs/{DIGEST}"), false),
+        (Method::DELETE, format!("blobs/{DIGEST}"), false),
+        (Method::POST, "blobs/uploads".to_owned(), true),
+        (Method::PUT, format!("blobs/uploads?digest={DIGEST}"), true),
+        (Method::GET, session.clone(), false),
+        (Method::PATCH, session.clone(), false),
+        (Method::PUT, format!("{session}?digest={DIGEST}"), false),
+        (Method::DELETE, session, false),
+        (Method::GET, "blobs/uploads/malformed".to_owned(), false),
+        (Method::HEAD, "manifests/v1".to_owned(), false),
+        (Method::GET, "manifests/v1".to_owned(), false),
+        (Method::PUT, "manifests/v1".to_owned(), true),
+        (Method::DELETE, "manifests/v1".to_owned(), false),
+        (Method::GET, "tags/list".to_owned(), false),
+        (Method::GET, format!("referrers/{DIGEST}"), false),
+    ]
+}
+
 /// Whether the path takes a project. An unknown variable fails, so nobody can add a path that
 /// names a project by another word and miss these tests.
-fn names_a_project(path: &str) -> bool {
+pub(super) fn names_a_project(path: &str) -> bool {
     let variables = path
         .split('/')
         .filter_map(|segment| segment.strip_prefix('{')?.strip_suffix('}'));
@@ -715,7 +745,7 @@ fn names_a_project(path: &str) -> bool {
 }
 
 /// The path with a value in place of each variable.
-fn fill(path: &str, project: &str) -> String {
+pub(super) fn fill(path: &str, project: &str) -> String {
     path.split('/')
         .map(|segment| match segment {
             "{project}" => project,

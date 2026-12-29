@@ -76,16 +76,19 @@ Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utili
 #### `project`
 
 Le limiteur de débit `project` s'applique par projet.
+Les limites `requests` ne comptent que les requêtes avec une clé API de projet (`bencher_run_*`), toutes les clés du projet réunies.
+Les requêtes d'un utilisateur comptent plutôt dans les limites `user`, et les requêtes non authentifiées dans les limites `public`.
+Les limites `runs` comptent chaque exécution de benchmark dans le projet, quel que soit celui qui l'envoie, et une exécution avec une clé API de projet ne compte que dans celles-ci.
 Chaque sous-champ contient des limites `minute`, `hour` et `day`.
 Toute la section est facultative.
 Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utilisées.
 
 |       Nom        | Exemple | Défaut | Requis |                           Description                                          |
 | :--------------: | :-----: | :----: | :----: | :----------------------------------------------------------------------------: |
-|     requests     | \{ ... \} |  ---  |  Non   | Spécifie les limites de débit des requêtes par projet.                           |
-| requests.minute  |  2048   | 2048  |  Non   | Requêtes maximales par minute par projet.                                        |
-|  requests.hour   |  8192   | 8192  |  Non   | Requêtes maximales par heure par projet.                                         |
-|   requests.day   |  16384  | 16384 |  Non   | Requêtes maximales par jour par projet.                                          |
+|     requests     | \{ ... \} |  ---  |  Non   | Spécifie les limites de débit par projet des requêtes avec une clé API de projet. |
+| requests.minute  |  2048   | 2048  |  Non   | Requêtes maximales avec une clé API de projet par minute par projet.             |
+|  requests.hour   |  8192   | 8192  |  Non   | Requêtes maximales avec une clé API de projet par heure par projet.              |
+|   requests.day   |  16384  | 16384 |  Non   | Requêtes maximales avec une clé API de projet par jour par projet.               |
 |       runs       | \{ ... \} |  ---  |  Non   | Spécifie les limites de débit des exécutions de benchmark par projet.             |
 |   runs.minute    |   64    |  64   |  Non   | Exécutions de benchmark maximales par minute par projet.                         |
 |    runs.hour     |  1024   | 1024  |  Non   | Exécutions de benchmark maximales par heure par projet.                          |

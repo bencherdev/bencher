@@ -470,6 +470,34 @@ async fn oauth_token_charged_per_user() {
     );
 }
 
+// The tool calls of a grant are charged to its user alone, never to the project they read,
+// whose budget is its keys'
+#[tokio::test]
+async fn oauth_token_never_charged_per_project() {
+    let server = rate_limited_server(json!({"project": {"requests": {"minute": 1}}})).await;
+    let user = server
+        .signup("OAuth Project", "oauth-project@example.com")
+        .await;
+    let org = server.create_org(&user, "OAuth Project Org").await;
+    let project = server
+        .create_project(&user, &org, "OAuth Project Project")
+        .await;
+    let key = server
+        .create_project_key(&user, &project, "oauth-key")
+        .await;
+    let grant = grant(&server, &user, "projects:read");
+    let view_project = tool_call("view_project", &json!({"project": project.slug}));
+
+    let bearers: [&str; 3] = [
+        grant.access_token.as_ref(),
+        grant.access_token.as_ref(),
+        key.key.as_ref(),
+    ];
+    for bearer in bearers {
+        tool_content(post(&server, Some(bearer), &view_project).await).await;
+    }
+}
+
 // Signed-in traffic never draws on the budget of the address it comes from,
 // which the users of a hosted client all share, whatever its credential or method
 #[tokio::test]

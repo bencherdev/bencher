@@ -2268,7 +2268,7 @@ async fn mcp_query_perf_clamps_an_anonymous_window() {
 // A plot query is charged to a project key's project once, by the plot query itself
 #[tokio::test]
 async fn mcp_query_perf_charged_once() {
-    let server = rate_limited_server(json!({"project": {"requests": {"minute": 3}}})).await;
+    let server = rate_limited_server(json!({"project": {"requests": {"minute": 2}}})).await;
     let owner = server
         .signup("MCP Plot Charged", "mcp-plot-charged@bencher.dev")
         .await;
@@ -2276,7 +2276,6 @@ async fn mcp_query_perf_charged_once() {
     let project = server
         .create_project(&owner, &org, "MCP Plot Charged Project")
         .await;
-    // Creating the key is the project's first charged request
     let key = server.create_project_key(&owner, &project, "mcp-key").await;
     let key: &str = key.key.as_ref();
     let tools_list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
@@ -2718,7 +2717,7 @@ async fn mcp_anonymous_charged_once() {
 async fn mcp_signed_in_charged_to_credential() {
     let server = rate_limited_server(json!({
         "user": {"requests": {"minute": 4}},
-        "project": {"requests": {"minute": 4}}
+        "project": {"requests": {"minute": 3}}
     }))
     .await;
     let reader = server.signup("MCP Reader", "mcp-reader@bencher.dev").await;
@@ -2727,7 +2726,6 @@ async fn mcp_signed_in_charged_to_credential() {
     let project = server
         .create_project(&owner, &org, "MCP Charged Project")
         .await;
-    // Creating the key is the project's first charged request
     let key = server.create_project_key(&owner, &project, "mcp-key").await;
     let tools_list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
 

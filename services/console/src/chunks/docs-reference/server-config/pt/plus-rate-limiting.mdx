@@ -77,16 +77,19 @@ Se não especificado, os valores padrão listados serão usados.
 #### `project`
 
 O limitador de taxa `project` se aplica por projeto.
+Os limites de `requests` contam apenas as solicitações com uma chave de API de projeto (`bencher_run_*`), todas as chaves do projeto juntas.
+As solicitações de um usuário contam, em vez disso, para os limites de `user`, e as solicitações não autenticadas para os limites de `public`.
+Os limites de `runs` contam cada execução de benchmark no projeto, não importa quem a envie, e uma execução com uma chave de API de projeto conta apenas para eles.
 Cada subcampo contém limites de `minute`, `hour` e `day`.
 Toda a seção é opcional.
 Se não especificado, os valores padrão listados serão usados.
 
 |       Nome       | Exemplo | Padrão | Obrigatório |                           Descrição                                          |
 | :--------------: | :-----: | :----: | :---------: | :--------------------------------------------------------------------------: |
-|     requests     | \{ ... \} |  ---  |     Não     | Especifica limites de taxa de solicitações por projeto.                        |
-| requests.minute  |  2048   | 2048  |     Não     | Solicitações máximas por minuto por projeto.                                   |
-|  requests.hour   |  8192   | 8192  |     Não     | Solicitações máximas por hora por projeto.                                     |
-|   requests.day   |  16384  | 16384 |     Não     | Solicitações máximas por dia por projeto.                                      |
+|     requests     | \{ ... \} |  ---  |     Não     | Especifica limites de taxa por projeto para solicitações com uma chave de API de projeto. |
+| requests.minute  |  2048   | 2048  |     Não     | Solicitações máximas com uma chave de API de projeto por minuto por projeto.   |
+|  requests.hour   |  8192   | 8192  |     Não     | Solicitações máximas com uma chave de API de projeto por hora por projeto.     |
+|   requests.day   |  16384  | 16384 |     Não     | Solicitações máximas com uma chave de API de projeto por dia por projeto.      |
 |       runs       | \{ ... \} |  ---  |     Não     | Especifica limites de taxa de execuções de benchmark por projeto.               |
 |   runs.minute    |   64    |  64   |     Não     | Execuções de benchmark máximas por minuto por projeto.                         |
 |    runs.hour     |  1024   | 1024  |     Não     | Execuções de benchmark máximas por hora por projeto.                           |

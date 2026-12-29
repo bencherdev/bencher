@@ -19044,6 +19044,7 @@
         "properties": {
           "requests": {
             "nullable": true,
+            "description": "Requests with the API keys of one project, all of its keys together.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/JsonRateLimits"
@@ -19052,6 +19053,7 @@
           },
           "runs": {
             "nullable": true,
+            "description": "Runs in one project, whoever sends them.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/JsonRateLimits"

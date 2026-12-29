@@ -77,16 +77,19 @@ If not specified, the listed default values will be used.
 #### `project`
 
 The `project` rate limiter applies per project.
+The `requests` limits count only the requests that send a project API key (`bencher_run_*`), all keys of the project together.
+A user's requests count toward the `user` limits instead, and unauthenticated requests toward the `public` limits.
+The `runs` limits count every benchmark run in the project, whoever sends it, and a run that sends a project API key counts toward them alone.
 Each sub-field contains `minute`, `hour`, and `day` limits.
 The entire section is optional.
 If not specified, the listed default values will be used.
 
 |       Name       | Example | Default | Required |                           Description                            |
 | :--------------: | :-----: | :-----: | :------: | :--------------------------------------------------------------: |
-|     requests     | \{ ... \} |   ---   |    No    | Specifies per-project request rate limits.                       |
-| requests.minute  |  2048   |  2048   |    No    | Maximum requests per minute per project.                         |
-|  requests.hour   |  8192   |  8192   |    No    | Maximum requests per hour per project.                           |
-|   requests.day   |  16384  |  16384  |    No    | Maximum requests per day per project.                            |
+|     requests     | \{ ... \} |   ---   |    No    | Specifies per-project rate limits for requests with a project API key. |
+| requests.minute  |  2048   |  2048   |    No    | Maximum requests with a project API key per minute per project.  |
+|  requests.hour   |  8192   |  8192   |    No    | Maximum requests with a project API key per hour per project.    |
+|   requests.day   |  16384  |  16384  |    No    | Maximum requests with a project API key per day per project.     |
 |       runs       | \{ ... \} |   ---   |    No    | Specifies per-project benchmark run rate limits.                 |
 |   runs.minute    |   64    |   64    |    No    | Maximum benchmark runs per minute per project.                   |
 |    runs.hour     |  1024   |  1024   |    No    | Maximum benchmark runs per hour per project.                     |
