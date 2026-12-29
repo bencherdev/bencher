@@ -19,6 +19,14 @@
 - Fix the delete of a Project or an Organization when another one has the slug that the deleted one takes
 - **Self-Hosted:** the log of the server config, `GET /v0/server/config`, and the errors of the registry's S3 storage hold no user name or password of a URL in the config. A server config that does not parse is named by the field and its place, without the value
 - **Self-Hosted:** the server config file and the Litestream config are now readable for their owner only
+- An alert digest that cannot be written or sent no longer delays the digests of other users, and a user with tens of thousands of Projects now gets one
+- The callbacks of an Organization now wait only for its own rate limits. A callback whose Report is deleted while it waits is no longer sent
+- A Runner now goes on with its next Job at once when the Report of the Job that it just finished was deleted
+- An upload to the registry now takes at most 10,000 chunks, and the bytes that the registry stores again for a small chunk count toward the Organization's registry bandwidth. By default Docker, BuildKit, crane, Skopeo, oras, and regctl send no such chunks
+- An Artifact upload also takes at most 10,000 chunks. For a file that would need more, the API now names a larger `chunk_size`, which the `bencher` CLI and the Runner follow
+- A delete of an Image manifest by digest is now fast in a repository with many tags. It looks through at most 65,536 tags at a time, and it keeps the manifest in a Project with more than 512 named repositories
+- Fix a push of an Image beside a delete of the same digest, which could leave a tag that points at nothing
+- **Self-Hosted:** the registry with file storage now writes 1 copy of an Image layer when a client sends the end of its upload more than once, and holds less of it in memory
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
