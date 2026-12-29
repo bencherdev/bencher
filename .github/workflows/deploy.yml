@@ -48,8 +48,6 @@ jobs:
     if: ${{ inputs.deploy-dev }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +65,8 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
       - name: Deploy Local API to Fly.io
         working-directory: ./services/api
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.dev.toml --wait-timeout 300
 
   # The console deploys beside this test: a failure here turns the run red, but holds nothing back.
@@ -169,8 +169,6 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,6 +186,8 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
       - name: Deploy Litestream API to Fly.io Test
         working-directory: ./services/api
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.test.toml --wait-timeout 300
       - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         with:
@@ -202,8 +202,6 @@ jobs:
     if: ${{ inputs.deploy-prod }}
     needs: deploy_api_fly_test
     runs-on: ubuntu-22.04
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] the prod deploy rebases main onto cloud and pushes, so it needs the persisted GITHUB_TOKEN
         with:
@@ -221,6 +219,8 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
       - name: Deploy API to Fly.io Prod
         working-directory: ./services/api
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.toml --wait-timeout 3600
       - name: Rebase main on cloud
         run: |

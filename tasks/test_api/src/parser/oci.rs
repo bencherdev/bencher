@@ -34,7 +34,7 @@ pub struct TaskOci {
     #[clap(long)]
     pub output_dir: Option<String>,
 
-    /// Path to distribution-spec clone (will clone if not exists)
+    /// Path to the distribution-spec repository (fetched if it does not exist)
     #[clap(long)]
     pub spec_dir: Option<String>,
 

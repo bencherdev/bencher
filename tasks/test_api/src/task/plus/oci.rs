@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,37 @@ use crate::parser::TaskOci;
 use crate::task::session::ApiLog;
 use crate::task::test::seed_test::{ADMIN_EMAIL, ADMIN_SLUG};
 use crate::task::unwrap_url;
+
+const SPEC_URL: &str = "https://github.com/opencontainers/distribution-spec.git";
+/// The commit of `v1.1.1`, by its hash, since a tag can move.
+const SPEC_COMMIT: &str = "a139cc423184af6078077b9b7ee336eddbd03f8f";
+
+/// What `go` reads to build: where to find its tools and its caches, and its settings.
+const GO_VARIABLES: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    // The same on Windows
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "TEMP",
+    "TMP",
+    SYSTEM_ROOT,
+    // Those of `go` itself
+    "GOCACHE",
+    "GOFLAGS",
+    "GOMODCACHE",
+    "GOPATH",
+    "GOPROXY",
+    "GOROOT",
+    "GOTOOLCHAIN",
+];
+
+/// What the suite reads beside its own `OCI_*` variables.
+const SUITE_VARIABLES: &[&str] = &[SYSTEM_ROOT];
+
+/// Without it, a program on Windows can fail to open a socket.
+const SYSTEM_ROOT: &str = "SystemRoot";
 
 #[derive(Debug)]
 pub struct Oci {
@@ -133,9 +165,10 @@ impl Oci {
         result
     }
 
-    /// Clone and build the conformance tests, if needed.
+    /// Fetch and build the conformance tests, if needed.
     pub fn build(&self) -> anyhow::Result<()> {
-        self.ensure_spec_cloned()?;
+        self.ensure_spec_fetched()?;
+        check_commit(&self.spec_dir, SPEC_COMMIT)?;
         self.build_conformance_tests()
     }
 
@@ -177,10 +210,10 @@ impl Oci {
         )
     }
 
-    fn ensure_spec_cloned(&self) -> anyhow::Result<()> {
+    fn ensure_spec_fetched(&self) -> anyhow::Result<()> {
         if self.spec_dir.join("conformance/go.mod").exists() {
             println!(
-                "distribution-spec already cloned at {}",
+                "distribution-spec already fetched at {}",
                 self.spec_dir.display()
             );
             return Ok(());
@@ -192,24 +225,16 @@ impl Oci {
         }
 
         println!();
-        println!("Cloning OCI distribution-spec repository...");
+        println!("Fetching OCI distribution-spec repository...");
 
-        let status = Command::new("git")
-            .args([
-                "clone",
-                "--depth",
-                "1",
-                "--branch",
-                "v1.1.1",
-                "https://github.com/opencontainers/distribution-spec.git",
-            ])
-            .arg(&self.spec_dir)
-            .status()?;
-
-        if !status.success() {
-            anyhow::bail!("Failed to clone distribution-spec repository");
+        fs::create_dir_all(&self.spec_dir)?;
+        for args in [
+            ["init", "--quiet"].as_slice(),
+            &["fetch", "--quiet", "--depth", "1", SPEC_URL, SPEC_COMMIT],
+            &["checkout", "--quiet", "FETCH_HEAD"],
+        ] {
+            git(&self.spec_dir, args)?;
         }
-
         Ok(())
     }
 
@@ -220,7 +245,6 @@ impl Oci {
     }
 
     fn build_conformance_tests(&self) -> anyhow::Result<()> {
-        let conformance_dir = self.spec_dir.join("conformance");
         let conformance_binary = self.conformance_binary_path();
 
         if conformance_binary.exists() && self.skip_build {
@@ -236,21 +260,17 @@ impl Oci {
         println!();
         println!("Building conformance tests...");
 
-        let status = Command::new("go")
-            .args(["test", "-c"])
-            .current_dir(&conformance_dir)
-            .status()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    anyhow::anyhow!(
-                        "Go is not installed or not in PATH.\n\
-                         Please install Go 1.17+ to build and run conformance tests.\n\
-                         See: https://go.dev/doc/install"
-                    )
-                } else {
-                    anyhow::anyhow!("Failed to execute go command: {e}")
-                }
-            })?;
+        let status = self.go_build().status().map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!(
+                    "Go is not installed or not in PATH.\n\
+                     Please install Go 1.17+ to build and run conformance tests.\n\
+                     See: https://go.dev/doc/install"
+                )
+            } else {
+                anyhow::anyhow!("Failed to execute go command: {e}")
+            }
+        })?;
 
         if !status.success() {
             anyhow::bail!(
@@ -260,6 +280,14 @@ impl Oci {
         }
 
         Ok(())
+    }
+
+    fn go_build(&self) -> Command {
+        let mut command = isolated("go", GO_VARIABLES);
+        command
+            .args(["test", "-c"])
+            .current_dir(self.spec_dir.join("conformance"));
+        command
     }
 
     fn run_conformance_tests(&self, password: &UserKey) -> anyhow::Result<()> {
@@ -291,7 +319,7 @@ impl Oci {
 
         let output_file = self.output_dir.join("test-output.log");
 
-        let mut cmd = Command::new(&conformance_binary);
+        let mut cmd = isolated(&conformance_binary, SUITE_VARIABLES);
         cmd.args(["-test.v"])
             .current_dir(&conformance_dir)
             .env("OCI_ROOT_URL", self.url.as_ref())
@@ -358,5 +386,220 @@ impl Oci {
         }
 
         Ok(())
+    }
+}
+
+/// Run `git` in the repository at `dir`, and return what it prints.
+fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        // Never a repository around `dir`
+        .env("GIT_DIR", ".git")
+        .stderr(Stdio::inherit())
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "git {args:?} failed in {}: {}",
+        dir.display(),
+        output.status
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+fn check_commit(dir: &Path, commit: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        git(dir, &["rev-parse", "HEAD"]).is_ok_and(|head| head == commit),
+        "{} is not at the commit {commit}: remove it, and the next run fetches that one",
+        dir.display(),
+    );
+    Ok(())
+}
+
+/// A command that runs code of others, so it gets none of this process's variables but `names`.
+fn isolated<S>(program: S, names: &[&str]) -> Command
+where
+    S: AsRef<OsStr>,
+{
+    let mut command = Command::new(program);
+    command.env_clear().envs(
+        names
+            .iter()
+            .filter_map(|name| Some((name, env::var_os(name)?))),
+    );
+    command
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{
+        collections::BTreeSet, env, fs, iter, os::unix::fs::PermissionsExt as _, path::Path,
+    };
+
+    use bencher_json::UserKey;
+
+    use super::{GO_VARIABLES, Oci, SPEC_COMMIT, SUITE_VARIABLES, check_commit, git};
+    use crate::parser::TaskOci;
+
+    /// The suite, with a stand-in for its binary that prints the variables it gets.
+    fn oci(dir: &Path) -> Oci {
+        let oci = Oci::try_from(TaskOci {
+            spec_dir: Some(dir.join("spec").display().to_string()),
+            output_dir: Some(dir.join("results").display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        let suite = oci.conformance_binary_path();
+        fs::create_dir_all(suite.parent().unwrap()).unwrap();
+        fs::create_dir_all(&oci.output_dir).unwrap();
+        print_variables(&suite);
+        oci
+    }
+
+    /// Write a program that prints the variables it gets.
+    fn print_variables(program: &Path) {
+        fs::write(program, "#!/bin/sh\nenv\n").unwrap();
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Make a repository with 1 commit at `dir`, and return the commit.
+    fn commit(dir: &Path) -> String {
+        for args in [
+            ["init", "--quiet"].as_slice(),
+            &[
+                "-c",
+                "user.name=Muriel",
+                "-c",
+                "user.email=muriel@nowhere.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "--message",
+                "suite",
+            ],
+        ] {
+            git(dir, args).unwrap();
+        }
+        git(dir, &["rev-parse", "HEAD"]).unwrap()
+    }
+
+    /// The names in what `env` printed, without those that a shell sets itself.
+    fn names(printed: &str) -> BTreeSet<&str> {
+        printed
+            .lines()
+            .filter_map(|line| Some(line.split_once('=')?.0))
+            .filter(|name| !matches!(*name, "PWD" | "OLDPWD" | "SHLVL" | "_"))
+            .collect()
+    }
+
+    // Kills a suite that gets a variable of the process that runs it, such as a token.
+    #[test]
+    fn the_suite_gets_its_own_variables_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let oci = oci(dir.path());
+        let key: UserKey = "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"
+            .parse()
+            .unwrap();
+        oci.run_conformance_tests(&key).unwrap();
+
+        let printed = fs::read_to_string(oci.output_dir.join("test-output.log")).unwrap();
+        assert_eq!(
+            names(&printed),
+            BTreeSet::from([
+                "OCI_AUTOMATIC_CROSSMOUNT",
+                "OCI_CROSSMOUNT_NAMESPACE",
+                "OCI_DEBUG",
+                "OCI_NAMESPACE",
+                "OCI_PASSWORD",
+                "OCI_REPORT_DIR",
+                "OCI_ROOT_URL",
+                "OCI_TEST_CONTENT_DISCOVERY",
+                "OCI_TEST_CONTENT_MANAGEMENT",
+                "OCI_TEST_PULL",
+                "OCI_TEST_PUSH",
+                "OCI_USERNAME",
+            ])
+        );
+    }
+
+    // Kills a build of the suite that gets a variable of the process that runs it, such as a token.
+    #[test]
+    fn a_build_of_the_suite_gets_the_variables_of_go_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let oci = oci(dir.path());
+        print_variables(&dir.path().join("go"));
+        let path = env::join_paths(
+            iter::once(dir.path().to_owned())
+                .chain(env::split_paths(&env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+
+        let output = oci.go_build().env("PATH", path).output().unwrap();
+        let printed = String::from_utf8(output.stdout).unwrap();
+        let names = names(&printed);
+        assert!(names.contains("HOME"), "{names:?}");
+        assert!(
+            names.iter().all(|name| GO_VARIABLES.contains(name)),
+            "{names:?}"
+        );
+    }
+
+    // Kills a list that lacks a variable of a system that this test does not run on: Go finds no
+    // cache there, or the suite opens no socket.
+    #[test]
+    fn each_system_hands_on_what_it_needs() {
+        for (system, needed) in [
+            ("Linux", ["PATH", "HOME"].as_slice()),
+            ("macOS", &["PATH", "HOME", "TMPDIR"]),
+            (
+                "Windows",
+                &[
+                    "PATH",
+                    "LOCALAPPDATA",
+                    "USERPROFILE",
+                    "TEMP",
+                    "TMP",
+                    "SystemRoot",
+                ],
+            ),
+        ] {
+            let missing: Vec<_> = needed
+                .iter()
+                .filter(|name| !GO_VARIABLES.contains(name))
+                .collect();
+            assert!(missing.is_empty(), "{system}: {missing:?}");
+        }
+        assert_eq!(SUITE_VARIABLES, ["SystemRoot"]);
+    }
+
+    // Kills a run of a suite that is there already, whatever its commit is.
+    #[test]
+    fn a_suite_at_another_commit_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let oci = oci(dir.path());
+        fs::write(oci.spec_dir.join("conformance/go.mod"), "").unwrap();
+        commit(&oci.spec_dir);
+
+        let refused = oci.build().unwrap_err().to_string();
+        assert!(
+            refused.contains(&format!("is not at the commit {SPEC_COMMIT}")),
+            "{refused}"
+        );
+    }
+
+    // Kills a check that a directory with no repository of its own passes by the one around it.
+    #[test]
+    fn only_a_checkout_at_the_commit_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let commit = commit(dir);
+        check_commit(dir, &commit).unwrap();
+        check_commit(dir, SPEC_COMMIT).unwrap_err();
+
+        let inner = dir.join("inner");
+        fs::create_dir(&inner).unwrap();
+        check_commit(&inner, &commit).unwrap_err();
     }
 }
