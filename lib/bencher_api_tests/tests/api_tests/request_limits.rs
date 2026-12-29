@@ -22,7 +22,7 @@ use reqwest::{Method, RequestBuilder, header::HeaderMap};
 use serde_json::{Value, json};
 
 use crate::private_projects::{
-    CALLERS, Caller, Hidden, QUERY, REGISTRY, fill, names_a_project, registry_routes,
+    CALLERS, Caller, EXCHANGE, Hidden, QUERY, REGISTRY, fill, names_a_project, registry_routes,
 };
 
 /// The address that every request comes from.
@@ -46,7 +46,7 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
     let session = limits.hidden.server.fresh_session(&limits.hidden.outsider);
 
     let (mut walked, mut open_to_keys) = (0, 0);
-    for (path, method, _) in router.endpoints(None) {
+    for (path, method, endpoint) in router.endpoints(None) {
         if path == REGISTRY || !names_a_project(&path) {
             continue;
         }
@@ -75,6 +75,14 @@ async fn every_endpoint_counts_a_request_toward_its_credential() {
             (0, Counts::NONE)
         };
 
+        if endpoint.operation_id == EXCHANGE {
+            // It reads GitHub's token of a job, and no credential of a user or a project.
+            for headers in [&session, &HeaderMap::new(), &key] {
+                let (_, counts) = ask(&own, headers, &bodies).await;
+                assert_eq!(counts, Counts::ADDRESS, "{method} {path}");
+            }
+            continue;
+        }
         let (sent, counts) = ask(&own, &session, &bodies).await;
         assert_eq!(counts, Counts::SESSION, "{method} {path} by a user");
         bodies.drain(..sent);

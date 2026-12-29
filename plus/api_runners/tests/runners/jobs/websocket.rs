@@ -10,7 +10,9 @@ use super::common::{
 use super::counters::counter;
 use super::report_parse;
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{LogCapture, TestProject, TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{
+    LogCapture, TestProject, TestServer, TestServerOptions, TestUser, helpers::seed_ci_token,
+};
 use bencher_json::{
     BmfVersion, BranchName, JobStatus, JobUuid, JsonJob, JsonNewMetric, JsonRunnerKey, PollTimeout,
     RunnerUuid,
@@ -264,6 +266,11 @@ async fn channel_refusals_are_one_invalid_credential() {
     let other = create_runner(&server, &admin.token, "Runner other").await;
     let own_key: &str = runner.key.as_ref();
     let other_key: &str = other.key.as_ref();
+    let org = server.create_org(&admin, "Ws refusals").await;
+    let project = server
+        .create_project(&admin, &org, "Ws refusals proj")
+        .await;
+    let ci_token = seed_ci_token(&server, project.uuid, admin.uuid);
 
     let url = ws_url(&server, &format!("/v0/runners/{}/channel", runner.uuid));
     let presented = [
@@ -274,6 +281,7 @@ async fn channel_refusals_are_one_invalid_credential() {
         bencher_json::bearer_header(own_key.trim_start_matches("bencher_runner_")),
         bencher_json::bearer_header(&admin.token),
         bencher_json::bearer_header(other_key),
+        bencher_json::bearer_header(ci_token.as_ref()),
     ];
     for authorization in presented.iter().map(Some).chain([None]) {
         let mut request = url
@@ -321,6 +329,7 @@ async fn channel_refusals_are_one_invalid_credential() {
     for line in capture.lines() {
         assert!(!line.contains(own_key), "{line}");
         assert!(!line.contains(other_key), "{line}");
+        assert!(!line.contains(ci_token.as_ref()), "{line}");
     }
 }
 

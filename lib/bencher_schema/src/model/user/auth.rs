@@ -1,13 +1,13 @@
 use std::ops::Deref;
 
 use async_trait::async_trait;
+#[cfg(feature = "plus")]
+use bencher_json::{
+    CiToken, OAuthAccessToken, OAuthScope, OAuthScopes, UserUuid, system::payment::JsonCustomer,
+};
 use bencher_json::{
     DateTime, Jwt, JwtHash, Sanitize, SessionToken, SessionUuid, SignInRefusal, UserKey,
     UserKeyHash,
-};
-#[cfg(feature = "plus")]
-use bencher_json::{
-    OAuthAccessToken, OAuthScope, OAuthScopes, UserUuid, system::payment::JsonCustomer,
 };
 use bencher_rbac::{
     Organization, Project, Server, User as RbacUser,
@@ -698,6 +698,8 @@ impl BearerToken {
     /// the prefix detection rules.
     pub fn from_raw(raw: &str) -> Result<Self, HttpError> {
         #[cfg(feature = "plus")]
+        refuse_ci_token(raw)?;
+        #[cfg(feature = "plus")]
         if let Ok(token) = raw.parse::<OAuthAccessToken>() {
             return Ok(Self::OAuth(token));
         }
@@ -770,6 +772,25 @@ impl SharedExtractor for BearerToken {
             parameters: Vec::new(),
         }
     }
+}
+
+/// Refuse the token of a job in CI, whether it is good or not: it opens only an endpoint that takes
+/// a [`PubCiBearerToken`](super::actor::PubCiBearerToken).
+#[cfg(feature = "plus")]
+pub(super) fn refuse_ci_token(raw: &str) -> Result<(), HttpError> {
+    if raw.starts_with(CiToken::PREFIX) {
+        Err(ci_token_not_allowed())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(feature = "plus")]
+pub fn ci_token_not_allowed() -> HttpError {
+    api_error(
+        ErrorCode::CiTokenNotAllowed,
+        "The token that a job gets through a project's CI access cannot take this action. Use an API key.",
+    )
 }
 
 fn missing_credential() -> HttpError {

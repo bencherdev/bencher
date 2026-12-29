@@ -7,6 +7,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::model::{
     project::{report::NewRunJob, testbed::RunTestbed},
     runner::SourceIp,
+    user::auth::ci_token_not_allowed,
 };
 use bencher_schema::{
     auth_conn,
@@ -106,6 +107,8 @@ pub async fn post_run(
             )
             .await
         },
+        #[cfg(feature = "plus")]
+        ApiActor::Ci(_) => Err(ci_token_not_allowed()),
     }
 }
 

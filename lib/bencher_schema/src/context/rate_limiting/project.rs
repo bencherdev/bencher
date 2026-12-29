@@ -22,11 +22,7 @@ pub(super) struct ProjectRateLimiter {
 
 impl Default for ProjectRateLimiter {
     fn default() -> Self {
-        let requests = RateLimits {
-            minute: DEFAULT_REQUESTS_PER_MINUTE_LIMIT,
-            hour: DEFAULT_REQUESTS_PER_HOUR_LIMIT,
-            day: DEFAULT_REQUESTS_PER_DAY_LIMIT,
-        };
+        let requests = request_limits(None);
 
         let runs = RateLimits {
             minute: DEFAULT_RUNS_PER_MINUTE_LIMIT,
@@ -40,19 +36,8 @@ impl Default for ProjectRateLimiter {
 
 impl From<JsonProjectRateLimiter> for ProjectRateLimiter {
     fn from(json: JsonProjectRateLimiter) -> Self {
-        let JsonProjectRateLimiter { requests, runs } = json;
-
-        let requests = RateLimits {
-            minute: requests
-                .and_then(|r| r.minute)
-                .unwrap_or(DEFAULT_REQUESTS_PER_MINUTE_LIMIT),
-            hour: requests
-                .and_then(|r| r.hour)
-                .unwrap_or(DEFAULT_REQUESTS_PER_HOUR_LIMIT),
-            day: requests
-                .and_then(|r| r.day)
-                .unwrap_or(DEFAULT_REQUESTS_PER_DAY_LIMIT),
-        };
+        let requests = request_limits(Some(json));
+        let JsonProjectRateLimiter { requests: _, runs } = json;
 
         let runs = RateLimits {
             minute: runs
@@ -129,5 +114,21 @@ impl ProjectRateLimiter {
         } else {
             Ok(())
         }
+    }
+}
+
+/// The limits on requests to one project, as configured.
+pub(super) fn request_limits(project: Option<JsonProjectRateLimiter>) -> RateLimits {
+    let requests = project.and_then(|project| project.requests);
+    RateLimits {
+        minute: requests
+            .and_then(|r| r.minute)
+            .unwrap_or(DEFAULT_REQUESTS_PER_MINUTE_LIMIT),
+        hour: requests
+            .and_then(|r| r.hour)
+            .unwrap_or(DEFAULT_REQUESTS_PER_HOUR_LIMIT),
+        day: requests
+            .and_then(|r| r.day)
+            .unwrap_or(DEFAULT_REQUESTS_PER_DAY_LIMIT),
     }
 }

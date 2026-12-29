@@ -1,5 +1,7 @@
 #[cfg(feature = "plus")]
-use bencher_valid::{DateTime, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName};
+use bencher_valid::{
+    CiToken, DateTime, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, Jwt,
+};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -86,6 +88,28 @@ pub struct JsonNewCiAccess {
     /// Whether to end the project's link to another repository, and that repository's access.
     #[serde(default)]
     pub replace: bool,
+}
+
+/// The job that asks for a CI token.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonNewCiToken {
+    /// The OIDC token that GitHub gave the job, for the origin of the server's Bencher Console. A
+    /// job that has none can ask whether the project needs one.
+    pub token: Option<Jwt>,
+}
+
+/// The token that a job sends as its credential.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonCiTokenCreated {
+    pub token: CiToken,
+    pub creation: DateTime,
+    pub expiration: DateTime,
 }
 
 /// Why a CI access ended.

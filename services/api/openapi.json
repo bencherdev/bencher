@@ -5481,6 +5481,92 @@
         }
       }
     },
+    "/v0/projects/{project}/ci/tokens": {
+      "post": {
+        "tags": [
+          "ci"
+        ],
+        "summary": "Create a CI token for a project",
+        "description": "Exchange the OIDC token of a GitHub Actions job for a CI token. The job's repository must have CI access to the project. The CI token works for 15 minutes, for this project alone, and stops at once when the CI access ends. The request needs no other credential.",
+        "operationId": "proj_ci_token_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonNewCiToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "successful creation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonCiTokenCreated"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/github": {
       "get": {
         "tags": [
@@ -12989,6 +13075,10 @@
         "description": "A `--ci-id`, which names a GitHub check and its pull request comment section in place of the project's name.",
         "type": "string"
       },
+      "CiToken": {
+        "description": "The short-lived token that a job in CI gets for its project.",
+        "type": "string"
+      },
       "CollectionMethod": {
         "description": "How Stripe collects each payment for a plan.",
         "oneOf": [
@@ -14257,6 +14347,26 @@
           "url",
           "user",
           "uuid"
+        ]
+      },
+      "JsonCiTokenCreated": {
+        "description": "The token that a job sends as its credential.",
+        "type": "object",
+        "properties": {
+          "creation": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "expiration": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "token": {
+            "$ref": "#/components/schemas/CiToken"
+          }
+        },
+        "required": [
+          "creation",
+          "expiration",
+          "token"
         ]
       },
       "JsonCloud": {
@@ -16318,6 +16428,21 @@
         "required": [
           "repository"
         ]
+      },
+      "JsonNewCiToken": {
+        "description": "The job that asks for a CI token.",
+        "type": "object",
+        "properties": {
+          "token": {
+            "nullable": true,
+            "description": "The OIDC token that GitHub gave the job, for the origin of the server's Bencher Console. A job that has none can ask whether the project needs one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Jwt"
+              }
+            ]
+          }
+        }
       },
       "JsonNewClaim": {
         "type": "object",

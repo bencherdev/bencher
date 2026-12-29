@@ -61,6 +61,9 @@ const OTHERS: [&str; 28] = [
 pub(super) const REGISTRY: &str = "/v2/{name}/{path}";
 /// The endpoint that says whether the caller has a permission, which is a "no" in place of an error.
 const ALLOWED: &str = "proj_allowed_get";
+/// The endpoint that gives a job a token. It reads GitHub's token of the job before it looks for the
+/// project, and `a_project_that_gives_no_access_looks_like_none` in `api_projects` sends it one.
+pub(super) const EXCHANGE: &str = "proj_ci_token_post";
 /// The code of the answer for a missing project.
 const NOT_FOUND: &str = "project_not_found";
 /// The digest of an empty JSON object, which no project holds.
@@ -110,7 +113,7 @@ async fn every_endpoint_answers_for_a_private_project_as_for_a_missing_one() {
                 answers.push(answer.await);
             }
             assert!(
-                endpoint.operation_id == ALLOWED
+                [ALLOWED, EXCHANGE].contains(&endpoint.operation_id.as_str())
                     || answers.iter().any(|answer| answer.body.contains(NOT_FOUND)),
                 "{method} {path} never looked for the project, so give `QUERY` or `Hidden::body` \
                  what it needs to parse: {answers:#?}"

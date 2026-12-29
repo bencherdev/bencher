@@ -11,18 +11,21 @@ use std::{sync::Arc, time::Duration};
 use bencher_api_tests::{
     LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
     github::{
-        self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, key_set, run_out,
+        self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, job_claims, key_set,
+        run_out,
     },
     helpers::{github_client, grant_project_role, seed_oauth_grant, set_visibility},
     session_cookie,
 };
 use bencher_json::{
-    DateTime, GitHubInstallationId, GitHubRepositoryId, OAuthClientId, SessionToken,
+    CiToken, CiTokenHash, DateTime, GitHubInstallationId, GitHubRepositoryId, Jwt, OAuthClientId,
+    SessionToken,
     project::{
         Visibility,
         ci::{CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonProjectCi},
         github::{LinkedRepositoryReason, LinkedRepositoryStatus},
     },
+    system::config::JsonRateLimiting,
 };
 use bencher_rbac::project::Role;
 use bencher_schema::{
@@ -30,7 +33,7 @@ use bencher_schema::{
     model::{
         project::{
             ProjectId,
-            ci_access::{CiGrant, NoCiGrant, QueryCiAccess},
+            ci_access::{CiGrant, InsertCiAccess, NoCiGrant, QueryCiAccess, QueryCiToken},
             linked_repository::QueryLinkedRepository,
         },
         user::UserId,
@@ -68,6 +71,8 @@ struct Setup {
     server: TestServer,
     clock: TestClock,
     github: GitHubServer,
+    /// GitHub's token issuer for Actions.
+    issuer: Issuer,
     /// An organization Leader, who is no server admin.
     leader: TestUser,
     org: TestOrg,
@@ -88,7 +93,8 @@ async fn setup_with<F>(answers: Vec<Answer>, options: F) -> Setup
 where
     F: FnOnce(&url::Url) -> TestServerOptions,
 {
-    let (status, keys) = signing_keys();
+    let issuer = Issuer::new("key");
+    let (status, keys) = key_set(&[issuer.jwk()]);
     let answers = std::iter::once((status, Vec::new(), keys))
         .chain(answers)
         .collect();
@@ -123,6 +129,7 @@ where
         server,
         clock,
         github,
+        issuer,
         leader,
         org,
         project,
@@ -326,6 +333,90 @@ impl Setup {
         grant.access_token.as_ref().to_owned()
     }
 
+    /// The claims of a push job of the approved repository, with each of `changes` in place of its
+    /// own claim.
+    fn claims(&self, changes: &[(&str, &str)]) -> serde_json::Value {
+        let context = self.server.context();
+        let claims = job_claims(
+            context.github_actions.issuer(),
+            &context.console_url.origin().ascii_serialization(),
+            self.clock.now(),
+        );
+        let repository = [
+            ("repository", NAME.to_owned()),
+            ("repository_id", REPOSITORY.to_string()),
+            ("repository_owner_id", OWNER.to_string()),
+        ];
+        let changes = changes
+            .iter()
+            .map(|(claim, value)| (*claim, (*value).to_owned()));
+        repository
+            .into_iter()
+            .chain(changes)
+            .fold(claims, |claims, (claim, value)| {
+                with(claims, claim, value.into())
+            })
+    }
+
+    /// The token that GitHub gives such a job.
+    fn job(&self, changes: &[(&str, &str)]) -> Jwt {
+        self.issuer.token(&self.claims(changes))
+    }
+
+    fn exchange_request(&self, token: Option<&Jwt>) -> reqwest::RequestBuilder {
+        exchange_request(&self.server, self.project.slug.as_ref(), token)
+    }
+
+    /// What the exchange answers such a job.
+    async fn exchange(&self, changes: &[(&str, &str)]) -> (StatusCode, serde_json::Value) {
+        answer(self.exchange_request(Some(&self.job(changes)))).await
+    }
+
+    async fn exchange_ok(&self, changes: &[(&str, &str)]) -> CiToken {
+        let (status, json) = self.exchange(changes).await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+        ci_token(&json)
+    }
+
+    /// The exchange refuses such a job with this code, and changes no row.
+    async fn assert_refused(
+        &self,
+        changes: &[(&str, &str)],
+        status: StatusCode,
+        code: &str,
+    ) -> String {
+        let before = (self.accesses(), self.tokens());
+        let (answered, json) = self.exchange(changes).await;
+        assert_eq!(
+            (answered, error_code(&json)),
+            (status, code),
+            "{changes:?}: {json}"
+        );
+        assert_eq!((self.accesses(), self.tokens()), before, "{changes:?}");
+        message(&json).to_owned()
+    }
+
+    /// Every CI token on the server, oldest first.
+    fn tokens(&self) -> Vec<QueryCiToken> {
+        schema::ci_token::table
+            .order(schema::ci_token::id)
+            .select(QueryCiToken::as_select())
+            .load(&mut self.server.db_conn())
+            .expect("Failed to read the tokens")
+    }
+
+    /// Take GitHub's one answer, its signing keys, from the server, so GitHub answers it nothing.
+    async fn stop_github(&self) {
+        let response = self
+            .server
+            .client
+            .get(self.github.base())
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(response.status(), StatusCode::OK, "keys");
+    }
+
     async fn request_lines(self) -> Vec<String> {
         self.github
             .received()
@@ -370,6 +461,32 @@ fn ci_path(project: &TestProject) -> String {
     format!("/v0/projects/{}/ci", project.slug)
 }
 
+/// What a job sends, which has no credential but its token from GitHub.
+fn exchange_request(
+    server: &TestServer,
+    project: &str,
+    token: Option<&Jwt>,
+) -> reqwest::RequestBuilder {
+    server
+        .client
+        .post(server.api_url(&format!("/v0/projects/{project}/ci/tokens")))
+        .json(&serde_json::json!({ "token": token }))
+}
+
+fn ci_token(json: &serde_json::Value) -> CiToken {
+    json.get("token")
+        .and_then(serde_json::Value::as_str)
+        .expect("No token")
+        .parse()
+        .expect("Invalid token")
+}
+
+async fn answer(request: reqwest::RequestBuilder) -> (StatusCode, serde_json::Value) {
+    let response = request.send().await.expect("Request failed");
+    let status = response.status();
+    (status, response.json().await.expect("Invalid body"))
+}
+
 fn github_path(project: &TestProject) -> String {
     format!("/v0/projects/{}/github", project.slug)
 }
@@ -408,6 +525,26 @@ fn without(mut body: serde_json::Value, field: &str) -> serde_json::Value {
     body
 }
 
+/// An access as it is stored, with no request.
+fn insert_access(setup: &Setup) {
+    let grant = CiGrant {
+        user_id: setup.leader_id(),
+        issuer: setup.server.context().github_actions.issuer().clone(),
+        repository_id: REPOSITORY.try_into().expect("Invalid repository"),
+        owner_id: OWNER.try_into().expect("Invalid owner"),
+        full_name: NAME.parse().expect("Invalid name"),
+    };
+    diesel::insert_into(schema::ci_access::table)
+        .values(InsertCiAccess::new(
+            setup.project_id(),
+            grant,
+            None,
+            setup.clock.now(),
+        ))
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to insert the access");
+}
+
 fn signing_keys() -> (u16, String) {
     key_set(&[Issuer::new("key").jwk()])
 }
@@ -431,6 +568,11 @@ fn public(id: u64, owner_id: u64, full_name: &str) -> (u16, String) {
 /// GitHub's answer for a private repository, and for none.
 fn private() -> (u16, String) {
     (404, r#"{"message": "Not Found"}"#.to_owned())
+}
+
+fn private_answer() -> Answer {
+    let (status, body) = private();
+    (status, Vec::new(), body)
 }
 
 /// A token for the linked repository, which names it as it is now.
@@ -2095,4 +2237,780 @@ async fn a_link_of_another_repository_shows_nothing_of_this_one() {
 
     assert_eq!(read, Ok((OTHER_REPOSITORY, OWNER, OTHER_NAME.to_owned())));
     assert_eq!(setup.request_lines().await, [KEYS, MINT, READ_OTHER]);
+}
+
+// Kills a token stored as itself, one of another life than 15 minutes, one that belongs to another
+// project's access to the same repository, and a job that leaves its access unused.
+#[tokio::test]
+async fn a_job_gets_a_token_of_its_projects_access() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        leader,
+        org,
+        ..
+    } = &setup;
+    let other = server.create_project(leader, org, "Other Project").await;
+    let (status, json) = put_to(server, &other, leader, with_ids(NAME, REPOSITORY, OWNER)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let access = setup.newest();
+    setup.clock.advance(60);
+
+    let (status, json) = setup.exchange(&[]).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let token = ci_token(&json);
+    let (creation, expiration) = (at(NOW + 60), at(NOW + 60 + 15 * 60));
+    assert_eq!(json["creation"], serde_json::json!(creation), "{json}");
+    assert_eq!(json["expiration"], serde_json::json!(expiration), "{json}");
+    let tokens = setup.tokens();
+    assert_eq!(
+        tokens,
+        [QueryCiToken {
+            id: tokens.first().expect("No token").id,
+            ci_access_id: access.id,
+            token_hash: CiTokenHash::from(&token),
+            pull_request: None,
+            created: creation,
+            expiration,
+        }]
+    );
+    assert_eq!(
+        setup.accesses(),
+        [QueryCiAccess {
+            last_used: Some(creation),
+            ..access
+        }]
+    );
+    let shown = setup.shown().await.expect("No access");
+    assert_eq!((shown.last_used, shown.expiration), (Some(creation), None));
+}
+
+// Kills a check of the token that the exchange leaves out, a refusal that does not say which check
+// failed, and one that prints the token.
+#[tokio::test]
+async fn a_token_that_github_did_not_give_this_server_opens_nothing() {
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let before = setup.accesses();
+    let signed = |changes| setup.job(changes);
+    let expired = with(setup.claims(&[]), "exp", (NOW - 61).into());
+    let no_owner = without(setup.claims(&[]), "repository_owner_id");
+    let forged = Issuer::new("key").token(&setup.claims(&[]));
+
+    for (token, code, named) in [
+        (None, "oidc_token_invalid", "no token"),
+        (Some(forged), "oidc_token_invalid", "signature"),
+        (
+            Some(signed(&[("aud", "https://bencher.dev")])),
+            "oidc_token_invalid",
+            CONSOLE_URL,
+        ),
+        (
+            Some(setup.issuer.token(&expired)),
+            "oidc_token_invalid",
+            "expired",
+        ),
+        (
+            Some(setup.issuer.token(&no_owner)),
+            "oidc_token_invalid",
+            "repository_owner_id",
+        ),
+        (
+            Some(signed(&[(
+                "iss",
+                "https://token.actions.githubusercontent.com/octo",
+            )])),
+            "oidc_issuer_refused",
+            "https://token.actions.githubusercontent.com",
+        ),
+    ] {
+        let (status, json) = answer(setup.exchange_request(token.as_ref())).await;
+
+        assert_eq!(
+            (status, error_code(&json)),
+            (StatusCode::UNAUTHORIZED, code),
+            "{named}: {json}"
+        );
+        assert!(message(&json).contains(named), "{named}: {json}");
+        if let Some(token) = token {
+            for part in token.as_ref().split('.') {
+                assert!(!json.to_string().contains(part), "{named}: {json}");
+            }
+        }
+    }
+    assert_eq!((setup.accesses(), setup.tokens()), (before, Vec::new()));
+}
+
+// Kills a server that takes a token it could not check, or ends an access, while GitHub is down.
+#[tokio::test]
+async fn an_exchange_waits_for_github_to_answer() {
+    let setup = setup(Vec::new()).await;
+    setup.stop_github().await;
+    insert_access(&setup);
+
+    let message = setup
+        .assert_refused(&[], StatusCode::SERVICE_UNAVAILABLE, "github_unreachable")
+        .await;
+
+    assert!(message.contains("https://github.com"), "{message}");
+}
+
+// Kills a job of another repository that gets a token, by the approved name with another ID or by
+// another issuer's row, one whose owner is new, and an owner's change that leaves the access live.
+#[tokio::test]
+async fn only_a_job_of_the_repository_gets_a_token() {
+    let other_id = OTHER_REPOSITORY.to_string();
+    let other_owner = OTHER_OWNER.to_string();
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+    // Another repository, and a new one with the old name.
+    for changes in [
+        &[
+            ("repository", OTHER_NAME),
+            ("repository_id", other_id.as_str()),
+        ][..],
+        &[("repository_id", other_id.as_str())],
+    ] {
+        let message = setup
+            .assert_refused(changes, StatusCode::NOT_FOUND, "ci_access_not_found")
+            .await;
+        assert!(message.contains(&other_id), "{message}");
+    }
+
+    for used in [false, true] {
+        if used {
+            setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+            setup.exchange_ok(&[]).await;
+        }
+        let before = setup.newest();
+        setup.clock.advance(1);
+        let transferred = [
+            ("repository", TRANSFERRED),
+            ("repository_owner_id", other_owner.as_str()),
+        ];
+
+        let (status, json) = setup.exchange(&transferred).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+        assert_eq!(error_code(&json), "ci_access_owner_changed");
+        assert_eq!(
+            setup.newest(),
+            QueryCiAccess {
+                ended: Some(setup.clock.now()),
+                end_reason: Some(CiAccessEnd::OwnerChanged),
+                ..before
+            }
+        );
+        // It stays ended, also for the old owner.
+        for changes in [&transferred[..], &[]] {
+            setup
+                .assert_refused(changes, StatusCode::NOT_FOUND, "ci_access_not_found")
+                .await;
+        }
+    }
+
+    // The server has moved to another GitHub since the access was given.
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    diesel::update(schema::ci_access::table.find(setup.newest().id))
+        .set(schema::ci_access::issuer.eq("https://github.example.com/_services/token"))
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to move the access");
+    setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+}
+
+// Kills an answer that tells a private project with no access from a project that does not exist.
+#[tokio::test]
+async fn a_project_that_gives_no_access_looks_like_none() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        leader,
+        org,
+        ..
+    } = &setup;
+    // Another repository's access, one that ended, and one of a project that was deleted.
+    let removed = server.create_project(leader, org, "Removed Access").await;
+    let deleted = server.create_project(leader, org, "Deleted Project").await;
+    let empty = server.create_project(leader, org, "Empty Project").await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    diesel::update(schema::ci_access::table)
+        .set(schema::ci_access::repository_id.eq(i64::try_from(OTHER_REPOSITORY).expect("An ID")))
+        .execute(&mut server.db_conn())
+        .expect("Failed to change the repository");
+    for project in [&removed, &deleted] {
+        let (status, json) =
+            put_to(server, project, leader, with_ids(NAME, REPOSITORY, OWNER)).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+    }
+    diesel::update(
+        schema::ci_access::table.filter(
+            schema::ci_access::project_id.eq_any(
+                schema::project::table
+                    .filter(schema::project::uuid.eq(removed.uuid))
+                    .select(schema::project::id),
+            ),
+        ),
+    )
+    .set((
+        schema::ci_access::ended.eq(at(NOW)),
+        schema::ci_access::end_reason.eq(CiAccessEnd::Removed),
+    ))
+    .execute(&mut server.db_conn())
+    .expect("Failed to remove the access");
+    diesel::update(schema::project::table.filter(schema::project::uuid.eq(deleted.uuid)))
+        .set(schema::project::deleted.eq(at(NOW)))
+        .execute(&mut server.db_conn())
+        .expect("Failed to delete the project");
+    for project in [&setup.project, &removed, &empty] {
+        set_visibility(server, project, Visibility::Private);
+    }
+    let missing = "no-such-project";
+    let job = setup.job(&[]);
+    let mut answers = Vec::new();
+
+    for project in [
+        missing,
+        "0b7f1e9c-52a4-4c0c-9f0e-6b1a0d6f3c11",
+        setup.project.slug.as_ref(),
+        &setup.project.uuid.to_string(),
+        removed.slug.as_ref(),
+        deleted.slug.as_ref(),
+        empty.slug.as_ref(),
+    ] {
+        let (status, json) = answer(exchange_request(server, project, Some(&job))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{project}: {json}");
+        assert_eq!(error_code(&json), "ci_access_not_found", "{project}");
+        for named in [project, NAME, &REPOSITORY.to_string(), "Connections"] {
+            assert!(message(&json).contains(named), "{project}: {json}");
+        }
+        answers.push(message(&json).replace(project, missing));
+    }
+
+    answers.dedup();
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(setup.tokens(), []);
+}
+
+// Kills an approved name with the ID of another repository that opens the project, a refusal that
+// does not name both, a name read in one case only, and a rename that stops an access in use.
+#[tokio::test]
+async fn the_first_job_shows_the_approved_name() {
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+    let message = setup
+        .assert_refused(
+            &[("repository", OTHER_NAME)],
+            StatusCode::FORBIDDEN,
+            "ci_access_name_mismatch",
+        )
+        .await;
+    for name in [NAME, OTHER_NAME] {
+        assert!(message.contains(name), "{message}");
+    }
+
+    setup.exchange_ok(&[("repository", "Octo-Cat/REPO")]).await;
+    assert_eq!(repository_of(&setup.newest()).2, "Octo-Cat/REPO");
+
+    let used = setup.newest();
+    setup.exchange_ok(&[("repository", RENAMED)]).await;
+    assert_eq!(
+        setup.accesses(),
+        [QueryCiAccess {
+            full_name: RENAMED.parse().expect("Invalid name"),
+            ..used
+        }]
+    );
+}
+
+// Kills a proof that the first job does not count.
+#[tokio::test]
+async fn a_proven_access_takes_the_first_job_of_a_renamed_repository() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
+    setup.link(REPOSITORY, NAME);
+    setup.put_ok(name_alone(NAME)).await;
+    assert_eq!(setup.newest().proved, Some(at(NOW)));
+
+    setup.exchange_ok(&[("repository", RENAMED)]).await;
+
+    assert_eq!(repository_of(&setup.newest()).2, RENAMED);
+}
+
+// Kills a dead link that stops an access given after it, a suspended app that stops nothing, one
+// that stops the jobs after it returned, and an unlink that stops them.
+#[tokio::test]
+async fn only_a_suspended_link_stops_a_job() {
+    let setup = setup(vec![private()]).await;
+    setup.link_and_give().await;
+    setup.uninstall().await;
+    setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+    setup.put_ok(name_alone(NAME)).await;
+    assert_eq!(
+        setup.linked().expect("No link").status,
+        LinkedRepositoryStatus::Disconnected
+    );
+    setup.exchange_ok(&[]).await;
+
+    setup
+        .deliver("installation", installation_event("unsuspend"))
+        .await;
+    setup.link(REPOSITORY, NAME);
+    for _ in 0..2 {
+        setup
+            .deliver("installation", installation_event("suspend"))
+            .await;
+        setup
+            .assert_refused(&[], StatusCode::FORBIDDEN, "ci_access_suspended")
+            .await;
+        setup
+            .deliver("installation", installation_event("unsuspend"))
+            .await;
+        setup.exchange_ok(&[]).await;
+    }
+
+    setup.unlink(&setup.leader.token).await;
+    setup.exchange_ok(&[]).await;
+}
+
+// Kills an event that a stranger can start from a fork, or by a comment, and gets a token, one that
+// ends an access, and a refusal of an event that no stranger can start.
+#[tokio::test]
+async fn a_job_that_a_stranger_can_start_gets_no_token() {
+    let other_owner = OTHER_OWNER.to_string();
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+    for _ in 0..2 {
+        for event in ["pull_request_target", "issue_comment"] {
+            for changes in [
+                &[("event_name", event)][..],
+                &[
+                    ("event_name", event),
+                    ("repository_owner_id", other_owner.as_str()),
+                ],
+            ] {
+                let message = setup
+                    .assert_refused(changes, StatusCode::FORBIDDEN, "ci_event_refused")
+                    .await;
+                for named in [
+                    event,
+                    "/docs/guides/github-actions/#pull-requests-from-forks",
+                ] {
+                    assert!(message.contains(named), "{message}");
+                }
+            }
+        }
+        setup.exchange_ok(&[("event_name", "schedule")]).await;
+    }
+    setup.exchange_ok(&[("event_name", "release")]).await;
+}
+
+// Kills a number taken from an event whose ref names none, or that GitHub does not sign as a pull
+// request's, and one that is left out for a pull request.
+#[tokio::test]
+async fn only_a_pull_request_token_has_the_number() {
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+
+    for (event, git_ref, number) in [
+        ("pull_request", "refs/pull/1842/merge", Some(1842)),
+        // A pull request that was closed runs on its base branch.
+        ("pull_request", "refs/heads/main", None),
+        ("pull_request", "refs/heads/refs/pull/7/merge", None),
+        ("pull_request", "refs/pull/7/head", None),
+        ("pull_request", "refs/pull/0/merge", None),
+        ("workflow_run", "refs/heads/main", None),
+        ("workflow_dispatch", "refs/pull/7/merge", None),
+        ("push", "refs/heads/main", None),
+    ] {
+        setup
+            .exchange_ok(&[("event_name", event), ("ref", git_ref)])
+            .await;
+
+        let stored = setup.tokens().pop().expect("No token").pull_request;
+        assert_eq!(stored.map(u64::from), number, "{event} {git_ref}");
+    }
+}
+
+// Kills a token through an access that a person removed, or that no job used for 7 days, and an
+// access that a job used once and that then runs out.
+#[tokio::test]
+async fn an_access_that_ended_or_ran_out_gives_no_token() {
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    setup.age_access(7 * DAY);
+    setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+
+    setup.age_access(7 * DAY - 1);
+    setup.exchange_ok(&[]).await;
+    setup.age_access(8 * DAY);
+    setup.exchange_ok(&[]).await;
+
+    setup.remove().await;
+    setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+}
+
+// Kills an unclaimed public project that needs GitHub, a license, or a token that can be read to
+// say so, and one that says it of a project that is private.
+#[tokio::test]
+async fn an_unclaimed_project_says_so_before_the_token_is_read() {
+    // No server here can check a token: this GitHub is down, and needs a license.
+    let setup = setup_with(Vec::new(), |base| TestServerOptions {
+        github_actions: Some(Arc::new(github::actions_on(
+            bencher_github_client::GitHubHost::new(base.clone()),
+        ))),
+        ..TestServerOptions::default()
+    })
+    .await;
+    setup.stop_github().await;
+    let foreign = setup.job(&[("iss", "https://gitlab.com")]);
+    let no_header: Jwt = "e30.e30.e30".parse().expect("Invalid JWT");
+    diesel::delete(schema::organization_role::table)
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to unclaim the organization");
+
+    for token in [
+        None,
+        Some(&no_header),
+        Some(&foreign),
+        Some(&setup.job(&[])),
+    ] {
+        let (status, json) = answer(setup.exchange_request(token)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{token:?}: {json}");
+        assert_eq!(error_code(&json), "ci_access_unclaimed", "{token:?}");
+    }
+
+    set_visibility(&setup.server, &setup.project, Visibility::Private);
+    for project in [setup.project.slug.as_ref(), "no-such-project"] {
+        let (status, json) = answer(exchange_request(&setup.server, project, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{project}: {json}");
+        assert_eq!(error_code(&json), "oidc_token_invalid", "{project}");
+    }
+}
+
+// Kills a token from a server whose audience other servers have too, and a refusal that does not
+// name the setting.
+#[tokio::test]
+async fn a_loopback_console_gives_no_token() {
+    let setup = setup_with(Vec::new(), |_| TestServerOptions {
+        console_url: Some("http://localhost:3000".parse().expect("Invalid URL")),
+        ..TestServerOptions::default()
+    })
+    .await;
+    insert_access(&setup);
+
+    let message = setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+
+    assert!(message.contains("console.url"), "{message}");
+}
+
+// Kills a token on a GitHub Enterprise Server with no license, and a license asked of a repository
+// that has no access.
+#[tokio::test]
+async fn github_enterprise_server_needs_a_license_to_give_a_token() {
+    let setup = setup_with(Vec::new(), |base| TestServerOptions {
+        github_actions: Some(Arc::new(github::actions_on(
+            bencher_github_client::GitHubHost::new(base.clone()),
+        ))),
+        ..TestServerOptions::default()
+    })
+    .await;
+    setup
+        .assert_refused(&[], StatusCode::NOT_FOUND, "ci_access_not_found")
+        .await;
+    insert_access(&setup);
+    // An event that never gets a token, and an owner that ends the access, wait for the license.
+    for changes in [
+        &[][..],
+        &[("event_name", "issue_comment")],
+        &[("repository_owner_id", "1025")],
+    ] {
+        setup
+            .assert_refused(
+                changes,
+                StatusCode::PAYMENT_REQUIRED,
+                "enterprise_plan_required",
+            )
+            .await;
+    }
+
+    setup.server.license_org(&setup.leader, &setup.org).await;
+    setup.exchange_ok(&[]).await;
+}
+
+// Kills an exchange that writes what it read before another request changed it: a token of an access
+// that a person has just removed, and one by a name that nothing proves any more.
+#[tokio::test]
+async fn an_exchange_reads_the_access_again_as_it_writes() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
+    setup.link(REPOSITORY, NAME);
+    setup.put_ok(name_alone(NAME)).await;
+    let renamed = setup.job(&[("repository", RENAMED)]);
+    let unlink = bearer_request(
+        &setup.server,
+        Method::DELETE,
+        &github_path(&setup.project),
+        &setup.leader.token,
+    );
+
+    let answers = setup
+        .server
+        .send_behind_the_writer(vec![
+            vec![unlink],
+            vec![setup.exchange_request(Some(&renamed))],
+        ])
+        .await;
+
+    let [(unlinked, _), (status, body)] = &answers[..] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!(*unlinked, StatusCode::NO_CONTENT);
+    assert_eq!(*status, StatusCode::FORBIDDEN, "{body}");
+    assert!(body.contains("ci_access_name_mismatch"), "{body}");
+    let access = setup.newest();
+    assert_eq!((access.proved, access.last_used), (None, None));
+
+    let remove = setup
+        .server
+        .client
+        .delete(setup.server.api_url(&ci_path(&setup.project)))
+        .headers(setup.server.fresh_session(&setup.leader));
+    let answers = setup
+        .server
+        .send_behind_the_writer(vec![
+            vec![remove],
+            vec![setup.exchange_request(Some(&setup.job(&[])))],
+        ])
+        .await;
+
+    let [(removed, _), (status, body)] = &answers[..] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!(*removed, StatusCode::NO_CONTENT);
+    assert_eq!(*status, StatusCode::NOT_FOUND, "{body}");
+    assert!(body.contains("ci_access_not_found"), "{body}");
+    assert_eq!(setup.newest().last_used, None);
+    assert_eq!(setup.tokens(), []);
+}
+
+// Kills 2 jobs at once of which one gets no token, and an owner's change that 2 jobs write.
+#[tokio::test]
+async fn two_jobs_at_once_each_get_an_answer() {
+    let setup = setup(vec![private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let pair = |changes: &[(&str, &str)]| {
+        let job = setup.job(changes);
+        vec![vec![
+            setup.exchange_request(Some(&job)),
+            setup.exchange_request(Some(&job)),
+        ]]
+    };
+
+    let answers = setup.server.send_behind_the_writer(pair(&[])).await;
+    for (status, body) in &answers {
+        assert_eq!(*status, StatusCode::CREATED, "{body}");
+    }
+    assert_eq!(setup.tokens().len(), 2);
+
+    let mut codes = setup
+        .server
+        .send_behind_the_writer(pair(&[("repository_owner_id", "1025")]))
+        .await
+        .into_iter()
+        .map(|(status, _)| status.as_u16())
+        .collect::<Vec<_>>();
+    codes.sort_unstable();
+    assert_eq!(codes, [403, 404]);
+}
+
+// Kills expired tokens that pile up, a live one that the next exchange takes away from a job that
+// still runs, and a sweep of another access's rows.
+#[tokio::test]
+async fn an_exchange_sweeps_the_expired_tokens_of_its_access() {
+    let setup = setup(vec![private()]).await;
+    let Setup {
+        server,
+        clock,
+        leader,
+        org,
+        ..
+    } = &setup;
+    let other = server.create_project(leader, org, "Other Project").await;
+    let (status, json) = put_to(server, &other, leader, with_ids(NAME, REPOSITORY, OWNER)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let exchange_other = exchange_request(server, other.slug.as_ref(), Some(&setup.job(&[])));
+    let (status, json) = answer(exchange_other).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    setup.exchange_ok(&[]).await;
+    clock.advance(1);
+    setup.exchange_ok(&[]).await;
+    let [others, _first, second] = &setup.tokens()[..] else {
+        panic!("{:?}", setup.tokens());
+    };
+
+    // The first token ends now, and the second in 1 second.
+    clock.advance(15 * 60 - 1);
+    setup.exchange_ok(&[]).await;
+
+    let [others_now, second_now, _third] = &setup.tokens()[..] else {
+        panic!("{:?}", setup.tokens());
+    };
+    assert_eq!((others_now, second_now), (others, second));
+}
+
+// Kills an exchange that no limit holds, a limit on the address that a token with no valid
+// signature does not spend, one on the repository that such a token spends, and one repository that
+// spends the limit of another.
+#[tokio::test]
+async fn an_address_and_a_repository_each_have_a_limit() {
+    let limited = |json: serde_json::Value| {
+        let limits: JsonRateLimiting = serde_json::from_value(json).expect("Invalid limits");
+        move |_: &url::Url| TestServerOptions {
+            rate_limiting: Some(RateLimiting::from(limits)),
+            ..TestServerOptions::default()
+        }
+    };
+    let two = serde_json::json!({ "minute": 2 });
+
+    let options = limited(serde_json::json!({ "public": { "requests": two } }));
+    let setup = setup_with(vec![], options).await;
+    for (address, status) in [
+        ("198.51.100.1", StatusCode::UNAUTHORIZED),
+        ("198.51.100.1", StatusCode::UNAUTHORIZED),
+        ("198.51.100.1", StatusCode::TOO_MANY_REQUESTS),
+        ("198.51.100.2", StatusCode::UNAUTHORIZED),
+    ] {
+        let request = setup
+            .exchange_request(None)
+            .header("X-Forwarded-For", address);
+        let (answered, json) = answer(request).await;
+        assert_eq!(answered, status, "{address}: {json}");
+    }
+
+    let options = limited(serde_json::json!({ "project": { "requests": two } }));
+    let setup = setup_with(vec![], options).await;
+    let forged = Issuer::new("key").token(&setup.claims(&[]));
+    for _ in 0..3 {
+        let (status, json) = answer(setup.exchange_request(Some(&forged))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{json}");
+    }
+    let other_id = OTHER_REPOSITORY.to_string();
+    for (changes, status) in [
+        (&[][..], StatusCode::NOT_FOUND),
+        (&[], StatusCode::NOT_FOUND),
+        (&[], StatusCode::TOO_MANY_REQUESTS),
+        (
+            &[("repository_id", other_id.as_str())],
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (answered, json) = setup.exchange(changes).await;
+        assert_eq!(answered, status, "{changes:?}: {json}");
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(error_code(&json), "rate_limited");
+            assert!(message(&json).contains("repository"), "{json}");
+        }
+    }
+}
+
+// Kills a line of the server's log that holds GitHub's token or the one that the job gets.
+#[tokio::test]
+async fn no_log_line_holds_a_token() {
+    let log = LogCapture::default();
+    let logger = log.logger();
+    let setup = setup_with(vec![private_answer()], |_| TestServerOptions {
+        log: Some(logger),
+        ..TestServerOptions::default()
+    })
+    .await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let mut secrets = Vec::new();
+    for changes in [
+        &[][..],
+        &[("aud", "https://bencher.dev")],
+        &[("event_name", "issue_comment")],
+    ] {
+        let job = setup.job(changes);
+        let (_, json) = answer(setup.exchange_request(Some(&job))).await;
+        secrets.extend(job.as_ref().split('.').skip(1).map(ToOwned::to_owned));
+        if let Some(token) = json["token"].as_str() {
+            // Any request that sends it as a credential is refused, and does not log it either.
+            let response = bearer_request(&setup.server, Method::GET, "/v0/users", token)
+                .send()
+                .await
+                .expect("Request failed");
+            assert!(!response.status().is_success());
+            secrets.push(token.to_owned());
+        }
+    }
+    assert_eq!(secrets.len(), 7);
+    // The token alone, and not in an object, is a body that no exchange can read.
+    let job = setup.job(&[]);
+    let request = setup.exchange_request(None).json(job.as_ref());
+    let (status, json) = answer(request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+    for part in job.as_ref().split('.').skip(1) {
+        assert!(!json.to_string().contains(part), "{json}");
+        secrets.push(part.to_owned());
+    }
+
+    let lines = log.lines();
+    assert!(
+        lines.iter().any(|line| line.contains("/ci/tokens")),
+        "{lines:?}"
+    );
+    for line in lines {
+        for secret in &secrets {
+            assert!(!line.contains(secret), "{line}");
+        }
+    }
+}
+
+// Kills a read of the access that fails and is answered as no access: the CLI acts on that code, and
+// would then send the run without a credential or with another one.
+#[tokio::test]
+async fn a_failed_read_of_the_access_is_no_refusal() {
+    let setup = setup(vec![private()]).await;
+    setup.link_and_give().await;
+    diesel::sql_query("ALTER TABLE ci_access RENAME TO ci_access_gone")
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to take the table away");
+
+    let (status, json) = setup.exchange(&[]).await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{json}");
+    assert_eq!(error_code(&json), "internal_error", "{json}");
+}
+
+// Kills a refusal that waits for the database's writer, which every job that a stranger starts could
+// then hold up.
+#[tokio::test]
+async fn a_refusal_needs_no_writer() {
+    let setup = setup(vec![private()]).await;
+    setup.link_and_give().await;
+    let hold = setup.server.hold_the_writer().await;
+    for (changes, code) in [
+        (&[("repository_id", "4097")][..], "ci_access_not_found"),
+        (&[("event_name", "issue_comment")], "ci_event_refused"),
+        (&[("repository", OTHER_NAME)], "ci_access_name_mismatch"),
+    ] {
+        let refused = tokio::time::timeout(TIMEOUT, setup.exchange(changes)).await;
+        let (_, json) = refused.expect("The refusal waits for the writer");
+        assert_eq!(error_code(&json), code, "{json}");
+    }
+    drop(hold);
 }

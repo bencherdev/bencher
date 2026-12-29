@@ -403,12 +403,19 @@ error_codes! {
     AuthenticationRequired = "authentication_required", 401, "The request needs a credential, such as an API key, and it sent none.";
     TokenNotAccepted = "token_not_accepted", 401, "The credential is a kind of token that this endpoint does not accept.";
     ExecutionTokenInvalid = "execution_token_invalid", 401, "The runner's execution token is not valid: it expired, or its execution is gone.";
+    OidcTokenInvalid = "oidc_token_invalid", 401, "The OIDC token of the GitHub Actions job is missing or not valid: its signature, its audience, its time, or a claim. The message names the check that failed.";
+    OidcIssuerRefused = "oidc_issuer_refused", 401, "The job's OIDC token is not from the GitHub that the server trusts.";
     WebhookSignatureInvalid = "webhook_signature_invalid", 401, "The GitHub webhook's signature does not match the server's GitHub App secret.";
     PermissionDenied = "permission_denied", 403, "The credential's user does not have the role that the action needs.";
     NotAServerAdmin = "not_a_server_admin", 403, "The action needs a server admin.";
     SessionRequired = "session_required", 403, "The action needs a browser session. An API key or token cannot take it.";
     ProjectKeyNotAllowed = "project_key_not_allowed", 403, "A project API key cannot take this action. Use a user API key or a session.";
     ApiTokenNotAllowed = "api_token_not_allowed", 403, "A user API token cannot take this action. Use a user API key or a session.";
+    CiTokenNotAllowed = "ci_token_not_allowed", 403, "The CI token of a GitHub Actions job cannot take this action. Use an API key.";
+    CiAccessNameMismatch = "ci_access_name_mismatch", 403, "The first job of the CI access runs in a repository with another name than the one that a person approved.";
+    CiAccessOwnerChanged = "ci_access_owner_changed", 403, "The repository has another owner than when it got CI access, so the access has ended.";
+    CiAccessSuspended = "ci_access_suspended", 403, "The GitHub App of the project's linked repository is suspended, so its CI access waits.";
+    CiEventRefused = "ci_event_refused", 403, "The event that started the GitHub Actions job can come from someone who cannot write to the repository, so the job gets no CI token.";
     ForeignUserKey = "foreign_user_key", 403, "The user API key is not the key of the user the request is for.";
     GitHubGrantMismatch = "github_grant_mismatch", 403, "The GitHub grant or link was started for another project or by another user.";
     EnterprisePlanLocked = "enterprise_plan_locked", 403, "An Enterprise plan runs under a contract, so it cannot be ended or changed here.";
@@ -467,6 +474,7 @@ error_codes! {
     AlreadyClaimed = "already_claimed", 409, "The organization has already been claimed.";
     UploadDeleted = "upload_deleted", 409, "The upload's bytes were deleted before it finished. Upload the file again.";
     DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.";
+    CiAccessUnclaimed = "ci_access_unclaimed", 409, "The project is public and not claimed, so a run needs no credential.";
     CiConsoleUrlLocal = "ci_console_url_local", 409, "The server's `console.url` is an address of its own machine, such as `localhost`. Other servers have that address too, so this server cannot give a repository CI access.";
     CiRepositoryMismatch = "ci_repository_mismatch", 409, "The project's linked repository or its CI access names another repository.";
     CiRepositoryMoved = "ci_repository_moved", 409, "GitHub answers the repository's name with a repository of another owner.";

@@ -7,22 +7,25 @@ use std::net::{Ipv4Addr, SocketAddr};
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
-    BranchName, BranchUuid, CiAccessUuid, DateTime, HeadUuid, JobStatus, JobUuid, Jwt, JwtHash,
-    MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken, OAuthAuthorizationUuid,
-    OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource, OAuthScopes, OAuthTokenHash,
-    OrganizationUuid, ParameterSet, ProjectUuid, ReportUuid, ResourceName, SsoUuid, TestbedUuid,
-    TokenUuid, UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
+    BranchName, BranchUuid, CiAccessUuid, CiToken, CiTokenHash, DateTime, HeadUuid, JobStatus,
+    JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken,
+    OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource,
+    OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectUuid, ReportUuid,
+    ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
     organization::member,
     system::config::{JsonOAuthServer, JsonSmtp},
 };
 use bencher_rbac::{organization::Role as OrganizationRole, project::Role};
 use bencher_schema::{
     context::{DbConnection, Messenger, OAuthServer},
-    model::user::{
-        UserId,
-        key::UserKeyId,
-        oauth::{OAuthGrantId, OAuthTokenKind},
-        oauth_authorization::NewOAuthAuthorization,
+    model::{
+        project::ci_access::{CiAccessId, InsertCiToken},
+        user::{
+            UserId,
+            key::UserKeyId,
+            oauth::{OAuthGrantId, OAuthTokenKind},
+            oauth_authorization::NewOAuthAuthorization,
+        },
     },
     schema,
 };
@@ -455,6 +458,36 @@ pub fn seed_ci_reports(
         .expect("Failed to set the report's sender");
     }
     uuid
+}
+
+/// Give the project a CI access that the user granted and that a job has used, in place of any
+/// other, and a token of it, straight in the database.
+#[expect(clippy::expect_used, reason = "test helper seeding a CI token")]
+pub fn seed_ci_token(server: &TestServer, project: ProjectUuid, user: UserUuid) -> CiToken {
+    let access = seed_ci_reports(server, project, user, &[]);
+    let token = CiToken::generate();
+    let mut conn = server.db_conn();
+    let now = DateTime::now();
+    let access = schema::ci_access::table.filter(schema::ci_access::uuid.eq(access));
+    diesel::update(access)
+        .set(schema::ci_access::last_used.eq(now))
+        .execute(&mut conn)
+        .expect("Failed to use the CI access");
+    let access: CiAccessId = access
+        .select(schema::ci_access::id)
+        .first(&mut conn)
+        .expect("Failed to read the CI access");
+    diesel::insert_into(schema::ci_token::table)
+        .values(InsertCiToken {
+            ci_access_id: access,
+            token_hash: CiTokenHash::from(&token),
+            pull_request: None,
+            created: now,
+            expiration: DateTime::try_from(now.timestamp() + 900).expect("Invalid expiration"),
+        })
+        .execute(&mut conn)
+        .expect("Failed to insert a CI token");
+    token
 }
 
 /// Set the project's visibility straight in the database.

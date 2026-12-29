@@ -81,6 +81,22 @@
       "cause": "The runner's execution token is not valid: it expired, or its execution is gone."
     },
     {
+      "code": "oidc_token_invalid",
+      "raised_by": [
+        "api"
+      ],
+      "status": 401,
+      "cause": "The OIDC token of the GitHub Actions job is missing or not valid: its signature, its audience, its time, or a claim. The message names the check that failed."
+    },
+    {
+      "code": "oidc_issuer_refused",
+      "raised_by": [
+        "api"
+      ],
+      "status": 401,
+      "cause": "The job's OIDC token is not from the GitHub that the server trusts."
+    },
+    {
       "code": "webhook_signature_invalid",
       "raised_by": [
         "api"
@@ -127,6 +143,46 @@
       ],
       "status": 403,
       "cause": "A user API token cannot take this action. Use a user API key or a session."
+    },
+    {
+      "code": "ci_token_not_allowed",
+      "raised_by": [
+        "api"
+      ],
+      "status": 403,
+      "cause": "The CI token of a GitHub Actions job cannot take this action. Use an API key."
+    },
+    {
+      "code": "ci_access_name_mismatch",
+      "raised_by": [
+        "api"
+      ],
+      "status": 403,
+      "cause": "The first job of the CI access runs in a repository with another name than the one that a person approved."
+    },
+    {
+      "code": "ci_access_owner_changed",
+      "raised_by": [
+        "api"
+      ],
+      "status": 403,
+      "cause": "The repository has another owner than when it got CI access, so the access has ended."
+    },
+    {
+      "code": "ci_access_suspended",
+      "raised_by": [
+        "api"
+      ],
+      "status": 403,
+      "cause": "The GitHub App of the project's linked repository is suspended, so its CI access waits."
+    },
+    {
+      "code": "ci_event_refused",
+      "raised_by": [
+        "api"
+      ],
+      "status": 403,
+      "cause": "The event that started the GitHub Actions job can come from someone who cannot write to the repository, so the job gets no CI token."
     },
     {
       "code": "foreign_user_key",
@@ -592,6 +648,14 @@
       ],
       "status": 409,
       "cause": "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository."
+    },
+    {
+      "code": "ci_access_unclaimed",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "The project is public and not claimed, so a run needs no credential."
     },
     {
       "code": "ci_console_url_local",
