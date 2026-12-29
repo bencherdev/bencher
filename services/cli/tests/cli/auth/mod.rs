@@ -20,7 +20,7 @@ use std::{
 };
 
 use bencher_api_tests::{TestServer, TestServerOptions, TestUser, helpers::refused_address};
-use bencher_json::{Clock, DateTime};
+use bencher_json::{Clock, DateTime, PROD_BENCHER_API_URL_STR, PROD_BENCHER_URL_STR};
 use serde_json::{Value, json};
 use tokio::{
     io::{
@@ -53,6 +53,10 @@ const NOT_BENCHER: &str = "is not a Bencher API";
 const NOT_CONSOLE: &str = "not its Bencher Console";
 const ISSUER_REFUSED: &str = "names an OAuth issuer that is not";
 const ISS_REFUSED: &str = "did not come from";
+const NO_ISS: &str = "does not say that it came from";
+const HOST_HINT: &str = "`--host` or `BENCHER_HOST`";
+const CONSOLE_URL_HINT: &str = "`console.url`";
+const INVALID_ANSWER: &str = "Error Code: server_answer_invalid";
 const UNPARSED: &str = "Failed to parse the sign-in";
 const NO_ANSWER: &str = "The OS keychain did not answer within 5 seconds";
 const ENDED: &str = "has ended";
@@ -85,6 +89,8 @@ const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 const OLDER_VERSION: &str = "0.5.0";
 const OTHER_ISSUER: &str = "https://issuer.stand-in.example";
 const OTHER_HTTP_ISSUER: &str = "http://issuer.stand-in.example";
+/// Stands for a stand-in's own issuer, whose port no test knows ahead.
+const OWN_ISSUER: &str = "own";
 const STAND_IN_USER: &str = "6c1f0a52-5b1d-4f6a-9c8e-0b1d2e3f4a5b";
 const STAND_IN_CODE: &str = "bencher_code_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 const STAND_IN_ACCESS: &str = "bencher_oauth_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
@@ -228,6 +234,21 @@ async fn no_browser_is_the_fallback() {
     drop(stdin);
     assert_success(&finish(child).await);
     assert!(cli.sign_ins().get(api.host()).is_some());
+}
+
+// Kills a prompt for the code that leaves out where it goes: the reader sees the server beside it.
+#[tokio::test]
+async fn the_code_prompt_names_the_server() {
+    let stand_in = StandIn::serve(Script::default()).await;
+    let output = Cli::new()
+        .run_at(&stand_in.host, &["auth", "login", "--no-browser"])
+        .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let prompt = stderr.lines().find(|line| line.contains(PASTE_PROMPT));
+    assert!(
+        prompt.is_some_and(|prompt| prompt.contains(&stand_in.host)),
+        "{stderr}"
+    );
 }
 
 // Kills the state check: an answer for another request is refused and nothing is stored.
@@ -459,29 +480,127 @@ async fn an_https_host_takes_its_http_issuer() {
     }
 }
 
-// Kills skipping `iss` when the metadata says the server sends it (M2): a redirect with another
-// `iss`, or with none, is refused, and its code is never exchanged.
+// Kills skipping `iss`, whether or not the metadata says the server sends it (M2): a redirect with
+// another `iss`, also beside the server's own, is refused, as is one with none where the metadata
+// promises it. Its code is never exchanged, and the error names the host and what to check, has the
+// code whose page says so, and quotes nothing of the redirect.
 #[tokio::test]
 async fn a_redirect_without_the_issuer_is_refused() {
-    for iss in [Some(OTHER_ISSUER), None] {
+    for (promised, issuers, message) in [
+        (true, &[][..], NO_ISS),
+        (true, &[OTHER_ISSUER], ISS_REFUSED),
+        (false, &[OTHER_ISSUER], ISS_REFUSED),
+        (true, &[OWN_ISSUER, OTHER_ISSUER], ISS_REFUSED),
+        (true, &[OTHER_ISSUER, OWN_ISSUER], ISS_REFUSED),
+    ] {
+        let case = format!("{promised} {issuers:?}");
         let stand_in = StandIn::serve(Script {
-            iss: true,
+            iss: promised,
             ..Script::default()
         })
         .await;
+        let mut pairs = vec![("code", STAND_IN_CODE)];
+        pairs.extend(issuers.iter().map(|issuer| {
+            let own = *issuer == OWN_ISSUER;
+            ("iss", if own { &*stand_in.host } else { *issuer })
+        }));
         let cli = Cli::new();
-        let output = cli.stand_in_login(&stand_in, &[], iss).await;
-        assert!(!output.status.success(), "{iss:?}");
+        let output = cli.stand_in_answer(&stand_in, &[], &pairs).await;
+        let all = all(&output);
+        assert!(!output.status.success(), "{case}: {all}");
         assert!(
-            all(&output).contains(ISS_REFUSED),
-            "{iss:?}: {}",
-            all(&output)
+            all.contains(&format!("{message} {}", stand_in.host)),
+            "{case}: {all}"
         );
+        for named in [HOST_HINT, INVALID_ANSWER] {
+            assert!(all.contains(named), "{case} {named}: {all}");
+        }
+        for unsaid in [OTHER_ISSUER, STAND_IN_CODE] {
+            assert!(!all.contains(unsaid), "{case}: {all}");
+        }
         assert!(
             stand_in.requests_to("POST", "/oauth/token").is_empty(),
-            "{iss:?}: the code was exchanged"
+            "{case}: the code was exchanged"
         );
-        assert!(cli.sign_ins().get(&stand_in.host).is_none(), "{iss:?}");
+        assert!(cli.sign_ins().get(&stand_in.host).is_none(), "{case}");
+    }
+}
+
+// Kills an `iss` compared byte for byte: a server signs the CLI in with its own `iss`, promised or
+// not, with a slash at its end, and in either scheme behind a proxy that ends TLS.
+#[tokio::test]
+async fn a_redirect_with_the_issuer_signs_in() {
+    for (promised, scheme, issuer, iss_scheme, end) in [
+        (false, Scheme::Http, Issuer::Origin, "http", ""),
+        (true, Scheme::Http, Issuer::Origin, "http", "/"),
+        (true, Scheme::Https, Issuer::HttpOrigin, "https", ""),
+        (true, Scheme::Https, Issuer::Origin, "http", ""),
+    ] {
+        let case = format!("{promised} {scheme:?} {issuer:?} {iss_scheme} {end}");
+        let stand_in = StandIn::serve(Script {
+            iss: promised,
+            scheme,
+            issuer,
+            ..Script::default()
+        })
+        .await;
+        let (_scheme, address) = stand_in.host.split_once("://").expect("Invalid host");
+        let iss = format!("{iss_scheme}://{address}{end}");
+        let cli = Cli::new();
+        let output = cli
+            .stand_in_login(&stand_in, &["--insecure-host"], Some(&iss))
+            .await;
+        assert!(output.status.success(), "{case}: {}", all(&output));
+        assert_eq!(
+            cli.stored_at(&stand_in.host)["user"],
+            STAND_IN_USER,
+            "{case}"
+        );
+    }
+}
+
+// Kills a consent page on Bencher Cloud's Console for another server: a host that names that
+// Console, in any spelling, is refused before the sign-in is asked for and before any browser
+// opens, and the error names both and what to check.
+#[tokio::test]
+async fn another_server_on_the_cloud_console_is_refused() {
+    for console in [
+        PROD_BENCHER_URL_STR,
+        "http://bencher.dev",
+        "https://bencher.dev:8443/console",
+    ] {
+        for args in [&[][..], &["--no-browser"][..]] {
+            let stand_in = StandIn::serve(Script {
+                console,
+                location: Some(format!("{console}/auth/authorize?request=stand-in")),
+                ..Script::default()
+            })
+            .await;
+            let cli = Cli::new();
+            let mut login = vec!["auth", "login"];
+            login.extend_from_slice(args);
+            let output = cli.run_at(&stand_in.host, &login).await;
+            let all = all(&output);
+            assert!(!output.status.success(), "{console} {args:?}: {all}");
+            for named in [
+                &*stand_in.host,
+                PROD_BENCHER_URL_STR,
+                PROD_BENCHER_API_URL_STR,
+                HOST_HINT,
+                CONSOLE_URL_HINT,
+                INVALID_ANSWER,
+            ] {
+                assert!(all.contains(named), "{console} {args:?} {named}: {all}");
+            }
+            assert!(
+                stand_in.requests_to("GET", "/oauth/authorize").is_empty(),
+                "{console} {args:?}: the sign-in was asked for"
+            );
+            assert!(
+                cli.opened().is_none(),
+                "{console} {args:?}: the browser was opened"
+            );
+        }
     }
 }
 
@@ -1468,6 +1587,8 @@ struct Script {
     issuer: Issuer,
     /// Whether the metadata says the redirect carries `iss`.
     iss: bool,
+    /// The URL of its Console.
+    console: &'static str,
     /// Where authorize sends the browser, if not to the Console's consent page.
     location: Option<String>,
     /// What it gets wrong on purpose.
@@ -1513,6 +1634,7 @@ impl Default for Script {
             metadata: true,
             issuer: Issuer::Origin,
             iss: false,
+            console: CONSOLE_URL,
             location: None,
             fault: Fault::None,
             scheme: Scheme::Http,
@@ -1626,7 +1748,7 @@ impl Script {
                 .version
                 .map_or_else(not_found, |version| ok(&json!({"version": version}))),
             ("GET", "/v0/server/config/console") if self.version.is_some() => {
-                ok(&json!({"url": CONSOLE_URL}))
+                ok(&json!({"url": self.console}))
             },
             ("GET", "/.well-known/oauth-authorization-server") if self.metadata => ok(&json!({
                 "issuer": issuer,

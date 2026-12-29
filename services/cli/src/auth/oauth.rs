@@ -125,8 +125,9 @@ impl OAuthError {
 /// What the CLI reads of the server's authorization server metadata (RFC 8414).
 #[derive(Debug, Clone)]
 pub struct Metadata {
-    pub issuer: String,
-    /// Whether the redirect carries `iss` (RFC 9207), which must then be `issuer`.
+    /// The host that serves it, whose origin is its issuer.
+    pub host: Url,
+    /// Whether every answer to a sign-in names its issuer in `iss` (RFC 9207).
     pub iss_supported: bool,
 }
 
@@ -307,19 +308,14 @@ impl OAuth {
             host: self.host_key.clone(),
             message: err.to_string(),
         })?;
-        let issuer = metadata.issuer.trim_end_matches('/');
-        let origin = self.host.origin().ascii_serialization();
-        let behind_tls_proxy = origin
-            .strip_prefix("https://")
-            .is_some_and(|rest| issuer.strip_prefix("http://") == Some(rest));
-        if issuer != origin && !behind_tls_proxy {
+        if !is_issuer(&metadata.issuer, &self.host) {
             return Err(OAuthError::Issuer {
                 host: self.host_key.clone(),
-                origin,
+                origin: self.host.origin().ascii_serialization(),
             });
         }
         Ok(Metadata {
-            issuer: metadata.issuer,
+            host: self.host.clone(),
             iss_supported: metadata.authorization_response_iss_parameter_supported,
         })
     }
@@ -514,6 +510,17 @@ fn is_older(version: &str) -> bool {
     }
 }
 
+/// Whether `issuer` names the server at `host`: it is the host's origin, or its `http` form for a
+/// server behind a proxy that ends TLS.
+pub fn is_issuer(issuer: &str, host: &Url) -> bool {
+    let issuer = issuer.trim_end_matches('/');
+    let origin = host.origin().ascii_serialization();
+    issuer == origin
+        || origin
+            .strip_prefix("https://")
+            .is_some_and(|rest| issuer.strip_prefix("http://") == Some(rest))
+}
+
 /// The host as its sign-in is stored: its URL without a trailing `/`.
 pub fn host_key(host: &Url) -> String {
     host.as_str().trim_end_matches('/').to_owned()
@@ -560,6 +567,44 @@ mod tests {
         assert_eq!(device("!!!").expect("device").as_ref(), DEFAULT_DEVICE);
         let long = "a".repeat(100);
         assert_eq!(device(&long).expect("device").as_ref().len(), DEVICE_MAX);
+    }
+
+    #[test]
+    fn an_issuer_is_the_origin_of_its_host() {
+        for (host, issuer) in [
+            ("https://api.bencher.dev", "https://api.bencher.dev"),
+            ("https://api.bencher.dev/", "https://api.bencher.dev/"),
+            ("https://bencher.example:443", "https://bencher.example"),
+            ("https://bencher.example", "http://bencher.example"),
+            (
+                "https://bencher.example:8443",
+                "http://bencher.example:8443",
+            ),
+            ("https://bencher.example/api", "https://bencher.example"),
+            ("http://bencher.lan:6610", "http://bencher.lan:6610"),
+            ("http://localhost:6610", "http://localhost:6610"),
+            ("http://127.0.0.1:6610", "http://127.0.0.1:6610"),
+            ("http://[::1]:6610", "http://[::1]:6610"),
+        ] {
+            let host = host.parse().expect("Invalid host");
+            assert!(is_issuer(issuer, &host), "{host} {issuer}");
+        }
+        for (host, issuer) in [
+            ("https://bencher.example", "https://other.example"),
+            ("https://bencher.example", "http://other.example"),
+            ("https://bencher.example", "https://bencher.example.other"),
+            ("https://bencher.example", "https://bencher.example:8443"),
+            ("https://bencher.example", "http://bencher.example:443"),
+            ("https://bencher.example/api", "https://bencher.example/api"),
+            ("https://bencher.example", "bencher.example"),
+            ("https://bencher.example", ""),
+            // An answer over TLS never vouches for a host that is reached without it.
+            ("http://bencher.example", "https://bencher.example"),
+            ("http://127.0.0.1:6610", "http://localhost:6610"),
+        ] {
+            let host = host.parse().expect("Invalid host");
+            assert!(!is_issuer(issuer, &host), "{host} {issuer}");
+        }
     }
 
     #[test]
