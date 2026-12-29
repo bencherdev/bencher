@@ -5,6 +5,7 @@
 オプション: デタッチした[ベアメタルJob][job]のコールバックURLを指定します。
 URLは`https`を使用する必要があります。
 このプロジェクトの組織には、有効な[Bencher Plusプラン][pricing]が必要です。
+Jobの終了から24時間以内に配信されないコールバックは失敗します。
 
 リクエストヘッダーを指定するには、[`--callback-header`オプション](#--callback-header-name-value)を使用します。
 リクエストボディを指定するには、[`--callback-body`オプション](#--callback-body-json)を使用します。

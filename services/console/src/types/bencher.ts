@@ -3209,7 +3209,7 @@ export interface JsonNewRunJob {
 	backdate?: string;
 	/**
 	 * An HTTP request to send once the job finishes, only for a claimed project of an organization
-	 * with a Bencher Plus plan
+	 * with a Bencher Plus plan. A callback not delivered within 24 hours of the job's end fails
 	 */
 	callback?: JsonNewCallback;
 	/**

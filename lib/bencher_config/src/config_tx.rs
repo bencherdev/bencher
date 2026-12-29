@@ -48,19 +48,25 @@ use dropshot::{
 };
 use slog::{Logger, debug, error, info};
 
-use super::{Config, DEFAULT_BUSY_TIMEOUT, DEFAULT_CACHE_SIZE};
+use super::{
+    Config, DEFAULT_BUSY_TIMEOUT, DEFAULT_CACHE_SIZE,
+    published_secret::{PublishedSecretError, check_published_secrets},
+};
 #[cfg(feature = "plus")]
 use super::{INTERNAL_CONSOLE_URL, plus::Plus};
 
 const DATABASE_URL: &str = "DATABASE_URL";
 const SQLITE_TMPDIR: &str = "SQLITE_TMPDIR";
 
+/// A configuration that a server may start with.
 pub struct ConfigTx {
-    pub config: Config,
+    config: Config,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigTxError {
+    #[error("{0}")]
+    PublishedSecret(PublishedSecretError),
     #[error("Failed to create server logger: {0}")]
     CreateLogger(std::io::Error),
     #[error("{0}")]
@@ -155,6 +161,15 @@ struct PlusSetup<'a> {
 }
 
 impl ConfigTx {
+    pub fn new(config: Config) -> Result<Self, ConfigTxError> {
+        check_published_secrets(&config.security).map_err(ConfigTxError::PublishedSecret)?;
+        Ok(Self { config })
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
     pub async fn into_server<R>(self) -> Result<HttpServer<ApiContext>, ConfigTxError>
     where
         R: Registrar,
@@ -1198,32 +1213,31 @@ mod tests {
     /// to a file in `dir` when `disaster_recovery`. Its console URL is Bencher Cloud's in a debug
     /// build, so a biller makes it Bencher Cloud.
     fn config(dir: &Path, disaster_recovery: bool, bind_address: SocketAddr) -> ConfigTx {
-        ConfigTx {
-            config: Config(JsonConfig {
-                console: JsonConsole {
-                    url: "http://localhost:3000".parse().unwrap(),
+        ConfigTx::new(Config(JsonConfig {
+            console: JsonConsole {
+                url: "http://localhost:3000".parse().unwrap(),
+            },
+            security: JsonSecurity {
+                issuer: None,
+                secret_key: DEFAULT_SECRET_KEY.clone(),
+                relay_secret: None,
+            },
+            server: JsonServer {
+                bind_address,
+                request_body_max_bytes: DEFAULT_MAX_BODY_SIZE,
+                tls: None,
+            },
+            database: database(dir),
+            smtp: None,
+            logging: JsonLogging {
+                name: "bencher_config_test".to_owned(),
+                log: ServerLog::StderrTerminal {
+                    level: LogLevel::Error,
                 },
-                security: JsonSecurity {
-                    issuer: None,
-                    secret_key: DEFAULT_SECRET_KEY.clone(),
-                    relay_secret: None,
-                },
-                server: JsonServer {
-                    bind_address,
-                    request_body_max_bytes: DEFAULT_MAX_BODY_SIZE,
-                    tls: None,
-                },
-                database: database(dir),
-                smtp: None,
-                logging: JsonLogging {
-                    name: "bencher_config_test".to_owned(),
-                    log: ServerLog::StderrTerminal {
-                        level: LogLevel::Error,
-                    },
-                },
-                plus: Some(plus(dir, disaster_recovery)),
-            }),
-        }
+            },
+            plus: Some(plus(dir, disaster_recovery)),
+        }))
+        .unwrap()
     }
 
     /// A server with no endpoints, which answers every request with 404.

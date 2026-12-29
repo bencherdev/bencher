@@ -9,7 +9,7 @@ use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestOrg, TestServer, TestUser};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
-    JobStatus, JobUuid, PollTimeout,
+    DateTime, JobStatus, JobUuid, PollTimeout,
     runner::{JobCallbackState, JsonIterationOutput, JsonReady},
 };
 use bencher_schema::{
@@ -23,6 +23,7 @@ use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{
+    at_offset,
     common::{
         CALLBACK_AUTHORIZATION, CALLBACK_URL, assert_no_callback, assert_one_callback,
         assert_one_report_callback, associate_runner_spec, base_timestamp, callback_body,
@@ -30,7 +31,7 @@ use super::{
         get_runner_id, insert_pending_callback, insert_pending_callback_with_body,
         insert_test_job_with_project, insert_test_job_with_timeout, insert_test_spec,
         insert_whole_job_execution, job_of, recv_server_msg as recv_msg, runner_metadata,
-        send_runner_msg as send_msg, set_job_status,
+        send_runner_msg as send_msg, set_job_completed, set_job_status,
     },
     get_status, mock_clock, set_job_last_heartbeat, set_job_times,
     websocket::{setup_claimed_job, setup_reconnect_with_job_in},
@@ -60,11 +61,10 @@ async fn ack(ws: &mut super::common::WsStream) {
 async fn setup_timed_job(
     suffix: &str,
 ) -> (TestServer, super::common::WsStream, JobUuid, Arc<AtomicI64>) {
-    let mock_time = Arc::new(AtomicI64::new(bencher_json::DateTime::TEST.timestamp()));
+    let mock_time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
     let time_ref = Arc::clone(&mock_time);
     let clock = bencher_json::Clock::Custom(Arc::new(move || {
-        bencher_json::DateTime::try_from(time_ref.load(Ordering::Relaxed))
-            .unwrap_or(bencher_json::DateTime::TEST)
+        DateTime::try_from(time_ref.load(Ordering::Relaxed)).unwrap_or(DateTime::TEST)
     }));
     let server = TestServer::new_with_clock(3600, 1024 * 1024, clock).await;
     let admin = server
@@ -345,7 +345,9 @@ async fn a_discarded_late_result_fires_nothing() {
 // Site: `JobTimeout::spawn`, the heartbeat timeout task at an Unknown execution's deadline.
 #[tokio::test]
 async fn the_deadline_of_an_unknown_job_fires() {
-    let server = TestServer::new().await;
+    // Past the deadline of started + 10 s timeout + 60 s grace period.
+    let (clock, _mock_time) = mock_clock(71);
+    let server = TestServer::new_with_clock(3600, 1024 * 1024, clock.clone()).await;
     let admin = server.signup("Admin", "cb-deadline@example.com").await;
     let org = server.create_org(&admin, "Cb Deadline").await;
     let project = server
@@ -366,8 +368,6 @@ async fn the_deadline_of_an_unknown_job_fires() {
     let execution_id = insert_whole_job_execution(&server, job_uuid);
     insert_pending_callback(&server, job_uuid);
 
-    // Past the deadline of started + 10 s timeout + 60 s grace period.
-    let (clock, _mock_time) = mock_clock(71);
     tokio::time::pause();
     JobTimeout {
         heartbeat: std::time::Duration::from_secs(5),
@@ -393,7 +393,7 @@ async fn the_deadline_of_an_unknown_job_fires() {
 /// A Completed job, with its output stored when `stdout` is given, and a pending callback.
 #[expect(clippy::expect_used, reason = "test helper")]
 async fn setup_completed_job(suffix: &str, stdout: Option<&str>) -> (TestServer, JobUuid) {
-    let server = TestServer::new().await;
+    let server = TestServer::new_at(base_timestamp()).await;
     let admin = server
         .signup("Admin", &format!("cb-{suffix}@example.com"))
         .await;
@@ -406,6 +406,7 @@ async fn setup_completed_job(suffix: &str, stdout: Option<&str>) -> (TestServer,
     let (_, spec_id) = insert_test_spec(&server);
     let job_uuid = insert_test_job_with_project(&server, report_id, project.uuid, spec_id);
     set_job_status(&server, job_uuid, JobStatus::Completed);
+    set_job_completed(&server, job_uuid, base_timestamp());
     if let Some(stdout) = stdout {
         let output = bencher_json::runner::JsonJobOutput {
             results: vec![JsonIterationOutput {
@@ -463,6 +464,23 @@ async fn a_job_that_does_not_reprocess_fires_failed() {
     assert_one_callback(&server, job_uuid, "failed").await;
 }
 
+// The end of a job is when its results came in, not when a later start processed them, so a
+// callback that is a day late by then is not sent.
+#[tokio::test]
+async fn a_job_reprocessed_a_day_after_it_ended_sends_nothing() {
+    let (server, job_uuid) = setup_completed_job("reprocessed-late", Some("")).await;
+    set_job_completed(&server, job_uuid, at_offset(-24 * 60 * 60));
+
+    reprocess_completed_jobs(&discard(), server.context())
+        .await
+        .expect("the recovery ends");
+
+    assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
+    server.drain_callbacks().await;
+    assert_eq!(server.callback_requests().len(), 0);
+    assert_eq!(callback_state(&server, job_uuid), JobCallbackState::Failed);
+}
+
 // Completed never fires: with no stored output the job goes back to Unknown, not terminal.
 #[tokio::test]
 async fn a_completed_job_that_stays_unfinished_fires_nothing() {
@@ -481,7 +499,7 @@ async fn a_completed_job_that_stays_unfinished_fires_nothing() {
 // running job for its terminal write.
 #[tokio::test]
 async fn the_startup_fire_delivers_only_on_terminal_jobs() {
-    let server = TestServer::new().await;
+    let server = TestServer::new_at(base_timestamp()).await;
     let admin = server.signup("Admin", "cb-pending@example.com").await;
     let org = server.create_org(&admin, "Cb Pending").await;
     let project = server.create_project(&admin, &org, "Cb Pending proj").await;
@@ -490,6 +508,7 @@ async fn the_startup_fire_delivers_only_on_terminal_jobs() {
     let (_, spec_id) = insert_test_spec(&server);
     let terminal = insert_test_job_with_project(&server, report_id, project.uuid, spec_id);
     set_job_status(&server, terminal, JobStatus::Failed);
+    set_job_completed(&server, terminal, base_timestamp());
     insert_pending_callback(&server, terminal);
     let running = insert_test_job_with_project(&server, report_id, project.uuid, spec_id);
     set_job_status(&server, running, JobStatus::Running);

@@ -17,25 +17,25 @@ const ROOTS = [
 /** A docs page or a skill; a published post keeps its samples. */
 const DOCS = /^(?:content|chunks)\/(?:docs-|general|onboard)|^skills\//;
 
-/** Each code block a reader can copy, by the file it is in. */
-const samples = ROOTS.flatMap((root) => {
+/** Each docs page, chunk, and skill, by its file. */
+const pages = ROOTS.flatMap((root) => {
 	const dir = new URL(root, REPO);
 	const name = root.split("/").at(-2);
 	return readdirSync(fileURLToPath(dir), { recursive: true })
 		.map(String)
 		.filter((file) => /\.mdx?$/.test(file) && DOCS.test(`${name}/${file}`))
-		.flatMap((file) =>
-			[
-				...readFileSync(new URL(file, dir), "utf8").matchAll(
-					/^[ \t]*```(\w*)[^\n]*\n([\s\S]*?)^[ \t]*```/gm,
-				),
-			].map(([, language = "", code = ""]) => ({
-				file: `${root}${file}`,
-				language,
-				code,
-			})),
-		);
+		.map((file) => ({
+			file: `${root}${file}`,
+			text: readFileSync(new URL(file, dir), "utf8"),
+		}));
 });
+
+/** Each code block a reader can copy, by the file it is in. */
+const samples = pages.flatMap(({ file, text }) =>
+	[...text.matchAll(/^[ \t]*```(\w*)[^\n]*\n([\s\S]*?)^[ \t]*```/gm)].map(
+		([, language = "", code = ""]) => ({ file, language, code }),
+	),
+);
 
 interface Model {
 	measure: string;
@@ -98,6 +98,29 @@ const asLatencyRise = (boundary: number) =>
 describe("the samples a reader copies", () => {
 	test("are found", () => {
 		expect(samples.length).toBeGreaterThan(100);
+	});
+
+	// Kills an example of a server's own secret that a server starts with: each one,
+	// in a configuration or in a table, is in the list that the server refuses.
+	test("name no secret that a server takes for its own", () => {
+		const source = readFileSync(
+			new URL("lib/bencher_config/src/published_secret.rs", REPO),
+			"utf8",
+		);
+		const [, list = ""] =
+			/const PUBLISHED_SECRETS: [^=]*= \[\n([\s\S]*?)^\];/m.exec(source) ?? [];
+		const refused = [...list.matchAll(/^ *"(.+)",$/gm)].map(
+			([, value]) => value,
+		);
+		const shown = pages.flatMap(({ file, text }) =>
+			[
+				...text.matchAll(
+					/(?:"(?:secret_key|relay_secret)": *|^\| *(?:secret_key|relay_secret) *\| *`)"([^"]*)"/gm,
+				),
+			].map(([, value = ""]) => ({ file, value })),
+		);
+		expect(shown.length).toBeGreaterThan(2 * Object.keys(Language).length);
+		expect(shown.filter(({ value }) => !refused.includes(value))).toEqual([]);
 	});
 
 	// Kills a threshold with a measure and a test and no metric, which the server

@@ -12,7 +12,7 @@ import OtherPortsRun from "../other-ports-run.mdx";
 `console.url`에 Console 서버의 새 포트를 지정하세요.
 `BENCHER_CONFIG`는 기본 구성 전체를 대체하며 기본 구성과 병합되지 않으므로, 아래의 필드를 모두 유지하세요.
 `server.bind_address`의 포트는 `6610`으로 유지합니다. 이는 컨테이너 안의 포트입니다.
-`secret_key`를 직접 만든 길고 무작위인 시크릿으로 바꾸고 잘 보관하세요. 새 시크릿으로 바꾸면 모든 사용자가 로그아웃됩니다.
+`secret_key`를 `openssl rand -hex 32`의 출력으로 바꾸고 잘 보관하세요. 새 값으로 바꾸면 대기 중인 콜백이 실패하고, 이미 보낸 이메일의 구독 취소 링크가 작동하지 않습니다.
 
 <OtherPortsConfig />
 

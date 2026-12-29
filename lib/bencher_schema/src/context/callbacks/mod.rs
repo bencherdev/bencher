@@ -261,7 +261,10 @@ mod tests {
         fmt::{self, Write as _},
         iter,
         net::{IpAddr, Ipv4Addr},
-        sync::{Arc, Mutex},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicI64, Ordering},
+        },
         time::Duration,
     };
 
@@ -424,6 +427,9 @@ mod tests {
         key: CallbackKey,
         sender: Arc<ScriptedSender>,
         shutdown: CancellationToken,
+        /// How many seconds the harness's clock is ahead of the paused time.
+        ahead: Arc<AtomicI64>,
+        clock: Clock,
         callbacks: Callbacks,
         capture: Capture,
         log: Logger,
@@ -496,13 +502,22 @@ mod tests {
                 sent: Mutex::new(Vec::new()),
             });
             let shutdown = CancellationToken::new();
+            let ahead = Arc::<AtomicI64>::default();
+            let clock = Clock::Custom(Arc::new({
+                let ahead = Arc::clone(&ahead);
+                let started = Instant::now();
+                move || {
+                    at(ahead.load(Ordering::Relaxed))
+                        + chrono::Duration::from_std(started.elapsed()).unwrap()
+                }
+            }));
             let callbacks = Callbacks::new_with_settings(
                 Arc::clone(&connection),
                 reader.clone(),
                 key.clone(),
                 sender.clone(),
                 shutdown.clone(),
-                Clock::Custom(Arc::new(|| DateTime::TEST)),
+                clock.clone(),
                 settings,
             );
             let capture = Capture::default();
@@ -515,10 +530,24 @@ mod tests {
                 key,
                 sender,
                 shutdown,
+                ahead,
+                clock,
                 callbacks,
                 capture,
                 log,
             }
+        }
+
+        /// The callbacks of the server's next start, on the same database.
+        fn next_start(&self) -> Callbacks {
+            Callbacks::new(
+                Arc::clone(&self.connection),
+                self.reader.clone(),
+                self.key.clone(),
+                self.sender.clone(),
+                CancellationToken::new(),
+                self.clock.clone(),
+            )
         }
 
         /// A job in `status` with a pending callback sealed from `callback`.
@@ -777,6 +806,63 @@ mod tests {
             diesel::delete(schema::report::table.find(self.fixture.report_id))
                 .execute(&mut *self.connection.lock().await)
                 .unwrap();
+        }
+
+        /// A processed job that ended at `ended`, with a pending callback sealed from `callback`.
+        async fn job_ended(&self, ended: DateTime, callback: &JsonNewCallback) -> (JobId, JobUuid) {
+            let job = self.job(JobStatus::Processed, callback).await;
+            self.end_job(job.0, Some(ended), at(0)).await;
+            job
+        }
+
+        /// Set when the job ended, if it says so, and when it last changed.
+        async fn end_job(&self, job_id: JobId, completed: Option<DateTime>, modified: DateTime) {
+            diesel::update(schema::job::table.find(job_id))
+                .set((
+                    schema::job::completed.eq(completed),
+                    schema::job::modified.eq(modified),
+                ))
+                .execute(&mut *self.connection.lock().await)
+                .unwrap();
+        }
+
+        /// Move the paused clock to just short of `end`, where the callback still waits, then to
+        /// `end`, where it ends by its age after `attempts` attempts with the last `status`.
+        async fn until_expired(
+            &self,
+            job_id: JobId,
+            end: Instant,
+            attempts: i32,
+            status: Option<u16>,
+        ) {
+            tokio::time::sleep_until(end.checked_sub(Duration::from_millis(1)).unwrap()).await;
+            assert_eq!(
+                self.settled(job_id).await,
+                (JobCallbackState::Pending, attempts, status, true),
+                "it ends before its limit"
+            );
+            tokio::time::sleep_until(end).await;
+            self.until_settled(job_id).await;
+            assert_eq!(Instant::now(), end, "it ends after its limit");
+            self.assert_expired(job_id, attempts, status).await;
+        }
+
+        async fn assert_expired(&self, job_id: JobId, attempts: i32, status: Option<u16>) {
+            assert_eq!(
+                self.settled(job_id).await,
+                (JobCallbackState::Failed, attempts, status, false)
+            );
+            let job_uuid = QueryJob::get(&mut *self.connection.lock().await, job_id)
+                .unwrap()
+                .uuid;
+            let failed = self.logged("Callback failed");
+            assert!(
+                failed
+                    .iter()
+                    .any(|line| line.contains(&format!("job={job_uuid}"))
+                        && line.contains("reason=Expired")),
+                "{failed:?}"
+            );
         }
 
         /// Record an attempt on the pending callback, as an earlier delivery did.
@@ -1559,14 +1645,7 @@ mod tests {
             (JobCallbackState::Pending, 0, None, true)
         );
 
-        let next = Callbacks::new(
-            Arc::clone(&harness.connection),
-            harness.reader.clone(),
-            harness.key.clone(),
-            harness.sender.clone(),
-            CancellationToken::new(),
-            Clock::Custom(Arc::new(|| DateTime::TEST)),
-        );
+        let next = harness.next_start();
         let started = Instant::now();
         next.fire_pending(&harness.log).await;
         next.drain(&harness.log).await;
@@ -2068,5 +2147,225 @@ mod tests {
             harness.settled(waiting).await,
             (JobCallbackState::Pending, 0, None, true)
         );
+    }
+
+    /// The seconds of a day, for which a callback may be sent after its job ended.
+    const DAY: i64 = 24 * 60 * 60;
+
+    // Kills a callback that is sent a day after its job ended, for each way that a job ends and for
+    // one that never stored its end, and one that ends a second too early.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_is_not_sent_a_day_after_its_job_ended() {
+        for status in [JobStatus::Processed, JobStatus::Failed, JobStatus::Canceled] {
+            for (completed, modified, delivered) in [
+                (Some(at(-DAY)), at(0), false),
+                (Some(at(1 - DAY)), at(-DAY), true),
+                (None, at(-DAY), false),
+                (None, at(1 - DAY), true),
+            ] {
+                let harness = Harness::new([]);
+                let (job_id, _) = harness.job(status, &callback()).await;
+                harness.end_job(job_id, completed, modified).await;
+
+                harness.deliver(job_id).await;
+
+                if delivered {
+                    assert_eq!(
+                        harness.settled(job_id).await,
+                        (JobCallbackState::Delivered, 1, Some(200), false),
+                        "{status:?} {completed:?} {modified:?}"
+                    );
+                } else {
+                    assert_eq!(harness.sent(), 0, "{status:?} {completed:?} {modified:?}");
+                    harness.assert_expired(job_id, 0, None).await;
+                }
+            }
+        }
+    }
+
+    // Kills a callback that waits for the end of its pause past its own limit, at the head of its
+    // organization's line or behind it, and one whose end delays the callbacks after it.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_in_line_ends_at_its_limit_and_delays_no_other() {
+        let harness = Harness::new([Answer::Limited(429, retry_after(3600))]);
+        let callback = callback_to(RECEIVER, "Bearer token");
+        let (limited, limited_uuid) = harness.job_ended(at(0), &callback).await;
+        let (head, _) = harness.job_ended(at(1800 - DAY), &callback).await;
+        let (behind, _) = harness.job_ended(at(900 - DAY), &callback).await;
+        let (last, last_uuid) = harness.job_ended(at(0), &callback).await;
+        let fired = Instant::now();
+
+        harness.fire(limited);
+        harness.until_sent(1).await;
+        for job_id in [head, behind, last] {
+            harness.fire(job_id);
+            // Each takes its place in the line before the next.
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+
+        harness
+            .until_expired(behind, fired + Duration::from_mins(15), 0, None)
+            .await;
+        harness
+            .until_expired(head, fired + Duration::from_mins(30), 0, None)
+            .await;
+        harness.callbacks.drain(&harness.log).await;
+        assert_eq!(
+            harness.sent_jobs(),
+            [
+                (fired, limited_uuid),
+                (fired + Duration::from_hours(1), last_uuid),
+                (
+                    fired + Duration::from_hours(1) + Duration::from_secs(1),
+                    limited_uuid
+                ),
+            ]
+        );
+        assert_eq!(
+            harness.settled(last).await,
+            (JobCallbackState::Delivered, 1, Some(200), false)
+        );
+    }
+
+    // Kills a callback past its limit that first waits for its turn in a paused line, or for the
+    // time of its next attempt.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_past_its_limit_ends_without_a_wait() {
+        let harness = Harness::new([Answer::Limited(429, retry_after(3600))]);
+        let callback = callback_to(RECEIVER, "Bearer token");
+        let (limited, _) = harness.job_ended(at(0), &callback).await;
+        let (unsent, _) = harness.job_ended(at(-DAY), &callback).await;
+        let (retried, _) = harness.job_ended(at(-DAY), &callback).await;
+        harness
+            .record_attempt(retried, StatusCode::BAD_GATEWAY)
+            .await;
+        harness.fire(limited);
+        harness.until_sent(1).await;
+        let fired = Instant::now();
+
+        for (job_id, attempts, status) in [(unsent, 0, None), (retried, 1, Some(502))] {
+            harness.fire(job_id);
+            harness.until_settled(job_id).await;
+            assert_eq!(Instant::now(), fired);
+            harness.assert_expired(job_id, attempts, status).await;
+        }
+    }
+
+    // Kills a callback that waits for its next attempt past its limit, or makes it.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_between_two_attempts_ends_at_its_limit() {
+        let harness = Harness::new([Answer::Status(500)]);
+        let (job_id, _) = harness.job_ended(at(3 - DAY), &callback()).await;
+        let fired = Instant::now();
+
+        harness.fire(job_id);
+        harness.until_sent(1).await;
+
+        harness
+            .until_expired(job_id, fired + Duration::from_secs(3), 1, Some(500))
+            .await;
+        harness.callbacks.drain(&harness.log).await;
+        assert_eq!(harness.sent(), 1);
+    }
+
+    // Kills a callback that waits for its report past its limit.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_that_waits_for_its_report_ends_at_its_limit() {
+        let harness = Harness::new([]);
+        let (job_id, _) = harness.job_ended(at(1 - DAY), &callback_with(None)).await;
+        let _held = [harness.reader.get().unwrap(), harness.reader.get().unwrap()];
+        let fired = Instant::now();
+
+        harness.fire(job_id);
+
+        harness
+            .until_expired(job_id, fired + Duration::from_secs(1), 0, None)
+            .await;
+        assert_eq!(harness.sent(), 0);
+    }
+
+    // Kills a limit that goes by the timers alone, which stand still while a machine sleeps.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_that_woke_past_its_limit_is_not_sent() {
+        let harness = Harness::new([Answer::Status(500)]);
+        let (job_id, _) = harness.job_ended(at(0), &callback()).await;
+
+        harness.fire(job_id);
+        harness.until_sent(1).await;
+        harness.ahead.store(DAY, Ordering::Relaxed);
+        harness.callbacks.drain(&harness.log).await;
+
+        assert_eq!(harness.sent(), 1);
+        harness.assert_expired(job_id, 1, Some(500)).await;
+    }
+
+    // Kills a limit that cuts a request short once it is sent.
+    #[tokio::test(start_paused = true)]
+    async fn a_send_that_began_within_the_limit_ends_after_it() {
+        let harness = Harness::new([Answer::Slow(Duration::from_secs(10))]);
+        let (job_id, _) = harness.job_ended(at(5 - DAY), &callback()).await;
+
+        harness.deliver(job_id).await;
+
+        assert_eq!(
+            harness.settled(job_id).await,
+            (JobCallbackState::Delivered, 1, Some(200), false)
+        );
+    }
+
+    // Kills a start that sends a callback from before a day ago, or that makes a newer one wait for
+    // its end.
+    #[tokio::test(start_paused = true)]
+    async fn the_startup_fire_ends_an_old_callback_and_delays_no_other() {
+        let harness = Harness::new([]);
+        let callback = callback_to(RECEIVER, "Bearer token");
+        let (old, _) = harness.job_ended(at(0), &callback).await;
+        let (new, new_uuid) = harness.job_ended(at(DAY - 60), &callback).await;
+        // The server was down for a day.
+        harness.ahead.store(DAY, Ordering::Relaxed);
+        let started = Instant::now();
+
+        let next = harness.next_start();
+        next.fire_pending(&harness.log).await;
+        next.drain(&harness.log).await;
+
+        assert_eq!(harness.sent_jobs(), [(started, new_uuid)]);
+        harness.assert_expired(old, 0, None).await;
+        assert_eq!(
+            harness.settled(new).await,
+            (JobCallbackState::Delivered, 1, Some(200), false)
+        );
+    }
+
+    // Kills a callback of a job that ended in the future, as a clock that was set back leaves it,
+    // that waits until a day after that end, or a day more after each attempt. The first attempt
+    // waits for its report, and the second for a slot of its host, which others hold.
+    #[tokio::test(start_paused = true)]
+    async fn a_callback_of_a_job_that_ended_in_the_future_waits_a_day_at_most() {
+        let harness = Harness::new(
+            iter::once(Answer::Status(500)).chain(iter::repeat_with(|| Answer::Hang).take(64)),
+        );
+        let (job_id, _) = harness.job_ended(at(10 * DAY), &callback_with(None)).await;
+        let held = [harness.reader.get().unwrap(), harness.reader.get().unwrap()];
+        let fired = Instant::now();
+        harness.fire(job_id);
+        harness.until_logged(NO_READ_CONNECTION).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        drop(held);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(harness.sent(), 1);
+        for token in 0..64 {
+            let callback = callback_to(RECEIVER, &format!("Bearer token-{token}"));
+            let (job_id, _) = harness.job(JobStatus::Processed, &callback).await;
+            harness.fire(job_id);
+        }
+        harness.until_sent(65).await;
+
+        harness
+            .until_expired(job_id, fired + Duration::from_hours(24), 1, Some(500))
+            .await;
+        harness.shutdown.cancel();
+        harness.drain_after_shutdown().await;
+        assert_eq!(harness.sent(), 65);
     }
 }

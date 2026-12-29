@@ -12,7 +12,7 @@ import OtherPortsRun from "../other-ports-run.mdx";
 `console.url`にConsoleサーバーの新しいポートを指定します。
 `BENCHER_CONFIG`はデフォルトの設定全体を置き換え、デフォルトの設定とはマージされません。そのため、以下のフィールドはすべて残してください。
 `server.bind_address`のポートは`6610`のままにします。これはコンテナ内のポートです。
-`secret_key`は独自の長いランダムなシークレットに置き換え、保管してください。新しいシークレットに変えると、全員がサインアウトされます。
+`secret_key`は`openssl rand -hex 32`の出力に置き換え、保管してください。新しい値に変えると、保留中のコールバックは失敗し、送信済みのメールの配信停止リンクは使えなくなります。
 
 <OtherPortsConfig />
 

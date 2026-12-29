@@ -8,7 +8,7 @@ use bencher_callback::{
 };
 use bencher_github_client::{GitHubApiError, GitHubApp, GitHubAppError, GitHubInstallationToken};
 use bencher_json::{
-    BENCHER_API_VERSION, BENCHER_URL, CallbackContext, Clock, GitHubInstallationId,
+    BENCHER_API_VERSION, BENCHER_URL, CallbackContext, Clock, DateTime, GitHubInstallationId,
     GitHubIssueNumber, GitHubRepositoryId, JobStatus, JobUuid, JsonNewCallback, JsonReport,
     OrganizationUuid, ProjectSlug, ProjectUuid, ResourceName,
     project::github::LinkedRepositoryReason,
@@ -37,7 +37,7 @@ use url::Url;
 use super::governor::Signal;
 use super::{
     CallbackSchedule, CallbackSettings, GitHubPosts,
-    governor::{Governor, rate_limit},
+    governor::{Governor, Slot, rate_limit},
 };
 use crate::{
     context::DbConnection,
@@ -58,6 +58,8 @@ mod post;
 pub(super) use post::advance;
 
 const MAX_ATTEMPTS: i32 = 3;
+/// How long after the end of its job a callback may still be sent.
+const CALLBACK_LIFETIME: Duration = Duration::from_hours(24);
 /// A report builds synchronously on a worker thread, so a burst of builds could take every worker.
 const REPORT_BUILDS: usize = 2;
 #[cfg(feature = "sentry")]
@@ -100,9 +102,18 @@ struct Claim {
     claimed: Instant,
 }
 
+/// A claimed callback, with the credential that paces it and the end of its job.
+struct Due {
+    claim: Claim,
+    credential: CallbackCredential,
+    ended: DateTime,
+}
+
 /// A pending callback, with all that its request is made of.
 struct Pending {
     claim: Claim,
+    /// When the job ended.
+    ended: DateTime,
     sealed: SealedRequest,
     context: CallbackContext,
     report: QueryReport,
@@ -130,6 +141,19 @@ enum Verdict {
     Delivered,
     Retry,
     Final(CallbackFailure),
+}
+
+impl Due {
+    /// How much of its lifetime the callback has left at `now`, if any. A job that ended after `now`,
+    /// as it seems to when the clock was set back, gives its callback one lifetime from its claim.
+    fn left(&self, now: DateTime) -> Option<Duration> {
+        let since_end = now.timestamp_millis() - self.ended.timestamp_millis();
+        let age = Duration::from_millis(u64::try_from(since_end).unwrap_or_default())
+            .max(self.claim.claimed.elapsed());
+        CALLBACK_LIFETIME
+            .checked_sub(age)
+            .filter(|left| !left.is_zero())
+    }
 }
 
 impl From<CallbackFinish> for CallbackOutcome {
@@ -197,22 +221,32 @@ impl Delivery {
 
     /// Deliver a pending callback of a terminal job, then settle it. Each attempt reads the
     /// callback again, so a delivery that waits holds neither its request nor its report. Shutdown
-    /// cuts a delivery short without a write, so the callback stays pending for the next start.
+    /// cuts a delivery short, and a callback within its lifetime stays pending for the next start.
     pub(super) async fn deliver(&self, log: &Logger, job_id: JobId) {
-        let Some((mut claim, credential)) = self.claim(log, job_id).await else {
+        let Some(mut due) = self.claim(log, job_id).await else {
             return;
         };
-        while self.attempt(log, &mut claim, &credential).await {}
+        while self.attempt(log, &mut due).await {}
     }
 
     /// The job's pending callback, if it has one that opens, and the credential that paces it.
-    async fn claim(&self, log: &Logger, job_id: JobId) -> Option<(Claim, CallbackCredential)> {
-        let Pending { claim, sealed, .. } = self.load(log, job_id, Instant::now()).await?;
+    async fn claim(&self, log: &Logger, job_id: JobId) -> Option<Due> {
+        let Pending {
+            claim,
+            ended,
+            sealed,
+            context: _,
+            report: _,
+        } = self.load(log, job_id, Instant::now()).await?;
         match self.open(&claim, &sealed) {
             Ok((callback, headers)) => {
                 let credential =
                     CallbackCredential::of(claim.organization, callback.url(), &headers);
-                Some((claim, credential))
+                Some(Due {
+                    claim,
+                    credential,
+                    ended,
+                })
             },
             Err(unprepared) => {
                 self.unsent(log, &claim, unprepared).await;
@@ -248,6 +282,8 @@ impl Delivery {
                 schema::job_callback::attempts,
                 schema::job::uuid,
                 schema::job::status,
+                schema::job::completed,
+                schema::job::modified,
                 QueryReport::as_select(),
                 schema::project::id,
                 schema::project::uuid,
@@ -260,6 +296,8 @@ impl Delivery {
                 i32,
                 JobUuid,
                 JobStatus,
+                Option<DateTime>,
+                DateTime,
                 QueryReport,
                 ProjectId,
                 ProjectUuid,
@@ -273,6 +311,8 @@ impl Delivery {
             attempts,
             job_uuid,
             job_status,
+            completed,
+            modified,
             report,
             project_id,
             project_uuid,
@@ -306,6 +346,8 @@ impl Delivery {
         };
         Some(Pending {
             claim,
+            // Its last change is no earlier than its end.
+            ended: completed.unwrap_or(modified),
             sealed,
             context,
             report,
@@ -334,6 +376,7 @@ impl Delivery {
     async fn prepare(&self, log: &Logger, pending: Pending) -> Result<CallbackRequest, Unprepared> {
         let Pending {
             claim,
+            ended: _,
             sealed,
             context,
             report,
@@ -429,54 +472,39 @@ impl Delivery {
     }
 
     /// Make the callback's next attempt, in its credential's turn, and return whether it needs
-    /// another. The request is made once the turn has come and dropped with its answer, and the
-    /// slot of its host is taken last.
-    async fn attempt(
-        &self,
-        log: &Logger,
-        claim: &mut Claim,
-        credential: &CallbackCredential,
-    ) -> bool {
-        let number = claim.attempts + 1;
+    /// another. An attempt that is not sent within the callback's lifetime ends it.
+    async fn attempt(&self, log: &Logger, due: &mut Due) -> bool {
+        let number = due.claim.attempts + 1;
         // A count at the limit, as a restart can find, never sends again.
         if number > MAX_ATTEMPTS {
             self.finish(
                 log,
-                claim,
+                &due.claim,
                 CallbackFinish::Failed(CallbackFailure::Exhausted),
             )
             .await;
             return false;
         }
-        if let Some(wait) = self.schedule.wait_before(number)
-            && self
-                .shutdown
-                .run_until_cancelled(tokio::time::sleep(wait))
+        let ready = match due.left(self.clock.now()) {
+            Some(left) => tokio::time::timeout(left, self.ready(log, due, number))
                 .await
-                .is_none()
-        {
-            return false;
-        }
-        let Some(turn) = self
-            .shutdown
-            .run_until_cancelled(self.governor.turn(credential))
-            .await
-        else {
-            return false;
+                .ok(),
+            None => None,
         };
-        let Some(pending) = self.load(log, claim.job_id, claim.claimed).await else {
-            return false;
-        };
-        let request = match self.prepare(log, pending).await {
-            Ok(request) => request,
-            Err(unprepared) => {
-                self.unsent(log, claim, unprepared).await;
-                return false;
-            },
-        };
-        let Some(Some(slot)) = self.shutdown.run_until_cancelled(turn.slot()).await else {
+        // A report can take the rest of the lifetime to build, which no timeout cuts short.
+        let Some(ready) = ready.filter(|_ready| due.left(self.clock.now()).is_some()) else {
+            self.finish(
+                log,
+                &due.claim,
+                CallbackFinish::Failed(CallbackFailure::Expired),
+            )
+            .await;
             return false;
         };
+        let Some((request, slot)) = ready else {
+            return false;
+        };
+        let claim = &mut due.claim;
         let started = Instant::now();
         let Some(attempt) = self
             .shutdown
@@ -501,7 +529,7 @@ impl Delivery {
             pause,
         );
         #[cfg(feature = "sentry")]
-        self.alarm(claim, credential, &attempt);
+        self.alarm(claim, &due.credential, &attempt);
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::CallbackAttempt(
             attempt.class(),
@@ -521,6 +549,37 @@ impl Delivery {
             self.clock.now(),
         );
         settled(log, claim, recorded, finish)
+    }
+
+    /// Wait for the attempt's time and its credential's turn, then make its request, and take a slot
+    /// of its host last. `None` when shutdown cuts a wait short, or nothing is left to send.
+    async fn ready(
+        &self,
+        log: &Logger,
+        Due {
+            claim, credential, ..
+        }: &Due,
+        number: i32,
+    ) -> Option<(CallbackRequest, Slot)> {
+        if let Some(wait) = self.schedule.wait_before(number) {
+            self.shutdown
+                .run_until_cancelled(tokio::time::sleep(wait))
+                .await?;
+        }
+        let turn = self
+            .shutdown
+            .run_until_cancelled(self.governor.turn(credential))
+            .await?;
+        let pending = self.load(log, claim.job_id, claim.claimed).await?;
+        let request = match self.prepare(log, pending).await {
+            Ok(request) => request,
+            Err(unprepared) => {
+                self.unsent(log, claim, unprepared).await;
+                return None;
+            },
+        };
+        let slot = self.shutdown.run_until_cancelled(turn.slot()).await??;
+        Some((request, slot))
     }
 
     /// The project's connected link as it stands now.

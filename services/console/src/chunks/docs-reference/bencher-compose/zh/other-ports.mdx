@@ -12,7 +12,7 @@ import OtherPortsRun from "../other-ports-run.mdx";
 并将 `console.url` 设置为控制台服务器的新端口。
 `BENCHER_CONFIG` 会替换整个默认配置，而不会与其合并，因此请保留下面的每个字段。
 `server.bind_address` 保持端口 `6610`，这是容器内部的端口。
-将 `secret_key` 替换为您自己的一个长随机密钥，并妥善保留：更换密钥会使所有人退出登录。
+将 `secret_key` 替换为 `openssl rand -hex 32` 的输出，并妥善保留：更换后，待处理的回调会失败，已发送邮件中的退订链接也会失效。
 
 <OtherPortsConfig />
 
