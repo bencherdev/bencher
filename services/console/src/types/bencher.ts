@@ -204,6 +204,8 @@ export interface JsonJobConfig {
 	measures?: MeasureNameId[];
 	/** The string put in front of every benchmark name at BMF version 1 */
 	benchmark_prefix?: BenchmarkPrefix;
+	/** Parameters added to every benchmark variant at BMF version 1 */
+	parameters?: Record<string, string | number | boolean>;
 	/** The Bencher Metric Format (BMF) version the run's results are read as */
 	bmf_version?: BmfVersion;
 	/** Allow benchmark failure without short-circuiting iterations */

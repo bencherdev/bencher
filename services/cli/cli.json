@@ -550,6 +550,16 @@
             "help": "Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only"
           },
           {
+            "id": "parameters",
+            "long": "parameters",
+            "heading": "Benchmark Configuration",
+            "value_names": [
+              "JSON"
+            ],
+            "takes_value": true,
+            "help": "Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total"
+          },
+          {
             "id": "backdate",
             "long": "backdate",
             "heading": "Benchmark Configuration",
@@ -942,6 +952,7 @@
               "fold",
               "measure",
               "benchmark_prefix",
+              "parameters",
               "backdate",
               "allow_failure",
               "threshold_measure",

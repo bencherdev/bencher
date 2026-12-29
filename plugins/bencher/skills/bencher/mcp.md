@@ -179,6 +179,7 @@ Notes:
   a measure in `bytes (B)`. `factor` is how many of the measure's own units make 1 of the
   step's. A new measure gets the default for its units, `[]` is none, and `null` on
   `update_measure` puts the default back. It changes how a value prints, never the value.
+- At BMF version 1, `submit_run` accepts `settings.parameters` as one object of strings, numbers, or booleans to add to every benchmark variant. Its keys must be distinct from each variant's keys, with at most 16 keys combined.
 - At BMF version 1, the version every new project starts at, `submit_run`'s
   `thresholds.models` is a list of entries, each naming its `measure`, `metric`,
   optional `parameters` filter, and `model`; a map of measure to model is the

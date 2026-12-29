@@ -1,0 +1,11 @@
+### `--parameters <JSON>`
+
+<br />
+
+在 BMF 版本 1 中，可以用一个 JSON 对象为每个基准测试的所有变体添加相同的参数。值可以是字符串、数字或布尔值。每种组合都有独立的历史记录。
+
+```bash
+bencher run --parameters '{"governor":"powersave","boost":true}' -- cargo bench
+```
+
+此选项会记录你提供的设置，不会更改机器配置。Bencher 会拒绝以 `bencher.` 开头的键、基准测试已提供的键以及键总数超过 16 个的组合。

@@ -20,6 +20,16 @@ To verify your setup without a real benchmark harness:
 bencher run "bencher mock"
 ```
 
+## Run parameters
+
+At BMF version 1, use `--parameters` to record the same inputs on every benchmark variant. For example, run the suite with boost enabled and disabled to track separate histories for each setting.
+
+```bash
+bencher run --parameters '{"governor":"powersave","boost":true}' -- cargo bench
+```
+
+The flag records the settings you supply. It does not configure the machine. Use strings, numbers, or booleans. Avoid keys starting with `bencher.` and keys the harness already supplies. Each variant can have up to 16 keys in total.
+
 ## Adapters
 
 Adapters run on the server and read results at the project's BMF version

@@ -50,6 +50,22 @@ pub enum RunError {
     Thresholds(#[from] crate::bencher::sub::ThresholdsError),
     #[error("{0}")]
     BmfVersion(crate::bencher::sub::BmfVersionError),
+    #[error(
+        "`--parameters` requires BMF version 1. Remove it or move the project to version 1 with `bencher project update --bmf-version 1`."
+    )]
+    ParametersAtV0,
+    #[error(
+        "`--parameters` requires BMF version 1. Use `--adapter json_v1` or remove `--parameters`."
+    )]
+    ParametersWithJsonV0,
+    #[error(
+        "This Bencher API server does not support `--parameters`. Upgrade the server or remove `--parameters`."
+    )]
+    ParametersNeedServer,
+    #[error("The parameter key `{0}` is reserved for Bencher.")]
+    ReservedParameter(String),
+    #[error("Failed to convert the run parameters for the API client: {0}")]
+    ClientParameters(serde_json::Error),
 
     #[error(
         "The `--build-time` flag requires either a benchmark command or `--image` for remote execution."
@@ -199,10 +215,15 @@ impl RunError {
             Self::Branch(err) => err.code(),
             Self::Thresholds(err) => err.code(),
             Self::BmfVersion(err) => err.code(),
+            Self::ParametersNeedServer => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
+            Self::ParametersAtV0 | Self::ParametersWithJsonV0 | Self::ReservedParameter(_) => {
+                CliCode::Cli(CliErrorCode::ArgumentsInvalid)
+            },
             Self::BuildTimeNoCommandOrImage => CliCode::Cli(CliErrorCode::BuildTimeNeedsCommand),
             Self::Shell | Self::Flag => CliCode::Cli(CliErrorCode::ShellUnknown),
             Self::NoCommand => CliCode::Cli(CliErrorCode::NoCommand),
             Self::NoRunner
+            | Self::ClientParameters(..)
             | Self::PipeStdout(..)
             | Self::PipeStderr(..)
             | Self::StdoutJoinError { .. }

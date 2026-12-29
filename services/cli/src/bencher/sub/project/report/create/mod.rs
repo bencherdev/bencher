@@ -151,6 +151,7 @@ impl Create {
                 fold: *fold,
                 measures: measures.clone(),
                 benchmark_prefix: benchmark_prefix.clone(),
+                parameters: None,
             }),
         })
     }

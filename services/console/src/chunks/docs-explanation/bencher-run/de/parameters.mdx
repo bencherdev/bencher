@@ -1,0 +1,11 @@
+### `--parameters <JSON>`
+
+<br />
+
+Ab BMF-Version 1 können Sie allen Benchmark-Varianten mit einem JSON-Objekt dieselben Parameter hinzufügen. Verwenden Sie Zeichenketten, Zahlen oder boolesche Werte. Jede Kombination hat ihren eigenen Verlauf.
+
+```bash
+bencher run --parameters '{"governor":"powersave","boost":true}' -- cargo bench
+```
+
+Die Option erfasst die angegebenen Einstellungen, ohne den Rechner zu konfigurieren. Bencher lehnt Schlüssel mit dem Präfix `bencher.`, bereits vom Benchmark gelieferte Schlüssel und Kombinationen mit mehr als 16 Schlüsseln ab.

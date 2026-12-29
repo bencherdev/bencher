@@ -61,7 +61,7 @@ use crate::model::{
 use crate::{
     actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
-    error::{issue_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, issue_error, resource_conflict_err, resource_not_found_err},
     macros::fn_get::{fn_get_id, fn_get_uuid},
     model::{
         project::{
@@ -217,6 +217,18 @@ impl QueryReport {
         let report_version =
             ReportBmfVersion::new(json_report.bmf_version, query_project.bmf_version);
         let bmf_version = report_version.version;
+        let json_settings = json_report.settings.take().unwrap_or_default();
+        if let Some(parameters) = &json_settings.parameters {
+            if bmf_version != BmfVersion::V1 {
+                return Err(api_error(
+                    ErrorCode::BmfVersionMismatch,
+                    "Run parameters require BMF version 1.",
+                ));
+            }
+            if let Some(key) = parameters.reserved_key() {
+                return Err(results::reserved_parameter_key_error(key));
+            }
+        }
         let mut warnings = ReportWarnings::default();
         check_report_thresholds_shape(bmf_version, json_report.thresholds.as_mut(), &mut warnings)?;
         #[cfg(feature = "plus")]
@@ -283,7 +295,6 @@ impl QueryReport {
         )
         .await?;
 
-        let json_settings = json_report.settings.take().unwrap_or_default();
         let adapter = json_settings.adapter.unwrap_or_default().normalize();
         // Recorded here, as a job's stored config holds only the measures kept.
         warnings.ignore_with_count(

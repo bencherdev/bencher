@@ -1,0 +1,11 @@
+### `--parameters <JSON>`
+
+<br />
+
+At BMF version 1, add the same parameters to every benchmark variant with one JSON object. Use strings, numbers, or booleans. Each combination has its own history.
+
+```bash
+bencher run --parameters '{"governor":"powersave","boost":true}' -- cargo bench
+```
+
+This records the settings you supply without changing the machine. Bencher rejects keys starting with `bencher.`, keys the benchmark already supplies, and combinations with more than 16 keys.

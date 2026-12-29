@@ -80,6 +80,7 @@
 	"Median of values": "Médiane des valeurs",
 	"Measure name, slug, or UUID to keep from the results, repeatable. Every other measure is dropped before it is stored. If not set, every measure is kept": "Nom, slug ou UUID de la mesure à garder dans les résultats, répétable. Toute autre mesure est écartée avant d'être stockée. Si non défini, chaque mesure est gardée",
 	"Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix \"api \"` names `GET /users` as `api GET /users`. Read at BMF version 1 only": "Placé devant chaque nom de benchmark, sans délimiteur, donc `--benchmark-prefix \"api \"` nomme `GET /users` en `api GET /users`. Lu en version 1 de BMF uniquement",
+	"Add parameters to every benchmark variant as a JSON object (BMF version 1). For example, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Use distinct keys from the benchmark's own parameters, up to 16 keys in total": "Ajoute des paramètres à chaque variante du benchmark sous forme d’objet JSON (version 1 de BMF). Par exemple, `--parameters '{\"governor\":\"powersave\",\"boost\":true}'`. Utilisez des clés distinctes de celles du benchmark, avec un maximum de 16 clés au total",
 	"Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports": "Antidater le rapport (secondes depuis l'epoch) REMARQUE : cela n'affectera PAS l'ordre des rapports passés",
 	"Allow benchmark test failure": "Autoriser l'échec des tests de benchmark",
 	"Thresholds": "Seuils",

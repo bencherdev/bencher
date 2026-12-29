@@ -12,8 +12,8 @@ use super::report_parse;
 use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{LogCapture, TestProject, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
-    BmfVersion, BranchName, JobStatus, JobUuid, JsonJob, JsonNewMetric, JsonRunnerKey, PollTimeout,
-    RunnerUuid,
+    BmfVersion, BranchName, JobStatus, JobUuid, JsonJob, JsonNewMetric, JsonRunnerKey,
+    ParameterSet, PollTimeout, RunnerUuid,
     project::{
         Visibility,
         measure::built_in::{
@@ -1805,13 +1805,17 @@ async fn channel_completed_built_parts_at_the_version_the_run_was_accepted_at() 
         let (spec_uuid, spec_id) = insert_test_spec(&server);
         associate_runner_spec(&server, get_runner_id(&server, runner.uuid), spec_id);
 
-        post_built_parts_run(&server, &admin, &project, spec_uuid).await;
+        post_built_parts_run(&server, &admin, &project, spec_uuid, accepted).await;
         set_project_bmf_version(&server, &admin, &project, moved).await;
 
         let (mut ws, claimed) =
             claim_via_channel(&server, runner.uuid, runner.key.as_ref(), 1).await;
         let claimed = claimed.expect("The runner claims the run's job");
         assert_eq!(claimed.config.bmf_version, Some(accepted), "{label}");
+        assert!(
+            claimed.config.parameters.is_none(),
+            "only the server needs the run parameters"
+        );
         let metrics = serde_json::to_string(&JsonNewResults::new(
             vec![
                 (
@@ -1864,6 +1868,15 @@ async fn channel_completed_built_parts_at_the_version_the_run_was_accepted_at() 
             ],
             "{label}"
         );
+        if accepted == BmfVersion::V1 {
+            let variants = schema::report_benchmark::table
+                .inner_join(schema::variant::table)
+                .select(schema::variant::parameters)
+                .load::<ParameterSet>(&mut server.db_conn())
+                .expect("Failed to load the built parts' parameters");
+            let expected: ParameterSet = r#"{"boost":true}"#.parse().expect("Valid parameters");
+            assert_eq!(variants, [expected.clone(), expected]);
+        }
 
         ws.close(None).await.expect("Failed to close WebSocket");
     }
@@ -1876,6 +1889,7 @@ async fn post_built_parts_run(
     admin: &TestUser,
     project: &TestProject,
     spec: bencher_json::SpecUuid,
+    version: BmfVersion,
 ) {
     let project_slug: &str = project.slug.as_ref();
     let run = serde_json::json!({
@@ -1885,6 +1899,7 @@ async fn post_built_parts_run(
         "start_time": "2024-01-01T00:00:00Z",
         "end_time": "2024-01-01T00:01:00Z",
         "results": [],
+        "settings": (version == BmfVersion::V1).then(|| serde_json::json!({"parameters":{"boost":true}})),
         "job": {
             "image": format!("localhost/{project_slug}@sha256:{}", "a".repeat(64)),
             "spec": spec,
