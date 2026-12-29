@@ -1,7 +1,7 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, ResponseOk, SecretBody};
 use bencher_json::{
     DateTime, JsonOAuthAuthorization, JsonOAuthDecision, JsonOAuthRedirect, Jwt,
-    OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OAuthScope, ProjectKey, UserKey,
+    OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OAuthScope, ProjectKey, ProjectUuid, UserKey,
 };
 use bencher_schema::{
     context::{ApiContext, OAuthServer},
@@ -9,6 +9,7 @@ use bencher_schema::{
     model::user::{
         auth::{AuthCredential, AuthUser, BearerToken},
         oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
+        oauth_setup::QueryOAuthSetup,
         session::cookie::CookieCredential,
     },
     public_conn, write_transaction,
@@ -21,10 +22,12 @@ use serde::Deserialize;
 
 use crate::response::{client_redirect, json};
 
-const NOT_FOUND: &str = "No such request to connect, or it expired";
-const ANSWERED: &str = "This request to connect has already been answered";
+pub(crate) const NOT_FOUND: &str = "No such request to connect, or it expired";
+pub(crate) const ANSWERED: &str = "This request to connect has already been answered";
 const CLI_NEEDS_A_SESSION: &str =
     "Only a browser session can approve the Bencher CLI. Sign in to approve it.";
+const SETUP_NEEDS_ITS_CHOICES: &str =
+    "This request proposes a setup, so it cannot be approved without the choices for it";
 const CLI_NEEDS_A_SERVER_ADMIN: &str = "Only a server admin can approve the Bencher CLI as admin";
 /// The refusal's code, for the consent page to tell a reader who cannot approve an admin grant.
 
@@ -49,6 +52,7 @@ pub async fn oauth_authorization_options(
 /// View a request to connect
 ///
 /// View an app's pending request to connect to a user's account, for the consent page.
+/// A request with a setup is viewed however it ended, for as long as the setup is kept.
 #[endpoint {
     method = GET,
     path = "/v0/oauth/authorizations/{authorization}",
@@ -61,21 +65,35 @@ pub async fn oauth_authorization_get(
     let context = rqctx.context();
     charge_public_request(&rqctx)?;
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();
-    let authorization = live(context, authorization).await?;
-    if authorization.is_answered() {
-        return Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED));
-    }
+    let now = context.clock.now();
+    let (authorization, setup, project) = with_setup(context, authorization).await?;
+    let setup = if let Some(setup) = setup {
+        Some(setup.into_json(&authorization, project, now))
+    } else {
+        check_live(&authorization, now)?;
+        if authorization.is_answered() {
+            return Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED));
+        }
+        None
+    };
     Ok(Get::pub_response_ok(
-        authorization.into_json(context.oauth.as_ref()),
+        authorization.into_json(context.oauth.as_ref(), setup),
     ))
 }
 
-/// A request that has not expired.
-async fn live(
+/// A request, with its setup and the project that the setup made.
+async fn with_setup(
     context: &ApiContext,
     uuid: OAuthAuthorizationUuid,
-) -> Result<QueryOAuthAuthorization, HttpError> {
-    QueryOAuthAuthorization::from_uuid(public_conn!(context), uuid)
+) -> Result<
+    (
+        QueryOAuthAuthorization,
+        Option<QueryOAuthSetup>,
+        Option<ProjectUuid>,
+    ),
+    HttpError,
+> {
+    QueryOAuthAuthorization::with_setup(public_conn!(context), uuid)
         .optional()
         .map_err(|error| {
             issue_error(
@@ -84,8 +102,16 @@ async fn live(
                 error,
             )
         })?
-        .filter(|authorization| !authorization.is_expired(context.clock.now()))
         .ok_or_else(|| api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND))
+}
+
+/// Refuse a request that has expired, as if it were gone.
+fn check_live(authorization: &QueryOAuthAuthorization, now: DateTime) -> Result<(), HttpError> {
+    if authorization.is_expired(now) {
+        Err(api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND))
+    } else {
+        Ok(())
+    }
 }
 
 /// Answer a request to connect
@@ -110,10 +136,7 @@ pub async fn oauth_authorization_post(
 
     let (answer, code) = if approve {
         let (auth_user, auth_time) = approver(&rqctx, key).await?;
-        let pending = live(context, authorization).await?;
-        if pending.client_id.is_bencher_cli() {
-            cli_approver(context, &auth_user, &pending)?;
-        }
+        check_approval(context, authorization, &auth_user, now).await?;
         let code = OAuthCode::generate();
         let code_hash = OAuthCodeHash::from(&code);
         let answer = write_transaction!(context, |conn| {
@@ -214,6 +237,25 @@ fn redirect(
     json(&JsonOAuthRedirect { url })
 }
 
+/// Refuse an approval that the request does not take from `auth_user`: one of a request that has
+/// expired, one of the Bencher CLI that [`cli_approver`] refuses, and one of a setup.
+async fn check_approval(
+    context: &ApiContext,
+    uuid: OAuthAuthorizationUuid,
+    auth_user: &AuthUser,
+    now: DateTime,
+) -> Result<(), HttpError> {
+    let (pending, setup, _) = with_setup(context, uuid).await?;
+    check_live(&pending, now)?;
+    if pending.client_id.is_bencher_cli() {
+        cli_approver(context, auth_user, &pending)?;
+    }
+    if setup.is_some() {
+        return Err(api_error(ErrorCode::InvalidBody, SETUP_NEEDS_ITS_CHOICES));
+    }
+    Ok(())
+}
+
 /// Refuse an approval of the Bencher CLI that is not a browser session signed in within the fresh
 /// sign-in window, or that asks for server admin from a reader without it, which a later refresh
 /// token could otherwise carry far past the session.
@@ -308,7 +350,7 @@ fn charge_attempt(rqctx: &RequestContext<ApiContext>) -> Result<(), HttpError> {
     Ok(())
 }
 
-fn charge_public_request(rqctx: &RequestContext<ApiContext>) -> Result<(), HttpError> {
+pub(crate) fn charge_public_request(rqctx: &RequestContext<ApiContext>) -> Result<(), HttpError> {
     if let Some(remote_ip) = rqctx
         .context()
         .remote_ip(&rqctx.log, rqctx.request.headers())

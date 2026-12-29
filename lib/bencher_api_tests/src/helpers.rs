@@ -576,6 +576,14 @@ pub fn seed_oauth_authorization(server: &TestServer, now: DateTime) -> OAuthAuth
     reason = "test helper inserting an OAuth authorization"
 )]
 pub fn seed_cli_authorization(server: &TestServer, now: DateTime) -> OAuthAuthorizationUuid {
+    cli_authorization()
+        .insert(&mut server.db_conn(), now)
+        .expect("Failed to insert OAuth authorization")
+}
+
+/// What the Bencher CLI asks for in its request to connect.
+#[expect(clippy::expect_used, reason = "test helper parsing fixed values")]
+pub fn cli_authorization() -> NewOAuthAuthorization {
     NewOAuthAuthorization {
         client_id: OAuthClientId::bencher_cli(),
         client_name: "Bencher CLI".parse().expect("Invalid client name"),
@@ -593,8 +601,6 @@ pub fn seed_cli_authorization(server: &TestServer, now: DateTime) -> OAuthAuthor
         max_age: None,
         refresh: true,
     }
-    .insert(&mut server.db_conn(), now)
-    .expect("Failed to insert OAuth authorization")
 }
 
 /// A GitHub client with the test app's credentials. A test that has it call GitHub first gives it

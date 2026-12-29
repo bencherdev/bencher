@@ -5,14 +5,14 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ValidError;
+use crate::{ValidError, is_visible};
 
 const MAX_LEN: usize = 255;
 
 /// The directory of a setup, relative to the root of its repository.
 ///
 /// It has `/` separators on every system, so a `\` is refused. No part is empty, `.`, or `..`,
-/// and none has a control character. It is at most 255 bytes.
+/// and it is one line of visible text. It is at most 255 bytes.
 #[typeshare::typeshare]
 #[derive(Debug, Display, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -58,7 +58,8 @@ impl From<SetupDirectory> for String {
 
 fn is_valid_setup_directory(directory: &str) -> bool {
     directory.len() <= MAX_LEN
-        && !directory.contains(|c: char| c == '\\' || c.is_control())
+        && !directory.contains('\\')
+        && is_visible(directory)
         && !directory
             .split('/')
             .any(|part| matches!(part, "" | "." | ".."))
@@ -98,6 +99,8 @@ mod tests {
             "services\n",
             "services/\u{1b}[31m",
             "services/\u{85}",
+            "services/\u{202e}yawetag",
+            "services/gate\u{200b}way",
             &"a".repeat(MAX_LEN + 1),
         ] {
             directory.parse::<SetupDirectory>().unwrap_err();

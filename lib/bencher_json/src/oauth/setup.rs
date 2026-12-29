@@ -1,6 +1,6 @@
 use bencher_valid::{
     BranchName, GitHubOwnerId, GitHubRepositoryId, RepositoryUrl, ResourceName, SetupAgent,
-    SetupDirectory, SetupRemoteName,
+    SetupDirectory, SetupRemoteName, is_visible, setup_line,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -21,9 +21,16 @@ pub struct JsonSetupProposal {
     /// The repositories of the git remotes, the proposed one first. At most 8, each once.
     #[serde(deserialize_with = "repositories")]
     pub repositories: Vec<JsonSetupRemote>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The default branch, if it is visible text.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "visible_branch"
+    )]
     pub default_branch: Option<BranchName>,
     /// The name for a new project: the repository's name, or its directory's if it has no remote.
+    /// It is read as one line of visible text.
+    #[serde(deserialize_with = "visible_name")]
     pub name: ResourceName,
     /// The directory below the repository's root where the command ran, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,6 +157,31 @@ where
     entries_by(deserializer, |remote: &JsonSetupRemote| {
         remote.repository.key()
     })
+}
+
+/// The branch has to be the exact one, so one that is not what it looks like is refused.
+fn visible_branch<'de, D>(deserializer: D) -> Result<Option<BranchName>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let branch = Option::<BranchName>::deserialize(deserializer)?;
+    if branch
+        .as_ref()
+        .is_none_or(|branch| is_visible(branch.as_ref()))
+    {
+        Ok(branch)
+    } else {
+        Err(de::Error::custom("expected a branch of visible text"))
+    }
+}
+
+/// The person can edit the name, so what nobody sees of it is dropped before it is judged.
+fn visible_name<'de, D>(deserializer: D) -> Result<ResourceName, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let name = String::deserialize(deserializer)?;
+    setup_line(&name).parse().map_err(de::Error::custom)
 }
 
 fn entries<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>

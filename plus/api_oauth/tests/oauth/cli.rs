@@ -32,19 +32,19 @@ use serde_json::{Value, json};
 use url::{Url, form_urlencoded};
 
 /// The time every test server here starts at.
-const NOW: i64 = 1_800_000_000;
+pub(super) const NOW: i64 = 1_800_000_000;
 const CONSOLE_URL: &str = "http://localhost:3000";
-const CLI: &str = "bencher_cli";
-const LOOPBACK: &str = "http://127.0.0.1:53682/callback";
-const CODE_PAGE: &str = "http://localhost:3000/auth/cli";
-const DEVICE: &str = "ada-macbook";
-const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+pub(super) const CLI: &str = "bencher_cli";
+pub(super) const LOOPBACK: &str = "http://127.0.0.1:53682/callback";
+pub(super) const CODE_PAGE: &str = "http://localhost:3000/auth/cli";
+pub(super) const DEVICE: &str = "ada-macbook";
+pub(super) const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 /// The code verifier `CHALLENGE` was made from (RFC 7636, appendix B).
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const OTHER_VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl";
-const STATE: &str = "af0ifjsldkj";
-const OUTSIDE_CLIENT: &str = "https://client.example/oauth/client.json";
-const OUTSIDE_REDIRECT: &str = "https://client.example/callback";
+pub(super) const STATE: &str = "af0ifjsldkj";
+pub(super) const OUTSIDE_CLIENT: &str = "https://client.example/oauth/client.json";
+pub(super) const OUTSIDE_REDIRECT: &str = "https://client.example/callback";
 /// The refusal of the Bencher CLI's token at the MCP server.
 const CLI_AT_MCP: &str = "accepted only by the REST API";
 /// Past the fresh sign-in window.
@@ -852,16 +852,16 @@ async fn cli_deny_returns_access_denied() {
     assert_eq!(param(&answer, "state"), STATE);
 }
 
-struct Harness {
-    server: TestServer,
+pub(super) struct Harness {
+    pub server: TestServer,
     /// A client that does not follow redirects, so every `Location` can be read.
-    client: reqwest::Client,
-    now: Arc<AtomicI64>,
+    pub client: reqwest::Client,
+    pub now: Arc<AtomicI64>,
 }
 
 impl Harness {
     /// A server with `plus.oauth` for the outside app, or without it.
-    async fn new(oauth: bool) -> Self {
+    pub(super) async fn new(oauth: bool) -> Self {
         Self::with_options(oauth.then(oauth_config), false).await
     }
 
@@ -884,22 +884,31 @@ impl Harness {
         cloud_routes: bool,
         cloud: Option<TestCloud>,
     ) -> Self {
-        let now = Arc::new(AtomicI64::new(NOW));
-        let clock_now = Arc::clone(&now);
         let oauth = oauth.map(|config| {
             serde_json::from_value::<JsonOAuthServer>(config)
                 .expect("Invalid OAuth config")
                 .try_into()
                 .expect("Invalid OAuth server")
         });
-        let server = TestServer::new_with_options(TestServerOptions {
-            clock: Some(Clock::Custom(Arc::new(move || {
-                DateTime::try_from(clock_now.load(Ordering::SeqCst)).expect("Invalid time")
-            }))),
+        Box::pin(Self::with_server_options(TestServerOptions {
             oauth,
             cloud_routes,
             cloud,
             ..TestServerOptions::default()
+        }))
+        .await
+    }
+
+    /// A server with `options`, and the clock that [`Self::advance`] moves.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    pub(super) async fn with_server_options(options: TestServerOptions) -> Self {
+        let now = Arc::new(AtomicI64::new(NOW));
+        let clock_now = Arc::clone(&now);
+        let server = TestServer::new_with_options(TestServerOptions {
+            clock: Some(Clock::Custom(Arc::new(move || {
+                DateTime::try_from(clock_now.load(Ordering::SeqCst)).expect("Invalid time")
+            }))),
+            ..options
         })
         .await;
         let client = reqwest::Client::builder()
@@ -913,7 +922,7 @@ impl Harness {
         }
     }
 
-    fn advance(&self, seconds: i64) {
+    pub(super) fn advance(&self, seconds: i64) {
         self.now.fetch_add(seconds, Ordering::SeqCst);
     }
 
@@ -927,7 +936,7 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn authorize(&self, query: &[(&str, &str)]) -> reqwest::Response {
+    pub(super) async fn authorize(&self, query: &[(&str, &str)]) -> reqwest::Response {
         self.client
             .get(self.server.api_url("/oauth/authorize"))
             .query(query)
@@ -937,7 +946,7 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn view(&self, uuid: OAuthAuthorizationUuid) -> reqwest::Response {
+    pub(super) async fn view(&self, uuid: OAuthAuthorizationUuid) -> reqwest::Response {
         self.client
             .get(
                 self.server
@@ -949,7 +958,7 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn decide(
+    pub(super) async fn decide(
         &self,
         uuid: OAuthAuthorizationUuid,
         body: &Value,
@@ -969,11 +978,15 @@ impl Harness {
     }
 
     /// A session cookie the user signed in to now.
-    fn fresh_cookie(&self, user: &TestUser) -> String {
+    pub(super) fn fresh_cookie(&self, user: &TestUser) -> String {
         bencher_api_tests::session_cookie(&self.server.session(user))
     }
 
-    async fn approve(&self, uuid: OAuthAuthorizationUuid, cookie: &str) -> reqwest::Response {
+    pub(super) async fn approve(
+        &self,
+        uuid: OAuthAuthorizationUuid,
+        cookie: &str,
+    ) -> reqwest::Response {
         self.decide(
             uuid,
             &json!({"approve": true}),
@@ -1114,7 +1127,7 @@ impl Harness {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
-    fn authorizations(&self) -> i64 {
+    pub(super) fn authorizations(&self) -> i64 {
         schema::oauth_authorization::table
             .count()
             .get_result(&mut self.server.db_conn())
@@ -1138,7 +1151,7 @@ fn oauth_config() -> Value {
     })
 }
 
-fn cli_request() -> Vec<(&'static str, &'static str)> {
+pub(super) fn cli_request() -> Vec<(&'static str, &'static str)> {
     vec![
         ("response_type", "code"),
         ("client_id", CLI),
@@ -1150,7 +1163,9 @@ fn cli_request() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-fn cli_request_with<'a>(changes: &[(&'a str, Option<&'a str>)]) -> Vec<(&'a str, &'a str)> {
+pub(super) fn cli_request_with<'a>(
+    changes: &[(&'a str, Option<&'a str>)],
+) -> Vec<(&'a str, &'a str)> {
     let mut request: Vec<(&'a str, &'a str)> = cli_request();
     for (name, value) in changes {
         request.retain(|(existing, _)| existing != name);
@@ -1177,12 +1192,12 @@ fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn error_page(error: &str) -> Url {
+pub(super) fn error_page(error: &str) -> Url {
     Url::parse(&format!("{CONSOLE_URL}/auth/authorize?error={error}")).expect("Invalid URL")
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn location(resp: &reqwest::Response) -> Url {
+pub(super) fn location(resp: &reqwest::Response) -> Url {
     assert_eq!(resp.status(), StatusCode::FOUND);
     Url::parse(
         resp.headers()
@@ -1196,7 +1211,7 @@ fn location(resp: &reqwest::Response) -> Url {
 
 /// The pending request a response sends the browser to the consent page for.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn consent_request(resp: &reqwest::Response) -> OAuthAuthorizationUuid {
+pub(super) fn consent_request(resp: &reqwest::Response) -> OAuthAuthorizationUuid {
     let location = location(resp);
     assert_eq!(
         location.as_str().split('?').next(),
@@ -1210,17 +1225,17 @@ fn consent_request(resp: &reqwest::Response) -> OAuthAuthorizationUuid {
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn redirect_url(resp: reqwest::Response) -> Url {
+pub(super) async fn redirect_url(resp: reqwest::Response) -> Url {
     let redirect: JsonOAuthRedirect = resp.json().await.expect("Invalid redirect");
     redirect.url
 }
 
-fn query(url: &Url) -> Vec<(String, String)> {
+pub(super) fn query(url: &Url) -> Vec<(String, String)> {
     url.query_pairs().into_owned().collect()
 }
 
 #[expect(clippy::expect_used, reason = "test helper")]
-fn param<'p>(params: &'p [(String, String)], name: &str) -> &'p str {
+pub(super) fn param<'p>(params: &'p [(String, String)], name: &str) -> &'p str {
     params
         .iter()
         .find_map(|(key, value)| (key == name).then_some(value.as_str()))

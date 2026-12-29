@@ -1,16 +1,18 @@
 use bencher_json::{
-    DateTime, JsonSetupChoice, JsonSetupProposal, NonEmpty, OAuthAuthorizationUuid, OAuthCodeHash,
+    DateTime, JsonOAuthListener, JsonOAuthSetup, JsonSetupChoice, JsonSetupProposal, NonEmpty,
+    OAuthAuthorizationUuid, OAuthCodeHash, OAuthListenSeconds, OAuthSetupState, ProjectUuid,
     RepositoryKey, RepositoryUrl,
 };
 use chrono::TimeDelta;
 use diesel::{
-    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _, sqlite::Sqlite,
+    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _, dsl::exists,
+    sqlite::Sqlite,
 };
 
 use super::{
     UserId,
     oauth::earliest,
-    oauth_authorization::{CODE, QueryOAuthAuthorization},
+    oauth_authorization::{CODE, OAuthAnswer, QueryOAuthAuthorization},
 };
 use crate::{
     context::DbConnection,
@@ -74,6 +76,17 @@ impl QueryOAuthSetup {
             .first(conn)
     }
 
+    /// Whether the request has a setup, which it has from its first moment or never.
+    pub fn exists(
+        conn: &mut DbConnection,
+        authorization: OAuthAuthorizationUuid,
+    ) -> diesel::QueryResult<bool> {
+        diesel::select(exists(
+            schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
+        ))
+        .get_result(conn)
+    }
+
     /// Whether the request has no code that still works. Only a request with a setup outlives its
     /// code.
     pub fn is_code_expired(&self, now: DateTime) -> bool {
@@ -89,15 +102,66 @@ impl QueryOAuthSetup {
     ) -> diesel::QueryResult<Result<(QueryOAuthAuthorization, Self), OAuthSetupEnd>> {
         let query_authorization = QueryOAuthAuthorization::from_uuid(conn, authorization)?;
         let query_setup = Self::from_authorization(conn, authorization)?;
-        Ok(if query_setup.denied.is_some() {
-            Err(OAuthSetupEnd::Denied)
-        } else if query_setup.redeemed.is_some() {
-            Err(OAuthSetupEnd::Redeemed)
-        } else if query_authorization.is_expired(now) {
-            Err(OAuthSetupEnd::Expired)
-        } else {
-            Ok((query_authorization, query_setup))
+        Ok(match query_setup.end(&query_authorization, now) {
+            Some(end) => Err(end),
+            None => Ok((query_authorization, query_setup)),
         })
+    }
+
+    fn end(
+        &self,
+        query_authorization: &QueryOAuthAuthorization,
+        now: DateTime,
+    ) -> Option<OAuthSetupEnd> {
+        if self.denied.is_some() {
+            Some(OAuthSetupEnd::Denied)
+        } else if self.redeemed.is_some() {
+            Some(OAuthSetupEnd::Redeemed)
+        } else if query_authorization.is_expired(now) {
+            Some(OAuthSetupEnd::Expired)
+        } else {
+            None
+        }
+    }
+
+    fn state(
+        &self,
+        query_authorization: &QueryOAuthAuthorization,
+        now: DateTime,
+    ) -> OAuthSetupState {
+        match self.end(query_authorization, now) {
+            Some(OAuthSetupEnd::Denied) => OAuthSetupState::Denied,
+            Some(OAuthSetupEnd::Redeemed) => OAuthSetupState::Redeemed,
+            Some(OAuthSetupEnd::Expired) => OAuthSetupState::Ended,
+            // A press ends the code of an earlier one, so a code is newer than any checkout
+            None if self.code_expiration.is_some() => OAuthSetupState::Approved,
+            None if self.checkout.is_some() => OAuthSetupState::Checkout,
+            None => OAuthSetupState::Pending,
+        }
+    }
+
+    /// The setup of `query_authorization` as the consent page and the CLI read it, with the project
+    /// that its code was exchanged for.
+    pub fn into_json(
+        self,
+        query_authorization: &QueryOAuthAuthorization,
+        project: Option<ProjectUuid>,
+        now: DateTime,
+    ) -> JsonOAuthSetup {
+        let is_open = self.end(query_authorization, now).is_none();
+        JsonOAuthSetup {
+            state: self.state(query_authorization, now),
+            listener: self
+                .listening
+                .filter(|until| is_open && until.timestamp() > now.timestamp())
+                .map(|until| JsonOAuthListener {
+                    until,
+                    promise: self.promise.0,
+                }),
+            proposal: is_open.then_some(self.proposal.0),
+            code_expiration: self.code_expiration,
+            project,
+        }
     }
 
     /// Record what the user chose, which ends the code of an earlier press. The first press moves
@@ -216,6 +280,67 @@ impl QueryOAuthSetup {
         ))
         .execute(conn)?;
         Ok(Ok(()))
+    }
+
+    /// Record that the user denied the request, which ends it. A code that was made, even one that
+    /// has ended, is an answer that nobody takes back.
+    pub(super) fn deny(
+        conn: &mut DbConnection,
+        authorization: OAuthAuthorizationUuid,
+        now: DateTime,
+    ) -> diesel::QueryResult<OAuthAnswer> {
+        let query_authorization = match Self::open(conn, authorization, now)? {
+            Ok((query_authorization, _)) if query_authorization.is_answered() => {
+                return Ok(OAuthAnswer::Repeated);
+            },
+            Ok((query_authorization, _)) => query_authorization,
+            Err(OAuthSetupEnd::Denied | OAuthSetupEnd::Redeemed) => {
+                return Ok(OAuthAnswer::Repeated);
+            },
+            Err(OAuthSetupEnd::Expired) => return Ok(OAuthAnswer::Missing),
+        };
+        diesel::update(
+            schema::oauth_authorization::table
+                .filter(schema::oauth_authorization::uuid.eq(authorization)),
+        )
+        .set(schema::oauth_authorization::expiration.eq(now))
+        .execute(conn)?;
+        diesel::update(
+            schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
+        )
+        .set(schema::oauth_setup::denied.eq(now))
+        .execute(conn)?;
+        Ok(OAuthAnswer::Recorded(Box::new(query_authorization)))
+    }
+
+    /// Record that the CLI listens for `seconds` from `now`, and no longer than its request lasts,
+    /// which is a promise of its own. 0 ends the newest promise and makes none.
+    pub fn listen(
+        conn: &mut DbConnection,
+        authorization: OAuthAuthorizationUuid,
+        seconds: OAuthListenSeconds,
+        now: DateTime,
+    ) -> diesel::QueryResult<Result<JsonOAuthListener, OAuthSetupEnd>> {
+        let (query_authorization, query_setup) = match Self::open(conn, authorization, now)? {
+            Ok(open) => open,
+            Err(end) => return Ok(Err(end)),
+        };
+        let seconds = u16::from(seconds);
+        let until = earliest(
+            now + TimeDelta::seconds(seconds.into()),
+            query_authorization.expiration,
+        );
+        let OAuthSetupPromise(promise) = query_setup.promise;
+        let promise = promise + u32::from(seconds > 0);
+        diesel::update(
+            schema::oauth_setup::table.filter(schema::oauth_setup::authorization.eq(authorization)),
+        )
+        .set((
+            schema::oauth_setup::listening.eq(until),
+            schema::oauth_setup::promise.eq(OAuthSetupPromise(promise)),
+        ))
+        .execute(conn)?;
+        Ok(Ok(JsonOAuthListener { until, promise }))
     }
 
     /// Record the setup that a request proposes, which ends at `request_end`.

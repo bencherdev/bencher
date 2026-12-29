@@ -831,6 +831,9 @@ export type OAuthCode = string;
  */
 export type OAuthDevice = string;
 
+/** How long the Bencher CLI listens for the answer to its request. */
+export type OAuthListenSeconds = number;
+
 /** An OAuth refresh token, exchanged at the token endpoint for a new access token. */
 export type OAuthRefreshToken = string;
 
@@ -874,7 +877,7 @@ export type SetupAgent = string;
  * The directory of a setup, relative to the root of its repository.
  * 
  * It has `/` separators on every system, so a `\` is refused. No part is empty, `.`, or `..`,
- * and none has a control character. It is at most 255 bytes.
+ * and it is one line of visible text. It is at most 255 bytes.
  */
 export type SetupDirectory = string;
 
@@ -3383,6 +3386,86 @@ export enum OAuthScope {
 	Admin = "admin",
 }
 
+/** What the GitHub CLI said about a repository. */
+export interface JsonSetupGitHub {
+	id: number;
+	owner_id: number;
+	private: boolean;
+	/** The parent of a fork. */
+	fork_of?: RepositoryUrl;
+	/** Whether the person can push to the repository, if GitHub said. */
+	push?: boolean;
+}
+
+/** A repository that the git remotes of a checkout lead to. */
+export interface JsonSetupRemote {
+	repository: RepositoryUrl;
+	/**
+	 * The names of the git remotes that lead there. At most 8, each once. The parent of a fork
+	 * has none if no remote leads to it.
+	 */
+	remotes: SetupRemoteName[];
+	/** What the GitHub CLI said about it, only for a repository on this server's GitHub. */
+	github?: JsonSetupGitHub;
+}
+
+/** What `bencher init` proposes to set up. Every value is a claim from the caller's machine. */
+export interface JsonSetupProposal {
+	/** The repositories of the git remotes, the proposed one first. At most 8, each once. */
+	repositories: JsonSetupRemote[];
+	/** The default branch, if it is visible text. */
+	default_branch?: BranchName;
+	/**
+	 * The name for a new project: the repository's name, or its directory's if it has no remote.
+	 * It is read as one line of visible text.
+	 */
+	name: ResourceName;
+	/** The directory below the repository's root where the command ran, if any. */
+	directory?: SetupDirectory;
+	/** The project that the command names. */
+	project?: ProjectResourceId;
+	/** The projects that the checkout's workflows name. At most 8, each once. */
+	workflow_projects: ProjectResourceId[];
+	/** The coding agent that ran the command. */
+	agent?: SetupAgent;
+}
+
+/** How far a setup got. It is open while it is pending, in checkout, or approved, and else closed. */
+export enum OAuthSetupState {
+	/** Nobody has approved it, or a checkout that the approval needs never began. */
+	Pending = "pending",
+	/** The person chose, and has a checkout to finish. */
+	Checkout = "checkout",
+	/** A code was made, which may have ended since. */
+	Approved = "approved",
+	/** The CLI exchanged the code. */
+	Redeemed = "redeemed",
+	/** The person denied it. */
+	Denied = "denied",
+	/** The request expired. */
+	Ended = "ended",
+}
+
+/** A promise of the Bencher CLI to listen for the answer to its request. */
+export interface JsonOAuthListener {
+	until: string;
+	/** Which promise this is. A browser is sent to the CLI once for each. */
+	promise: number;
+}
+
+/** The setup that a request of the Bencher CLI proposes, and how far it got. */
+export interface JsonOAuthSetup {
+	/** Absent once the setup is closed. */
+	proposal?: JsonSetupProposal;
+	state: OAuthSetupState;
+	/** The CLI's newest promise to listen. Absent when nobody listens now. */
+	listener?: JsonOAuthListener;
+	/** When the newest code ends. */
+	code_expiration?: string;
+	/** The project that the code was exchanged for. */
+	project?: Uuid;
+}
+
 /** An app's pending request to connect to a user's account through OAuth. */
 export interface JsonOAuthAuthorization {
 	uuid: Uuid;
@@ -3392,6 +3475,8 @@ export interface JsonOAuthAuthorization {
 	redirect: JsonOAuthAuthorizationRedirect;
 	scopes: OAuthScope[];
 	expiration: string;
+	/** What the Bencher CLI proposes to set up. Only a request of `bencher init` has one. */
+	setup?: JsonOAuthSetup;
 }
 
 /** The app an OAuth grant was given to. */
@@ -3433,6 +3518,12 @@ export interface JsonOAuthGrant {
 	/** The last time the app renewed its access. */
 	modified: string;
 	expiration: string;
+}
+
+/** The Bencher CLI's word that it listens for the answer to its request. */
+export interface JsonOAuthListen {
+	/** For how many seconds from now, 5400 at most. 0 says that the CLI stopped. */
+	seconds: OAuthListenSeconds;
 }
 
 /** Where to send the user's browser with the answer. */
@@ -4024,46 +4115,6 @@ export interface JsonSetupCi {
 	/** Whether the project's linked repository proved the access. */
 	proven: boolean;
 	job: SetupCiJob;
-}
-
-/** What the GitHub CLI said about a repository. */
-export interface JsonSetupGitHub {
-	id: number;
-	owner_id: number;
-	private: boolean;
-	/** The parent of a fork. */
-	fork_of?: RepositoryUrl;
-	/** Whether the person can push to the repository, if GitHub said. */
-	push?: boolean;
-}
-
-/** A repository that the git remotes of a checkout lead to. */
-export interface JsonSetupRemote {
-	repository: RepositoryUrl;
-	/**
-	 * The names of the git remotes that lead there. At most 8, each once. The parent of a fork
-	 * has none if no remote leads to it.
-	 */
-	remotes: SetupRemoteName[];
-	/** What the GitHub CLI said about it, only for a repository on this server's GitHub. */
-	github?: JsonSetupGitHub;
-}
-
-/** What `bencher init` proposes to set up. Every value is a claim from the caller's machine. */
-export interface JsonSetupProposal {
-	/** The repositories of the git remotes, the proposed one first. At most 8, each once. */
-	repositories: JsonSetupRemote[];
-	default_branch?: BranchName;
-	/** The name for a new project: the repository's name, or its directory's if it has no remote. */
-	name: ResourceName;
-	/** The directory below the repository's root where the command ran, if any. */
-	directory?: SetupDirectory;
-	/** The project that the command names. */
-	project?: ProjectResourceId;
-	/** The projects that the checkout's workflows name. At most 8, each once. */
-	workflow_projects: ProjectResourceId[];
-	/** The coding agent that ran the command. */
-	agent?: SetupAgent;
 }
 
 /**

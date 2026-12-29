@@ -26,7 +26,7 @@ pub use bencher_valid::{
     OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus, PollTimeout,
     ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RepositoryKey,
     RepositoryUrl, RunnerKey, RunnerKeyHash, SetupAgent, SetupDirectory, SetupRemoteName, Timeout,
-    without_credentials,
+    is_visible, without_credentials,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -66,7 +66,8 @@ pub use error::{BencherResource, CliErrorCode, ERROR_DOCS_URL, ErrorCode};
 pub use oauth::{
     authorization::{
         JsonOAuthAuthorization, JsonOAuthAuthorizationClient, JsonOAuthAuthorizationRedirect,
-        JsonOAuthDecision, JsonOAuthRedirect, OAuthAuthorizationUuid,
+        JsonOAuthDecision, JsonOAuthListen, JsonOAuthListener, JsonOAuthRedirect, JsonOAuthSetup,
+        OAuthAuthorizationUuid, OAuthListenSeconds, OAuthListenSecondsError, OAuthSetupState,
     },
     client::{JsonOAuthClientMetadata, OAuthClientMetadata, OAuthClientMetadataError},
     setup::{
