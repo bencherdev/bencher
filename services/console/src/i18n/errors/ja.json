@@ -213,6 +213,7 @@
 	"name_invalid": "メッセージが示すベンチマーク、メジャー、メトリック、またはファイルの名前を、空でなく長さの上限内に収まるように変更してください。[BMF](/ja/docs/reference/bencher-metric-format/)を参照してください。",
 	"alerts_detected": "アラートが示すパフォーマンスの退行を修正するか、[`bencher alert update --status dismissed`](/ja/docs/reference/cli/alert/update/#--status)でアラートを却下してください。それでも成功させるには、[`--error-on-alert`](/ja/docs/reference/cli/run/#--error-on-alert)を外してください。",
 	"job_failed": "メッセージ内、または[`bencher job view`](/ja/docs/reference/cli/job/view/)でジョブの出力を読み、イメージを修正して、もう一度実行してください。",
+	"image_pull_refused": "ジョブのエラーに`429`とある場合は、翌日まで待つか、より大きなプランに移行してください。[料金](/pricing/)を参照してください。それ以外の場合は、[`--image`](/ja/docs/reference/cli/run/#--image)のイメージを確認し、実行するプロジェクトのリポジトリにタグをプッシュして、もう一度実行してください。[イメージ](/ja/docs/concepts/images/)を参照してください。",
 	"job_canceled": "[`--image`](/ja/docs/reference/cli/run/#--image)でジョブをもう一度実行してください。",
 	"job_timeout": "[`--job-timeout`](/ja/docs/reference/cli/run/#--job-timeout)を引き上げるか、[`--job`](/ja/docs/reference/cli/run/#--job)でもう一度ジョブを待ってください。",
 	"attach_artifacts": "`--job`でアタッチする実行から[`--artifact`](/ja/docs/reference/cli/run/#--artifact)を外し、`--image`でジョブを送信するときにアーティファクトを宣言してください。",

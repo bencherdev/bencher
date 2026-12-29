@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::health::{JsonRunnerHealth, string_schema};
-use super::job::{JobUuid, JsonClaimedJob, JsonIterationOutput};
+use super::job::{JobErrorCode, JobUuid, JsonClaimedJob, JsonIterationOutput};
 
 /// The most pause reasons the server reads from one `Paused` message.
 pub const MAX_PAUSE_REASONS: usize = 16;
@@ -40,6 +40,13 @@ pub enum RunnerMessage {
         results: Vec<JsonIterationOutput>,
         /// Error description
         error: String,
+        /// Why the job failed, for everyone who can see it
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "super::job::known_error_code"
+        )]
+        error_code: Option<JobErrorCode>,
     },
     /// Acknowledge cancellation from server.
     Canceled {
@@ -432,6 +439,7 @@ mod tests {
                         ..iteration(137)
                     }],
                     error: "OOM killed".to_owned(),
+                    error_code: None,
                 },
                 serde_json::json!({
                     "event": "failed",
@@ -449,6 +457,7 @@ mod tests {
                     job,
                     results: Vec::new(),
                     error: "timeout".to_owned(),
+                    error_code: None,
                 },
                 serde_json::json!({
                     "event": "failed",
@@ -458,11 +467,46 @@ mod tests {
                 }),
             ),
             (
+                RunnerMessage::Failed {
+                    job,
+                    results: Vec::new(),
+                    error: "refused".to_owned(),
+                    error_code: Some(JobErrorCode::ImagePullRefused),
+                },
+                serde_json::json!({
+                    "event": "failed",
+                    "job": job,
+                    "results": [],
+                    "error": "refused",
+                    "error_code": "image_pull_refused"
+                }),
+            ),
+            (
                 RunnerMessage::Canceled { job },
                 serde_json::json!({"event": "canceled", "job": job}),
             ),
         ] {
             assert_wire(&message, &json);
+        }
+    }
+
+    // Kills a failure that a newer runner's code makes unreadable, which would leave its job without an
+    // outcome.
+    #[test]
+    fn an_error_code_the_server_does_not_know_reads_as_none() {
+        for error_code in ["\"a_later_code\"", "null", "7", "{\"kind\": \"later\"}"] {
+            let json = format!(
+                r#"{{"event": "failed", "job": "{}", "results": [], "error": "why", "error_code": {error_code}}}"#,
+                test_job_uuid()
+            );
+            let message: RunnerMessage = serde_json::from_str(&json).unwrap();
+            assert!(
+                matches!(
+                    &message,
+                    RunnerMessage::Failed { error, error_code: None, .. } if error == "why"
+                ),
+                "{error_code}: {message:?}"
+            );
         }
     }
 

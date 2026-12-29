@@ -9,7 +9,7 @@ Mensagens enviadas do Runner para o servidor.
 | `running`   | A configuração do Job está concluída e o benchmark está iniciando | Nenhum                                                  |
 | `heartbeat` | Sinal periódico de atividade (cerca de uma vez por segundo) | Nenhum                                                       |
 | `completed` | O benchmark foi concluído com sucesso             | `job` (o UUID da mensagem `job`) e `results` (a saída da execução)      |
-| `failed`    | O benchmark falhou                                | `job` (o UUID da mensagem `job`), `results` e `error`                   |
+| `failed`    | O benchmark falhou                                | `job` (o UUID da mensagem `job`), `results`, `error` e um `error_code` opcional: `image_pull_refused` quando o registro recusou a imagem do Job |
 | `canceled`  | Confirma um cancelamento vindo do servidor        | `job` (o UUID da mensagem `job`)                                        |
 
 O UUID de uma mensagem `job` nomeia essa execução, não o Job.

@@ -213,6 +213,7 @@
 	"A benchmark, measure, metric, or file name is not valid.": "벤치마크, 측정, 메트릭 또는 파일 이름이 유효하지 않습니다.",
 	"The run generated an alert, and `--error-on-alert` was set.": "실행이 경고를 생성했고, `--error-on-alert`가 설정되었습니다.",
 	"The bare metal job failed.": "베어 메탈 작업이 실패했습니다.",
+	"The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.": "레지스트리가 베어 메탈 작업의 이미지 풀을 거부했습니다. 조직이 일일 이미지 전송 한도를 넘었거나, 이미지의 태그가 없거나, 이미지가 다른 프로젝트에 있습니다.",
 	"The bare metal job was canceled.": "베어 메탈 작업이 취소되었습니다.",
 	"The bare metal job did not finish in time.": "베어 메탈 작업이 시간 안에 끝나지 않았습니다.",
 	"A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.": "`--job`으로 연결한 작업은 제출할 때의 아티팩트를 유지하므로 `--artifact`를 받지 않습니다.",

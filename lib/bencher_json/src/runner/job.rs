@@ -44,6 +44,13 @@ pub struct JsonJob {
     /// Maximum execution time in seconds
     pub timeout: Timeout,
     pub status: JobStatus,
+    /// Why the job failed, present only when its runner gave a code. The error itself is in the output
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_error_code"
+    )]
+    pub error_code: Option<JobErrorCode>,
     pub runner: Option<RunnerUuid>,
     pub claimed: Option<DateTime>,
     pub started: Option<DateTime>,
@@ -59,6 +66,57 @@ pub struct JsonJob {
     /// Job output (stdout, stderr, files) from blob storage, included for terminal jobs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<JsonJobOutput>,
+}
+
+#[cfg(feature = "db")]
+const IMAGE_PULL_REFUSED_INT: i32 = 0;
+
+/// Why a job failed, for everyone who can see the job: a code holds nothing of the job's output.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "db", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Integer))]
+#[serde(rename_all = "snake_case")]
+pub enum JobErrorCode {
+    /// The registry refused the pull of the job's image.
+    ImagePullRefused,
+}
+
+/// Reads a code that this version does not know as none, so the failure beside it still reads.
+pub(super) fn known_error_code<'de, D>(deserializer: D) -> Result<Option<JobErrorCode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let error_code = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(error_code).ok())
+}
+
+#[cfg(feature = "db")]
+impl JobErrorCode {
+    /// The code that is stored as `code`, if this version knows it.
+    pub fn from_stored(code: i32) -> Option<Self> {
+        match code {
+            IMAGE_PULL_REFUSED_INT => Some(Self::ImagePullRefused),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(feature = "db")]
+impl<DB> diesel::serialize::ToSql<diesel::sql_types::Integer, DB> for JobErrorCode
+where
+    DB: diesel::backend::Backend,
+    i32: diesel::serialize::ToSql<diesel::sql_types::Integer, DB>,
+{
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, DB>,
+    ) -> diesel::serialize::Result {
+        match self {
+            Self::ImagePullRefused => IMAGE_PULL_REFUSED_INT.to_sql(out),
+        }
+    }
 }
 
 /// Output from a single benchmark iteration.
@@ -732,6 +790,50 @@ mod tests {
                 error: Some("why".to_owned()),
             })
         );
+    }
+
+    /// Kills a failed job that an older reader cannot read, since a newer server gave it a later code,
+    /// and a code that is dropped or misspelled.
+    #[test]
+    fn a_job_reads_with_any_error_code() {
+        let job = |error_code: Option<&str>| -> JsonJob {
+            let mut job = serde_json::json!({
+                "uuid": JobUuid::new(),
+                "report": ReportUuid::new(),
+                "spec": {
+                    "uuid": crate::SpecUuid::new(),
+                    "name": "Spec",
+                    "slug": "spec",
+                    "os": "linux",
+                    "architecture": "x86_64",
+                    "cpu": 2,
+                    "memory": 4096,
+                    "disk": 8192,
+                    "network": false,
+                    "created": "2026-01-01T00:00:00Z",
+                    "modified": "2026-01-01T00:00:00Z"
+                },
+                "timeout": 60,
+                "status": "failed",
+                "created": "2026-01-01T00:00:00Z",
+                "modified": "2026-01-01T00:00:00Z"
+            });
+            if let Some(error_code) = error_code {
+                job["error_code"] = error_code.into();
+            }
+            serde_json::from_value(job).unwrap()
+        };
+        let known = job(Some("image_pull_refused"));
+        assert_eq!(known.error_code, Some(JobErrorCode::ImagePullRefused));
+        let json = serde_json::to_value(known).unwrap();
+        assert_eq!(json["error_code"], "image_pull_refused");
+        for error_code in [Some("a_later_code"), None] {
+            let job = job(error_code);
+            assert_eq!(job.status, JobStatus::Failed);
+            assert_eq!(job.error_code, None, "{error_code:?}");
+            let json = serde_json::to_value(job).unwrap();
+            assert_eq!(json.get("error_code"), None);
+        }
     }
 
     #[test]

@@ -10,8 +10,8 @@ use std::time::Duration;
 use bencher_json::{
     DateTime, JobUuid, JsonClaimedJob,
     runner::{
-        JsonIterationOutput, JsonPaused, JsonReady, JsonRunnerHealth, JsonRunnerMetadata,
-        PauseReason, RunnerMessage, ServerMessage,
+        JobErrorCode, JsonIterationOutput, JsonPaused, JsonReady, JsonRunnerHealth,
+        JsonRunnerMetadata, PauseReason, RunnerMessage, ServerMessage,
     },
 };
 use bencher_valid::Sha256;
@@ -109,6 +109,7 @@ pub enum JobFinishResult {
     Failed {
         error: String,
         results: Vec<JsonIterationOutput>,
+        error_code: Option<JobErrorCode>,
     },
     Canceled,
 }
@@ -734,6 +735,7 @@ impl ChannelStateMachine {
             JobFinishResult::Failed {
                 error,
                 results: Vec::new(),
+                error_code: None,
             },
         );
         self.in_flight = Some(msg.clone());
@@ -777,7 +779,7 @@ impl ChannelStateMachine {
 
 /// Build the terminal [`RunnerMessage`] and [`TerminalKind`] from a job finish
 /// result.
-fn build_terminal_message(
+pub(super) fn build_terminal_message(
     job_uuid: JobUuid,
     result: JobFinishResult,
 ) -> (RunnerMessage, TerminalKind) {
@@ -802,11 +804,16 @@ fn build_terminal_message(
             };
             (msg, kind)
         },
-        JobFinishResult::Failed { error, results } => {
+        JobFinishResult::Failed {
+            error,
+            results,
+            error_code,
+        } => {
             let msg = RunnerMessage::Failed {
                 job: job_uuid,
                 results,
                 error: error.clone(),
+                error_code,
             };
             let kind = TerminalKind::Failed { error };
             (msg, kind)
@@ -1177,6 +1184,7 @@ mod tests {
         let effects = sm.step(Input::JobFinished(JobFinishResult::Failed {
             error: "oom".to_owned(),
             results: vec![],
+            error_code: None,
         }));
         assert!(
             effects
@@ -1539,6 +1547,7 @@ mod tests {
         let effects = sm.step(Input::JobFinished(JobFinishResult::Failed {
             error: "the runner stopped".to_owned(),
             results: vec![],
+            error_code: None,
         }));
         assert!(
             effects
@@ -1685,6 +1694,39 @@ mod tests {
                 .any(|e| matches!(e, Effect::Send(RunnerMessage::Completed { .. })))
         );
         assert_eq!(*sm.state(), ChannelState::AwaitingPendingAck);
+    }
+
+    #[test]
+    fn a_failure_sent_again_keeps_its_code() {
+        // Kills a kept message that lost its code, so that only a runner whose
+        // first send was acknowledged tells the server why.
+        let job_uuid = test_job_uuid();
+        let mut sm = test_sm().with_state(ChannelState::Executing { job_uuid });
+        let codes = |effects: &[Effect]| {
+            effects
+                .iter()
+                .filter_map(|e| {
+                    if let Effect::Send(RunnerMessage::Failed { error_code, .. }) = e {
+                        Some(*error_code)
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let first = sm.step(Input::JobFinished(JobFinishResult::Failed {
+            error: "refused".to_owned(),
+            results: vec![],
+            error_code: Some(JobErrorCode::ImagePullRefused),
+        }));
+        sm.step(Input::ConnectionFailed);
+        let again = sm.step(Input::Connected);
+
+        assert_eq!(*sm.state(), ChannelState::AwaitingPendingAck);
+        for effects in [first, again] {
+            assert_eq!(codes(&effects), [Some(JobErrorCode::ImagePullRefused)]);
+        }
     }
 
     #[test]
@@ -1916,7 +1958,8 @@ mod tests {
 
     #[test]
     fn a_job_after_a_pause_fails_without_running() {
-        // Kills a paused runner that runs a Job the server sent it anyway.
+        // Kills a paused runner that runs a Job the server sent it anyway, and
+        // one that blames the Job's image for it.
         let mut sm = paused_sm();
         let job = test_claimed_job();
         let job_uuid = job.uuid;
@@ -1932,7 +1975,7 @@ mod tests {
         assert!(
             effects.iter().any(|e| matches!(
                 e,
-                Effect::Send(RunnerMessage::Failed { job, error, .. })
+                Effect::Send(RunnerMessage::Failed { job, error, error_code: None, .. })
                     if *job == job_uuid && error.contains("a RAID sync on md0")
             )),
             "{effects:?}"

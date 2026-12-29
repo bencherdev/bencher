@@ -52,6 +52,8 @@ const ATTEMPTS: [&str; 2] = ["--attempts", "1"];
 const PROJECT: [&str; 2] = ["--project", "project"];
 const DETACH: [&str; 3] = ["--image", "alpine:3.18", "--detach"];
 const STOP: &str = "STOP";
+/// A well-formed token of a user.
+const USER_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
 // Clap's exit status for a usage error.
 const USAGE_ERROR: i32 = 2;
 
@@ -139,6 +141,8 @@ enum JobRead {
     GitHub(&'static str),
     /// A failed job whose output records the given error.
     Failed(&'static str),
+    /// A failed job with the given error code, whose output, if the run sees it, records the error.
+    Coded(&'static str, Option<&'static str>),
     /// A processed job without the profile it asked for, since its project is not claimed.
     ProfileUnclaimed,
     NotFound,
@@ -200,6 +204,8 @@ struct Scene {
     run_license: Option<serde_json::Value>,
     /// The warnings of the report a run creates.
     warnings: Option<serde_json::Value>,
+    /// Whether the CLI has a stored sign-in for the host.
+    signed_in: bool,
     /// How every read of a project answers, after `project_failures` server errors.
     project: ProjectRead,
     project_failures: usize,
@@ -247,6 +253,7 @@ impl Default for Scene {
             report_failures: Vec::new(),
             report_ok_then_fail: None,
             completed_name: None,
+            signed_in: false,
             run_license: None,
             warnings: None,
             project: ProjectRead::Version(0),
@@ -457,10 +464,31 @@ fn bencher_in_scene(
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let event_path = tmp.join(format!("event-{}-{}.json", std::process::id(), addr.port()));
     let summary_path = tmp.join(format!("summary-{}-{}.md", std::process::id(), addr.port()));
+    let config_dir = tmp.join(format!("config-{}-{}", std::process::id(), addr.port()));
+    if scene.signed_in {
+        std::fs::create_dir_all(config_dir.join("bencher")).expect("Failed to make a directory");
+        let sign_in = serde_json::json!({
+            format!("http://{addr}"): {
+                "access_token": "bencher_oauth_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
+                "refresh_token": "bencher_refresh_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
+                "expires_at": i64::MAX,
+                "scope": "user",
+                "user": UUID,
+            }
+        });
+        std::fs::write(config_dir.join("bencher/auth.json"), sign_in.to_string())
+            .expect("Failed to write the sign-in");
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_bencher"));
     command
         .env_clear()
         .envs([crate::ROOT_CERTS])
+        .env("XDG_CONFIG_HOME", &config_dir)
+        // No keychain: the Secret Service's bus is not there.
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", config_dir.join("no-bus").display()),
+        )
         .envs(env.iter().copied())
         .args(subcommand)
         .args(["--host", &format!("http://{addr}")])
@@ -495,6 +523,7 @@ fn bencher_in_scene(
             // A run that writes no summary leaves no file to remove.
             drop(std::fs::remove_file(path));
         }
+        drop(std::fs::remove_dir_all(&config_dir));
         Run {
             output: output.expect("Failed to run `bencher`"),
             requests,
@@ -793,6 +822,20 @@ fn respond_job(job_read: JobRead) -> Option<(&'static str, String)> {
                     "output".to_owned(),
                     serde_json::json!({ "results": [], "error": error }),
                 );
+            }
+            (OK, json_job.to_string())
+        },
+        JobRead::Coded(error_code, error) => {
+            let mut json_job = json_job(None);
+            if let Some(json_job) = json_job.as_object_mut() {
+                json_job.insert("status".to_owned(), serde_json::json!("failed"));
+                json_job.insert("error_code".to_owned(), serde_json::json!(error_code));
+                if let Some(error) = error {
+                    json_job.insert(
+                        "output".to_owned(),
+                        serde_json::json!({ "results": [], "error": error }),
+                    );
+                }
             }
             (OK, json_job.to_string())
         },
@@ -2324,6 +2367,83 @@ fn a_failed_job_prints_its_recorded_error() {
         "{}",
         run.stderr()
     );
+}
+
+/// A failed job says why, with a code of its own for a refused pull of its image. A run with no
+/// credential, which the server shows no output, says how to see it.
+///
+/// Kills: an unknown error for a reader who only has to sign in, that hint for a run with a key, a
+/// token, or a stored sign-in, which it does not help, a refused pull under the code of any failed
+/// job, and a code of a later server that hides the failure.
+#[test]
+fn a_failed_job_says_why_or_how_to_see_why() {
+    const KEY: &[&str] = &["--key", "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"];
+    const SIGN_IN: &str = "Its output is shown only to a signed-in reader: \
+        run `bencher auth login`, or open the report in Bencher.";
+    const REFUSED: JobRead = JobRead::Coded("image_pull_refused", None);
+    const REFUSAL: &str = "OCI error: The registry refused the request: 404 Not Found";
+    let hidden = format!("Remote job failed. {SIGN_IN}");
+    let unknown = "Remote job failed: Unknown error".to_owned();
+    let pull = "Remote job failed: the registry refused the pull of its image".to_owned();
+    let any = "job_failed";
+    let refused = "image_pull_refused";
+    for (job_read, args, signed_in, message, code) in [
+        (JobRead::Status("failed"), &[][..], false, &hidden, any),
+        (JobRead::Status("failed"), KEY, false, &unknown, any),
+        (JobRead::Status("failed"), &[], true, &unknown, any),
+        (
+            JobRead::Status("failed"),
+            &["--token", USER_TOKEN],
+            false,
+            &unknown,
+            any,
+        ),
+        (REFUSED, &[], false, &format!("{pull}. {SIGN_IN}"), refused),
+        (REFUSED, KEY, false, &pull, refused),
+        (
+            JobRead::Coded("image_pull_refused", Some(REFUSAL)),
+            KEY,
+            false,
+            &format!("Remote job failed: {REFUSAL}"),
+            refused,
+        ),
+        (
+            JobRead::Coded("a_later_code", Some(REFUSAL)),
+            KEY,
+            false,
+            &format!("Remote job failed: {REFUSAL}"),
+            any,
+        ),
+        (
+            JobRead::Coded("a_later_code", None),
+            &[],
+            false,
+            &hidden,
+            any,
+        ),
+    ] {
+        let run = bencher_run_in_scene(
+            StandIn {
+                job_read,
+                version: VersionRead::Current,
+                check_runs: CheckRuns::Create,
+            },
+            Scene {
+                signed_in,
+                ..Scene::default()
+            },
+            None,
+            &[],
+            &[&ATTEMPTS[..], &PROJECT, &["--job", JOB], args].concat(),
+        );
+        assert_eq!(run.output.status.code(), Some(1), "{}", run.stderr());
+        let printed = format!("\n{message}\nError Code: {code}\n");
+        assert!(
+            run.stderr().contains(&printed),
+            "{printed}\nin\n{}",
+            run.stderr()
+        );
+    }
 }
 
 #[test]

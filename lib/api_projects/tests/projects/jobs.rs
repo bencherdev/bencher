@@ -1160,6 +1160,96 @@ async fn job_get_failed_with_output() {
     );
 }
 
+// GET /v0/projects/{project}/jobs and /jobs/{job} - everyone who can see a job sees its error code,
+// and only a reader with a credential its output. A private project's job is seen by nobody else.
+//
+// Kills: a code that only some readers get, an output that comes with it, and a stored code of a
+// later version that hides the job from every reader.
+#[tokio::test]
+async fn job_error_code_by_actor() {
+    use bencher_schema::schema;
+    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+
+    let server = TestServer::new().await;
+    let owner = server.signup("Owner", "jobcodeowner@example.com").await;
+    let non_member = server.signup("NonMember", "jobcodeother@example.com").await;
+    let org = server.create_org(&owner, "Job Code Org").await;
+    let project = server
+        .create_project(&owner, &org, "Job Code Project")
+        .await;
+    let project_slug: &str = project.slug.as_ref();
+    let project_id = get_project_id(&server, project_slug);
+    let report_id = create_test_report(&server, project_id);
+    let job_uuid = insert_test_job(&server, report_id, project.uuid, base_timestamp());
+    set_job_status(&server, job_uuid, bencher_json::JobStatus::Failed);
+    let store_code = |error_code: i32| {
+        diesel::update(schema::job::table.filter(schema::job::uuid.eq(job_uuid)))
+            .set((
+                schema::job::error.eq("refused"),
+                schema::job::error_code.eq(error_code),
+            ))
+            .execute(&mut server.db_conn())
+            .expect("Failed to store the error code");
+    };
+    let get = async |path: &str, token: Option<&String>| -> (StatusCode, serde_json::Value) {
+        let mut request = server
+            .client
+            .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs{path}")));
+        if let Some(token) = token {
+            request = request.header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token),
+            );
+        }
+        let resp = request.send().await.expect("Request failed");
+        let status = resp.status();
+        (status, resp.json().await.expect("Failed to parse response"))
+    };
+    let one = format!("/{job_uuid}");
+    let refused = serde_json::json!("image_pull_refused");
+
+    store_code(0);
+    for (token, error) in [
+        (None, None),
+        (Some(&owner.token), Some(serde_json::json!("refused"))),
+        (Some(&non_member.token), Some(serde_json::json!("refused"))),
+    ] {
+        let (status, job) = get(&one, token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(job["status"], "failed");
+        assert_eq!(job["error_code"], refused, "{job}");
+        assert_eq!(job.pointer("/output/error"), error.as_ref(), "{job}");
+        let (status, jobs) = get("", token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(jobs[0]["error_code"], refused, "{jobs}");
+        assert_eq!(jobs[0].get("output"), None, "{jobs}");
+    }
+
+    // The code of a later version, in a database that this version took back.
+    store_code(1_000);
+    let (status, job) = get(&one, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(job["status"], "failed");
+    assert_eq!(job.get("error_code"), None, "{job}");
+
+    store_code(0);
+    bencher_api_tests::helpers::set_visibility(
+        &server,
+        &project,
+        bencher_json::project::Visibility::Private,
+    );
+    for path in [one.as_str(), ""] {
+        for token in [None, Some(&non_member.token)] {
+            let (status, body) = get(path, token).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+            assert!(!body.to_string().contains("image_pull_refused"), "{body}");
+        }
+        let (status, body) = get(path, Some(&owner.token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.to_string().contains("image_pull_refused"), "{body}");
+    }
+}
+
 // GET /v0/projects/{project}/jobs/{job} - running job has no output
 #[tokio::test]
 async fn job_get_running_no_output() {

@@ -880,6 +880,7 @@ impl Run {
         let FinishedJob {
             report,
             outcome,
+            error_code,
             is_sandboxed,
             output,
         } = wait
@@ -896,11 +897,8 @@ impl Run {
             .filter(|_| is_sandboxed)
             .and_then(|output| missing_counts(&output.results));
         let iterations = output.as_ref().map_or(0, |output| output.results.len());
-        let error = |default: &str| {
-            output
-                .and_then(|output| output.error)
-                .unwrap_or_else(|| default.to_owned())
-        };
+        let unread = output.is_none() && !self.backend.has_credential();
+        let error = output.and_then(|output| output.error);
         let (err, failure) = match outcome {
             JobOutcome::Processed => {
                 let (report, unread_warnings) = self
@@ -952,11 +950,11 @@ impl Run {
                 return artifacts.and(result);
             },
             JobOutcome::Failed => (
-                RunError::JobFailed(error("Unknown error")),
+                RunError::job_failed(error_code, error, unread),
                 JobFailure::Failed,
             ),
             JobOutcome::Canceled => (
-                RunError::JobCanceled(error("Job was canceled")),
+                RunError::JobCanceled(error.unwrap_or_else(|| "Job was canceled".to_owned())),
                 JobFailure::Canceled,
             ),
         };

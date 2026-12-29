@@ -14,8 +14,8 @@ use bencher_json::{
     JsonClaimedJob, JsonFailedArtifact, JsonSpec, MeteredPlanId, Priority, ReportUuid,
     RunnerResourceId, Timeout,
     runner::{
-        CloseReason, JsonIterationOutput, JsonJobOutput, JsonPaused, MAX_PAUSE_REASONS,
-        RunnerMessage, ServerMessage,
+        CloseReason, JobErrorCode, JsonIterationOutput, JsonJobOutput, JsonPaused,
+        MAX_PAUSE_REASONS, RunnerMessage, ServerMessage,
     },
 };
 use bencher_oci_storage::OciStorageError;
@@ -245,10 +245,16 @@ async fn handle_runner_message(
             job,
             results,
             error,
+            error_code,
         } => {
             warn_if_mismatched(log, "Failed", execution, job);
             slog::warn!(log, "Execution failed"; "job_id" => ?execution.job_id, "execution_id" => ?execution.id, "error" => &error);
-            (RunResult::Failed { results, error }, CloseReason::JobFailed)
+            let result = RunResult::Failed {
+                results,
+                error,
+                error_code,
+            };
+            (result, CloseReason::JobFailed)
         },
         RunnerMessage::Canceled { job } => {
             warn_if_mismatched(log, "Canceled", execution, job);
@@ -841,6 +847,7 @@ enum RunResult {
     Failed {
         results: Vec<JsonIterationOutput>,
         error: String,
+        error_code: Option<JobErrorCode>,
     },
     Canceled,
 }
@@ -919,16 +926,20 @@ async fn handle_result(
 
     // A `Failed` fails the job whatever `allow_failure` says, so a run that never started, ran out
     // of time, or lost its runner is never a gap.
-    let (results, failure, fails_job) = match result {
+    let (results, failure, error_code, fails_job) = match result {
         RunResult::Canceled => {
             return handle_canceled(log, context, execution.uuid, job.id).await;
         },
         RunResult::Completed(results) => {
             let failure = run_failure(&results, execution.is_profile(job));
             let fails_job = !job.config.allow_failure.unwrap_or_default();
-            (results, failure, fails_job)
+            (results, failure, None, fails_job)
         },
-        RunResult::Failed { results, error } => (results, Some(error), true),
+        RunResult::Failed {
+            results,
+            error,
+            error_code,
+        } => (results, Some(error), error_code, true),
     };
 
     let output = kept_output(context, job, &execution, results, failure.clone()).await?;
@@ -947,7 +958,7 @@ async fn handle_result(
     let job_failure = if execution.is_profile(job) {
         None
     } else if let Some(error) = failure.filter(|_| fails_job) {
-        Some(JobFailure::Run(error))
+        Some(JobFailure::Run { error, error_code })
     } else {
         // Parsed before the write lock, so a parse never holds it.
         unreadable(context, job, &execution, status, output).await?
@@ -1168,12 +1179,12 @@ fn record_result(
         }));
     }
     Ok(if let Some(job_failure) = job_failure {
-        let (error, unreadable) = match job_failure {
-            JobFailure::Run(error) => (error, false),
-            JobFailure::Unreadable(error) => (error, true),
-            JobFailure::TooLarge(error) => (error.to_string(), false),
+        let (error, error_code, unreadable) = match job_failure {
+            JobFailure::Run { error, error_code } => (error, error_code, false),
+            JobFailure::Unreadable(error) => (error, None, true),
+            JobFailure::TooLarge(error) => (error.to_string(), None, false),
         };
-        if end_job_failed(conn, job.id, error.clone(), now)? {
+        if end_job_failed(conn, job.id, error.clone(), error_code, now)? {
             if unreadable {
                 ParseRecord::FAILED.update(conn, job.report_id)?;
             }
@@ -1189,8 +1200,12 @@ fn record_result(
 
 /// Why an execution's result fails its job.
 enum JobFailure {
-    /// The runner sent `Failed`, or a completed run failed without `allow_failure`.
-    Run(String),
+    /// The runner sent `Failed`, with a code if it has one, or a completed run failed without
+    /// `allow_failure`.
+    Run {
+        error: String,
+        error_code: Option<JobErrorCode>,
+    },
     /// Bencher cannot read the run's output, and its report records that its results did not
     /// parse.
     Unreadable(String),
@@ -2428,9 +2443,15 @@ where
             job: execution_uuid,
             results,
             error,
+            error_code,
         } => {
             slog::info!(log, "Received Failed during Idle (retry after reconnect)"; "job_uuid" => %execution_uuid, "error" => &error);
-            (execution_uuid, RunResult::Failed { results, error })
+            let result = RunResult::Failed {
+                results,
+                error,
+                error_code,
+            };
+            (execution_uuid, result)
         },
         RunnerMessage::Canceled {
             job: execution_uuid,
@@ -3054,6 +3075,7 @@ mod tests {
             priority: Priority::Plus,
             status: JobStatus::Running,
             error: None,
+            error_code: None,
             runner_id: Some(RunnerId::try_from_raw(1).unwrap()),
             claimed: Some(DateTime::TEST),
             started: Some(DateTime::TEST),

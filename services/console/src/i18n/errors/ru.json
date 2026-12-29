@@ -213,6 +213,7 @@
 	"name_invalid": "Переименуйте бенчмарк, измерение, метрику или файл, которые называет сообщение, чтобы имя не было пустым и укладывалось в ограничение длины. См. [BMF](/ru/docs/reference/bencher-metric-format/).",
 	"alerts_detected": "Исправьте регрессию, которую называет оповещение, или отклоните оповещение с помощью [`bencher alert update --status dismissed`](/ru/docs/reference/cli/alert/update/#--status). Чтобы все равно пройти, уберите [`--error-on-alert`](/ru/docs/reference/cli/run/#--error-on-alert).",
 	"job_failed": "Прочитайте вывод Job в сообщении или с помощью [`bencher job view`](/ru/docs/reference/cli/job/view/), исправьте образ и запустите снова.",
+	"image_pull_refused": "Если в ошибке Job указано `429`, подождите до следующего дня или перейдите на более крупный план. См. [цены](/pricing/). Иначе проверьте образ в [`--image`](/ru/docs/reference/cli/run/#--image), отправьте его тег в репозиторий проекта, для которого идет запуск, и запустите снова. См. [образы](/ru/docs/concepts/images/).",
 	"job_canceled": "Запустите Job снова с помощью [`--image`](/ru/docs/reference/cli/run/#--image).",
 	"job_timeout": "Увеличьте [`--job-timeout`](/ru/docs/reference/cli/run/#--job-timeout) или снова дождитесь Job с помощью [`--job`](/ru/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Уберите [`--artifact`](/ru/docs/reference/cli/run/#--artifact) из запуска, который подключается с `--job`, и объявляйте артефакты при отправке Job с `--image`.",

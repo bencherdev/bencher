@@ -25,7 +25,10 @@ use bencher_json::{
         metric::JsonNewResults,
         report::ParseOutcome,
     },
-    runner::{CounterEvent, CounterRing, JsonIterationOutput, JsonPaused, JsonReady, PauseReason},
+    runner::{
+        CounterEvent, CounterRing, JobErrorCode, JsonIterationOutput, JsonPaused, JsonReady,
+        PauseReason,
+    },
 };
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
@@ -570,6 +573,7 @@ async fn channel_lifecycle_failed() {
                 counters: None,
             }],
             error: "segfault".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -1096,6 +1100,7 @@ async fn channel_failed_from_claimed() {
                 counters: None,
             }],
             error: "command not found".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -1290,6 +1295,7 @@ async fn channel_failed_with_output() {
                 counters: None,
             }],
             error: "benchmark crashed".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -1437,6 +1443,7 @@ async fn channel_job_error_reaches_its_reader() {
                 counters: None,
             }],
             error: "Benchmark exited with code 1".to_owned(),
+            error_code: None,
         }
     })
     .await;
@@ -1478,21 +1485,11 @@ async fn channel_job_plan_refusal_reaches_its_reader() {
         limited.output.and_then(|output| output.error),
         Some(error_message(&body))
     );
-    let project_slug: &str = project.slug.as_ref();
-    let anonymous: JsonJob = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/jobs/{}",
-            limited.uuid
-        )))
-        .send()
-        .await
-        .expect("Request failed")
-        .json()
-        .await
-        .expect("Failed to parse the job");
     assert!(
-        anonymous.output.is_none(),
+        anonymous_job(&server, &project, limited.uuid)
+            .await
+            .output
+            .is_none(),
         "an anonymous reader sees no error"
     );
 
@@ -1510,6 +1507,68 @@ async fn channel_job_plan_refusal_reaches_its_reader() {
         refused.output.and_then(|output| output.error),
         Some(error_message(&body))
     );
+}
+
+/// A failed job tells everyone who can see it the code that its runner sent, and its error only to a
+/// reader with a credential. A runner that sends no code, as one from before the codes, fails its job
+/// all the same.
+///
+/// Kills: a code that is lost on its way or that only a signed-in reader gets, and an error that
+/// comes with it to everyone.
+#[tokio::test]
+async fn channel_failed_tells_its_code_to_every_reader() {
+    const REFUSAL: &str = "OCI error: The registry refused the request: 404 Not Found";
+    for (case, error_code) in [
+        ("code", Some(JobErrorCode::ImagePullRefused)),
+        ("no code", None),
+    ] {
+        let server = TestServer::new().await;
+        let admin = server.signup("Admin", "ws-error-code@example.com").await;
+        let org = server.create_org(&admin, "Ws error code").await;
+        let project = server
+            .create_project(&admin, &org, "Ws error code proj")
+            .await;
+        let read = project_finished_job(&server, &admin, &project, |job| RunnerMessage::Failed {
+            job,
+            results: Vec::new(),
+            error: REFUSAL.to_owned(),
+            error_code,
+        })
+        .await;
+        assert_eq!(
+            (read.status, read.error_code),
+            (JobStatus::Failed, error_code),
+            "{case}"
+        );
+        assert_eq!(
+            read.output.and_then(|output| output.error).as_deref(),
+            Some(REFUSAL),
+            "{case}"
+        );
+
+        let anonymous = anonymous_job(&server, &project, read.uuid).await;
+        assert_eq!(
+            (anonymous.status, anonymous.error_code),
+            (JobStatus::Failed, error_code),
+            "{case}"
+        );
+        assert!(anonymous.output.is_none(), "{case}");
+    }
+}
+
+/// The job as a reader with no credential reads it.
+#[expect(clippy::expect_used, reason = "test helper")]
+async fn anonymous_job(server: &TestServer, project: &TestProject, job: JobUuid) -> JsonJob {
+    let project_slug: &str = project.slug.as_ref();
+    server
+        .client
+        .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs/{job}")))
+        .send()
+        .await
+        .expect("Request failed")
+        .json()
+        .await
+        .expect("Failed to parse the job")
 }
 
 /// The message of an error response's body.
@@ -1993,6 +2052,7 @@ async fn channel_failed_whole_job_fails_under_allow_failure() {
                 counters: None,
             }],
             error: "Benchmark timed out".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -2107,6 +2167,7 @@ async fn channel_failed_multiple_iterations() {
                 },
             ],
             error: "iteration 2 failed".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -2634,6 +2695,7 @@ async fn channel_failed_after_concurrent_cancel() {
                 counters: None,
             }],
             error: "benchmark crashed".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -2680,6 +2742,7 @@ async fn channel_failed_after_concurrent_completion() {
                 counters: None,
             }],
             error: "killed".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -2725,6 +2788,7 @@ async fn channel_failed_idempotent_duplicate() {
                 counters: None,
             }],
             error: "crash".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -3271,6 +3335,7 @@ async fn channel_failed_during_idle() {
                 counters: None,
             }],
             error: "segfault on reconnect".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -3371,6 +3436,7 @@ async fn channel_failed_during_idle_resolves_unknown() {
             job: job_uuid,
             results: Vec::new(),
             error: "benchmark exited non-zero".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -3514,6 +3580,7 @@ async fn channel_failed_wrong_job_uuid_during_idle() {
             job: fake_uuid,
             results: Vec::new(),
             error: "pretend failure".to_owned(),
+            error_code: None,
         },
     )
     .await;

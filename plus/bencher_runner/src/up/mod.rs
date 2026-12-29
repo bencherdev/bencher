@@ -2024,6 +2024,7 @@ mod tests {
                         state_machine::JobFinishResult::Failed {
                             error: "the runner stopped".to_owned(),
                             results: Vec::new(),
+                            error_code: None,
                         },
                     ))
                 },

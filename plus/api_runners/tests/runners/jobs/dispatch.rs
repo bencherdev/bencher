@@ -35,8 +35,8 @@ use bencher_json::{
         },
     },
     runner::{
-        CounterEvent, CounterRing, CounterValue, JsonCounter, JsonIterationOutput, JsonJobOutput,
-        JsonPaused, JsonReady, JsonRunnerMetadata, PauseReason,
+        CounterEvent, CounterRing, CounterValue, JobErrorCode, JsonCounter, JsonIterationOutput,
+        JsonJobOutput, JsonPaused, JsonReady, JsonRunnerMetadata, PauseReason,
     },
 };
 use bencher_schema::{
@@ -175,6 +175,50 @@ async fn a_resent_result_lands_on_its_own_execution() {
     assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
 }
 
+/// A runner whose result was not acknowledged sends it again after it reconnects. The job keeps the
+/// code of the first that the server took, whether that came before the reconnect or after it.
+///
+/// Kills: a code that only one of the 2 ways a result comes in stores, and a second result that
+/// clears the code or gives one to a job that failed without it.
+#[tokio::test]
+async fn a_failure_sent_again_keeps_the_first_code() {
+    const CODE: Option<JobErrorCode> = Some(JobErrorCode::ImagePullRefused);
+    let lab = Lab::new("dispatch-code").await;
+    let mut runner = lab.runner("Runner").await;
+    for (acknowledged, resent, stored) in [
+        (Some(CODE), vec![CODE], CODE),
+        (Some(CODE), vec![None], CODE),
+        (Some(None), vec![CODE], None),
+        (None, vec![CODE, CODE], CODE),
+        (None, vec![CODE, None], CODE),
+    ] {
+        let case = format!("{acknowledged:?}, then {resent:?}");
+        let job = lab.job(Job::plus());
+        let execution = runner.claim().await;
+        runner.running().await;
+        let failed = |error_code| RunnerMessage::Failed {
+            job: execution.uuid,
+            results: Vec::new(),
+            error: "refused".to_owned(),
+            error_code,
+        };
+        if let Some(error_code) = acknowledged {
+            runner.resend(failed(error_code)).await;
+        }
+        runner = runner.reconnect(&lab).await;
+        for error_code in resent {
+            runner.resend(failed(error_code)).await;
+        }
+
+        let read = lab.read_job(job).await;
+        assert_eq!(
+            (read.status, read.error_code),
+            (JobStatus::Failed, stored),
+            "{case}"
+        );
+    }
+}
+
 /// A runner still on a job whose report was deleted is told to cancel it, and a result of it is
 /// acknowledged and dropped, on the same channel. Neither changes anything of the job sent next: not
 /// its status, its results, or its bill.
@@ -191,6 +235,7 @@ async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
         job,
         results: Vec::new(),
         error: "The deleted job's error".to_owned(),
+        error_code: None,
     };
     for label in [
         "deleted-running",
@@ -458,6 +503,7 @@ async fn a_gap_frees_the_job_for_its_next_iteration() {
             job: execution_1.uuid,
             results: Vec::new(),
             error: "the runner stopped".to_owned(),
+            error_code: None,
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
@@ -567,6 +613,7 @@ async fn a_failed_execution_fails_the_job() {
             job: execution.uuid,
             results: vec![exit(1)],
             error: "Benchmark exited with non-zero exit code: 1".to_owned(),
+            error_code: None,
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
@@ -630,6 +677,7 @@ async fn a_failed_run_past_the_output_limit_keeps_its_own_error() {
             job: second,
             results: vec![exit(1)],
             error: "Benchmark exited with non-zero exit code: 1".to_owned(),
+            error_code: None,
         })
         .await;
 
@@ -696,6 +744,27 @@ async fn a_start_fails_a_job_whose_outputs_without_a_size_pass_the_limit() {
     assert_eq!(lab.results(job).values, Vec::new());
     let lab = lab.reboot().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+}
+
+/// Without `allow_failure`, a completed run with a non-zero exit fails the job, and with no code.
+///
+/// Kills: a code for a failure that the server finds itself.
+#[tokio::test]
+async fn a_completed_run_with_a_non_zero_exit_fails_the_job() {
+    let lab = Lab::new("completed-non-zero").await;
+    let job = lab.job(Job::plus().iterations(2));
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.running().await;
+
+    runner
+        .resend(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![exit(1)],
+        })
+        .await;
+
+    lab.assert_failed_for(job, "non-zero exit code: 1").await;
 }
 
 /// With `allow_failure`, a failed second execution leaves iteration 1 a gap, and the third runs.
@@ -826,7 +895,7 @@ async fn a_run_with_no_result_is_a_gap_under_allow_failure() {
 /// With `allow_failure`, an image that cannot be pulled fails the job at its first execution.
 ///
 /// Kills: a server that reads a `Failed` under `allow_failure` as a gap, so it sends every
-/// execution and processes a job with nothing to store.
+/// execution and processes a job with nothing to store, and one that then drops the error's code.
 #[tokio::test]
 async fn a_failed_pull_fails_the_job_under_allow_failure() {
     let lab = Lab::new("allow-pull").await;
@@ -841,11 +910,14 @@ async fn a_failed_pull_fails_the_job_under_allow_failure() {
             job: execution.uuid,
             results: Vec::new(),
             error: error.clone(),
+            error_code: Some(JobErrorCode::ImagePullRefused),
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
 
-    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    let read = lab.read_job(job).await;
+    assert_eq!(read.status, JobStatus::Failed);
+    assert_eq!(read.error_code, Some(JobErrorCode::ImagePullRefused));
     assert!(runner.poll().await.is_none(), "no second execution");
     assert_eq!(lab.stored(job), Vec::new(), "a failed job is not processed");
     let output = lab.output(job).await.expect("the job's output is stored");
@@ -871,6 +943,7 @@ async fn a_failed_timeout_fails_the_job_under_allow_failure() {
             job: execution.uuid,
             results: Vec::new(),
             error: error.clone(),
+            error_code: None,
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
@@ -884,8 +957,8 @@ async fn a_failed_timeout_fails_the_job_under_allow_failure() {
 /// With `allow_failure`, an execution that answers `Failed` fails the job, even when its run
 /// exited 0 with valid output, and the job's stored output keeps that run as the runner sent it.
 ///
-/// Kills: a gap for a `Failed`, and a failed job's output that reduces its failed execution's run
-/// to a gap.
+/// Kills: a gap for a `Failed`, a failed job's output that reduces its failed execution's run to a
+/// gap, and a code that only a failure of the first execution keeps.
 #[tokio::test]
 async fn a_failed_clean_run_fails_the_job_under_allow_failure() {
     let lab = Lab::new("allow-clean").await;
@@ -901,11 +974,14 @@ async fn a_failed_clean_run_fails_the_job_under_allow_failure() {
             job: execution.uuid,
             results: vec![bmf(2.0)],
             error: "the runner stopped".to_owned(),
+            error_code: Some(JobErrorCode::ImagePullRefused),
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
 
-    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    let read = lab.read_job(job).await;
+    assert_eq!(read.status, JobStatus::Failed);
+    assert_eq!(read.error_code, Some(JobErrorCode::ImagePullRefused));
     assert!(runner.poll().await.is_none(), "no third execution");
     assert_eq!(lab.stored(job), Vec::new(), "a failed job is not processed");
     let output = lab.output(job).await.expect("the job's output is stored");
@@ -943,6 +1019,7 @@ async fn no_claim_runs_between_a_failed_execution_and_its_job() {
             job: execution.uuid,
             results: vec![exit(1)],
             error: "Benchmark exited with non-zero exit code: 1".to_owned(),
+            error_code: None,
         })
         .await;
     // The result is stored before it waits for the lock.
@@ -974,6 +1051,7 @@ async fn a_failed_execution_commits_with_the_end_of_its_job() {
         job: execution.uuid,
         results: vec![exit(1)],
         error: "Benchmark exited with non-zero exit code: 1".to_owned(),
+        error_code: None,
     };
 
     lab.fail_job_status_changes(true);
@@ -1482,11 +1560,8 @@ async fn unreadable_first_execution_fails_the_job(job: Job, label: &str) {
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
 
-    assert_eq!(
-        get_status(&lab.server, job),
-        JobStatus::Failed,
-        "the job fails after its first execution"
-    );
+    lab.assert_failed_for(job, "Failed to parse the output of iteration 0")
+        .await;
     assert!(runner.poll().await.is_none(), "no second execution");
     assert_eq!(lab.stored(job), Vec::new(), "a failed job is not processed");
     assert_eq!(
@@ -1663,6 +1738,7 @@ async fn a_failed_execution_is_not_parsed() {
             job: execution.uuid,
             results: vec![unreadable()],
             error: "the runner stopped".to_owned(),
+            error_code: None,
         })
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
@@ -2300,6 +2376,7 @@ async fn a_failed_jobs_error_survives_a_restart_before_its_output() {
             job: execution.uuid,
             results: vec![exit(1)],
             error: ERROR.to_owned(),
+            error_code: None,
         })
         .await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
@@ -5337,10 +5414,12 @@ impl Lab {
             .expect("Failed to rename the executions table");
     }
 
-    /// The job is `Failed`, and its reader reads an error that holds `why`.
+    /// The job is `Failed`, and its reader reads an error that holds `why`. It has no code, which
+    /// only a failure that the runner sent can have.
     async fn assert_failed_for(&self, job: JobUuid, why: &str) {
         let read = self.read_job(job).await;
         assert_eq!(read.status, JobStatus::Failed, "the job fails");
+        assert_eq!(read.error_code, None, "nobody refused its image");
         let error = read.output.and_then(|output| output.error);
         assert!(
             error.as_deref().is_some_and(|error| error.contains(why)),

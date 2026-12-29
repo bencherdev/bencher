@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bencher_json::{
     JobStatus, JsonJob, PollTimeout, ReportUuid, Timeout,
-    runner::{JOB_WAIT_TIMEOUTS, JsonJobOutput},
+    runner::{JOB_WAIT_TIMEOUTS, JobErrorCode, JsonJobOutput},
 };
 use tokio::time::{Instant, sleep};
 
@@ -108,6 +108,8 @@ impl WaitBudget {
 pub struct FinishedJob {
     pub report: ReportUuid,
     pub outcome: JobOutcome,
+    /// Why the job failed, which the server shows to everyone who can see the job.
+    pub error_code: Option<JobErrorCode>,
     pub is_sandboxed: bool,
     pub output: Option<JsonJobOutput>,
 }
@@ -126,6 +128,7 @@ impl FinishedJob {
             report,
             spec,
             status,
+            error_code,
             output,
             ..
         } = json_job;
@@ -147,6 +150,7 @@ impl FinishedJob {
         Some(Self {
             report,
             outcome,
+            error_code,
             is_sandboxed: spec.sandbox.is_some(),
             output,
         })

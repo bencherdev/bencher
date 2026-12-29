@@ -10,7 +10,8 @@ use bencher_json::{
         report::{Adapter, JsonReportSettings, ParseOutcome},
     },
     runner::{
-        JsonIterationOutput, JsonJobOutput, JsonNewCallback, JsonNewJobGitHub, job::JsonNewRunJob,
+        JobErrorCode, JsonIterationOutput, JsonJobOutput, JsonNewCallback, JsonNewJobGitHub,
+        job::JsonNewRunJob,
     },
 };
 use camino::Utf8PathBuf;
@@ -89,6 +90,9 @@ pub struct QueryJob {
     /// Why the job failed, recorded with its `Failed` status. A job failed before it was
     /// recorded here has its error in its stored output.
     pub error: Option<String>,
+    /// The code that the job's runner gave for the failure, for everyone who can see the job.
+    #[diesel(deserialize_as = StoredErrorCode)]
+    pub error_code: Option<JobErrorCode>,
     pub runner_id: Option<RunnerId>,
     pub claimed: Option<DateTime>,
     pub started: Option<DateTime>,
@@ -99,6 +103,29 @@ pub struct QueryJob {
     pub processing_tries: i32,
     pub created: DateTime,
     pub modified: DateTime,
+}
+
+/// A job's error code as it is stored. One that this version does not know reads as none, since an
+/// error here would keep the job from every reader.
+pub struct StoredErrorCode(Option<JobErrorCode>);
+
+impl
+    diesel::Queryable<
+        diesel::sql_types::Nullable<diesel::sql_types::Integer>,
+        diesel::sqlite::Sqlite,
+    > for StoredErrorCode
+{
+    type Row = Option<i32>;
+
+    fn build(row: Self::Row) -> diesel::deserialize::Result<Self> {
+        Ok(Self(row.and_then(JobErrorCode::from_stored)))
+    }
+}
+
+impl From<StoredErrorCode> for Option<JobErrorCode> {
+    fn from(StoredErrorCode(error_code): StoredErrorCode) -> Self {
+        error_code
+    }
 }
 
 impl QueryJob {
@@ -370,6 +397,7 @@ impl QueryJob {
             config: None,
             timeout: self.timeout,
             status: self.status,
+            error_code: self.error_code,
             runner: runner_uuid,
             claimed: self.claimed,
             started: self.started,
@@ -1590,6 +1618,7 @@ mod tests {
 pub struct UpdateJob {
     pub status: Option<JobStatus>,
     pub error: Option<Option<String>>,
+    pub error_code: Option<Option<JobErrorCode>>,
     pub runner_id: Option<Option<RunnerId>>,
     pub claimed: Option<Option<DateTime>>,
     pub started: Option<Option<DateTime>>,

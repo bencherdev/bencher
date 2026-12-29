@@ -2,6 +2,15 @@
 
 use super::runner::{Runner, command::Command};
 
+/// What a reader with no credential is told in place of a job's output, which the server does not show
+/// them.
+#[cfg(feature = "plus")]
+const OUTPUT_NEEDS_SIGN_IN: &str = "Its output is shown only to a signed-in reader: run `bencher auth login`, or open the report in Bencher.";
+
+/// A refused pull, when the job's error is not there to say more.
+#[cfg(feature = "plus")]
+const PULL_REFUSED: &str = "the registry refused the pull of its image";
+
 #[derive(thiserror::Error, Debug)]
 pub enum RunError {
     #[error("Failed to check API version: {0}")]
@@ -143,6 +152,12 @@ pub enum RunError {
     #[error("Remote job failed: {0}")]
     JobFailed(String),
     #[cfg(feature = "plus")]
+    #[error("Remote job failed. {OUTPUT_NEEDS_SIGN_IN}")]
+    JobFailedUnread,
+    #[cfg(feature = "plus")]
+    #[error("Remote job failed: {0}")]
+    ImagePullRefused(String),
+    #[cfg(feature = "plus")]
     #[error("Remote job was canceled: {0}")]
     JobCanceled(String),
     #[cfg(feature = "plus")]
@@ -169,6 +184,31 @@ pub enum RunError {
 }
 
 impl RunError {
+    /// Why a remote job failed, from what the server shows of it. `unread` is whether it kept the job's
+    /// output from a run with no credential.
+    #[cfg(feature = "plus")]
+    pub fn job_failed(
+        error_code: Option<bencher_json::runner::JobErrorCode>,
+        error: Option<String>,
+        unread: bool,
+    ) -> Self {
+        use bencher_json::runner::JobErrorCode;
+
+        match error_code {
+            Some(JobErrorCode::ImagePullRefused) => {
+                Self::ImagePullRefused(error.unwrap_or_else(|| {
+                    if unread {
+                        format!("{PULL_REFUSED}. {OUTPUT_NEEDS_SIGN_IN}")
+                    } else {
+                        PULL_REFUSED.to_owned()
+                    }
+                }))
+            },
+            None if unread => Self::JobFailedUnread,
+            None => Self::JobFailed(error.unwrap_or_else(|| "Unknown error".to_owned())),
+        }
+    }
+
     /// The stable code of the error.
     pub fn code(&self) -> crate::code::CliCode {
         use bencher_json::CliErrorCode;
@@ -232,7 +272,9 @@ impl RunError {
             #[cfg(feature = "plus")]
             Self::FetchReport(err) => err.code(),
             #[cfg(feature = "plus")]
-            Self::JobFailed(..) => CliCode::Cli(CliErrorCode::JobFailed),
+            Self::JobFailed(..) | Self::JobFailedUnread => CliCode::Cli(CliErrorCode::JobFailed),
+            #[cfg(feature = "plus")]
+            Self::ImagePullRefused(..) => CliCode::Cli(CliErrorCode::ImagePullRefused),
             #[cfg(feature = "plus")]
             Self::JobCanceled(..) => CliCode::Cli(CliErrorCode::JobCanceled),
             #[cfg(feature = "plus")]

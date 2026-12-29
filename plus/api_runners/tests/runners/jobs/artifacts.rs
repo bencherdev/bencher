@@ -1023,6 +1023,7 @@ async fn a_failed_jobs_output_keeps_the_place_of_a_gap() {
             job: third.uuid,
             results: Vec::new(),
             error: "The run failed".to_owned(),
+            error_code: None,
         })
         .await;
 
