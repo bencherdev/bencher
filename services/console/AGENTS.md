@@ -135,6 +135,11 @@ the `allowErrors` fixture (`e2e/fixtures.ts`), as a test of a refusal does. The
 fixture records responses: a request that fails before any response, such as
 one the network drops or the page aborts, is not recorded.
 
+A page gets no answer from another site: the fixtures refuse each request to one,
+but for Turnstile's script, which they answer themselves. A test that needs such a
+file routes it on its own page. Only 1 test asks the internet: the one in
+`e2e/outside.e2e.ts` that checks the hashes of the real icon files.
+
 ```bash
 cargo test-console bombadil --time-limit 7m
 ```
