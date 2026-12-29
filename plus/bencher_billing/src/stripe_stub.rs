@@ -9,7 +9,8 @@
 //! idempotency key is the one to each later request with the same key. A test pays a checkout
 //! session, can hold every answer back for a while, or every answer or those to reads alone until
 //! it releases them, as a Stripe that stalls does, can set one answer to every request, as a Stripe
-//! that fails does, and can stop at 1 request to change something before its answer.
+//! that fails does, can have every request end without an answer, and can stop at 1 request to
+//! change something before its answer.
 #![expect(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -85,6 +86,8 @@ struct StubState {
     delay: Option<Duration>,
     /// The status and the body of every answer, in place of one from the objects.
     answer: Option<(u16, String)>,
+    /// Whether every connection closes without an answer.
+    is_hung_up: bool,
     /// The request that a test waits for.
     hold: Option<Hold>,
     /// The method and the path that Stripe answers with an error, and its status.
@@ -225,6 +228,12 @@ impl StripeStub {
         self.state.lock().unwrap().answer = Some((status, body.to_string()));
     }
 
+    /// Close the connection of every request without an answer from now on. The stub keeps its
+    /// port, which another test's server could take from a stub that is gone.
+    pub fn hang_up(&self) {
+        self.state.lock().unwrap().is_hung_up = true;
+    }
+
     /// Hold every answer back until [`release`](Self::release).
     pub fn hold(&self) {
         self.held.send_replace(Held::All);
@@ -328,6 +337,9 @@ async fn serve(
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
+    if state.lock().unwrap().is_hung_up {
+        return;
+    }
     let replayed = state.lock().unwrap().replay(&request);
     if let Some((status, body)) = replayed {
         state.lock().unwrap().requests.push(request);

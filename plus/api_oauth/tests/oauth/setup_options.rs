@@ -1623,7 +1623,7 @@ async fn options_need_an_answer_from_stripe() {
     assert_eq!(ok.status(), StatusCode::OK);
 
     // With no plan to read, there is still a trial to ask for
-    drop(stub);
+    stub.hang_up();
     unavailable().await;
 }
 

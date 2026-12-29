@@ -67,8 +67,8 @@ enum Failure {
 }
 
 impl Failure {
-    /// Fail every request from now on. The stub is `None` once it no longer answers.
-    fn start(self, stub: StripeStub) -> Option<StripeStub> {
+    /// Fail every request from now on.
+    fn start(self, stub: &StripeStub) {
         let (status, body) = match self {
             Self::TwoCustomers => (
                 200,
@@ -110,10 +110,9 @@ impl Failure {
                     }
                 }),
             ),
-            Self::NoAnswer => return None,
+            Self::NoAnswer => return stub.hang_up(),
         };
         stub.answer_all(status, &body);
-        Some(stub)
     }
 
     /// What the cause holds, for the log and Sentry.
@@ -621,7 +620,7 @@ fn a_failed_request_to_stripe_keeps_its_cause_to_the_log() {
     ] {
         let stub = runtime.block_on(StripeStub::new(StubObjects::default()));
         let cloud = runtime.block_on(Cloud::new(&stub));
-        let _stub = failure.start(stub);
+        failure.start(&stub);
         let cases = if matches!(failure, Failure::TwoCustomers) {
             // Only a checkout looks for the payer's customer.
             let internal = (StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
