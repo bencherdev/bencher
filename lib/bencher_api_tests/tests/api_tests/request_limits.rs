@@ -18,7 +18,7 @@ use bencher_json::{DateTime, RunnerUuid};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::ApiDescription;
-use reqwest::{Method, RequestBuilder, Response, header::HeaderMap};
+use reqwest::{Method, RequestBuilder, Response, StatusCode, header::HeaderMap};
 use serde_json::{Value, json};
 
 use crate::{
@@ -129,9 +129,13 @@ async fn every_credential_of_a_user_counts_toward_the_user() {
     let limits = Limits::new().await;
     let own = &limits.hidden.own.slug;
     for (credential, headers, expected) in limits.user_credentials() {
-        for path in ["/v0/projects", "/v0/console/projects"] {
-            let url = format!("{path}/{own}");
-            let request = limits.hidden.request(&Method::GET, &url, headers.clone());
+        for url in [
+            &format!("/v0/projects/{own}"),
+            &format!("/v0/console/projects/{own}"),
+            // It names no project in its path, so the walk skips it.
+            "/v0/setups?repository=https://github.com/acme/widgets&repository_id=1",
+        ] {
+            let request = limits.hidden.request(&Method::GET, url, headers.clone());
             let counts = limits.count(request).await;
             assert_eq!(counts, expected, "GET {url} with {credential}");
         }
@@ -297,6 +301,49 @@ async fn a_registry_credential_counts_as_the_credential_it_is_made_with() {
     }
 }
 
+// Kills a limit that counts only the sign-ins that get a token, so that nothing limits the refused
+// ones, and a refused sign-in with a person's credential that counts toward the project.
+#[tokio::test]
+async fn a_refused_registry_sign_in_counts_toward_its_credential() {
+    let limits = Limits::new().await;
+    let Hidden { outsider, own, .. } = &limits.hidden;
+    let own: &str = own.slug.as_ref();
+    let password = async |headers: HeaderMap| {
+        let path = format!("/v0/projects/{own}/registry/credentials");
+        let request = limits.hidden.request(&Method::POST, &path, headers);
+        field(limits.send(request).await.0, "password").await
+    };
+    let sign_in = async |password: &str, name: &str, scope: &str| {
+        let path = format!("/v0/auth/oci/token?scope=repository:{scope}");
+        let request = limits
+            .hidden
+            .request(&Method::GET, &path, HeaderMap::new())
+            .basic_auth(name, Some(password));
+        let (response, counts) = limits.send(request).await;
+        (response.status(), counts)
+    };
+    let of_the_user = password(bearer(&outsider.token)).await;
+    let of_the_project = password(bearer(&limits.hidden.key)).await;
+    let push = format!("{own}:pull,push");
+
+    for (parent, password, counts) in [
+        ("a user key", &of_the_user, Counts::USER),
+        ("the project's key", &of_the_project, Counts::PROJECT),
+    ] {
+        for (name, scope, status) in [
+            (UNCLAIMED, push.as_str(), StatusCode::UNAUTHORIZED),
+            (own, "unclaimed-project:pull,push", StatusCode::FORBIDDEN),
+            (own, &format!("{own}:pull"), StatusCode::FORBIDDEN),
+        ] {
+            let refused = sign_in(password, name, scope).await;
+            assert_eq!(refused, (status, counts), "{name} for {scope} by {parent}");
+        }
+    }
+    limits.remove_the_roles();
+    let refused = sign_in(&of_the_user, own, &push).await;
+    assert_eq!(refused, (StatusCode::FORBIDDEN, Counts::USER), "no role");
+}
+
 // The limit of a project's runs counts each run in it, whoever sends it. Kills a run that counts a
 // user's request toward the project's keys too, and one that no longer counts a user's run.
 #[tokio::test]
@@ -412,6 +459,18 @@ impl Limits {
         .set(schema::project::deleted.eq(None::<DateTime>))
         .execute(&mut self.hidden.server.db_conn())
         .expect("Failed to restore the project");
+    }
+
+    /// Take every role from every user.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn remove_the_roles(&self) {
+        let mut conn = self.hidden.server.db_conn();
+        diesel::delete(schema::project_role::table)
+            .execute(&mut conn)
+            .expect("Failed to remove the project roles");
+        diesel::delete(schema::organization_role::table)
+            .execute(&mut conn)
+            .expect("Failed to remove the organization roles");
     }
 
     /// Send the request, and tell what the limits counted for it.
