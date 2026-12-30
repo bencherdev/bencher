@@ -8,6 +8,7 @@ import {
 	onCleanup,
 	useContext,
 } from "solid-js";
+import type { JsonConsoleProject } from "../types/bencher";
 import { AccountContext } from "./account/context";
 import type { Api } from "./api";
 
@@ -18,6 +19,8 @@ interface Project {
 	host?: string | undefined;
 	/** Where the router keeps project paths, under its base. */
 	route?: string | undefined;
+	/** What the shell has read of the project, once it has. */
+	bootstrap?: Accessor<JsonConsoleProject | undefined>;
 	/** The entity the page shows, which the tab title names first. */
 	entity?: Setter<Entity | undefined>;
 }

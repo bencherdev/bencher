@@ -10,7 +10,15 @@ import {
 	Switch,
 	createMemo,
 } from "solid-js";
-import type { Action, Mark, Part, Press, Row, State } from "./steps";
+import {
+	type Action,
+	type Mark,
+	PILLS,
+	type Part,
+	type Press,
+	type Row,
+	type State,
+} from "./steps";
 
 /** A setup's steps, each in a row with its action. No state moves another row. */
 const Steps = (props: {
@@ -86,7 +94,7 @@ const MARKS: Record<Mark, { glyph: () => JSX.Element; word: string }> = {
 export const Pulse = () => <span class="rn-pulse" aria-hidden="true" />;
 export const Ring = () => <span class="rn-ring" aria-hidden="true" />;
 
-const StepMark = (props: { mark: Mark }) => (
+export const StepMark = (props: { mark: Mark }) => (
 	<span class="su-mark" data-state={props.mark}>
 		{MARKS[props.mark].glyph()}
 		{/* The row of a step that has not started says so itself. */}
@@ -156,15 +164,12 @@ const PartText = (props: {
 	</Switch>
 );
 
-const PILLS: Record<
-	Extract<State, { kind: "pill" }>["status"],
-	{ glyph: () => JSX.Element; label: string }
-> = {
-	waiting: { glyph: Ring, label: "Waiting" },
-	queued: { glyph: Ring, label: "Queued" },
-	running: { glyph: Pulse, label: "Running" },
-	failed: { glyph: () => <Icon name="warning" />, label: "Failed" },
-	canceled: { glyph: () => <Icon name="close" />, label: "Canceled" },
+const GLYPHS: Record<keyof typeof PILLS, () => JSX.Element> = {
+	waiting: Ring,
+	queued: Ring,
+	running: Pulse,
+	failed: () => <Icon name="warning" />,
+	canceled: () => <Icon name="close" />,
 };
 
 const StepState = (props: { state: State }) => {
@@ -191,8 +196,8 @@ const StepState = (props: { state: State }) => {
 			<Match when={as("pill")}>
 				{(state) => (
 					<span class="rn-st" data-status={state().status}>
-						{PILLS[state().status].glyph()}
-						{PILLS[state().status].label}
+						{GLYPHS[state().status]()}
+						{PILLS[state().status]}
 						<Show when={state().time}>
 							{(time) => (
 								<>
@@ -231,7 +236,7 @@ const Broken = (props: { name: string }) => {
 	);
 };
 
-const StepAction = (props: {
+export const StepAction = (props: {
 	action: Action;
 	primary: boolean;
 	busy: boolean;

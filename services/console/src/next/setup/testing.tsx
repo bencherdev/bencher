@@ -10,6 +10,8 @@ import { vi } from "vitest";
 import { AccountContext } from "../account/context";
 import type { Api } from "../api";
 import { type Entity, ProjectContext } from "../project";
+import { consoleProjectQuery } from "../queries";
+import { useQueryResult } from "../query";
 import { READER } from "./fixtures";
 import { POLL } from "./query";
 
@@ -40,6 +42,7 @@ export const mountSetup = (
 		root: atRoot,
 		host,
 		entity,
+		hasShell,
 		client = new QueryClient({
 			defaultOptions: { queries: { retry: false } },
 		}),
@@ -53,6 +56,8 @@ export const mountSetup = (
 		/** Takes what the page names in the tab's title. */
 		entity?: Setter<Entity | undefined>;
 		client?: QueryClient;
+		/** Whether the shell stands around the page, which reads the project for it. */
+		hasShell?: boolean;
 	},
 ) => {
 	const history = createMemoryHistory();
@@ -66,19 +71,26 @@ export const mountSetup = (
 	document.body.append(root);
 	const inProject =
 		(draw: () => JSX.Element) =>
-		({ params }: { params: { project?: string } }) => (
-			<ProjectContext.Provider
-				value={{
-					api,
-					host,
-					...(entity ? { entity } : {}),
-					slug: () => params.project ?? "",
-					route: "/projects",
-				}}
-			>
-				<Suspense fallback={<p>Suspended</p>}>{draw()}</Suspense>
-			</ProjectContext.Provider>
-		);
+		({ params }: { params: { project?: string } }) => {
+			const slug = () => params.project ?? "";
+			const project = hasShell
+				? useQueryResult(() => consoleProjectQuery(api, slug()))
+				: undefined;
+			return (
+				<ProjectContext.Provider
+					value={{
+						api,
+						host,
+						...(entity ? { entity } : {}),
+						...(project ? { bootstrap: () => project().data } : {}),
+						slug,
+						route: "/projects",
+					}}
+				>
+					<Suspense fallback={<p>Suspended</p>}>{draw()}</Suspense>
+				</ProjectContext.Provider>
+			);
+		};
 	const stop = render(
 		() => (
 			<QueryClientProvider client={client}>

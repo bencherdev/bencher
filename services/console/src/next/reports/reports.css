@@ -34,6 +34,15 @@
 .reports-count {
 	margin: 0;
 }
+/* The steps of a setup, whose room is there before they are, so the list never moves. */
+.reports-setup {
+	min-height: 68px;
+}
+@media (max-width: 767px) {
+	.reports-setup {
+		min-height: 112px;
+	}
+}
 .reports-count-skel {
 	display: inline-block;
 	width: 8ch;

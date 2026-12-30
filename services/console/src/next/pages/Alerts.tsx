@@ -489,7 +489,7 @@ const Alerts = () => {
 		const codec = explorer();
 		return codec
 			? (lines: readonly ReportLine[]) =>
-					`${projectPath(slug(), "explore")}${codec.exploreSearchOf(lines as readonly AlertLine[], search().window)}`
+					`${projectPath(slug(), "explore")}${codec.exploreSearchOf(lines as readonly AlertLine[], search().window, historyDays(search().window))}`
 			: undefined;
 	};
 	const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());

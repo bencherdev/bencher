@@ -28,6 +28,7 @@ import { createQueryClient } from "../cache";
 import { PROJECTS_PATH } from "../paths";
 import { ProjectContext } from "../project";
 import { consoleProjectQuery } from "../queries";
+import { decodeQuery } from "../query/query";
 import { bootstrapOf, linkedBootstrap } from "../settings/testing";
 import { STRESS } from "../ui/testing";
 import { linesDrawn, readLinesTopToBottom } from "../report/testing";
@@ -1592,7 +1593,7 @@ test("a batch from an offset already read is read again", async () => {
 // Open 1 does for that row alone, and row links that wait for a selection.
 test("an alert row's Open in Explore is Open 1 for that row alone", async () => {
 	const { api } = fakeApi(three);
-	mount(api);
+	mount(api, undefined, `${PATH}?window=all`);
 	const table = page.getByRole("table", {
 		name: "Alerts, grouped by the report that raised them",
 	});
@@ -1605,6 +1606,10 @@ test("an alert row's Open in Explore is Open 1 for that row alone", async () => 
 	await expect.element(row).toBeVisible();
 	const href = row.element().getAttribute("href");
 	expect(href).toMatch(/^\/console\/projects\/hashbrown\/explore\?/);
+	// The history of the page's own window, and not that of the usual one.
+	expect(
+		decodeQuery(new URL(href ?? "", location.origin).search).window,
+	).toEqual({ seconds: 92 * 86_400 });
 	await page
 		.getByRole("checkbox", { name: `Select ${NAME}` })
 		.first()

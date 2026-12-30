@@ -13,9 +13,10 @@ import {
 	test,
 	RELAY,
 } from "./fixtures";
-import { createOrganization, invite, listPlots } from "./api";
+import { createOrganization, createReader, invite, listPlots } from "./api";
 import { createChangepoints } from "./changepoints";
 import { alertDrawn, explore, twoLines, twoLinesShown } from "./explore";
+import { postRun, setUpProject } from "./init";
 import { answerPaidUsage } from "./paid";
 import { embedLink, publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 import ceilings from "./speed-ceilings.json" with { type: "json" };
@@ -1011,6 +1012,51 @@ test("a cold load of a project's setup holds the speed ceilings", async ({
 	);
 	report("setup cold load", cost);
 	holds(cost, ceilings.setupColdLoad);
+	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+});
+
+// Kills a list that finds nothing and says so a request or a file late, as a
+// project does whose last run is older than the window.
+test("a cold load of Runs that lists nothing holds the speed ceilings", async ({
+	page,
+}) => {
+	const cost = await coldLoad(page, `${RUNS}?start_time=0&end_time=1`, () =>
+		expect(page.getByRole("button", { name: "Show all time" })).toBeVisible(),
+	);
+	report("runs with none cold load", cost);
+	holds(cost, ceilings.runsNoneColdLoad);
+	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+});
+
+// Kills steps above the runs that move the list as they arrive, or that cost
+// the page more than the one request for them.
+test("a cold load of Runs with the steps of a setup holds the speed ceilings", async ({
+	newContext,
+	request,
+}) => {
+	const page = await (
+		await newContext({ storageState: signedIn(await createReader()) })
+	).newPage();
+	const project = await setUpProject(page, request);
+	await page.getByRole("button", { name: "Create key", exact: true }).click();
+	const key = (await page.getByText(/^bencher_run_/).textContent()) ?? "";
+	await postRun(request, project, key, { hash: "3f1c2ab", latency: 100 });
+	const cost = await coldLoad(
+		page,
+		consolePath(project),
+		async () => {
+			await expect(
+				page.getByRole("button", { name: "Close the setup steps" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("table", { name: "Runs, newest first" }),
+			).toBeVisible();
+		},
+		undefined,
+		"Alerts",
+	);
+	report("runs with a setup cold load", cost);
+	holds(cost, ceilings.runsSetupColdLoad);
 	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
 });
 

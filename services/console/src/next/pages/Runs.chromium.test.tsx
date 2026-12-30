@@ -660,6 +660,22 @@ test("a project whose runs predate the window says No runs, and Show all time li
 	expect(requests.length).toBe(asked);
 });
 
+// Kills "No runs" said before anybody knows whether the setup page comes.
+test("until the page knows whether the project ever ran, it says neither", async () => {
+	const { api, requests } = fakeApi((url) =>
+		url.searchParams.has("start_time")
+			? answered([], 0)
+			: new Promise(() => {}),
+	);
+	const noRuns = watchNoRuns();
+	mount(api, client(), "/hashbrown");
+	await expect.poll(() => requests.length).toBe(2);
+	await wait(50);
+	expect(noRuns()).toBe(false);
+	expect(card().query()).toBeNull();
+	await expect.element(page.getByText("Loading runs")).toBeInTheDocument();
+});
+
 // Kills a page held on its skeleton for good when the check for whether the
 // project ever ran fails.
 test("a failed check for whether the project ever ran says No runs", async () => {

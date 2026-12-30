@@ -137,6 +137,25 @@
 		"inlineScriptBytes": 2710,
 		"lateModules": 0
 	},
+	"runsNoneColdLoad": {
+		"apiAnswersBeforePaint": 0,
+		"apiRequests": 2,
+		"apiRounds": 1,
+		"cls": 0.00025,
+		"jsBytes": 61497,
+		"deferredJsBytes": 97936,
+		"stylesheets": 1,
+		"lateModules": 0
+	},
+	"runsSetupColdLoad": {
+		"apiAnswersBeforePaint": 0,
+		"apiRequests": 3,
+		"apiRounds": 1,
+		"cls": 0.00025,
+		"jsBytes": 61495,
+		"deferredJsBytes": 110500,
+		"stylesheets": 1
+	},
 	"accountSetupColdLoad": {
 		"apiAnswersBeforePaint": 0,
 		"apiRequests": 1,

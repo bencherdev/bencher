@@ -256,7 +256,7 @@ describe("the poll", () => {
 			...LINK,
 			closed: { at: minutes(120), user: "Lee Moss" },
 		};
-		const { asks, become, sent } = await open(closed, {
+		const { asked, asks, become, sent } = await open(closed, {
 			changes: { [`PATCH ${SETUP}`]: () => become(LINK) },
 		});
 		await expect.element(page.getByText("Lee Moss")).toBeVisible();
@@ -270,8 +270,12 @@ describe("the poll", () => {
 		await vi.advanceTimersByTimeAsync(5 * POLL);
 		expect(asks()).toBe(1);
 
+		const projects = () => asked.filter((path) => path === PROJECT).length;
+		const known = projects();
 		await userEvent.click(button("Reopen"));
 		await expect.element(button("Install on GitHub")).toBeVisible();
+		// Kills runs that do not know that the steps are open again.
+		await expect.poll(projects).toBe(known + 1);
 		expect(sent).toEqual([
 			{ method: "PATCH", path: SETUP, body: { closed: false } },
 		]);
@@ -1724,10 +1728,15 @@ describe("from one project to another", () => {
 			document.querySelector("table a")?.getAttribute("href") ?? "";
 		history.set({ value: "/console/projects/gizmos" });
 		await expect.poll(first).toContain(runFixture(1).uuid);
-		const steps = count(STEPS);
+		let isDrawnAgain = false;
+		const drawn = new MutationObserver(() => {
+			isDrawnAgain ||= heading().query()?.textContent === "Set up Bencher";
+		});
+		drawn.observe(document.body, { childList: true, subtree: true });
 		history.set({ value: "/console/projects/widgets" });
 		await expect.poll(first).toContain(runFixture(0).uuid);
-		expect(count(STEPS)).toBe(steps);
+		drawn.disconnect();
+		expect(isDrawnAgain).toBe(false);
 	});
 });
 

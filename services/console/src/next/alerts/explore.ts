@@ -5,7 +5,6 @@ import {
 } from "../query/selection";
 import type { ReportsWindow } from "../reports/search";
 import type { AlertLine } from "./lines";
-import { historyDays } from "./search";
 
 const DAY_SECONDS = 86_400;
 
@@ -20,16 +19,17 @@ const selected = (line: AlertLine): SelectedLine => ({
 	alerting: line.status === "active",
 });
 
-/** Explore's query string for the lines these alerts were raised on, over the page's window. */
+/** Explore's query string for the lines these alerts were raised on, over the page's window, whose history is `days` long. */
 export const exploreSearchOf = (
 	lines: readonly AlertLine[],
 	window: ReportsWindow,
+	days: number,
 ) =>
 	exploreSearch(lines.map(selected), {
 		window:
 			window.kind === "custom"
 				? { start: window.start, end: window.end }
-				: { seconds: historyDays(window) * DAY_SECONDS },
+				: { seconds: days * DAY_SECONDS },
 	});
 
 /** How many of these alerts Explore opens the lines of. */

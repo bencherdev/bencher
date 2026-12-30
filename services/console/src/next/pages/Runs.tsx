@@ -9,6 +9,7 @@ import {
 } from "@tanstack/solid-query";
 import {
 	type Accessor,
+	type Component,
 	For,
 	Match,
 	Show,
@@ -47,7 +48,7 @@ const SKELETON_ROWS = 8;
 type Batch = QueryObserverResult<RunsBatch>;
 
 const Runs = () => {
-	const { api, slug } = useProject();
+	const { api, slug, bootstrap } = useProject();
 	const location = useLocation();
 	const navigate = useProjectNavigate();
 	const search = createMemo(() =>
@@ -124,17 +125,16 @@ const Runs = () => {
 	const deciding = () =>
 		quiet() && ever().data === undefined && ever().errorUpdatedAt === 0;
 	const empty = () => quiet() && ever().data?.total === 0;
-	const [Setup, setSetup] = createSignal<SetupView>();
+	// Its code waits for the answer: a project whose runs are older than the window keeps the list.
+	const Setup = createView(empty, () => import("./Setup"), true);
 	/** The project whose setup shows a key that only it has, so no run takes its place. */
 	const [holder, setHolder] = createSignal<string>();
-	// Its code waits for the answer: a project whose runs are older than the window keeps the list.
-	createEffect(() => {
-		if (empty() && !Setup()) {
-			import("./Setup")
-				.then(({ default: view }) => setSetup(() => view))
-				.catch(() => {});
-		}
-	});
+	/** The project, while the steps of its setup stand above its runs. */
+	const project = () => {
+		const data = bootstrap?.();
+		return data?.setup_open || shown.has(slug()) ? data : undefined;
+	};
+	const Strip = createView(project, () => import("../setup/Strip"));
 	const client = useQueryClient();
 	const routing = useIsRouting();
 	// Opened runs come back from the history entry before the first draw, and read their reports and load their rows' code beside the list.
@@ -158,10 +158,10 @@ const Runs = () => {
 			return next;
 		});
 	// Another project's list opens the runs its own entry kept.
-	let project = slug();
+	let opened = slug();
 	createComputed(() => {
-		if (!routing() && slug() !== project) {
-			project = slug();
+		if (!routing() && slug() !== opened) {
+			opened = slug();
 			setOpen(restore(window.history.state));
 		}
 	});
@@ -234,10 +234,7 @@ const Runs = () => {
 			shown &&
 			last &&
 			next() === undefined &&
-			hasMore(
-				{ rows: last.runs, total: last.total, batch: last.batch },
-				runs().length,
-			) &&
+			hasMore({ ...last, rows: last.runs }, runs().length) &&
 			loadMore({ end: shown.end, loaded: runs().length, batch: perPage })
 		) {
 			setCount(batches().length + 1);
@@ -248,22 +245,26 @@ const Runs = () => {
 		<Show
 			when={!empty() && holder() !== slug()}
 			fallback={
-				<Show when={Setup()} fallback={<ContentSkeleton />}>
-					{(View) => {
-						const Loaded = View();
-						return (
-							<Loaded
-								poll={() =>
-									batchQuery(api, slug(), search(), { page: 1, perPage })
-								}
-								onHold={(holds) => setHolder(holds ? slug() : undefined)}
-							/>
-						);
-					}}
+				<Show when={Setup()} fallback={<ContentSkeleton />} keyed>
+					{(View) => (
+						<View
+							poll={() =>
+								batchQuery(api, slug(), search(), { page: 1, perPage })
+							}
+							onHold={(holds) => setHolder(holds ? slug() : undefined)}
+						/>
+					)}
 				</Show>
 			}
 		>
 			<main class="page reports">
+				<Show when={project()}>
+					<div class="reports-setup">
+						<Show when={Strip()} keyed>
+							{(View) => <View project={project()} shown={shown} />}
+						</Show>
+					</div>
+				</Show>
 				<div class="pagehead">
 					<div class="crumb-line">Runs</div>
 					<Heading level={1} size="xl" class="reports-count">
@@ -314,12 +315,7 @@ const Runs = () => {
 						/>
 					</Match>
 					<Match when={batches()[0]?.isLoadingError}>
-						<Banner status="error" role="alert" class="load-error">
-							<span class="grow">Runs did not load</span>
-							<Button size="sm" onClick={() => batches()[0]?.refetch()}>
-								Retry
-							</Button>
-						</Banner>
+						<NotLoaded what="Runs" onRetry={() => batches()[0]?.refetch()} />
 					</Match>
 					<Match when={true}>
 						<div class="ui-table-scroll reports-skeleton" aria-busy="true">
@@ -335,7 +331,32 @@ const Runs = () => {
 	);
 };
 
-type SetupView = typeof import("./Setup").default;
+/** The projects whose steps this document has shown, where they stay after the pull request is checked. */
+const shown = new Set<string>();
+
+/** A view of the setup, whose code loads once `when` holds. If it does not come, the view says so, with Retry. */
+const createView = <View extends Component<never>>(
+	when: () => unknown,
+	load: () => Promise<{ default: View }>,
+	isPage = false,
+) => {
+	const [view, setView] = createSignal<View | Component>();
+	const Missed = () => {
+		const note = (
+			<NotLoaded what="The setup" onRetry={() => setView(undefined)} />
+		);
+		return isPage ? <main class="page">{note}</main> : note;
+	};
+	createEffect(() => {
+		if (when() && !view()) {
+			load().then(
+				({ default: loaded }) => setView(() => loaded),
+				() => setView(() => Missed),
+			);
+		}
+	});
+	return view;
+};
 
 /** Where the history entry keeps the runs opened to their reports. */
 const OPEN = "runs";
@@ -381,6 +402,15 @@ const useName = (
 };
 
 export default Runs;
+
+const NotLoaded = (props: { what: string; onRetry: () => void }) => (
+	<Banner status="error" role="alert" class="load-error">
+		<span class="grow">{props.what} did not load</span>
+		<Button size="sm" onClick={() => props.onRetry()}>
+			Retry
+		</Button>
+	</Banner>
+);
 
 const NothingFound = (props: {
 	search: ReportsSearch;

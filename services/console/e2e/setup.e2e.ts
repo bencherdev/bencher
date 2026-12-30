@@ -4,7 +4,6 @@ import {
 	createReader,
 	createProject,
 	postReport,
-	send,
 } from "./api";
 import { axeInBothThemes } from "./axe";
 import {
@@ -17,7 +16,14 @@ import {
 	signedIn,
 	test,
 } from "./fixtures";
-import { CODE_PAGE, codeOn, redeem, setUp } from "./init";
+import {
+	CODE_PAGE,
+	codeOn,
+	postRun,
+	redeem,
+	setUp,
+	setUpProject,
+} from "./init";
 
 const { empty, hashbrown } = seed.projects;
 
@@ -101,18 +107,9 @@ test.describe("a setup from the Bencher CLI", () => {
 		await expect(page.getByText("2 · Merge request")).toBeVisible();
 
 		const project = new URL(page.url()).pathname.split("/")[3] ?? "";
-		await send(request, "POST", `/v0/projects/${project}/reports`, key, {
-			branch: "main",
-			testbed: "ubuntu-latest",
-			hash: "3f1c2ab".padEnd(40, "0"),
-			start_time: seed.now,
-			end_time: seed.now,
-			results: [
-				JSON.stringify({
-					"parse/large": [{ measures: { latency: { value: 1_840_000 } } }],
-				}),
-			],
-			settings: { adapter: "json" },
+		await postRun(request, project, key, {
+			hash: "3f1c2ab",
+			latency: 1_840_000,
 		});
 		await expect(step(page, "Baseline")).toContainText("Done", {
 			timeout: 15_000,
@@ -136,6 +133,144 @@ test.describe("a setup from the Bencher CLI", () => {
 		await axeInBothThemes(page, page.url(), () =>
 			expect(page.getByRole("table", { name: "First result" })).toBeVisible(),
 		);
+	});
+});
+
+test.describe("the steps above the runs", () => {
+	const strip = (page: Page) =>
+		page.getByRole("region", { name: "Setup", exact: true });
+
+	// Kills runs that leave their reader alone with a setup half done, steps that
+	// go while the reader looks at their end, and steps that never go.
+	test("they stay until the page after the check, or until somebody closes them", async ({
+		newContext,
+		request,
+	}) => {
+		const page = await (
+			await newContext({ storageState: signedIn(await createReader()) })
+		).newPage();
+		const project = await setUpProject(page, request);
+		await button(page, "Create key").click();
+		const key = (await page.getByText(/^bencher_run_/).textContent()) ?? "";
+		await postRun(request, project, key, { hash: "3f1c2ab", latency: 100 });
+		await page.goto(consolePath(project));
+		await expect(heading(page)).toHaveText("1 run");
+		await expect(
+			strip(page).getByRole("listitem").filter({ hasText: "Merge request" }),
+		).toContainText("Waiting");
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await axeInBothThemes(page, consolePath(project), () =>
+			expect(button(page, "Close the setup steps")).toBeVisible(),
+		);
+
+		await button(page, "Close the setup steps").click();
+		await expect(strip(page)).toHaveCount(0);
+		await page.goto(consolePath(project, "setup"));
+		await button(page, "Reopen").click();
+		await expect(button(page, "Reopen")).toHaveCount(0);
+		await page.getByRole("link", { name: "Runs", exact: true }).click();
+		await expect(strip(page)).toBeVisible();
+
+		await postRun(request, project, key, {
+			hash: "9d04e7f",
+			latency: 200,
+			number: 42,
+		});
+		await expect(
+			strip(page).getByRole("listitem").filter({ hasText: "Checked" }),
+		).toContainText("1 alert", { timeout: 15_000 });
+		// Kills a list that has no run of the pull request until a reload.
+		await expect(heading(page)).toHaveText("2 runs");
+		await expect(
+			strip(page).getByRole("link", { name: "Open merge request" }),
+		).toHaveAttribute(
+			"href",
+			"https://gitlab.com/acme/widgets/-/merge_requests/42",
+		);
+		await page.getByRole("link", { name: "Explore", exact: true }).click();
+		await page.getByRole("link", { name: "Runs", exact: true }).click();
+		await expect(strip(page)).toBeVisible();
+		await page.reload();
+		await expect(
+			page.getByRole("table", { name: "Runs, newest first" }),
+		).toBeVisible();
+		await settle(page);
+		await expect(strip(page)).toHaveCount(0);
+	});
+});
+
+test.describe("code of the setup that does not come", () => {
+	const missed = (page: Page) =>
+		page.getByRole("alert").filter({ hasText: "The setup did not load" });
+
+	// Kills a gap above the runs with no words and no way on, and runs that move
+	// once the steps are there after all, or late.
+	test("the runs stay where they are, below Retry or below nothing yet", async ({
+		allowErrors,
+		newContext,
+		request,
+	}) => {
+		allowErrors(/Strip\./);
+		const page = await (
+			await newContext({ storageState: signedIn(await createReader()) })
+		).newPage();
+		const project = await setUpProject(page, request);
+		await button(page, "Create key").click();
+		const key = (await page.getByText(/^bencher_run_/).textContent()) ?? "";
+		await postRun(request, project, key, { hash: "3f1c2ab", latency: 100 });
+		const table = page.getByRole("table", { name: "Runs, newest first" });
+		const top = async () => (await table.boundingBox())?.y;
+		const close = button(page, "Close the setup steps");
+		const code = /\/Strip\.[^/]+\.js$/;
+
+		await page.route(code, (route) => route.abort());
+		await page.goto(consolePath(project));
+		await expect(missed(page)).toBeVisible();
+		await expect(table).toBeVisible();
+		const place = await top();
+		await page.unroute(code);
+		await button(page, "Retry").click();
+		await expect(close).toBeVisible();
+		await expect(missed(page)).toHaveCount(0);
+		expect(await top()).toBe(place);
+
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route(code, async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto(consolePath(project));
+		await expect(table).toBeVisible();
+		expect(await top()).toBe(place);
+		await expect(close).toHaveCount(0);
+		release();
+		await expect(close).toBeVisible();
+		expect(await top()).toBe(place);
+	});
+
+	// Kills a project with no runs whose root is a skeleton for good.
+	test("the root of a project with no runs says so, with Retry", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(/Setup\./);
+		const page = await (
+			await newContext({ storageState: signedIn(seed.member) })
+		).newPage();
+		const code = /\/Setup\.[^/]+\.js$/;
+		await page.route(code, (route) => route.abort());
+		await page.goto(consolePath(empty.slug));
+		// Kills a page with no landmark for a reader who jumps to its content.
+		await expect(
+			page.getByRole("main").and(page.locator(":has([role=alert])")),
+		).toBeVisible();
+		await expect(missed(page)).toBeVisible();
+		await page.unroute(code);
+		await button(page, "Retry").click();
+		await expect(heading(page)).toHaveText("Set up Bencher");
 	});
 });
 
