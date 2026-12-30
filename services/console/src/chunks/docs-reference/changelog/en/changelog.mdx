@@ -47,6 +47,10 @@
 - A user who was removed from an Organization, or left it, before v0.6.18 no longer keeps a role on its Projects
 - Update the Runner's Firecracker to v1.19.0. A Spec with 33 to 64 CPUs now works, where its Jobs failed before. On a Runner host with an AMD CPU, a benchmark can no longer read the CPU's hardware counters inside its VM. The counts of `--profile` stay as they are
 - A link to a section of a page now goes there at once, in the Console, on the public pages, and in the docs, and a new page opens at its top at once. Before, the page glided there, and could lose a scroll that the reader made on the way. On the Pricing page, a reload and Back now also keep the questions that were open
+- The API server now ends a request whose body pauses for more than 30 seconds, or that arrives with less than 1 KiB per second on average after its first 30 seconds, with the status 408 and the error code [`upload_stalled`](/docs/reference/errors/upload_stalled/). A body that keeps this pace has no limit on its whole time. The registry and the OAuth endpoints send the status 408 with an error code of their own standard
+- The API server now takes up to 256 requests at once from 1 IP address, and 512 in all, whose body is still on its way. The next one gets the status 503 and the error code [`server_busy`](/docs/reference/errors/server_busy/), and the `bencher` CLI sends it again on its own
+- An upload to the registry whose body stalls, or that is refused for these limits, now keeps its upload session, so the client can send the request again
+- The `bencher` CLI now sends a request again when the API server answers it with `upload_stalled`
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
