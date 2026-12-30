@@ -8,6 +8,10 @@ inputs:
   cache-key:
     description: "Cache key, unique to each calling job"
     required: true
+  optimize-dependencies:
+    description: "Build the dependencies at opt-level 1, for a job whose tests compute in them"
+    required: false
+    default: "false"
   working-directory:
     description: "Working directory for cargo commands"
     required: false
@@ -18,13 +22,21 @@ runs:
   steps:
     # Only a push to devel saves, and only dependency artifacts, so pull requests never evict devel's entries.
     # Every other run restores without saving, from devel's entries when GitHub allows it (a pull request into devel).
-    # A stacked pull request cannot read them and builds cold: entries of its own would push devel's out of the 10 GB limit.
+    # A pull request that GitHub does not count as one into devel cannot read them and builds cold: entries of its own would push devel's out of the 10 GB limit.
     - name: Setup Rust cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: ${{ inputs.cache-key }}
+        # The hash in the key covers no profile, so optimized dependencies need a key of their own.
+        shared-key: ${{ inputs.cache-key }}${{ inputs.optimize-dependencies == 'true' && '-optimized' || '' }}
         cache-bin: "false"
         save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
+
+    # Optimized dependencies take much longer to build, so only a run that can restore them from devel's entries asks for them.
+    # Set here and not in the workspace's `Cargo.toml`, which every job without a cache and every other machine reads too.
+    - name: Optimize dependencies
+      if: ${{ inputs.optimize-dependencies == 'true' && (github.ref == 'refs/heads/devel' || github.base_ref == 'devel') }}
+      shell: bash
+      run: printf '[profile.dev.package."*"]\nopt-level = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
 
     - name: Setup mold linker
       uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1

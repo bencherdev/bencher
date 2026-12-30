@@ -46,6 +46,7 @@ jobs:
         with:
           cache-key: test
           mold-version: ${{ inputs.mold-version }}
+          optimize-dependencies: "true"
       # Without debug info the workspace builds faster, but a backtrace has no file and line.
       # Set for this step only: the cache key hashes every `CARGO*` variable of a job, and the job
       # for forks below restores the same cache.
@@ -66,6 +67,7 @@ jobs:
         with:
           cache-key: test
           mold-version: ${{ inputs.mold-version }}
+          optimize-dependencies: "true"
       - name: cargo nextest run
         run: RUST_BACKTRACE=1 cargo nextest run --all-features --no-capture --profile ci
 
