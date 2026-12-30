@@ -354,7 +354,7 @@
 	"The measures to keep from the results": "결과에서 유지할 측정",
 	"Project UUID for OCI authentication scoping": "OCI 인증 범위를 지정하는 프로젝트 UUID",
 	"Registry URL for pulling the OCI image (e.g., `https://registry.bencher.dev`)": "OCI 이미지를 풀할 레지스트리 URL (예: `https://registry.bencher.dev`)",
-	"Why the job failed, present only when its runner gave a code. The error itself is in the output": "작업이 실패한 이유입니다. 러너가 코드를 준 경우에만 포함됩니다. 오류 자체는 출력에 있습니다",
+	"Why the job failed or was canceled, present only when there is a code for it. The error itself is in the output": "작업이 실패했거나 취소된 이유입니다. 해당하는 코드가 있는 경우에만 포함됩니다. 오류 자체는 출력에 있습니다",
 	"Present only for a job submitted with its GitHub Actions context": "GitHub Actions 컨텍스트와 함께 제출된 작업에만 포함됩니다",
 	"Where the owner of the GitHub App's installation approves its permissions, when the post failed for want of that approval": "GitHub 앱 설치의 소유자가 권한을 승인하는 곳 (그 승인이 없어서 게시가 실패한 경우)",
 	"Why the post failed": "게시가 실패한 이유",

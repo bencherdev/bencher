@@ -11,6 +11,10 @@ const OUTPUT_NEEDS_SIGN_IN: &str = "Its output is shown only to a signed-in read
 #[cfg(feature = "plus")]
 const PULL_REFUSED: &str = "the registry refused the pull of its image";
 
+/// A job that ran out of its time, when its error is not there to say more.
+#[cfg(feature = "plus")]
+const OUT_OF_TIME: &str = "it did not end within its time limit";
+
 #[derive(thiserror::Error, Debug)]
 pub enum RunError {
     #[error("Failed to check API version: {0}")]
@@ -161,6 +165,9 @@ pub enum RunError {
     #[error("Remote job failed: {0}")]
     ImagePullRefused(String),
     #[cfg(feature = "plus")]
+    #[error("Remote job failed: {0}")]
+    JobOutOfTime(String),
+    #[cfg(feature = "plus")]
     #[error("Remote job was canceled: {0}")]
     JobCanceled(String),
     #[cfg(feature = "plus")]
@@ -197,18 +204,40 @@ impl RunError {
     ) -> Self {
         use bencher_json::runner::JobErrorCode;
 
+        let known = |why: &str| {
+            if unread {
+                format!("{why}. {OUTPUT_NEEDS_SIGN_IN}")
+            } else {
+                why.to_owned()
+            }
+        };
         match error_code {
             Some(JobErrorCode::ImagePullRefused) => {
-                Self::ImagePullRefused(error.unwrap_or_else(|| {
-                    if unread {
-                        format!("{PULL_REFUSED}. {OUTPUT_NEEDS_SIGN_IN}")
-                    } else {
-                        PULL_REFUSED.to_owned()
-                    }
-                }))
+                Self::ImagePullRefused(error.unwrap_or_else(|| known(PULL_REFUSED)))
+            },
+            Some(JobErrorCode::JobTimeout) => {
+                Self::JobOutOfTime(error.unwrap_or_else(|| known(OUT_OF_TIME)))
             },
             None if unread => Self::JobFailedUnread,
             None => Self::JobFailed(error.unwrap_or_else(|| "Unknown error".to_owned())),
+        }
+    }
+
+    /// Why a remote job was canceled. The server cancels one that runs on past its time.
+    #[cfg(feature = "plus")]
+    pub fn job_canceled(
+        error_code: Option<bencher_json::runner::JobErrorCode>,
+        error: Option<String>,
+    ) -> Self {
+        use bencher_json::runner::JobErrorCode;
+
+        match error_code {
+            Some(JobErrorCode::JobTimeout) => {
+                Self::JobOutOfTime(error.unwrap_or_else(|| OUT_OF_TIME.to_owned()))
+            },
+            Some(JobErrorCode::ImagePullRefused) | None => {
+                Self::JobCanceled(error.unwrap_or_else(|| "Job was canceled".to_owned()))
+            },
         }
     }
 
@@ -293,7 +322,7 @@ impl RunError {
             #[cfg(feature = "plus")]
             Self::JobCanceled(..) => CliCode::Cli(CliErrorCode::JobCanceled),
             #[cfg(feature = "plus")]
-            Self::JobTimeout(..) => CliCode::Cli(CliErrorCode::JobTimeout),
+            Self::JobOutOfTime(..) | Self::JobTimeout(..) => CliCode::Cli(CliErrorCode::JobTimeout),
             #[cfg(feature = "plus")]
             Self::AttachArtifacts => CliCode::Cli(CliErrorCode::AttachArtifacts),
             #[cfg(feature = "plus")]

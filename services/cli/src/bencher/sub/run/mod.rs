@@ -976,7 +976,7 @@ impl Run {
                 JobFailure::Failed,
             ),
             JobOutcome::Canceled => (
-                RunError::JobCanceled(error.unwrap_or_else(|| "Job was canceled".to_owned())),
+                RunError::job_canceled(error_code, error),
                 JobFailure::Canceled,
             ),
         };

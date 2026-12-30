@@ -52,7 +52,7 @@ use bencher_schema::{
             },
             threshold::alert::QueryAlert,
         },
-        runner::{JobId, RecoveryError, settle_between_executions},
+        runner::{ExecutionStatus, JobId, RecoveryError, settle_between_executions},
         user::digest::DueDigest,
     },
     schema,
@@ -1147,6 +1147,111 @@ async fn a_job_ends_with_its_execution_in_flight() {
         lab.executions(job),
         vec![(0, runner.id, ExecutionState::RUNNING)]
     );
+}
+
+/// A job that ran out of its time says so with its code, whatever finds it: a heartbeat, or a result
+/// that leaves no time for the next iteration. A job that its runner canceled, or whose iteration
+/// failed, has none.
+///
+/// Kills: an end for want of time that only its status tells, which is that of any cancel or
+/// failure, and one of those that says that it ran out of time.
+#[tokio::test]
+async fn a_job_out_of_time_has_its_code_whatever_ends_it() {
+    let late = Some(JobErrorCode::JobTimeout);
+    let completed = |execution| RunnerMessage::Completed {
+        job: execution,
+        results: vec![bmf(1.0)],
+    };
+
+    let (lab, job, mut runner, _execution) = Lab::running("late-heartbeat").await;
+    // Past 100 plus the 60 of grace.
+    lab.advance(161);
+    let answer = runner.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(answer, ServerMessage::Cancel), "{answer:?}");
+    assert_eq!(lab.ended(job).await, (JobStatus::Canceled, late));
+
+    let (lab, job, mut runner, execution) = Lab::running("late-budget").await;
+    lab.advance(101);
+    runner.send(completed(execution)).await;
+    assert_eq!(lab.ended(job).await, (JobStatus::Failed, late));
+
+    let (lab, job, mut runner, execution) = Lab::running("runner-cancel").await;
+    runner
+        .send(RunnerMessage::Canceled { job: execution })
+        .await;
+    assert_eq!(lab.ended(job).await, (JobStatus::Canceled, None));
+
+    // An iteration that a server which stopped had recorded as failed, and not its job
+    let (lab, job, mut runner, execution) = Lab::running("failed-iteration").await;
+    runner.disconnect().await;
+    lab.fail_execution(execution);
+    lab.settle().await;
+    assert_eq!(lab.ended(job).await, (JobStatus::Failed, None));
+}
+
+/// A job whose runner went silent ran out of its time only if the runner was there until the time was
+/// up, or says so itself once it is back.
+///
+/// Kills: a job of a lost runner that reads as one that needs more time, and one that had no time
+/// left and does not say so, also when an earlier iteration used a part of it.
+#[tokio::test]
+async fn a_job_of_a_lost_runner_did_not_run_out_of_time() {
+    let late = Some(JobErrorCode::JobTimeout);
+    for (last_heartbeat, expected) in [(99, None), (100, late)] {
+        let (lab, job, mut runner, _execution) = Lab::running("silent").await;
+        lab.advance(last_heartbeat);
+        runner.send(RunnerMessage::Heartbeat).await;
+        // Past 100 plus the 60 of grace.
+        lab.advance(161 - last_heartbeat);
+        runner.go_silent().await;
+        assert_eq!(lab.ended(job).await, (JobStatus::Canceled, expected));
+    }
+
+    // 60 seconds of the 100 are gone when the second iteration starts
+    for (last_heartbeat, expected) in [(39, None), (40, late)] {
+        let (lab, job, mut runner, execution) = Lab::running("silent-second").await;
+        lab.advance(60);
+        runner.complete(execution, 1.0).await;
+        runner.claim().await;
+        runner.running().await;
+        lab.advance(last_heartbeat);
+        runner.send(RunnerMessage::Heartbeat).await;
+        lab.advance(101 - last_heartbeat);
+        runner.go_silent().await;
+        assert_eq!(lab.ended(job).await, (JobStatus::Canceled, expected));
+    }
+
+    let completed = |job| RunnerMessage::Completed {
+        job,
+        results: vec![bmf(1.0)],
+    };
+    let failed = |job, error_code| RunnerMessage::Failed {
+        job,
+        results: Vec::new(),
+        error: "why".to_owned(),
+        error_code,
+    };
+    let refused = Some(JobErrorCode::ImagePullRefused);
+    for (last_heartbeat, result, expected) in [
+        (99, None, None),
+        (100, None, late),
+        (99, Some(None), None),
+        (99, Some(refused), None),
+        (99, Some(late), late),
+    ] {
+        let (lab, job, mut runner, execution) = Lab::running("late-result").await;
+        lab.advance(last_heartbeat);
+        runner.send(RunnerMessage::Heartbeat).await;
+        runner.go_silent().await;
+        lab.advance(161 - last_heartbeat);
+        let mut runner = runner.reconnect(&lab).await;
+        let result = result.map_or_else(
+            || completed(execution),
+            |error_code| failed(execution, error_code),
+        );
+        runner.resend(result).await;
+        assert_eq!(lab.ended(job).await, (JobStatus::Canceled, expected));
+    }
 }
 
 /// An end of a job that panics between its 2 writes is rolled back, whatever ends the job: a
@@ -4225,6 +4330,28 @@ impl Lab {
         runner.run(execution, value).await;
         runner.disconnect().await;
         (job, execution)
+    }
+
+    /// How the job ended, and the code that tells every reader why.
+    async fn ended(&self, job: JobUuid) -> (JobStatus, Option<JobErrorCode>) {
+        let JsonJob {
+            status, error_code, ..
+        } = self.read_job(job).await;
+        (status, error_code)
+    }
+
+    /// Record that the execution failed, and leave its job as it is.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_execution(&self, execution: JobUuid) {
+        diesel::update(
+            schema::job_execution::table.filter(schema::job_execution::uuid.eq(execution)),
+        )
+        .set((
+            schema::job_execution::status.eq(ExecutionStatus::Failed),
+            schema::job_execution::ended.eq(self.server.context().clock.now()),
+        ))
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to fail the execution");
     }
 
     /// Hold the job as another task of the server that works on it, until the claim drops.

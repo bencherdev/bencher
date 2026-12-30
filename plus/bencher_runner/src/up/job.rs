@@ -8,6 +8,7 @@ use bencher_json::runner::{
     JobErrorCode, JsonIterationOutput, PROFILE_RESULT_SECS, RunnerMessage, ServerMessage,
 };
 use bencher_json::{BmfVersion, JsonClaimedJob};
+use bencher_oci::OciError;
 use camino::Utf8PathBuf;
 use slog::{Logger, error, info, o, warn};
 
@@ -18,9 +19,11 @@ use super::websocket::JobChannel;
 use crate::artifact::ArtifactFile;
 #[cfg(target_os = "linux")]
 use crate::counter::baseline::VmShape;
+#[cfg(target_os = "linux")]
+use crate::firecracker::FirecrackerError;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::run::PreparedImage;
-use crate::{GuestCounters, JobDeadline, RunnerError};
+use crate::{ExecutionError, GuestCounters, JobDeadline, RunnerError};
 
 // NUL bytes are invalid in file paths on all OSes (POSIX and Windows),
 // so this key can never collide with a real file collected from the VM.
@@ -162,11 +165,7 @@ fn run_job(
     let image = match PreparedImage::prepare(log, job_config, host, Some(cancel_flag), deadline) {
         Ok(image) => image,
         Err(e) => {
-            let run = Run {
-                error_code: error_code(&e),
-                ..Run::failed(e.to_string())
-            };
-            return (run, Vec::new());
+            return (Run::failed_with(&e), Vec::new());
         },
     };
     if take_profile {
@@ -189,14 +188,28 @@ fn run_job(
     (run, artifacts)
 }
 
-/// The code of a Job whose image could not be prepared. A registry that failed or did not answer has
-/// none, since a tag, a project, or a limit is not the cause.
+/// The code of a Job that failed with this error. A registry that failed or did not answer has none,
+/// since a tag, a project, or a limit is not the cause.
 fn error_code(error: &RunnerError) -> Option<JobErrorCode> {
-    matches!(
+    if matches!(error, RunnerError::Oci(OciError::Refused { .. })) {
+        Some(JobErrorCode::ImagePullRefused)
+    } else if is_out_of_time(error) {
+        Some(JobErrorCode::JobTimeout)
+    } else {
+        None
+    }
+}
+
+/// Whether the time of the Job ran out, before its run or in it.
+fn is_out_of_time(error: &RunnerError) -> bool {
+    #[cfg(target_os = "linux")]
+    if matches!(
         error,
-        RunnerError::Oci(bencher_oci::OciError::Refused { .. })
-    )
-    .then_some(JobErrorCode::ImagePullRefused)
+        RunnerError::Firecracker(FirecrackerError::NoTimeToBoot(_) | FirecrackerError::Timeout(_))
+    ) {
+        return true;
+    }
+    matches!(error, RunnerError::Execution(ExecutionError::Timeout(_)))
 }
 
 /// The run that took the Job's profile, with the profile, or why there is
@@ -229,7 +242,10 @@ where
         return Run::default();
     }
     if deadline.remaining().is_zero() {
-        return Run::failed("Job timed out: no time was left for its run".to_owned());
+        return Run {
+            error_code: Some(JobErrorCode::JobTimeout),
+            ..Run::failed("Job timed out: no time was left for its run".to_owned())
+        };
     }
     info!(log, "Starting run");
     match run(deadline) {
@@ -252,7 +268,7 @@ where
             warn!(log, "Run failed, skipped under allow_failure"; "error" => bencher_logger::capped(&e));
             Run::default()
         },
-        Err(e) => Run::failed(e.to_string()),
+        Err(e) => Run::failed_with(&e),
     }
 }
 
@@ -281,6 +297,13 @@ impl Run {
             }),
             failure: None,
             error_code: None,
+        }
+    }
+
+    fn failed_with(error: &RunnerError) -> Self {
+        Self {
+            error_code: error_code(error),
+            ..Self::failed(error.to_string())
         }
     }
 
@@ -800,7 +823,6 @@ pub(crate) mod tests {
     use super::*;
     use camino::{Utf8Path, Utf8PathBuf};
 
-    use crate::ExecutionError;
     use crate::deadline::timeout_message::time_named;
     use crate::local::local_execute;
     use crate::log::{Messages, discard};
@@ -808,7 +830,6 @@ pub(crate) mod tests {
     use crate::units::mib_to_bytes;
     use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
-    use bencher_oci::OciError;
     use tungstenite::{Message, WebSocket};
 
     use super::super::state_machine::{
@@ -1346,7 +1367,7 @@ pub(crate) mod tests {
         assert!(!started, "the run had no time to start");
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results, error_code: None } if error.contains("timed out") && results.is_empty()),
+            matches!(&outcome, JobFinishResult::Failed { error, results, error_code: Some(JobErrorCode::JobTimeout) } if error.contains("timed out") && results.is_empty()),
             "a Job out of time ends failed: {outcome:?}"
         );
     }
@@ -1393,9 +1414,52 @@ pub(crate) mod tests {
 
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, .. } if error.contains(expected)),
+            matches!(&outcome, JobFinishResult::Failed { error, error_code: Some(JobErrorCode::JobTimeout), .. } if error.contains(expected)),
             "the run's own error is kept: {outcome:?}"
         );
+    }
+
+    #[test]
+    fn a_run_tells_the_server_that_its_time_ran_out() {
+        // Kills a run that ends at the Job's timeout and that the server cannot tell from any other
+        // failure, on the host, before its VM boots, and in its VM, and the code on a run that had
+        // time left.
+        let late = Some(JobErrorCode::JobTimeout);
+        let late_message = || "late".to_owned();
+        for (error, expected) in [
+            (ExecutionError::Timeout(late_message()).into(), late),
+            #[cfg(target_os = "linux")]
+            (FirecrackerError::NoTimeToBoot(late_message()).into(), late),
+            #[cfg(target_os = "linux")]
+            (FirecrackerError::Timeout(late_message()).into(), late),
+            #[cfg(target_os = "linux")]
+            (FirecrackerError::Cancelled.into(), None),
+            (ExecutionError::Canceled("stop".to_owned()).into(), None),
+            (
+                RunnerError::from(OciError::LayerExtraction("not an archive".to_owned())),
+                None,
+            ),
+        ] {
+            let named = format!("{error}");
+            let run = run_once(
+                &discard(),
+                false,
+                JobDeadline::start(Duration::from_mins(1)),
+                &AtomicBool::new(false),
+                |_deadline| Err(error),
+            );
+
+            let (message, _) =
+                build_terminal_message(bencher_json::JobUuid::new(), run.finish(false));
+            assert!(
+                matches!(
+                    &message,
+                    RunnerMessage::Failed { error, error_code, .. }
+                        if *error_code == expected && *error == named
+                ),
+                "{named}: {message:?}"
+            );
+        }
     }
 
     #[test]
@@ -2116,10 +2180,10 @@ pub(crate) mod tests {
         let JobFinishResult::Failed {
             error,
             results,
-            error_code: None,
+            error_code: Some(JobErrorCode::JobTimeout),
         } = &outcome
         else {
-            panic!("the run outlasts the Job, or has a code: {outcome:?}");
+            panic!("the run outlasts the Job, or does not say why it ended: {outcome:?}");
         };
         assert!(results.is_empty(), "{outcome:?}");
         if let Some(had) = time_named(error) {
@@ -2163,8 +2227,9 @@ pub(crate) mod tests {
     fn a_refused_pull_tells_the_server_its_code() {
         // Kills a refused pull whose code stops short of the server, one that
         // allow_failure skips, one lost with the rest of an answer that never
-        // comes, and a code for a registry that failed or that never answered,
-        // which has nothing to do with the Job's image.
+        // comes, a code for a registry that failed, which has nothing to do
+        // with the Job's image, and a pull that ends with the Job's time and
+        // does not say so.
         const LATE: Duration = Duration::from_millis(500);
         let refused = |status| TestRegistry::answering(Answer::Empty(status), Duration::ZERO);
         let stalled =
@@ -2182,7 +2247,7 @@ pub(crate) mod tests {
             (
                 TestRegistry::answering(Answer::Empty("429 Too Many Requests"), LATE),
                 LATE / 5,
-                None,
+                Some(JobErrorCode::JobTimeout),
                 // The pull and the runner that waits for it end at the same
                 // time, and each names the timeout in its own words.
                 "timeout",

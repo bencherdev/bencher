@@ -216,7 +216,7 @@
 	"job_failed": "Read the job's output in the message or with [`bencher job view`](/docs/reference/cli/job/view/), fix the image, and run again.",
 	"image_pull_refused": "If the job's error names `429`, wait until the next day, or move to a larger plan. See [pricing](/pricing/). Otherwise, check the image in [`--image`](/docs/reference/cli/run/#--image), push its tag to the repository of the run's own project, and run again. See [images](/docs/concepts/images/).",
 	"job_canceled": "Run the job again with [`--image`](/docs/reference/cli/run/#--image).",
-	"job_timeout": "Raise [`--job-timeout`](/docs/reference/cli/run/#--job-timeout), or wait for the job again with [`--job`](/docs/reference/cli/run/#--job).",
+	"job_timeout": "If the job ran out of its time, make the run shorter, or raise [`--job-timeout`](/docs/reference/cli/run/#--job-timeout) up to the limit of your plan. See [pricing](/pricing/). If only `bencher run` stopped waiting, wait for the job again with [`--job`](/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Drop [`--artifact`](/docs/reference/cli/run/#--artifact) from the run that attaches with `--job`, and declare artifacts when you submit the job with `--image`.",
 	"artifact_path_invalid": "Set each [`--artifact`](/docs/reference/cli/run/#--artifact) to a file path with a file name, of at most 1024 bytes and with no control character.",
 	"artifacts_not_stored": "Check that the CLI can write to its working directory, then run again.",

@@ -354,7 +354,7 @@
 	"The measures to keep from the results": "Измерения, которые нужно сохранить из результатов",
 	"Project UUID for OCI authentication scoping": "UUID проекта для ограничения области аутентификации OCI",
 	"Registry URL for pulling the OCI image (e.g., `https://registry.bencher.dev`)": "URL реестра для загрузки OCI-образа (например, `https://registry.bencher.dev`)",
-	"Why the job failed, present only when its runner gave a code. The error itself is in the output": "Почему Job завершился с ошибкой, присутствует только если его Runner указал код. Сама ошибка находится в выводе",
+	"Why the job failed or was canceled, present only when there is a code for it. The error itself is in the output": "Почему Job завершился с ошибкой или был отменен, присутствует только если для этого есть код. Сама ошибка находится в выводе",
 	"Present only for a job submitted with its GitHub Actions context": "Присутствует только для Job, отправленного с его контекстом GitHub Actions",
 	"Where the owner of the GitHub App's installation approves its permissions, when the post failed for want of that approval": "Где владелец установки GitHub App одобряет разрешения приложения, если публикация не удалась из-за отсутствия этого одобрения",
 	"Why the post failed": "Почему публикация не удалась",

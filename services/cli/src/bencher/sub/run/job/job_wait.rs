@@ -108,7 +108,7 @@ impl WaitBudget {
 pub struct FinishedJob {
     pub report: ReportUuid,
     pub outcome: JobOutcome,
-    /// Why the job failed, which the server shows to everyone who can see the job.
+    /// Why the job failed or was canceled, which the server shows to everyone who can see the job.
     pub error_code: Option<JobErrorCode>,
     pub is_sandboxed: bool,
     pub output: Option<JsonJobOutput>,

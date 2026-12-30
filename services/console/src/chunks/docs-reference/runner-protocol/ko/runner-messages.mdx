@@ -9,7 +9,7 @@ Runner가 서버로 보내는 메시지입니다.
 | `running`   | Job 설정이 완료되고 벤치마크가 시작됩니다         | 없음                                                                  |
 | `heartbeat` | 주기적인 활성 신호(약 1초에 한 번)                | 없음                                                                    |
 | `completed` | 벤치마크가 성공적으로 완료되었습니다              | `job`(`job` 메시지의 UUID)과 `results`(그 실행의 출력)                  |
-| `failed`    | 벤치마크가 실패했습니다                           | `job`(`job` 메시지의 UUID), `results`, `error`, 그리고 선택적 `error_code`: 레지스트리가 Job의 이미지를 거부하면 `image_pull_refused` |
+| `failed`    | 벤치마크가 실패했습니다                           | `job`(`job` 메시지의 UUID), `results`, `error`, 그리고 선택적 `error_code`: 레지스트리가 Job의 이미지를 거부하면 `image_pull_refused`, Job의 제한 시간이 다 되면 `job_timeout` |
 | `canceled`  | 서버로부터의 취소를 확인합니다                    | `job`(`job` 메시지의 UUID)                                              |
 
 `job` 메시지의 UUID는 Job이 아니라 그 실행을 가리킵니다.

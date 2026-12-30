@@ -216,7 +216,7 @@
 	"job_failed": "메시지에서 또는 [`bencher job view`](/ko/docs/reference/cli/job/view/)로 작업의 출력을 읽고, 이미지를 수정한 다음, 다시 실행하세요.",
 	"image_pull_refused": "작업의 오류에 `429`가 있으면 다음 날까지 기다리거나, 더 큰 요금제로 옮기세요. [가격](/pricing/)을 참조하세요. 그렇지 않으면 [`--image`](/ko/docs/reference/cli/run/#--image)의 이미지를 확인하고, 실행하는 프로젝트의 저장소에 태그를 푸시한 다음, 다시 실행하세요. [이미지](/ko/docs/concepts/images/)를 참조하세요.",
 	"job_canceled": "[`--image`](/ko/docs/reference/cli/run/#--image)로 작업을 다시 실행하세요.",
-	"job_timeout": "[`--job-timeout`](/ko/docs/reference/cli/run/#--job-timeout)을 늘리거나, [`--job`](/ko/docs/reference/cli/run/#--job)으로 작업을 다시 기다리세요.",
+	"job_timeout": "작업의 시간이 다 되었으면 실행을 더 짧게 하거나, 요금제의 한도까지 [`--job-timeout`](/ko/docs/reference/cli/run/#--job-timeout)을 늘리세요. [가격](/pricing/)을 참조하세요. `bencher run`이 기다리기를 멈췄을 뿐이면 [`--job`](/ko/docs/reference/cli/run/#--job)으로 작업을 다시 기다리세요.",
 	"attach_artifacts": "`--job`으로 연결하는 실행에서 [`--artifact`](/ko/docs/reference/cli/run/#--artifact)를 빼고, `--image`로 작업을 제출할 때 아티팩트를 선언하세요.",
 	"artifact_path_invalid": "각 [`--artifact`](/ko/docs/reference/cli/run/#--artifact)를 파일 이름이 있는 파일 경로로 설정하세요. 경로는 최대 1024바이트이고 제어 문자가 없어야 합니다.",
 	"artifacts_not_stored": "CLI가 작업 디렉터리에 쓸 수 있는지 확인한 다음, 다시 실행하세요.",

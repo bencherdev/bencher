@@ -39,8 +39,8 @@ use bencher_json::{
         github::{LinkedRepositoryReason, LinkedRepositoryStatus},
         report::ParseOutcome,
         setup::{
-            JsonProjectSteps, JsonSetupStep, JsonSetupSteps, SetupChange, SetupProvider,
-            SetupStepName, SetupStepReason, SetupStepState,
+            JsonProjectSteps, JsonSetupLimit, JsonSetupStep, JsonSetupSteps, SetupChange,
+            SetupProvider, SetupStepName, SetupStepReason, SetupStepState,
         },
     },
     system::config::JsonRateLimiting,
@@ -766,6 +766,32 @@ impl World {
             ))
             .execute(conn)
             .expect("Failed to insert the job");
+    }
+
+    /// End the report's job for want of time, of which it had this many seconds.
+    fn run_out_of_time(&self, report: Report, timeout: i32) {
+        self.set_code(report, 1);
+        diesel::update(schema::job::table.filter(schema::job::report_id.eq(report.id)))
+            .set(schema::job::timeout.eq(timeout))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to write the timeout");
+    }
+
+    /// Store the code that the report's job ended with.
+    fn set_code(&self, report: Report, code: i32) {
+        diesel::update(schema::job::table.filter(schema::job::report_id.eq(report.id)))
+            .set(schema::job::error_code.eq(code))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to write the code");
+    }
+
+    fn version(&self, report: Report) -> VersionUuid {
+        schema::report::table
+            .inner_join(schema::version::table)
+            .filter(schema::report::id.eq(report.id))
+            .select(schema::version::uuid)
+            .first(&mut self.server.db_conn())
+            .expect("No version")
     }
 
     fn set_job(&self, report: Report, status: JobStatus) {
@@ -1740,28 +1766,159 @@ async fn a_baseline_shows_the_newest_run_until_it_is_reached() {
     assert_eq!(world.step(Baseline).await, Shown::new(Done, 120));
 }
 
-// Kills a step that hides why its job failed, from a member too, one that tells it only of the
-// baseline, and a code of a later version that fails the page.
+// Kills a step that hides why its job failed or was canceled, from a member too, one that tells it
+// only of the baseline, and a code of a later version that fails the page.
 #[tokio::test]
-async fn a_failed_job_has_the_code_that_its_runner_gave() {
+async fn a_job_that_ended_badly_has_its_code() {
     let world = World::new().await;
-    for (sent, step) in [
+    let runs = [
         (Sent::base(world.leader()), Baseline),
         (Sent::pull_request(world.leader()), PullRequest),
-    ] {
+    ];
+    for ((sent, step), (status, other)) in runs.into_iter().flat_map(|run| {
+        [
+            (run, (JobStatus::Failed, "job_failed")),
+            (run, (JobStatus::Canceled, "job_canceled")),
+        ]
+    }) {
         world.restart(Some(WIDGETS_URL));
-        let report = world.report(sent.job(JobStatus::Failed));
-        for (stored, code) in [(0, "image_pull_refused"), (1_000, "job_failed")] {
-            diesel::update(schema::job::table.filter(schema::job::report_id.eq(report.id)))
-                .set(schema::job::error_code.eq(stored))
-                .execute(&mut world.server.db_conn())
-                .expect("Failed to write the code");
+        let report = world.report(sent.job(status));
+        for (stored, code) in [
+            (0, "image_pull_refused"),
+            (1, "job_timeout"),
+            (1_000, other),
+        ] {
+            world.set_code(report, stored);
             for user in [&world.leader, &world.viewer] {
                 let expected = Shown::new(Failed, COMPLETED).error(code).run(report);
                 assert_eq!(shown(&world.steps_as(user).await, step), expected);
             }
         }
     }
+}
+
+// Kills a limit that goes with the next run, one that a job reached which ended for another reason or
+// before the setup started again, one of an older run, one that a member sees, and one that stays
+// when the setup is done.
+#[tokio::test]
+async fn a_run_out_of_time_says_how_long_it_had() {
+    let world = World::new().await;
+    let limit = async || {
+        let JsonSetupLimit { version, timeout } = world.steps().await.limit?;
+        Some((version, u32::from(timeout)))
+    };
+    for (first, second) in [
+        (JobStatus::Failed, JobStatus::Canceled),
+        (JobStatus::Canceled, JobStatus::Failed),
+    ] {
+        world.restart(Some(WIDGETS_URL));
+        assert_eq!(limit().await, None);
+        world.wait(60);
+        let base = Sent::base(world.leader());
+        let report = world.report(base.job(first));
+        assert_eq!(limit().await, None, "it had time left");
+        world.set_code(report, 0);
+        assert_eq!(limit().await, None, "its image was refused");
+        world.run_out_of_time(report, 300);
+        let base_limit = Some((world.version(report), 300));
+        assert_eq!(limit().await, base_limit);
+        assert_eq!(world.steps_as(&world.viewer).await.limit, None);
+
+        // A shorter run lands, and others fail with time left
+        world.wait(60);
+        world.reach_baseline(Some(world.report(base.job(JobStatus::Processed))));
+        let pull_request = Sent::pull_request(world.leader());
+        for _ in 0..3 {
+            world.report(pull_request.job(first));
+            world.report(pull_request.job(second));
+        }
+        assert_eq!(limit().await, base_limit);
+
+        // Of 2 that come in the same second, the later one is the newest
+        world.run_out_of_time(world.report(base.job(first)), 400);
+        let report = world.report(pull_request.job(second));
+        world.run_out_of_time(report, 600);
+        assert_eq!(limit().await, Some((world.version(report), 600)));
+        assert_ne!(base_limit, limit().await);
+
+        world.wait(60);
+        world.progress(|progress| SetupProgress {
+            started: world.clock.now(),
+            ..progress
+        });
+        assert_eq!(limit().await, None, "it is from before the new start");
+        let report = world.report(pull_request.job(first));
+        world.run_out_of_time(report, 700);
+        assert_eq!(limit().await, Some((world.version(report), 700)));
+        world.reach_checked(None);
+        assert_eq!(limit().await, None);
+    }
+}
+
+// Kills a limit that is looked for among the oldest jobs, among fewer than the newest 64, and among
+// all of them.
+#[tokio::test]
+async fn a_limit_is_found_after_many_other_failures() {
+    let world = World::new().await;
+    world.approve(Some(WIDGETS_URL));
+    let failed = Sent::base(world.leader()).job(JobStatus::Failed);
+    for _ in 0..64 {
+        world.report(failed);
+    }
+    assert_eq!(world.steps().await.limit, None);
+    world.run_out_of_time(world.report(failed), 300);
+    for _ in 1..64 {
+        world.report(failed);
+    }
+    assert!(world.steps().await.limit.is_some());
+    world.report(failed);
+    assert_eq!(world.steps().await.limit, None);
+}
+
+// Kills a limit of another project that is set up from the same repository, as in a monorepo.
+#[tokio::test]
+async fn a_limit_is_of_the_project_itself() {
+    let mut world = World::new().await;
+    let other = world
+        .server
+        .create_project(&world.leader, &world.org, "Other Project")
+        .await;
+    let failed = Sent::base(world.leader()).job(JobStatus::Failed);
+    let own = std::mem::replace(&mut world.project, other);
+    world.approve(Some(WIDGETS_URL));
+    world.run_out_of_time(world.report(failed), 300);
+    assert!(world.steps().await.limit.is_some());
+
+    world.project = own;
+    world.approve(Some(WIDGETS_URL));
+    assert_eq!(world.steps().await.limit, None);
+    world.report(failed);
+    assert_eq!(world.steps().await.limit, None);
+}
+
+// Kills a limit that a later job of the repository which holds the project hides.
+#[tokio::test]
+async fn a_limit_is_found_behind_those_of_the_holder() {
+    let world = World::new().await;
+    world.approve(Some(OLD_URL));
+    let old = world.give(OLD);
+    world.approve_waiting();
+    let own = world.report(
+        Sent::base(world.leader())
+            .of(WIDGETS_URL)
+            .job(JobStatus::Failed),
+    );
+    world.run_out_of_time(own, 300);
+    world.wait(60);
+    for status in [JobStatus::Failed, JobStatus::Canceled] {
+        let other = world.report(Sent::pull_request(By::Access(old)).job(status));
+        world.run_out_of_time(other, 600);
+    }
+    let limit = JsonSetupLimit {
+        version: world.version(own),
+        timeout: 300u32.try_into().expect("Invalid timeout"),
+    };
+    assert_eq!(world.steps().await.limit, Some(limit));
 }
 
 // Kills a base run of the setup pull request that nobody recognizes, and one that counts for the
@@ -2050,7 +2207,8 @@ async fn the_holder_changes_nothing() {
             Sent::base(By::User(world.user_id(&world.viewer))),
             Sent::pull_request(world.leader()).of(OLD_URL),
         ] {
-            world.report(sent);
+            let report = world.report(sent);
+            world.run_out_of_time(report, 300);
         }
         world.exchange(old);
     };
@@ -2079,6 +2237,7 @@ async fn the_holder_changes_nothing() {
     let steps = world.steps().await;
     assert_eq!(shown(&steps, Baseline), Shown::new(Active, 0));
     assert_eq!(shown(&steps, PullRequest), Shown::new(Todo, None));
+    assert_eq!(steps.limit, None);
     assert_eq!(steps.last_request, at(NOW + 120), "the grant");
 
     // Its own runs count, and are found behind those of the holder

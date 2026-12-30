@@ -169,8 +169,10 @@ async fn handle_timeout(
         }
 
         slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Canceled, "reason" => ?CloseReason::JobTimeoutExceeded);
-        let canceled =
-            immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
+        let error_code = job_executions.silent_error_code(&execution);
+        let canceled = immediate_transaction(conn, |conn| {
+            cancel_execution(conn, execution_id, error_code, now)
+        })?;
         (job_id, canceled)
     };
     finish_canceled(log, context, job_id, canceled).await?;
@@ -378,8 +380,9 @@ async fn handle_heartbeat(
         // The job's executions have run past its timeout
         if job_executions.is_overrun(&execution, now, grace_period) {
             slog::warn!(log, "Job timeout exceeded during heartbeat"; "job_id" => ?job.id, "used" => job_executions.used_secs(now), "timeout" => u32::from(job.timeout));
-            let canceled =
-                immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
+            let canceled = immediate_transaction(conn, |conn| {
+                cancel_execution(conn, execution_id, Some(JobErrorCode::JobTimeout), now)
+            })?;
             Beat::PastDeadline(job.id, canceled)
         } else {
             UpdateJobExecution::heartbeat(now).execute_if_any_status(
@@ -918,7 +921,17 @@ async fn handle_result(
     }
 
     if is_too_late(context, &job_executions, &execution, now) {
-        let canceled = cancel_execution_now(context, execution.uuid).await?;
+        // The runner knows better than its last heartbeat, which may be from before an outage
+        let error_code = if let RunResult::Failed {
+            error_code: Some(JobErrorCode::JobTimeout),
+            ..
+        } = result
+        {
+            Some(JobErrorCode::JobTimeout)
+        } else {
+            job_executions.silent_error_code(&execution)
+        };
+        let canceled = cancel_execution_now(context, execution.uuid, error_code).await?;
         discard_late_result(log, job.id, JobStatus::Canceled);
         finish_canceled(log, context, job.id, canceled).await?;
         return Ok(());
@@ -1233,7 +1246,7 @@ async fn handle_canceled(
     execution_uuid: JobUuid,
     job_id: JobId,
 ) -> Result<(), ChannelError> {
-    let canceled = cancel_execution_now(context, execution_uuid).await?;
+    let canceled = cancel_execution_now(context, execution_uuid, None).await?;
     if finish_canceled(log, context, job_id, canceled).await? {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(

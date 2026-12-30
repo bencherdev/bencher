@@ -227,10 +227,15 @@ export enum JobStatus {
 	Unknown = "unknown",
 }
 
-/** Why a job failed, for everyone who can see the job: a code holds nothing of the job's output. */
+/**
+ * Why a job failed or was canceled, for everyone who can see the job: a code holds nothing of the
+ * job's output.
+ */
 export enum JobErrorCode {
 	/** The registry refused the pull of the job's image. */
 	ImagePullRefused = "image_pull_refused",
+	/** The job ran out of the time that it had. */
+	JobTimeout = "job_timeout",
 }
 
 /** Job callback state */
@@ -422,7 +427,10 @@ export interface JsonJob {
 	/** Maximum execution time in seconds */
 	timeout: Timeout;
 	status: JobStatus;
-	/** Why the job failed, present only when its runner gave a code. The error itself is in the output */
+	/**
+	 * Why the job failed or was canceled, present only when there is a code for it. The error itself
+	 * is in the output
+	 */
 	error_code?: JobErrorCode;
 	runner?: Uuid;
 	claimed?: string;
@@ -4165,6 +4173,13 @@ export interface JsonSetupKey {
 	last_report?: string;
 }
 
+/** A run of a setup's own repository whose bare metal job ran out of its time. */
+export interface JsonSetupLimit {
+	version: Uuid;
+	/** How long the job could take, in seconds. */
+	timeout: Timeout;
+}
+
 /** What the workflows of a setup's repository still have to change. */
 export enum SetupChange {
 	/** The repository has CI access, and its jobs still use the key. */
@@ -4221,6 +4236,11 @@ export interface JsonSetupSteps {
 	quiet: boolean;
 	/** The project key that the setup made, while it works, for a user who can manage the project. */
 	key?: JsonSetupKey;
+	/**
+	 * The newest run whose bare metal job ran out of its time, for a user who can manage the
+	 * project.
+	 */
+	limit?: JsonSetupLimit;
 	/**
 	 * What the workflows of the repository still have to change, for a user who can manage the
 	 * project.

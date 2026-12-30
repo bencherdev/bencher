@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use bencher_json::{
     ArtifactPath, DateTime, JobStatus,
-    runner::{CALLBACK_JOB_STATUSES, JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
+    runner::{
+        CALLBACK_JOB_STATUSES, JobErrorCode, JsonFailedArtifact, JsonIterationOutput, JsonJobOutput,
+    },
 };
 use bencher_oci_storage::OciStorageError;
 use diesel::result::QueryResult;
@@ -276,9 +278,11 @@ async fn settle_claimed_job(
     match job_executions.step(now) {
         JobStep::Wait => Ok(()),
         JobStep::Complete => try_to_complete_job(log, context, &job_executions, now, from).await,
-        JobStep::OutOfTime(error) | JobStep::Fail(error) => {
-            fail_job(log, context, &job_executions, error).await
+        JobStep::OutOfTime(error) => {
+            let error_code = Some(JobErrorCode::JobTimeout);
+            fail_job(log, context, &job_executions, error, error_code).await
         },
+        JobStep::Fail(error) => fail_job(log, context, &job_executions, error, None).await,
     }
 }
 
@@ -289,9 +293,10 @@ async fn fail_job(
     context: &ApiContext,
     job_executions: &JobExecutions,
     error: String,
+    error_code: Option<JobErrorCode>,
 ) -> Result<(), HttpError> {
     let job = &job_executions.job;
-    let ended = end_job_failed_now(context, job.id, error.clone())
+    let ended = end_job_failed_now(context, job.id, error.clone(), error_code)
         .await
         .map_err(|e| {
             issue_error(
@@ -407,7 +412,7 @@ async fn finish_panicked(
 async fn give_up_job(log: &Logger, context: &ApiContext, job: &QueryJob) -> Result<(), HttpError> {
     let error = given_up();
     slog::error!(log, "Giving up a job"; "job_id" => ?job.id, "error" => &error);
-    let ended = end_job_failed_now(context, job.id, error)
+    let ended = end_job_failed_now(context, job.id, error, None)
         .await
         .map_err(|e| {
             issue_error(
@@ -450,7 +455,7 @@ async fn complete_job(
             Err(e) => {
                 if e.is_lost() {
                     slog::error!(log, "Failed to assemble a job's output"; "job_id" => ?job.id, "error" => %e);
-                    return fail_job(log, context, job_executions, e.to_string()).await;
+                    return fail_job(log, context, job_executions, e.to_string(), None).await;
                 }
                 if from == Settle::Live {
                     slog::error!(log, "Failed to read a job's output, leaving it in progress"; "job_id" => ?job.id, "error" => %e);

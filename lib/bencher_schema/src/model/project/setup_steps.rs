@@ -1,9 +1,11 @@
 //! How far the setup of a project has come, read from the rows that hold each fact.
 
+use std::cmp::Reverse;
+
 use bencher_github_client::{GitHubActions, GitHubHost};
 use bencher_json::{
     Boundary, BranchName, CliErrorCode, DateTime, ErrorCode, GitHash, GitHubActionsIssuer,
-    GitHubRepositoryId, JobStatus, ModelTest, OAuthDevice, RepositoryUrl, VersionUuid,
+    GitHubRepositoryId, JobStatus, ModelTest, OAuthDevice, RepositoryUrl, Timeout, VersionUuid,
     project::{
         alert::AlertStatus,
         ci::{JsonSetupCi, SetupCiAccess, SetupCiJob, SetupCiReason},
@@ -11,9 +13,9 @@ use bencher_json::{
         github::LinkedRepositoryStatus,
         report::ParseOutcome,
         setup::{
-            JsonProjectSteps, JsonSetupClosed, JsonSetupKey, JsonSetupRun, JsonSetupStep,
-            JsonSetupSteps, SetupChange, SetupProvider, SetupStepName, SetupStepReason,
-            SetupStepState,
+            JsonProjectSteps, JsonSetupClosed, JsonSetupKey, JsonSetupLimit, JsonSetupRun,
+            JsonSetupStep, JsonSetupSteps, SetupChange, SetupProvider, SetupStepName,
+            SetupStepReason, SetupStepState,
         },
     },
     runner::JobErrorCode,
@@ -56,6 +58,9 @@ use crate::{
 const MAX_REPORTS: i64 = 1024;
 /// How many of the newest pull request reports say whether the repository's jobs detach.
 const DETACHED_REPORTS: i64 = 64;
+/// How many of the newest jobs that failed, and of those that were canceled, are looked at for one
+/// that ran out of its time.
+const ENDED_JOBS: i64 = 64;
 /// How long a setup hears nothing before somebody should look after the agent.
 const QUIET: Duration = Duration::minutes(5);
 
@@ -153,6 +158,8 @@ struct Facts<'f> {
     baseline: Option<Attempt>,
     /// The run of the pull request that was compared, if its report is left.
     checked: Option<Compared>,
+    /// The newest run whose job ran out of its time.
+    limit: Option<JsonSetupLimit>,
 }
 
 impl<'f> Facts<'f> {
@@ -199,6 +206,7 @@ impl<'f> Facts<'f> {
             pull_request: None,
             baseline: Attempt::of(conn, progress.baseline_report_id)?,
             checked: Compared::of(conn, progress.checked_report_id)?,
+            limit: None,
         };
         if facts.has_link_step() && facts.link.is_none() {
             facts.linked_elsewhere = facts.read_linked_elsewhere(conn, query_project)?;
@@ -206,6 +214,9 @@ impl<'f> Facts<'f> {
         // Nothing takes Checked back, so no run is looked for after it
         if progress.checked.is_none() {
             facts.read_attempts(conn, query_project.id)?;
+            if reader.manages {
+                facts.limit = facts.read_limit(conn, query_project.id)?;
+            }
         }
         Ok(facts)
     }
@@ -295,6 +306,43 @@ impl<'f> Facts<'f> {
             .map(|report| Attempt::read(conn, report))
             .transpose()?;
         Ok(())
+    }
+
+    /// The newest run of the setup whose job ran out of its time. A later run that had enough does
+    /// not hide it, since a person makes the run shorter to get there.
+    fn read_limit(
+        &self,
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+    ) -> QueryResult<Option<JsonSetupLimit>> {
+        let mut ended = Vec::new();
+        for status in [JobStatus::Failed, JobStatus::Canceled] {
+            let jobs: Vec<EndedJob> = schema::job::table
+                .filter(schema::job::project_id.eq(project_id))
+                .filter(schema::job::status.eq(status))
+                .filter(schema::job::created.ge(self.setup.progress.started))
+                .order((schema::job::created.desc(), schema::job::id.desc()))
+                .limit(ENDED_JOBS)
+                .select(EndedJob::as_select())
+                .load(conn)?;
+            ended.extend(jobs);
+        }
+        ended.retain(|job| job.error_code == Some(JobErrorCode::JobTimeout));
+        ended.sort_by_key(|job| Reverse((job.created.timestamp(), job.id)));
+        for EndedJob {
+            report_id, timeout, ..
+        } in ended
+        {
+            let (report, version) = schema::report::table
+                .inner_join(schema::version::table)
+                .filter(schema::report::id.eq(report_id))
+                .select((QueryReport::as_select(), schema::version::uuid))
+                .first::<(QueryReport, VersionUuid)>(conn)?;
+            if self.subject.sent(conn, self.reader.github, &report)? {
+                return Ok(Some(JsonSetupLimit { version, timeout }));
+            }
+        }
+        Ok(None)
     }
 
     /// When a report first came with the setup's key, if the key still works.
@@ -793,6 +841,7 @@ impl<'f> Facts<'f> {
             server_github,
             ci,
             key,
+            limit,
             ..
         } = self;
         Ok(JsonSetupSteps {
@@ -824,6 +873,7 @@ impl<'f> Facts<'f> {
             last_request,
             quiet,
             key: key.filter(|_| *manages).map(SetupKey::into_json),
+            limit,
             change,
             checked: setup.progress.checked,
             closed,
@@ -1025,13 +1075,14 @@ impl Attempt {
                 _,
             )
             | (None, None) => AttemptEnd::None,
-            (Some(JobStatus::Failed), _) => {
+            (Some(status @ (JobStatus::Failed | JobStatus::Canceled)), _) => {
                 AttemptEnd::Failed(match job.as_ref().and_then(|job| job.error_code) {
                     Some(JobErrorCode::ImagePullRefused) => CliErrorCode::ImagePullRefused,
+                    Some(JobErrorCode::JobTimeout) => CliErrorCode::JobTimeout,
+                    None if status == JobStatus::Canceled => CliErrorCode::JobCanceled,
                     None => CliErrorCode::JobFailed,
                 })
             },
-            (Some(JobStatus::Canceled), _) => AttemptEnd::Failed(CliErrorCode::JobCanceled),
             (None, Some(ParseOutcome::Failed)) => {
                 AttemptEnd::Failed(CliErrorCode::Api(ErrorCode::AdapterFailed))
             },
@@ -1141,6 +1192,18 @@ fn has_metric(conn: &mut DbConnection, report_id: ReportId) -> QueryResult<bool>
             .filter(schema::report_benchmark::report_id.eq(report_id)),
     ))
     .get_result(conn)
+}
+
+/// A bare metal job that failed or was canceled.
+#[derive(Debug, Clone, Copy, diesel::Queryable, diesel::Selectable)]
+#[diesel(table_name = job_table)]
+struct EndedJob {
+    id: JobId,
+    report_id: ReportId,
+    timeout: Timeout,
+    #[diesel(deserialize_as = StoredErrorCode)]
+    error_code: Option<JobErrorCode>,
+    created: DateTime,
 }
 
 /// The bare metal job of a run.

@@ -216,7 +216,7 @@
 	"job_failed": "メッセージ内、または[`bencher job view`](/ja/docs/reference/cli/job/view/)でジョブの出力を読み、イメージを修正して、もう一度実行してください。",
 	"image_pull_refused": "ジョブのエラーに`429`とある場合は、翌日まで待つか、より大きなプランに移行してください。[料金](/pricing/)を参照してください。それ以外の場合は、[`--image`](/ja/docs/reference/cli/run/#--image)のイメージを確認し、実行するプロジェクトのリポジトリにタグをプッシュして、もう一度実行してください。[イメージ](/ja/docs/concepts/images/)を参照してください。",
 	"job_canceled": "[`--image`](/ja/docs/reference/cli/run/#--image)でジョブをもう一度実行してください。",
-	"job_timeout": "[`--job-timeout`](/ja/docs/reference/cli/run/#--job-timeout)を引き上げるか、[`--job`](/ja/docs/reference/cli/run/#--job)でもう一度ジョブを待ってください。",
+	"job_timeout": "ジョブの時間が足りなくなった場合は、実行を短くするか、プランの上限まで[`--job-timeout`](/ja/docs/reference/cli/run/#--job-timeout)を引き上げてください。[料金](/pricing/)を参照してください。`bencher run`が待つのをやめただけの場合は、[`--job`](/ja/docs/reference/cli/run/#--job)でもう一度ジョブを待ってください。",
 	"attach_artifacts": "`--job`でアタッチする実行から[`--artifact`](/ja/docs/reference/cli/run/#--artifact)を外し、`--image`でジョブを送信するときにアーティファクトを宣言してください。",
 	"artifact_path_invalid": "各[`--artifact`](/ja/docs/reference/cli/run/#--artifact)には、ファイル名を含み、1024バイト以下で、制御文字を含まないファイルパスを設定してください。",
 	"artifacts_not_stored": "CLIが作業ディレクトリに書き込めることを確認してから、もう一度実行してください。",

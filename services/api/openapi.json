@@ -14050,13 +14050,20 @@
         ]
       },
       "JobErrorCode": {
-        "description": "Why a job failed, for everyone who can see the job: a code holds nothing of the job's output.",
+        "description": "Why a job failed or was canceled, for everyone who can see the job: a code holds nothing of the job's output.",
         "oneOf": [
           {
             "description": "The registry refused the pull of the job's image.",
             "type": "string",
             "enum": [
               "image_pull_refused"
+            ]
+          },
+          {
+            "description": "The job ran out of the time that it had.",
+            "type": "string",
+            "enum": [
+              "job_timeout"
             ]
           }
         ]
@@ -15852,7 +15859,7 @@
           },
           "error_code": {
             "nullable": true,
-            "description": "Why the job failed, present only when its runner gave a code. The error itself is in the output",
+            "description": "Why the job failed or was canceled, present only when there is a code for it. The error itself is in the output",
             "allOf": [
               {
                 "$ref": "#/components/schemas/JobErrorCode"
@@ -22240,6 +22247,27 @@
           "uuid"
         ]
       },
+      "JsonSetupLimit": {
+        "description": "A run of a setup's own repository whose bare metal job ran out of its time.",
+        "type": "object",
+        "properties": {
+          "timeout": {
+            "description": "How long the job could take, in seconds.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Timeout"
+              }
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/VersionUuid"
+          }
+        },
+        "required": [
+          "timeout",
+          "version"
+        ]
+      },
       "JsonSetupPlan": {
         "description": "The plan of a project's organization, and what it allows of a bare metal job.",
         "type": "object",
@@ -22455,6 +22483,15 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "limit": {
+            "nullable": true,
+            "description": "The newest run whose bare metal job ran out of its time, for a user who can manage the project.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonSetupLimit"
               }
             ]
           },

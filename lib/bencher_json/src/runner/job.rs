@@ -44,7 +44,8 @@ pub struct JsonJob {
     /// Maximum execution time in seconds
     pub timeout: Timeout,
     pub status: JobStatus,
-    /// Why the job failed, present only when its runner gave a code. The error itself is in the output
+    /// Why the job failed or was canceled, present only when there is a code for it. The error itself
+    /// is in the output
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -70,8 +71,11 @@ pub struct JsonJob {
 
 #[cfg(feature = "db")]
 const IMAGE_PULL_REFUSED_INT: i32 = 0;
+#[cfg(feature = "db")]
+const JOB_TIMEOUT_INT: i32 = 1;
 
-/// Why a job failed, for everyone who can see the job: a code holds nothing of the job's output.
+/// Why a job failed or was canceled, for everyone who can see the job: a code holds nothing of the
+/// job's output.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -81,6 +85,8 @@ const IMAGE_PULL_REFUSED_INT: i32 = 0;
 pub enum JobErrorCode {
     /// The registry refused the pull of the job's image.
     ImagePullRefused,
+    /// The job ran out of the time that it had.
+    JobTimeout,
 }
 
 /// Reads a code that this version does not know as none, so the failure beside it still reads.
@@ -98,6 +104,7 @@ impl JobErrorCode {
     pub fn from_stored(code: i32) -> Option<Self> {
         match code {
             IMAGE_PULL_REFUSED_INT => Some(Self::ImagePullRefused),
+            JOB_TIMEOUT_INT => Some(Self::JobTimeout),
             _ => None,
         }
     }
@@ -115,6 +122,7 @@ where
     ) -> diesel::serialize::Result {
         match self {
             Self::ImagePullRefused => IMAGE_PULL_REFUSED_INT.to_sql(out),
+            Self::JobTimeout => JOB_TIMEOUT_INT.to_sql(out),
         }
     }
 }

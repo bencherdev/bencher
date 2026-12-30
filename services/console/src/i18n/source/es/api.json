@@ -354,7 +354,7 @@
 	"The measures to keep from the results": "Las medidas que se conservan de los resultados",
 	"Project UUID for OCI authentication scoping": "UUID del proyecto para limitar el alcance de la autenticación OCI",
 	"Registry URL for pulling the OCI image (e.g., `https://registry.bencher.dev`)": "URL del registro para descargar la imagen OCI (p. ej., `https://registry.bencher.dev`)",
-	"Why the job failed, present only when its runner gave a code. The error itself is in the output": "Por qué falló el job, presente solo cuando su runner indicó un código. El error en sí está en la salida",
+	"Why the job failed or was canceled, present only when there is a code for it. The error itself is in the output": "Por qué falló o se canceló el job, presente solo cuando hay un código para ello. El error en sí está en la salida",
 	"Present only for a job submitted with its GitHub Actions context": "Presente solo para un job enviado con su contexto de GitHub Actions",
 	"Where the owner of the GitHub App's installation approves its permissions, when the post failed for want of that approval": "Dónde aprueba el propietario de la instalación de la GitHub App sus permisos, cuando la publicación falló por falta de esa aprobación",
 	"Why the post failed": "Por qué falló la publicación",

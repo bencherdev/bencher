@@ -1542,7 +1542,8 @@ async fn channel_job_plan_refusal_reaches_its_reader() {
 async fn channel_failed_tells_its_code_to_every_reader() {
     const REFUSAL: &str = "OCI error: The registry refused the request: 404 Not Found";
     for (case, error_code) in [
-        ("code", Some(JobErrorCode::ImagePullRefused)),
+        ("refused", Some(JobErrorCode::ImagePullRefused)),
+        ("out of time", Some(JobErrorCode::JobTimeout)),
         ("no code", None),
     ] {
         let server = TestServer::new().await;

@@ -216,7 +216,7 @@
 	"job_failed": "在消息中或使用 [`bencher job view`](/zh/docs/reference/cli/job/view/) 阅读该 Job 的输出，修正镜像，然后再次运行。",
 	"image_pull_refused": "如果该 Job 的错误中有 `429`，请等到第二天，或升级到更大的计划。请参阅[定价](/pricing/)。否则，检查 [`--image`](/zh/docs/reference/cli/run/#--image) 中的镜像，将其标签推送到本次运行所属项目的仓库，然后再次运行。请参阅[镜像](/zh/docs/concepts/images/)。",
 	"job_canceled": "使用 [`--image`](/zh/docs/reference/cli/run/#--image) 再次运行该 Job。",
-	"job_timeout": "调高 [`--job-timeout`](/zh/docs/reference/cli/run/#--job-timeout)，或使用 [`--job`](/zh/docs/reference/cli/run/#--job) 再次等待该 Job。",
+	"job_timeout": "如果该 Job 的时间已用完，请缩短运行，或将 [`--job-timeout`](/zh/docs/reference/cli/run/#--job-timeout) 调高到您的计划的上限。请参阅[定价](/pricing/)。如果只是 `bencher run` 停止了等待，请使用 [`--job`](/zh/docs/reference/cli/run/#--job) 再次等待该 Job。",
 	"attach_artifacts": "从使用 `--job` 连接的运行中去掉 [`--artifact`](/zh/docs/reference/cli/run/#--artifact)，并在使用 `--image` 提交 Job 时声明工件。",
 	"artifact_path_invalid": "将每个 [`--artifact`](/zh/docs/reference/cli/run/#--artifact) 设置为带有文件名的文件路径，长度最多 1024 字节，且不含控制字符。",
 	"artifacts_not_stored": "检查 CLI 能否写入其工作目录，然后再次运行。",
