@@ -687,16 +687,17 @@ fn latest(left: DateTime, right: DateTime) -> DateTime {
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        DateTime, JsonSetupChoice, JsonSetupProposal, OAuthAuthorizationUuid, OAuthClientId,
-        OAuthCode, OAuthCodeHash, OAuthSetupState, OrganizationUuid,
-        organization::member::OrganizationRole,
+        DateTime, JsonOAuthListener, JsonSetupChoice, JsonSetupProposal, OAuthAuthorizationUuid,
+        OAuthClientId, OAuthCode, OAuthCodeHash, OAuthListenSeconds, OAuthSetupState,
+        OrganizationUuid, organization::member::OrganizationRole,
     };
     use chrono::TimeDelta;
     use diesel::{
-        ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
-        SqliteConnection,
+        ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, QueryResult,
+        RunQueryDsl as _, SqliteConnection,
         result::{DatabaseErrorKind, Error},
     };
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
     use super::{OAuthSetupEnd, OAuthSetupPromise, OtherBuyers, QueryOAuthSetup};
@@ -1350,23 +1351,6 @@ mod tests {
         assert_eq!(unfinished(&mut conn).as_deref(), Some("late"));
     }
 
-    #[test]
-    fn a_redeemed_setup_stays_for_2_hours() {
-        let mut conn = setup_test_db();
-        let user_id = create_user(&mut conn);
-        let project_id = create_base_entities(&mut conn).project_id;
-        let uuid = propose(&mut conn);
-        press(&mut conn, uuid, user_id, at(10));
-        code(&mut conn, uuid, at(10));
-
-        redeem(&mut conn, uuid, project_id, at(11));
-
-        let redeemed = setup(&mut conn, uuid);
-        assert_eq!(redeemed.redeemed, Some(at(11)));
-        assert_eq!(redeemed.project_id, Some(project_id));
-        assert_goes_at(&mut conn, uuid, at(11 + 120));
-    }
-
     // Kills an end that is that of the checkouts alone, and one that a checkout of another user or
     // for another repository moves.
     #[test]
@@ -1488,6 +1472,191 @@ mod tests {
 
         press(&mut conn, expired, user_id, before(at(30)));
         assert!(!authorization(&mut conn, expired).is_expired(at(30)));
+    }
+
+    const MINUTE: i64 = 60;
+
+    /// The time `seconds` after the request.
+    fn after(seconds: i64) -> DateTime {
+        DateTime::TEST + TimeDelta::seconds(seconds)
+    }
+
+    /// A request with a setup and no checkout, and what it promises: it ends 30 minutes after it was
+    /// made, or after its first press if there is one, and at once as the person denies it or its code
+    /// is exchanged. Nothing brings it back. Each time is in seconds after the request.
+    struct Request {
+        conn: SqliteConnection,
+        user_id: UserId,
+        project_id: ProjectId,
+        uuid: OAuthAuthorizationUuid,
+        now: i64,
+        is_pressed: bool,
+        /// The newest code since the last press, and its end.
+        code: Option<(OAuthCodeHash, i64)>,
+        /// When time ends the request, or when the person denied it.
+        end: i64,
+        /// How a person or the CLI ended it before time did.
+        ended: Option<OAuthSetupEnd>,
+        /// How long the setup says how the request ended, at the least.
+        kept: i64,
+    }
+
+    #[hegel::state_machine]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a rule takes its test case by value"
+    )]
+    impl Request {
+        fn new() -> Self {
+            let mut conn = setup_test_db();
+            Self {
+                user_id: create_user(&mut conn),
+                project_id: create_base_entities(&mut conn).project_id,
+                uuid: propose(&mut conn),
+                conn,
+                now: 0,
+                is_pressed: false,
+                code: None,
+                end: 30 * MINUTE,
+                ended: None,
+                kept: 90 * MINUTE,
+            }
+        }
+
+        fn end(&self) -> Option<OAuthSetupEnd> {
+            self.ended
+                .or_else(|| (self.now >= self.end).then_some(OAuthSetupEnd::Expired))
+        }
+
+        fn rows(&mut self) -> (QueryOAuthAuthorization, QueryOAuthSetup) {
+            (
+                authorization(&mut self.conn, self.uuid),
+                setup(&mut self.conn, self.uuid),
+            )
+        }
+
+        /// Whether the request is open, so that it takes the write. One that has ended says how, and
+        /// stays as it is.
+        fn takes(
+            &mut self,
+            write: impl FnOnce(&mut Self, DateTime) -> QueryResult<Result<(), OAuthSetupEnd>>,
+        ) -> bool {
+            let end = self.end();
+            let ended = end.map(|_| format!("{:?}", self.rows()));
+            let written = write(self, after(self.now)).unwrap();
+            assert_eq!(written, end.map_or(Ok(()), Err));
+            assert_eq!(end.map(|_| format!("{:?}", self.rows())), ended);
+            end.is_none()
+        }
+
+        #[rule]
+        fn pass_time(&mut self, tc: TestCase) {
+            self.now += tc.draw(gs::integers::<i64>().min_value(0).max_value(15)) * MINUTE;
+        }
+
+        #[rule]
+        fn wait_for_an_end(&mut self, tc: TestCase) {
+            let code_end = self.code.as_ref().map(|(_, end)| *end);
+            let ends: Vec<i64> = [Some(self.end), code_end].into_iter().flatten().collect();
+            let end = tc.draw(gs::sampled_from(ends));
+            let time = end + tc.draw(gs::integers::<i64>().min_value(-1).max_value(1));
+            tc.assume(self.now <= time);
+            self.now = time;
+        }
+
+        #[rule]
+        fn press(&mut self, _: TestCase) {
+            let is_open = self.takes(|request, now| {
+                let (uuid, user_id) = (request.uuid, request.user_id);
+                QueryOAuthSetup::press(&mut request.conn, uuid, user_id, now, choice(), now)
+            });
+            if is_open {
+                self.code = None;
+                if !self.is_pressed {
+                    self.is_pressed = true;
+                    self.end = self.now + 30 * MINUTE;
+                    self.kept = self.now + 90 * MINUTE;
+                }
+            }
+        }
+
+        #[rule]
+        fn make_a_code(&mut self, _: TestCase) {
+            let code_hash = OAuthCodeHash::from(&OAuthCode::generate());
+            if self.takes(|request, now| {
+                QueryOAuthSetup::code(&mut request.conn, request.uuid, &code_hash, now)
+            }) {
+                self.code = Some((code_hash, self.end.min(self.now + 5 * MINUTE)));
+            }
+        }
+
+        // The 2 rules that end the request are rare, so that most walks go on
+        #[rule(weight = 0.2)]
+        fn exchange_the_code(&mut self, _: TestCase) {
+            let is_open = self.takes(|request, now| {
+                let (uuid, project_id) = (request.uuid, request.project_id);
+                QueryOAuthSetup::redeem(&mut request.conn, uuid, project_id, now)
+            });
+            if is_open {
+                self.ended = Some(OAuthSetupEnd::Redeemed);
+                self.kept = self.kept.max(self.now + 120 * MINUTE);
+            }
+        }
+
+        #[rule]
+        fn listen(&mut self, tc: TestCase) {
+            let seconds = tc.draw(gs::integers::<u16>().max_value(5400));
+            let seconds = OAuthListenSeconds::try_from(seconds).unwrap();
+            self.takes(|request, now| {
+                let listener =
+                    QueryOAuthSetup::listen(&mut request.conn, request.uuid, seconds, now)?;
+                Ok(listener.map(|JsonOAuthListener { until, .. }| {
+                    assert!(
+                        until.timestamp() <= after(request.end).timestamp(),
+                        "{until}"
+                    );
+                }))
+            });
+        }
+
+        /// A code, even one that has ended, is an answer that nobody takes back.
+        #[rule(weight = 0.2)]
+        fn deny(&mut self, _: TestCase) {
+            let before = format!("{:?}", self.rows());
+            let now = after(self.now);
+            let answer = QueryOAuthSetup::deny(&mut self.conn, self.uuid, now).unwrap();
+            let end = self.end();
+            if end.is_none() && self.code.is_none() {
+                assert!(matches!(answer, OAuthAnswer::Recorded(_)), "{answer:?}");
+                self.ended = Some(OAuthSetupEnd::Denied);
+                self.end = self.now;
+                return;
+            }
+            let is_expired = end == Some(OAuthSetupEnd::Expired);
+            assert_eq!(matches!(answer, OAuthAnswer::Missing), is_expired);
+            assert_eq!(matches!(answer, OAuthAnswer::Repeated), !is_expired);
+            assert_eq!(format!("{:?}", self.rows()), before);
+        }
+
+        #[invariant(always_run)]
+        fn the_rows_keep_the_promises(&mut self, _: TestCase) {
+            let (query_authorization, query_setup) = self.rows();
+            let end = query_setup.end(&query_authorization, after(self.now));
+            assert_eq!(end, self.end());
+            assert_eq!(query_authorization.expiration, after(self.end));
+            let (code_hash, code_end) = self.code.clone().unzip();
+            assert_eq!(query_authorization.code_hash, code_hash);
+            assert_eq!(query_setup.code_expiration, code_end.map(after));
+            assert!(query_setup.expiration.timestamp() >= after(self.kept).timestamp());
+        }
+    }
+
+    // Kills a chain of presses that keeps a request open for longer than its first one gave it, a code
+    // or a listener that outlives its request, a write that changes a request that ended, whatever came
+    // before, and a setup that goes too early to say how.
+    #[hegel::test]
+    fn property_no_order_of_writes_keeps_a_request_open(tc: TestCase) {
+        hegel::stateful::machine(Request::new()).steps(12).run(tc);
     }
 
     // Kills a second setup of a request, whose setup is found by the request alone.
