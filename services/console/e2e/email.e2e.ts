@@ -250,6 +250,8 @@ test.describe("a confirm link", () => {
 			"/auth/email",
 			`/auth/email#secret=${"A".repeat(43)}`,
 		]) {
+			// From the path before it only the fragment changes, and the banner on screen would be that one's.
+			await page.goto("about:blank");
 			await page.goto(path);
 			await expect(banner).toHaveText("Expired");
 			await expect(openProfile).toHaveAttribute("href", PROFILE);
