@@ -56,6 +56,7 @@ pub async fn auth_email_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonEmailSignIn>,
 ) -> Result<ResponseAccepted<JsonSignInEmail>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let log = &rqctx.log;
     let context = rqctx.context();
     let JsonEmailSignIn {
@@ -194,6 +195,7 @@ pub async fn auth_email_resend_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonEmailResend>,
 ) -> Result<ResponseAccepted<JsonSignInEmail>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let log = &rqctx.log;
     let context = rqctx.context();
     let JsonEmailResend {

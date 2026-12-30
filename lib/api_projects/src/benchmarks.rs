@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     BenchmarkName, BenchmarkResourceId, JsonBenchmark, JsonBenchmarks, JsonDirection,
@@ -32,7 +32,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -204,6 +204,7 @@ pub async fn proj_benchmark_post(
     path_params: Path<ProjBenchmarksParams>,
     body: TypedBody<JsonNewBenchmark>,
 ) -> Result<ResponseCreated<JsonBenchmark>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -337,6 +338,7 @@ pub async fn proj_benchmark_patch(
     path_params: Path<ProjBenchmarkParams>,
     body: TypedBody<JsonUpdateBenchmark>,
 ) -> Result<ResponseOk<JsonBenchmark>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

@@ -51,6 +51,7 @@ pub async fn auth_invite_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonInviteSecret>,
 ) -> Result<ResponseOk<JsonInvitation>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
     let JsonInviteSecret { secret } = body.into_inner();
@@ -119,6 +120,7 @@ pub async fn auth_invite_accept_post(
     rqctx: RequestContext<ApiContext>,
     body: SecretBody<JsonInviteSecret>,
 ) -> Result<ResponseOk<JsonOrganization>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
     admit(&rqctx.log, context, &rqctx.request)?;
     let auth_user = AuthUser::new(&rqctx).await?;

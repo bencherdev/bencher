@@ -2,7 +2,7 @@
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, ResponseAccepted, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewSso, JsonPagination, JsonSso, JsonSsos, OrganizationResourceId, SsoUuid,
@@ -25,7 +25,7 @@ use bencher_schema::{
     resource_not_found_err, schema, write_conn,
 };
 use diesel::{BelongingToDsl as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -164,6 +164,7 @@ pub async fn org_sso_post(
     path_params: Path<OrgSsosParams>,
     body: TypedBody<JsonNewSso>,
 ) -> Result<ResponseAccepted<JsonSso>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let admin_user = AdminUser::from_token(rqctx.context(), bearer_token).await?;
     admin_user.user().check_fresh_sign_in(rqctx.context())?;
     let json = post_inner(rqctx.context(), path_params.into_inner(), body.into_inner()).await?;

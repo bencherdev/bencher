@@ -1,7 +1,7 @@
 #![cfg(feature = "plus")]
 
 use bencher_billing::CheckoutReturn;
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated, TypedBody};
 use bencher_json::{
     organization::plan::DEFAULT_PRICE_NAME,
     system::payment::{JsonCheckout, JsonNewCheckout},
@@ -16,7 +16,7 @@ use bencher_schema::{
         user::auth::{AuthUser, BearerToken},
     },
 };
-use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, RequestContext, endpoint};
 
 #[endpoint {
     method = OPTIONS,
@@ -39,6 +39,7 @@ pub async fn checkouts_post(
     bearer_token: BearerToken,
     body: TypedBody<JsonNewCheckout>,
 ) -> Result<ResponseCreated<JsonCheckout>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = checkouts_post_inner(rqctx.context(), body.into_inner(), &auth_user)
         .await

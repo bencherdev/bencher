@@ -1,6 +1,6 @@
 #![cfg(feature = "plus")]
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk, TotalCount, TypedBody};
 use bencher_json::{
     ChangepointUuid, JsonChangepoint, JsonChangepoints, JsonDirection, JsonPagination,
     ProjectResourceId,
@@ -26,7 +26,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -335,6 +335,7 @@ pub async fn proj_changepoint_patch(
     path_params: Path<ProjChangepointParams>,
     body: TypedBody<JsonUpdateChangepoint>,
 ) -> Result<ResponseOk<JsonChangepoint>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

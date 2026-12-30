@@ -3,7 +3,7 @@
 use bencher_billing::{AttachError, Attachment, Biller};
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    SecretBody,
+    SecretBody, TypedBody,
 };
 use bencher_json::{
     BENCHER_CALENDLY_URL, JsonBareMetalAlert, LicensedPlanId, MeteredPlanId, NonEmpty,
@@ -39,7 +39,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _,
     OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slog::Logger;
@@ -143,6 +143,7 @@ pub async fn org_plan_post(
     path_params: Path<OrgPlanParams>,
     body: SecretBody<JsonNewPlan>,
 ) -> Result<ResponseCreated<JsonPlan>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json_plan = body.into_inner();
     if matches!(json_plan, JsonNewPlan::Checkout(_)) && !auth_user.is_session() {
@@ -185,6 +186,7 @@ pub async fn org_plan_patch(
     path_params: Path<OrgPlanParams>,
     body: TypedBody<JsonUpdatePlan>,
 ) -> Result<ResponseOk<JsonPlan>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json_plan = body.into_inner();
     if json_plan.cancel_at_period_end.is_some() && !auth_user.is_session() {

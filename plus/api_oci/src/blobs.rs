@@ -25,10 +25,11 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Instant;
 
+use bencher_endpoint::StreamingBody;
 use bencher_oci_storage::{BlobBody, Digest, OciError, PullTimer, UploadPhase, UploadPhaseTimer};
 use bencher_schema::context::ApiContext;
 use bytes::Bytes;
-use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext, StreamingBody};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext};
 use http::Response;
 use hyper::body::{Frame, SizeHint};
 use serde::Deserialize;
@@ -398,6 +399,8 @@ async fn put_blob(
 
     // Parse digest
     let expected_digest: Digest = crate::error::parse_digest(&query.digest)?;
+
+    let body = body.read(rqctx).await?;
 
     // Start upload, stream data, and complete in one operation
     let upload_id = storage

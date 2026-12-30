@@ -2,7 +2,7 @@ use std::iter;
 
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewReport, JsonPagination, JsonReport, JsonReports, ProjectResourceId,
@@ -43,7 +43,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
     OptionalExtension as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _, sqlite::Sqlite,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -395,6 +395,7 @@ pub async fn proj_report_post(
     path_params: Path<ProjReportsParams>,
     body: TypedBody<JsonNewReport>,
 ) -> Result<ResponseCreated<JsonReport>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),

@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewProjectKey, JsonPagination, JsonProjectKey, JsonProjectKeyCreated,
@@ -29,7 +29,7 @@ use bencher_schema::{
     schema, write_conn, write_transaction,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -228,6 +228,7 @@ pub async fn proj_key_post(
     path_params: Path<ProjKeysParams>,
     body: TypedBody<JsonNewProjectKey>,
 ) -> Result<ResponseCreated<JsonProjectKeyCreated>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
         return Err(api_error(
@@ -360,6 +361,7 @@ pub async fn proj_key_patch(
     path_params: Path<ProjKeyParams>,
     body: TypedBody<JsonUpdateProjectKey>,
 ) -> Result<ResponseOk<JsonProjectKey>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
         return Err(api_error(

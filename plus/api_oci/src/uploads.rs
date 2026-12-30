@@ -36,6 +36,7 @@ use crate::blobs::UPLOADS_REF;
 use crate::error::storage_error;
 use crate::response::{DOCKER_CONTENT_DIGEST, DOCKER_UPLOAD_UUID, oci_cors_headers};
 use crate::route::RepositoryPath;
+use bencher_endpoint::StreamingBody;
 use bencher_json::ProjectUuid;
 use bencher_json::oci::{OCI_ERROR_BLOB_UPLOAD_INVALID, OCI_ERROR_BLOB_UPLOAD_UNKNOWN};
 use bencher_oci_storage::{
@@ -43,7 +44,7 @@ use bencher_oci_storage::{
     UploadWriteError,
 };
 use bencher_schema::{context::ApiContext, model::project::QueryProject};
-use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext, StreamingBody};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext};
 use http::Response;
 use serde::Deserialize;
 
@@ -285,6 +286,8 @@ async fn append_chunk(
         None
     };
 
+    let body = body.read(rqctx).await?;
+
     // Stream body to storage (storage enforces max_body_size incrementally)
     let appended = storage
         .append_upload_body(session, owner, body.into_stream())
@@ -414,6 +417,8 @@ async fn complete_upload(
 
     // Get storage
     let storage = context.oci_storage();
+
+    let body = body.read(rqctx).await?;
 
     // Stream optional final data to storage and complete with digest verification.
     // On error, cancel the upload session to avoid orphaned state: a session

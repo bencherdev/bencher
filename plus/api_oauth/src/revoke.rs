@@ -1,11 +1,11 @@
-use bencher_endpoint::{CorsResponse, Endpoint, Post};
+use bencher_endpoint::{CorsResponse, Endpoint, Post, UntypedBody};
 use bencher_json::{DateTime, OAuthTokenHash};
 use bencher_schema::{
     context::{ApiContext, DbConnection, OAuthCredential},
     model::user::oauth::{OAuthTokenKind, QueryOAuthGrant, QueryOAuthToken, oauth_token_hash},
     write_transaction,
 };
-use dropshot::{Body, HttpError, RequestContext, UntypedBody, endpoint};
+use dropshot::{Body, HttpError, RequestContext, endpoint};
 use http::Response;
 
 use crate::{
@@ -53,6 +53,7 @@ pub async fn oauth_revoke_post(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<Response<Body>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let authority = Authority::new(&rqctx)?;
     let outcome = revoke(&rqctx, body.as_bytes()).await;
     match outcome.and_then(|revocation| revocation.record(&rqctx)) {

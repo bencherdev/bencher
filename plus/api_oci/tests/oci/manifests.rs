@@ -638,6 +638,41 @@ async fn manifest_put_no_token_rejected() {
     assert!(resp.headers().contains_key("www-authenticate"));
 }
 
+// Manifest upload with no Bearer token is refused before its body arrives
+#[tokio::test]
+async fn manifest_put_no_token_rejected_before_the_body() {
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+    let server = TestServer::new().await;
+    let address = server
+        .url
+        .strip_prefix("http://")
+        .expect("The test server speaks HTTP");
+    let mut socket = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("Failed to connect");
+    let head = format!(
+        "PUT /v2/some-project/manifests/latest HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/vnd.oci.image.manifest.v1+json\r\nContent-Length: 1000\r\n\r\n"
+    );
+    socket
+        .write_all(head.as_bytes())
+        .await
+        .expect("Failed to send");
+
+    let mut status_line = String::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        BufReader::new(socket).read_line(&mut status_line),
+    )
+    .await
+    .expect("The refusal waits for the body")
+    .expect("Failed to read the response");
+    assert!(
+        status_line.starts_with("HTTP/1.1 401 "),
+        "a push with no token answers 401, not {status_line}"
+    );
+}
+
 // Manifest upload to CLAIMED project without auth should fail with 401
 #[tokio::test]
 async fn manifest_put_unauthenticated_to_claimed() {

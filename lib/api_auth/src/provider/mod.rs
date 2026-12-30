@@ -74,6 +74,7 @@ pub async fn auth_provider_start_post(
     path_params: Path<ProviderParams>,
     body: SecretBody<JsonProviderStart>,
 ) -> Result<ResponseOk<JsonOAuthUrl>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let log = &rqctx.log;
     let context = rqctx.context();
     let ProviderParams { provider } = path_params.into_inner();
@@ -208,6 +209,7 @@ pub async fn auth_provider_finish_post(
     path_params: Path<ProviderParams>,
     body: SecretBody<JsonProviderFinish>,
 ) -> Result<ResponseOk<JsonProviderSignIn>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let log = &rqctx.log;
     let context = rqctx.context();
     let ProviderParams { provider } = path_params.into_inner();

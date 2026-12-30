@@ -21,7 +21,7 @@
 //! repository of its repository's project.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, Unquoted};
+use bencher_endpoint::{CorsResponse, Endpoint, Get, Post, Unquoted, UntypedBody};
 use bencher_json::oci::{OCI_ERROR_DENIED, OCI_ERROR_UNAUTHORIZED};
 use bencher_json::{Email, Jwt, ProjectKey, ProjectKeyHash, ProjectResourceId, UserKey};
 use bencher_rbac::project::Permission;
@@ -36,9 +36,7 @@ use bencher_schema::{
 };
 use bencher_token::{OciAction, RegistryCredentialClaims};
 use chrono::Utc;
-use dropshot::{
-    Body, ClientErrorStatusCode, HttpError, Query, RequestContext, UntypedBody, endpoint,
-};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, Query, RequestContext, endpoint};
 use http::Response;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -200,6 +198,7 @@ async fn auth_oci_token_post_inner(
     rqctx: RequestContext<ApiContext>,
     body: UntypedBody,
 ) -> Result<Response<Body>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let context = rqctx.context();
 
     let Unquoted::<OAuthTokenForm>(form) =

@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Patch, Post, ResponseCreated, ResponseDeleted, ResponseOk,
-    SecretBody, TotalCount,
+    SecretBody, TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonNewOrganization, JsonOrganization, JsonOrganizations, JsonPagination,
@@ -21,7 +21,7 @@ use bencher_schema::{
     schema, write_conn,
 };
 use diesel::{BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -179,6 +179,7 @@ pub async fn organization_post(
     bearer_token: BearerToken,
     body: TypedBody<JsonNewOrganization>,
 ) -> Result<ResponseCreated<JsonOrganization>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = post_inner(rqctx.context(), body.into_inner(), &auth_user).await?;
     Ok(Post::auth_response_created(json))
@@ -267,6 +268,7 @@ pub async fn organization_patch(
     path_params: Path<OrganizationParams>,
     body: SecretBody<JsonUpdateOrganization>,
 ) -> Result<ResponseOk<JsonOrganization>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json = patch_inner(
         rqctx.context(),

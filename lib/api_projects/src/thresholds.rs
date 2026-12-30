@@ -1,6 +1,6 @@
 use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, Put, ResponseCreated, ResponseDeleted, ResponseOk,
-    TotalCount,
+    TotalCount, TypedBody,
 };
 use bencher_json::{
     JsonDirection, JsonPagination, JsonThresholds, Model, ModelSlot, ModelUuid, ProjectResourceId,
@@ -40,7 +40,7 @@ use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _, SelectableHelper as _,
 };
-use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
+use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use futures::{StreamExt as _, stream::FuturesOrdered};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -273,6 +273,7 @@ pub async fn proj_threshold_post(
     path_params: Path<ProjThresholdsParams>,
     body: TypedBody<JsonNewThreshold>,
 ) -> Result<ResponseCreated<JsonThreshold>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -491,6 +492,7 @@ pub async fn proj_threshold_put(
     path_params: Path<ProjThresholdParams>,
     body: TypedBody<JsonUpdateThreshold>,
 ) -> Result<ResponseOk<JsonThreshold>, HttpError> {
+    let body = body.read(&rqctx).await?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
