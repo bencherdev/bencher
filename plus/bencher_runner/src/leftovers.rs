@@ -329,12 +329,13 @@ pub(crate) mod tests {
         for is_made_by_step in [false, true] {
             let mut leftovers = Leftovers::default();
             let (release, released) = mpsc::sync_channel::<()>(0);
-            let soon = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
             let path = parent.path().to_owned();
             let make = move || WorkDir::create_in(&crate::log::discard(), &path).unwrap();
             let dir = (!is_made_by_step).then(&make);
             let share = dir.clone();
             let (writes, begun) = mpsc::sync_channel(1);
+            // Only now, since no step begins once the time is up, and the directory may take longer.
+            let soon = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
 
             let left = leftovers.run_until(soon, DONE, move |_| {
                 let dir = share.unwrap_or_else(make);

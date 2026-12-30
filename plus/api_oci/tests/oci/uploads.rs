@@ -1495,35 +1495,36 @@ async fn upload_session_expired() {
         .to_owned();
     let session_id_a = extract_session_id(&location_a).expect("Invalid location format A");
 
-    // Advance mock clock past the 1-second timeout (no real sleep!)
-    mock_time.fetch_add(2, Ordering::Relaxed);
-
-    // Start session B (triggers spawn_stale_upload_cleanup which sees session A as stale)
-    let start_b = server
-        .client
-        .post(server.api_url(&format!("/v2/{}/blobs/uploads", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&oci_token),
-        )
-        .send()
-        .await
-        .expect("Start upload B failed");
-    assert_eq!(start_b.status(), StatusCode::ACCEPTED);
-    let location_b = start_b
-        .headers()
-        .get("location")
-        .expect("Missing location header B")
-        .to_str()
-        .expect("Invalid location header B")
-        .to_owned();
-    let session_id_b = extract_session_id(&location_b).expect("Invalid location format B");
-
-    // Poll for background cleanup task to complete
-    // (short intervals — only waiting for tokio::spawn scheduling, not wall-clock staleness)
+    // A sweep passes over a session that a request uses, as the check of session A below does. So
+    // each session B starts a sweep that has longer than the last before that check.
+    let mut session_id_b = None;
     let mut cleaned_up = false;
-    for _ in 0..1_000 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    for doublings in 0..10 {
+        // Advance mock clock past the 1-second timeout (no real sleep!)
+        mock_time.fetch_add(2, Ordering::Relaxed);
+
+        // Start session B (triggers spawn_stale_upload_cleanup which sees session A as stale)
+        let start_b = server
+            .client
+            .post(server.api_url(&format!("/v2/{}/blobs/uploads", project_slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&oci_token),
+            )
+            .send()
+            .await
+            .expect("Start upload B failed");
+        assert_eq!(start_b.status(), StatusCode::ACCEPTED);
+        let location_b = start_b
+            .headers()
+            .get("location")
+            .expect("Missing location header B")
+            .to_str()
+            .expect("Invalid location header B")
+            .to_owned();
+        session_id_b = extract_session_id(&location_b);
+
+        tokio::time::sleep(Duration::from_millis(10 << doublings)).await;
         let check_a = server
             .client
             .get(server.api_url(&format!(
@@ -1541,6 +1542,7 @@ async fn upload_session_expired() {
     assert!(cleaned_up, "Expired session A should be cleaned up");
 
     // Session B should still be valid (204)
+    let session_id_b = session_id_b.expect("Invalid location format B");
     let check_b = server
         .client
         .get(server.api_url(&format!(
