@@ -3,6 +3,7 @@ import { unchecked } from "./outside";
 
 /** A page that draws one of Font Awesome's icons. */
 const HELP = `/console/users/${seed.member.user.slug}/help`;
+const ICONS = /^https:\/\/(use\.fontawesome\.com|cdn\.jsdelivr\.net)\//;
 
 test.use({ storageState: signedIn(seed.member) });
 
@@ -10,6 +11,8 @@ test.describe("the icons of a classic page", () => {
 	// Kills a hash of another file, a file that the browser may not read to
 	// hash it, and a page without either file.
 	test("draw from files that the browser checked", async ({ page }) => {
+		// Only the real files show that the hashes fit them.
+		await page.route(ICONS, (route) => route.continue());
 		await page.goto(HELP);
 		await expect(page.locator("svg.fa-chevron-left")).toBeVisible();
 
@@ -36,25 +39,22 @@ test.describe("the icons of a classic page", () => {
 	}) => {
 		allowErrors(/Failed to find a valid digest in the 'integrity' attribute/);
 		const served: string[] = [];
-		await page.route(
-			/^https:\/\/(use\.fontawesome\.com|cdn\.jsdelivr\.net)\//,
-			async (route) => {
-				const type = route.request().resourceType();
-				served.push(type);
-				await route.fulfill({
-					headers: { "access-control-allow-origin": "*" },
-					...(type === "script"
-						? {
-								contentType: "text/javascript",
-								body: 'document.documentElement.dataset.ran = "";',
-							}
-						: {
-								contentType: "text/css",
-								body: ":root { --applied: 1; }",
-							}),
-				});
-			},
-		);
+		await page.route(ICONS, async (route) => {
+			const type = route.request().resourceType();
+			served.push(type);
+			await route.fulfill({
+				headers: { "access-control-allow-origin": "*" },
+				...(type === "script"
+					? {
+							contentType: "text/javascript",
+							body: 'document.documentElement.dataset.ran = "";',
+						}
+					: {
+							contentType: "text/css",
+							body: ":root { --applied: 1; }",
+						}),
+			});
+		});
 		await page.goto(HELP);
 		await expect(page.locator("i.fa-chevron-left")).toBeAttached();
 		await settle(page);

@@ -242,7 +242,7 @@ export const test = base.extend<{
 	freezeClock: boolean;
 	/** The seeded readers signed in moments ago, as every test but the fresh sign-in's assumes. */
 	seedProved: undefined;
-	turnstile: undefined;
+	otherSites: undefined;
 	frozenClock: undefined;
 	trackedRequests: undefined;
 	/** Every request a page sent off its console's origin. */
@@ -268,11 +268,11 @@ export const test = base.extend<{
 		},
 		{ auto: true },
 	],
-	// The console asks Cloudflare's Turnstile for a token, as Bencher Cloud's does; the suite
-	// answers in its place, refusing where a test sets `TURNSTILE_REFUSES`.
-	turnstile: [
+	// A page's load waits for the files it takes from other sites, so without this a test would
+	// fail while one of them does not answer.
+	otherSites: [
 		async ({ context }, use) => {
-			await fakeTurnstile(context);
+			await answerOtherSites(context);
 			await use(undefined);
 		},
 		{ auto: true },
@@ -347,7 +347,7 @@ export const test = base.extend<{
 		await use(async (options) => {
 			const context = await browser.newContext(options);
 			contexts.push(context);
-			await fakeTurnstile(context);
+			await answerOtherSites(context);
 			trackPages(context);
 			watchOrigin(context, strays);
 			watchAuthorization(context, authorized);
@@ -366,8 +366,16 @@ export const TURNSTILE = "https://challenges.cloudflare.com/turnstile/**";
 /** Set in a page, the suite's Turnstile refuses every check. */
 export const TURNSTILE_REFUSES = "BENCHER_E2E_TURNSTILE_REFUSES";
 
-const fakeTurnstile = (context: BrowserContext) =>
-	context.route(TURNSTILE, (route) =>
+const OTHER_SITES = /^https?:\/\/(?!(127\.0\.0\.1|localhost)[:/])/;
+
+/**
+ * Refuses every request to another site at once, but for the script of Cloudflare's Turnstile. The
+ * console asks that for a token, as Bencher Cloud's does; the suite answers in its place, refusing
+ * where a test sets `TURNSTILE_REFUSES`. A test's own route goes before both.
+ */
+const answerOtherSites = async (context: BrowserContext) => {
+	await context.route(OTHER_SITES, (route) => route.abort());
+	await context.route(TURNSTILE, (route) =>
 		route.fulfill({
 			contentType: "text/javascript",
 			body: `window.turnstile = {
@@ -393,6 +401,7 @@ const fakeTurnstile = (context: BrowserContext) =>
 };`,
 		}),
 	);
+};
 
 /** Runs in the page: the current time is `now`, and every other date is itself. */
 const freezeDate = (now: number) => {
@@ -416,20 +425,14 @@ const CONSOLES = new Set(
 const API_ORIGIN = new URL(seed.api_url).origin;
 /** Requests a page makes from script, which a strict `connect-src 'self'` covers. */
 const CONNECT = new Set(["fetch", "xhr", "eventsource", "websocket"]);
-/** Where a console page sends what is not the API's: the suite's Sentry DSN, and Google Analytics until no console page loads it. */
-const THIRD_PARTIES = [
-	(url: URL) => url.origin === "http://127.0.0.1:9",
-	(url: URL) =>
-		/(^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com)$/.test(
-			url.hostname,
-		),
-];
+/** The suite's Sentry DSN, where a console page sends what is not the API's. */
+const SENTRY = "http://127.0.0.1:9";
 
 /**
  * Records every request a page in `context` sends to the API's own origin,
  * but for an outside app sending the browser's top frame to the API's OAuth
  * pages, and every request a console page's script sends off its origin to
- * anyone but a third party it loads.
+ * anyone but Sentry.
  */
 const watchOrigin = (context: BrowserContext, strays: string[]) => {
 	context.on("request", (request) => {
@@ -444,7 +447,7 @@ const watchOrigin = (context: BrowserContext, strays: string[]) => {
 			request.isNavigationRequest() ||
 			!CONNECT.has(request.resourceType()) ||
 			CONSOLES.has(url.origin) ||
-			THIRD_PARTIES.some((third) => third(url))
+			url.origin === SENTRY
 		) {
 			return;
 		}
