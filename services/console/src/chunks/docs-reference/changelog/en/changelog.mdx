@@ -44,6 +44,7 @@
 - A Bare Metal Job whose Image the registry refuses now fails with the error code [`image_pull_refused`](/docs/reference/errors/image_pull_refused/), and its error names the registry's own reason. Everyone who can see the Job sees the code, as `error_code` in the API. Update every Self-Hosted Runner to get it
 - `bencher run` without a credential now says that a sign-in shows why a Bare Metal Job failed, where before it printed `Unknown error`
 - `bencher up`, `bencher down`, and `bencher logs` now use the current [Docker context](https://docs.docker.com/engine/manage-resources/contexts/), as the `docker` CLI does, when its host is a local socket or, on Windows, a named pipe. Before, they went to Docker's default socket or pipe. `DOCKER_HOST` comes first, now also on Windows. To reach containers that an older Bencher CLI started on the default socket, set `DOCKER_CONTEXT=default`
+- A user who was removed from an Organization, or left it, before v0.6.18 no longer keeps a role on its Projects
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
