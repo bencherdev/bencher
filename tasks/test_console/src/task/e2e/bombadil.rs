@@ -10,8 +10,8 @@ use futures_concurrency::future::Race as _;
 use serde::Serialize;
 
 use super::{
-    RELAY_SECRET, Servers, build, build_bin, free_port, run_dir, seed, spawn_api, spawn_console,
-    stop_signal, wait_until_up, workspace_root,
+    RELAY_SECRET, Servers, build, build_bin, build_console, free_port, run_dir, seed, spawn_api,
+    spawn_console, stop_signal, wait_until_up, workspace_root,
 };
 use crate::parser::TaskBombadil;
 
@@ -82,7 +82,7 @@ impl Bombadil {
         let root = workspace_root().canonicalize_utf8()?;
         let console_dir = root.join("services/console");
 
-        let api_bin = build(self.skip_console_build, &console_dir, || {
+        let api_bin = build(self.skip_console_build, &console_dir, build_console, || {
             build_bin(&root, "bencher_api", "api")
         })?;
 

@@ -86,12 +86,13 @@ impl E2e {
         let root = workspace_root().canonicalize_utf8()?;
         let console_dir = root.join("services/console");
 
-        let (api_bin, cli_bin) = build(self.skip_console_build, &console_dir, || {
-            Ok((
-                build_bin(&root, "bencher_api", "api")?,
-                build_bin(&root, "bencher_cli", "bencher")?,
-            ))
-        })?;
+        let (api_bin, cli_bin) =
+            build(self.skip_console_build, &console_dir, build_console, || {
+                Ok((
+                    build_bin(&root, "bencher_api", "api")?,
+                    build_bin(&root, "bencher_cli", "bencher")?,
+                ))
+            })?;
 
         let temp_dir = run_dir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
@@ -278,27 +279,19 @@ fn run_dir() -> io::Result<TempDir> {
     tempfile::tempdir_in(MEMORY).or_else(|_| tempfile::tempdir())
 }
 
-/// Build the binaries with `build_bins` and the console at the same time.
+/// Build the binaries with `build_bins` and the console with `build_console` at the same time.
 ///
-/// The WebAssembly package comes first, alone: on `aarch64` its script edits a manifest that Cargo
-/// reads. Neither side is stopped when the other fails, since a console build cut short would leave
+/// Neither side is stopped when the other fails, since a console build cut short would leave
 /// `astro.config.mjs` changed.
 fn build<T: Send>(
     skip_console_build: bool,
     console_dir: &Utf8Path,
-    build_bins: impl Fn() -> anyhow::Result<T> + Sync,
+    build_console: impl FnOnce(&Utf8Path) -> anyhow::Result<()>,
+    build_bins: impl FnOnce() -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
     thread::scope(|scope| {
-        let mut building = None;
-        let console = prepare_console(skip_console_build, console_dir, |console_dir| {
-            npm(console_dir, &["run", "wasm"])?;
-            building = Some(scope.spawn(&build_bins));
-            build_console(console_dir)
-        });
-        let Some(building) = building else {
-            console?;
-            return build_bins();
-        };
+        let building = scope.spawn(build_bins);
+        let console = prepare_console(skip_console_build, console_dir, build_console);
         let built = building.join().unwrap_or_else(|panic| resume_unwind(panic));
         match (console, built) {
             (Err(console), Err(bins)) => anyhow::bail!("{console:#}\n{bins:#}"),
@@ -359,8 +352,10 @@ fn prepare_console(
     }
 }
 
-/// Build the console with the Node adapter, leaving `astro.config.mjs` as it was.
+/// Build the WebAssembly package and then the console, which imports it, with the Node adapter,
+/// leaving `astro.config.mjs` as it was.
 fn build_console(console_dir: &Utf8Path) -> anyhow::Result<()> {
+    npm(console_dir, &["run", "wasm"])?;
     println!("Building the console");
     let config_path = console_dir.join("astro.config.mjs");
     let config = fs::read_to_string(&config_path)?;
@@ -584,7 +579,7 @@ fn stop_signal() -> anyhow::Result<impl Future<Output = anyhow::Result<()>>> {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, ffi::OsStr, fs, process::Command};
+    use std::{cell::Cell, ffi::OsStr, fs, process::Command, sync::mpsc, time::Duration};
 
     use camino::Utf8Path;
 
@@ -713,6 +708,49 @@ mod tests {
             build(&script, &builds, "https://key@sentry.example/1"),
         )
         .unwrap_err();
+    }
+
+    // Kills a harness that builds one side only after the other, and one that drops the failure of
+    // a side.
+    #[test]
+    fn both_sides_build_at_once_and_report_each_failure() {
+        const OTHER_SIDE: Duration = Duration::from_secs(60);
+
+        for (console_fails, bins_fail, failure) in [
+            (false, false, None),
+            (true, false, Some("no console")),
+            (false, true, Some("no binaries")),
+            (true, true, Some("no console\nno binaries")),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let console_dir = Utf8Path::from_path(dir.path()).unwrap();
+            let (tell_bins, console_began) = mpsc::sync_channel(1);
+            let (tell_console, bins_began) = mpsc::sync_channel(1);
+            let built = super::build(
+                false,
+                console_dir,
+                |console_dir| {
+                    tell_bins.send(())?;
+                    bins_began.recv_timeout(OTHER_SIDE)?;
+                    anyhow::ensure!(!console_fails, "no console");
+                    write(
+                        &console_dir.join("dist/client/assets/sentry.js"),
+                        &init(TEST_SENTRY_DSN),
+                    );
+                    Ok(())
+                },
+                move || {
+                    tell_console.send(())?;
+                    console_began.recv_timeout(OTHER_SIDE)?;
+                    anyhow::ensure!(!bins_fail, "no binaries");
+                    Ok("binaries")
+                },
+            );
+            match failure {
+                None => assert_eq!(built.unwrap(), "binaries"),
+                Some(failure) => assert_eq!(built.unwrap_err().to_string(), failure),
+            }
+        }
     }
 
     /// A console build that counts itself in `builds` and writes `script` reporting to `dsn`.
