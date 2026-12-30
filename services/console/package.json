@@ -56,7 +56,7 @@
 		"bulma": "^1.0.4",
 		"satteri": "^0.11.7",
 		"solid-devtools": "^0.34.5",
-		"solid-js": "^1.9.17",
+		"solid-js": "^2.0.6",
 		"typescript": "^6.0.3",
 		"uplot": "^1.6.32",
 		"vite-plugin-wasm-pack": "^0.1.12",
