@@ -78,6 +78,7 @@
 	"newer_license_held": "조직이 가진 라이선스를 유지하거나, 그보다 기간이 늦게 끝나는 라이선스를 설정하세요.",
 	"already_a_member": "초대하는 대신 Bencher Console의 조직 Members 페이지에서 멤버의 역할을 변경하세요.",
 	"last_leader": "먼저 Bencher Console의 조직 Members 페이지에서 다른 리더를 초대한 다음, 조직을 떠나거나 역할을 변경하세요.",
+	"last_sign_in_provider": "이메일로 로그인할 수 있도록 서버 구성의 [`smtp`](/ko/docs/reference/server-config/#smtp) 섹션을 설정한 다음, 계정 연결을 해제하세요.",
 	"already_claimed": "조직의 리더에게 Bencher Console의 조직 Members 페이지에서 초대해 달라고 요청하세요.",
 	"upload_deleted": "파일을 다시 업로드하세요. Bencher CLI를 사용한다면 다시 실행하세요.",
 	"detached_run_cannot_post": "프로젝트를 클레임하고, 프로젝트 설정에서 GitHub 저장소를 연결하거나 다시 연결하세요. [연결된 저장소](/ko/docs/guides/github-app/#연결된-저장소)를 참조하세요. 그렇지 않으면 [`--detach`](/ko/docs/reference/cli/run/#--detach) 없이 실행하여 워크플로에서 게시하세요.",

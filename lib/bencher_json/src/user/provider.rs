@@ -43,6 +43,16 @@ impl From<SignInProvider> for SessionMethod {
     }
 }
 
+/// A provider account linked to a user, which signs them in.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonLinkedAccount {
+    pub provider: SignInProvider,
+    /// The account, as its owner knows it: the GitHub login or the Google email.
+    pub handle: NonEmpty,
+}
+
 /// Start a sign-in with a provider, carrying what it applies once it finishes.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]

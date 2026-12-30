@@ -21,7 +21,7 @@ use crate::{
         organization::invite::InviteId,
         user::{QueryUser, UserId, session::SessionId, sign_in::SignInContext},
     },
-    schema::{self, provider_state as provider_state_table},
+    schema::{self, provider_pin as provider_pin_table, provider_state as provider_state_table},
 };
 
 crate::macros::typed_id::typed_id!(ProviderStateId);
@@ -210,7 +210,8 @@ impl InsertProviderState {
 
 /// A provider account to pin to a user: which provider, the account's ID, and its handle, the
 /// GitHub login or the Google email, as its owner knows it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, diesel::Queryable, diesel::Selectable)]
+#[diesel(table_name = provider_pin_table)]
 pub struct ProviderPin {
     pub provider: SignInProvider,
     pub account_id: ProviderAccountId,
@@ -218,15 +219,12 @@ pub struct ProviderPin {
 }
 
 impl ProviderPin {
-    /// Each provider that has an account pinned to the user.
-    pub fn providers_of(
-        conn: &mut DbConnection,
-        user_id: UserId,
-    ) -> diesel::QueryResult<Vec<SignInProvider>> {
+    /// The accounts pinned to the user, at most one for each provider.
+    pub fn of_user(conn: &mut DbConnection, user_id: UserId) -> diesel::QueryResult<Vec<Self>> {
         schema::provider_pin::table
             .filter(schema::provider_pin::user_id.eq(user_id))
             .order(schema::provider_pin::provider)
-            .select(schema::provider_pin::provider)
+            .select(Self::as_select())
             .load(conn)
     }
 
@@ -270,14 +268,7 @@ impl ProviderPin {
         if pinned_elsewhere {
             return Ok(false);
         }
-        diesel::delete(
-            schema::provider_pin::table.filter(
-                schema::provider_pin::user_id
-                    .eq(user_id)
-                    .and(schema::provider_pin::provider.eq(self.provider)),
-            ),
-        )
-        .execute(conn)?;
+        Self::unpin(conn, user_id, self.provider)?;
         diesel::insert_into(schema::provider_pin::table)
             .values((
                 schema::provider_pin::user_id.eq(user_id),
@@ -288,6 +279,22 @@ impl ProviderPin {
             ))
             .execute(conn)?;
         Ok(true)
+    }
+
+    /// Remove the user's pin for `provider`, if there is one.
+    pub fn unpin(
+        conn: &mut DbConnection,
+        user_id: UserId,
+        provider: SignInProvider,
+    ) -> diesel::QueryResult<usize> {
+        diesel::delete(
+            schema::provider_pin::table.filter(
+                schema::provider_pin::user_id
+                    .eq(user_id)
+                    .and(schema::provider_pin::provider.eq(provider)),
+            ),
+        )
+        .execute(conn)
     }
 }
 

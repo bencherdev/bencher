@@ -15,8 +15,11 @@ use std::sync::{
 
 use bencher_api_tests::{
     LogCapture, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
-    github::{GitHubServer, HOLD, Unscripted},
-    helpers::{github_client, google_client, seed_token},
+    github::{Answer, GitHubServer, HOLD, Unscripted},
+    helpers::{
+        github_client, google_client, oauth_resource, oauth_server, seed_cli_grant,
+        seed_oauth_grant, seed_token, unreachable_smtp,
+    },
     session_cookie,
 };
 use bencher_json::{
@@ -172,20 +175,7 @@ async fn email_change_records_only_the_session_that_asked() {
 // Kills a provider's fresh proof that finds its session by the row ID alone.
 #[tokio::test]
 async fn provider_proof_proves_only_the_session_that_started_it() {
-    let script = github_account(42, "ada-gh", ADA)
-        .into_iter()
-        .enumerate()
-        .map(|(n, (status, body))| {
-            // The token exchange, held until the session has ended.
-            let hold = if n == 0 {
-                vec![(HOLD, String::new())]
-            } else {
-                Vec::new()
-            };
-            (status, hold, body)
-        })
-        .collect();
-    let github = GitHubServer::start_with_headers(script).await;
+    let github = GitHubServer::start_with_headers(held(github_account(42, "ada-gh", ADA))).await;
     let Harness { server, clock, .. } = Harness::with_providers(&github.base()).await;
     let user = server.signup("Ada", ADA).await;
     pin(&server, &user, SignInProvider::Github, "42", "ada-gh");
@@ -1016,9 +1006,11 @@ async fn fresh_endpoints_need_the_console_origin_and_a_session() {
 }
 
 // The ways to sign in again list each provider pinned to the reader that the server signs in
-// with, and no other.
+// with, and no other. The accounts linked to the reader are listed beside them, each with its
+// handle, whatever the server signs in with.
 // Kills a list of every provider the server has, of every pin whatever the server has, or of
-// pins on a server without a license.
+// pins on a server without a license, and a linked account that is another user's, has no handle,
+// or is missing because the server does not sign in with it.
 #[tokio::test]
 async fn fresh_lists_the_providers_pinned_to_the_reader() {
     let github = Unscripted::bind().await;
@@ -1032,6 +1024,12 @@ async fn fresh_lists_the_providers_pinned_to_the_reader() {
         [SignInProvider::Github, SignInProvider::Google]
     );
     assert_eq!(providers(&server, &grace).await, []);
+    let both = json!([
+        {"provider": "github", "handle": "ada-gh"},
+        {"provider": "google", "handle": ADA},
+    ]);
+    assert_eq!(linked(&server, &ada).await, both);
+    assert_eq!(linked(&server, &grace).await, json!([]));
 
     // Google is not configured here, and nothing is licensed.
     let unlicensed = TestServer::new_with_options(TestServerOptions {
@@ -1042,6 +1040,10 @@ async fn fresh_lists_the_providers_pinned_to_the_reader() {
     let ada = unlicensed.signup("Ada", ADA).await;
     pin(&unlicensed, &ada, SignInProvider::Github, "42", "ada-gh");
     assert_eq!(providers(&unlicensed, &ada).await, []);
+    assert_eq!(
+        linked(&unlicensed, &ada).await,
+        json!([{"provider": "github", "handle": "ada-gh"}])
+    );
     let Harness {
         server: github_only,
         ..
@@ -1057,6 +1059,226 @@ async fn fresh_lists_the_providers_pinned_to_the_reader() {
         providers(&github_only, &ada).await,
         [SignInProvider::Github]
     );
+    assert_eq!(linked(&github_only, &ada).await, both);
+}
+
+// Unlinking removes the reader's own account at that provider and nothing else: every session,
+// user, and other pin stays, and so do the reader's keys and the Bencher CLI's sign-in. The answer
+// is the same once nothing is linked.
+// Kills an unlink that removes another provider's pin or another user's, one that ends a session,
+// a key, or an app, one that keeps the last account although the server sends email, and one that
+// fails without a pin.
+#[tokio::test]
+async fn unlink_removes_only_the_readers_account_at_the_provider() {
+    let (_smtp, messenger) = unreachable_smtp();
+    let github = Unscripted::bind().await;
+    let google = Unscripted::bind().await;
+    let Harness { server, clock, .. } = Harness::with_options(TestServerOptions {
+        github_client: Some(github_client().with_base_url(github.base())),
+        google_client: Some(google_client().with_base_url(&google.base())),
+        messenger: Some(messenger),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let ada = server.signup("Ada", ADA).await;
+    let grace = server.signup("Grace", "grace@example.com").await;
+    pin(&server, &grace, SignInProvider::Github, "43", "grace-gh");
+    pin(&server, &ada, SignInProvider::Google, "g-42", ADA);
+    pin(&server, &ada, SignInProvider::Github, "42", "ada-gh");
+    let browser = Browser::signed_in(&server.session(&ada));
+    let elsewhere = Browser::signed_in(&server.session(&ada));
+    let key = Browser::bearer(&server.create_user_key(&ada, "ada-key").await);
+    let cli = cli_sign_in(&server, &ada, clock.now());
+    let mut left = Snapshot::of(&server);
+
+    for (provider, pin) in [("github", "42"), ("google", "g-42")] {
+        left.pins.retain(|(_, _, account, _)| account != pin);
+        for _ in 0..2 {
+            let resp = unlink(&server, provider, &browser).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT, "{provider}");
+            assert_eq!(cookies(resp.headers()), Vec::<String>::new());
+            assert_eq!(Snapshot::of(&server), left, "{provider}");
+        }
+    }
+    assert_eq!(left.pins.len(), 1);
+    let user = format!("/v0/users/{}", ada.slug);
+    for credential in [&browser, &elsewhere, &key, &cli] {
+        let resp = send(&server, Method::GET, &user, credential, None).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+}
+
+// Only a browser session whose reader signed in within the window unlinks an account, from the
+// console's origin.
+// Kills an unlink by a key, a token, or an app's grant, one without the fresh sign-in, and one that
+// another site sends.
+#[tokio::test]
+async fn unlink_needs_a_fresh_session() {
+    let (_smtp, messenger) = unreachable_smtp();
+    let Harness { server, clock, .. } = Harness::with_options(TestServerOptions {
+        messenger: Some(messenger),
+        oauth: Some(oauth_server()),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let ada = server.signup("Ada", ADA).await;
+    pin(&server, &ada, SignInProvider::Github, "42", "ada-gh");
+    let proved = clock.now();
+    let browser = Browser::signed_in(&server.session_at(&ada, proved));
+    let key = server.create_user_key(&ada, "ada-key").await;
+    let token = seed_token(&server, &ada, "ada-token").token;
+    let app = seed_oauth_grant(
+        &server,
+        &ada,
+        &"projects:read".parse().expect("Invalid scopes"),
+        &oauth_resource(),
+        None,
+        proved,
+    );
+    let before = Snapshot::of(&server);
+
+    for (credential, bearer, status, code) in [
+        (
+            "user key",
+            Browser::bearer(&key),
+            StatusCode::FORBIDDEN,
+            "session_required",
+        ),
+        (
+            "API token",
+            Browser::jwt(token.as_ref()),
+            StatusCode::FORBIDDEN,
+            "session_required",
+        ),
+        (
+            "CLI grant",
+            cli_sign_in(&server, &ada, proved),
+            StatusCode::FORBIDDEN,
+            "session_required",
+        ),
+        (
+            "OAuth grant",
+            Browser::jwt(app.access_token.as_ref()),
+            StatusCode::UNAUTHORIZED,
+            "token_not_accepted",
+        ),
+        (
+            "nothing",
+            Browser::default(),
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        ),
+    ] {
+        let resp = unlink(&server, "github", &bearer).await;
+        assert_eq!(resp.status(), status, "{credential}");
+        assert_eq!(error(resp).await.0, code, "{credential}");
+    }
+    let resp = server
+        .client
+        .delete(server.api_url("/v0/auth/providers/github"))
+        .header(header::COOKIE, session_cookie(browser.session()))
+        .header("Sec-Fetch-Site", "cross-site")
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(error(resp).await.0, "cross_origin");
+    clock.set(proved, WINDOW);
+    let resp = unlink(&server, "github", &browser).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(error(resp).await.0, "fresh_sign_in");
+    assert_eq!(Snapshot::of(&server), before);
+
+    clock.set(proved, WINDOW - 1);
+    let resp = unlink(&server, "github", &browser).await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    assert_eq!(Snapshot::of(&server).pins, []);
+}
+
+// A server that sends no email signs its users in with a provider alone, so it keeps the last
+// account that it can sign the reader in with, and says why. It unlinks any other, and answers for
+// a provider that is not linked as every server does.
+// Kills an unlink that locks the reader out, one that counts an account the server cannot sign in
+// with as a way in, one that takes the last way in while the license has lapsed, and a refusal of
+// an account that is not the last.
+#[tokio::test]
+async fn unlink_keeps_the_last_way_in_on_a_server_without_email() {
+    let github = Unscripted::bind().await;
+    let Harness { server, .. } = Harness::with_providers(&github.base()).await;
+    let ada = server.signup("Ada", ADA).await;
+    pin(&server, &ada, SignInProvider::Github, "42", "ada-gh");
+    pin(&server, &ada, SignInProvider::Google, "g-42", ADA);
+    let browser = Browser::signed_in(&server.session(&ada));
+
+    for _ in 0..2 {
+        let resp = unlink(&server, "github", &browser).await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    }
+    let before = Snapshot::of(&server);
+    let resp = unlink(&server, "google", &browser).await;
+    assert_last_way_in(resp, "Google").await;
+    assert_eq!(Snapshot::of(&server), before);
+    assert_eq!(before.pins.len(), 1);
+
+    // Google is not configured here, so GitHub is the only way in.
+    let Harness {
+        server: github_only,
+        ..
+    } = Harness::with_options(TestServerOptions {
+        github_client: Some(github_client().with_base_url(github.base())),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let ada = github_only.signup("Ada", ADA).await;
+    pin(&github_only, &ada, SignInProvider::Github, "42", "ada-gh");
+    pin(&github_only, &ada, SignInProvider::Google, "g-42", ADA);
+    let browser = Browser::signed_in(&github_only.session(&ada));
+    let resp = unlink(&github_only, "github", &browser).await;
+    assert_last_way_in(resp, "GitHub").await;
+    let resp = unlink(&github_only, "google", &browser).await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    assert_eq!(Snapshot::of(&github_only).pins.len(), 1);
+
+    // Nothing is licensed here, so GitHub signs no one in until a license is back.
+    let unlicensed = TestServer::new_with_options(TestServerOptions {
+        github_client: Some(github_client().with_base_url(github.base())),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let ada = unlicensed.signup("Ada", ADA).await;
+    pin(&unlicensed, &ada, SignInProvider::Github, "42", "ada-gh");
+    let browser = Browser::signed_in(&unlicensed.session(&ada));
+    let resp = unlink(&unlicensed, "github", &browser).await;
+    assert_last_way_in(resp, "GitHub").await;
+    assert_eq!(Snapshot::of(&unlicensed).pins.len(), 1);
+}
+
+// An account unlinked while its provider answers a fresh sign-in proves nothing, and the sign-in
+// links it to no one.
+// Kills a fresh proof by an account that is no longer linked.
+#[tokio::test]
+async fn unlink_ends_the_accounts_fresh_sign_in_under_way() {
+    let github = GitHubServer::start_with_headers(held(github_account(42, "ada-gh", ADA))).await;
+    let Harness { server, clock, .. } = Harness::with_providers(&github.base()).await;
+    let ada = server.signup("Ada", ADA).await;
+    pin(&server, &ada, SignInProvider::Github, "42", "ada-gh");
+    pin(&server, &ada, SignInProvider::Google, "g-42", ADA);
+    let browser = Browser::signed_in(&server.session(&ada));
+    let started = browser.start_provider(&server, "github").await;
+
+    let (resp, before) = tokio::join!(browser.finish(&server, "github", &started), async {
+        github.until_held().await;
+        let resp = unlink(&server, "github", &browser).await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        clock.advance(MINUTE);
+        let before = Snapshot::of(&server);
+        github.release();
+        before
+    });
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(error(resp).await.0, "provider_refused");
+    assert_eq!(Snapshot::of(&server), before);
+    github.received().await;
 }
 
 /// The ways to sign in again, each of which gives the session a new token.
@@ -1645,11 +1867,45 @@ fn pin(
 
 /// The providers `user` can sign in again with, from a session of theirs.
 async fn providers(server: &TestServer, user: &TestUser) -> Vec<SignInProvider> {
+    let JsonFreshSignIn { providers, .. } =
+        serde_json::from_value(fresh(server, user).await).expect("Invalid answer");
+    providers
+}
+
+/// The provider accounts linked to `user`, as the console reads them.
+async fn linked(server: &TestServer, user: &TestUser) -> Value {
+    fresh(server, user)
+        .await
+        .get("linked")
+        .cloned()
+        .unwrap_or_default()
+}
+
+async fn fresh(server: &TestServer, user: &TestUser) -> Value {
     let browser = Browser::signed_in(&server.session(user));
     let resp = send(server, Method::GET, "/v0/auth/fresh", &browser, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    let JsonFreshSignIn { providers } = resp.json().await.expect("Invalid answer");
-    providers
+    resp.json().await.expect("Invalid answer")
+}
+
+async fn unlink(server: &TestServer, provider: &str, browser: &Browser) -> reqwest::Response {
+    let path = format!("/v0/auth/providers/{provider}");
+    send(server, Method::DELETE, &path, browser, None).await
+}
+
+/// The refusal to unlink the account that is the reader's last way in.
+async fn assert_last_way_in(resp: reqwest::Response, provider: &str) {
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let (code, message) = error(resp).await;
+    assert_eq!(code, "last_sign_in_provider");
+    assert!(message.contains(provider), "{message}");
+}
+
+/// The Bencher CLI signed in as `user`.
+fn cli_sign_in(server: &TestServer, user: &TestUser, now: DateTime) -> Browser {
+    let scopes = "user".parse().expect("Invalid scopes");
+    let grant = seed_cli_grant(server, user, &scopes, None, now);
+    Browser::jwt(grant.access_token.as_ref())
 }
 
 async fn assert_fresh_sign_in_needed(resp: reqwest::Response, action: Action) {
@@ -1772,6 +2028,22 @@ fn github_account(id: u64, login: &str, email: &str) -> Vec<(u16, String)> {
                 .to_string(),
         ),
     ]
+}
+
+/// GitHub's `answers` to one sign-in, the first of them, its token exchange, held until released.
+fn held(answers: Vec<(u16, String)>) -> Vec<Answer> {
+    answers
+        .into_iter()
+        .enumerate()
+        .map(|(n, (status, body))| {
+            let headers = if n == 0 {
+                vec![(HOLD, String::new())]
+            } else {
+                Vec::new()
+            };
+            (status, headers, body)
+        })
+        .collect()
 }
 
 /// A clock the test moves, from now.

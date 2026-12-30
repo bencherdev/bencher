@@ -35,7 +35,7 @@ const refused = (
 
 const pinned = (...providers: string[]): Answer<JsonFreshSignIn> => ({
 	ok: true,
-	data: { providers: providers as SignInProvider[] },
+	data: { providers: providers as SignInProvider[], linked: [] },
 });
 
 const emailed: Answer<JsonSignInEmail> = {

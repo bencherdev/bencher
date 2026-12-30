@@ -78,6 +78,7 @@
 	"newer_license_held": "Behalten Sie die Lizenz, die die Organisation hat, oder setzen Sie eine Lizenz, deren Laufzeit danach endet.",
 	"already_a_member": "Ändern Sie die Rolle des Mitglieds auf der Seite Members der Organisation in der Bencher Console, statt es einzuladen.",
 	"last_leader": "Laden Sie zuerst einen weiteren Leader auf der Seite Members der Organisation in der Bencher Console ein, und verlassen Sie dann die Organisation oder ändern Sie die Rolle.",
+	"last_sign_in_provider": "Richten Sie den Abschnitt [`smtp`](/de/docs/reference/server-config/#smtp) der Serverkonfiguration ein, damit Sie sich per E-Mail anmelden können, und heben Sie dann die Verknüpfung des Kontos auf.",
 	"already_claimed": "Bitten Sie einen Leader der Organisation, Sie auf ihrer Seite Members in der Bencher Console einzuladen.",
 	"upload_deleted": "Laden Sie die Datei erneut hoch. Mit der Bencher CLI führen Sie den Lauf erneut aus.",
 	"detached_run_cannot_post": "Beanspruchen Sie das Projekt und verknüpfen Sie sein GitHub-Repository in den Einstellungen des Projekts, oder verbinden Sie es dort erneut. Siehe [verknüpfte Repositorys](/de/docs/guides/github-app/#verknüpfte-repositorys). Andernfalls führen Sie den Lauf ohne [`--detach`](/de/docs/reference/cli/run/#--detach) aus, um aus dem Workflow zu senden.",

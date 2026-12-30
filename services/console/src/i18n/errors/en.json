@@ -78,6 +78,7 @@
 	"newer_license_held": "Keep the license the organization holds, or set a license whose term ends after it.",
 	"already_a_member": "Change the member's role on the organization's Members page in the Bencher Console instead of inviting them.",
 	"last_leader": "Invite another leader on the organization's Members page in the Bencher Console first, then leave or change the role.",
+	"last_sign_in_provider": "Set up the [`smtp`](/docs/reference/server-config/#smtp) section of the server config, so that you can sign in by email, then unlink the account.",
 	"already_claimed": "Ask a leader of the organization to invite you from its Members page in the Bencher Console.",
 	"upload_deleted": "Upload the file again. With the Bencher CLI, run again.",
 	"detached_run_cannot_post": "Claim the project, and link its GitHub repository in the project's settings, or reconnect it there. See [linked repositories](/docs/guides/github-app/#linked-repositories). Otherwise, run without [`--detach`](/docs/reference/cli/run/#--detach) to post from the workflow.",

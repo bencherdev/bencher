@@ -2757,12 +2757,21 @@ export enum SignInProvider {
 	Google = "google",
 }
 
+/** A provider account linked to a user, which signs them in. */
+export interface JsonLinkedAccount {
+	provider: SignInProvider;
+	/** The account, as its owner knows it: the GitHub login or the Google email. */
+	handle: NonEmpty;
+}
+
 /**
  * How the signed-in reader can sign in again: by an email to their address, always, and with
  * each provider pinned to them that the server signs in with.
  */
 export interface JsonFreshSignIn {
 	providers: SignInProvider[];
+	/** Every provider account linked to the reader, whatever the server signs in with. */
+	linked: JsonLinkedAccount[];
 }
 
 /** Where to send the user to link a repository, or to install the GitHub App first. */

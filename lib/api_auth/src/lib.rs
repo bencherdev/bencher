@@ -93,10 +93,12 @@ impl bencher_endpoint::Registrar for Api {
         {
             // Sign in with GitHub or Google
             if http_options {
+                api_description.register(provider::auth_provider_options)?;
                 api_description.register(provider::auth_provider_start_options)?;
                 api_description.register(provider::auth_provider_finish_options)?;
                 api_description.register(provider::auth_fresh_provider_start_options)?;
             }
+            api_description.register(provider::auth_provider_delete)?;
             api_description.register(provider::auth_provider_start_post)?;
             api_description.register(provider::auth_provider_finish_post)?;
             api_description.register(provider::auth_fresh_provider_start_post)?;

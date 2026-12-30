@@ -5,9 +5,9 @@ use bencher_valid::{DateTime, Email, InviteSecret, LinkSecret, NonEmpty, SignInC
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{JsonUser, OrganizationUuid};
 #[cfg(feature = "plus")]
-use crate::{OAuthAuthorizationUuid, SignInProvider};
+use crate::{JsonLinkedAccount, OAuthAuthorizationUuid, SignInProvider};
+use crate::{JsonUser, OrganizationUuid};
 
 crate::typed_uuid::typed_uuid!(PendingSignInUuid);
 
@@ -135,6 +135,9 @@ pub struct JsonSignInAs {
 pub struct JsonFreshSignIn {
     #[cfg(feature = "plus")]
     pub providers: Vec<SignInProvider>,
+    /// Every provider account linked to the reader, whatever the server signs in with.
+    #[cfg(feature = "plus")]
+    pub linked: Vec<JsonLinkedAccount>,
 }
 
 /// A fresh sign-in, which proved the session again and changed nothing else.

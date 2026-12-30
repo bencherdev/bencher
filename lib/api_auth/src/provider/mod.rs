@@ -2,12 +2,15 @@
 //! Sign in with GitHub or Google: a state row that only the browser that started it can finish,
 //! once, a PKCE exchange, and the one rule that links a provider account to a user.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk, SecretBody};
+use bencher_endpoint::{
+    CorsResponse, Delete, Endpoint, Post, ResponseDeleted, ResponseOk, SecretBody,
+};
 use bencher_github_client::GitHubClient;
 use bencher_google_client::GoogleClient;
 use bencher_json::{
-    DateTime, Email, JsonOAuthUrl, JsonProviderFinish, JsonProviderSignIn, JsonProviderStart,
-    NonEmpty, Secret, SignInProvider, SignInRefusal, UserName,
+    DateTime, Email, JsonFreshSignIn, JsonLinkedAccount, JsonOAuthUrl, JsonProviderFinish,
+    JsonProviderSignIn, JsonProviderStart, NonEmpty, Secret, SignInProvider, SignInRefusal,
+    UserName,
 };
 use bencher_schema::{
     auth_conn,
@@ -41,12 +44,85 @@ mod link;
 
 /// One message for every failure of a provider's sign-in, so none tells why.
 const REFUSED: &str = "The sign-in failed";
+const NOT_A_SESSION: &str = "Only a browser session can unlink an account";
 /// The console's page that GitHub sends the reader back to.
 const GITHUB_SIGN_IN_PATH: &str = "/auth/github";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProviderParams {
     pub provider: SignInProvider,
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path = "/v0/auth/providers/{provider}",
+    unpublished = true,
+}]
+pub async fn auth_provider_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<ProviderParams>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Delete.into()]))
+}
+
+/// Unlink a provider account
+///
+/// Unlink the signed-in reader's account at the provider, if one is linked, and nothing else. The
+/// session needs a fresh sign-in. A server that sends no email keeps the last linked account that
+/// it can sign the reader in with.
+#[endpoint {
+    method = DELETE,
+    path = "/v0/auth/providers/{provider}",
+    unpublished = true,
+}]
+pub async fn auth_provider_delete(
+    rqctx: RequestContext<ApiContext>,
+    path_params: Path<ProviderParams>,
+) -> Result<ResponseDeleted, HttpError> {
+    let context = rqctx.context();
+    let ProviderParams { provider } = path_params.into_inner();
+    let auth_user = AuthUser::new(&rqctx).await?;
+    if !auth_user.is_session() {
+        return Err(api_error(ErrorCode::SessionRequired, NOT_A_SESSION));
+    }
+    auth_user.check_fresh_sign_in(context)?;
+
+    let unlinked = write_transaction!(context, |conn| {
+        if !context.messenger.sends_email() {
+            let pins = ProviderPin::of_user(conn, auth_user.id)?;
+            if is_last_way_in(context, &pins, provider) {
+                return Ok(false);
+            }
+        }
+        ProviderPin::unpin(conn, auth_user.id, provider).map(|_unpinned| true)
+    })
+    .map_err(|e: diesel::result::Error| {
+        issue_error(
+            "Failed to unlink an account",
+            "Failed to unlink a provider account:",
+            e,
+        )
+    })?;
+    if unlinked {
+        Ok(Delete::auth_response_deleted())
+    } else {
+        Err(api_error(
+            ErrorCode::LastSignInProvider,
+            format!(
+                "This server sends no email, so {} is the only way to sign in to this account",
+                provider.name()
+            ),
+        ))
+    }
+}
+
+/// Whether the account at `provider` is the only one of `pins` that the server has a client to
+/// sign in with. The license does not count, since one that lapsed can come back.
+fn is_last_way_in(context: &ApiContext, pins: &[ProviderPin], provider: SignInProvider) -> bool {
+    pins.iter()
+        .map(|pin| pin.provider)
+        .filter(|pinned| Client::configured(context, *pinned).is_some())
+        .eq([provider])
 }
 
 #[endpoint {
@@ -328,25 +404,35 @@ async fn prove_again(
     Ok(response)
 }
 
-/// The providers pinned to the reader that this server signs in with.
-pub(crate) async fn pinned(
+/// The providers pinned to the reader that this server signs in with, and every account pinned to
+/// them.
+pub(crate) async fn fresh_sign_in(
     context: &ApiContext,
     auth_user: &AuthUser,
-) -> Result<Vec<SignInProvider>, HttpError> {
-    let pinned = ProviderPin::providers_of(auth_conn!(context), auth_user.id).map_err(|e| {
+) -> Result<JsonFreshSignIn, HttpError> {
+    let pins = ProviderPin::of_user(auth_conn!(context), auth_user.id).map_err(|e| {
         issue_error(
             "Failed to read the pinned providers",
             "Failed to read the providers pinned to a user:",
             e,
         )
     })?;
-    if pinned.is_empty() || !is_licensed(context).await? {
-        return Ok(Vec::new());
-    }
-    Ok(pinned
+    let providers = if pins.is_empty() || !is_licensed(context).await? {
+        Vec::new()
+    } else {
+        pins.iter()
+            .map(|pin| pin.provider)
+            .filter(|provider| Client::configured(context, *provider).is_some())
+            .collect()
+    };
+    let linked = pins
         .into_iter()
-        .filter(|provider| Client::configured(context, *provider).is_some())
-        .collect())
+        .map(|pin| JsonLinkedAccount {
+            provider: pin.provider,
+            handle: pin.handle,
+        })
+        .collect();
+    Ok(JsonFreshSignIn { providers, linked })
 }
 
 /// The one refusal of a provider's sign-in, whatever failed.

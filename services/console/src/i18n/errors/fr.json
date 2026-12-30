@@ -78,6 +78,7 @@
 	"newer_license_held": "Gardez la licence que détient l'organisation, ou définissez une licence dont la durée se termine après la sienne.",
 	"already_a_member": "Modifiez le rôle du membre sur la page Members de l'organisation dans la Console Bencher au lieu de l'inviter.",
 	"last_leader": "Invitez d'abord un autre leader sur la page Members de l'organisation dans la Console Bencher, puis quittez l'organisation ou changez de rôle.",
+	"last_sign_in_provider": "Configurez la section [`smtp`](/fr/docs/reference/server-config/#smtp) de la configuration du serveur pour pouvoir vous connecter par e-mail, puis dissociez le compte.",
 	"already_claimed": "Demandez à un leader de l'organisation de vous inviter depuis sa page Members dans la Console Bencher.",
 	"upload_deleted": "Téléversez de nouveau le fichier. Avec le CLI Bencher, relancez.",
 	"detached_run_cannot_post": "Revendiquez le projet, et liez son dépôt GitHub dans les paramètres du projet, ou reconnectez-le à cet endroit. Consultez [dépôts liés](/fr/docs/guides/github-app/#dépôts-liés). Sinon, exécutez sans [`--detach`](/fr/docs/reference/cli/run/#--detach) pour publier depuis le workflow.",

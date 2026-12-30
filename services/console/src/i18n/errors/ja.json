@@ -78,6 +78,7 @@
 	"newer_license_held": "組織が保持しているライセンスをそのまま使うか、期間がそれより後に終わるライセンスを設定してください。",
 	"already_a_member": "招待する代わりに、Bencher Consoleの組織のMembersページでメンバーのロールを変更してください。",
 	"last_leader": "先にBencher Consoleの組織のMembersページで別のリーダーを招待してから、組織を離れるかロールを変更してください。",
+	"last_sign_in_provider": "サーバー設定の[`smtp`](/ja/docs/reference/server-config/#smtp)セクションを設定してメールでサインインできるようにしてから、アカウントのリンクを解除してください。",
 	"already_claimed": "組織のリーダーに、Bencher Consoleの組織のMembersページからあなたを招待するよう依頼してください。",
 	"upload_deleted": "ファイルをもう一度アップロードしてください。Bencher CLIでは、もう一度実行してください。",
 	"detached_run_cannot_post": "プロジェクトを取得し、プロジェクトの設定でそのGitHubリポジトリをリンクするか、そこで再接続してください。[リンクされたリポジトリ](/ja/docs/guides/github-app/#リンクされたリポジトリ)を参照してください。それ以外の場合は、[`--detach`](/ja/docs/reference/cli/run/#--detach)なしで実行してワークフローから投稿してください。",

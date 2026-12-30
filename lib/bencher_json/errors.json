@@ -634,6 +634,14 @@
       "cause": "The organization's last leader cannot leave or lose the role."
     },
     {
+      "code": "last_sign_in_provider",
+      "raised_by": [
+        "api"
+      ],
+      "status": 409,
+      "cause": "The server sends no email, so the linked account is the only way that the user can sign in."
+    },
+    {
       "code": "already_claimed",
       "raised_by": [
         "api"

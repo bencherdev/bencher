@@ -78,6 +78,7 @@
 	"The organization holds a license whose term ends after this one's.": "该组织持有一个许可证，其期限晚于此许可证结束。",
 	"The email already belongs to a member of the organization.": "该电子邮件已属于该组织的一名成员。",
 	"The organization's last leader cannot leave or lose the role.": "组织的最后一位 Leader 不能离开或失去该角色。",
+	"The server sends no email, so the linked account is the only way that the user can sign in.": "服务器不发送电子邮件，因此关联的账户是用户唯一的登录方式。",
 	"The organization has already been claimed.": "该组织已被认领。",
 	"The upload's bytes were deleted before it finished. Upload the file again.": "上传的字节在其完成前被删除。请重新上传该文件。",
 	"The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.": "服务器无法发布分离运行的检查和拉取请求评论：该项目未被认领，没有关联的仓库，或者其关联已断开或指向另一个仓库。",

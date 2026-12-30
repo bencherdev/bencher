@@ -78,6 +78,7 @@
 	"The organization holds a license whose term ends after this one's.": "組織は、期間がこのライセンスより後に終わるライセンスを保持しています。",
 	"The email already belongs to a member of the organization.": "このメールアドレスは既に組織のメンバーのものです。",
 	"The organization's last leader cannot leave or lose the role.": "組織の最後のリーダーは、組織を離れることもロールを失うこともできません。",
+	"The server sends no email, so the linked account is the only way that the user can sign in.": "サーバーはメールを送信しないため、リンクされたアカウントがユーザーの唯一のサインイン手段です。",
 	"The organization has already been claimed.": "組織は既に取得されています。",
 	"The upload's bytes were deleted before it finished. Upload the file again.": "アップロードのバイトが完了前に削除されました。ファイルをもう一度アップロードしてください。",
 	"The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.": "サーバーはデタッチした実行のチェックとプルリクエストのコメントを投稿できません: プロジェクトが取得されていないか、リンクされたリポジトリがないか、リンクが切断されているか別のリポジトリを指しています。",
