@@ -547,15 +547,72 @@ fn error_id(readable: &str) -> Option<&str> {
         .and_then(|(_, id)| id.lines().next())
 }
 
+/// The runtime of a test that catches the events for Sentry, which are of its own thread alone.
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to build the runtime")
+}
+
+/// Send a request that Stripe fails, in the way that `failure` names. The answer holds nothing
+/// private, and the log and exactly 1 event for Sentry hold each of the `causes`.
+fn assert_keeps_the_cause(
+    runtime: &tokio::runtime::Runtime,
+    cloud: &Cloud,
+    case: &Case,
+    causes: &[&str],
+    failure: &str,
+) {
+    let name = format!("{failure}: {} {}", case.method, case.path);
+    let logged = cloud.log.lines().len();
+    let mut answer = None;
+    let events = sentry::test::with_captured_events(|| {
+        answer = Some(runtime.block_on(cloud.send(case)));
+    });
+
+    let (status, body) = answer.expect("No answer");
+    assert_eq!(status, case.status, "{name}: {body}");
+    assert!(
+        body.contains(&format!("\"{}\"", case.code)),
+        "{name}: {body}"
+    );
+    let readable = readable(&body);
+    for private in cloud.private() {
+        assert!(
+            !readable.contains(&private),
+            "{name} holds {private}: {readable}"
+        );
+    }
+    let has_cause = |text: &str| causes.iter().all(|cause| text.contains(cause));
+    let id = error_id(&readable);
+    assert_eq!(
+        id.is_some(),
+        status == StatusCode::INTERNAL_SERVER_ERROR,
+        "{name}: {body}"
+    );
+    let log = cloud.log.lines().split_off(logged);
+    assert!(
+        log.iter()
+            .any(|line| has_cause(line) && line.contains(id.unwrap_or_default())),
+        "{name}: {log:?}"
+    );
+    let with_cause = events
+        .iter()
+        .filter(|event| {
+            let mut values = event.exception.iter().filter_map(|e| e.value.as_deref());
+            values.any(has_cause)
+        })
+        .count();
+    assert_eq!(with_cause, 1, "{name}: {events:?}");
+}
+
 // Fails if the answer to a request that Stripe fails, or its link for a new issue, holds an ID, an
 // email, a name, or an address, if its status or its code changes, if an internal error has no
 // error ID, or if the log or exactly 1 event for Sentry does not hold the cause.
 #[test]
 fn a_failed_request_to_stripe_keeps_its_cause_to_the_log() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("Failed to build the runtime");
+    let runtime = runtime();
     for failure in [
         Failure::TwoCustomers,
         Failure::RefusedCard,
@@ -573,48 +630,58 @@ fn a_failed_request_to_stripe_keeps_its_cause_to_the_log() {
             cloud.cases()
         };
         for case in cases {
-            let name = format!("{failure:?}: {} {}", case.method, case.path);
-            let logged = cloud.log.lines().len();
-            let mut answer = None;
-            let events = sentry::test::with_captured_events(|| {
-                answer = Some(runtime.block_on(cloud.send(&case)));
-            });
-
-            let (status, body) = answer.expect("No answer");
-            assert_eq!(status, case.status, "{name}: {body}");
-            assert!(
-                body.contains(&format!("\"{}\"", case.code)),
-                "{name}: {body}"
+            assert_keeps_the_cause(
+                &runtime,
+                &cloud,
+                &case,
+                failure.cause(),
+                &format!("{failure:?}"),
             );
-            let readable = readable(&body);
-            for private in cloud.private() {
-                assert!(
-                    !readable.contains(&private),
-                    "{name} holds {private}: {readable}"
-                );
-            }
-            let has_cause = |text: &str| failure.cause().iter().all(|cause| text.contains(cause));
-            let id = error_id(&readable);
-            assert_eq!(
-                id.is_some(),
-                status == StatusCode::INTERNAL_SERVER_ERROR,
-                "{name}: {body}"
-            );
-            let log = cloud.log.lines().split_off(logged);
-            assert!(
-                log.iter()
-                    .any(|line| has_cause(line) && line.contains(id.unwrap_or_default())),
-                "{name}: {log:?}"
-            );
-            let with_cause = events
-                .iter()
-                .filter(|event| {
-                    let mut values = event.exception.iter().filter_map(|e| e.value.as_deref());
-                    values.any(has_cause)
-                })
-                .count();
-            assert_eq!(with_cause, 1, "{name}: {events:?}");
         }
+    }
+}
+
+// The first request to Stripe hides these 2 in the test above, so here Stripe fails only 1 request.
+// Fails if the answer holds what Stripe says or the ID of the session, or if the log or exactly 1
+// event for Sentry does not hold the cause.
+#[test]
+fn a_failed_trial_read_or_session_end_keeps_its_cause_to_the_log() {
+    const EXPIRE: &str = "/v1/checkout/sessions/cs_private/expire";
+    const BROKEN: &str = "Stripe is broken";
+    let runtime = runtime();
+    let stub = runtime.block_on(StripeStub::new(StubObjects::default()));
+    let mut open = stub::session(CHECKOUT, SUBSCRIPTION);
+    open["status"] = json!("open");
+    open["payment_status"] = json!("unpaid");
+    open["subscription"] = Value::Null;
+    stub.set_session(open);
+    let cloud = runtime.block_on(Cloud::new(&stub));
+
+    let unavailable = (StatusCode::SERVICE_UNAVAILABLE, "billing_unavailable");
+    let authorization = |setup| format!("/v0/oauth/authorizations/{setup}");
+    let trial = Case::new(
+        Method::GET,
+        format!("{}/setup", authorization(cloud.setup)),
+        Value::Null,
+        unavailable,
+    );
+    // A press on Free ends the session that the setup has
+    let mut free = private_project(&cloud.free);
+    free["visibility"] = json!("public");
+    let end = Case::new(
+        Method::POST,
+        authorization(cloud.checkouts[0]),
+        json!({ "approve": true, "setup": free }),
+        unavailable,
+    );
+    for (failure, broken, request, cause) in [
+        ("the trial", ("GET", "/v1/customers", 500), &trial, BROKEN),
+        ("the end", ("POST", EXPIRE, 500), &end, BROKEN),
+        // The session is still open, and the cause names it
+        ("the refused end", ("POST", EXPIRE, 400), &end, CHECKOUT),
+    ] {
+        stub.set_broken(Some(broken));
+        assert_keeps_the_cause(&runtime, &cloud, request, &[cause], failure);
     }
 }
 

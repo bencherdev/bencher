@@ -881,11 +881,12 @@ async fn a_setup_takes_only_the_new_token_after_a_fresh_sign_in() {
     redeem(&world, &second).await;
 }
 
-// Kills a read, an approval, or a new code that counts toward the limit of the person's keys, that
-// counts twice, or that counts toward nobody.
+// Kills a read, an approval, a new code, or a press that leads to a checkout that counts toward the
+// limit of the person's keys, that counts twice, or that counts toward nobody.
 #[tokio::test]
 async fn each_request_of_the_page_counts_toward_the_limit_of_sessions() {
-    let world = world(&[]).await;
+    let stub = stripe(vec![]).await;
+    let world = World::cloud(&[], &stub).await;
     let org = world.org("Ada Org").await;
     let choice = new(WIDGETS, &org, WIDGETS_NAME, "public");
     let uuid = world.propose(&proposal(&[origin(WIDGETS)])).await;
@@ -911,6 +912,13 @@ async fn each_request_of_the_page_counts_toward_the_limit_of_sessions() {
     assert_eq!(counted(), [keys, sessions + 2], "the approval");
     json(ask(&world, uuid, &world.ada).await).await;
     assert_eq!(counted(), [keys, sessions + 3], "a new code");
+
+    let choice = new(WIDGETS, &org, WIDGETS_NAME, "private");
+    let choice = with(choice, "pro", json!(true));
+    let uuid = world.propose(&proposal(&[origin(WIDGETS)])).await;
+    json(press(&world, uuid, &world.ada, &choice).await).await;
+    assert_eq!(state(&world, uuid).await, "checkout");
+    assert_eq!(counted(), [keys, sessions + 4], "a press to a checkout");
 }
 
 // Kills a refused setup that counts as a guess at a code, and a used code that anyone can send for
