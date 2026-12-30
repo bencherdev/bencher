@@ -1342,7 +1342,7 @@ fn all_scenarios() -> Vec<Scenario> {
                 assert_job_succeeded(output, MARKER)?;
                 assert_flushed_before(output, "Booting VM")?;
                 anyhow::ensure!(
-                    !vmm_reported_an_error(output)
+                    vmm_error(output).is_none()
                         && vmm_exit_status(output).as_deref() == Some("exit status: 0"),
                     "Expected Firecracker to exit 0 without an error.\nstderr: {}",
                     output.stderr
@@ -1775,8 +1775,8 @@ CMD ["sh", "-c", "dmesg | grep -E 'serio: i8042 KBD port|input: AT .* keyboard' 
         Scenario {
             name: "a_configuration_firecracker_refuses_fails_the_job_plainly",
             description: "A VM configuration Firecracker refuses fails the Job at once, saying so and with Firecracker's own error",
-            // Firecracker boots at most 32 vCPUs, which the runner does not check.
-            extra_args: &["--timeout", "20", "--vcpus", "64"],
+            // No kernel fits in 1 MiB, which the runner does not check.
+            extra_args: &["--timeout", "20", "--memory", "1"],
             control_marker: Some(MARKER),
             validate: |output| {
                 let error = runner_error(output).unwrap_or_default();
@@ -1785,9 +1785,9 @@ CMD ["sh", "-c", "dmesg | grep -E 'serio: i8042 KBD port|input: AT .* keyboard' 
                     .and_then(|metrics| metrics.get("timed_out")?.as_bool());
                 anyhow::ensure!(
                     output.exit_code == 1
-                        && error.contains("exited (exit status: 1) before it booted the VM")
+                        && error.contains("before it booted the VM")
                         && error.contains("refused the VM's configuration")
-                        && error.contains("TooManyVcpus")
+                        && vmm_error(output).is_some_and(|refusal| error.ends_with(&refusal))
                         && timed_out == Some(false)
                         && guest_printed(output, MARKER) == 0,
                     "Expected the run to fail at once on Firecracker's refusal, naming it, got exit code {}.\nstdout: {}\nstderr: {}",
@@ -1954,7 +1954,7 @@ CMD ["sh", "-c", "echo triple > /sys/kernel/reboot/type && printf '%s_%s\\n' REB
             validate: |output| {
                 assert_job_succeeded(output, "REBOOT_triple")?;
                 anyhow::ensure!(
-                    vmm_reported_an_error(output)
+                    vmm_error(output).is_some()
                         && vmm_exit_status(output).is_some_and(|status| status != "exit status: 0"),
                     "Expected Firecracker to stop with an error.\nstderr: {}",
                     output.stderr
@@ -4671,9 +4671,12 @@ fn run_metrics(output: &ScenarioOutput) -> impl Iterator<Item = Record> + '_ {
     records_with(&output.stderr, "Run metrics")
 }
 
-fn vmm_reported_an_error(output: &ScenarioOutput) -> bool {
+/// The error that Firecracker ended with, in its own words.
+fn vmm_error(output: &ScenarioOutput) -> Option<String> {
     records_with(&output.stderr, "VMM stderr")
-        .any(|record| text(&record, "line").is_some_and(|line| line.starts_with("Error")))
+        .filter_map(|record| text(&record, "line").map(str::to_owned))
+        .filter(|line| line.starts_with("Error"))
+        .last()
 }
 
 fn vmm_exit_status(output: &ScenarioOutput) -> Option<String> {
