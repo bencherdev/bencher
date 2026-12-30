@@ -263,11 +263,17 @@ pub fn install_crypto_provider() {
 /// The RSA key of a test's GitHub App, the same one on every call: the private key as a PKCS#8 PEM,
 /// and the public key as PKCS#1 DER. A test that needs two keys takes a [`fresh_key`].
 pub fn app_key() -> (Secret, Vec<u8>) {
-    const KEY: &str = include_str!("../../../lib/bencher_token/src/test/oauth_signing_key.pem");
-    let private: String = KEY.lines().filter(|line| !line.starts_with('-')).collect();
+    fixed_key(include_str!(
+        "../../../lib/bencher_token/src/test/oauth_signing_key.pem"
+    ))
+}
+
+/// The key of a PKCS#8 PEM, in the forms of [`app_key`].
+fn fixed_key(pem: &str) -> (Secret, Vec<u8>) {
+    let private: String = pem.lines().filter(|line| !line.starts_with('-')).collect();
     let key_pair = KeyPair::from_pkcs8(&STANDARD.decode(private).unwrap()).unwrap();
     (
-        KEY.parse().unwrap(),
+        pem.parse().unwrap(),
         key_pair.public_key().as_ref().to_vec(),
     )
 }
@@ -286,6 +292,18 @@ pub(crate) fn fresh_key() -> (Secret, Vec<u8>) {
     )
 }
 
+/// A key that this process has not given to an issuer before, in the forms of [`app_key`]: the next
+/// of a list of fixed ones, since a new key takes much of the time of a test, and a [`fresh_key`]
+/// for each issuer after those.
+fn issuer_key() -> (Secret, Vec<u8>) {
+    const KEYS: &str = include_str!("test/issuer_keys.pem");
+    const END: &str = "-----END PRIVATE KEY-----\n";
+    static GIVEN: AtomicUsize = AtomicUsize::new(0);
+    KEYS.split_inclusive(END)
+        .nth(GIVEN.fetch_add(1, Ordering::Relaxed))
+        .map_or_else(fresh_key, fixed_key)
+}
+
 /// A key of GitHub's token issuer for Actions, and the tokens that it signs.
 pub struct Issuer {
     kid: &'static str,
@@ -296,7 +314,7 @@ pub struct Issuer {
 impl Issuer {
     /// Each issuer has a key of its own, even with the `kid` of another.
     pub fn new(kid: &'static str) -> Self {
-        let (private, public) = fresh_key();
+        let (private, public) = issuer_key();
         let key = EncodingKey::from_rsa_pem(private.as_ref().as_bytes()).unwrap();
         Self { kid, key, public }
     }
