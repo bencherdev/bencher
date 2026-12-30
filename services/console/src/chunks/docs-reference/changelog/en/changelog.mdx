@@ -51,6 +51,7 @@
 - The API server now takes up to 256 requests at once from 1 IP address, and 512 in all, whose body is still on its way. The next one gets the status 503 and the error code [`server_busy`](/docs/reference/errors/server_busy/), and the `bencher` CLI sends it again on its own
 - An upload to the registry whose body stalls, or that is refused for these limits, now keeps its upload session, so the client can send the request again
 - The `bencher` CLI now sends a request again when the API server answers it with `upload_stalled`
+- A user can now unlink a GitHub or Google account in Profile, under Linked accounts. The next sign-in with that account needs a proof of the email first, as for an account that was never linked. A Bencher Self-Hosted server without [`smtp`](/docs/reference/server-config/#smtp) keeps the last account that a user can sign in with
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

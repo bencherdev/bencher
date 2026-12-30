@@ -58,7 +58,10 @@ test("a session that ended clears the hint and the cache and asks for a sign in 
 	allowErrors,
 	newContext,
 }) => {
-	allowErrors(/^401 GET \/api\/v0\/users\/[^/?]+(\/tokens)?(\?|$)/);
+	allowErrors(
+		/^401 GET \/api\/v0\/users\/[^/?]+(\/tokens)?(\?|$)/,
+		/^401 GET \/api\/v0\/auth\/fresh$/,
+	);
 	const reader = await createReader();
 	const page = await (
 		await newContext({ storageState: signedIn(reader) })

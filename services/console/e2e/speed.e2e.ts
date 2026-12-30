@@ -588,14 +588,14 @@ const firstPage = (list: string, after = "") =>
 const ACCOUNT = `/console/users/${seed.member.user.slug}`;
 
 // Kills a Profile that waits for the API to paint the reader's own account,
-// asks for more than the account and its legacy tokens, chains a second
-// round, or shifts as they arrive.
+// asks for more than the account, its legacy tokens, and its linked accounts,
+// chains a second round, or shifts as they arrive.
 test("a cold load of Profile holds the speed ceilings", async ({ page }) => {
-	// The form paints from the stored reader, so ready is once both answers land.
+	// The form paints from the stored reader, so ready is once every answer lands.
 	const cost = await accountColdLoad(
 		page,
 		`${ACCOUNT}/settings`,
-		[USER, `${USER}/tokens?per_page=1`],
+		[USER, `${USER}/tokens?per_page=1`, `${RELAY}/v0/auth/fresh`],
 		() =>
 			expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
 				seed.member.user.name,

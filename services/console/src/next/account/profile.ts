@@ -1,4 +1,9 @@
-import type { AlertDigest, JsonUser, UsageAlert } from "../../types/bencher";
+import type {
+	AlertDigest,
+	JsonFreshSignIn,
+	JsonUser,
+	UsageAlert,
+} from "../../types/bencher";
 import { type Api, ApiError } from "../api";
 import { messageOf } from "../apiMessage";
 
@@ -12,6 +17,15 @@ export const legacyTokensQuery = (api: Api, user: string) => ({
 		);
 		return Number(headers.get("X-Total-Count")) || 0;
 	},
+});
+
+/** The provider accounts linked to the reader, whose session the API reads. */
+export const linkedAccountsQuery = (api: Api) => ({
+	queryKey: ["account", "linked"],
+	queryFn: async ({ signal }: { signal: AbortSignal }) =>
+		// A server built without the providers answers none.
+		(await api.get<Partial<JsonFreshSignIn>>("/v0/auth/fresh", signal)).data
+			.linked ?? [],
 });
 
 export const legacyTokens = (count: number) =>
