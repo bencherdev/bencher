@@ -4,7 +4,7 @@ import type {
 	JsonLinkedRepository,
 	JsonProject,
 } from "../src/types/bencher";
-import { createProject } from "./api";
+import { createProject, createReader } from "./api";
 import { axeInBothThemes } from "./axe";
 import {
 	consolePath,
@@ -21,6 +21,7 @@ import {
 	RELAY,
 } from "./fixtures";
 import { finishGitHub, startGitHub } from "./github";
+import { setUpProject } from "./init";
 
 const { hashbrown } = seed.projects;
 
@@ -211,8 +212,12 @@ test.describe("as the project's Maintainer", () => {
 		// The cache persists to IndexedDB a moment after it changes.
 		await settle(page, 1_500);
 		const kept = await stored(page);
-		// The cache saved the page's link, so its store is no empty check.
-		expect(kept).toContain(JSON.stringify(["console", "github", project.slug]));
+		// The cache saved the project, so its store is no empty check. A reload reads
+		// the link and the CI access again.
+		expect(kept).toContain(
+			JSON.stringify(["console", "project", project.slug]),
+		);
+		expect(kept).not.toMatch(/"console","(github|ci|setup-steps)"/);
 		expect(kept).not.toContain(GRANT);
 		expect(kept).not.toContain(CODE);
 
@@ -295,7 +300,7 @@ test.describe("as the project's Maintainer", () => {
 		await expect(
 			page.getByRole("heading", { level: 1, name: "Connections" }),
 		).toBeVisible();
-		await expect(card(page)).toContainText("This server has no GitHub App");
+		await expect(card(page)).toContainText("CI access");
 	});
 
 	// Kills a return page that leaves GitHub's code and state in its URL for
@@ -344,18 +349,76 @@ test.describe("as the project's Maintainer", () => {
 		});
 	}
 
-	// Kills a server with no app drawn as a project with no link, which offers
-	// a Link repository the API would refuse.
-	test("a server with no GitHub App says so, with no action", async ({
+	// Kills a server with no app drawn as one that has it, which offers a Link
+	// repository the API would refuse, and a card that such a refusal empties.
+	test("a server with no GitHub App has the CI access, and nothing to link", async ({
 		allowErrors,
 		page,
 	}) => {
 		allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 		await page.goto(consolePath(hashbrown.slug, "connections"));
-		await expect(card(page)).toContainText(
-			"This server has no GitHub App, so a project cannot link a GitHub repository.",
-		);
+		await expect(card(page).getByRole("term")).toHaveText([
+			"Repository",
+			"CI access",
+		]);
+		await expect(card(page).getByRole("definition")).toHaveText([
+			"None",
+			"None",
+		]);
 		await expect(card(page).getByRole("button")).toHaveCount(0);
+	});
+
+	// Kills a card that the API's own answer for a setup does not fit, and an
+	// offer that would make a GitLab setup the one of a GitHub repository.
+	test("a setup on GitLab has a link of its own, and no CI access to grant", async ({
+		newContext,
+		request,
+	}) => {
+		// A setup connects the CLI to the account, which the member's own tests would see.
+		const page = await (
+			await newContext({ storageState: signedIn(await createReader()) })
+		).newPage();
+		const slug = await setUpProject(page, request);
+		await fakeGitHub(page, { slug } as JsonProject);
+		// The setup page, which asks again and again, is over.
+		await page.goto("about:blank");
+		const reads: string[] = [];
+		page.on("request", (sent) => {
+			const { pathname } = new URL(sent.url());
+			if (/\/projects\/[^/]+\/(github|ci|setup.*)$/.test(pathname)) {
+				reads.push(pathname.replace(/.*\/projects\/[^/]+/, ""));
+			}
+		});
+		await page.goto(consolePath(slug, "connections"));
+		await expect(card(page).getByRole("term")).toHaveText([
+			"Repository",
+			"CI access",
+		]);
+		await expect(card(page).getByRole("button")).toHaveText([
+			"Link repository",
+		]);
+		await settle(page);
+		expect(reads.sort()).toEqual(["/ci", "/github", "/setup/steps"]);
+	});
+
+	// Kills a card whose code did not come, and that waits for it for good.
+	test("a card whose code does not load says so, and Retry loads it", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(
+			/^404 GET \/api\/v0\/projects\/hashbrown\/github$/,
+			/GitHubCard\./,
+		);
+		const code = /\/GitHubCard\.[^/]+\.js$/;
+		await page.route(code, (route) => route.abort());
+		await page.goto(consolePath(hashbrown.slug, "connections"));
+		await expect(card(page).getByRole("alert")).toContainText(
+			"GitHub did not load",
+		);
+		await page.unroute(code);
+		await card(page).getByRole("button", { name: "Retry" }).click();
+		await expect(card(page)).toContainText("CI access");
 	});
 
 	// Kills a rail with no Connections, and one that leaves the app for it.
@@ -378,7 +441,7 @@ test.describe("as the project's Maintainer", () => {
 		await expect(
 			page.getByRole("heading", { level: 1, name: "Connections" }),
 		).toBeVisible();
-		await expect(card(page)).toContainText("This server has no GitHub App");
+		await expect(card(page)).toContainText("CI access");
 		expect(
 			await page.evaluate(
 				() => (window as Window & { stayed?: boolean }).stayed,
@@ -445,7 +508,11 @@ test.describe("as a reader who is a member of nothing", () => {
 		allowErrors,
 		page,
 	}) => {
-		allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
+		// The reads start beside the one that says what the reader may do.
+		allowErrors(
+			/^404 GET \/api\/v0\/projects\/hashbrown\/github$/,
+			/^403 GET \/api\/v0\/projects\/hashbrown\/(ci|setup\/steps)$/,
+		);
 		await page.goto(consolePath(hashbrown.slug, "connections"));
 		await expect(card(page)).toBeVisible();
 		await expect(page.getByText("Read only", { exact: true })).toBeVisible();

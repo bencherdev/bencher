@@ -116,7 +116,7 @@
 	},
 	"connectionsColdLoad": {
 		"apiAnswersBeforePaint": 0,
-		"apiRequests": 2,
+		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
 		"jsBytes": 65602,
@@ -172,7 +172,7 @@
 	},
 	"githubReturnColdLoad": {
 		"apiAnswersBeforePaint": 0,
-		"apiRequests": 3,
+		"apiRequests": 5,
 		"apiRounds": 2,
 		"cls": 0,
 		"jsBytes": 66587,

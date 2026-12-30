@@ -65,7 +65,10 @@ export const giveAccess = async (
 };
 
 /** One that no job uses ends by its expiration, with no other sign of it. */
-const isLive = (access: JsonCiAccess | undefined, now: number) =>
+export const isLive = (
+	access: Pick<JsonCiAccess, "ended" | "expiration"> | undefined,
+	now: number,
+) =>
 	access !== undefined &&
 	access.ended === undefined &&
 	(access.expiration === undefined || Date.parse(access.expiration) > now);

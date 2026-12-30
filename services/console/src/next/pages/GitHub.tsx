@@ -2,13 +2,12 @@ import Banner from "@bencherdev/ui/Banner";
 import Heading from "@bencherdev/ui/Heading";
 import Skeleton from "@bencherdev/ui/Skeleton";
 import { useNavigate } from "@solidjs/router";
-import { useQueryClient } from "@tanstack/solid-query";
 import { Show, createSignal, lazy, onMount } from "solid-js";
 import type { JsonGitHubRepositories } from "../../types/bencher";
 import { useAccount } from "../account/context";
 import { takeGitHubReturn } from "../astro/githubReturn";
 import { PROJECTS_PATH, connectionsPath } from "../paths";
-import { githubQuery, hold } from "../settings/Connections";
+import { hold } from "../settings/Connections";
 import { tripOf } from "../setup/trip";
 import { failureOf } from "./Settings";
 
@@ -25,7 +24,6 @@ const FAILED = "Bencher did not read your GitHub repositories";
 const GitHub = () => {
 	const { api } = useAccount();
 	const navigate = useNavigate();
-	const client = useQueryClient();
 	const { code, state, action } = takeGitHubReturn();
 	const trip = tripOf(state);
 	const isSetup = trip?.setup || (action === "request" && !trip);
@@ -48,10 +46,6 @@ const GitHub = () => {
 				{ code, state },
 			);
 			hold(data);
-			// What the cache holds of the link predates the trip to GitHub.
-			client.invalidateQueries({
-				queryKey: githubQuery(api, data.project).queryKey,
-			});
 			navigate(connectionsPath(data.project), {
 				replace: true,
 				resolve: false,

@@ -3,7 +3,6 @@ import Button from "@bencherdev/ui/Button";
 import ButtonLink from "@bencherdev/ui/ButtonLink";
 import Skeleton from "@bencherdev/ui/Skeleton";
 import { useNavigate } from "@solidjs/router";
-import { useQueryClient } from "@tanstack/solid-query";
 import { Show, createSignal, onMount } from "solid-js";
 import type {
 	JsonGitHubRepositories,
@@ -13,7 +12,6 @@ import { useAccount } from "../account/context";
 import { ApiError } from "../api";
 import { failureOf as refusalOf } from "../pages/Settings";
 import { connectionsPath, projectPath } from "../paths";
-import { githubQuery } from "../settings/Connections";
 import { keepAnswer } from "./answer";
 import { NO_ANSWER, isAnswered } from "./failure";
 import { away, startTrip, takeLeft } from "./left";
@@ -51,7 +49,6 @@ const SetupReturn = (props: {
 }) => {
 	const { api } = useAccount();
 	const navigate = useNavigate();
-	const client = useQueryClient();
 	const { code, action, failed } = props;
 	const left = takeLeft();
 	const isRequest = action === "request";
@@ -115,8 +112,6 @@ const SetupReturn = (props: {
 				press: isSpent(error) ? restart(project) : link(project, granted),
 			});
 		}
-		// What the cache holds of the link predates this press.
-		client.invalidateQueries({ queryKey: githubQuery(api, project).queryKey });
 	};
 
 	/** Link the setup's own repository, and no other one. The setup page says why it did not. */
