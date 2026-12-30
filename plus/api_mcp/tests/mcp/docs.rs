@@ -555,8 +555,6 @@ async fn docs_are_read_at_the_internal_address_and_named_at_the_public_one() {
     assert!(!error.contains(&closed.port().to_string()), "{error}");
 }
 
-/// The host of a console that `NO_PROXY` does not name, where it names the API server's.
-const PROXIED_HOST: &str = "localhost";
 const BEHIND_A_PROXY: &str = "BENCHER_TEST_BEHIND_A_PROXY";
 
 // Kills an internal address sent to a proxy, which cannot resolve it, and a `console_url` that no
@@ -573,6 +571,7 @@ async fn only_the_internal_address_is_read_with_no_proxy() {
             "http_proxy",
             "ALL_PROXY",
             "all_proxy",
+            "NO_PROXY",
             "no_proxy",
             "REQUEST_METHOD",
         ] {
@@ -581,8 +580,8 @@ async fn only_the_internal_address_is_read_with_no_proxy() {
         command
             .args(["--exact", "docs::behind_a_proxy", "--nocapture"])
             .env("HTTP_PROXY", proxy_url)
-            .env("NO_PROXY", "127.0.0.1")
             .env(BEHIND_A_PROXY, "true")
+            .stderr(std::process::Stdio::inherit())
             .output()
             .expect("Failed to run the test binary")
     })
@@ -595,7 +594,7 @@ async fn only_the_internal_address_is_read_with_no_proxy() {
     let requests = proxy.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert!(
-        requests[0].starts_with(&format!("GET http://{PROXIED_HOST}:")),
+        requests[0].starts_with("GET http://127.0.0.1:"),
         "{requests:?}"
     );
 }
@@ -607,12 +606,10 @@ async fn behind_a_proxy() {
         return;
     }
     let console = Console::start(docs()).await;
-    let mut url = console.url();
-    url.set_host(Some(PROXIED_HOST)).expect("Invalid host");
     let read = json!({"url": "/docs/concepts/thresholds/"});
 
     let server = TestServer::new_with_options(TestServerOptions {
-        internal_console_url: Some(url.clone()),
+        internal_console_url: Some(console.url()),
         ..TestServerOptions::default()
     })
     .await;
@@ -621,7 +618,7 @@ async fn behind_a_proxy() {
 
     // The proxy has no such page, so the answer is its own.
     let server = TestServer::new_with_options(TestServerOptions {
-        console_url: Some(url),
+        console_url: Some(console.url()),
         ..TestServerOptions::default()
     })
     .await;

@@ -2036,7 +2036,7 @@ mod tests {
     use std::num::NonZeroU64;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use bencher_json::DateTime;
     use bytes::Bytes;
@@ -2050,8 +2050,8 @@ mod tests {
         Digest, ListReferrersResult, ListTagsResult, Locks, MAX_CHUNK_SIZE, MAX_DELETE_TAGS,
         MAX_PARTS, MAX_REFERRERS, MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid,
         READ_TIMEOUT, RecordingMultipart, RecordingStore, RegistryStorage, Repository,
-        SessionLocks, StoredArtifact, Sweep, UploadId, UploadOwner, part_size, s3_client_options,
-        s3_store, storage_error,
+        SessionLocks, StoredArtifact, Sweep, UploadId, UploadOwner, part_size, registry_dir,
+        s3_client_options, s3_store, storage_error,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -4804,34 +4804,42 @@ mod tests {
 
     #[tokio::test]
     async fn artifacts_are_listed_and_deleted_by_project() {
-        let storage = in_memory(Some("prefix"));
+        let (dir, mut storage) = on_disk();
+        storage.prefix = Some(Path::from("prefix"));
+        let files = registry_dir(&dir.path().join("bencher.db"));
         let other: ProjectUuid = OTHER_PROJECT.parse().unwrap();
-        let a = store_artifact(&storage, &project(), b"a").await;
-        let b = store_artifact(&storage, &project(), b"b").await;
-        let c = store_artifact(&storage, &other, b"c").await;
+        let store = async |project, data, written| {
+            let digest = store_artifact(&storage, &project, data).await;
+            let file = files.join(storage.artifact_key(&project, &digest).as_ref());
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_secs(written))
+                .unwrap();
+            digest
+        };
+        let a = store(project(), b"a", 1).await;
+        let b = store(project(), b"b", 2).await;
+        let c = store(other, b"c", 3).await;
         store_blob(&storage, &project(), b"blob").await;
 
         let mut listed = storage.list_artifacts().await.unwrap();
-        listed.sort_by(|x, y| (x.project, x.digest.as_str()).cmp(&(y.project, y.digest.as_str())));
-        let mut expected = vec![
+        listed.sort_by_key(|artifact| artifact.last_modified);
+        let expected = [
             StoredArtifact {
                 project: project(),
                 digest: a.clone(),
-                last_modified: listed[0].last_modified,
+                last_modified: 1,
             },
             StoredArtifact {
                 project: project(),
                 digest: b.clone(),
-                last_modified: listed[1].last_modified,
+                last_modified: 2,
             },
             StoredArtifact {
                 project: other,
                 digest: c.clone(),
-                last_modified: listed[2].last_modified,
+                last_modified: 3,
             },
         ];
-        expected
-            .sort_by(|x, y| (x.project, x.digest.as_str()).cmp(&(y.project, y.digest.as_str())));
         assert_eq!(listed, expected);
 
         storage.delete_artifact(&project(), &a).await.unwrap();
