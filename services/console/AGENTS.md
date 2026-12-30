@@ -175,7 +175,9 @@ traces land in `bombadil/results/<reader>` and
 `npx bombadil browser inspect bombadil/results/member`. A browser that dies gets
 one more try, and the trace of the try that failed stays beside them, its name
 ending in `.failed`. Bombadil needs Chrome or Chromium on the `PATH`, or
-`CHROME` naming one.
+`CHROME` naming one. On Linux that browser gets no answer from another site, but
+for Turnstile's while Turnstile itself answers, so no other site can hold a run
+up or count its visits.
 
 `e2e/frame.e2e.ts` holds the end-to-end suite's one budget in real time. It is a
 Playwright project of its own, `frame`, which depends on the rest, so it runs

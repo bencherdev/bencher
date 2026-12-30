@@ -37,6 +37,12 @@ const EXPLORED: [&str; 11] = [
     "perf/*",
     "auth/*",
 ];
+/// A proxy where nothing listens, so each request through it fails at once.
+const REFUSES: &str = "http://127.0.0.1:9";
+/// The script of Cloudflare's Turnstile, which the sign-in door loads.
+const TURNSTILE: &str = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+/// How long Turnstile has to answer.
+const TURNSTILE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The layouts whose scans stand in for the end-to-end tests Bombadil replaced: every route is
 /// scanned at each, or the run fails.
 const COVERED: [(&str, u16); 2] = [("desktop", 1280), ("phone", 390)];
@@ -231,6 +237,8 @@ impl Bombadil {
                 )
                 .args([&start, SPECIFICATION])
                 .current_dir(console_dir)
+                .env("all_proxy", REFUSES)
+                .env("no_proxy", no_proxy().await?)
                 .kill_on_drop(true);
             let status = command.status().await.context("Failed to run Bombadil")?;
             let (scanned, missed) = if status.success() {
@@ -272,6 +280,21 @@ impl Bombadil {
             }
         }
     }
+}
+
+/// What goes past the proxy that keeps the browser off other sites, since a page's load waits for
+/// each file it takes from one, and Analytics would count the visit: Bombadil's own requests to its
+/// browser, and Turnstile's unless it hangs too. Chrome reads its proxy from the environment only
+/// on Linux.
+async fn no_proxy() -> anyhow::Result<&'static str> {
+    let client = reqwest::Client::builder()
+        .timeout(TURNSTILE_TIMEOUT)
+        .build()?;
+    if client.get(TURNSTILE).send().await.is_ok() {
+        return Ok("127.0.0.1,challenges.cloudflare.com");
+    }
+    println!("Turnstile does not answer, so the browser goes without it");
+    Ok("127.0.0.1")
 }
 
 /// What a run as one reader is for. A reader covers its routes, visiting one after another and
