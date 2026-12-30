@@ -65,11 +65,11 @@ mod tests {
     use super::{app_line, is_visible, setup_line};
 
     // Kills a set that lost a character or an end of a range, one that took a neighbor which people
-    // can see, and one rule for a setup and an outside app.
+    // can see, a control character that stays, and one rule for a setup and an outside app.
     #[test]
     fn a_setup_hides_more_than_the_name_of_an_app() {
-        let in_both = "\u{AD}\u{61C}\u{180E}\u{200B}\u{200C}\u{200D}\u{200F}\u{202A}\u{202E}\
-            \u{2060}\u{2066}\u{2069}\u{FEFF}\u{FFF9}\u{FFFB}";
+        let in_both = "\u{0}\u{1B}\u{7F}\u{80}\u{9F}\u{AD}\u{61C}\u{180E}\u{200B}\u{200C}\u{200D}\
+            \u{200F}\u{202A}\u{202E}\u{2060}\u{2066}\u{2069}\u{FEFF}\u{FFF9}\u{FFFB}";
         let in_a_setup = "\u{34F}\u{115F}\u{1160}\u{17B4}\u{17B5}\u{180B}\u{180D}\u{180F}\u{2800}\
             \u{3164}\u{FE00}\u{FE0F}\u{FFA0}\u{E0000}\u{E0061}\u{E0FFF}";
         let in_neither = "\u{34E}\u{350}\u{115E}\u{1161}\u{17B3}\u{17B6}\u{180A}\u{1810}\u{2010}\
