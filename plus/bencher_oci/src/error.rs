@@ -34,6 +34,14 @@ pub enum OciError {
     #[error("Registry error: {0}")]
     Registry(String),
 
+    /// The registry answered a request with a 4xx, and `code` is its own, when its answer has one.
+    #[cfg(feature = "registry")]
+    #[error("The registry refused the request: {status}{}", .code.as_ref().map_or_default(|code| format!(" ({code})")))]
+    Refused {
+        status: ureq::http::StatusCode,
+        code: Option<String>,
+    },
+
     #[cfg(feature = "registry")]
     #[error("Image pull timed out ({0} timeout)")]
     PullTimeout(ureq::Timeout),

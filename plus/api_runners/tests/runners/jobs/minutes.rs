@@ -32,6 +32,7 @@ async fn every_outcome_records_the_minutes_it_posts() {
             job,
             results: Vec::new(),
             error: "exited with 1".to_owned(),
+            error_code: None,
         }),
         (JobStatus::Canceled, |job| RunnerMessage::Canceled { job }),
     ];
@@ -688,6 +689,7 @@ const LATE_ENDS: [End; 3] = [
         job,
         results: Vec::new(),
         error: "late".to_owned(),
+        error_code: None,
     },
     |job| RunnerMessage::Canceled { job },
 ];

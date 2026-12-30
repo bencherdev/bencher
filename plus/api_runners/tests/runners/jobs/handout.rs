@@ -315,6 +315,7 @@ async fn a_result_that_could_not_be_stored_runs_no_second_time() {
                 job: execution.uuid,
                 results,
                 error: "the runner stopped".to_owned(),
+                error_code: None,
             };
             (failed, JobStatus::Failed)
         };
@@ -420,6 +421,7 @@ async fn an_ended_run_that_was_never_stored_runs_no_second_time() {
                     job: execution.uuid,
                     results,
                     error: "it ran out of time".to_owned(),
+                    error_code: None,
                 }
             };
             let refuse = |refuse: bool| match refuses {
@@ -723,6 +725,7 @@ async fn a_job_that_ended_unrun_costs_nothing() {
                 job: execution.uuid,
                 results: Vec::new(),
                 error: "The runner was paused, so it ran no Job".to_owned(),
+                error_code: None,
             }
         } else {
             RunnerMessage::Canceled {
@@ -817,6 +820,7 @@ async fn a_late_answer_touches_only_its_own_execution() {
             job: JobUuid::new(),
             results: Vec::new(),
             error: "late".to_owned(),
+            error_code: Some(JobErrorCode::ImagePullRefused),
         },
         RunnerMessage::Canceled {
             job: JobUuid::new(),
@@ -839,6 +843,7 @@ async fn a_late_answer_touches_only_its_own_execution() {
         );
         assert_eq!(lab.execution_status(execution.uuid), Some(0), "{message:?}");
         assert_eq!(get_status(&lab.server, job), JobStatus::Claimed);
+        assert_eq!(lab.read_job(job).await.error_code, None, "{message:?}");
 
         back.run(execution.uuid, 1.0).await;
         assert_eq!(get_status(&lab.server, job), JobStatus::Processed);

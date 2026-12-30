@@ -213,6 +213,7 @@
 	"name_invalid": "重命名消息所指的基准测试、度量、指标或文件，使其不为空且符合长度限制。请参阅 [BMF](/zh/docs/reference/bencher-metric-format/)。",
 	"alerts_detected": "修复警报所指的回归，或使用 [`bencher alert update --status dismissed`](/zh/docs/reference/cli/alert/update/#--status) 忽略该警报。如果仍要通过，请去掉 [`--error-on-alert`](/zh/docs/reference/cli/run/#--error-on-alert)。",
 	"job_failed": "在消息中或使用 [`bencher job view`](/zh/docs/reference/cli/job/view/) 阅读该 Job 的输出，修正镜像，然后再次运行。",
+	"image_pull_refused": "如果该 Job 的错误中有 `429`，请等到第二天，或升级到更大的计划。请参阅[定价](/pricing/)。否则，检查 [`--image`](/zh/docs/reference/cli/run/#--image) 中的镜像，将其标签推送到本次运行所属项目的仓库，然后再次运行。请参阅[镜像](/zh/docs/concepts/images/)。",
 	"job_canceled": "使用 [`--image`](/zh/docs/reference/cli/run/#--image) 再次运行该 Job。",
 	"job_timeout": "调高 [`--job-timeout`](/zh/docs/reference/cli/run/#--job-timeout)，或使用 [`--job`](/zh/docs/reference/cli/run/#--job) 再次等待该 Job。",
 	"attach_artifacts": "从使用 `--job` 连接的运行中去掉 [`--artifact`](/zh/docs/reference/cli/run/#--artifact)，并在使用 `--image` 提交 Job 时声明工件。",

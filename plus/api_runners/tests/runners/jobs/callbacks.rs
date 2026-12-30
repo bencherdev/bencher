@@ -189,6 +189,7 @@ async fn a_failed_result_fires() {
             job: job_uuid,
             results: Vec::new(),
             error: "benchmark exited non-zero".to_owned(),
+            error_code: None,
         },
     )
     .await;
@@ -331,6 +332,7 @@ async fn a_discarded_late_result_fires_nothing() {
             job: job_uuid,
             results: Vec::new(),
             error: "late".to_owned(),
+            error_code: None,
         },
         RunnerMessage::Canceled { job: job_uuid },
     ] {

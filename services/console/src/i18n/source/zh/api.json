@@ -354,6 +354,7 @@
 	"The measures to keep from the results": "要从结果中保留的度量",
 	"Project UUID for OCI authentication scoping": "用于限定 OCI 身份验证范围的项目 UUID",
 	"Registry URL for pulling the OCI image (e.g., `https://registry.bencher.dev`)": "用于拉取 OCI 镜像的注册表 URL（例如 `https://registry.bencher.dev`）",
+	"Why the job failed, present only when its runner gave a code. The error itself is in the output": "Job 失败的原因，仅当其 Runner 给出代码时存在。错误本身在输出中",
 	"Present only for a job submitted with its GitHub Actions context": "仅对提交时带有其 GitHub Actions 上下文的 Job 存在",
 	"Where the owner of the GitHub App's installation approves its permissions, when the post failed for want of that approval": "当发布因缺少批准而失败时，GitHub App 安装的所有者批准其权限的位置",
 	"Why the post failed": "发布失败的原因",

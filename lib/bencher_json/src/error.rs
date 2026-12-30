@@ -564,6 +564,7 @@ cli_error_codes! {
     NameInvalid = "name_invalid", "A benchmark, measure, metric, or file name is not valid.";
     AlertsDetected = "alerts_detected", "The run generated an alert, and `--error-on-alert` was set.";
     JobFailed = "job_failed", "The bare metal job failed.";
+    ImagePullRefused = "image_pull_refused", "The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.";
     JobCanceled = "job_canceled", "The bare metal job was canceled.";
     JobTimeout = "job_timeout", "The bare metal job did not finish in time.";
     AttachArtifacts = "attach_artifacts", "A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.";

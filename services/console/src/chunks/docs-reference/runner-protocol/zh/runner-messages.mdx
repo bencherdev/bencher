@@ -9,7 +9,7 @@
 | `running`   | Job 设置完成，基准测试正在启动 | 无                                                                  |
 | `heartbeat` | 周期性存活信号（约每秒一次）  | 无                                                                    |
 | `completed` | 基准测试成功完成              | `job`（`job` 消息的 UUID）和 `results`（该次运行的输出）          |
-| `failed`    | 基准测试失败                              | `job`（`job` 消息的 UUID）、`results` 和 `error`                       |
+| `failed`    | 基准测试失败                              | `job`（`job` 消息的 UUID）、`results`、`error`，以及可选的 `error_code`：当注册表拒绝该 Job 的镜像时为 `image_pull_refused` |
 | `canceled`  | 确认来自服务器的取消       | `job`（`job` 消息的 UUID）                                               |
 
 `job` 消息的 UUID 指代该次执行，而不是 Job。

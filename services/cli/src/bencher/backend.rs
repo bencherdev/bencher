@@ -329,6 +329,12 @@ impl Backend {
             .await
     }
 
+    /// Whether its requests carry a credential: a key, a token, or the stored sign-in.
+    #[cfg(feature = "plus")]
+    pub fn has_credential(&self) -> bool {
+        self.client.key.is_some() || self.client.token.is_some() || self.sign_in.is_some()
+    }
+
     /// Sends with the backend's credential, after the version check.
     async fn send_as<F, R, T>(&self, request: F) -> Result<T, BackendError>
     where

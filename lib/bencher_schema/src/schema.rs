@@ -228,6 +228,7 @@ diesel::table! {
         priority -> Integer,
         status -> Integer,
         error -> Nullable<Text>,
+        error_code -> Nullable<Integer>,
         runner_id -> Nullable<Integer>,
         claimed -> Nullable<BigInt>,
         started -> Nullable<BigInt>,

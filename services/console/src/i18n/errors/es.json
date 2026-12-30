@@ -213,6 +213,7 @@
 	"name_invalid": "Cambie el nombre del benchmark, la medida, la métrica o el archivo que nombra el mensaje para que no esté vacío y respete el límite de longitud. Consulte [BMF](/es/docs/reference/bencher-metric-format/).",
 	"alerts_detected": "Corrija la regresión que nombra la alerta, o descarte la alerta con [`bencher alert update --status dismissed`](/es/docs/reference/cli/alert/update/#--status). Para pasar de todos modos, quite [`--error-on-alert`](/es/docs/reference/cli/run/#--error-on-alert).",
 	"job_failed": "Lea la salida del job en el mensaje o con [`bencher job view`](/es/docs/reference/cli/job/view/), corrija la imagen y vuelva a ejecutar.",
+	"image_pull_refused": "Si el error del job indica `429`, espere hasta el día siguiente, o cambie a un plan mayor. Consulte [precios](/pricing/). En los demás casos, compruebe la imagen en [`--image`](/es/docs/reference/cli/run/#--image), suba su etiqueta al repositorio del proyecto de la ejecución y vuelva a ejecutar. Consulte [imágenes](/es/docs/concepts/images/).",
 	"job_canceled": "Vuelva a ejecutar el job con [`--image`](/es/docs/reference/cli/run/#--image).",
 	"job_timeout": "Aumente [`--job-timeout`](/es/docs/reference/cli/run/#--job-timeout), o vuelva a esperar el job con [`--job`](/es/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Quite [`--artifact`](/es/docs/reference/cli/run/#--artifact) de la ejecución que se adjunta con `--job`, y declare los artefactos al enviar el job con `--image`.",

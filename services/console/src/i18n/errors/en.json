@@ -213,6 +213,7 @@
 	"name_invalid": "Rename the benchmark, measure, metric, or file the message names so it is not empty and fits the length limit. See [BMF](/docs/reference/bencher-metric-format/).",
 	"alerts_detected": "Fix the regression the alert names, or dismiss the alert with [`bencher alert update --status dismissed`](/docs/reference/cli/alert/update/#--status). To pass anyway, drop [`--error-on-alert`](/docs/reference/cli/run/#--error-on-alert).",
 	"job_failed": "Read the job's output in the message or with [`bencher job view`](/docs/reference/cli/job/view/), fix the image, and run again.",
+	"image_pull_refused": "If the job's error names `429`, wait until the next day, or move to a larger plan. See [pricing](/pricing/). Otherwise, check the image in [`--image`](/docs/reference/cli/run/#--image), push its tag to the repository of the run's own project, and run again. See [images](/docs/concepts/images/).",
 	"job_canceled": "Run the job again with [`--image`](/docs/reference/cli/run/#--image).",
 	"job_timeout": "Raise [`--job-timeout`](/docs/reference/cli/run/#--job-timeout), or wait for the job again with [`--job`](/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Drop [`--artifact`](/docs/reference/cli/run/#--artifact) from the run that attaches with `--job`, and declare artifacts when you submit the job with `--image`.",

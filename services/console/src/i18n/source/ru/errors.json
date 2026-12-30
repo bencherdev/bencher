@@ -213,6 +213,7 @@
 	"A benchmark, measure, metric, or file name is not valid.": "Имя бенчмарка, измерения, метрики или файла недействительно.",
 	"The run generated an alert, and `--error-on-alert` was set.": "Запуск создал оповещение, и был задан `--error-on-alert`.",
 	"The bare metal job failed.": "Job на bare metal завершился сбоем.",
+	"The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.": "Реестр отклонил загрузку образа для Job на bare metal: организация превысила дневной лимит передачи образов, у образа нет тега, или образ находится в другом проекте.",
 	"The bare metal job was canceled.": "Job на bare metal был отменен.",
 	"The bare metal job did not finish in time.": "Job на bare metal не завершился вовремя.",
 	"A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.": "Job, к которому подключаются с `--job`, сохраняет артефакты, с которыми он был отправлен, поэтому не принимает `--artifact`.",

@@ -207,6 +207,7 @@ async fn a_runners_reason_is_capped() {
             job: profile.uuid,
             results: Vec::new(),
             error: "é".repeat(4000),
+            error_code: None,
         })
         .await;
 
@@ -890,6 +891,7 @@ async fn a_silent_profile_resent_ends_only_itself() {
                 job: profile.uuid,
                 results: Vec::new(),
                 error: "the runner stopped".to_owned(),
+                error_code: None,
             })
             .await;
 
@@ -1405,6 +1407,7 @@ async fn a_restart_at_each_step_keeps_the_results_and_takes_1_profile() {
             job: profile.uuid,
             results: Vec::new(),
             error: "exited with 1".to_owned(),
+            error_code: None,
         })
         .await;
     runner.closed().await;
@@ -1496,6 +1499,7 @@ async fn a_lost_profile_output_keeps_the_results() {
             job: profile.uuid,
             results: Vec::new(),
             error: "exited with 1".to_owned(),
+            error_code: None,
         })
         .await;
     runner.closed().await;
@@ -2137,6 +2141,7 @@ impl FakeRunner {
                 job,
                 results: Vec::new(),
                 error: error.to_owned(),
+                error_code: Some(JobErrorCode::ImagePullRefused),
             },
             Finish::Canceled => RunnerMessage::Canceled { job },
         })
@@ -2187,6 +2192,11 @@ impl Lab {
         assert_eq!(self.stored(job), expected, "only the iterations are stored");
         let output = self.read_output(job).await;
         assert_eq!(output.error, None, "the job did not fail");
+        assert_eq!(
+            self.read_job(job).await.error_code,
+            None,
+            "the job did not fail"
+        );
         assert_eq!(output.missing_profile, missing, "why it has no profile");
         if !values.is_empty() {
             assert_eq!(output.results.len(), values.len(), "only the iterations");

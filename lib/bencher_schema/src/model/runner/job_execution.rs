@@ -7,7 +7,7 @@
 
 use bencher_json::{
     DateTime, JobStatus, JobUuid, Priority, Timeout,
-    runner::{JOB_WAIT_TIMEOUTS, MissingProfileReason, PROFILE_RESULT_SECS},
+    runner::{JOB_WAIT_TIMEOUTS, JobErrorCode, MissingProfileReason, PROFILE_RESULT_SECS},
 };
 use diesel::{
     BoolExpressionMethods as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
@@ -603,6 +603,7 @@ pub async fn end_job_failed_now(
         conn,
         job_id,
         error,
+        None,
         context.clock.now()
     ))
 }
@@ -766,16 +767,18 @@ pub fn end_job(
     end_job_with(conn, job_id, &UpdateJob::terminate(status, now), now)
 }
 
-/// [`end_job`] with `Failed`, which records `error` in the same transaction, so a restart never
-/// finds the job `Failed` without it.
+/// [`end_job`] with `Failed`, which records `error`, and the code that the job's runner gave for it,
+/// in the same transaction, so a restart never finds the job `Failed` without them.
 pub fn end_job_failed(
     conn: &mut DbConnection,
     job_id: JobId,
     error: String,
+    error_code: Option<JobErrorCode>,
     now: DateTime,
 ) -> QueryResult<bool> {
     let update = UpdateJob {
         error: Some(Some(error)),
+        error_code: Some(error_code),
         ..UpdateJob::terminate(JobStatus::Failed, now)
     };
     end_job_with(conn, job_id, &update, now)
@@ -1025,6 +1028,7 @@ mod tests {
             priority: Priority::Plus,
             status: JobStatus::Running,
             error: None,
+            error_code: None,
             runner_id: Some(RunnerId::try_from_raw(1).unwrap()),
             claimed: Some(DateTime::TEST),
             started: Some(DateTime::TEST),

@@ -213,6 +213,7 @@
 	"A benchmark, measure, metric, or file name is not valid.": "Un nom de benchmark, de mesure, de métrique ou de fichier n'est pas valide.",
 	"The run generated an alert, and `--error-on-alert` was set.": "L'exécution a généré une alerte, et `--error-on-alert` était défini.",
 	"The bare metal job failed.": "Le job bare metal a échoué.",
+	"The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.": "Le registre a refusé le pull de l'image du job bare metal : l'organisation dépasse sa limite quotidienne de transfert d'images, le tag de l'image manque, ou l'image est dans un autre projet.",
 	"The bare metal job was canceled.": "Le job bare metal a été annulé.",
 	"The bare metal job did not finish in time.": "Le job bare metal ne s'est pas terminé à temps.",
 	"A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.": "Un job attaché avec `--job` garde les artefacts avec lesquels il a été soumis, il n'accepte donc pas `--artifact`.",

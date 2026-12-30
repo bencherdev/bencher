@@ -213,6 +213,7 @@
 	"A benchmark, measure, metric, or file name is not valid.": "ベンチマーク、メジャー、メトリック、またはファイルの名前が無効です。",
 	"The run generated an alert, and `--error-on-alert` was set.": "実行でアラートが生成され、`--error-on-alert`が設定されていました。",
 	"The bare metal job failed.": "ベアメタルジョブが失敗しました。",
+	"The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.": "レジストリがベアメタルジョブのイメージのプルを拒否しました。組織がイメージ転送の1日の上限を超えているか、イメージのタグがないか、イメージが別のプロジェクトにあります。",
 	"The bare metal job was canceled.": "ベアメタルジョブがキャンセルされました。",
 	"The bare metal job did not finish in time.": "ベアメタルジョブが時間内に完了しませんでした。",
 	"A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.": "`--job`でアタッチしたジョブは送信時のアーティファクトを保持するため、`--artifact`を受け付けません。",

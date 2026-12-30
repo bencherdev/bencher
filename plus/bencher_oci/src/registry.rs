@@ -152,6 +152,8 @@ impl RegistryClient {
     ///
     /// The manifest always comes from the registry. A blob already in `store`
     /// is not downloaded again, and every blob the image uses is stamped.
+    ///
+    /// After an error the client is of no further use.
     pub fn pull(
         &mut self,
         image_ref: &ImageReference,
@@ -174,11 +176,25 @@ impl RegistryClient {
         store: &BlobStore,
         should_stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<PulledBlobs, OciError> {
+        self.shut_down_once(should_stop, || {
+            self.pull_unless(image_ref, output_dir, store, should_stop)
+        })
+        // A stop fails a read, which ureq reports as an error of its own.
+        .map_err(|e| if should_stop() { OciError::Stopped } else { e })
+    }
+
+    /// Calls `work`, and shuts the agent down if `should_stop` says so before
+    /// `work` returns, which fails its reads.
+    fn shut_down_once<T>(
+        &self,
+        should_stop: &(dyn Fn() -> bool + Sync),
+        work: impl FnOnce() -> T,
+    ) -> T {
         let agent = self.agent.clone();
-        let (pulling, done) = mpsc::sync_channel::<()>(0);
+        let (working, done) = mpsc::sync_channel::<()>(0);
         std::thread::scope(|scope| {
-            // Dropped when the pull returns or panics, which ends the thread.
-            let _pulling = pulling;
+            // Dropped when the work returns or panics, which ends the thread.
+            let _working = working;
             scope.spawn(move || {
                 while done.recv_timeout(STOP_POLL) == Err(RecvTimeoutError::Timeout) {
                     if should_stop() {
@@ -187,10 +203,8 @@ impl RegistryClient {
                     }
                 }
             });
-            self.pull_unless(image_ref, output_dir, store, should_stop)
+            work()
         })
-        // A stop fails a read, which ureq reports as an error of its own.
-        .map_err(|e| if should_stop() { OciError::Stopped } else { e })
     }
 
     fn pull_unless(
@@ -475,13 +489,21 @@ impl RegistryClient {
             );
         }
 
-        let response = request
+        let mut response = request
             .config()
             .timeout_global(self.remaining())
             .build()
             .call()
             .map_err(|e| registry_error("Request failed", &e))?;
 
+        if response.status().is_client_error() {
+            return Err(OciError::Refused {
+                status: response.status(),
+                code: self
+                    .refusal_body(&mut response)
+                    .and_then(|body| refusal_code(&body)),
+            });
+        }
         if !response.status().is_success() {
             return Err(OciError::Registry(format!(
                 "Request failed with status: {}",
@@ -490,6 +512,27 @@ impl RegistryClient {
         }
 
         Ok(response)
+    }
+
+    /// The body of a refusal, or none if it is longer than [`MAX_REFUSAL_BYTES`]
+    /// or does not end within [`REFUSAL_TIMEOUT`]. A pull near its end waits for
+    /// half of what is left of its timeout, so the refusal still comes before it.
+    fn refusal_body(&self, response: &mut ureq::http::Response<ureq::Body>) -> Option<Vec<u8>> {
+        let limit = self
+            .remaining()
+            .map_or(REFUSAL_TIMEOUT, |left| REFUSAL_TIMEOUT.min(left / 2));
+        let started = Instant::now();
+        let is_late = || started.elapsed() >= limit;
+        self.shut_down_once(&is_late, || {
+            response
+                .body_mut()
+                .with_config()
+                .limit(MAX_REFUSAL_BYTES)
+                .read_to_vec()
+        })
+        .ok()
+        // A body with no length ends without an error when the agent shuts down.
+        .filter(|_| !is_late())
     }
 
     /// What is left of the timeout, or none for one too large for ureq, which
@@ -521,6 +564,35 @@ pub struct PulledBlobs {
     pub downloaded: usize,
     /// The bytes of the blobs downloaded.
     pub bytes: u64,
+}
+
+/// How long the read of a refusal's body may take, so a registry that stalls
+/// in it does not hold the pull until its timeout.
+const REFUSAL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most bytes read of a refusal's body.
+const MAX_REFUSAL_BYTES: u64 = 64 * 1024;
+
+/// The most bytes that a registry's own code may have.
+const MAX_REFUSAL_CODE_LEN: usize = 64;
+
+/// The first code in the body of a refusal, if the body is a registry's and the code is one word.
+fn refusal_code(body: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Refusal {
+        errors: Vec<RefusalError>,
+    }
+    #[derive(serde::Deserialize)]
+    struct RefusalError {
+        code: String,
+    }
+
+    let Refusal { errors } = serde_json::from_slice(body).ok()?;
+    let RefusalError { code } = errors.into_iter().next()?;
+    let is_word = !code.is_empty()
+        && code.len() <= MAX_REFUSAL_CODE_LEN
+        && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    is_word.then_some(code)
 }
 
 /// Names a timeout as one, rather than as a generic registry failure.
@@ -555,6 +627,7 @@ impl RegistryScheme {
 mod tests {
     use std::io::{self, Read as _, Write as _};
     use std::net::{TcpListener, TcpStream};
+    use std::ops::Range;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, TryRecvError};
@@ -689,6 +762,272 @@ mod tests {
             matches!(result, Err(OciError::PullTimeout(ureq::Timeout::Global))),
             "{result:?}"
         );
+    }
+
+    const TOO_MANY: &str =
+        r#"{"errors": [{"code": "TOOMANYREQUESTS", "message": "The daily limit"}]}"#;
+
+    #[test]
+    fn a_refusal_names_its_status_and_the_registrys_own_code() {
+        // Kills a refusal told apart only by its text, one that drops the
+        // registry's code or takes a body that is not one for it, one that a
+        // body cut off partway hides, and a failure of the registry itself that
+        // passes for a refusal.
+        let long = format!(r#"{{"errors": [{{"code": "{}"}}]}}"#, "A".repeat(65));
+        let huge = format!(
+            r#"{{"padding": "{}", "errors": [{{"code": "DENIED"}}]}}"#,
+            " ".repeat(1 << 20)
+        );
+        for (status, body, code) in [
+            ("429 Too Many Requests", TOO_MANY, Some("TOOMANYREQUESTS")),
+            (
+                "429 Too Many Requests",
+                r#"{"errors": [{"code": "bandwidth_limit"}, {"code": "DENIED"}]}"#,
+                Some("bandwidth_limit"),
+            ),
+            ("401 Unauthorized", "", None),
+            ("404 Not Found", "not json", None),
+            ("404 Not Found", r#"{"errors": []}"#, None),
+            ("404 Not Found", r#"{"errors": [{"code": ""}]}"#, None),
+            (
+                "403 Forbidden",
+                r#"{"errors": [{"code": "<b>DENIED</b>\n"}]}"#,
+                None,
+            ),
+            ("403 Forbidden", long.as_str(), None),
+            ("403 Forbidden", huge.as_str(), None),
+        ] {
+            let error = refusal(status, body, body.len());
+            let OciError::Refused {
+                status: refused,
+                code: named,
+            } = &error
+            else {
+                panic!("{status} {body:.80}: {error:?}");
+            };
+            assert_eq!(refused.to_string(), status);
+            assert_eq!(named.as_deref(), code, "{body:.80}");
+            let suffix = code.map_or_default(|code| format!(" ({code})"));
+            assert_eq!(
+                error.to_string(),
+                format!("The registry refused the request: {status}{suffix}")
+            );
+        }
+
+        // More bytes announced than sent.
+        let cut = refusal("429 Too Many Requests", TOO_MANY, TOO_MANY.len() + 1);
+        assert!(
+            matches!(&cut, OciError::Refused { status, code: None } if status.as_u16() == 429),
+            "{cut:?}"
+        );
+
+        for status in ["500 Internal Server Error", "503 Service Unavailable"] {
+            let error = refusal(status, TOO_MANY, TOO_MANY.len());
+            assert!(matches!(error, OciError::Registry(_)), "{error:?}");
+            assert_eq!(
+                error.to_string(),
+                format!("Registry error: Request failed with status: {status}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_waits_only_so_long_for_its_body() {
+        // Kills a refusal's body that is read for much more or less than 5
+        // seconds, a limit that each byte starts again, one that takes what
+        // came before it for the whole body, and a pull near its end that waits
+        // for the body until then, or that no longer waits for it at all.
+        const LENGTH: &str = "Content-Length: 1000\r\n";
+        const NEAR_ITS_END: Duration = Duration::from_secs(4);
+        const FIVE_SECONDS: Range<Duration> = Duration::from_secs(5)..Duration::from_secs(10);
+        const SOONER: Range<Duration> = Duration::ZERO..Duration::from_millis(3_500);
+        let stall: SendRefusal = |stream| {
+            send_refusal(stream, LENGTH, "{");
+            wait_for_hang_up(stream);
+        };
+        let answers: [SlowRefusal; 7] = [
+            ("stalled", PULL_TIMEOUT, stall, FIVE_SECONDS, None),
+            (
+                "byte by byte",
+                PULL_TIMEOUT,
+                |stream| {
+                    send_refusal(stream, LENGTH, "{");
+                    while stream.write_all(b" ").is_ok() {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                },
+                FIVE_SECONDS,
+                None,
+            ),
+            (
+                "whole, but never ended",
+                PULL_TIMEOUT,
+                |stream| {
+                    send_refusal(stream, "", TOO_MANY);
+                    wait_for_hang_up(stream);
+                },
+                FIVE_SECONDS,
+                None,
+            ),
+            (
+                "slow",
+                PULL_TIMEOUT,
+                |stream| send_slowly(stream, Duration::from_secs(3)),
+                Duration::from_secs(3)..Duration::from_secs(10),
+                Some("TOOMANYREQUESTS"),
+            ),
+            (
+                "too slow",
+                PULL_TIMEOUT,
+                |stream| send_slowly(stream, Duration::from_secs(7)),
+                FIVE_SECONDS,
+                None,
+            ),
+            ("stalled near the end", NEAR_ITS_END, stall, SOONER, None),
+            (
+                "slow near the end",
+                NEAR_ITS_END,
+                |stream| send_slowly(stream, Duration::from_millis(500)),
+                SOONER,
+                Some("TOOMANYREQUESTS"),
+            ),
+        ];
+        std::thread::scope(|scope| {
+            for (body, timeout, send, expected, code) in answers {
+                scope.spawn(move || {
+                    let registry = RefusingRegistry::start(send);
+                    let (_dir, store) = store();
+                    let output = tempfile::tempdir().unwrap();
+                    let output = Utf8Path::from_path(output.path()).unwrap();
+                    let started = Instant::now();
+
+                    let error = client()
+                        .with_timeout(timeout)
+                        .pull(&registry.image, output, &store)
+                        .unwrap_err();
+
+                    let elapsed = started.elapsed();
+                    registry.stop();
+                    assert!(expected.contains(&elapsed), "{body}: {elapsed:?}");
+                    assert!(
+                        matches!(
+                            &error,
+                            OciError::Refused { status, code: named }
+                                if status.as_u16() == 429 && named.as_deref() == code
+                        ),
+                        "{body}: {error:?}"
+                    );
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn a_stop_ends_a_refusals_body_sooner() {
+        // Kills a read of a refusal's body that goes on for as long as it may
+        // when the pull is stopped.
+        let (stalling, stalled) = mpsc::sync_channel(1);
+        let registry = RefusingRegistry::start(move |stream| {
+            send_refusal(stream, "Content-Length: 1000\r\n", "{");
+            stalling.send(()).unwrap();
+            wait_for_hang_up(stream);
+        });
+        let (_dir, store) = store();
+        let output = tempfile::tempdir().unwrap();
+        let output = Utf8Path::from_path(output.path()).unwrap();
+        let stop = AtomicBool::new(false);
+
+        let (stopped, elapsed) = std::thread::scope(|scope| {
+            let pull = scope.spawn(|| {
+                client().pull_until(&registry.image, output, &store, &|| {
+                    stop.load(Ordering::SeqCst)
+                })
+            });
+            stalled.recv().unwrap();
+            let started = Instant::now();
+            stop.store(true, Ordering::SeqCst);
+            (pull.join().unwrap(), started.elapsed())
+        });
+
+        registry.stop();
+        assert!(matches!(stopped, Err(OciError::Stopped)), "{stopped:?}");
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+    }
+
+    /// The error of a pull whose first request is answered with `status` and a `body` that says it is
+    /// `length` long.
+    fn refusal(status: &str, body: &str, length: usize) -> OciError {
+        let answer = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+        );
+        let registry = RefusingRegistry::start(move |stream| {
+            // A client that has read enough hangs up.
+            drop(stream.write_all(answer.as_bytes()));
+        });
+        let (_dir, store) = store();
+        let error = pull_image(&registry.image, &store).unwrap_err();
+        registry.stop();
+        error
+    }
+
+    /// A registry on localhost that answers 1 request.
+    struct RefusingRegistry {
+        image: ImageReference,
+        server: JoinHandle<()>,
+    }
+
+    impl RefusingRegistry {
+        /// Hangs up once it has called `send`.
+        fn start(send: impl FnOnce(&mut TcpStream) + Send + 'static) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let image =
+                ImageReference::parse(&format!("{}/bench:v1", listener.local_addr().unwrap()))
+                    .unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                if request_path(&mut stream).is_some() {
+                    send(&mut stream);
+                }
+            });
+            Self { image, server }
+        }
+
+        fn stop(self) {
+            // Ends the wait for a client that never came.
+            drop(TcpStream::connect(self.image.registry()));
+            self.server.join().unwrap();
+        }
+    }
+
+    type SendRefusal = fn(&mut TcpStream);
+
+    /// What is slow, the timeout of the pull, the answer, how long the pull
+    /// takes, and the registry's own code in its error.
+    type SlowRefusal = (
+        &'static str,
+        Duration,
+        SendRefusal,
+        Range<Duration>,
+        Option<&'static str>,
+    );
+
+    /// Sends a 429 with the header `length`, if any, and the `start` of its body.
+    fn send_refusal(stream: &mut TcpStream, length: &str, start: &str) {
+        let answer =
+            format!("HTTP/1.1 429 Too Many Requests\r\n{length}Connection: close\r\n\r\n{start}");
+        stream.write_all(answer.as_bytes()).unwrap();
+    }
+
+    /// Sends a 429 at once, and its whole body `late`.
+    fn send_slowly(stream: &mut TcpStream, late: Duration) {
+        send_refusal(stream, "", "");
+        std::thread::sleep(late);
+        // A client that has waited long enough hangs up.
+        drop(stream.write_all(TOO_MANY.as_bytes()));
+    }
+
+    fn wait_for_hang_up(stream: &mut TcpStream) {
+        drop(stream.read(&mut [0]));
     }
 
     #[test]

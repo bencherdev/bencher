@@ -213,6 +213,7 @@
 	"A benchmark, measure, metric, or file name is not valid.": "某个基准测试、度量、指标或文件名称无效。",
 	"The run generated an alert, and `--error-on-alert` was set.": "该运行生成了警报，并且设置了 `--error-on-alert`。",
 	"The bare metal job failed.": "裸机 Job 失败。",
+	"The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project.": "注册表拒绝了裸机 Job 的镜像拉取：该组织超出了其每日镜像传输限制、镜像的标签不存在，或镜像属于另一个项目。",
 	"The bare metal job was canceled.": "裸机 Job 已被取消。",
 	"The bare metal job did not finish in time.": "裸机 Job 未能按时完成。",
 	"A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.": "使用 `--job` 连接的 Job 保留其提交时的工件，因此不接受 `--artifact`。",

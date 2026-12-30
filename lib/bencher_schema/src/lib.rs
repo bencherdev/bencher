@@ -767,6 +767,120 @@ mod tests {
         }
     }
 
+    // Kills a rebuild of the jobs that loses a row, a column's value, an index, a check, or a foreign
+    // key on the way up, down, or up again, or that puts the code in another place than after the error.
+    #[test]
+    fn job_error_code_migration_keeps_every_row_and_all_of_the_schema() {
+        assert_rebuild_keeps_all(&version_of("job_error_code"), |sql| {
+            if sql.starts_with("tablejobjob") {
+                sql.replace(
+                    "errorTEXT,error_codeINTEGERCHECK(error_code>=0),",
+                    "errorTEXT,",
+                )
+            } else {
+                sql.to_owned()
+            }
+        });
+    }
+
+    // Kills a rebuild whose copy swaps 2 columns that hold the same kind of number, and one that gives
+    // a code to a job from before it.
+    #[test]
+    fn job_error_code_migration_copies_each_column_to_its_own() {
+        let (mut conn, migration) = before_migration(&version_of("job_error_code"));
+        conn.batch_execute("PRAGMA ignore_check_constraints = ON")
+            .expect("Failed to lift the constraints");
+        for n in [1, 2] {
+            insert_row(&mut conn, "job", n, true);
+        }
+        let numbers = texts(
+            &mut conn,
+            "SELECT name || ' = ' || ((cid + 1) * 10) || ' + id' AS text
+                FROM pragma_table_info('job') WHERE type != 'TEXT' AND name != 'id'",
+        );
+        assert!(numbers.len() > 10, "{numbers:?}");
+        conn.batch_execute(&format!("UPDATE job SET {}", numbers.join(", ")))
+            .expect("Failed to give each number its own value");
+        let jobs = dump(&mut conn, "job");
+        let before = texts(&mut conn, &jobs);
+        assert_eq!(before.len(), 2);
+
+        for up in [true, false, true] {
+            if up {
+                conn.run_migration(&migration)
+            } else {
+                conn.revert_migration(&migration)
+            }
+            .expect("Failed to run the migration");
+            assert_eq!(texts(&mut conn, &jobs), before, "up {up}");
+            if up {
+                let coded = "SELECT uuid AS text FROM job WHERE error_code IS NOT NULL";
+                assert_eq!(texts(&mut conn, coded), Vec::<String>::new());
+            }
+        }
+    }
+
+    // Kills a rebuild that forgets the highest ID the table gave, up or down: the next job would take the
+    // ID of the last one deleted, also when no job is left.
+    #[test]
+    fn job_error_code_migration_gives_no_id_of_a_deleted_job_again() {
+        let (mut conn, migration) = before_migration(&version_of("job_error_code"));
+        let mut last = 0;
+        for kept in ["id = (SELECT MIN(id) FROM job)", "FALSE"] {
+            for up in [true, false] {
+                for n in 1..=3 {
+                    insert_row(&mut conn, "job", n, false);
+                }
+                last += 3;
+                conn.batch_execute(&format!("DELETE FROM job WHERE NOT ({kept})"))
+                    .expect("Failed to delete jobs");
+
+                if up {
+                    conn.run_migration(&migration)
+                } else {
+                    conn.revert_migration(&migration)
+                }
+                .expect("Failed to run the migration");
+
+                insert_row(&mut conn, "job", 4, false);
+                last += 1;
+                assert_eq!(
+                    texts(&mut conn, "SELECT CAST(MAX(id) AS TEXT) AS text FROM job"),
+                    [last.to_string()],
+                    "kept {kept}, up {up}"
+                );
+                conn.batch_execute("DELETE FROM job")
+                    .expect("Failed to delete the jobs");
+            }
+        }
+    }
+
+    // Kills a rebuild of the jobs that runs while foreign keys are on, up or down, where the drop
+    // deletes each job's executions, its callback, and its GitHub post.
+    #[test]
+    fn job_error_code_migration_refuses_to_run_while_foreign_keys_are_on() {
+        let (mut conn, migration) = before_migration(&version_of("job_error_code"));
+        let rows = fill_tables(&mut conn);
+        let rows_before = rows(&mut conn);
+        for up in [true, false] {
+            conn.batch_execute("PRAGMA foreign_keys = ON")
+                .expect("Failed to turn foreign keys on");
+            let refused = if up {
+                conn.run_migration(&migration)
+            } else {
+                conn.revert_migration(&migration)
+            };
+            assert_foreign_keys_refused(&refused.map(drop));
+            assert_eq!(rows(&mut conn), rows_before, "up {up}");
+            conn.batch_execute("PRAGMA foreign_keys = OFF")
+                .expect("Failed to turn foreign keys off");
+            if up {
+                conn.run_migration(&migration)
+                    .expect("Failed to run the migration");
+            }
+        }
+    }
+
     /// Fill every table, and get what reads every row of each, with the columns it has now.
     fn fill_tables(
         conn: &mut SqliteConnection,

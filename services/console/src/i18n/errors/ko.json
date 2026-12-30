@@ -213,6 +213,7 @@
 	"name_invalid": "메시지가 가리키는 벤치마크, 측정, 메트릭 또는 파일의 이름을 비어 있지 않고 길이 제한에 맞도록 바꾸세요. [BMF](/ko/docs/reference/bencher-metric-format/)를 참조하세요.",
 	"alerts_detected": "경고가 가리키는 성능 회귀를 수정하거나, [`bencher alert update --status dismissed`](/ko/docs/reference/cli/alert/update/#--status)로 경고를 해제하세요. 그래도 통과시키려면 [`--error-on-alert`](/ko/docs/reference/cli/run/#--error-on-alert)를 빼세요.",
 	"job_failed": "메시지에서 또는 [`bencher job view`](/ko/docs/reference/cli/job/view/)로 작업의 출력을 읽고, 이미지를 수정한 다음, 다시 실행하세요.",
+	"image_pull_refused": "작업의 오류에 `429`가 있으면 다음 날까지 기다리거나, 더 큰 요금제로 옮기세요. [가격](/pricing/)을 참조하세요. 그렇지 않으면 [`--image`](/ko/docs/reference/cli/run/#--image)의 이미지를 확인하고, 실행하는 프로젝트의 저장소에 태그를 푸시한 다음, 다시 실행하세요. [이미지](/ko/docs/concepts/images/)를 참조하세요.",
 	"job_canceled": "[`--image`](/ko/docs/reference/cli/run/#--image)로 작업을 다시 실행하세요.",
 	"job_timeout": "[`--job-timeout`](/ko/docs/reference/cli/run/#--job-timeout)을 늘리거나, [`--job`](/ko/docs/reference/cli/run/#--job)으로 작업을 다시 기다리세요.",
 	"attach_artifacts": "`--job`으로 연결하는 실행에서 [`--artifact`](/ko/docs/reference/cli/run/#--artifact)를 빼고, `--image`로 작업을 제출할 때 아티팩트를 선언하세요.",

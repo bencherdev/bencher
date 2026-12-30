@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bencher_json::runner::{
-    JsonIterationOutput, PROFILE_RESULT_SECS, RunnerMessage, ServerMessage,
+    JobErrorCode, JsonIterationOutput, PROFILE_RESULT_SECS, RunnerMessage, ServerMessage,
 };
 use bencher_json::{BmfVersion, JsonClaimedJob};
 use camino::Utf8PathBuf;
@@ -62,6 +62,7 @@ pub fn execute_job(
         return JobFinishResult::Failed {
             error: reason.to_owned(),
             results: Vec::new(),
+            error_code: None,
         };
     }
 
@@ -72,6 +73,7 @@ pub fn execute_job(
             return JobFinishResult::Failed {
                 error: e.to_string(),
                 results: Vec::new(),
+                error_code: None,
             };
         },
     };
@@ -159,7 +161,13 @@ fn run_job(
     }
     let image = match PreparedImage::prepare(log, job_config, host, Some(cancel_flag), deadline) {
         Ok(image) => image,
-        Err(e) => return (Run::failed(e.to_string()), Vec::new()),
+        Err(e) => {
+            let run = Run {
+                error_code: error_code(&e),
+                ..Run::failed(e.to_string())
+            };
+            return (run, Vec::new());
+        },
     };
     if take_profile {
         return profile_run(image.profile(log, job_config, host, Some(cancel_flag), deadline));
@@ -179,6 +187,16 @@ fn run_job(
     });
     image.discard(host, Some(cancel_flag), deadline);
     (run, artifacts)
+}
+
+/// The code of a Job whose image could not be prepared. A registry that failed or did not answer has
+/// none, since a tag, a project, or a limit is not the cause.
+fn error_code(error: &RunnerError) -> Option<JobErrorCode> {
+    matches!(
+        error,
+        RunnerError::Oci(bencher_oci::OciError::Refused { .. })
+    )
+    .then_some(JobErrorCode::ImagePullRefused)
 }
 
 /// The run that took the Job's profile, with the profile, or why there is
@@ -225,6 +243,7 @@ where
             Run {
                 output: Some(output),
                 failure,
+                error_code: None,
             }
         },
         // A run with no result, which the server drops under allow_failure.
@@ -243,6 +262,8 @@ struct Run {
     output: Option<JsonIterationOutput>,
     /// Why the run failed.
     failure: Option<String>,
+    /// The code of the failure, for everyone who can see the Job.
+    error_code: Option<JobErrorCode>,
 }
 
 impl Run {
@@ -259,6 +280,7 @@ impl Run {
                 counters: None,
             }),
             failure: None,
+            error_code: None,
         }
     }
 
@@ -266,20 +288,29 @@ impl Run {
         Self {
             output: None,
             failure: Some(error),
+            error_code: None,
         }
     }
 
     /// A cancel outranks a failure: the server sends one only for a Job it has
     /// already ended, and discards any other outcome as late.
     fn finish(self, canceled: bool) -> JobFinishResult {
-        let Self { output, failure } = self;
+        let Self {
+            output,
+            failure,
+            error_code,
+        } = self;
         if canceled {
             return JobFinishResult::Canceled;
         }
         let exit_code = output.as_ref().map_or(0, |output| output.exit_code);
         let results = output.into_iter().collect();
         if let Some(error) = failure {
-            return JobFinishResult::Failed { error, results };
+            return JobFinishResult::Failed {
+                error,
+                results,
+                error_code,
+            };
         }
         JobFinishResult::Completed { exit_code, results }
     }
@@ -334,6 +365,7 @@ impl Run {
         JobFinishResult::Failed {
             error: "the runner stopped".to_owned(),
             results: self.output.into_iter().collect(),
+            error_code: None,
         }
     }
 }
@@ -777,6 +809,8 @@ pub(crate) mod tests {
     use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
     use bencher_oci::OciError;
+
+    use super::super::state_machine::build_terminal_message;
 
     /// Construct a `JsonClaimedJob` for testing by building the JSON
     /// with the proper nested structure and deserializing.
@@ -1265,7 +1299,7 @@ pub(crate) mod tests {
 
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if error.ends_with("exit code: 3") && results.len() == 1),
+            matches!(&outcome, JobFinishResult::Failed { error, results, error_code: None } if error.ends_with("exit code: 3") && results.len() == 1),
             "the run's failure and its result are kept: {outcome:?}"
         );
     }
@@ -1308,7 +1342,7 @@ pub(crate) mod tests {
         assert!(!started, "the run had no time to start");
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if error.contains("timed out") && results.is_empty()),
+            matches!(&outcome, JobFinishResult::Failed { error, results, error_code: None } if error.contains("timed out") && results.is_empty()),
             "a Job out of time ends failed: {outcome:?}"
         );
     }
@@ -1438,11 +1472,12 @@ pub(crate) mod tests {
                 RunnerError::from(ExecutionError::Canceled("job was canceled".to_owned()))
                     .to_string(),
             ),
+            error_code: None,
         };
 
         let outcome = run.stopped();
 
-        let JobFinishResult::Failed { error, results } = outcome else {
+        let JobFinishResult::Failed { error, results, .. } = outcome else {
             panic!("a stopped Job ends failed, got: {outcome:?}");
         };
         assert_eq!(error, "the runner stopped", "the user sees why");
@@ -2074,8 +2109,13 @@ pub(crate) mod tests {
 
         assert!(deadline.remaining().is_zero(), "ended early: {outcome:?}");
         registry.stop();
-        let JobFinishResult::Failed { error, results } = &outcome else {
-            panic!("the run outlasts the Job: {outcome:?}");
+        let JobFinishResult::Failed {
+            error,
+            results,
+            error_code: None,
+        } = &outcome
+        else {
+            panic!("the run outlasts the Job, or has a code: {outcome:?}");
         };
         assert!(results.is_empty(), "{outcome:?}");
         if let Some(had) = time_named(error) {
@@ -2110,9 +2150,93 @@ pub(crate) mod tests {
         );
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if results.is_empty() && error.contains("404")),
+            matches!(&outcome, JobFinishResult::Failed { error, results, .. } if results.is_empty() && error.contains("404")),
             "the pull's failure ends the Job: {outcome:?}"
         );
+    }
+
+    #[test]
+    fn a_refused_pull_tells_the_server_its_code() {
+        // Kills a refused pull whose code stops short of the server, one that
+        // allow_failure skips, one lost with the rest of an answer that never
+        // comes, and a code for a registry that failed or that never answered,
+        // which has nothing to do with the Job's image.
+        const LATE: Duration = Duration::from_millis(500);
+        let refused = |status| TestRegistry::answering(Answer::Empty(status), Duration::ZERO);
+        let stalled =
+            || TestRegistry::answering(Answer::Stalled("429 Too Many Requests"), Duration::ZERO);
+        let code = Some(JobErrorCode::ImagePullRefused);
+        for (registry, timeout, expected, named) in [
+            (refused("429 Too Many Requests"), PULL, code, "429"),
+            (refused("401 Unauthorized"), PULL, code, "401"),
+            (refused("404 Not Found"), PULL, code, "404"),
+            (stalled(), PULL, code, "429"),
+            // Less time than the runner waits for the answer's body.
+            (stalled(), Duration::from_secs(3), code, "429"),
+            (refused("500 Internal Server Error"), PULL, None, "500"),
+            (refused("503 Service Unavailable"), PULL, None, "503"),
+            (
+                TestRegistry::answering(Answer::Empty("429 Too Many Requests"), LATE),
+                LATE / 5,
+                None,
+                // The pull and the runner that waits for it end at the same
+                // time, and each names the timeout in its own words.
+                "timeout",
+            ),
+        ] {
+            let job = registry.job(true);
+
+            let outcome = run_job(
+                &discard(),
+                &job,
+                &host_config(&job),
+                &mut crate::jail::HostPreparation::new(),
+                JobDeadline::start(timeout),
+                &AtomicBool::new(false),
+            )
+            .0
+            .finish(false);
+
+            registry.stop();
+            let (message, _) = build_terminal_message(job.uuid, outcome);
+            assert!(
+                matches!(
+                    &message,
+                    RunnerMessage::Failed { error, error_code, .. }
+                        if *error_code == expected && error.contains(named)
+                ),
+                "{named}: {message:?}"
+            );
+        }
+    }
+
+    /// Longer than any pull of the test registry takes.
+    const PULL: Duration = Duration::from_mins(1);
+
+    #[test]
+    fn a_job_that_ran_or_was_stopped_has_no_error_code() {
+        // Kills a code left on a Job whose pull is not why it failed: one whose
+        // command failed, and one whose runner stopped.
+        let registry = TestRegistry::serve(None, b"#!/bin/sh\nexit 3\n", Duration::ZERO);
+        let ran = run_test_job(&discard(), &registry.job(false), &AtomicBool::new(false));
+        registry.stop();
+        let refused = Run {
+            error_code: Some(JobErrorCode::ImagePullRefused),
+            ..Run::failed("refused".to_owned())
+        };
+
+        for outcome in [ran.finish(false), refused.stopped()] {
+            assert!(
+                matches!(
+                    &outcome,
+                    JobFinishResult::Failed {
+                        error_code: None,
+                        ..
+                    }
+                ),
+                "{outcome:?}"
+            );
+        }
     }
 
     #[test]
@@ -2314,7 +2438,7 @@ pub(crate) mod tests {
             }
         );
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if results.is_empty() && error.contains("401")),
+            matches!(&outcome, JobFinishResult::Failed { error, results, .. } if results.is_empty() && error.contains("401")),
             "the refused manifest ends the Job: {outcome:?}"
         );
     }
@@ -2333,7 +2457,7 @@ pub(crate) mod tests {
 
         assert_eq!(registry.stop(), Requests::default());
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if results.is_empty() && error.contains("dpkg")),
+            matches!(&outcome, JobFinishResult::Failed { error, results, .. } if results.is_empty() && error.contains("dpkg")),
             "the foreign state directory ends the Job: {outcome:?}"
         );
         assert!(!foreign.join("blobs").exists());
@@ -2763,6 +2887,15 @@ pub(crate) mod tests {
         server: JoinHandle<Requests>,
     }
 
+    /// A status that the registry answers with, whatever it is asked for.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        /// With no body.
+        Empty(&'static str),
+        /// With a body that never comes, on a connection that stays open.
+        Stalled(&'static str),
+    }
+
     #[derive(Debug, Default, PartialEq, Eq)]
     struct Requests {
         manifests: usize,
@@ -2782,6 +2915,20 @@ pub(crate) mod tests {
             cancel_flag: Option<Arc<AtomicBool>>,
             script: &[u8],
             manifest_delay: Duration,
+        ) -> Self {
+            Self::with_answer(cancel_flag, script, manifest_delay, None)
+        }
+
+        /// Gives every request the `answer`, `late`.
+        fn answering(answer: Answer, late: Duration) -> Self {
+            Self::with_answer(None, b"", late, Some(answer))
+        }
+
+        fn with_answer(
+            cancel_flag: Option<Arc<AtomicBool>>,
+            script: &[u8],
+            manifest_delay: Duration,
+            answer: Option<Answer>,
         ) -> Self {
             let layer = bench_layer(script);
             let config = serde_json::to_vec(&serde_json::json!({
@@ -2847,10 +2994,19 @@ pub(crate) mod tests {
                             name.eq_ignore_ascii_case("authorization") && value.trim() == bearer
                         })
                     });
-                    let (status, body) = match (authorized, by_digest.get(digest)) {
-                        (false, _) => ("401 Unauthorized", [].as_slice()),
-                        (true, None) => ("404 Not Found", [].as_slice()),
-                        (true, Some(body)) => ("200 OK", body.as_slice()),
+                    let (status, body) = match (answer, authorized, by_digest.get(digest)) {
+                        (Some(Answer::Empty(status)), _, _) => (status, [].as_slice()),
+                        (Some(Answer::Stalled(status)), _, _) => {
+                            let head = format!("HTTP/1.1 {status}\r\nContent-Length: 1000\r\n\r\n");
+                            stream.write_all(head.as_bytes()).unwrap();
+                            // Until the client hangs up.
+                            stream.set_read_timeout(None).unwrap();
+                            drop(stream.read(&mut [0]));
+                            continue;
+                        },
+                        (None, false, _) => ("401 Unauthorized", [].as_slice()),
+                        (None, true, None) => ("404 Not Found", [].as_slice()),
+                        (None, true, Some(body)) => ("200 OK", body.as_slice()),
                     };
                     respond(&mut stream, status, body);
                 }

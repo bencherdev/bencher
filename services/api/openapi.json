@@ -13685,6 +13685,18 @@
           "skipped"
         ]
       },
+      "JobErrorCode": {
+        "description": "Why a job failed, for everyone who can see the job: a code holds nothing of the job's output.",
+        "oneOf": [
+          {
+            "description": "The registry refused the pull of the job's image.",
+            "type": "string",
+            "enum": [
+              "image_pull_refused"
+            ]
+          }
+        ]
+      },
       "JobGitHubFailure": {
         "description": "Why a job's GitHub post failed",
         "oneOf": [
@@ -15420,6 +15432,15 @@
           },
           "created": {
             "$ref": "#/components/schemas/DateTime"
+          },
+          "error_code": {
+            "nullable": true,
+            "description": "Why the job failed, present only when its runner gave a code. The error itself is in the output",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobErrorCode"
+              }
+            ]
           },
           "github": {
             "nullable": true,

@@ -9,7 +9,7 @@ Messages sent from the Runner to the server.
 | `running`   | Job setup is complete and the benchmark is starting | None                                                                  |
 | `heartbeat` | Periodic liveness signal (about once per second)  | None                                                                    |
 | `completed` | The benchmark completed successfully              | `job` (the UUID of the `job` message) and `results` (the run's output)  |
-| `failed`    | The benchmark failed                              | `job` (the UUID of the `job` message), `results`, and `error`           |
+| `failed`    | The benchmark failed                              | `job` (the UUID of the `job` message), `results`, `error`, and an optional `error_code`: `image_pull_refused` when the registry refused the Job's image |
 | `canceled`  | Acknowledges a cancellation from the server       | `job` (the UUID of the `job` message)                                   |
 
 The UUID of a `job` message names that execution, not the Job.

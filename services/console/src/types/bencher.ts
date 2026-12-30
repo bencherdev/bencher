@@ -227,6 +227,12 @@ export enum JobStatus {
 	Unknown = "unknown",
 }
 
+/** Why a job failed, for everyone who can see the job: a code holds nothing of the job's output. */
+export enum JobErrorCode {
+	/** The registry refused the pull of the job's image. */
+	ImagePullRefused = "image_pull_refused",
+}
+
 /** Job callback state */
 export enum JobCallbackState {
 	Pending = "pending",
@@ -416,6 +422,8 @@ export interface JsonJob {
 	/** Maximum execution time in seconds */
 	timeout: Timeout;
 	status: JobStatus;
+	/** Why the job failed, present only when its runner gave a code. The error itself is in the output */
+	error_code?: JobErrorCode;
 	runner?: Uuid;
 	claimed?: string;
 	started?: string;

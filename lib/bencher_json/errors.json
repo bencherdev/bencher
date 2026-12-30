@@ -1715,6 +1715,14 @@
       "cause": "The bare metal job failed."
     },
     {
+      "code": "image_pull_refused",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The registry refused the pull of the bare metal job's image: the organization is over its daily limit of image transfer, the image's tag is missing, or the image is in another project."
+    },
+    {
       "code": "job_canceled",
       "raised_by": [
         "cli"
