@@ -87,6 +87,12 @@ const BASES = {
 		time: minutes(1),
 		run: { ...BASE_RUN, pull_request: 42, job: job("running", 48) },
 	},
+	/** Only a pull request has run, whose merge brings the base branch its first run. */
+	"after the merge": {
+		state: "active",
+		reason: "in_pull_request",
+		time: minutes(3),
+	},
 	failed: {
 		state: "failed",
 		time: minutes(1),
@@ -106,7 +112,16 @@ const BASES = {
 		time: minutes(1),
 		run: BASE_RUN,
 	},
+	/** It is newer than any run of a pull request. */
+	"just failed": {
+		state: "failed",
+		reason: "no_results",
+		time: before(0),
+		run: BASE_RUN,
+	},
 	done: { state: "done", time: minutes(2), run: BASE_RUN },
+	/** It is newer than any run of a pull request. */
+	"just done": { state: "done", time: before(0), run: BASE_RUN },
 	/** Its report is deleted. */
 	"done, no run": { state: "done", time: minutes(2) },
 } satisfies Record<string, Omit<Step, "step">>;
@@ -118,6 +133,8 @@ const PULLS = {
 		time: before(48 * SECOND),
 		run: { ...PULL_RUN, job: job("running", 48) },
 	},
+	/** A report that came with its results, which are not read yet. */
+	arriving: { state: "active", time: before(0), run: PULL_RUN },
 	failed: {
 		state: "failed",
 		time: minutes(1),
@@ -131,6 +148,8 @@ const PULLS = {
 		run: PULL_RUN,
 	},
 	done: { state: "done", time: minutes(1), run: PULL_RUN },
+	/** It is newer than any run of the base branch. */
+	"just done": { state: "done", time: before(0), run: PULL_RUN },
 	fork: { state: "waiting", reason: "from_fork", time: minutes(2) },
 } satisfies Record<string, Omit<Step, "step">>;
 const CHECKS = {
@@ -335,7 +354,7 @@ export const apiOf = ({
 
 export const STEPS = "/v0/projects/widgets/setup/steps";
 export const PROJECT = "/v0/console/projects/widgets";
-/** What the project can run on. */
+/** What the project can run on, which By hand reads. */
 export const SETUP = "/v0/projects/widgets/setup";
 export const metalOf = (registry = "registry.bencher.dev") => ({
 	registry,

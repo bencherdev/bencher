@@ -1,0 +1,137 @@
+##### 1 · Dockerfile
+FROM rust:1-bookworm AS build
+WORKDIR /app
+COPY . .
+RUN cargo bench --bench '*' --no-run
+RUN mkdir /benches && cargo bench --bench '*' --no-run --message-format=json \
+  | sed -n 's/.*"kind":\["bench"\].*"executable":"\([^"]*\)".*/\1/p' \
+  | xargs cp -t /benches
+
+FROM debian:bookworm-slim
+WORKDIR /app
+COPY . .
+COPY --from=build /benches /benches
+ENTRYPOINT ["sh", "-c", "for bench in /benches/*; do $bench --bench || exit 1; done"]
+
+##### 2 · .dockerignore
+.git
+target
+**/.env*
+**/.npmrc
+
+##### 3 · Baseline
+git switch main
+git pull --ff-only
+export IMAGE="widgets:$(git rev-parse HEAD)"
+docker build --platform linux/amd64 --tag "registry.bencher.dev/$IMAGE" .
+bencher auth docker --project widgets &&
+docker push "registry.bencher.dev/$IMAGE" &&
+bencher run \
+  --project widgets \
+  --branch main \
+  --hash "$(git rev-parse HEAD)" \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test changepoint \
+  --threshold-max-sample-size 64 \
+  --threshold-upper-boundary 0.05 \
+  --threshold-significance 0.001 \
+  --adapter rust_criterion \
+  --image "$IMAGE"
+
+##### 4 · .github/workflows/base_bare_metal_benchmarks.yml
+name: Bare Metal Base Branch Benchmarks with Bencher
+
+on:
+  push:
+    branches: main
+
+jobs:
+  submit_base_benchmarks:
+    name: Submit Base Branch Benchmarks to Bencher Bare Metal
+    permissions:
+      contents: read
+      checks: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: bencherdev/bencher@main
+      - name: Build and push the benchmark Image
+        env:
+          IMAGE: registry.bencher.dev/widgets:${{ github.sha }}
+        run: |
+          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
+          # Needs a `Dockerfile` committed at the root of the repository
+          docker build --tag "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Submit base branch benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --key '${{ secrets.BENCHER_API_KEY }}' \
+          --branch main \
+          --hash '${{ github.sha }}' \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
+          --threshold-upper-boundary 0.05 \
+          --threshold-significance 0.001 \
+          --adapter rust_criterion \
+          --image 'widgets:${{ github.sha }}' \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}'
+
+##### 5 · .github/workflows/pr_bare_metal_benchmarks.yml
+name: Bare Metal PR Benchmarks with Bencher
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  submit_pr_benchmarks:
+    name: Submit PR Benchmarks to Bencher Bare Metal
+    # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: bencherdev/bencher@main
+      - name: Build and push the benchmark Image
+        env:
+          IMAGE: registry.bencher.dev/widgets:${{ github.event.pull_request.head.sha }}
+        run: |
+          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
+          # Needs a `Dockerfile` committed at the root of the repository
+          docker build --tag "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Submit PR Benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --key '${{ secrets.BENCHER_API_KEY }}' \
+          --branch "$GITHUB_HEAD_REF" \
+          --hash '${{ github.event.pull_request.head.sha }}' \
+          --start-point "$GITHUB_BASE_REF" \
+          --start-point-hash '${{ github.event.pull_request.base.sha }}' \
+          --start-point-reset \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.05 \
+          --adapter rust_criterion \
+          --image 'widgets:${{ github.event.pull_request.head.sha }}' \
+          --error-on-alert \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}'
+
+##### 6 · Pull request
+git switch --create bencher
+git add Dockerfile .dockerignore .github/workflows/base_bare_metal_benchmarks.yml .github/workflows/pr_bare_metal_benchmarks.yml
+git commit --message "Set up Bencher"
+git push --set-upstream origin bencher
+gh pr create --fill

@@ -29,8 +29,10 @@ import { answerFor, compareAnswer, keepAnswer } from "./answer";
 import Block from "./Block";
 import { failureOf } from "./failure";
 import type FirstResult from "./FirstResult";
+import FirstRun from "./FirstRun";
 import Invite from "./Invite";
 import Key from "./Key";
+import LazyHand from "./LazyHand";
 import { away, startTrip, takeLeft } from "./left";
 import Page, { ReadOnly, Wait } from "./Page";
 import {
@@ -76,6 +78,9 @@ const After = (props: {
 	server: Server;
 	way: Way;
 	onWay: (way: Way) => void;
+	/** The harness that the reader chose in By hand. */
+	harness: string | undefined;
+	onHarness: (harness: string) => void;
 	/** Hears whether the page shows a key that nothing else has. */
 	onHold?: ((holds: boolean) => void) | undefined;
 }) => {
@@ -138,6 +143,11 @@ const After = (props: {
 		enabled: acts() && (needsPush(props.setup) || props.setup.push === false),
 	}));
 	const members = () => `${ORGANIZATIONS_PATH}/${organization().slug}/members`;
+	/** Where the reader invites somebody who can push, unless the row of the link or the form at the end does it. */
+	const invite = () =>
+		mayInvite().data && !needsPush(props.setup) && !isChecked()
+			? members()
+			: undefined;
 
 	// On a server with no runner for bare metal the workflows run the benchmarks
 	// themselves and sign in with the key, whatever the CI access says. So nothing
@@ -156,10 +166,10 @@ const After = (props: {
 		return data && data.bare_metal !== undefined;
 	};
 	const change = () => (hasRunner() ? props.setup.change : undefined);
-	/** Reads again what the page could not read, if anything. */
+	/** Reads again what the page could not read, if anything. By hand has a Retry of its own. */
 	const unread = () =>
 		props.unread ??
-		(needsFacts() && facts().isError
+		(needsFacts() && facts().isError && (isChecked() || way() === "agent")
 			? () => void facts().refetch()
 			: undefined);
 
@@ -319,6 +329,15 @@ const After = (props: {
 		}
 		return undefined;
 	};
+	/** Whether only a command is left that no agent is asked for: the one that deletes the key's secret. */
+	const isKeyAlone = () =>
+		isChecked() &&
+		props.setup.change === undefined &&
+		isKeyLeft(props.setup) &&
+		hasRunner();
+	/** The one way that is left after Checked, unless both are. */
+	const only = () => (isKeyAlone() ? "hand" : undefined);
+	const way = () => only() ?? props.way;
 	const last = () => `Last request ${ago(props.setup.last_request)}`;
 	const waitsForFork = () =>
 		props.setup.steps.some(({ reason }) => reason === "from_fork");
@@ -385,11 +404,7 @@ const After = (props: {
 							provider={props.setup.provider}
 							value={key().key}
 							stores={props.setup.push !== false}
-							invite={
-								mayInvite().data && !needsPush(props.setup)
-									? members()
-									: undefined
-							}
+							invite={invite()}
 							primary={primary() === "key"}
 						/>
 					)}
@@ -414,14 +429,14 @@ const After = (props: {
 				<Show when={isChecked()}>
 					<Invite api={api} organization={organization()} />
 				</Show>
-				<Show when={!isChecked() || change()}>
-					<Tabs way={props.way} onWay={props.onWay}>
+				<Show when={!isChecked() || change() || isKeyAlone()}>
+					<Tabs way={way()} only={only()} onWay={props.onWay}>
 						<Switch>
 							<Match when={isRunning(props.setup)}>
 								<Wait mark="now" text="Waiting for the runner" last={last()} />
 							</Match>
 							<Match
-								when={!isChecked() && (props.way === "hand" || waitsForFork())}
+								when={!isChecked() && (way() === "hand" || waitsForFork())}
 							>
 								<Wait text={last()} />
 							</Match>
@@ -438,7 +453,7 @@ const After = (props: {
 								/>
 							</Match>
 						</Switch>
-						<Show when={props.way === "agent" && prompt()}>
+						<Show when={way() === "agent" && prompt()}>
 							{(prompt) => (
 								<Block
 									title={prompt().title}
@@ -447,15 +462,24 @@ const After = (props: {
 								/>
 							)}
 						</Show>
-						<Show when={props.way === "hand"}>
-							<div class="pu-docs">
-								<span class="muted">Docs:</span>
-								<a href={GUIDES[props.setup.provider].href}>
-									{GUIDES[props.setup.provider].label}
-								</a>
-								<a href="/docs/concepts/images/">Images</a>
-								<a href="/docs/concepts/bare-metal/">Bare metal</a>
-							</div>
+						<Show when={way() === "hand"}>
+							<Show
+								// A version 0 project refuses the thresholds of the commands.
+								when={props.project.project.bmf_version !== 0}
+								fallback={<FirstRun version={0} server={props.server} manage />}
+							>
+								<LazyHand
+									api={api}
+									slug={slug}
+									project={project()}
+									server={props.server}
+									setup={props.setup}
+									// The key that the page shows has it already.
+									invite={key() ? undefined : invite()}
+									harness={props.harness}
+									onHarness={props.onHarness}
+								/>
+							</Show>
 						</Show>
 					</Tabs>
 				</Show>
@@ -482,13 +506,3 @@ const docsOf = (code: string | undefined) =>
 	code === undefined
 		? "/docs/concepts/adapters/"
 		: `/docs/reference/errors/${encodeURIComponent(code)}/`;
-
-const GUIDES: Record<SetupSteps["provider"], { label: string; href: string }> =
-	{
-		github: { label: "GitHub Actions", href: "/docs/guides/github-actions/" },
-		gitlab: { label: "GitLab CI/CD", href: "/docs/guides/gitlab-ci-cd/" },
-		other: {
-			label: "Track benchmarks in CI",
-			href: "/docs/guides/track-benchmarks/",
-		},
-	};

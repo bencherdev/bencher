@@ -3,14 +3,7 @@ import Block from "./Block";
 import KeyBox from "./KeyBox";
 import NeedsPush from "./NeedsPush";
 import type { SetupSteps } from "./query";
-import { KEY_NAME } from "./steps";
-
-/** Each asks for the key at a prompt, so it is on no command line and in no shell history. */
-const STORE = {
-	github: `gh secret set ${KEY_NAME}`,
-	gitlab: `printf 'Key: ' && read -rs KEY && printf %s "$KEY" | glab variable set ${KEY_NAME} --masked`,
-	other: undefined,
-} as const satisfies Record<SetupSteps["provider"], string | undefined>;
+import { KEY_NAME, STORE_KEY } from "./steps";
 
 /** The key that the page just made, once, and what stores it. The command comes first, since it asks for the key. */
 const Key = (props: {
@@ -37,7 +30,7 @@ const Key = (props: {
 			<Match when={!props.stores}>
 				<NeedsPush title="Secret" text={KEY_NAME} invite={props.invite} />
 			</Match>
-			<Match when={STORE[props.provider]}>
+			<Match when={STORE_KEY[props.provider]}>
 				{(command) => (
 					<Block
 						number={1}

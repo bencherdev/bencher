@@ -1,0 +1,47 @@
+##### 1 · Secret name
+BENCHER_API_KEY
+
+##### 2 · Base branch job
+bencher run \
+  --project widgets \
+  --host https://api.bencher.acme.dev \
+  --key "$BENCHER_API_KEY" \
+  --branch main \
+  --hash "$(git rev-parse HEAD)" \
+  --testbed ci-runner \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test changepoint \
+  --threshold-max-sample-size 64 \
+  --threshold-upper-boundary 0.05 \
+  --threshold-significance 0.001 \
+  --adapter rust_criterion \
+  "cargo bench"
+
+##### 3 · Forks
+Run this job only for pull requests from a branch of this repository, except the default branch. Never run it for a fork, whose code could read the key.
+
+##### 4 · Pull request job
+bencher run \
+  --project widgets \
+  --host https://api.bencher.acme.dev \
+  --key "$BENCHER_API_KEY" \
+  --branch "<pull request branch>" \
+  --hash "$(git rev-parse HEAD)" \
+  --start-point main \
+  --start-point-reset \
+  --testbed ci-runner \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test percentage \
+  --threshold-max-sample-size 1 \
+  --threshold-upper-boundary 0.20 \
+  --adapter rust_criterion \
+  --error-on-alert \
+  "cargo bench"
+
+##### 5 · Pull request
+git switch --create bencher
+git add <CI file>
+git commit --message "Set up Bencher"
+git push --set-upstream origin bencher

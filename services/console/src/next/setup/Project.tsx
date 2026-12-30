@@ -38,6 +38,7 @@ const ProjectSetup = (props: {
 		useQueryResult(() => ({ ...poll(), refetchInterval: pace() }));
 	}
 	const [way, setWay] = createSignal<Way>("agent");
+	const [harness, setHarness] = createSignal<string>();
 	const server = serverOf(host);
 	useEntityTitle("Runs", () =>
 		project() && !isStranger() ? "Set up Bencher" : undefined,
@@ -90,6 +91,8 @@ const ProjectSetup = (props: {
 								server={server}
 								way={way()}
 								onWay={setWay}
+								harness={harness()}
+								onHarness={setHarness}
 								onHold={props.onHold}
 							/>
 						)}

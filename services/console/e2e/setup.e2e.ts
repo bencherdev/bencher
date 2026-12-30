@@ -41,8 +41,10 @@ const asked = (page: Page) => {
 test.describe("a setup from the Bencher CLI", () => {
 	// Kills a page that does not follow the CLI from its approval to its first
 	// baseline: one that waits for good, that shows a key again, that keeps it in
-	// the browser, or that never sees the first report.
+	// the browser, that never sees the first report, or whose commands are not for
+	// this project and server.
 	test("the page follows it from the approval to the baseline", async ({
+		allowErrors,
 		newContext,
 		request,
 	}) => {
@@ -80,6 +82,24 @@ test.describe("a setup from the Bencher CLI", () => {
 		await expect(button(page, "New key")).toBeVisible();
 		await expect(page.getByText(key)).toHaveCount(0);
 
+		// The suite's server has no runner, so the file runs the benchmarks itself.
+		allowErrors(/Hand\./);
+		await page.route(/\/Hand\.[^/]+\.js$/, (route) => route.abort());
+		await page.getByRole("tab", { name: "By hand" }).click();
+		await expect(page.getByRole("alert")).toContainText(
+			"The commands did not load",
+		);
+		await page.unrouteAll();
+		await button(page, "Retry").click();
+		const file = page.locator("pre").first();
+		await expect(file).toContainText(/ {6}--project widgets-[0-9a-f]{8} \\\n/);
+		await expect(file).toContainText(`      --host ${seed.api_url} \\\n`);
+		await expect(file).toContainText(
+			`curl -sSfL ${seed.console_url}/download/install-cli.sh | sh`,
+		);
+		await expect(button(page, "Copy .gitlab-ci.yml")).toBeVisible();
+		await expect(page.getByText("2 · Merge request")).toBeVisible();
+
 		const project = new URL(page.url()).pathname.split("/")[3] ?? "";
 		await send(request, "POST", `/v0/projects/${project}/reports`, key, {
 			branch: "main",
@@ -107,6 +127,9 @@ test.describe("a setup from the Bencher CLI", () => {
 		await expect(
 			page.getByRole("link", { name: "1 benchmark in this run" }),
 		).toBeVisible();
+
+		// The merge made the baseline there, so the next one is checked.
+		await expect(page.getByText("1 · Next merge request")).toBeVisible();
 
 		// The scan waits until nothing moves, and the pulse of a step never ends.
 		await page.emulateMedia({ reducedMotion: "reduce" });

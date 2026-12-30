@@ -22,6 +22,8 @@ export interface Case {
 	/** The answer of GitHub that the page came back with. */
 	answer?: Answer;
 	byHand?: boolean;
+	/** The API's URL, unless it is Bencher Cloud's. */
+	host?: string;
 	/** Whether the reader has just made the key. */
 	made?: boolean;
 	manage?: false;
@@ -56,6 +58,117 @@ export const STATES: Record<string, Case> = {
 	},
 	"by hand · GitLab": {
 		facts: { ...GITLAB, key: "created" },
+		byHand: true,
+		primary: undefined,
+	},
+	"by hand · self-hosted": {
+		facts: { link: undefined },
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		primary: undefined,
+	},
+	"by hand · a server with no runner": {
+		facts: { link: undefined },
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, the pull request to merge": {
+		facts: {
+			link: undefined,
+			key: "used",
+			base: "after the merge",
+			check: "not compared",
+		},
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, the next pull request": {
+		facts: {
+			link: undefined,
+			key: "used",
+			base: "just done",
+			check: "not compared",
+		},
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, GitLab's next merge request": {
+		facts: {
+			...GITLAB,
+			key: "used",
+			base: "just done",
+			check: "not compared",
+		},
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, from a fork": {
+		facts: {
+			link: undefined,
+			push: false,
+			pull: "fork",
+			check: "fork",
+		},
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, a fork's pull request is merged": {
+		facts: {
+			link: undefined,
+			push: false,
+			base: "just done",
+			pull: "fork",
+			check: "fork",
+		},
+		byHand: true,
+		host: "https://api.bencher.acme.dev",
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no runner, a key from before the CI access": {
+		facts: { link: "just linked", key: "replaced", change: "drop_key" },
+		byHand: true,
+		noRunner: true,
+		primary: undefined,
+	},
+	"by hand · no push access, the key made, shown once": {
+		facts: { ...FORK, key: "created", link: undefined },
+		made: true,
+		byHand: true,
+		primary: "Copy the key",
+	},
+	"by hand · a fork, and the setup's key is left": {
+		facts: { ...DONE, push: false, key: "used" },
+		byHand: true,
+		primary: OPEN,
+	},
+	"by hand · the pull request was not compared": {
+		facts: { base: "done", check: "not compared" },
+		byHand: true,
+		primary: undefined,
+	},
+	"by hand · another host": {
+		facts: {
+			...GITLAB,
+			provider: "other",
+			repository: "https://git.acme.dev/acme/widgets",
+			key: "created",
+		},
+		byHand: true,
+		primary: undefined,
+	},
+	"by hand · nobody knows the default branch": {
+		facts: { default_branch: undefined },
 		byHand: true,
 		primary: undefined,
 	},
@@ -315,7 +428,7 @@ export const STATES: Record<string, Case> = {
 		noRunner: true,
 		primary: undefined,
 	},
-	"no runner · the app arrived after the check": {
+	"no runner · a late change with no commands": {
 		facts: { ...DONE, key: "used", link: "just linked", change: "drop_key" },
 		noRunner: true,
 		primary: OPEN,
@@ -344,6 +457,15 @@ export const STATES: Record<string, Case> = {
 		facts: { ...DONE, key: "used", link: "just linked", change: "drop_key" },
 		primary: OPEN,
 	},
+	"GitHub · the app arrived after the check, by hand": {
+		facts: { ...DONE, key: "used", link: "just linked", change: "drop_key" },
+		byHand: true,
+		primary: OPEN,
+	},
+	"GitHub · the key is left after the check": {
+		facts: { ...DONE, key: "used", link: "just linked" },
+		primary: OPEN,
+	},
 	"self-hosted · the server cannot reach GitHub": {
 		facts: {
 			key: "not created",
@@ -356,6 +478,11 @@ export const STATES: Record<string, Case> = {
 	"no link step": { facts: { link: undefined }, primary: undefined },
 	"no Docker · the pull request makes the baseline": {
 		facts: { base: "in the pull request", pull: "running" },
+		primary: undefined,
+	},
+	"no Docker · by hand": {
+		facts: { base: "in the pull request", pull: "running" },
+		byHand: true,
 		primary: undefined,
 	},
 	"a pull request from a fork": {

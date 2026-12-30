@@ -348,6 +348,21 @@
 	overflow-wrap: anywhere;
 }
 
+/* A file keeps its lines, since its indents carry meaning, and scrolls inside its block. */
+.su-block pre[data-file] {
+	overflow-x: auto;
+	white-space: pre;
+}
+
+.su-block pre[data-file]:focus-visible {
+	outline-offset: -2px;
+}
+
+.su-fill,
+.su-fill > .ui-select {
+	width: 100%;
+}
+
 /* Tabs inside a card, in the recipe of the console's tab row. */
 .su-tabs {
 	display: flex;
