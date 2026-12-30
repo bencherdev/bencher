@@ -593,6 +593,7 @@ mod tests {
             ])
             .env(ROOTS, CERT)
             .env_remove("SSL_CERT_DIR")
+            .stderr(std::process::Stdio::inherit())
             .output()
             .unwrap();
 

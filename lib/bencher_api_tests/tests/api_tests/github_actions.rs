@@ -5,7 +5,7 @@
 
 use std::{
     fs::File,
-    process::Command,
+    process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -114,6 +114,7 @@ async fn a_plain_server_reads_no_root_certificates() {
             ])
             .env(ROOTS, &pipe)
             .env_remove("SSL_CERT_DIR")
+            .stderr(Stdio::inherit())
             .output();
         ended.store(true, Ordering::SeqCst);
         let _reader = File::options().read(true).write(true).open(&pipe);
