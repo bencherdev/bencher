@@ -127,7 +127,7 @@ const more = (row: number) =>
 afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a list that draws every row it holds, one that does not follow the
@@ -148,10 +148,7 @@ test("draws only the rows on screen and follows the scroll", async () => {
 	expect(height).toBeGreaterThanOrEqual(500 * 39);
 	expect(height).toBeLessThanOrEqual(500 * 41 + 40);
 
-	window.scrollTo({
-		top: body.getBoundingClientRect().top + 300 * 40,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: body.getBoundingClientRect().top + 300 * 40 });
 	await expect.poll(() => drawn().includes(302)).toBe(true);
 	expect(drawn()).not.toContain(2);
 	expect(drawn().length).toBeLessThan(40);
@@ -461,17 +458,14 @@ test("columns hold still as rows of other widths scroll into view", async () => 
 		expect(before.cells).toEqual(before.headers);
 		await expect
 			.poll(() => {
-				window.scrollTo({
-					top: document.body.scrollHeight,
-					behavior: "instant",
-				});
+				window.scrollTo({ top: document.body.scrollHeight });
 				return drawn().at(-1);
 			})
 			.toBe(121);
 		const after = columnEdges(table().element());
 		expect(after.headers).toEqual(before.headers);
 		expect(after.cells).toEqual(before.headers);
-		window.scrollTo({ top: 0, behavior: "instant" });
+		window.scrollTo({ top: 0 });
 		dispose?.();
 		document.body.replaceChildren();
 	}

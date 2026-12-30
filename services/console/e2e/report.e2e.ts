@@ -165,10 +165,7 @@ test.describe("a long report", () => {
 			.poll(
 				async () => {
 					await page.evaluate(() =>
-						window.scrollTo({
-							top: document.documentElement.scrollHeight,
-							behavior: "instant",
-						}),
+						window.scrollTo({ top: document.documentElement.scrollHeight }),
 					);
 					return last.count();
 				},
@@ -192,7 +189,7 @@ test.describe("a long report", () => {
 			}
 		});
 		const before = requests.length;
-		await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+		await page.evaluate(() => window.scrollTo({ top: 0 }));
 		await page.getByRole("radio", { name: "worst delta first" }).click();
 		await expect(table(page)).not.toHaveAttribute("aria-busy", "true");
 		await settle(page);

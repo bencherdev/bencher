@@ -116,8 +116,7 @@ const drawn = () =>
 const asked = (requests: URL[], batch: number) =>
 	requests.filter((url) => url.searchParams.get("page") === String(batch))
 		.length;
-const toBottom = () =>
-	window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
+const toBottom = () => window.scrollTo({ top: document.body.scrollHeight });
 const suspended = () => document.body.textContent?.includes("Suspended");
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -129,7 +128,7 @@ beforeEach(async () => {
 afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	window.history.replaceState(null, "");
 });
 
@@ -960,7 +959,6 @@ test("opened runs neither hurry, stall, nor double the next batch", async () => 
 	const body = document.querySelector("tbody") as HTMLElement;
 	window.scrollTo({
 		top: body.getBoundingClientRect().top + window.scrollY + 13 * 40,
-		behavior: "instant",
 	});
 	await wait(300);
 	expect(asked(requests, 2)).toBe(0);

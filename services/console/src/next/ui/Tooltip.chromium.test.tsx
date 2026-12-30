@@ -223,10 +223,10 @@ test("stays beside a control the focus scrolls into view, and through a scroll",
 	expect(open()).toBe(true);
 	await expect.poll(() => beside(tip, button.element())).toBe(true);
 
-	window.scrollBy({ top: 100, behavior: "instant" });
+	window.scrollBy({ top: 100 });
 	await expect.poll(() => beside(tip, button.element())).toBe(true);
 	expect(open()).toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a tooltip left behind when the window's size moves its control.

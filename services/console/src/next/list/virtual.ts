@@ -125,10 +125,7 @@ export const useVirtualRows = <T>(props: {
 			const now = row
 				? row.getBoundingClientRect().top - body.getBoundingClientRect().top
 				: spaceFor(at);
-			window.scrollBy({
-				top: now - last.top - (at - last.index) * step,
-				behavior: "instant",
-			});
+			window.scrollBy({ top: now - last.top - (at - last.index) * step });
 		};
 		document.fonts?.addEventListener("loadingdone", fonts);
 		onCleanup(() => {
@@ -195,7 +192,6 @@ export const holdRows = (body: HTMLElement | undefined, mark?: Mark) => {
 				mark.row.getBoundingClientRect().top -
 				body.getBoundingClientRect().top -
 				mark.top,
-			behavior: "instant",
 		});
 	}
 };

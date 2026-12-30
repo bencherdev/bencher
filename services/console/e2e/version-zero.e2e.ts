@@ -313,7 +313,7 @@ test("an editor moves a version 0 project to version 1 from Explore's link", asy
 });
 
 // Kills a link after which the router scrolls the row on to the top of the
-// screen, smoothly, so that a turn of the wheel on the way is lost.
+// screen.
 test("Explore's link leaves the settings row in the middle of a low window", async ({
 	page,
 }) => {

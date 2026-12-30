@@ -1,17 +1,4 @@
 @layer ui-base {
-	html {
-		scroll-behavior: smooth;
-	}
-
-	/* A person who asked for less motion gets none of it here either: their
-	 * scrolls land at once. This is the one declaration every scripted scroll
-	 * reads, so a call site names a destination and never an animation. */
-	@media (prefers-reduced-motion: reduce) {
-		html {
-			scroll-behavior: auto;
-		}
-	}
-
 	body {
 		background: var(--color-background-body);
 		color: var(--color-text-primary);

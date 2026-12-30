@@ -127,8 +127,5 @@ export const pageNotify = (
 		},
 		{ replace: true },
 	);
-	window.scrollTo({
-		top: 0,
-		behavior: "smooth",
-	});
+	window.scrollTo({ top: 0 });
 };

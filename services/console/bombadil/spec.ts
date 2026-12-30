@@ -1272,7 +1272,7 @@ const compareHistory = registerCustomAction(
 /** Brings the page's profile on screen, and says whether it has one. */
 const showProfile = (document: Document) => {
 	const profile = document.querySelector("#profile");
-	profile?.scrollIntoView({ behavior: "instant" });
+	profile?.scrollIntoView();
 	return profile !== null;
 };
 
@@ -1317,7 +1317,7 @@ const compareReload = registerCustomAction(
 		// push a report's profile down, so a page goes back to the profile itself.
 		const goBack = () => {
 			if (!showProfile(document)) {
-				window.scrollTo({ top: check.scroll, behavior: "instant" });
+				window.scrollTo({ top: check.scroll });
 			}
 		};
 		goBack();

@@ -336,10 +336,7 @@ const pagedApi = (report = longReport(100), fail = (_url: URL) => false) =>
 	});
 
 const bottom = () =>
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 const pageOf = (url: URL) => url.searchParams.get("page");
 const frame = () =>
 	new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -387,7 +384,7 @@ test("a new view after three batches asks only for its first batch, and so does 
 			return requests.filter(isReport).map(pageOf);
 		})
 		.toEqual(["1", "2", "3", "4"]);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const before = requests.length;
 
 	await page.getByRole("radio", { name: "worst delta first" }).click();
@@ -2178,7 +2175,7 @@ const warningsInView = () => {
 // other than the drawn ones, and a link that scrolls nowhere, the second time
 // it is followed included.
 test("a report's warnings count in its sub line jumps to their table below the lines", async () => {
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const { api } = pagedApi(warned());
 	const history = mount(api, impatient(), `${PATH}?window=1w`);
 	await expect.element(warningsTable()).toBeInTheDocument();
@@ -2207,17 +2204,17 @@ test("a report's warnings count in its sub line jumps to their table below the l
 	expect(history.get()).toBe(`${PATH}?window=1w#warnings`);
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(warningsInView()).toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await expect.poll(warningsInView).toBe(false);
 	await link.click();
 	await expect.poll(warningsInView).toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills later batches that load under a reader on the warnings, which push the
 // table off the screen, and lines that never load once the reader leaves them.
 test("the lines load their later batches only once the reader leaves the warnings", async () => {
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const { api, requests } = pagedApi(warned());
 	mount(api, impatient(), `${PATH}#warnings`);
 	await expect.poll(warningsInView).toBe(true);
@@ -2225,7 +2222,7 @@ test("the lines load their later batches only once the reader leaves the warning
 	expect(warningsInView()).toBe(true);
 	expect(requests.filter(isReport).map(pageOf)).toEqual(["1"]);
 
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await expect.poll(warningsInView).toBe(false);
 	// The scroll back up reaches the page before the next one down.
 	await frame();
@@ -2236,20 +2233,20 @@ test("the lines load their later batches only once the reader leaves the warning
 			return requests.filter(isReport).map(pageOf);
 		})
 		.toContain("2");
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a shared link to the warnings that opens at the top of the page,
 // since the table arrives after the browser looked for it.
 test("arriving at a report's warnings by its link scrolls to their table", async () => {
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const { api } = pagedApi(warned());
 	mount(api, impatient(), `${PATH}#warnings`);
 	await expect.element(warningsTable()).toBeInTheDocument();
 	await expect.poll(warningsInView).toBe(true);
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(warningsInView()).toBe(true);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a link that leaves the warnings at the foot of the screen once there is
@@ -2364,7 +2361,7 @@ test("the sub line keeps its warnings count whole beside every adapter name", as
 // Kills a hold on a report with no warnings, whose lines would never load past
 // their first batch when its link names the warnings.
 test("arriving at the warnings of a report that has none still loads its later batches", async () => {
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const { api, requests } = pagedApi(longReport(100));
 	mount(api, impatient(), `${PATH}#warnings`);
 	await expect.element(table()).toBeVisible();
@@ -2374,7 +2371,7 @@ test("arriving at the warnings of a report that has none still loads its later b
 			return requests.filter(isReport).map(pageOf);
 		})
 		.toContain("2");
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a hold carried from one report to the next, whose lines would never
@@ -2382,7 +2379,7 @@ test("arriving at the warnings of a report that has none still loads its later b
 test("moving to another report lets go of the warnings hold", async () => {
 	// A page the first report fits on, so nothing scrolls back up to let go of the hold.
 	await page.viewport(1280, 1000);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const OTHER = "00000000-0000-4000-8000-000000000099";
 	const { api, requests } = fakeApi((url) => {
 		if (!isReport(url)) {
@@ -2407,7 +2404,7 @@ test("moving to another report lets go of the warnings hold", async () => {
 			return other().map(pageOf);
 		})
 		.toContain("2");
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 const STORED = "00000000-0000-4000-8000-0000000000a1";
@@ -2538,7 +2535,7 @@ const profileInView = () => {
 	return top >= 0 && top < window.innerHeight / 2;
 };
 const WHOLE_RUN = "Profile of the whole run";
-const atTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+const atTop = () => window.scrollTo({ top: 0 });
 /** Waits until the page has stopped scrolling. */
 const resting = async () => {
 	let last = Number.NaN;
@@ -2659,7 +2656,7 @@ test("arriving at a report's profile by its link scrolls to it, and holds the la
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(profileInView()).toBe(true);
 	// A scroll back up that keeps it on the screen brings no lines above it.
-	window.scrollBy({ top: -100, behavior: "instant" });
+	window.scrollBy({ top: -100 });
 	const { top } = profileSection().element().getBoundingClientRect();
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(
@@ -2746,7 +2743,7 @@ test.each([
 		await resting();
 		const top = () => profileSection().element().getBoundingClientRect().top;
 		const opened = top();
-		window.scrollBy({ top: by, behavior: "instant" });
+		window.scrollBy({ top: by });
 		expect(top()).toBeCloseTo(opened - by, 0);
 		await land();
 		expect(top()).toBeCloseTo(opened - by, 0);
@@ -2761,7 +2758,7 @@ const topOf = (element: HTMLElement) => element.getBoundingClientRect().top;
 const lastRows = async () => {
 	const last = () =>
 		twists(/^(Expand|Collapse) /).slice(-2) as [HTMLElement, HTMLElement];
-	window.scrollBy({ top: topOf(last()[0]) - 200, behavior: "instant" });
+	window.scrollBy({ top: topOf(last()[0]) - 200 });
 	await resting();
 	return last();
 };
@@ -2879,17 +2876,17 @@ test.each(["warnings", "profile"])(
 	},
 );
 
-// Kills an answer with the same lines that stops a smooth scroll on its way.
-test("an answer with no new lines lets a smooth scroll go on", async () => {
+// Kills an answer with the same lines that takes the reader back to the section.
+test("an answer with no new lines lets a reader's scroll go on", async () => {
 	await page.viewport(1280, 720);
 	atTop();
 	const land = await running("profile", 100, 100);
 	const from = window.scrollY;
-	window.scrollTo({ top: from - 400, behavior: "smooth" });
+	await userEvent.keyboard("{PageUp}");
 	await expect.poll(() => window.scrollY).toBeLessThan(from);
 	await land();
 	await resting();
-	expect(window.scrollY).toBeCloseTo(from - 400, 0);
+	expect(from - window.scrollY).toBeGreaterThan(600);
 	atTop();
 });
 
@@ -2946,34 +2943,39 @@ test("a job's first lines leave the warnings where the reader has them", async (
 
 // Kills a report that takes the reader who already scrolls it to the profile
 // once that is drawn, and one that holds the lines they scroll through.
-test("a reader who scrolls before the profile is drawn stays there", async () => {
-	await page.viewport(1280, 200);
-	atTop();
-	const report = profiled();
-	const late = Promise.withResolvers<void>();
-	const { api, requests } = fakeApi(async (url) => {
-		if (!isReport(url)) {
-			return { data: bootstrapOf() };
-		}
-		await late.promise;
-		return { data: batchOf(report, url) };
-	});
-	mount(api, impatient(), `${PATH}#profile`);
-	await expect
-		.poll(() => document.documentElement.scrollHeight)
-		.toBeGreaterThan(300);
-	window.dispatchEvent(new Event("wheel"));
-	window.scrollTo({ top: 40, behavior: "instant" });
-	await frame();
-	await frame();
-	late.resolve();
-	await expect.element(profileSection()).toBeInTheDocument();
-	await settled();
-	expect(window.scrollY).toBe(40);
-	bottom();
-	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
-	atTop();
-});
+test.each(["wheel", "touchmove", "keydown", "pointerdown"])(
+	"a reader who scrolls before the profile is drawn stays there: %s",
+	async (input) => {
+		await page.viewport(1280, 200);
+		atTop();
+		const report = profiled();
+		const late = Promise.withResolvers<void>();
+		const { api, requests } = fakeApi(async (url) => {
+			if (!isReport(url)) {
+				return { data: bootstrapOf() };
+			}
+			await late.promise;
+			return { data: batchOf(report, url) };
+		});
+		mount(api, impatient(), `${PATH}#profile`);
+		await expect
+			.poll(() => document.documentElement.scrollHeight)
+			.toBeGreaterThan(300);
+		window.dispatchEvent(new Event(input));
+		window.scrollTo({ top: 40 });
+		await frame();
+		await frame();
+		late.resolve();
+		await expect.element(profileSection()).toBeInTheDocument();
+		await settled();
+		expect(window.scrollY).toBe(40);
+		bottom();
+		await expect
+			.poll(() => requests.filter(isReport).map(pageOf))
+			.toContain("2");
+		atTop();
+	},
+);
 
 // Kills a report that forgets its link while it loads.
 test("a report that is slow to load still opens at its profile", async () => {
@@ -3003,7 +3005,7 @@ test("a scroll with no input before the report goes to its profile does not stop
 	const drawn = new MutationObserver(() => {
 		if (document.getElementById("profile")) {
 			drawn.disconnect();
-			window.scrollTo({ top: 10, behavior: "instant" });
+			window.scrollTo({ top: 10 });
 		}
 	});
 	drawn.observe(document.body, { childList: true, subtree: true });
@@ -3031,7 +3033,7 @@ test.each(["profile", "warnings"])(
 		await expect.element(flameGraph()).toBeInTheDocument();
 		await expect.poll(() => window.scrollY).toBeGreaterThan(100);
 		await resting();
-		window.scrollTo({ top: 20, behavior: "instant" });
+		window.scrollTo({ top: 20 });
 		await userEvent.type(filterBox(), "bench");
 		await expect
 			.poll(() => table().getByRole("checkbox").elements())
@@ -3052,7 +3054,7 @@ test("clearing the filter lets go of the hold", async () => {
 	await expect.element(flameGraph()).toBeInTheDocument();
 	await expect.poll(() => window.scrollY).toBeGreaterThan(20);
 	await resting();
-	window.scrollTo({ top: 20, behavior: "instant" });
+	window.scrollTo({ top: 20 });
 	await userEvent.clear(filterBox());
 	await expect
 		.poll(() => table().getByRole("checkbox").elements().length)
@@ -3082,48 +3084,27 @@ test("at the top of the page the later lines load, whatever the screen shows", a
 	atTop();
 	await frame();
 	await frame();
-	window.scrollTo({ top: 1, behavior: "instant" });
+	window.scrollTo({ top: 1 });
 	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
 	atTop();
 });
 
-// Kills a hold that the reader cannot end by turning back on the way to the
-// section, and one that ends at a scroll up that is not the reader's.
-test.each([
-	["no input", "holds", false],
-	["wheel", "loads", true],
-	["touchmove", "loads", true],
-	["keydown", "loads", true],
-	["pointerdown", "loads", true],
-])(
-	"on the way to the profile a scroll up after %s %s the later lines",
-	async (input, _, loads) => {
-		atTop();
-		const going = vi
-			.spyOn(Element.prototype, "scrollIntoView")
-			.mockImplementation(() => {});
-		try {
-			const { api, requests } = await profiledApi();
-			mount(api, impatient(), `${PATH}#profile`);
-			await expect.element(profileSection()).toBeInTheDocument();
-			await expect
-				.poll(() => going.mock.contexts)
-				.toContain(profileSection().element());
-			window.dispatchEvent(new Event(input));
-			for (const top of [200, 100]) {
-				window.scrollTo({ top, behavior: "instant" });
-				await frame();
-				await frame();
-			}
-			bottom();
-			await settled();
-			expect(requests.filter(isReport).map(pageOf).includes("2")).toBe(loads);
-		} finally {
-			going.mockRestore();
-			atTop();
-		}
-	},
-);
+// Kills a hold that a reader who scrolls back up past the section cannot end.
+test("above the profile the later lines load", async () => {
+	await page.viewport(1280, 720);
+	atTop();
+	const { api, requests } = await profiledApi();
+	mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await resting();
+	await settled();
+	expect(requests.filter(isReport).map(pageOf)).toEqual(["1"]);
+	const { top } = profileSection().element().getBoundingClientRect();
+	window.scrollBy({ top: top - window.innerHeight - 40 });
+	expect(window.scrollY).toBeGreaterThan(0);
+	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
+	atTop();
+});
 
 // Kills a phone whose artifacts scroll sideways in their table, where an evicted
 // one has nothing to focus, and links too small to press.
@@ -3225,7 +3206,6 @@ test("the URL holds the file, the zoomed frame, and the view", async () => {
 	await expect.element(profileSection()).toBeInTheDocument();
 	(flameGraph().query() ?? profileSection().element()).scrollIntoView({
 		block: "center",
-		behavior: "instant",
 	});
 	await expect.element(flameGraph()).toBeInTheDocument();
 	const before = window.scrollY;
@@ -3389,7 +3369,7 @@ test("Back out of a zoom leaves the page where it is", async () => {
 	await expect.element(flameGraph()).toBeInTheDocument();
 	await resting();
 	await zoomIn();
-	window.scrollBy({ top: -80, behavior: "instant" });
+	window.scrollBy({ top: -80 });
 	const before = window.scrollY;
 	history.back();
 	await expect
@@ -3470,7 +3450,7 @@ test("a report already seen loads no file until the reader comes near its profil
 		profileSection().element().getBoundingClientRect().top,
 	).toBeGreaterThan(window.innerHeight + 600);
 	expect(requests.filter(isFile)).toHaveLength(1);
-	profileSection().element().scrollIntoView({ behavior: "instant" });
+	profileSection().element().scrollIntoView();
 	await expect.poll(() => requests.filter(isFile)).toHaveLength(3);
 	atTop();
 });

@@ -123,7 +123,7 @@ afterEach(() => {
 	dispose = undefined;
 	document.body.replaceChildren();
 	vi.restoreAllMocks();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 const badge = (client: QueryClient) =>
@@ -539,7 +539,7 @@ test("a changepoint's page draws the profile after its step against the one befo
 	expect(link("v12 9c1f2e4").element().getAttribute("href")).toBe(
 		reportHref(302),
 	);
-	profileSection().element().scrollIntoView({ behavior: "instant" });
+	profileSection().element().scrollIntoView();
 	await expect.element(flameGraph()).toBeInTheDocument();
 	await expect
 		.element(page.getByRole("radiogroup", { name: "Compare by" }))
@@ -941,7 +941,7 @@ test("the files load once the reader comes near the profile", async () => {
 	await expect.element(link("v11 aaaaaa1")).toBeInTheDocument();
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(files).toEqual([]);
-	profileSection().element().scrollIntoView({ behavior: "instant" });
+	profileSection().element().scrollIntoView();
 	await expect.element(flameGraph()).toBeInTheDocument();
 	expect(files).toHaveLength(2);
 });
@@ -976,7 +976,7 @@ test("the URL holds the zoomed frame and the view, beside the plot's points", as
 
 	dispose?.();
 	document.body.replaceChildren();
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const again = mount((await profiledApi(() => profiled(BOTH))).api, url);
 	await expect.element(flameGraph()).toBeInTheDocument();
 	expect(await restingTop()).toBeLessThan(720 / 2);
@@ -1027,7 +1027,7 @@ test("each changepoint's page opens where its own URL says", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	expect(window.scrollY).toBe(0);
 
-	profileSection().element().scrollIntoView({ behavior: "instant" });
+	profileSection().element().scrollIntoView();
 	await expect.element(flameGraph()).toBeInTheDocument();
 	await zoomIn();
 	files.length = 0;
@@ -1038,7 +1038,7 @@ test("each changepoint's page opens where its own URL says", async () => {
 	expect(client.history.get()).toBe(
 		`${PROJECTS_PATH}/hashbrown/alerts/changepoints/${other}`,
 	);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	client.history.back();
 	await expect.element(link("v12 9c1f2e4")).toBeInTheDocument();
 	await expect.element(flameGraph()).toBeInTheDocument();

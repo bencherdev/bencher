@@ -81,12 +81,8 @@ const mount = (
 	return { lines };
 };
 
-// The page scrolls smoothly; a test jumps.
 const bottom = () =>
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 const frame = () =>
 	new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const drawnRows = () =>
@@ -998,7 +994,7 @@ test("an open row resized while out of view keeps its place on its return", asyn
 	await expect.poll(() => table().classList.contains("lr-narrow")).toBe(true);
 	await new Promise((resolve) => requestAnimationFrame(resolve));
 	const away = table().getBoundingClientRect().height;
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await expect
 		.element(page.getByRole("region", { name: /n=0, full plot$/ }))
 		.toBeInTheDocument();

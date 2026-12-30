@@ -98,7 +98,7 @@ for (const [what, act] of [
 	}) => {
 		await page.goto(`${REPORT}#profile`);
 		await expect(profile(page)).toBeInViewport();
-		await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+		await page.evaluate(() => window.scrollTo({ top: 0 }));
 		const endReload = await holdLoads(page);
 		await page.reload({ waitUntil: "commit" });
 		await expect(profile(page)).toBeInViewport();
@@ -165,10 +165,12 @@ test("Back opens the list where the reader left it after a reload that ends late
 	await expect(page.getByRole("table")).toBeVisible();
 	await restingScroll(page);
 	await page.mouse.move(640, 200);
-	await page.mouse.wheel(0, 150);
-	await expect
-		.poll(() => page.evaluate(() => window.scrollY))
-		.toBeGreaterThan(0);
+	// Until a reload ends, the browser forgets the first of a reader's scrolls,
+	// and here each turn of the wheel is just one, where a reader's is many.
+	for (const place of [75, 150]) {
+		await page.mouse.wheel(0, 75);
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(place);
+	}
 	const left = await restingScroll(page);
 	await open("Settings");
 	await expect(page).toHaveURL(/\/settings$/);
@@ -180,8 +182,8 @@ test("Back opens the list where the reader left it after a reload that ends late
 });
 
 // Kills a page that leaves the browser free to scroll back once it has loaded,
-// which can be before the page draws its section and go on after, a page that
-// a reload always opens at its top, and one whose later visits do too.
+// which can be after the page went to its section, a page that a reload always
+// opens at its top, and one whose later visits do too.
 for (const [name, path, during] of [
 	["a report at its profile", `${REPORT}#profile`, "manual"],
 	["a report at its warnings", `${REPORT}#warnings`, "manual"],

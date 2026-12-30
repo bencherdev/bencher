@@ -351,12 +351,12 @@ const Report = () => {
 	const below = () =>
 		(at() === WARNINGS_ID && warnings() !== undefined) ||
 		(at() === PROFILE_ID && drawn() !== undefined);
-	/** Whether the page has yet to reach the section, so a scroll is not the reader's unless they use an input. */
-	let going = false;
+	/** Whether the reader has used an input since the link, so a scroll before the page goes to the section is theirs. */
+	let used = false;
 	/** Where the section's top landed on the screen, until the reader uses an input. */
 	let landed: number | undefined;
 	const ask = (id: string, followed: boolean) => {
-		going = true;
+		used = false;
 		setAt(id);
 		setAsked({ id, followed });
 	};
@@ -375,9 +375,7 @@ const Report = () => {
 		setAsked();
 		const section = sections()[at()];
 		if (section) {
-			going = isBelowScreen(section);
-			// During a smooth scroll the browser drops a turn of the wheel, and can undo any other scroll.
-			section.scrollIntoView({ behavior: "instant" });
+			section.scrollIntoView();
 			landed = section.getBoundingClientRect().top;
 		}
 		return section;
@@ -400,7 +398,7 @@ const Report = () => {
 			if (link.followed) {
 				goThere()?.focus({ preventScroll: true });
 			} else {
-				// On Back the browser first scrolls to where the report was left, which would end this scroll.
+				// On Back the browser first scrolls to where the report was left, which would undo this scroll.
 				requestAnimationFrame(goThere);
 			}
 		}
@@ -415,10 +413,7 @@ const Report = () => {
 				if (section?.isConnected) {
 					const { top } = section.getBoundingClientRect();
 					createEffect(() =>
-						window.scrollBy({
-							top: section.getBoundingClientRect().top - top,
-							behavior: "instant",
-						}),
+						window.scrollBy({ top: section.getBoundingClientRect().top - top }),
 					);
 				}
 			},
@@ -430,16 +425,14 @@ const Report = () => {
 			const isUp = window.scrollY < last;
 			last = window.scrollY;
 			const section = sections()[at()];
-			const isBelow = !section || isBelowScreen(section);
+			const isAway = !section || isBelowScreen(section) || last <= 0;
 			// Before the page goes there, the browser may scroll it, on Back for one, and any scroll by the reader keeps it where they are.
-			const isAsked = asked() !== undefined;
-			going &&= isBelow || isAsked;
-			if (!going && (isAsked || (isUp && (isBelow || last <= 0)))) {
+			if (asked() ? used : isUp && isAway) {
 				leave();
 			}
 		};
 		const onInput = () => {
-			going = false;
+			used = true;
 			landed = undefined;
 		};
 		// A section near the end of the page stops short of the screen's top until what loads below it, such as the profile, makes the page longer.

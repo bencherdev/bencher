@@ -1285,7 +1285,7 @@ describe("a finger", () => {
 	const ALONE = 600;
 	const tapOn = async (locator: Locator) => {
 		await expect.element(locator).toBeVisible();
-		locator.element().scrollIntoView({ block: "center", behavior: "instant" });
+		locator.element().scrollIntoView({ block: "center" });
 		const { left, top, width, height } = locator
 			.element()
 			.getBoundingClientRect();

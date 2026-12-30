@@ -150,7 +150,7 @@ export const readLinesTopToBottom = async (
 		top <= document.documentElement.scrollHeight;
 		top += window.innerHeight / 2
 	) {
-		window.scrollTo({ top, behavior: "instant" });
+		window.scrollTo({ top });
 		await linesDrawn(root);
 		read(root.querySelectorAll("tbody tr[aria-rowindex]"));
 	}

@@ -74,10 +74,7 @@ export const twoLinesShown = async (page: Page) => {
  */
 export const plotAtEnd = async (page: Page) => {
 	await page.evaluate(() =>
-		window.scrollTo({
-			top: document.documentElement.scrollHeight,
-			behavior: "instant",
-		}),
+		window.scrollTo({ top: document.documentElement.scrollHeight }),
 	);
 	return page.getByRole("figure").evaluate((figure) => {
 		const box = figure.getBoundingClientRect();

@@ -175,10 +175,7 @@ test("a long list reads on as the reader nears its end, drawing only the rows on
 		step < 40 && !page.getByText("Member 299").query();
 		step++
 	) {
-		window.scrollTo({
-			top: document.documentElement.scrollHeight,
-			behavior: "instant",
-		});
+		window.scrollTo({ top: document.documentElement.scrollHeight });
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(
 			document.querySelectorAll("tbody tr[aria-rowindex]").length,
@@ -224,7 +221,7 @@ test("a member's name opened in place stays open as the list scrolls away", asyn
 		requestAnimationFrame(() => setTimeout(resolve, 0)),
 	);
 	for (let step = 0; step < 60; step++) {
-		window.scrollBy({ top: 300, behavior: "instant" });
+		window.scrollBy({ top: 300 });
 		await new Promise((resolve) =>
 			requestAnimationFrame(() => setTimeout(resolve, 10)),
 		);
@@ -232,7 +229,7 @@ test("a member's name opened in place stays open as the list scrolls away", asyn
 	expect(
 		document.querySelector("tbody .ui-trunc[data-open]")?.textContent,
 	).toBe("M".repeat(64));
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 });
 
 // Kills a Remove on the reader's own row or missing from another's, a Remove

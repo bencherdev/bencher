@@ -440,10 +440,7 @@ test("the next batch starts after the rows still in the view", async () => {
 	expect(lists()).toHaveLength(1);
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
 
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 	await expect.poll(() => lists().length).toBe(2);
 	expect(lists()[1]?.searchParams.get("offset")).toBe(String(size - 2));
 	expect(lists()[1]?.searchParams.has("page")).toBe(false);
@@ -1006,10 +1003,7 @@ test("the next batch waits for a change in flight", async () => {
 	await expect.element(heading()).toHaveTextContent("30 active");
 	await dismissButtons().nth(0).click();
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 	await linesDrawn(document);
 	expect(lists()).toHaveLength(1);
 	answer?.();
@@ -1138,13 +1132,10 @@ test("a dismissal the API takes while the next batch is out skips and repeats no
 	await expect.element(heading()).toHaveTextContent(`${total} active`);
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
 	const toBottom = () =>
-		window.scrollTo({
-			top: document.documentElement.scrollHeight,
-			behavior: "instant",
-		});
+		window.scrollTo({ top: document.documentElement.scrollHeight });
 	toBottom();
 	await expect.poll(() => lists().length).toBe(2);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	await page
 		.getByRole("button", { name: "Dismiss the alert on bench-1", exact: true })
 		.click();
@@ -1173,10 +1164,7 @@ test("a dismissal the API takes while the next batch is out skips and repeats no
 });
 
 const toEnd = () =>
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 const offsetsOf = (urls: URL[]) =>
 	urls.map((url) => url.searchParams.get("offset"));
 /** The names of the alerts numbered `alerts`, top to bottom, once the last one is drawn. */
@@ -1215,7 +1203,7 @@ test("returning to the window or the network after dismissals reads only the fir
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	for (const alert of [1, 2, 3]) {
 		await page
 			.getByRole("button", {
@@ -1289,7 +1277,7 @@ test("a reread after a short change asks each later batch again from the offset 
 		String(size - 3),
 		String(2 * size - 3),
 	]);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 
 	// Another reader dismissed bench-5 first, so this dismissal changes nothing.
 	elsewhere(5);
@@ -1333,7 +1321,7 @@ test("a reread whose first batch fails keeps the later batches as they were", as
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 	const table = page.getByRole("table", {
 		name: "Alerts, grouped by the report that raised them",
 	});
@@ -1366,7 +1354,7 @@ const threeBatches = async (lists: () => URL[]) => {
 			return lists().length;
 		})
 		.toBe(3);
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 };
 /** Return to the window, and the offsets asked for once `count` batches were. */
 const refocusAsking = async (lists: () => URL[], count: number) => {
@@ -1464,7 +1452,7 @@ test("a next batch read before alerts were raised ahead is asked again once the 
 		})
 		.toBe(2);
 	holding = false;
-	window.scrollTo({ top: 0, behavior: "instant" });
+	window.scrollTo({ top: 0 });
 
 	arrive(61, 62);
 	await away(client);
@@ -1587,10 +1575,7 @@ test("a batch from an offset already read is read again", async () => {
 	const client = mount(api, { ...bootstrapOf(), active_alerts: 90 });
 	await expect.element(heading()).toHaveTextContent("90 active");
 	const size = Number(lists()[0]?.searchParams.get("per_page"));
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 	await expect.poll(() => lists().length).toBe(2);
 
 	// Another reader dismisses the first batch's alerts, and the page reads it again.
@@ -1598,10 +1583,7 @@ test("a batch from an offset already read is read again", async () => {
 	await client.refetchQueries({
 		predicate: ({ queryKey }) => queryKey[1] === "alerts" && queryKey[5] === 0,
 	});
-	window.scrollTo({
-		top: document.documentElement.scrollHeight,
-		behavior: "instant",
-	});
+	window.scrollTo({ top: document.documentElement.scrollHeight });
 	await expect.poll(() => lists().length).toBe(4);
 	expect(lists()[3]?.searchParams.get("offset")).toBe(String(size));
 });

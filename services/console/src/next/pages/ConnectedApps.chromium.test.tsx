@@ -515,10 +515,7 @@ test("a long list reads its next page of apps as the reader nears its end", asyn
 	await expect.element(page.getByText("Newest 16 of 40")).toBeVisible();
 	expect(reads).toHaveLength(1);
 	for (let step = 0; step < 20 && !app("app39.example").query(); step++) {
-		window.scrollTo({
-			top: document.documentElement.scrollHeight,
-			behavior: "instant",
-		});
+		window.scrollTo({ top: document.documentElement.scrollHeight });
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	await expect.element(app("app39.example")).toBeVisible();
