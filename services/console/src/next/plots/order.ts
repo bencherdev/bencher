@@ -28,9 +28,7 @@ export const placed = (
 
 /** Where the pin dialog puts a pin. */
 export type Position =
-	| { at: "top" }
-	| { at: "bottom" }
-	| { at: "after"; plot: string };
+	{ at: "top" } | { at: "bottom" } | { at: "after"; plot: string };
 
 /** The index a position sends `plot` to; after a plot no longer there is the bottom. */
 export const positionIndex = (

@@ -58,8 +58,7 @@ export interface ConsentEffects {
 }
 
 export type Loaded =
-	| { authorization: JsonOAuthAuthorization }
-	| { refusal: Refusal };
+	{ authorization: JsonOAuthAuthorization } | { refusal: Refusal };
 export type Answer = { to: string } | { refusal: Refusal };
 
 /** An app's request to connect: approved with the session or a pasted user key, or denied. */

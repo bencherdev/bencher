@@ -14,7 +14,13 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"preset": "recommended"
+			"preset": "recommended",
+			"style": {
+				// It compares rules by the end of their selectors, so it pairs rules
+				// that set nothing in common, such as
+				// `.ui-segmented[data-full] > .ui-segment` and `.ui-segment:hover`.
+				"noDescendingSpecificity": "off"
+			}
 		}
 	},
 	"assist": {

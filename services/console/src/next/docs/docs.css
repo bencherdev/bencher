@@ -958,7 +958,7 @@
 	fill: var(--color-text-secondary) !important;
 	stroke: var(--color-text-secondary) !important;
 }
-.mermaid-diagram marker[id$="stateDiagram-barbEnd"] path {
+.mermaid-diagram marker[id*="stateDiagram-barbEnd"] path {
 	fill: var(--color-text-secondary) !important;
 	stroke: var(--color-text-secondary) !important;
 }

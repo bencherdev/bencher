@@ -29,6 +29,12 @@
 			"suspicious": {
 				"noExplicitAny": "error"
 			},
+			"style": {
+				// It compares rules by the end of their selectors, so it pairs the
+				// rules of different elements, such as `.console .rail a:hover` and
+				// `.console .crumb-line a`.
+				"noDescendingSpecificity": "off"
+			},
 			"a11y": {
 				// New to `recommended` in Biome 2. The Bulma modal backdrops and tab
 				// headers it flags need real roles and key handlers, which is its own

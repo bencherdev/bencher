@@ -6,12 +6,7 @@ export const API_PATH = "/api";
 
 /** Why a request failed, which decides whether to retry or send the reader to sign in. */
 export type ApiErrorKind =
-	| "unauthorized"
-	| "forbidden"
-	| "not_found"
-	| "client"
-	| "server"
-	| "network";
+	"unauthorized" | "forbidden" | "not_found" | "client" | "server" | "network";
 
 export class ApiError extends Error {
 	readonly status: number | undefined;

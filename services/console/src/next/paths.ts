@@ -37,12 +37,7 @@ export const DIMENSIONS = [
 ] as const;
 
 export type Tab =
-	| "explore"
-	| "plots"
-	| "runs"
-	| "alerts"
-	| "thresholds"
-	| "settings";
+	"explore" | "plots" | "runs" | "alerts" | "thresholds" | "settings";
 
 /** The tab row, in order, with the path segments each tab owns. */
 export const TABS: readonly { tab: Tab; label: string; segments: string[] }[] =

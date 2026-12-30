@@ -1,10 +1,7 @@
 import type { JsonChangepointsFilter } from "../../types/bencher";
 
 export type ChangepointsStatus =
-	| "active"
-	| "dismissed"
-	| "silenced"
-	| "withdrawn";
+	"active" | "dismissed" | "silenced" | "withdrawn";
 
 const STATUSES: readonly ChangepointsStatus[] = [
 	"active",

@@ -614,6 +614,7 @@ const Graph = (props: GraphProps) => {
 				aria-roledescription="flame graph"
 				aria-label="Flame graph"
 				aria-describedby={`${id}-keys`}
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: a widget that takes the keys has to take the focus
 				tabindex="0"
 				style={{ ...AREA, height: `${height()}px` }}
 				onScroll={() => setTop(scroller.scrollTop)}

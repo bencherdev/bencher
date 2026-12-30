@@ -1,4 +1,5 @@
 Profile guided optimization is on the to do list.
+
 - https://doc.rust-lang.org/rustc/profile-guided-optimization.html
 - https://blog.rust-lang.org/inside-rust/2020/11/11/exploring-pgo-for-the-rust-compiler.html
 - https://github.com/Kobzol/cargo-pgo
@@ -9,6 +10,7 @@ A further extension of this would be also profile the application
 with the same test load to analyze its call stack.
 
 There are the "continuous profilers" like the Parca Agent and Graphana Pyroscope Agent:
+
 - https://github.com/parca-dev/parca-agent
 - https://github.com/grafana/pyroscope
 
