@@ -26,11 +26,12 @@ const COUNT = new Intl.NumberFormat("en-US");
 /**
  * A menu anchored under the control that opened it; place both in an element
  * with `position: relative`. Where the screen has no room for it there, it
- * moves along its control until it is wholly on it, also as its size or the
- * window's changes. It takes the focus when it opens (the search box, else the
- * checked item, else the first) and scrolls itself into view, the
- * arrow keys, Home, and End move through its items, and Escape, Tab, or a press
- * outside close it. In a Sheet it opens in the flow, below its control.
+ * moves along its control until it is wholly on it, also as its size, the
+ * window's, or the page's width changes. It takes the focus when it opens (the
+ * search box, else the checked item, else the first) and scrolls itself into
+ * view, the arrow keys, Home, and End move through its items, and Escape, Tab,
+ * or a press outside close it. In a Sheet it opens in the flow, below its
+ * control.
  */
 const Menu = (props: MenuProps) => {
 	const [local, rest] = splitProps(props, [
@@ -159,12 +160,16 @@ const keepOnScreen = (menu: HTMLElement) => {
 	};
 	place()();
 	look();
-	const unwatch = watchSize(menu, place);
+	const unwatch = [menu, document.documentElement].map((element) =>
+		watchSize(element, place),
+	);
 	// A Sheet scrolls in itself, and its scroll does not bubble.
 	addEventListener("scroll", look, true);
 	addEventListener("resize", onResize);
 	return () => {
-		unwatch();
+		for (const stop of unwatch) {
+			stop();
+		}
 		removeEventListener("scroll", look, true);
 		removeEventListener("resize", onResize);
 	};

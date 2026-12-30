@@ -2,6 +2,7 @@ import "@bencherdev/ui/styles.css";
 import "./docs.css";
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { frames } from "../ui/testing";
 import { menus } from "./menus";
 
 /** A docs page's action whose control stands at `place`, with a menu of `count` items. */
@@ -104,6 +105,41 @@ test("a menu open while the window gets narrower stays on the screen, at its con
 	await page.viewport(390, 844);
 	await expect.poll(past).toEqual([]);
 	expect(menu().getBoundingClientRect().right).toBeCloseTo(joined().right);
+});
+
+// Kills a menu left behind as a scroll bar comes or goes, which moves its control and sends no resize.
+test.each([
+	["comes", "", "3000px"],
+	["goes", "3000px", ""],
+])(
+	"a menu stays at its control when a scroll bar %s",
+	async (_, before, after) => {
+		const { documentElement: html, body } = document;
+		await page.viewport(768, 844);
+		body.style.height = before;
+		mount("top: 12px; right: 12px");
+		const off = () => menu().getBoundingClientRect().right - joined().right;
+		await control().click();
+		await expect.poll(off).toBeCloseTo(0);
+		const width = html.clientWidth;
+		body.style.height = after;
+		expect(html.clientWidth).not.toBe(width);
+		await expect.poll(off).toBeCloseTo(0);
+	},
+);
+
+// Kills a menu that jumps after its control when only the page's height changes.
+test("a menu stays where it is when the page gets longer after a scroll", async () => {
+	await page.viewport(768, 844);
+	document.body.style.height = "3000px";
+	mount("top: 48px; right: 12px");
+	await control().click();
+	await expect.poll(past).toEqual([]);
+	const { top } = menu().getBoundingClientRect();
+	scrollTo({ top: 600 });
+	document.body.style.height = "3200px";
+	await frames(2);
+	expect(menu().getBoundingClientRect().top).toBe(top);
 });
 
 // Kills a menu that goes where its control is, off the screen on either side.

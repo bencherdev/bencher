@@ -69,6 +69,8 @@ npx vitest run
 Run one project with `npx vitest run --project unit` or `--project browser`.
 Browser mode opens a 414 by 896 viewport, which is inside the console's narrow
 media query, so a test of a desktop layout sets `page.viewport` first.
+Playwright hides every scroll bar, so a test file of what a scroll bar moves goes in `SCROLLBAR_TESTS`
+in `vitest.config.ts`, which runs it in a browser that shows them.
 The `*.browser.test.ts` files are happy-dom tests in the `unit` project, not browser tests.
 `vitest.config.ts` sets how long a test and an `expect.poll` may take, long enough for a busy machine,
 so give a wait no `timeout` of its own, and use `expect.poll`, not `vi.waitFor`, which stops after 1 second.

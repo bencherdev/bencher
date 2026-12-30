@@ -26,11 +26,22 @@ export const menus = () => {
 			`[popovertarget="${menu.id}"]`,
 		);
 		opener?.setAttribute("aria-expanded", "false");
-		addEventListener("resize", () => {
+		const again = () => {
 			if (opener && menu.matches(":popover-open")) {
 				place(menu, opener);
 			}
-		});
+		};
+		addEventListener("resize", again);
+		// A scroll bar that comes or goes changes the page's width, and sends no
+		// resize. A new height leaves the menu alone, whose control may be scrolled away.
+		const { documentElement: html } = document;
+		let width = html.clientWidth;
+		new ResizeObserver(() => {
+			if (html.clientWidth !== width) {
+				width = html.clientWidth;
+				again();
+			}
+		}).observe(html);
 		menu.addEventListener("toggle", (event) => {
 			const open = (event as ToggleEvent).newState === "open";
 			opener?.setAttribute("aria-expanded", String(open));

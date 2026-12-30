@@ -276,3 +276,29 @@ export const toTop = async () => {
 		.poll(() => document.querySelector('tr[aria-rowindex="2"]'))
 		.not.toBeNull();
 };
+
+/** Waits for `count` frames; after 2, each ResizeObserver has heard of a change made before them. */
+export const frames = async (count: number) => {
+	for (let at = 0; at < count; at++) {
+		await new Promise(requestAnimationFrame);
+	}
+};
+
+/** Every ResizeObserver loop error the page reports while `run` runs, and in the 2 frames after it. */
+export const loopErrors = async (run: () => Promise<void>) => {
+	const errors: string[] = [];
+	const listen = (event: ErrorEvent) => {
+		if (event.message.includes("ResizeObserver")) {
+			errors.push(event.message);
+			event.preventDefault();
+		}
+	};
+	window.addEventListener("error", listen);
+	try {
+		await run();
+		await frames(2);
+	} finally {
+		window.removeEventListener("error", listen);
+	}
+	return errors;
+};

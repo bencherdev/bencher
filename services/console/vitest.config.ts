@@ -46,6 +46,12 @@ const sassApart = {
 
 const CHROMIUM_TESTS = "src/**/*.chromium.test.{ts,tsx}";
 
+/** The tests of what opens at a place that the page's width decides, which a scroll bar changes. */
+const SCROLLBAR_TESTS = [
+	"src/next/ui/{Menu,Tooltip}.chromium.test.tsx",
+	"src/next/docs/menus.chromium.test.ts",
+];
+
 /** Rest the mouse at the page's corner, where a fresh page has it, its buttons up. */
 const restPointer: BrowserCommand<[]> = async ({ page }) => {
 	await page.mouse.up();
@@ -204,7 +210,21 @@ export default getViteConfig({
 						enabled: true,
 						provider: playwright(),
 						headless: true,
-						instances: [{ browser: "chromium" }],
+						instances: [
+							{
+								browser: "chromium",
+								exclude: [...configDefaults.exclude, ...SCROLLBAR_TESTS],
+							},
+							{
+								browser: "chromium",
+								name: "browser (scroll bars)",
+								include: SCROLLBAR_TESTS,
+								// Playwright hides every scroll bar.
+								provider: playwright({
+									launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+								}),
+							},
+						],
 						commands: {
 							restPointer,
 							mouseDown,
