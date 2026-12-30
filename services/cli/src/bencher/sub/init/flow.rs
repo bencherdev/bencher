@@ -186,6 +186,7 @@ impl<'i> Flow<'i> {
             &self.oauth,
             &self.checkout,
             &self.commands,
+            self.init.limits,
         )
         .await
     }
@@ -586,10 +587,16 @@ impl<'i> Flow<'i> {
             return Vec::new();
         }
         let client = self.init.client.clone().into_builder().attempts(1).build();
-        let signed_in = SignedIn::load(&client, &self.oauth, &self.checkout, &self.commands)
-            .await
-            .ok()
-            .flatten();
+        let signed_in = SignedIn::load(
+            &client,
+            &self.oauth,
+            &self.checkout,
+            &self.commands,
+            self.init.limits,
+        )
+        .await
+        .ok()
+        .flatten();
         projects
             .iter()
             .map(async |project| WorkflowProject {

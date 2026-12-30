@@ -19,11 +19,13 @@ use std::{
 
 use bencher_api_tests::{
     TestProject, TestServerOptions, TestUser,
-    helpers::{seed_token, set_visibility},
+    github::GitHubByPath,
+    helpers::{seed_token, set_job_status, set_visibility},
     license::stripe_cloud,
+    profiles::Profiler,
     stripe_stub::{StripeStub, StubObjects},
 };
-use bencher_json::{DateTime, project::Visibility};
+use bencher_json::{DateTime, JobStatus, project::Visibility};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use futures_concurrency::future::Join as _;
@@ -54,6 +56,8 @@ const ORIGIN: [(&str, &str); 1] = [("origin", WIDGETS)];
 const KEY: &str = "BENCHER_API_KEY";
 const TOKEN: &str = "BENCHER_API_TOKEN";
 const EXIT_WAITS: Option<i32> = Some(3);
+/// Where the server says how far a setup has come.
+const STEPS: &str = "/setup/steps";
 
 // The whole loop: the page opens, the person approves, the CLI signs in, and it prints the setup.
 // Kills a second page for a repository that is set up, and an output that holds a secret.
@@ -2295,21 +2299,8 @@ async fn a_job_reads_its_setup_as_the_person_and_runs_as_itself() {
     let choice = world.new_project(Some(WIDGETS), NAME);
     let ready = said(&machine.set_up(&world, &[], &choice).await, "ready");
     world.front.grow_new();
-    let github = world.github_of_a_job().await;
-    let in_job = async |args: &[&str]| {
-        let mut command = Command::new(BIN);
-        machine.env(&world, &mut command);
-        command
-            .args(args)
-            .args(["--attempts", "1"])
-            .env("GITHUB_ACTIONS", "true")
-            .env(
-                "ACTIONS_ID_TOKEN_REQUEST_URL",
-                format!("{}/token", github.base()),
-            )
-            .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token");
-        finish(spawn(command)).await
-    };
+    let github = world.github_of_a_job("acme/widgets").await;
+    let in_job = async |args: &[&str]| run_in_job(&world, &machine, &github, args).await;
     let exchanges = || {
         let sent = world.front.requests("POST", "/v0/projects/widgets/ci/");
         (github.requests(), sent.len())
@@ -2364,6 +2355,140 @@ async fn a_job_reads_its_setup_as_the_person_and_runs_as_itself() {
     assert_eq!(exchanges(), (3, 3));
 }
 
+// Kills a repository with a new name whose jobs are refused, while the person hears nothing of it, or
+// gets a page to approve.
+#[tokio::test]
+async fn a_refused_job_shows_the_new_name_of_the_repository() {
+    let world = World::new().await;
+    let mut machine = Machine::new(&ORIGIN);
+    machine.gh_says(WIDGETS_ID, "acme/widgets");
+    let choice = world.new_project(Some(WIDGETS), NAME);
+    said(&machine.set_up(&world, &[], &choice).await, "ready");
+    world.front.grow_new();
+    let github = world.github_of_a_job("acme/gadgets").await;
+    let run = ["run", "--project", NAME, "--quiet", "--adapter", "json"];
+    let run = [&run[..], &["--testbed", "machine", "echo {}"]].concat();
+    let output = run_in_job(&world, &machine, &github, &run).await;
+    assert!(
+        all(&output).contains("ci_access_name_mismatch"),
+        "{}",
+        all(&output)
+    );
+
+    let new = "https://github.com/acme/gadgets";
+    for (remote, name) in [(WIDGETS, "acme/widgets"), (new, "acme/gadgets")] {
+        machine.enter(&[("origin", remote)]);
+        machine.gh_says(WIDGETS_ID, name);
+        let ready = said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+        assert_eq!(ready["ci"]["reason"], "renamed", "{remote}");
+        assert_eq!(ready["ci"]["repository"], "acme/gadgets", "{remote}");
+        assert_eq!(steps(&ready)[..2], ["approved", "ci_access"], "{remote}");
+        assert_eq!(ready["steps"][1]["who"], "person");
+    }
+    assert_eq!(machine.opened(), 1);
+}
+
+// Kills an agent that hears the same of a setup at every run: that nothing is done, not what failed,
+// and not why a result is missing or was compared with nothing.
+#[tokio::test]
+async fn the_steps_say_how_far_the_setup_is() {
+    let world = World::new().await;
+    let mut machine = Machine::new(&ORIGIN);
+    machine.gh_says(WIDGETS_ID, "acme/widgets");
+    let choice = world.new_project(Some(WIDGETS), NAME);
+    let first = said(&machine.set_up(&world, &[], &choice).await, "ready");
+    let last_3 = |ready: &Value| {
+        let steps = ready["steps"].as_array().unwrap();
+        <[Value; 3]>::try_from(steps[steps.len() - 3..].to_vec()).unwrap()
+    };
+    let steps = async || {
+        last_3(&said(
+            &machine.init(&world, &["--wait", "0"]).await,
+            "ready",
+        ))
+    };
+    let done = |name: &str| json!({ "step": name, "done": true });
+    let says = |step: &Value, field: &str, said: &str, word: &str| {
+        assert_eq!((&step["done"], &step[field]), (&json!(false), &json!(said)));
+        assert!(string(step, "action").contains(word), "{step}");
+    };
+    let result = |latency: f64| {
+        json!({ "bench": [{ "measures": { "latency": { "value": latency } } }] }).to_string()
+    };
+
+    let nothing = last_3(&first);
+    assert_eq!(steps().await, nothing);
+    assert!(nothing.iter().all(|step| step["done"] == false));
+
+    send(&world, "trunk", None, "{}").await;
+    says(&steps().await[0], "reason", "no_results", "adapter");
+    world.advance(MINUTE);
+    send(&world, "trunk", None, "no results").await;
+    let [baseline, ..] = steps().await;
+    says(&baseline, "error", "adapter_failed", "base commit");
+    world.advance(MINUTE);
+    send(&world, "trunk", None, &result(1.0)).await;
+    assert_eq!(
+        steps().await,
+        [done("baseline"), nothing[1].clone(), nothing[2].clone()]
+    );
+
+    world.advance(MINUTE);
+    send(&world, "feature", Some(json!([])), &result(1.0)).await;
+    let [baseline, pull_request, checked] = steps().await;
+    assert_eq!(
+        [baseline, pull_request],
+        [done("baseline"), done("pull_request")]
+    );
+    says(&checked, "reason", "not_compared", "--start-point");
+    world.advance(MINUTE);
+    let limit = json!([{
+        "measure": "latency",
+        "metric": "value",
+        "model": { "test": "percentage", "max_sample_size": 1, "upper_boundary": 0.05 },
+    }]);
+    send(&world, "feature", Some(limit), &result(1.0)).await;
+    let all_done = ["baseline", "pull_request", "checked"].map(done);
+    assert_eq!(steps().await, all_done);
+    let front = &world.front;
+    let asked = front.requests("GET", "/v0/projects/");
+    let reports = asked.iter().filter(|url| url.path().contains("/reports/"));
+    assert_eq!(
+        reports.count(),
+        0,
+        "a run that has ended has no job to name"
+    );
+
+    // A server without the endpoint says nothing, and any other refusal is an error
+    front.refuse(STEPS, 404, None);
+    assert_eq!(steps().await, nothing);
+    front.grow_new();
+    assert_eq!(steps().await, nothing, "from a server of another version");
+    for (status, code, error) in [
+        (404, Some("project_not_found"), "project_not_found"),
+        (403, None, "api_refused"),
+        (500, None, "api_refused"),
+    ] {
+        front.refuse(STEPS, status, code);
+        assert_fails(&machine.init(&world, &["--wait", "0"]).await, error);
+    }
+
+    // Another repository, whose runs these are not, asks nothing
+    let asked = |front: &world::Front| {
+        let requests = front.requests("GET", "/v0/projects/");
+        let steps = requests.iter().filter(|url| url.path().ends_with(STEPS));
+        steps.count()
+    };
+    let before = asked(front);
+    machine.enter(&[("origin", ELSEWHERE)]);
+    machine.gh_knows(&[]);
+    let other = machine
+        .init(&world, &["--project", NAME, "--wait", "0"])
+        .await;
+    assert_eq!(last_3(&said(&other, "ready"))[0]["done"], false);
+    assert_eq!(asked(front), before);
+}
+
 #[tokio::test]
 async fn the_help_does_not_name_the_command() {
     let help = Command::new(BIN).arg("--help").output().await.unwrap();
@@ -2378,6 +2503,209 @@ async fn init_with(world: &World, machine: &Machine, variables: &[(&str, &str)])
     let mut command = machine.command(world, &["--wait", "0"]);
     command.envs(variables.iter().copied());
     finish(spawn(command)).await
+}
+
+// Kills a person who is asked again for an access that a key has replaced, or to make a key that is
+// there, whose second press would end the first key.
+#[tokio::test]
+async fn a_key_takes_the_place_of_an_access_that_ended() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    machine.gh_says(WIDGETS_ID, "acme/widgets");
+    let choice = world.new_project(Some(WIDGETS), NAME);
+    said(&machine.set_up(&world, &[], &choice).await, "ready");
+    let first_steps = async || {
+        let ready = said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+        let steps = ready["steps"].as_array().unwrap().iter();
+        let before_baseline = steps.take_while(|step| step["step"] != "baseline");
+        before_baseline.cloned().collect::<Vec<_>>()
+    };
+    let done = |name: &str| json!({ "step": name, "done": true });
+
+    let removed = world.as_ada(Method::DELETE, "/v0/projects/widgets/ci");
+    assert!(removed.send().await.unwrap().status().is_success());
+    let steps = first_steps().await;
+    let [approved, ci_access, ..] = &steps[..] else {
+        panic!("{steps:?}");
+    };
+    assert_eq!(*approved, done("approved"));
+    assert_eq!(ci_access["step"], "ci_access");
+    let linked = steps[2..].to_vec();
+
+    let key = world.as_ada(Method::POST, "/v0/projects/widgets/setup/key");
+    let key: Value = key.send().await.unwrap().json().await.unwrap();
+    let steps = first_steps().await;
+    assert_eq!(steps[0], done("approved"));
+    assert_eq!(
+        (&steps[1]["step"], &steps[1]["reason"], &steps[1]["done"]),
+        (&json!("key"), &json!("created"), &json!(false))
+    );
+    assert!(string(&steps[1], "action").contains("Store it as the CI secret"));
+    assert_eq!(steps[2..], [&[ci_access.clone()][..], &linked].concat());
+
+    world.advance(MINUTE);
+    send_with(&world, &string(&key, "key"), "trunk", None, "{}").await;
+    let with_key = [&[done("approved"), done("key")][..], &linked].concat();
+    assert_eq!(first_steps().await, with_key);
+}
+
+// Kills a second job beside one that has not ended.
+#[tokio::test]
+async fn a_job_that_has_not_ended_is_waited_for() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    machine.gh_says(WIDGETS_ID, "acme/widgets");
+    // The command names the project by its slug
+    let choice = world.new_project(Some(WIDGETS), "Widgets");
+    said(&machine.set_up(&world, &[], &choice).await, "ready");
+    let profiler = Profiler::new(&world.server);
+    let running_job = || {
+        let report: String = schema::report::table
+            .order(schema::report::id.desc())
+            .select(schema::report::uuid)
+            .first(&mut world.server.db_conn())
+            .unwrap();
+        profiler.take(&world.server, report.parse().unwrap());
+        let job: String = schema::job::table
+            .order(schema::job::id.desc())
+            .select(schema::job::uuid)
+            .first(&mut world.server.db_conn())
+            .unwrap();
+        set_job_status(&world.server, job.parse().unwrap(), JobStatus::Running);
+        job
+    };
+    send(&world, "trunk", None, "{}").await;
+    let base = running_job();
+    send(&world, "feature", Some(json!([])), "{}").await;
+    let pull_request = running_job();
+
+    // As an agent runs it, which gives no number of attempts
+    let runs = async || {
+        let output = finish(spawn(machine.patient(&world, &["--wait", "0"]))).await;
+        let ready = said(&output, "ready");
+        let step = |name| {
+            let mut steps = ready["steps"].as_array().unwrap().iter();
+            let step = steps.find(|step| step["step"] == name).unwrap();
+            assert_eq!(step["who"], "agent");
+            assert!(string(step, "action").contains("has not ended"), "{step}");
+            step["command"].clone()
+        };
+        ["baseline", "pull_request"].map(step)
+    };
+    let host = &world.front.url;
+    let waits = [base, pull_request].map(|job| {
+        json!(format!(
+            "bencher run --host {host} --project {NAME} --job {job}"
+        ))
+    });
+    assert_eq!(runs().await, waits);
+
+    // The steps say that the runs have not ended also when nothing names their jobs in time
+    let unnamed = [Value::Null, Value::Null];
+    for trouble in [Trouble::Unavailable, Trouble::Hangs] {
+        world.front.break_down("/reports/", trouble);
+        assert_eq!(runs().await, unnamed, "{trouble:?}");
+        world.front.mend();
+    }
+    world.front.refuse("/reports/", 404, None);
+    assert_eq!(runs().await, unnamed);
+}
+
+// Kills a person who is asked to link a repository that the server cannot link, and one who does not
+// hear of the link that the setup page asks for.
+#[tokio::test]
+async fn the_command_has_the_steps_of_the_page() {
+    let enterprise = "https://github.acme.example";
+    let options = TestServerOptions::github_enterprise(enterprise.parse().unwrap());
+    let world = World::with(options).await;
+    world.server.license_org(&world.ada, &world.org).await;
+    let page_steps = async |project: &str| {
+        let path = format!("/v0/projects/{project}{STEPS}");
+        let page = world.as_ada(Method::GET, &path).send().await.unwrap();
+        steps(&page.json::<Value>().await.unwrap()["setup"])
+    };
+
+    let private = format!("{enterprise}/acme/widgets");
+    let rest = ["baseline", "pull_request", "checked"];
+    let mut machine = Machine::new(&[]);
+    for (remote, project, first) in [
+        (WIDGETS, "public", &["approved", "key"][..]),
+        (&private, NAME, &["approved", "key", "repository_linked"]),
+    ] {
+        machine.enter(&[("origin", remote)]);
+        let choice = world.new_project(Some(remote), project);
+        let ready = said(&machine.set_up(&world, &[], &choice).await, "ready");
+        assert_eq!(steps(&ready), [first, &rest].concat(), "{remote}");
+        assert_eq!(steps(&ready), page_steps(project).await, "{remote}");
+    }
+
+    // A checkout with no remote names the project
+    machine.enter(&[]);
+    let args = ["--project", NAME, "--wait", "0"];
+    let ready = said(&machine.init(&world, &args).await, "ready");
+    assert_eq!(ready["repository"], Value::Null);
+    assert_eq!(steps(&ready), page_steps(NAME).await);
+    let linked = &ready["steps"][2];
+    assert_eq!(linked["reason"], "not_linked");
+    assert!(string(linked, "action").contains("Install"), "{linked}");
+}
+
+/// A command as a job of GitHub Actions runs it, which can ask `github` for a token.
+async fn run_in_job(
+    world: &World,
+    machine: &Machine,
+    github: &GitHubByPath,
+    args: &[&str],
+) -> Output {
+    let mut command = Command::new(BIN);
+    machine.env(world, &mut command);
+    command
+        .args(args)
+        .args(["--attempts", "1"])
+        .env("GITHUB_ACTIONS", "true")
+        .env(
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            format!("{}/token", github.base()),
+        )
+        .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token");
+    finish(spawn(command)).await
+}
+
+/// A run of Ada's that the server stores, whatever it says of its results. One of a pull request has
+/// thresholds, and starts from the default branch.
+async fn send(world: &World, branch: &str, pull_request: Option<Value>, results: &str) {
+    send_with(world, &world.ada.token, branch, pull_request, results).await;
+}
+
+/// A run that the server stores, with this credential.
+async fn send_with(
+    world: &World,
+    credential: &str,
+    branch: &str,
+    pull_request: Option<Value>,
+    results: &str,
+) {
+    let now = world.time(0);
+    let mut run = json!({
+        "project": NAME,
+        "branch": branch,
+        "testbed": "machine",
+        "start_time": now,
+        "end_time": now,
+        "results": [results],
+        "bmf_version": 1,
+        "settings": { "adapter": "json" },
+    });
+    if let Some(models) = pull_request {
+        run["start_point"] = json!({ "branch": "trunk", "reset": true });
+        run["context"] = json!({ "bencher.dev/v0/ci/pull_request": "7" });
+        run["thresholds"] = json!({ "models": models });
+    }
+    let server = &world.server;
+    let sent = server.client.post(server.api_url("/v0/run")).json(&run);
+    let sent = sent.bearer_auth(credential).send().await.unwrap();
+    let status = sent.status().as_u16();
+    assert!([201, 400].contains(&status), "{status}");
 }
 
 /// The checkout has a workflow that sends its runs to the project.

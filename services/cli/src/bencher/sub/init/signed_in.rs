@@ -2,23 +2,25 @@
 
 use bencher_client::{BencherClient, types::ProjectPermission};
 use bencher_json::{
-    JsonAllowed, JsonProjectSetup, JsonSetups, JsonUser, ProjectResourceId, ProjectUuid,
-    UserResourceId, UserUuid,
+    JobUuid, JsonAllowed, JsonProjectSetup, JsonProjectSteps, JsonReport, JsonSetups, JsonUser,
+    ProjectResourceId, ProjectUuid, ReportUuid, UserResourceId, UserUuid,
     project::{
         ci::{SetupCiAccess, SetupCiReason},
-        setup::SetupLookup,
+        setup::{JsonSetupStep, SetupLookup, SetupStepState},
     },
 };
+use futures_concurrency::future::Join as _;
 
 use super::{
     Checkout, credential,
     error::InitError,
-    output::{Access, Choose, Commands, Ready, Said},
+    limits::Limits,
+    output::{Access, Choose, Commands, Progress, Ready, Said},
 };
 use crate::{
-    auth::{AuthError, HostSignIn, OAuth},
+    auth::{AuthError, HostSignIn, OAuth, session::before},
     bencher::{BackendError, backend::Backend},
-    code,
+    code::{self, has_no_endpoint},
 };
 
 const NOT_FOUND: u16 = 404;
@@ -31,6 +33,7 @@ pub struct SignedIn<'c> {
     user: UserUuid,
     checkout: &'c Checkout,
     commands: &'c Commands,
+    limits: Limits,
 }
 
 /// A project's setup, with the checkout's repository that it was read for.
@@ -46,6 +49,7 @@ impl<'c> SignedIn<'c> {
         oauth: &OAuth,
         checkout: &'c Checkout,
         commands: &'c Commands,
+        limits: Limits,
     ) -> Result<Option<Self>, AuthError> {
         let Some(sign_in) = HostSignIn::load(oauth.clone())? else {
             return Ok(None);
@@ -56,6 +60,7 @@ impl<'c> SignedIn<'c> {
             backend: Backend::with_sign_in(client.clone(), sign_in),
             checkout,
             commands,
+            limits,
         }))
     }
 
@@ -219,8 +224,81 @@ impl<'c> SignedIn<'c> {
         }
     }
 
+    /// How far the setup has come, or none on a server that does not say it, and for a checkout whose
+    /// repository the setup is not of.
+    async fn progress(&self, found: &Found) -> Result<Option<Progress>, InitError> {
+        if !found.is_of_checkout() {
+            return Ok(None);
+        }
+        let project = ProjectResourceId::Uuid(found.setup.project.uuid);
+        let steps: Result<JsonProjectSteps, _> = self
+            .backend
+            .send_with(|client| {
+                let project = project.clone();
+                async move { client.proj_setup_steps_get().project(project).send().await }
+            })
+            .await;
+        match steps {
+            Ok(JsonProjectSteps { setup: None }) => Ok(None),
+            Ok(JsonProjectSteps { setup: Some(setup) }) => Ok(Some(Progress {
+                waits: Box::pin(self.waits(found, &setup.steps)).await,
+                steps: setup.steps,
+            })),
+            Err(BackendError::Client(err) | BackendError::ClientMismatch { err, .. })
+                if has_no_endpoint(&err) =>
+            {
+                Ok(None)
+            },
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// The command that waits for the job of each run that has not ended. A job that the server does
+    /// not name in time leaves out only its command.
+    async fn waits(&self, found: &Found, steps: &[JsonSetupStep]) -> Vec<(ReportUuid, String)> {
+        let project = &found.setup.project;
+        let end = self.limits.call();
+        steps
+            .iter()
+            .filter(|step| step.state == SetupStepState::Active)
+            .filter_map(|step| step.run.as_ref())
+            .map(async |run| {
+                let job = before(Some(end), self.job(project.uuid, run.report)).await??;
+                let command = self.commands.command(
+                    "bencher run",
+                    &[
+                        ("--project", Some(project.slug.as_ref())),
+                        ("--job", Some(&job.to_string())),
+                    ],
+                );
+                Some((run.report, command))
+            })
+            .collect::<Vec<_>>()
+            .join()
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    async fn job(&self, project: ProjectUuid, report: ReportUuid) -> Option<JobUuid> {
+        let project = ProjectResourceId::Uuid(project);
+        let report: Result<JsonReport, _> = self
+            .backend
+            .send_with(|client| {
+                let project = project.clone();
+                async move {
+                    let request = client.proj_report_get().project(project).report(report);
+                    request.send().await
+                }
+            })
+            .await;
+        report.ok()?.job
+    }
+
     async fn ready(&self, found: Found) -> Result<Said, InitError> {
         let is_found = self.is_found(&found).await?;
+        let progress = self.progress(&found).await?;
         let Found { setup, repository } = found;
         let project = &setup.project;
         let command = self
@@ -249,11 +327,25 @@ impl<'c> SignedIn<'c> {
             projects.into_iter().map(|setup| setup.slug).collect(),
             is_found,
         );
+        let ready = match progress {
+            Some(progress) => ready.at(&progress),
+            None => ready,
+        };
         Ok(Said::Ready(Box::new(ready.with(credential))))
     }
 }
 
 impl Found {
+    /// Whether the runs of the setup are of the checkout's repository. They are of the one that waits
+    /// while there is one, and of the project's own otherwise.
+    fn is_of_checkout(&self) -> bool {
+        match self.setup.lookup {
+            Some(SetupLookup::Wanted) | None => true,
+            Some(SetupLookup::Only | SetupLookup::Several) => self.setup.wanted.is_none(),
+            Some(SetupLookup::Held | SetupLookup::Other) => false,
+        }
+    }
+
     /// Whether an approval has something to store: this repository for the project, or that it
     /// waits for the project, which Connections then offers.
     fn needs_approval(&self) -> bool {
@@ -282,6 +374,64 @@ mod tests {
 
     use super::Found;
 
+    fn found(
+        lookup: Option<&str>,
+        access: &str,
+        reason: Option<&str>,
+        wanted: Option<&str>,
+    ) -> Found {
+        let setup = json!({
+            "project": {
+                "uuid": "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e0f",
+                "organization": "00000000-0000-4000-8000-000000000001",
+                "name": "widgets",
+                "slug": "widgets",
+                "url": null,
+                "github_link": "unlinked",
+                "visibility": "public",
+                "bmf_version": 1,
+                "created": "2026-12-25T18:00:00Z",
+                "modified": "2026-12-25T18:00:00Z",
+                "claimed": "2026-12-25T18:00:00Z",
+            },
+            "organization": "acme",
+            "lookup": lookup,
+            "wanted": wanted,
+            "approved": "2026-12-25T18:00:00Z",
+            "ci": { "access": access, "reason": reason, "proven": false, "job": "wait" },
+            "url": "https://bencher.dev/console/projects/widgets/setup",
+        });
+        Found {
+            setup: serde_json::from_value(setup).unwrap(),
+            repository: Some(0),
+        }
+    }
+
+    // Kills a baseline of another repository that this checkout reads as its own: of the one that holds
+    // the project, and of the one that waits for it.
+    #[test]
+    fn the_runs_of_a_setup_are_of_1_repository() {
+        let other = Some("https://github.com/acme/other");
+        for (lookup, wanted, is_of_checkout) in [
+            (Some("only"), None, true),
+            (Some("several"), None, true),
+            (Some("only"), other, false),
+            (Some("several"), other, false),
+            (Some("wanted"), other, true),
+            (Some("held"), None, false),
+            (Some("held"), other, false),
+            (Some("other"), None, false),
+            (None, None, true),
+            (None, other, true),
+        ] {
+            assert_eq!(
+                found(lookup, "key", None, wanted).is_of_checkout(),
+                is_of_checkout,
+                "{lookup:?} {wanted:?}"
+            );
+        }
+    }
+
     // Kills a page that opens again and again for a repository whose approval changes nothing: it
     // waits already, or the project's access has ended for another reason.
     #[test]
@@ -298,30 +448,7 @@ mod tests {
             (Some("several"), "granted", None, false),
             (None, "key", None, false),
         ] {
-            let setup = json!({
-                "project": {
-                    "uuid": "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e0f",
-                    "organization": "00000000-0000-4000-8000-000000000001",
-                    "name": "widgets",
-                    "slug": "widgets",
-                    "url": null,
-                    "github_link": "unlinked",
-                    "visibility": "public",
-                    "bmf_version": 1,
-                    "created": "2026-12-25T18:00:00Z",
-                    "modified": "2026-12-25T18:00:00Z",
-                    "claimed": "2026-12-25T18:00:00Z",
-                },
-                "organization": "acme",
-                "lookup": lookup,
-                "approved": "2026-12-25T18:00:00Z",
-                "ci": { "access": access, "reason": reason, "proven": false, "job": "wait" },
-                "url": "https://bencher.dev/console/projects/widgets/setup",
-            });
-            let found = Found {
-                setup: serde_json::from_value(setup).unwrap(),
-                repository: Some(0),
-            };
+            let found = found(lookup, access, reason, None);
             assert_eq!(
                 found.needs_approval(),
                 needs_approval,

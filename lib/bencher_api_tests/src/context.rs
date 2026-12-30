@@ -250,14 +250,10 @@ impl TestServer {
         clock: bencher_json::Clock,
         log: slog::Logger,
     ) -> Self {
-        let host = bencher_github_client::GitHubHost::new(root);
         Self::new_with_options(TestServerOptions {
             clock: Some(clock),
             log: Some(log),
-            github_client: Some(crate::helpers::github_client_on(&host)),
-            github_app: Some(Arc::new(crate::github::app_on(host.clone()))),
-            github_actions: Some(Arc::new(crate::github::actions_on(host))),
-            ..TestServerOptions::default()
+            ..TestServerOptions::github_enterprise(root)
         })
         .await
     }
@@ -1147,6 +1143,20 @@ pub struct TestServerOptions {
     pub internal_console_url: Option<url::Url>,
     /// Unset, the policy of the API server. Boxed, since the futures of the tests hold the options.
     pub rbac: Option<Box<bencher_schema::context::Rbac>>,
+}
+
+#[cfg(feature = "plus")]
+impl TestServerOptions {
+    /// The GitHub App on a GitHub Enterprise Server with its root at `root`.
+    pub fn github_enterprise(root: url::Url) -> Self {
+        let host = bencher_github_client::GitHubHost::new(root);
+        Self {
+            github_client: Some(crate::helpers::github_client_on(&host)),
+            github_app: Some(Arc::new(crate::github::app_on(host.clone()))),
+            github_actions: Some(Arc::new(crate::github::actions_on(host))),
+            ..Self::default()
+        }
+    }
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.

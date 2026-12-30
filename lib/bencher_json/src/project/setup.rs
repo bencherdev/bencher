@@ -4,12 +4,12 @@ use bencher_valid::{
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use url::Url;
 
 use crate::{
     JsonProject, OrganizationSlug, ProjectKeyUuid, ProjectSlug, ProjectUuid, ReportUuid, SpecSlug,
-    VersionUuid,
+    VersionUuid, runner::job::known,
 };
 
 use super::{ci::JsonSetupCi, console::JsonConsoleJob};
@@ -171,6 +171,7 @@ pub struct JsonSetupSteps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wanted: Option<RepositoryUrl>,
     /// The steps in the order of the setup page.
+    #[serde(deserialize_with = "known_steps")]
     pub steps: Vec<JsonSetupStep>,
     /// When the setup last heard from the person's agent or from CI.
     pub last_request: DateTime,
@@ -185,7 +186,11 @@ pub struct JsonSetupSteps {
     pub limit: Option<JsonSetupLimit>,
     /// What the workflows of the repository still have to change, for a user who can manage the
     /// project.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known"
+    )]
     pub change: Option<SetupChange>,
     /// When a pull request was first compared.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,7 +213,31 @@ pub enum SetupProvider {
     #[serde(rename = "gitlab")]
     GitLab,
     /// On another host, or nowhere.
+    #[serde(other)]
     Other,
+}
+
+/// Reads the steps whose names this version knows, so one that a later server adds hides no other.
+fn known_steps<'de, D>(deserializer: D) -> Result<Vec<JsonSetupStep>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Vec::<serde_json::Value>::deserialize(deserializer)?
+        .into_iter()
+        .filter(|step| {
+            step.get("step")
+                .is_some_and(|name| SetupStepName::deserialize(name).is_ok())
+        })
+        .map(|step| serde_json::from_value(step).map_err(D::Error::custom))
+        .collect()
+}
+
+/// Reads a state that this version does not know as the one that says the least.
+fn known_state<'de, D>(deserializer: D) -> Result<SetupStepState, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(known(deserializer)?.unwrap_or(SetupStepState::Todo))
 }
 
 /// One step of a setup.
@@ -217,9 +246,14 @@ pub enum SetupProvider {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonSetupStep {
     pub step: SetupStepName,
+    #[serde(deserialize_with = "known_state")]
     pub state: SetupStepState,
     /// Why the step has this state. The CI access of the setup says why its own step is there.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known"
+    )]
     pub reason: Option<SetupStepReason>,
     /// Since when the step has this state.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -321,7 +355,11 @@ pub struct JsonSetupRun {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<Url>,
     /// The bare metal job of the run, until its results are in.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known"
+    )]
     pub job: Option<JsonConsoleJob>,
     /// The active alerts of the run that was compared.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -380,4 +418,66 @@ pub struct JsonSetupClosed {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonUpdateProjectSetup {
     pub closed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{JsonSetupSteps, SetupProvider, SetupStepName, SetupStepState};
+
+    fn answer() -> Value {
+        json!({
+            "now": "2026-12-25T18:30:00Z",
+            "provider": "github",
+            "server_github": true,
+            "ci": { "access": "none", "reason": "removed", "proven": false, "job": "wait" },
+            "steps": [
+                { "step": "key", "state": "active", "reason": "created" },
+                {
+                    "step": "baseline",
+                    "state": "active",
+                    "run": {
+                        "report": "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e0f",
+                        "version": "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e0f",
+                        "branch": "main",
+                        "job": { "status": "running", "created": 1_766_687_400_000i64 },
+                    },
+                },
+            ],
+            "last_request": "2026-12-25T18:30:00Z",
+            "quiet": false,
+            "change": "detach",
+        })
+    }
+
+    // Kills an answer of a later server that this version cannot read at all for 1 word in it, and one
+    // that drops a word which this version knows.
+    #[test]
+    fn the_steps_of_a_later_server_read() {
+        let same: JsonSetupSteps = serde_json::from_value(answer()).unwrap();
+        assert_eq!(serde_json::to_value(same).unwrap(), answer());
+
+        let with = |path: &str| -> JsonSetupSteps {
+            let mut answer = answer();
+            *answer.pointer_mut(path).unwrap() = json!("a_later_word");
+            serde_json::from_value(answer).unwrap()
+        };
+        assert_eq!(with("/provider").provider, SetupProvider::Other);
+        assert_eq!(with("/ci/reason").ci.reason, None);
+        assert_eq!(with("/change").change, None);
+        assert_eq!(with("/steps/0/reason").steps[0].reason, None);
+        assert_eq!(with("/steps/0/state").steps[0].state, SetupStepState::Todo);
+        let run = with("/steps/1/run/job/status").steps[1].run.clone();
+        assert!(run.is_some_and(|run| run.job.is_none()));
+        let [baseline] = &with("/steps/0/step").steps[..] else {
+            panic!("a step is lost, or 1 with no name is there");
+        };
+        assert_eq!(baseline.step, SetupStepName::Baseline);
+        assert!(baseline.run.is_some());
+
+        let mut broken = answer();
+        broken["steps"][0]["time"] = json!("noon");
+        serde_json::from_value::<JsonSetupSteps>(broken).unwrap_err();
+    }
 }

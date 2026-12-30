@@ -44,7 +44,7 @@ pub enum RunnerMessage {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "super::job::known_error_code"
+            deserialize_with = "super::job::known"
         )]
         error_code: Option<JobErrorCode>,
     },
