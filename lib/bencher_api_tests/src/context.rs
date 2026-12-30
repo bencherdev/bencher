@@ -519,8 +519,10 @@ impl TestServer {
 
         let _provider = aws_lc_rs::default_provider().install_default();
 
-        // The server speaks plain HTTP, so the client loads no root certificates.
+        // The server speaks plain HTTP on this machine, so the client loads no root certificates and
+        // uses no proxy.
         let client = reqwest::Client::builder()
+            .no_proxy()
             .tls_certs_only([])
             .build()
             .expect("Failed to create HTTP client");
