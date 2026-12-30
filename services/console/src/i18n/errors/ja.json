@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "上限を引き上げるには、組織またはプロジェクトを取得してください。[取得](/ja/docs/guides/claim/)を参照してください。",
 	"free_daily_limit": "上限を引き上げるにはBencher Consoleの組織のBillingページでBencher Plusプランに登録するか、翌日まで待ってください。[料金](/pricing/)を参照してください。",
 	"bandwidth_limit": "翌日まで待つか、より大きなプランに移行してください。[料金](/pricing/)を参照してください。",
-	"upload_stalled": "チャンクをもう一度送信してください。Bencher CLIでは、もう一度実行してください。",
+	"upload_stalled": "リクエストをもう一度送信してください。Bencher CLIでは、もう一度実行してください。",
 	"artifact_evicted": "ベンチマークをもう一度実行して新しいコピーを保存するか、上限がより大きなプランに移行してください。[料金](/pricing/)を参照してください。",
 	"artifact_limit": "[`--artifact`](/ja/docs/reference/cli/run/#--artifact)で保存するファイルを減らすか小さくするか、より大きなプランに移行してください。[料金](/pricing/)を参照してください。",
 	"upload_over_size": "ファイルの実際のサイズを宣言し、アップロードが完了するまでファイルを変更しないでください。",

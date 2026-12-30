@@ -49,6 +49,7 @@ mod log;
 pub mod oci;
 #[cfg(feature = "plus")]
 pub mod profiles;
+pub mod raw;
 mod seed;
 
 #[cfg(feature = "plus")]

@@ -496,7 +496,7 @@ error_codes! {
     UnclaimedDailyLimit = "unclaimed_daily_limit", 429, "An unclaimed organization or project reached its daily limit. Claiming it raises the limit.";
     FreeDailyLimit = "free_daily_limit", 429, "A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.";
     BandwidthLimit = "bandwidth_limit", 429, "The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.";
-    UploadStalled = "upload_stalled", 408, "A part of the upload stalled. Send it again.";
+    UploadStalled = "upload_stalled", 408, "The body of the request arrived too slowly, or it stopped part way.";
     ArtifactEvicted = "artifact_evicted", 410, "The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.";
     ArtifactLimit = "artifact_limit", 413, "The file would take the run's artifacts over the plan's limit.";
     UploadOverSize = "upload_over_size", 413, "The upload would hold more bytes than it declared.";

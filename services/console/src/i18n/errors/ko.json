@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "조직 또는 프로젝트를 클레임하여 한도를 올리세요. [클레임](/ko/docs/guides/claim/)을 참조하세요.",
 	"free_daily_limit": "Bencher Console의 조직 Billing 페이지에서 Bencher Plus 요금제를 구독하여 한도를 올리거나, 다음 날까지 기다리세요. [가격](/pricing/)을 참조하세요.",
 	"bandwidth_limit": "다음 날까지 기다리거나, 더 큰 요금제로 옮기세요. [가격](/pricing/)을 참조하세요.",
-	"upload_stalled": "청크를 다시 보내세요. Bencher CLI를 사용한다면 다시 실행하세요.",
+	"upload_stalled": "요청을 다시 보내세요. Bencher CLI를 사용한다면 다시 실행하세요.",
 	"artifact_evicted": "벤치마크를 다시 실행하여 새 사본을 저장하거나, 한도가 더 큰 요금제로 옮기세요. [가격](/pricing/)을 참조하세요.",
 	"artifact_limit": "[`--artifact`](/ko/docs/reference/cli/run/#--artifact)로 더 적거나 더 작은 파일을 저장하거나, 더 큰 요금제로 옮기세요. [가격](/pricing/)을 참조하세요.",
 	"upload_over_size": "파일의 실제 크기를 선언하고, 업로드가 끝날 때까지 파일을 변경하지 마세요.",

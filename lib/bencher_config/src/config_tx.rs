@@ -23,7 +23,7 @@ use bencher_json::{
 };
 use bencher_rbac::init_rbac;
 use bencher_schema::{
-    context::{ApiContext, Database, DbConnection, Messenger},
+    context::{ApiContext, Database, DbConnection, Messenger, RequestBodies},
     model::user::sign_in::{CodeKey, CodeKeyError},
 };
 #[cfg(feature = "plus")]
@@ -565,6 +565,7 @@ async fn into_context(
         messenger,
         database,
         relay,
+        request_bodies: RequestBodies::default(),
         code_key,
         #[cfg(feature = "plus")]
         rate_limiting,

@@ -129,20 +129,24 @@ pub fn service_unavailable_error<E>(code: ErrorCode, error: E) -> HttpError
 where
     E: fmt::Display,
 {
+    let mut http_error = overload_error(code, error);
+    http_error.external_message = with_docs("Service temporarily unavailable, please retry.", code);
+    http_error
+}
+
+/// As [`service_unavailable_error`], for a cause that the client may read.
+pub fn overload_error<E>(code: ErrorCode, error: E) -> HttpError
+where
+    E: fmt::Display,
+{
     debug_assert_eq!(code.status(), 503, "{code}");
-    let mut http_error = HttpError {
-        status_code: status_of(code),
-        error_code: Some(code.code()),
-        external_message: with_docs("Service temporarily unavailable, please retry.", code),
-        internal_message: error.to_string(),
-        headers: None,
-    };
+    let mut http_error = api_error(code, error);
     if let Err(err) = http_error.add_header("retry-after", "1") {
         debug_assert!(false, "{err}");
         #[cfg(feature = "sentry")]
         sentry::capture_error(&err);
     }
-    cors_headers(http_error)
+    http_error
 }
 
 pub fn resource_not_found_error<V, E>(resource: BencherResource, value: V, error: E) -> HttpError

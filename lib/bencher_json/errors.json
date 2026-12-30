@@ -751,7 +751,7 @@
         "api"
       ],
       "status": 408,
-      "cause": "A part of the upload stalled. Send it again."
+      "cause": "The body of the request arrived too slowly, or it stopped part way."
     },
     {
       "code": "artifact_evicted",

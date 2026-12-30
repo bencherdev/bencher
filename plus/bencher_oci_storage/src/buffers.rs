@@ -36,8 +36,7 @@ const KIB: u64 = 1024;
 /// Owners whose whole shares fill the pool: each has a quarter of it.
 const SHARES: u32 = 4;
 
-/// Longest a part may hold its buffer while it fills from the request body, and longest a
-/// recalled part waits for its next byte.
+/// Longest a part may hold its buffer while it fills from the request body.
 pub(crate) const FILL_DEADLINE: Duration = Duration::from_mins(5);
 
 /// Longest a part keeps its buffer from a request that waits for it, while it gets no byte

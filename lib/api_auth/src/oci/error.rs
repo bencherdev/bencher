@@ -159,7 +159,9 @@ fn oci_error_code(status_code: ErrorStatusCode) -> &'static str {
         StatusCode::FORBIDDEN => OCI_ERROR_DENIED,
         StatusCode::NOT_FOUND => OCI_ERROR_NAME_UNKNOWN,
         StatusCode::PAYLOAD_TOO_LARGE => OCI_ERROR_SIZE_INVALID,
-        StatusCode::RANGE_NOT_SATISFIABLE => OCI_ERROR_BLOB_UPLOAD_INVALID,
+        StatusCode::REQUEST_TIMEOUT | StatusCode::RANGE_NOT_SATISFIABLE => {
+            OCI_ERROR_BLOB_UPLOAD_INVALID
+        },
         StatusCode::TOO_MANY_REQUESTS => OCI_ERROR_TOO_MANY_REQUESTS,
         _ => OCI_ERROR_UNKNOWN,
     }

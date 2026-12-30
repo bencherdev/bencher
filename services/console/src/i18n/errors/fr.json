@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "Revendiquez l'organisation ou le projet pour relever la limite. Consultez [revendiquer](/fr/docs/guides/claim/).",
 	"free_daily_limit": "Souscrivez une offre Bencher Plus sur la page Billing de l'organisation dans la Console Bencher pour relever la limite, ou attendez le lendemain. Consultez [tarifs](/pricing/).",
 	"bandwidth_limit": "Attendez le lendemain, ou passez à une offre plus grande. Consultez [tarifs](/pricing/).",
-	"upload_stalled": "Envoyez de nouveau le morceau. Avec le CLI Bencher, relancez.",
+	"upload_stalled": "Envoyez de nouveau la requête. Avec le CLI Bencher, relancez.",
 	"artifact_evicted": "Relancez les benchmarks pour stocker une nouvelle copie, ou passez à une offre avec une limite plus grande. Consultez [tarifs](/pricing/).",
 	"artifact_limit": "Stockez moins de fichiers ou des fichiers plus petits avec [`--artifact`](/fr/docs/reference/cli/run/#--artifact), ou passez à une offre plus grande. Consultez [tarifs](/pricing/).",
 	"upload_over_size": "Déclarez la taille réelle du fichier, et ne le modifiez pas avant la fin du téléversement.",

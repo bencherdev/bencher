@@ -3,7 +3,7 @@ use std::env;
 #[cfg(feature = "plus")]
 use bencher_json::OAuthAccessToken;
 use bencher_json::{
-    BENCHER_API_URL, BencherKey, Jwt,
+    BENCHER_API_URL, BencherKey, ErrorCode, Jwt,
     project::report::{ReportWarningAction, ReportWarningResource},
 };
 use futures_util::TryStreamExt as _;
@@ -277,9 +277,9 @@ impl BencherClient {
         let max_attempts = attempts.saturating_sub(1);
         let mut retry_after = self.retry_after.min(self.max_retry_after);
         let log_attempts = self.log || self.log_attempts;
-        // The server's answer to the last attempt, when it answered with a server error, which is
-        // returned once the attempts run out, so its code and its error ID reach the caller.
-        let mut server_error = None;
+        // The server's answer to the last attempt, when it answered, which is returned once the
+        // attempts run out, so its code and its error ID reach the caller.
+        let mut last_error = None;
 
         #[expect(
             clippy::print_stderr,
@@ -289,13 +289,13 @@ impl BencherClient {
             let err = match sender(client.clone()).await {
                 Ok(response_value) => return Ok(Ok(response_value.into_inner())),
                 Err(codegen::Error::CommunicationError(e)) => {
-                    server_error = None;
+                    last_error = None;
                     e.to_string()
                 },
-                Err(codegen::Error::ErrorResponse(e)) if e.status().is_server_error() => {
+                Err(codegen::Error::ErrorResponse(e)) if is_sent_again(&e) => {
                     let response = ErrorResponse::from_response(e);
                     let err = format!("{}: {}", response.status, response.message);
-                    server_error = Some(response);
+                    last_error = Some(response);
                     err
                 },
                 Err(err) => return Ok(Err(err)),
@@ -314,7 +314,7 @@ impl BencherClient {
         }
 
         Err(
-            server_error.map_or(ClientError::SendTimeout(attempts), |response| {
+            last_error.map_or(ClientError::SendTimeout(attempts), |response| {
                 ClientError::ErrorResponse(Box::new(response))
             }),
         )
@@ -658,6 +658,13 @@ impl BencherClientBuilder {
     }
 }
 
+/// Whether another attempt can succeed: the server failed, or the request's body did not arrive at
+/// its pace.
+fn is_sent_again(error: &progenitor_client::ResponseValue<codegen::types::Error>) -> bool {
+    let code = error.error_code.as_deref().and_then(ErrorCode::from_code);
+    error.status().is_server_error() || code == Some(ErrorCode::UploadStalled)
+}
+
 /// The error of a route that answers with a stream of bytes, whose error the generated client
 /// leaves unread, with the error read as every other route's is.
 async fn read_error(
@@ -779,12 +786,13 @@ mod test_send {
 
     use super::{BencherClient, ClientError};
 
-    /// A server that answers every request with `status` and `body`, at the URL it returns.
-    async fn server(status: &'static str, body: &'static str) -> url::Url {
+    /// A server that gives each request the next of the `answers`, at the URL it returns.
+    async fn server(answers: Vec<(&'static str, &'static str)>) -> url::Url {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            while let Ok((mut stream, _)) = listener.accept().await {
+            for (status, body) in answers {
+                let (mut stream, _) = listener.accept().await.unwrap();
                 let mut request = [0; 4096];
                 let _read = stream.read(&mut request).await;
                 let response = format!(
@@ -809,10 +817,10 @@ mod test_send {
     // API's code and the error ID in its message.
     #[tokio::test]
     async fn server_errors_keep_the_last_response() {
-        let host = server(
+        let host = server(vec![(
             "500 Internal Server Error",
             r#"{"request_id":"request","error_code":"internal_error","message":"Internal Server Error\nError ID: 1234"}"#,
-        )
+        )])
         .await;
         let err = client(host)
             .send(|client| async move { client.server_version_get().send().await })
@@ -826,6 +834,44 @@ mod test_send {
             response.to_string().contains("Error ID: 1234"),
             "{response}"
         );
+    }
+
+    // Kills a client that gives up on a server that is busy or on a body that stalled, and one that
+    // sends again what another attempt does not change.
+    #[tokio::test]
+    async fn requests_are_sent_again_when_the_server_may_take_them_later() {
+        for (status, error, is_sent_again) in [
+            (
+                "503 Service Unavailable",
+                r#"{"request_id":"request","error_code":"server_busy","message":"Busy"}"#,
+                true,
+            ),
+            (
+                "408 Request Timeout",
+                r#"{"request_id":"request","error_code":"upload_stalled","message":"Stalled"}"#,
+                true,
+            ),
+            (
+                "408 Request Timeout",
+                r#"{"request_id":"request","message":"Late"}"#,
+                false,
+            ),
+            (
+                "429 Too Many Requests",
+                r#"{"request_id":"request","error_code":"rate_limited","message":"Often"}"#,
+                false,
+            ),
+        ] {
+            let host = server(vec![(status, error), ("200 OK", r#"{"version":"1.2.3"}"#)]).await;
+            let sent = client(host)
+                .into_builder()
+                .attempts(2)
+                .retry_after(0)
+                .build()
+                .send(|client| async move { client.server_version_get().send().await })
+                .await;
+            assert_eq!(sent.is_ok(), is_sent_again, "{error}: {sent:?}");
+        }
     }
 
     // Kills a client that reports a server it never reached as anything but a send timeout.

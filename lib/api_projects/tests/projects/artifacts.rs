@@ -12,6 +12,7 @@ use bencher_api_tests::{
     LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
     helpers::{insert_metered_plan, post_series, set_visibility},
     license::stripe_cloud,
+    raw::{on_paused_time, read_answer},
     stripe_stub::{self as stub, StripeStub, StubObjects, deal_item, pro_item},
 };
 use bencher_json::{
@@ -475,6 +476,39 @@ async fn a_file_larger_than_a_chunk_goes_up_in_chunks_and_resumes_after_an_inter
         download(&server, Some(&user.token), &project, report, artifact.uuid).await;
     assert_eq!(status, StatusCode::OK);
     assert!(bytes == data, "the download differs from the upload");
+}
+
+// Fails if a chunk whose body stops part way waits for minutes, gets an answer that does not say so,
+// or leaves any of its bytes in the upload, so that the client's resend of the chunk is refused.
+#[tokio::test]
+async fn a_chunk_that_stops_part_way_is_sent_again() {
+    let Fixture {
+        server,
+        user,
+        project,
+        ..
+    } = fixture("stalled-chunk").await;
+    let report = new_report(&server, &user, &project).await;
+    let JsonArtifactUpload { upload, .. } =
+        started(&server, &user, &project, report, "a.txt", 4).await;
+    let request = format!(
+        "PATCH /v0/projects/{}/reports/{report}/uploads/{upload}?offset=0",
+        slug(&project)
+    );
+    let token = format!("Authorization: Bearer {}\r\n", user.token);
+
+    let ((status, body), took) = on_paused_time(async {
+        let mut socket = server.send_head(&request, &token, 4).await;
+        socket.write_all(b"ha").await.expect("Failed to send");
+        read_answer(socket).await
+    })
+    .await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    assert!(body.contains(r#""error_code": "upload_stalled""#), "{body}");
+    assert!(took < std::time::Duration::from_mins(1), "{took:?}");
+
+    let (status, body) = patch(&server, &user, &project, report, upload, 0, b"half").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 // Fails if any answer names a chunk with which a file needs more chunks than an upload takes, since

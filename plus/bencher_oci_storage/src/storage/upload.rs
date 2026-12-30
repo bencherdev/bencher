@@ -999,19 +999,16 @@ impl<'a> PartWriter<'a> {
         // An empty frame brings no byte, so it ends no wait for one.
         let mut body = pin!(body.try_filter(|frame| ready(!frame.is_empty())));
         loop {
-            let stalled = OciStorageError::PartStalled(FILL_DEADLINE);
             let next = if let Some(buffer) = &self.buffer.buffer {
                 match buffer.wait_for(body.next()).await {
                     Waited::Arrived(next) => next,
                     Waited::Recalled => {
                         self.store_recalled().await?;
-                        tokio::time::timeout(FILL_DEADLINE, body.next())
-                            .await
-                            .map_err(|_elapsed| stalled)?
+                        continue;
                     },
                     Waited::Stalled => {
                         drop(self.buffer.take());
-                        return Err(stalled.into());
+                        return Err(OciStorageError::PartStalled(FILL_DEADLINE).into());
                     },
                 }
             } else {

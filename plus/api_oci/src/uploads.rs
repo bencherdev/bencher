@@ -423,19 +423,24 @@ async fn complete_upload(
     // Stream optional final data to storage and complete with digest verification.
     // On error, cancel the upload session to avoid orphaned state: a session
     // past its digest check is left for a retry to finish, and a session whose
-    // body stalled is left for the client to send the same request again.
+    // body stalled, or found too many others on their way, is left for the
+    // client to send the same request again.
     let completed = match storage
         .complete_upload_body(session, owner, &expected_digest, body.into_stream())
         .await
     {
         Ok(completed) => completed,
         Err(e) => {
+            let status = match &e {
+                UploadWriteError::Body(e) => e.status_code.as_status(),
+                UploadWriteError::Storage(e) => e.status_code(),
+            };
+            let is_sent_again = matches!(
+                status,
+                http::StatusCode::REQUEST_TIMEOUT | http::StatusCode::SERVICE_UNAVAILABLE
+            );
             // Best-effort cleanup of the orphaned upload session
-            if !matches!(
-                e,
-                UploadWriteError::Storage(OciStorageError::PartStalled(_))
-            ) && let Err(cancel_err) = storage.cancel_upload(&upload_id).await
-            {
+            if !is_sent_again && let Err(cancel_err) = storage.cancel_upload(&upload_id).await {
                 slog::info!(rqctx.log, "Failed to cancel upload session on error"; "upload_id" => %upload_id, "error" => %cancel_err);
             }
             return Err(e.into());

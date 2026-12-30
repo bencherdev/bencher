@@ -92,7 +92,7 @@
 	"unclaimed_daily_limit": "认领该组织或项目以提高限制。请参阅[认领](/zh/docs/guides/claim/)。",
 	"free_daily_limit": "在 Bencher Console 中该组织的 Billing 页面订阅 Bencher Plus 计划以提高限制，或等到第二天。请参阅[定价](/pricing/)。",
 	"bandwidth_limit": "等到第二天，或升级到更大的计划。请参阅[定价](/pricing/)。",
-	"upload_stalled": "重新发送该数据块。使用 Bencher CLI 时，请再次运行。",
+	"upload_stalled": "重新发送该请求。使用 Bencher CLI 时，请再次运行。",
 	"artifact_evicted": "再次运行基准测试以存储新的副本，或升级到限制更大的计划。请参阅[定价](/pricing/)。",
 	"artifact_limit": "使用 [`--artifact`](/zh/docs/reference/cli/run/#--artifact) 存储更少或更小的文件，或升级到更大的计划。请参阅[定价](/pricing/)。",
 	"upload_over_size": "声明文件的真实大小，并在上传完成之前保持文件不变。",

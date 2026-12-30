@@ -92,7 +92,7 @@
 	"An unclaimed organization or project reached its daily limit. Claiming it raises the limit.": "Una organización o un proyecto sin reclamar alcanzó su límite diario. Reclamarlo aumenta el límite.",
 	"A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.": "Una organización reclamada sin plan alcanzó su límite diario. Un plan Bencher Plus aumenta el límite.",
 	"The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.": "La organización alcanzó su límite diario de ancho de banda de imágenes. Una espera o un plan mayor lo libera.",
-	"A part of the upload stalled. Send it again.": "Una parte de la subida se detuvo. Envíela de nuevo.",
+	"The body of the request arrived too slowly, or it stopped part way.": "El cuerpo de la solicitud llegó demasiado lento, o se detuvo a mitad de camino.",
 	"The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.": "El artefacto se desalojó para mantener a su organización bajo el límite de su plan, así que sus bytes ya no existen.",
 	"The file would take the run's artifacts over the plan's limit.": "El archivo haría que los artefactos de la ejecución superaran el límite del plan.",
 	"The upload would hold more bytes than it declared.": "La subida contendría más bytes de los que declaró.",

@@ -5,11 +5,13 @@ use super::common::{
     insert_test_job_with_optional_fields, insert_test_job_with_project,
     insert_test_job_with_timeout, insert_test_spec, insert_whole_job_execution, job_of,
     latest_execution, plan_project, post_metrics, recv_server_msg as recv_msg, runner_metadata,
-    send_runner_msg as send_msg, set_job_runner_id, set_job_status, ws_url,
+    send_runner_msg as send_msg, server_with_no_heartbeat_timeout, set_job_runner_id,
+    set_job_status, ws_url,
 };
 use super::counters::counter;
 use super::report_parse;
 use api_runners::{RunnerMessage, ServerMessage};
+use bencher_api_tests::raw::{BODIES_AT_ONCE, on_paused_time, read_answer};
 use bencher_api_tests::{
     LogCapture, TestProject, TestServer, TestServerOptions, TestUser, helpers::seed_ci_token,
 };
@@ -794,6 +796,27 @@ async fn channel_pings_between_jobs_outlast_the_heartbeat_timeout() {
         panic!("the channel sent no job after the pings");
     };
     assert_eq!(job_of(&server, &job), waiting);
+}
+
+/// Kills: a server that counts a channel as a request whose body is on its way, and so refuses a
+/// runner beside others at its address, and one that ends a silent channel as it ends such a body.
+#[tokio::test]
+async fn channel_opens_beside_all_bodies_of_its_address_and_outlasts_them() {
+    let server = server_with_no_heartbeat_timeout().await;
+    let admin = server.signup("Admin", "ws-bodies@example.com").await;
+    let runner = create_runner(&server, &admin.token, "Runner bodies").await;
+    let _held = server.hold_bodies(std::net::Ipv4Addr::LOCALHOST.into(), BODIES_AT_ONCE);
+    let (answer, _took) = on_paused_time(async {
+        let body = server.send_head("POST /v0/run", "", 1).await;
+        assert_eq!(read_answer(body).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
+        tokio::time::sleep(std::time::Duration::from_mins(5)).await;
+        let ready = JsonReady::new(None, Some(runner_metadata()));
+        send_msg(&mut ws, &RunnerMessage::Ready(ready)).await;
+        recv_msg(&mut ws).await
+    })
+    .await;
+    assert!(matches!(answer, ServerMessage::NoJob), "{answer:?}");
 }
 
 /// Ping frame receives a Pong response.

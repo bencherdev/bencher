@@ -34,24 +34,21 @@ use crate::{
 
 mod bandwidth;
 mod email;
-mod ip_key;
 mod project;
 mod public;
-mod remote_ip;
 mod runner;
 pub(super) mod snapshot;
 mod user;
 
 use bandwidth::BandwidthRateLimiter;
 use email::{EmailKey, EmailRequesterKey, SelfHostedStats};
-use ip_key::IpKey;
 use project::ProjectRateLimiter;
 use public::PublicRateLimiter;
 use runner::RunnerRateLimiter;
 use snapshot::RateLimitingSnapshot;
 use user::UserRateLimiter;
 
-use super::DbConnection;
+use super::{DbConnection, ip_key::IpKey};
 
 /// How often the periodic task compacts the in-memory limiter maps and persists the snapshot.
 ///
@@ -704,10 +701,6 @@ impl RateLimiting {
 
     pub fn record_oci_bandwidth(&self, org_uuid: OrganizationUuid, bytes: u64) {
         self.bandwidth.record(org_uuid, bytes);
-    }
-
-    pub(super) fn remote_ip(log: &Logger, headers: &HeaderMap, relayed: bool) -> Option<IpAddr> {
-        remote_ip::remote_ip(log, headers, relayed)
     }
 
     fn snapshot(&self) -> RateLimitingSnapshot {

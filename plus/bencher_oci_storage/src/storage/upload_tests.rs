@@ -1484,36 +1484,31 @@ async fn a_request_without_bytes_keeps_the_committed_tail() {
     finish_and_check(&fixture, &upload_id, &blob).await;
 }
 
-/// A part that gave its buffer away and gets no more bytes fails its request at the deadline,
-/// with an error that clients retry, and commits nothing.
+/// A part that gave its buffer away fails with its body, and its request commits nothing.
 #[tokio::test(start_paused = true)]
-async fn a_part_that_made_room_and_stays_silent_fails() {
+async fn a_part_that_made_room_fails_with_its_body() {
     let fixture = fixture(Backend::Memory);
     let silent = start(&fixture.storage).await;
-    let empty = stream::repeat(Bytes::new()).then(|frame| async move {
-        tokio::time::sleep(Duration::from_mins(1)).await;
-        Ok(frame)
+    let end = stream::once(async {
+        tokio::time::sleep(Duration::from_mins(4)).await;
+        Err("the body ended")
     });
-    let body = stream::iter([Ok(Bytes::from(blob_bytes(HALF_PART)))]).chain(empty);
+    let body = stream::iter([Ok(Bytes::from(blob_bytes(HALF_PART)))]).chain(end);
+    let session = fixture.storage.uploads().load(&silent).await.unwrap();
 
-    let (failed, waited) = tokio::time::timeout(Duration::from_mins(10), async {
-        tokio::join!(
-            append_body(&fixture.storage, &silent, organization(1), body),
-            upload(&fixture.storage, organization(2), HALF_PART),
-        )
-    })
-    .await
-    .expect("the silent part fails at its deadline");
+    let (failed, waited) = tokio::join!(
+        fixture
+            .storage
+            .append_upload_body(session, organization(1), body),
+        upload(&fixture.storage, organization(2), HALF_PART),
+    );
 
     waited.unwrap();
-    let Err(UploadWriteError::Storage(error)) = failed else {
-        panic!("{failed:?}");
-    };
-    assert_eq!(
-        error.status_code(),
-        http::StatusCode::REQUEST_TIMEOUT,
-        "{error}"
+    assert!(
+        matches!(failed, Err(UploadWriteError::Body("the body ended"))),
+        "{failed:?}"
     );
+    assert_eq!(fixture.recalls_of(&silent), 1, "the part made room");
     assert_eq!(
         fixture.storage.get_upload_size(&silent).await.unwrap(),
         0,
