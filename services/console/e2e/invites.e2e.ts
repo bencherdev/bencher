@@ -129,7 +129,7 @@ test.describe("signed out", () => {
 			`/v0/organizations/${organization.slug}/invites/${pending?.uuid}`,
 		);
 		expect(revoked.status).toBe(204);
-		await page.goto(second.href);
+		await opened(page, second.href)();
 		await expect(page.getByRole("alert")).toHaveText(
 			"This invite is not valid",
 		);
