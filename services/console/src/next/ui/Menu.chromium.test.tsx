@@ -2,8 +2,9 @@ import "@bencherdev/ui/styles.css";
 import Menu, { MenuItemRadio } from "@bencherdev/ui/Menu";
 import { For, type JSX, Show, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { frames, loopErrors } from "./testing";
 
 const ITEMS = ["main", "feature-simd", "release"];
 
@@ -282,11 +283,6 @@ describe("on the screen", () => {
 		await trigger().click();
 		await expect.poll(past).toEqual([]);
 	};
-	const frames = async (count: number) => {
-		for (let at = 0; at < count; at++) {
-			await new Promise(requestAnimationFrame);
-		}
-	};
 	// Kills a resize that takes the reader back to a menu scrolled away, as when
 	// a phone hides its address bar, and one that never returns to a menu that
 	// the reader has scrolled back to.
@@ -361,6 +357,61 @@ describe("on the screen", () => {
 		await expect.poll(past).toEqual([]);
 	});
 
+	// Kills a menu placed only for the width the page had before its scroll bar
+	// came or went, as when its lines arrive, which sends no resize.
+	test.each([
+		["start", "comes", { left: "250px" }, "", "3000px"],
+		["end", "comes", { right: "200px" }, "", "3000px"],
+		["start", "goes", { left: "250px" }, "3000px", ""],
+		["end", "goes", { right: "200px" }, "3000px", ""],
+	] as const)(
+		"a menu at the %s of its control stays by the edge of the screen when a scroll bar %s",
+		async (align, _, side, before, after) => {
+			const { documentElement: html, body } = document;
+			/** How far the menu is from the edge that it has moved along its control to. */
+			const room = () =>
+				align === "start" ? html.clientWidth - menuBox().right : menuBox().left;
+			await page.viewport(390, 700);
+			body.style.height = before;
+			mount({ align, at: at({ ...side, top: "0" }) });
+			await trigger().click();
+			expect(room()).toBeCloseTo(8);
+			const width = html.clientWidth;
+			body.style.height = after;
+			expect(html.clientWidth).not.toBe(width);
+			await expect.poll(room).toBeCloseTo(8);
+		},
+	);
+
+	// Kills a menu that watches the page's size anew in each frame, and one that
+	// still measures itself for it once it is closed.
+	test("a menu watches the page's size once while it is open, and no longer once it is closed", async () => {
+		const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+		onTestFinished(() => observe.mockRestore());
+		const { documentElement: html, body } = document;
+		mount();
+		await trigger().click();
+		await expect
+			.poll(() => observe.mock.calls.some(([element]) => element === html))
+			.toBe(true);
+		await frames(3);
+		observe.mockClear();
+		await frames(10);
+		expect(observe).not.toHaveBeenCalledWith(html);
+
+		const panel = document.querySelector(".ui-menu") as HTMLElement;
+		const measure = vi.spyOn(panel, "getBoundingClientRect");
+		body.style.height = "2000px";
+		await expect.poll(() => measure.mock.calls.length).toBeGreaterThan(0);
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+		await frames(3);
+		measure.mockClear();
+		body.style.height = "3000px";
+		await frames(3);
+		expect(measure).not.toHaveBeenCalled();
+	});
+
 	// Kills a menu placed only for the choices it opened with, when longer ones arrive.
 	test("a menu that grows while it is open stays wholly on the screen", async () => {
 		await page.viewport(390, 844);
@@ -371,6 +422,23 @@ describe("on the screen", () => {
 		setItems([...ITEMS, "a-branch-with-a-name-longer-than-the-others"]);
 		expect(menuBox().width).toBeGreaterThan(width);
 		await expect.poll(past).toEqual([]);
+	});
+
+	// Kills a menu that takes away the scroll bars that its own growth brought in
+	// the notice of that growth, which the page reports as an error.
+	test("a menu that grows on a page as high as the screen makes no layout loop", async () => {
+		await page.viewport(390, 844);
+		document.body.style.cssText = "margin: 0; height: 100vh";
+		const [items, setItems] = createSignal(ITEMS);
+		mount({ at: at({ left: "170px" }), items });
+		await trigger().click();
+		const errors = await loopErrors(async () => {
+			setItems([...ITEMS, "a-branch-with-a-name-longer-than-the-others"]);
+			expect(document.documentElement.clientWidth).toBeLessThan(innerWidth);
+			await expect.poll(past).toEqual([]);
+		});
+		expect(errors).toEqual([]);
+		expect(document.documentElement.clientWidth).toBe(innerWidth);
 	});
 
 	// Kills a menu that keeps its least width on a screen with no room for it.

@@ -4,6 +4,7 @@ import { createSignal, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { frames } from "./testing";
 
 let dispose: (() => void) | undefined;
 
@@ -16,6 +17,7 @@ afterEach(() => {
 	dispose = undefined;
 	vi.useRealTimers();
 	document.body.replaceChildren();
+	document.body.removeAttribute("style");
 });
 
 // Longer than the moment the tooltip waits for the pointer to reach it.
@@ -240,6 +242,44 @@ test("stays beside its control through a resize", async () => {
 		document.documentElement.clientWidth,
 	);
 	expect(open()).toBe(true);
+});
+
+// Kills a tooltip placed only for the width the page had before its scroll bar came or went, which sends no resize.
+test.each([
+	["comes", "", "3000px"],
+	["goes", "3000px", ""],
+])(
+	"stays by the edge of the screen when a scroll bar %s",
+	async (_, before, after) => {
+		const { documentElement: html, body } = document;
+		body.style.height = before;
+		const { button, tip } = mount("position: fixed; top: 200px; right: 0");
+		const room = () => html.clientWidth - tip.getBoundingClientRect().right;
+		await button.hover();
+		expect(room()).toBeCloseTo(8);
+		const width = html.clientWidth;
+		body.style.height = after;
+		expect(html.clientWidth).not.toBe(width);
+		await expect.poll(room).toBeCloseTo(8);
+	},
+);
+
+// Kills a tooltip that still measures itself for the page's size once it is hidden.
+test("follows the page's size only while it shows", async () => {
+	const { button, tip, open } = mount();
+	const measure = vi.spyOn(tip, "getBoundingClientRect");
+	await button.hover();
+	await frames(3);
+	measure.mockClear();
+	document.body.style.height = "2000px";
+	await expect.poll(() => measure.mock.calls.length).toBeGreaterThan(0);
+	await userEvent.keyboard("{Escape}");
+	expect(open()).toBe(false);
+	await frames(3);
+	measure.mockClear();
+	document.body.style.height = "3000px";
+	await frames(3);
+	expect(measure).not.toHaveBeenCalled();
 });
 
 // Kills a tooltip that leaves with the pointer while its control keeps the keyboard focus.

@@ -7,6 +7,7 @@ import { For, type JSX, createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { loopErrors } from "./testing";
 
 declare module "vitest/browser" {
 	interface BrowserCommands {
@@ -324,25 +325,6 @@ test("parts that fit sit side by side at their own widths", () => {
 		1,
 	);
 });
-
-/** Every ResizeObserver loop error the page reports while `run` runs. */
-const loopErrors = async (run: () => Promise<void>) => {
-	const errors: string[] = [];
-	const listen = (event: ErrorEvent) => {
-		if (event.message.includes("ResizeObserver")) {
-			errors.push(event.message);
-			event.preventDefault();
-		}
-	};
-	window.addEventListener("error", listen);
-	try {
-		await run();
-		await frames();
-	} finally {
-		window.removeEventListener("error", listen);
-	}
-	return errors;
-};
 
 /** Rows whose name shares its line with a sibling that also shrinks; every other one reveals. */
 const sharedRows = (count: number) => (

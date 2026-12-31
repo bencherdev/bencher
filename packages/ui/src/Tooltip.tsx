@@ -7,6 +7,7 @@ import {
 	onCleanup,
 	onMount,
 } from "solid-js";
+import { watchSize } from "./resize";
 
 export interface TooltipProps {
 	/** What the control does, in a few words. */
@@ -49,8 +50,10 @@ const Tooltip = (props: TooltipProps) => {
 			hide();
 		}
 	};
-	// While it shows, Escape hides it wherever the focus is, and a scroll or a resize places it again.
+	// While it shows, Escape hides it wherever the focus is, and a scroll, a resize, or a new width of the page places it again.
+	let unwatch: (() => void) | undefined;
 	const unlisten = () => {
+		unwatch?.();
 		document.removeEventListener("keydown", onKey);
 		removeEventListener("scroll", place, true);
 		removeEventListener("resize", place);
@@ -69,6 +72,7 @@ const Tooltip = (props: TooltipProps) => {
 		document.addEventListener("keydown", onKey);
 		addEventListener("scroll", place, { capture: true, passive: true });
 		addEventListener("resize", place);
+		unwatch = watchSize(document.documentElement, () => place);
 	};
 	const leave = () => {
 		if (!hovered && !focused) {
