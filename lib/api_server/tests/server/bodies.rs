@@ -68,8 +68,9 @@ const PLAIN: [&str; 41] = [
 
 /// The endpoints whose handler gets no JSON that Dropshot parsed. Most take no body. The forms, the
 /// MCP server, the webhook, and the registry read their own.
-const WITHOUT_JSON: [&str; 45] = [
+const WITHOUT_JSON: [&str; 46] = [
     "DELETE /v0/auth/email",
+    "DELETE /v0/auth/providers/{provider}",
     "DELETE /v0/auth/session",
     "DELETE /v0/organizations/{organization}",
     "DELETE /v0/organizations/{organization}/invites/{invite}",

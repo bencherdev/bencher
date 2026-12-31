@@ -215,19 +215,34 @@ export const provedAgo = (session: string, seconds: number) => {
 const seeded = () =>
 	[seed.admin, seed.member, seed.outsider].map(({ session }) => session);
 
-const setProved = (session: string, seconds: number) => {
+const setProved = (session: string, seconds: number) =>
+	write(
+		"UPDATE session SET proved = ? WHERE token_hash = ?",
+		Math.floor(Date.now() / 1_000) - seconds,
+		createHash("sha256").update(session).digest("hex"),
+	);
+
+/**
+ * Link the GitHub account `handle` to `reader`, as a sign-in with GitHub does,
+ * which the suite's API cannot reach.
+ */
+export const linkGitHub = (reader: Pick<Reader, "user">, handle: string) =>
+	write(
+		`INSERT INTO provider_pin (user_id, provider, account_id, handle, created)
+			SELECT id, 0, uuid, ?, 0 FROM user WHERE uuid = ?`,
+		handle,
+		reader.user.uuid,
+	);
+
+/** Write to the API's database what no request can. */
+const write = (sql: string, ...values: (string | number)[]) => {
 	const db = new DatabaseSync(seed.db);
 	try {
 		db.exec("PRAGMA busy_timeout = 10000");
 		// The database is thrown away after the run, and a sync holds its write lock.
 		db.exec("PRAGMA synchronous = OFF");
-		const prove = db.prepare(
-			"UPDATE session SET proved = ? WHERE token_hash = ?",
-		);
-		const tokenHash = createHash("sha256").update(session).digest("hex");
-		whileBusy(() =>
-			prove.run(Math.floor(Date.now() / 1_000) - seconds, tokenHash),
-		);
+		const statement = db.prepare(sql);
+		whileBusy(() => statement.run(...values));
 	} finally {
 		db.close();
 	}

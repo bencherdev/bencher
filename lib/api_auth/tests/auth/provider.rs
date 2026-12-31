@@ -10,6 +10,7 @@
 //! hosted domain.
 
 use std::{
+    slice,
     sync::{
         Arc,
         atomic::{AtomicI64, Ordering},
@@ -1041,6 +1042,105 @@ async fn second_account_proves_the_email_then_pins_in_place_of_the_first() {
     github.received().await;
 }
 
+// An unlinked account signs in as one that was never linked: its email has an account, so it must
+// be proven again, and only the proof links it. That holds for a sign-in that was under way at the
+// provider when the unlink landed, and for the next one.
+// Kills an unlinked account that still signs in, and a sign-in under way that links it again
+// without the proof.
+#[tokio::test]
+async fn unlinked_account_proves_the_email_before_it_links_again() {
+    let answers = [
+        github_account(1, "ada", "ada@example.com"),
+        github_account(1, "ada", "ada@example.com"),
+        github_account(1, "ada", "ada@example.com"),
+    ]
+    .concat()
+    .into_iter()
+    .enumerate()
+    .map(|(n, (status, body))| {
+        // The second sign-in's exchange, held until the account is unlinked.
+        let headers = if n == 3 {
+            vec![(HOLD, String::new())]
+        } else {
+            Vec::new()
+        };
+        (status, headers, body)
+    })
+    .collect();
+    let github = GitHubServer::start_with_headers(answers).await;
+    let google = Unscripted::bind().await;
+    let Harness {
+        server, log, clock, ..
+    } = harness(&github.base(), &google.base()).await;
+    let started = start(&server, "github").await;
+    let resp = finish(
+        &server,
+        "github",
+        Some(&started.binding),
+        &started.state(),
+        None,
+    )
+    .await;
+    let session = session_from(resp.headers()).expect("No session cookie");
+    let (ada, _session) = signed_in(&server, resp, SessionMethod::Github).await;
+    // The server sends no email, so it unlinks an account only beside another.
+    let google_pin = (
+        ada.user.uuid.to_string(),
+        1,
+        "g-1".to_owned(),
+        "ada@example.com".to_owned(),
+    );
+    pin(&server, &google_pin);
+    let github_pin = (
+        ada.user.uuid.to_string(),
+        0,
+        "1".to_owned(),
+        "ada".to_owned(),
+    );
+    let sessions_before = sessions(&server);
+
+    let started = start(&server, "github").await;
+    let state = started.state();
+    let (under_way, ()) = tokio::join!(
+        finish(&server, "github", Some(&started.binding), &state, None),
+        async {
+            github.until_held().await;
+            let resp = server
+                .client
+                .delete(server.api_url("/v0/auth/providers/github"))
+                .header(header::COOKIE, session_cookie(&session))
+                .header(SAME_ORIGIN.0, SAME_ORIGIN.1)
+                .send()
+                .await
+                .expect("Request failed");
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            github.release();
+        }
+    );
+    inbox(under_way).await;
+    clock.advance(MINUTE);
+    let started = start(&server, "github").await;
+    let resp = finish(
+        &server,
+        "github",
+        Some(&started.binding),
+        &started.state(),
+        None,
+    )
+    .await;
+    let (_inbox, pending) = inbox(resp).await;
+    assert_eq!(pins(&server), slice::from_ref(&google_pin));
+    assert_eq!(sessions(&server), sessions_before);
+
+    let (code, _link) = log.sign_in();
+    let resp = redeem_code(&server, &pending, &code).await;
+    let (again, _session) = signed_in_by_proof(&server, resp, SessionMethod::Github).await;
+    assert_eq!(again.user.uuid, ada.user.uuid);
+    assert_eq!(pins(&server), [google_pin, github_pin]);
+
+    github.received().await;
+}
+
 // A provider account that another user pinned while the address was being proven stays theirs: the
 // proof signs in by email and takes no pin.
 // Kills a proof that steals a pin, or records its session as the provider's without one.
@@ -1062,21 +1162,15 @@ async fn proof_never_takes_a_pin_from_another_user() {
     .await;
     let (_inbox, pending) = inbox(resp).await;
 
-    let grace_id: i32 = schema::user::table
-        .filter(schema::user::uuid.eq(grace.uuid))
-        .select(schema::user::id)
-        .first(&mut server.db_conn())
-        .expect("No user");
-    diesel::insert_into(schema::provider_pin::table)
-        .values((
-            schema::provider_pin::user_id.eq(grace_id),
-            schema::provider_pin::provider.eq(0),
-            schema::provider_pin::account_id.eq("2"),
-            schema::provider_pin::handle.eq("ada-work"),
-            schema::provider_pin::created.eq(0i64),
-        ))
-        .execute(&mut server.db_conn())
-        .expect("Failed to pin");
+    pin(
+        &server,
+        &(
+            grace.uuid.to_string(),
+            0,
+            "2".to_owned(),
+            "ada-work".to_owned(),
+        ),
+    );
     let (code, _link) = log.sign_in();
     let resp = redeem_code(&server, &pending, &code).await;
     let (json, _session) = signed_in_by_proof(&server, resp, SessionMethod::Email).await;
@@ -2321,8 +2415,30 @@ fn wrong_code(code: &SignInCode) -> SignInCode {
     wrong.parse().expect("Invalid code")
 }
 
-/// Every pin: its user's UUID, its provider, its account, and its handle.
-fn pins(server: &TestServer) -> Vec<(String, i32, String, String)> {
+/// A pin: its user's UUID, its provider, its account, and its handle.
+type Pin = (String, i32, String, String);
+
+fn pin(server: &TestServer, (user, provider, account_id, handle): &Pin) {
+    let mut conn = server.db_conn();
+    let user_id: i32 = schema::user::table
+        .filter(schema::user::uuid.eq(user))
+        .select(schema::user::id)
+        .first(&mut conn)
+        .expect("No user");
+    diesel::insert_into(schema::provider_pin::table)
+        .values((
+            schema::provider_pin::user_id.eq(user_id),
+            schema::provider_pin::provider.eq(provider),
+            schema::provider_pin::account_id.eq(account_id),
+            schema::provider_pin::handle.eq(handle),
+            schema::provider_pin::created.eq(0i64),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to pin");
+}
+
+/// Every pin, oldest first.
+fn pins(server: &TestServer) -> Vec<Pin> {
     schema::provider_pin::table
         .inner_join(schema::user::table)
         .select((

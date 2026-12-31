@@ -78,6 +78,7 @@
 	"The organization holds a license whose term ends after this one's.": "У организации есть лицензия, срок которой заканчивается позже, чем у этой.",
 	"The email already belongs to a member of the organization.": "Этот email уже принадлежит участнику организации.",
 	"The organization's last leader cannot leave or lose the role.": "Последний лидер организации не может уйти или потерять роль.",
+	"The server sends no email, so the linked account is the only way that the user can sign in.": "Сервер не отправляет email, поэтому привязанный аккаунт остается единственным способом входа для пользователя.",
 	"The organization has already been claimed.": "Права на организацию уже заявлены.",
 	"The upload's bytes were deleted before it finished. Upload the file again.": "Байты загрузки были удалены до ее завершения. Загрузите файл снова.",
 	"The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.": "Сервер не может опубликовать проверку и комментарий к pull request отсоединенного запуска: права на проект не заявлены, у него нет связанного репозитория, или его связь отключена либо указывает на другой репозиторий.",

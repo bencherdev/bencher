@@ -78,6 +78,7 @@
 	"newer_license_held": "保留该组织持有的许可证，或设置一个期限在其之后结束的许可证。",
 	"already_a_member": "在 Bencher Console 中该组织的 Members 页面更改该成员的角色，而不是邀请他们。",
 	"last_leader": "先在 Bencher Console 中该组织的 Members 页面邀请另一位 Leader，然后再离开或更改角色。",
+	"last_sign_in_provider": "设置服务器配置的 [`smtp`](/zh/docs/reference/server-config/#smtp) 部分，以便可以通过电子邮件登录，然后再取消关联该账户。",
 	"already_claimed": "请组织的 Leader 在 Bencher Console 中该组织的 Members 页面邀请你。",
 	"upload_deleted": "重新上传该文件。使用 Bencher CLI 时，请再次运行。",
 	"detached_run_cannot_post": "认领该项目，并在项目的设置中关联其 GitHub 仓库，或在那里重新连接。请参阅[关联仓库](/zh/docs/guides/github-app/#关联的仓库)。否则，请不使用 [`--detach`](/zh/docs/reference/cli/run/#--detach) 运行，从工作流中发布。",

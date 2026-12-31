@@ -186,7 +186,8 @@ pub use user::oauth::{
 };
 #[cfg(feature = "plus")]
 pub use user::provider::{
-    JsonProviderFinish, JsonProviderInbox, JsonProviderSignIn, JsonProviderStart, SignInProvider,
+    JsonLinkedAccount, JsonProviderFinish, JsonProviderInbox, JsonProviderSignIn,
+    JsonProviderStart, SignInProvider,
 };
 pub use user::{
     JsonPubUser, JsonUpdateUser, JsonUser, JsonUsers, UserResourceId, UserSlug, UserUuid,

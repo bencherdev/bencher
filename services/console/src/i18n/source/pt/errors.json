@@ -78,6 +78,7 @@
 	"The organization holds a license whose term ends after this one's.": "A organização tem uma licença cujo prazo termina depois do prazo desta.",
 	"The email already belongs to a member of the organization.": "O e-mail já pertence a um membro da organização.",
 	"The organization's last leader cannot leave or lose the role.": "O último líder da organização não pode sair nem perder o papel.",
+	"The server sends no email, so the linked account is the only way that the user can sign in.": "O servidor não envia e-mails, portanto a conta vinculada é a única forma de o usuário fazer login.",
 	"The organization has already been claimed.": "A organização já foi reivindicada.",
 	"The upload's bytes were deleted before it finished. Upload the file again.": "Os bytes do upload foram excluídos antes de ele terminar. Envie o arquivo novamente.",
 	"The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.": "O servidor não consegue publicar o check e o comentário no pull request da execução desanexada: o projeto não foi reivindicado, não tem repositório vinculado, ou seu vínculo está desconectado ou indica outro repositório.",

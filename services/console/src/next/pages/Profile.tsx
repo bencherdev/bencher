@@ -22,6 +22,7 @@ import type { JsonUser } from "../../types/bencher";
 import { useAccount } from "../account/context";
 import { clockOf, timeZonesWith } from "../account/digest";
 import Frame from "../account/Frame";
+import LinkedAccounts from "../account/LinkedAccounts";
 import {
 	type Draft,
 	type Field,
@@ -29,6 +30,7 @@ import {
 	failureOf,
 	legacyTokens,
 	legacyTokensQuery,
+	linkedAccountsQuery,
 	patchOf,
 	problemsOf,
 } from "../account/profile";
@@ -48,8 +50,8 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /**
  * The reader's name, slug, email, time zone, alert digest, and usage alerts,
- * and a link to any legacy tokens; to a server admin, any user's, with their
- * Admin and Locked switches.
+ * their linked accounts, and a link to any legacy tokens; to a server admin,
+ * any user's but the linked accounts, with their Admin and Locked switches.
  */
 const Profile = () => {
 	const { api, reader, keepUser } = useAccount();
@@ -57,11 +59,21 @@ const Profile = () => {
 	const slug = () => params.user ?? "";
 	const user = useQueryResult(() => userQuery(api, slug()));
 	const tokens = useQueryResult(() => legacyTokensQuery(api, slug()));
+	// Until the account answers, the hint says whose it is, so no read waits for another.
+	const own = () =>
+		user().data
+			? user().data?.uuid === reader().uuid
+			: [reader().slug, reader().uuid].includes(slug());
+	const linked = useQueryResult(() => ({
+		...linkedAccountsQuery(api),
+		enabled: own(),
+	}));
+	let heading: HTMLHeadingElement | undefined;
 	// The reader's own account says whether they are a server admin, which the hint follows.
 	createEffect(() => {
-		const own = user().data;
-		if (own && own.uuid === reader().uuid && own.admin !== !!reader().admin) {
-			keepUser(own);
+		const account = user().data;
+		if (account && own() && account.admin !== !!reader().admin) {
+			keepUser(account);
 		}
 	});
 	return (
@@ -71,7 +83,14 @@ const Profile = () => {
 					<div class="crumb-line">
 						Account<span aria-hidden="true">/</span>
 					</div>
-					<Heading level={1} size="xl">
+					<Heading
+						level={1}
+						size="xl"
+						tabindex={-1}
+						ref={(element: HTMLHeadingElement) => {
+							heading = element;
+						}}
+					>
 						Profile
 					</Heading>
 				</div>
@@ -87,12 +106,21 @@ const Profile = () => {
 				{(data) => (
 					<>
 						<ProfileForm user={data()} tokens={tokens().data} />
+						<Show when={own()}>
+							<LinkedAccounts
+								accounts={linked().data ?? []}
+								holdFocus={() => heading?.focus({ preventScroll: true })}
+							/>
+						</Show>
 						{/* Only a server admin reads another user, and the reader's own account says whether they are one. */}
 						<Show when={data().uuid !== reader().uuid || data().admin}>
 							<ServerCard user={data()} />
 						</Show>
 					</>
 				)}
+			</Show>
+			<Show when={own() && linked().error}>
+				<Failed what="Linked accounts" retry={() => linked().refetch()} />
 			</Show>
 			<Show when={tokens().error}>
 				<Failed what="Legacy tokens" retry={() => tokens().refetch()} />

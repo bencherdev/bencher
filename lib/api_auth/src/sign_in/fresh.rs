@@ -48,7 +48,8 @@ pub async fn auth_fresh_options(
 /// How to sign in again
 ///
 /// The ways the signed-in reader can prove who they are again: an email to their address, and
-/// each provider pinned to them that this server signs in with.
+/// each provider pinned to them that this server signs in with. Each provider account linked to
+/// them is listed too, with its handle.
 #[endpoint {
     method = GET,
     path = "/v0/auth/fresh",
@@ -59,10 +60,11 @@ pub async fn auth_fresh_get(
 ) -> Result<ResponseOk<JsonFreshSignIn>, HttpError> {
     let auth_user = AuthUser::new(&rqctx).await?;
     session_of(&auth_user)?;
-    Ok(Get::auth_response_ok(JsonFreshSignIn {
-        #[cfg(feature = "plus")]
-        providers: crate::provider::pinned(rqctx.context(), &auth_user).await?,
-    }))
+    #[cfg(feature = "plus")]
+    let json = crate::provider::fresh_sign_in(rqctx.context(), &auth_user).await?;
+    #[cfg(not(feature = "plus"))]
+    let json = JsonFreshSignIn {};
+    Ok(Get::auth_response_ok(json))
 }
 
 #[endpoint {

@@ -6,10 +6,10 @@ import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, test } from "vitest";
 import { page } from "vitest/browser";
-import type { JsonUser } from "../../types/bencher";
+import type { JsonLinkedAccount, JsonUser } from "../../types/bencher";
 import type { Reader, ReaderOf } from "../reader";
 import { AccountContext } from "../account/context";
-import { type Api, ApiError, type Method } from "../api";
+import { type Api, ApiError, type Method, createApi } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import Profile from "./Profile";
 
@@ -284,7 +284,7 @@ describe("what the page knows", () => {
 		const get = api.get;
 		let fail = true;
 		api.get = <T,>(path: string, signal?: AbortSignal) =>
-			fail && !path.includes("/tokens")
+			fail && path === `/v0/users/${USER.slug}`
 				? Promise.reject(error)
 				: get<T>(path, signal);
 		return { api, heal: () => (fail = false) };
@@ -562,6 +562,299 @@ describe("legacy tokens", () => {
 			.toHaveTextContent("Confirm link sent");
 		expect(sent[1]?.body).toEqual({ email: "muriel@courage.example" });
 		expect(signedOut).toBe(0);
+	});
+});
+
+describe("linked accounts", () => {
+	const GITHUB = {
+		provider: "github",
+		handle: "muriel-gh",
+	} as JsonLinkedAccount;
+	const GOOGLE = {
+		provider: "google",
+		handle: USER.email,
+	} as JsonLinkedAccount;
+	const card = () => page.getByRole("region", { name: "Linked accounts" });
+	const unlink = (name: string) =>
+		card().getByRole("button", { name: `Unlink ${name}` });
+
+	/** The user API of a reader with `linked` accounts, answering each unlink with `answer`. */
+	const linkedApi = (
+		linked: JsonLinkedAccount[],
+		answer: () => Promise<void> = async () => {},
+	) => {
+		const reads: string[] = [];
+		const { api, sent } = userApi(0, async () => {
+			await answer();
+			return USER;
+		});
+		const get = api.get;
+		api.get = async <T,>(path: string, signal?: AbortSignal) => {
+			reads.push(path);
+			return path === "/v0/auth/fresh"
+				? { data: { providers: [], linked } as T, headers: new Headers() }
+				: get<T>(path, signal);
+		};
+		return { api, sent, reads };
+	};
+
+	// Kills an unlink sent without the reader's confirmation, by the wrong
+	// method or path, one that drops the other account or keeps its own, a card
+	// left empty, and focus lost with the button that held it.
+	test("each is listed, and Unlink confirms, then takes it away", async () => {
+		const { api, sent, reads } = linkedApi([GITHUB, GOOGLE]);
+		mount(api);
+
+		await expect.element(card()).toHaveTextContent("GitHubmuriel-gh");
+		await expect.element(card()).toHaveTextContent(`Google${USER.email}`);
+		await unlink("GitHub").click();
+		const dialog = page.getByRole("alertdialog", {
+			name: "Unlink GitHub account muriel-gh?",
+		});
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
+
+		await unlink("GitHub").click();
+		await dialog.getByRole("button", { name: "Unlink" }).click();
+		await expect.poll(() => unlink("GitHub").query()).toBeNull();
+		await expect
+			.element(page.getByRole("heading", { name: "Profile" }))
+			.toHaveFocus();
+		await expect.element(card()).toHaveTextContent(`Google${USER.email}`);
+
+		await unlink("Google").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" })
+			.click();
+		await expect.poll(() => card().query()).toBeNull();
+		expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+			"DELETE /v0/auth/providers/github",
+			"DELETE /v0/auth/providers/google",
+		]);
+		expect(reads.filter((path) => path === "/v0/auth/fresh")).toHaveLength(1);
+	});
+
+	// Kills an empty card, for a reader with no linked account and on a server
+	// built without the providers.
+	test("a reader without one sees nothing of them", async () => {
+		for (const { api } of [linkedApi([]), userApi(0)]) {
+			mount(api);
+			await expect.element(textbox("Email")).toHaveValue(USER.email);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(card().query()).toBeNull();
+			expect(page.getByRole("alert").query()).toBeNull();
+			dispose?.();
+			dispose = undefined;
+		}
+	});
+
+	// Kills the admin's own accounts, or a button to unlink them, on another
+	// user's Profile, also from the cache.
+	test("a server admin sees none on another user's Profile", async () => {
+		const { api, reads } = linkedApi([GITHUB]);
+		const { client } = mount(api, { reader: ADMIN });
+		client.setQueryData(["account", "linked"], [GITHUB]);
+
+		await expect.element(textbox("Email")).toHaveValue(USER.email);
+		expect(card().query()).toBeNull();
+		expect(reads).not.toContain("/v0/auth/fresh");
+	});
+
+	// Kills an account taken for the reader's own because its slug is the one
+	// that the console last kept for the reader.
+	test("a server admin sees none on the Profile of a user who took their old slug", async () => {
+		const { api, reads } = linkedApi([GITHUB]);
+		mount(api, { reader: { ...ADMIN, slug: USER.slug } });
+
+		await expect.element(textbox("Email")).toHaveValue(USER.email);
+		await expect.poll(() => reads).toContain("/v0/auth/fresh");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(card().query()).toBeNull();
+	});
+
+	// Kills an unlinked account that a read from before the unlink brings back.
+	test("a read under way during an unlink does not bring the account back", async () => {
+		const { api, reads } = linkedApi([GITHUB]);
+		const { client } = mount(api);
+		await expect.element(unlink("GitHub")).toBeVisible();
+
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const get = api.get;
+		api.get = async <T,>(path: string, signal?: AbortSignal) => {
+			const answer = await get<T>(path, signal);
+			await held;
+			return answer;
+		};
+		const refetched = client.refetchQueries({
+			queryKey: ["account", "linked"],
+		});
+		await expect
+			.poll(() => reads.filter((path) => path === "/v0/auth/fresh"))
+			.toHaveLength(2);
+
+		await unlink("GitHub").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" })
+			.click();
+		await expect.poll(() => card().query()).toBeNull();
+		release();
+		await refetched;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(card().query()).toBeNull();
+	});
+
+	// Kills an unlink shown as done before the API agrees, a second one sent
+	// meanwhile, and a refusal that says nothing or takes the account away.
+	test("a refused unlink says why and keeps the account", async () => {
+		let refuse: (error: unknown) => void = () => {};
+		const { api, sent } = linkedApi(
+			[GITHUB],
+			() =>
+				new Promise((_, reject) => {
+					refuse = reject;
+				}),
+		);
+		mount(api);
+
+		await unlink("GitHub").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" })
+			.click();
+		await expect.poll(() => sent.length).toBe(1);
+		await expect.element(unlink("GitHub")).toBeDisabled();
+		refuse(new ApiError(409, "client", '{"message":"The only way in"}'));
+
+		await expect
+			.element(card().getByRole("alert"))
+			.toHaveTextContent("Bencher did not unlink GitHub: The only way in");
+		await expect.element(unlink("GitHub")).toBeEnabled();
+	});
+
+	// Kills a refusal that stays on the card once another unlink worked.
+	test("a later unlink clears the refusal of an earlier one", async () => {
+		let refused = false;
+		const { api } = linkedApi([GITHUB, GOOGLE], async () => {
+			if (!refused) {
+				refused = true;
+				throw new ApiError(409, "client", "{}");
+			}
+		});
+		mount(api);
+		const confirm = page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" });
+
+		await unlink("GitHub").click();
+		await confirm.click();
+		await expect.element(card().getByRole("alert")).toBeVisible();
+		await unlink("Google").click();
+		await confirm.click();
+		await expect.poll(() => unlink("Google").query()).toBeNull();
+		await expect.element(unlink("GitHub")).toBeVisible();
+		expect(card().getByRole("alert").query()).toBeNull();
+	});
+
+	// Kills an unlink the API holds for a fresh sign-in that only shows the
+	// refusal, and one that needs a second press once the reader signed in.
+	test("an unlink the API holds for a fresh sign-in asks for one, then goes on", async () => {
+		const { api } = linkedApi([GITHUB]);
+		const deletes: string[] = [];
+		let asked = 0;
+		const { send } = createApi({
+			fetch: async (input) => {
+				deletes.push(String(input));
+				return deletes.length === 1
+					? new Response('{"error_code":"fresh_sign_in"}', { status: 403 })
+					: new Response(null, { status: 204 });
+			},
+			onUnauthorized: () => {},
+			signInAgain: async () => {
+				asked += 1;
+				return true;
+			},
+		});
+		mount({ ...api, send });
+
+		await unlink("GitHub").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" })
+			.click();
+		await expect.poll(() => card().query()).toBeNull();
+		expect(asked).toBe(1);
+		expect(deletes).toEqual([
+			"/api/v0/auth/providers/github",
+			"/api/v0/auth/providers/github",
+		]);
+	});
+
+	// Kills a failed read that looks as if nothing were linked, and a Retry
+	// that asks nothing.
+	test("a failed read says so, and Retry asks again", async () => {
+		const { api } = linkedApi([GITHUB]);
+		const get = api.get;
+		let fail = true;
+		api.get = <T,>(path: string, signal?: AbortSignal) =>
+			fail && path === "/v0/auth/fresh"
+				? Promise.reject(new ApiError(500, "server", "{}"))
+				: get<T>(path, signal);
+		mount(api);
+
+		const alert = page.getByRole("alert");
+		await expect
+			.element(alert)
+			.toHaveTextContent("Linked accounts did not load");
+		fail = false;
+		await alert.getByRole("button", { name: "Retry" }).click();
+		await expect.element(unlink("GitHub")).toBeVisible();
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	// Kills a long email that pushes Unlink, the page, or the dialog's title
+	// past a phone's edge.
+	test("a long email leaves Unlink on a 320 px phone", async () => {
+		await page.viewport(320, 844);
+		mount(
+			linkedApi([{ ...GOOGLE, handle: `${"m".repeat(64)}@nowhere.example` }])
+				.api,
+		);
+		await expect.element(unlink("Google")).toBeVisible();
+		expect(
+			unlink("Google").element().getBoundingClientRect().right,
+		).toBeLessThanOrEqual(card().element().getBoundingClientRect().right);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+
+		await unlink("Google").click();
+		const dialog = page.getByRole("alertdialog");
+		await expect.element(dialog).toBeVisible();
+		const title = dialog.getByRole("heading").element();
+		expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+		await page.viewport(414, 896);
+	});
+
+	// Kills a card or a dialog that fails axe in either theme.
+	test("the card and its dialog pass axe in both themes", async () => {
+		for (const open of [false, true]) {
+			await axeInBothThemes(async () => {
+				mount(linkedApi([GITHUB, GOOGLE]).api);
+				await expect.element(unlink("GitHub")).toBeVisible();
+				if (open) {
+					await unlink("GitHub").click();
+					await expect.element(page.getByRole("alertdialog")).toBeVisible();
+				}
+				return () => {
+					dispose?.();
+					dispose = undefined;
+				};
+			});
+		}
 	});
 });
 

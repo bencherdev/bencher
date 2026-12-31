@@ -482,6 +482,7 @@ error_codes! {
     NewerLicenseHeld = "newer_license_held", 409, "The organization holds a license whose term ends after this one's.";
     AlreadyAMember = "already_a_member", 409, "The email already belongs to a member of the organization.";
     LastLeader = "last_leader", 409, "The organization's last leader cannot leave or lose the role.";
+    LastSignInProvider = "last_sign_in_provider", 409, "The server sends no email, so the linked account is the only way that the user can sign in.";
     AlreadyClaimed = "already_claimed", 409, "The organization has already been claimed.";
     UploadDeleted = "upload_deleted", 409, "The upload's bytes were deleted before it finished. Upload the file again.";
     DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.";

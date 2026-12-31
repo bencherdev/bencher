@@ -12,6 +12,7 @@ import {
 	SESSION_COOKIE,
 	consolePath,
 	expect,
+	linkGitHub,
 	provedAgo,
 	seed,
 	signedIn,
@@ -315,6 +316,36 @@ test.describe("Sign in again", () => {
 				.getByRole("table", { name: "Active keys" })
 				.getByRole("row", { name: new RegExp(name) }),
 		).toHaveCount(0);
+	});
+
+	// Kills an unlink that never reaches the API, one that needs no fresh
+	// sign-in, and one that the dialog's proof leaves undone.
+	test("unlinking an account asks to sign in again, then unlinks it", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(/^403 DELETE \/api\/v0\/auth\/providers\/github$/);
+		const { reader, context, page } = await stale(newContext);
+		linkGitHub(reader, "le-quack-gh");
+		const mark = mailMark();
+		await page.goto(`/console/users/${reader.user.slug}/settings`);
+		const linked = page.getByRole("region", { name: "Linked accounts" });
+		await expect(linked).toContainText("le-quack-gh");
+		await linked.getByRole("button", { name: "Unlink GitHub" }).click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Unlink" })
+			.click();
+
+		await again(page).getByRole("button", { name: "Email a code" }).click();
+		const { code } = await mailedSignIn(reader.user.email, mark);
+		await typeCode(page, code);
+		await expect(again(page)).toBeHidden();
+		await expect(linked).toHaveCount(0);
+		const session = await sessionOf(context);
+		expect(
+			(await inSession({ session }, "GET", "/v0/auth/fresh")).data,
+		).toEqual({ providers: [], linked: [] });
 	});
 
 	// Kills a delete that needs no fresh sign-in, and one that the dialog's
