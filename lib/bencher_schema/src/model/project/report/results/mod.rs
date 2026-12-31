@@ -101,9 +101,9 @@ pub struct ReportResults {
     /// committed.
     #[cfg(feature = "plus")]
     pub pending: bool,
-    /// Whether each iteration's write queues the report for the changepoint task. A report that
-    /// holds its results whole or not at all is queued by the write that makes it whole instead,
-    /// so the task never reads results that a failure or a restart clears.
+    /// Whether each iteration's write queues the report for the changepoint task. A report whose
+    /// results a later try can clear is queued by the write that makes it whole instead, so no scan
+    /// that the report asks for counts results that then go.
     #[cfg(feature = "plus")]
     pub queue_each_iteration: bool,
     /// The family of a BMF version 1 report, counted once [`Self::process`] has parsed it.

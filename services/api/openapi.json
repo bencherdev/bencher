@@ -17353,7 +17353,7 @@
           },
           "idempotency_key": {
             "nullable": true,
-            "description": "Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.",
+            "description": "Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one. While an earlier submission with the same key is still in process, the response has the status 503. Send the submission again later to get the whole report.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReportIdempotencyKey"

@@ -6,7 +6,7 @@
 	"Context for the report.": "보고서의 컨텍스트입니다.",
 	"End time for the report. Must be an ISO 8601 formatted string.": "보고서의 종료 시간입니다. ISO 8601 형식의 문자열이어야 합니다.",
 	"Full `git` commit hash. All reports with the same `git` commit hash will be considered part of the same branch version. This can be useful for tracking the performance of a specific commit across multiple testbeds.": "전체 `git` 커밋 해시입니다. 같은 `git` 커밋 해시를 가진 모든 보고서는 같은 브랜치 버전의 일부로 간주됩니다. 이는 여러 테스트베드에 걸쳐 특정 커밋의 성능을 추적할 때 유용할 수 있습니다.",
-	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "실행 제출의 중복을 제거하기 위한 선택적 멱등성 키입니다. 지정하면 같은 프로젝트 안에서 같은 키로 중복 제출할 때 새 보고서를 생성하는 대신 기존 보고서를 반환합니다.",
+	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one. While an earlier submission with the same key is still in process, the response has the status 503. Send the submission again later to get the whole report.": "실행 제출의 중복을 제거하기 위한 선택적 멱등성 키입니다. 지정하면 같은 프로젝트 안에서 같은 키로 중복 제출할 때 새 보고서를 생성하는 대신 기존 보고서를 반환합니다. 같은 키로 먼저 제출한 실행이 아직 처리 중이면 응답의 상태는 503입니다. 전체 보고서를 받으려면 나중에 다시 제출하세요.",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "러너 작업 구성입니다. 이 값이 있으면 실행은 로컬 대신 원격 베어 메탈 러너에서 수행됩니다.",
 	"Allow benchmark failure without short-circuiting iterations": "반복을 조기 종료하지 않고 벤치마크 실패를 허용합니다",
 	"Output files in the VM to store with the report after each iteration, only for a claimed project": "각 반복 후 보고서와 함께 저장할 VM 안의 출력 파일입니다. 클레임된 프로젝트에만 해당합니다",

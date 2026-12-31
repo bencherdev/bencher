@@ -7,7 +7,7 @@ use bencher_json::{
     ReportUuid, Timeout,
     project::{
         github::LinkedRepositoryStatus,
-        report::{Adapter, JsonReportSettings, ParseOutcome},
+        report::{Adapter, JsonReportSettings},
     },
     runner::{
         JobErrorCode, JsonIterationOutput, JsonJobOutput, JsonNewCallback, JsonNewJobGitHub,
@@ -39,7 +39,7 @@ use crate::{
             ProjectId, QueryProject,
             linked_repository::QueryLinkedRepository,
             report::{
-                QueryReport, ReportId, clear_results,
+                QueryReport, ReportId, clear_earlier_try, clear_results,
                 results::{
                     ParseRecord, ReportBmfVersion,
                     counters::RunnerCounters,
@@ -158,7 +158,7 @@ impl QueryJob {
             slog::info!(log, "Job's report already holds its results"; "job_id" => ?self.id);
             return Ok(());
         }
-        with_retries(log, self.id, || self.clear_earlier_try(context))
+        with_retries(log, self.id, || clear_earlier_try(context, self.report_id))
             .await
             .map_err(ProcessResultsError::Deferred)?;
 
@@ -189,37 +189,6 @@ impl QueryJob {
                 e,
             )
         })
-    }
-
-    /// Clear what an earlier try that a restart cut short wrote to the job's report, so the
-    /// report is as its submit left it.
-    async fn clear_earlier_try(&self, context: &ApiContext) -> Result<(), HttpError> {
-        clear_results(context, self.report_id).await?;
-        let parse: (Option<Adapter>, Option<ParseOutcome>) = schema::report::table
-            .filter(schema::report::id.eq(self.report_id))
-            .select((
-                schema::report::resolved_adapter,
-                schema::report::parse_outcome,
-            ))
-            .first(auth_conn!(context))
-            .map_err(resource_not_found_err!(Report, self.report_id))?;
-        if parse == (None, None) {
-            return Ok(());
-        }
-        diesel::update(schema::report::table.filter(schema::report::id.eq(self.report_id)))
-            .set((
-                schema::report::resolved_adapter.eq(None::<Adapter>),
-                schema::report::parse_outcome.eq(None::<ParseOutcome>),
-            ))
-            .execute(write_conn!(context))
-            .map_err(|e| {
-                issue_error(
-                    "Failed to clear report parse",
-                    &format!("Failed to clear the parse of report ({}).", self.report_id),
-                    e,
-                )
-            })?;
-        Ok(())
     }
 
     /// Write the job's results to its report. Each iteration commits on its own, and the parse,
@@ -2134,7 +2103,7 @@ async fn reprocess_single_completed_job(log: &Logger, context: &ApiContext, job:
 async fn give_up_completed_job(log: &Logger, context: &ApiContext, job: &QueryJob, now: DateTime) {
     let error = given_up();
     slog::error!(log, "Giving up a completed job"; "job_id" => ?job.id, "error" => &error);
-    if let Err(e) = with_retries(log, job.id, || job.clear_earlier_try(context)).await {
+    if let Err(e) = with_retries(log, job.id, || clear_earlier_try(context, job.report_id)).await {
         slog::error!(log, "Failed to clear a given up job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
         return;
     }
@@ -2201,7 +2170,7 @@ async fn completed_output(
         slog::error!(log, "Failed to rebuild a completed job's output from its executions, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
         return None;
     }
-    if let Err(e) = with_retries(log, job.id, || job.clear_earlier_try(context)).await {
+    if let Err(e) = with_retries(log, job.id, || clear_earlier_try(context, job.report_id)).await {
         slog::error!(log, "Failed to clear a completed job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
         return None;
     }

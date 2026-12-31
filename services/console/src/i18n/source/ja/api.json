@@ -6,7 +6,7 @@
 	"Context for the report.": "レポートのコンテキスト。",
 	"End time for the report. Must be an ISO 8601 formatted string.": "レポートの終了時刻。ISO 8601形式の文字列である必要があります。",
 	"Full `git` commit hash. All reports with the same `git` commit hash will be considered part of the same branch version. This can be useful for tracking the performance of a specific commit across multiple testbeds.": "完全な`git`コミットハッシュ。同じ`git`コミットハッシュを持つすべてのレポートは、同じブランチバージョンの一部とみなされます。これは、複数のテストベッドにわたって特定のコミットのパフォーマンスを追跡するのに役立ちます。",
-	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "ランの送信を重複排除するための省略可能な冪等性キー。指定した場合、同じプロジェクト内で同じキーを持つ重複した送信は、新しいレポートを作成する代わりに既存のレポートを返します。",
+	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one. While an earlier submission with the same key is still in process, the response has the status 503. Send the submission again later to get the whole report.": "ランの送信を重複排除するための省略可能な冪等性キー。指定した場合、同じプロジェクト内で同じキーを持つ重複した送信は、新しいレポートを作成する代わりに既存のレポートを返します。同じキーを持つ以前の送信がまだ処理中の間は、レスポンスのステータスは503になります。完全なレポートを取得するには、後でもう一度送信してください。",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "ランナーのジョブ設定。指定した場合、ランはローカルではなくリモートのベアメタルランナーで実行されます。",
 	"Allow benchmark failure without short-circuiting iterations": "イテレーションを打ち切らずにベンチマークの失敗を許可します",
 	"Output files in the VM to store with the report after each iteration, only for a claimed project": "各イテレーションの後にレポートとともに保存する、VM内の出力ファイル。取得済みのプロジェクトでのみ使用できます",

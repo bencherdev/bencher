@@ -352,6 +352,7 @@ dependencies = [
  "diesel_migrations",
  "dropshot",
  "http",
+ "reqwest",
  "serde_json",
  "slog",
  "tokio",

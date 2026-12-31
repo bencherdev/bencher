@@ -412,7 +412,8 @@ impl TestServer {
             job_timeout_grace_period: grace_period.unwrap_or(std::time::Duration::from_mins(1)),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
             handouts: bencher_schema::context::Handouts::new(),
-            processing_jobs: bencher_schema::context::ProcessingJobs::new(),
+            processing_jobs: bencher_schema::context::ProcessingJobs::default(),
+            processing_runs: bencher_schema::context::ProcessingRuns::default(),
             callback_key,
             callbacks: tasks.callbacks,
             commit_titles: tasks.commit_titles,
@@ -473,6 +474,7 @@ impl TestServer {
             request_bodies: RequestBodies::default(),
             code_key: code_key(),
             clock: bencher_json::Clock::System,
+            processing_runs: bencher_schema::context::ProcessingRuns::default(),
         };
 
         Self::start_server(context, &log, token_key, db_path, db_dir)

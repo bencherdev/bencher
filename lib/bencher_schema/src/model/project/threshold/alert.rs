@@ -73,10 +73,9 @@ impl QueryAlert {
             .map_err(resource_not_found_err!(Alert, (project_id, uuid)))
     }
 
-    /// Date each alert of a report that holds its results whole or not at all at `raised`, when
-    /// the report became whole, in the transaction that makes it whole. The digest skips the
-    /// alerts until then, so a digest window that closed while the report was written misses
-    /// none of them.
+    /// Date each alert of a job's report, or of a run that is sent again, at `raised`, when the
+    /// report became whole, in the transaction that makes it whole. So a digest window that closed
+    /// before that misses none of them. The digest skips those of a job's report until then.
     pub fn raise(
         conn: &mut DbConnection,
         report_id: ReportId,
