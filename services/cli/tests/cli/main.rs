@@ -5,6 +5,7 @@ mod artifacts;
 mod auth;
 mod enterprise;
 mod run;
+mod run_replay;
 mod threshold_create;
 
 /// The variable for a file of root certificates, and one that holds a single root. The CLI reads the

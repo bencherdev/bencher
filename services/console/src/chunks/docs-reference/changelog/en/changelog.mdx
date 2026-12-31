@@ -54,6 +54,7 @@
 - A user can now unlink a GitHub or Google account in Profile, under Linked accounts. The next sign-in with that account needs a proof of the email first, as for an account that was never linked. A Bencher Self-Hosted server without [`smtp`](/docs/reference/server-config/#smtp) keeps the last account that a user can sign in with
 - Fix a menu or a tooltip that is open when the page gets or loses its scroll bar: it now stays on the page and at its control, where before a part of it could go past the edge
 - Fix a Bare Metal Job whose results were lost when the API server restarted, or the Runner's connection broke, just as the Job ended: it stayed `unknown` until its timeout and was then canceled. The Runner now keeps the result of a Job until the server has answered it, and sends it again on its next connection. Before, it could take the answer to an earlier message for the answer to its result
+- `bencher run` no longer gets a Report with only a part of its results when it sends its run again after a server error or a broken connection, where it could miss an Alert. The API server now answers with the whole Report, and with the status 503 and the error code [`server_busy`](/docs/reference/errors/server_busy/) while it still processes the first try
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

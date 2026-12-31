@@ -27,6 +27,7 @@ mod alert_digests;
 mod callbacks;
 #[cfg(feature = "plus")]
 mod changepoints;
+mod claims;
 #[cfg(feature = "plus")]
 mod commit_titles;
 mod database;
@@ -44,8 +45,6 @@ mod ip_key;
 mod messenger;
 #[cfg(feature = "plus")]
 mod oauth;
-#[cfg(feature = "plus")]
-mod processing_jobs;
 #[cfg(feature = "plus")]
 mod rate_limiting;
 mod rbac;
@@ -70,6 +69,9 @@ pub use callbacks::{CallbackSchedule, CallbackSettings, Callbacks, GitHubPosts};
 #[cfg(feature = "plus")]
 pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
+pub use claims::{ProcessingClaim, ProcessingJobs};
+pub use claims::{ProcessingRuns, RunClaim};
+#[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
 pub use database::{Database, DbConnection, immediate_transaction};
 #[cfg(feature = "plus")]
@@ -93,8 +95,6 @@ pub use messenger::{
 };
 #[cfg(feature = "plus")]
 pub use oauth::OAuthServer;
-#[cfg(feature = "plus")]
-pub use processing_jobs::{ProcessingClaim, ProcessingJobs};
 #[cfg(feature = "plus")]
 pub use rate_limiting::{
     HeaderMap, OAuthCredential, RateLimiting, RateLimitingError, RateLimitingPruneTask,
@@ -177,6 +177,7 @@ pub struct ApiContext {
     pub handouts: Handouts,
     #[cfg(feature = "plus")]
     pub processing_jobs: ProcessingJobs,
+    pub processing_runs: ProcessingRuns,
     #[cfg(feature = "plus")]
     pub callback_key: CallbackKey,
     #[cfg(feature = "plus")]

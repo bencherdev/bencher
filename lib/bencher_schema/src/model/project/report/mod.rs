@@ -42,7 +42,6 @@ use results::{ParseRecord, ReportBmfVersion, ReportResults, result_write_error};
 use slog::Logger;
 use warning::{ReportWarnings, get_report_warnings};
 
-#[cfg(feature = "plus")]
 use crate::macros::sql::last_insert_rowid;
 #[cfg(all(feature = "plus", feature = "sentry"))]
 use crate::model::organization::usage_alert::UsageAlertError;
@@ -61,8 +60,10 @@ use crate::model::{
 };
 use crate::{
     actor_conn, auth_conn,
-    context::{ApiContext, DbConnection},
-    error::{issue_error, resource_conflict_err, resource_not_found_err},
+    context::{ApiContext, DbConnection, RunClaim},
+    error::{
+        ErrorCode, issue_error, overload_error, resource_conflict_err, resource_not_found_err,
+    },
     macros::fn_get::{fn_get_id, fn_get_uuid},
     model::{
         project::{
@@ -254,14 +255,51 @@ impl QueryReport {
                 job: new_run_job,
         } = new_run_report;
 
-        // Idempotency check: if a key is provided, look for an existing report
-        if let Some(existing) =
-            Self::check_idempotency(actor_conn!(context, api_actor), project_id, idempotency_key)?
+        #[cfg(all(feature = "plus", not(feature = "otel")))]
+        let _ = is_claimed;
+        #[cfg(all(feature = "plus", feature = "otel"))]
+        let priority = plan_kind.priority(is_claimed);
+        let attempt = RunAttempt {
+            log,
+            context,
+            api_actor,
+            query_project,
+            #[cfg(feature = "plus")]
+            plan_kind: &plan_kind,
+            #[cfg(all(feature = "plus", feature = "otel"))]
+            priority,
+            #[cfg(feature = "otel")]
+            create_start,
+        };
+
+        // Held until the answer is ready, so that no other attempt meets a report that this one is
+        // still writing, or inserts a second one with its key.
+        let _claim = if let Some(key) = idempotency_key {
+            // Without the claim, so that any number of repeats get a whole report at one time.
+            if let Some(EarlierAttempt::Whole(report)) = Self::earlier_attempt(attempt, key).await?
+            {
+                return Ok(*report);
+            }
+            let claim = claim_run(attempt, key)?;
+            // Again, since the attempt that held the claim may have ended in between.
+            match Self::earlier_attempt(attempt, key).await? {
+                Some(EarlierAttempt::Whole(report)) => return Ok(*report),
+                Some(EarlierAttempt::Partial(report)) => {
+                    return report.process_again(attempt, json_report).await;
+                },
+                None => Some(claim),
+            }
+        } else {
+            None
+        };
+        // The key of the run also holds for its reset, so a repeat of a run that ended before its
+        // report was stored resets the branch no second time.
+        if let Some(start_point) = &mut json_report.start_point
+            && let Some(key) = idempotency_key
         {
-            return actor_conn!(context, api_actor, |conn| {
-                let github = context.github_linking(conn)?;
-                existing.into_json(log, conn, ReportMode::Full, github)
-            });
+            start_point
+                .idempotency_key
+                .get_or_insert_with(|| uuid::Uuid::from(key).into());
         }
 
         // Checked before the report creates anything, so a refused payload leaves nothing behind.
@@ -281,11 +319,6 @@ impl QueryReport {
             )
             .await?;
         }
-
-        #[cfg(all(feature = "plus", not(feature = "otel")))]
-        let _ = is_claimed;
-        #[cfg(all(feature = "plus", feature = "otel"))]
-        let priority = plan_kind.priority(is_claimed);
 
         #[cfg(all(feature = "otel", feature = "plus"))]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::Run(priority));
@@ -441,15 +474,15 @@ impl QueryReport {
                 .values(&insert_report)
                 .execute(conn)?;
 
+            let report_id = diesel::select(last_insert_rowid()).get_result::<ReportId>(conn)?;
+            // What the report has skipped so far is stored now, since neither a job nor a repeat of
+            // the run goes through the steps before this one again.
+            if !warnings.is_empty() {
+                warnings.insert(conn, report_id)?;
+            }
             #[cfg(feature = "plus")]
             if let Some(pending_job) = pending_job {
-                let report_id = diesel::select(last_insert_rowid()).get_result::<ReportId>(conn)?;
                 inserted_job = Some(pending_job.insert(conn, report_id, now)?);
-                // A job's results are processed after this response, so what the report has
-                // skipped so far is stored now.
-                if !warnings.is_empty() {
-                    warnings.insert(conn, report_id)?;
-                }
             }
 
             diesel::QueryResult::Ok(insert_report.uuid)
@@ -491,7 +524,7 @@ impl QueryReport {
         }
 
         // Read full report via public_conn (outside write lock)
-        let mut query_report = schema::report::table
+        let query_report = schema::report::table
             .filter(schema::report::uuid.eq(&insert_report_uuid))
             .first::<Self>(actor_conn!(context, api_actor))
             .map_err(|e| {
@@ -520,55 +553,54 @@ impl QueryReport {
                 .await;
         }
 
-        // Process and record the report results
-        let results_array: Vec<&str> = json_report.results.iter().map(AsRef::as_ref).collect();
         query_report
-            .process_results(
-                log,
-                context,
-                branch_id,
-                &results_array,
-                adapter,
-                json_settings,
-                report_version,
-                warnings,
-                #[cfg(feature = "plus")]
-                &plan_kind,
-                #[cfg(all(feature = "plus", feature = "otel"))]
-                priority,
-                #[cfg(feature = "plus")]
-                query_project,
-                creations,
-            )
-            .await?;
-        #[cfg(feature = "plus")]
-        let license = plan_kind
-            .license_after_report(log, context, query_project.organization_id)
-            .await;
-
-        // If the report was processed successfully, then return the report with the results
-        query_report
-            .finish_create(
-                log,
-                context,
-                api_actor,
-                #[cfg(feature = "plus")]
-                license,
-                #[cfg(feature = "otel")]
-                create_start,
+            .process_run(
+                attempt,
+                RunResults {
+                    branch_id,
+                    results: json_report.results,
+                    settings: json_settings,
+                    report_version,
+                    creations,
+                    source: ResultsSource::Run,
+                },
             )
             .await
     }
 
-    /// If an idempotency key is provided, check for an existing report with the same key.
-    fn check_idempotency(
+    /// What an earlier attempt at the run with the key left.
+    ///
+    /// No connection outlives this, or repeats that wait for the writer could hold every connection
+    /// that they need next.
+    async fn earlier_attempt(
+        attempt: RunAttempt<'_>,
+        key: ReportIdempotencyKey,
+    ) -> Result<Option<EarlierAttempt>, HttpError> {
+        let RunAttempt {
+            log,
+            context,
+            api_actor,
+            query_project,
+            ..
+        } = attempt;
+        actor_conn!(context, api_actor, |conn| {
+            let Some(report) = Self::from_idempotency_key(conn, query_project.id, key)? else {
+                return Ok(None);
+            };
+            if !report.is_answer(conn)? {
+                return Ok(Some(EarlierAttempt::Partial(report)));
+            }
+            let github = context.github_linking(conn)?;
+            let report = report.into_json(log, conn, ReportMode::Full, github)?;
+            Ok(Some(EarlierAttempt::Whole(Box::new(report))))
+        })
+    }
+
+    fn from_idempotency_key(
         conn: &mut DbConnection,
         project_id: ProjectId,
-        idempotency_key: Option<ReportIdempotencyKey>,
+        idempotency_key: ReportIdempotencyKey,
     ) -> Result<Option<Self>, HttpError> {
-        let Some(idempotency_key) = idempotency_key else {
-            return Ok(None);
-        };
         schema::report::table
             .filter(schema::report::project_id.eq(project_id))
             .filter(schema::report::idempotency_key.eq(idempotency_key))
@@ -581,6 +613,144 @@ impl QueryReport {
                     e,
                 )
             })
+    }
+
+    /// Whether the report is the answer to a repeat of its run: it holds all that the run gave, or
+    /// its job brings that. A report from before a report recorded its parse does not say, so it is
+    /// taken for whole.
+    fn is_answer(&self, conn: &mut DbConnection) -> Result<bool, HttpError> {
+        if self.bmf_version.is_none()
+            || matches!(
+                self.parse_outcome,
+                Some(ParseOutcome::Parsed | ParseOutcome::Empty)
+            )
+        {
+            return Ok(true);
+        }
+        diesel::select(diesel::dsl::exists(
+            schema::job::table.filter(schema::job::report_id.eq(self.id)),
+        ))
+        .get_result(conn)
+        .map_err(|e| {
+            issue_error(
+                "Failed to check for a report's job",
+                &format!("Failed to check whether report ({}) has a job:", self.id),
+                e,
+            )
+        })
+    }
+
+    /// Process the results of a repeated run into the report that an earlier attempt left without
+    /// all of them.
+    ///
+    /// Only what that attempt wrote of its results goes. What it did before it stored the report is
+    /// not done again: the report names its head and its testbed, and holds the warnings of it.
+    async fn process_again(
+        self,
+        attempt: RunAttempt<'_>,
+        json_report: JsonNewReport,
+    ) -> Result<JsonReport, HttpError> {
+        let RunAttempt {
+            log,
+            context,
+            api_actor,
+            query_project,
+            ..
+        } = attempt;
+        slog::info!(log, "Processing the results of a run again, since its earlier attempt did not finish"; "report" => %self.uuid);
+        clear_earlier_try(context, self.id).await?;
+        let branch_id = schema::head::table
+            .filter(schema::head::id.eq(self.head_id))
+            .select(schema::head::branch_id)
+            .first(actor_conn!(context, api_actor))
+            .map_err(resource_not_found_err!(Head, self.head_id))?;
+        let mut report_version =
+            ReportBmfVersion::new(json_report.bmf_version, query_project.bmf_version);
+        if let Some(version) = self.bmf_version {
+            report_version.version = version;
+        }
+        let creations = ReportCreations::new(self.project_id);
+        self.process_run(
+            attempt,
+            RunResults {
+                branch_id,
+                results: json_report.results,
+                settings: json_report.settings.unwrap_or_default(),
+                report_version,
+                creations,
+                source: ResultsSource::Repeat,
+            },
+        )
+        .await
+    }
+
+    /// Process the results of a run without a job, each as its own iteration, and answer with the
+    /// report once it holds them all.
+    async fn process_run(
+        mut self,
+        attempt: RunAttempt<'_>,
+        run_results: RunResults,
+    ) -> Result<JsonReport, HttpError> {
+        let RunAttempt {
+            log,
+            context,
+            api_actor,
+            #[cfg(feature = "plus")]
+            query_project,
+            #[cfg(not(feature = "plus"))]
+                query_project: _,
+            #[cfg(feature = "plus")]
+            plan_kind,
+            #[cfg(all(feature = "plus", feature = "otel"))]
+            priority,
+            #[cfg(feature = "otel")]
+            create_start,
+        } = attempt;
+        let RunResults {
+            branch_id,
+            results,
+            settings,
+            report_version,
+            creations,
+            source,
+        } = run_results;
+        let iterations: Vec<Vec<&str>> =
+            results.iter().map(|result| vec![result.as_str()]).collect();
+        self.process_iterations(
+            log,
+            context,
+            branch_id,
+            &iterations,
+            self.adapter,
+            settings,
+            report_version,
+            ReportWarnings::default(),
+            #[cfg(feature = "plus")]
+            plan_kind,
+            #[cfg(all(feature = "plus", feature = "otel"))]
+            priority,
+            #[cfg(feature = "plus")]
+            query_project,
+            creations,
+            #[cfg(feature = "plus")]
+            results::counters::RunnerCounters::default(),
+            source,
+        )
+        .await?;
+        #[cfg(feature = "plus")]
+        let license = plan_kind
+            .license_after_report(log, context, query_project.organization_id)
+            .await;
+        self.finish_create(
+            log,
+            context,
+            api_actor,
+            #[cfg(feature = "plus")]
+            license,
+            #[cfg(feature = "otel")]
+            create_start,
+        )
+        .await
     }
 
     async fn finish_create(
@@ -775,94 +945,14 @@ impl QueryReport {
         })
     }
 
-    /// Process benchmark results and record metrics/alerts for this report,
-    /// where each result is its own iteration.
+    /// Process a job's results and record metrics/alerts for its report, where each iteration
+    /// holds the results it returned, in order, and merges them.
+    ///
+    /// The report holds its results whole or not at all. Once every iteration is written, `finish`
+    /// writes in the transaction that records the parse and the warnings, so they commit or roll
+    /// back together, and that transaction queues the report for the changepoint task.
     ///
     /// Includes the active-series post for a metered plan.
-    #[expect(clippy::too_many_arguments, reason = "cfg features add extra params")]
-    pub async fn process_results(
-        &mut self,
-        log: &Logger,
-        context: &ApiContext,
-        branch_id: BranchId,
-        results: &[&str],
-        adapter: Adapter,
-        settings: JsonReportSettings,
-        report_version: ReportBmfVersion,
-        warnings: ReportWarnings,
-        #[cfg(feature = "plus")] plan_kind: &PlanKind,
-        #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
-        #[cfg(feature = "plus")] query_project: &QueryProject,
-        creations: ReportCreations,
-    ) -> Result<(), HttpError> {
-        let iterations: Vec<Vec<&str>> = results.iter().map(|&result| vec![result]).collect();
-        self.process_iteration_results(
-            log,
-            context,
-            branch_id,
-            &iterations,
-            adapter,
-            settings,
-            report_version,
-            warnings,
-            #[cfg(feature = "plus")]
-            plan_kind,
-            #[cfg(all(feature = "plus", feature = "otel"))]
-            priority,
-            #[cfg(feature = "plus")]
-            query_project,
-            creations,
-        )
-        .await
-    }
-
-    /// Process benchmark results and record metrics/alerts for this report,
-    /// where each iteration holds the results it returned, in order, and merges them.
-    ///
-    /// Includes the active-series post for a metered plan.
-    #[expect(clippy::too_many_arguments, reason = "cfg features add extra params")]
-    pub async fn process_iteration_results(
-        &mut self,
-        log: &Logger,
-        context: &ApiContext,
-        branch_id: BranchId,
-        iterations: &[Vec<&str>],
-        adapter: Adapter,
-        settings: JsonReportSettings,
-        report_version: ReportBmfVersion,
-        warnings: ReportWarnings,
-        #[cfg(feature = "plus")] plan_kind: &PlanKind,
-        #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
-        #[cfg(feature = "plus")] query_project: &QueryProject,
-        creations: ReportCreations,
-    ) -> Result<(), HttpError> {
-        self.process_iterations(
-            log,
-            context,
-            branch_id,
-            iterations,
-            adapter,
-            settings,
-            report_version,
-            warnings,
-            #[cfg(feature = "plus")]
-            plan_kind,
-            #[cfg(all(feature = "plus", feature = "otel"))]
-            priority,
-            #[cfg(feature = "plus")]
-            query_project,
-            creations,
-            #[cfg(feature = "plus")]
-            results::counters::RunnerCounters::default(),
-            None::<fn(&mut DbConnection) -> diesel::QueryResult<()>>,
-        )
-        .await
-    }
-
-    /// As [`Self::process_iteration_results`], for a report that holds its results whole or not
-    /// at all. Once every iteration is written, `finish` writes in the transaction that records
-    /// the parse and the warnings, so they commit or roll back together, and that transaction
-    /// queues the report for the changepoint task.
     #[expect(clippy::too_many_arguments, reason = "cfg features add extra params")]
     pub async fn process_iteration_results_then<F>(
         &mut self,
@@ -901,15 +991,17 @@ impl QueryReport {
             ReportCreations::new(self.project_id),
             #[cfg(feature = "plus")]
             counters,
-            Some(finish),
+            ResultsSource::Job(finish),
         )
         .await
     }
 
-    /// Process the iterations. With `finish`, the report holds its results whole or not at all,
-    /// and the transaction that makes it whole runs `finish` and queues it for the changepoint
-    /// task. Without, each iteration's write queues it, so it keeps the lines it wrote before a
-    /// later iteration failed.
+    /// Process the iterations. The last transaction makes the report whole.
+    ///
+    /// That transaction also queues a report for the changepoint task if what it holds can go again
+    /// before it is whole, by a later try at its job or a repeat of its run. Of any other report,
+    /// each iteration's write queues it, so it keeps the lines it wrote before a later iteration
+    /// failed.
     #[expect(clippy::too_many_arguments, reason = "cfg features add extra params")]
     async fn process_iterations<F>(
         &mut self,
@@ -926,7 +1018,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] query_project: &QueryProject,
         creations: ReportCreations,
         #[cfg(feature = "plus")] counters: results::counters::RunnerCounters,
-        finish: Option<F>,
+        source: ResultsSource<F>,
     ) -> Result<(), HttpError>
     where
         F: FnOnce(&mut DbConnection) -> diesel::QueryResult<()>,
@@ -944,7 +1036,8 @@ impl QueryReport {
         report_results.creations = creations;
         #[cfg(feature = "plus")]
         {
-            report_results.queue_each_iteration = finish.is_none();
+            report_results.queue_each_iteration =
+                matches!(source, ResultsSource::Run) && self.idempotency_key.is_none();
             report_results.counters = counters;
         }
         let mut processed = report_results
@@ -966,14 +1059,19 @@ impl QueryReport {
         if report_results.pending && report_results.queue_each_iteration {
             context.changepoints.wake();
         }
-        // The parse is recorded whether or not the rest of processing succeeded,
-        // so a report whose results failed to parse says so.
-        let parse = report_results.parse;
         let written_whole = processed.is_ok();
+        // A parse that failed is always recorded. Any other says of a report without a job that it
+        // is whole, so it is recorded only then. A job's duration says that of its report.
+        let parse = report_results.parse.filter(|parse| {
+            written_whole
+                || matches!(source, ResultsSource::Job(_))
+                || parse.outcome == ParseOutcome::Failed
+        });
         let write_warnings = written_whole && !warnings.is_empty();
         // A report queued only once whole, in the transaction that makes it whole.
         #[cfg(feature = "plus")]
-        let queue_whole = written_whole && report_results.pending && finish.is_some();
+        let queue_whole =
+            written_whole && report_results.pending && !report_results.queue_each_iteration;
         if parse.is_some() || written_whole {
             let report_id = self.id;
             let written = write_transaction!(context, |conn| {
@@ -983,9 +1081,8 @@ impl QueryReport {
                 if write_warnings {
                     warnings.insert(conn, report_id)?;
                 }
-                if written_whole && let Some(finish) = finish {
-                    finish(conn)?;
-                    QueryAlert::raise(conn, report_id, context.clock.now())?;
+                if written_whole {
+                    source.finish(conn, report_id, context.clock.now())?;
                 }
                 #[cfg(feature = "plus")]
                 if queue_whole {
@@ -1035,6 +1132,95 @@ impl QueryReport {
 
         processed
     }
+}
+
+/// An attempt at a run, as the API took it.
+#[derive(Clone, Copy)]
+struct RunAttempt<'a> {
+    log: &'a Logger,
+    context: &'a ApiContext,
+    api_actor: &'a ApiActor,
+    query_project: &'a QueryProject,
+    #[cfg(feature = "plus")]
+    plan_kind: &'a PlanKind,
+    #[cfg(all(feature = "plus", feature = "otel"))]
+    priority: bencher_json::Priority,
+    #[cfg(feature = "otel")]
+    create_start: DateTime,
+}
+
+/// The results of a run without a job, and what processes them.
+struct RunResults {
+    branch_id: BranchId,
+    results: Vec<String>,
+    settings: JsonReportSettings,
+    report_version: ReportBmfVersion,
+    creations: ReportCreations,
+    source: ResultsSource<fn(&mut DbConnection) -> diesel::QueryResult<()>>,
+}
+
+/// Where the results of a report come from.
+enum ResultsSource<F> {
+    /// The first attempt at a run. Its alerts keep the date of the report, which was created only
+    /// just before them.
+    Run,
+    /// A repeat of a run whose earlier attempt left its report partial, however long ago. Its
+    /// alerts are dated when the report becomes whole.
+    Repeat,
+    /// A job, whose end the function writes in the transaction that makes the report whole. Its
+    /// alerts are dated then too.
+    Job(F),
+}
+
+impl<F> ResultsSource<F>
+where
+    F: FnOnce(&mut DbConnection) -> diesel::QueryResult<()>,
+{
+    /// Write what the source adds to the transaction that makes the report whole at `now`.
+    fn finish(
+        self,
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        now: DateTime,
+    ) -> diesel::QueryResult<()> {
+        match self {
+            Self::Run => return Ok(()),
+            Self::Repeat => {},
+            Self::Job(finish) => finish(conn)?,
+        }
+        QueryAlert::raise(conn, report_id, now)
+    }
+}
+
+/// What an earlier attempt at a run left.
+enum EarlierAttempt {
+    /// The answer to every repeat.
+    Whole(Box<JsonReport>),
+    /// A report without all of its results, or one that an attempt is still writing.
+    Partial(QueryReport),
+}
+
+/// Claim the run with the key in the project, or refuse it while an earlier attempt is still in
+/// process. That attempt goes on after its connection broke, so the client can well be back before
+/// it is done.
+fn claim_run(attempt: RunAttempt<'_>, key: ReportIdempotencyKey) -> Result<RunClaim, HttpError> {
+    let RunAttempt {
+        log,
+        context,
+        query_project,
+        ..
+    } = attempt;
+    let project_id = query_project.id;
+    context
+        .processing_runs
+        .claim((project_id, key))
+        .ok_or_else(|| {
+            slog::info!(log, "An earlier attempt of the run is still in process"; "project_id" => %project_id, "idempotency_key" => %key);
+            overload_error(
+                ErrorCode::ServerBusy,
+                "An earlier attempt of this run is still in process. Please, send the run again.",
+            )
+        })
 }
 
 /// Post a metered organization's period-to-date active-series count to the
@@ -1876,7 +2062,38 @@ pub fn upsert_metric_count(
     Ok(())
 }
 
-/// Delete the results a remote job's processing wrote to its report.
+/// Clear what an earlier try at a report's results wrote before it failed or a restart cut it
+/// short, so the report is as its submit left it.
+pub async fn clear_earlier_try(context: &ApiContext, report_id: ReportId) -> Result<(), HttpError> {
+    clear_results(context, report_id).await?;
+    let parse: (Option<Adapter>, Option<ParseOutcome>) = schema::report::table
+        .filter(schema::report::id.eq(report_id))
+        .select((
+            schema::report::resolved_adapter,
+            schema::report::parse_outcome,
+        ))
+        .first(auth_conn!(context))
+        .map_err(resource_not_found_err!(Report, report_id))?;
+    if parse == (None, None) {
+        return Ok(());
+    }
+    diesel::update(schema::report::table.filter(schema::report::id.eq(report_id)))
+        .set((
+            schema::report::resolved_adapter.eq(None::<Adapter>),
+            schema::report::parse_outcome.eq(None::<ParseOutcome>),
+        ))
+        .execute(write_conn!(context))
+        .map_err(|e| {
+            issue_error(
+                "Failed to clear report parse",
+                &format!("Failed to clear the parse of report ({report_id})."),
+                e,
+            )
+        })?;
+    Ok(())
+}
+
+/// Delete the results that processing wrote to a report before it was whole.
 ///
 /// Its `report_benchmark` rows go in chunks, then its count of metrics. Its warnings stay, since
 /// its submit wrote some of them, and processing writes its own only in the transaction that

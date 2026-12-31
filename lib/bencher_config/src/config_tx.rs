@@ -609,7 +609,8 @@ async fn into_context(
         #[cfg(feature = "plus")]
         handouts: bencher_schema::context::Handouts::new(),
         #[cfg(feature = "plus")]
-        processing_jobs: bencher_schema::context::ProcessingJobs::new(),
+        processing_jobs: bencher_schema::context::ProcessingJobs::default(),
+        processing_runs: bencher_schema::context::ProcessingRuns::default(),
         #[cfg(feature = "plus")]
         callback_key,
         #[cfg(feature = "plus")]

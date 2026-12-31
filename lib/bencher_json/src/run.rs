@@ -30,6 +30,8 @@ pub struct JsonNewRun {
     /// Optional idempotency key for deduplicating run submissions.
     /// If provided, a duplicate submission with the same key within the same project
     /// will return the existing report instead of creating a new one.
+    /// While an earlier submission with the same key is still in process, the response has the status 503.
+    /// Send the submission again later to get the whole report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<ReportIdempotencyKey>,
     /// Branch UUID, slug, or name.

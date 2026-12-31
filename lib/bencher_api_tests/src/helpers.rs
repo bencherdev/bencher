@@ -83,16 +83,30 @@ pub fn refused_address() -> (TcpSocket, SocketAddr) {
 }
 
 /// Panic once, as `conn` starts its next statement that holds `sql`.
-#[expect(clippy::panic, reason = "test helper that injects a panic")]
 pub fn panic_at_the_next(conn: &mut DbConnection, sql: &'static str) {
-    let mut armed = true;
+    panic_at_the_nth(conn, sql, 1);
+}
+
+/// Panic once, as `conn` starts the `nth` of its statements that hold `sql`, counted from 1.
+#[expect(clippy::panic, reason = "test helper that injects a panic")]
+pub fn panic_at_the_nth(conn: &mut DbConnection, sql: &'static str, nth: usize) {
+    at_the_nth(conn, sql, nth, || panic!("injected panic"));
+}
+
+/// Call `act` as `conn` starts the `nth` of its statements that hold `sql`, counted from 1.
+pub fn at_the_nth<F>(conn: &mut DbConnection, sql: &'static str, nth: usize, mut act: F)
+where
+    F: FnMut() + Send + 'static,
+{
+    let mut started = 0;
     conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
-        if armed
-            && let InstrumentationEvent::StartQuery { query, .. } = event
+        if let InstrumentationEvent::StartQuery { query, .. } = event
             && query.to_string().contains(sql)
         {
-            armed = false;
-            panic!("injected panic");
+            started += 1;
+            if started == nth {
+                act();
+            }
         }
     });
 }
