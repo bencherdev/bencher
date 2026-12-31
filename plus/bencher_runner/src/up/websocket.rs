@@ -20,6 +20,7 @@ pub enum WaitResult {
 
 pub struct JobChannel {
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
+    answers: Answers,
 }
 
 impl JobChannel {
@@ -41,7 +42,10 @@ impl JobChannel {
         let (ws, _response) =
             tungstenite::connect(request).map_err(WebSocketError::ConnectionWebSocket)?;
 
-        Ok(Self { ws })
+        Ok(Self {
+            ws,
+            answers: Answers::default(),
+        })
     }
 
     pub fn send_message(&mut self, msg: &RunnerMessage) -> Result<(), WebSocketError> {
@@ -49,6 +53,7 @@ impl JobChannel {
         self.ws
             .send(Message::Text(json.into()))
             .map_err(WebSocketError::SendWebSocket)?;
+        self.answers.sent(msg);
         Ok(())
     }
 
@@ -91,16 +96,15 @@ impl JobChannel {
 
             match result.map_err(WebSocketError::ReceiveWebSocket)? {
                 Message::Text(text) => {
-                    let server_msg: ServerMessage =
-                        serde_json::from_str(&text).map_err(WebSocketError::Deserialize)?;
+                    let Some(server_msg) = self.received(&text)? else {
+                        continue;
+                    };
                     match server_msg {
                         ServerMessage::Job(job) => return Ok(WaitResult::Job(job)),
                         ServerMessage::NoJob => return Ok(WaitResult::NoJob),
                         ServerMessage::Update { .. } => return Ok(WaitResult::Update(server_msg)),
                         ServerMessage::Ack { .. } => {
-                            // Stale Ack from the previous job completion — safe to ignore.
-                            // This happens when the server's Ack arrives after the runner
-                            // has already moved on to requesting the next job.
+                            // The second answer to a result that went out twice on this channel.
                         },
                         ServerMessage::Cancel => {
                             return Err(WebSocketError::UnexpectedServerMessage(format!(
@@ -137,11 +141,7 @@ impl JobChannel {
 
         // Process read result first (more informative error than restore failure)
         let msg = match result {
-            Ok(Message::Text(text)) => {
-                let msg: ServerMessage =
-                    serde_json::from_str(&text).map_err(WebSocketError::Deserialize)?;
-                Ok(Some(msg))
-            },
+            Ok(Message::Text(text)) => self.received(&text),
             Ok(Message::Ping(data)) => {
                 self.ws
                     .send(Message::Pong(data))
@@ -189,9 +189,9 @@ impl JobChannel {
 
             match result {
                 Ok(Message::Text(text)) => {
-                    let msg: ServerMessage =
-                        serde_json::from_str(&text).map_err(WebSocketError::Deserialize)?;
-                    return Ok(Some(msg));
+                    if let Some(msg) = self.received(&text)? {
+                        return Ok(Some(msg));
+                    }
                 },
                 Ok(Message::Ping(data)) => {
                     self.ws
@@ -214,6 +214,11 @@ impl JobChannel {
         }
     }
 
+    fn received(&mut self, text: &str) -> Result<Option<ServerMessage>, WebSocketError> {
+        let msg = serde_json::from_str(text).map_err(WebSocketError::Deserialize)?;
+        Ok(self.answers.received(msg))
+    }
+
     fn handle_close_frame(
         frame: Option<CloseFrame>,
     ) -> Result<Option<ServerMessage>, WebSocketError> {
@@ -221,6 +226,40 @@ impl JobChannel {
             serde_json::from_str::<bencher_json::runner::CloseReason>(&f.reason).ok()
         });
         Err(WebSocketError::ServerClosed(reason))
+    }
+}
+
+/// Tells the answer to a job's result from the answers that the server still owes to the messages
+/// before it.
+///
+/// The server answers each message of a job once and in order, all with the same `Ack`, so the
+/// result has its own answer only once those are in.
+#[derive(Default)]
+struct Answers {
+    owed: usize,
+}
+
+impl Answers {
+    fn sent(&mut self, msg: &RunnerMessage) {
+        if matches!(msg, RunnerMessage::Running | RunnerMessage::Heartbeat) {
+            self.owed += 1;
+        }
+    }
+
+    /// The message, unless it is an `Ack` for what went out before the result.
+    fn received(&mut self, msg: ServerMessage) -> Option<ServerMessage> {
+        match msg {
+            ServerMessage::Ack { .. } => {
+                if let Some(owed) = self.owed.checked_sub(1) {
+                    self.owed = owed;
+                    return None;
+                }
+            },
+            // The server is done with the job, and passes over what is left of it but its result.
+            ServerMessage::Cancel => self.owed = 0,
+            ServerMessage::Job(_) | ServerMessage::NoJob | ServerMessage::Update { .. } => {},
+        }
+        Some(msg)
     }
 }
 
@@ -266,7 +305,262 @@ fn set_read_timeout(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::mpsc::sync_channel;
+
+    use hegel::TestCase;
+    use hegel::generators as gs;
+
     use super::*;
+    use crate::log::discard;
+    use crate::up::state_machine::{
+        ChannelStateMachine, Effect, Input, JobFinishResult, Probe, test_claimed_job,
+    };
+    use crate::up::{EffectResult, drive};
+
+    /// A server that answers what it reads as `plus/api_runners/src/channel.rs` does, on 1 channel
+    /// after the other.
+    struct Server {
+        cancels_at: Option<usize>,
+        has_result: bool,
+        sent: VecDeque<RunnerMessage>,
+        answers: VecDeque<ServerMessage>,
+        /// The messages of the job that it answered, while it still counts the job as running.
+        executing: Option<usize>,
+        is_gone: bool,
+    }
+
+    impl Server {
+        fn new(cancels_at: Option<usize>) -> Self {
+            Self {
+                cancels_at,
+                has_result: false,
+                sent: VecDeque::new(),
+                answers: VecDeque::new(),
+                executing: None,
+                is_gone: false,
+            }
+        }
+
+        fn accept(&mut self) {
+            *self = Self {
+                has_result: self.has_result,
+                ..Self::new(self.cancels_at)
+            };
+        }
+
+        /// Reads this many of the messages that are there, and then goes away if it `leaves`.
+        fn read(&mut self, (messages, leaves): (usize, bool)) {
+            let messages = if self.is_gone { 0 } else { messages };
+            for msg in self.sent.drain(..messages.min(self.sent.len())) {
+                if matches!(
+                    msg,
+                    RunnerMessage::Completed { .. } | RunnerMessage::Canceled { .. }
+                ) {
+                    self.has_result = true;
+                    self.executing = None;
+                } else if let Some(answered) = &mut self.executing {
+                    if self.cancels_at == Some(*answered) {
+                        self.executing = None;
+                        self.answers.push_back(ServerMessage::Cancel);
+                        continue;
+                    }
+                    *answered += 1;
+                } else {
+                    continue;
+                }
+                self.answers.push_back(ServerMessage::Ack {
+                    job: Some(test_claimed_job().uuid),
+                });
+            }
+            self.is_gone |= leaves;
+        }
+    }
+
+    // Kills a runner that takes the answer to `Running` or to a heartbeat for the one to its result,
+    // one that waits for an answer that a cancel took away, or for one that it passed over, and one
+    // that sends a result for ever.
+    #[hegel::test]
+    #[hegel::explicit_test_case(heartbeats = 0_usize, cancels_at = None::<usize>, turns = vec![(1_usize, true)])]
+    #[hegel::explicit_test_case(heartbeats = 1_usize, cancels_at = None::<usize>, turns = vec![(1_usize, false), (1, true)])]
+    #[hegel::explicit_test_case(heartbeats = 3_usize, cancels_at = Some(1_usize), turns = vec![(0_usize, false); 3])]
+    #[hegel::explicit_test_case(heartbeats = 0_usize, cancels_at = None::<usize>, turns = vec![(0_usize, false); 9])]
+    fn property_a_result_is_kept_until_the_server_has_answered_it(tc: TestCase) {
+        const RESENDS: usize = 5;
+        let count = |max| gs::integers::<usize>().min_value(0).max_value(max);
+        let heartbeats = tc.draw(count(5));
+        let cancels_at = tc.draw(gs::optional(count(6)));
+        // How many messages the server reads after each heartbeat and in each wait for an answer, and
+        // whether it then goes away. After these it reads them all and stays.
+        let turns = tc.draw(gs::vecs(gs::tuples!(count(3), gs::booleans())).max_size(12));
+
+        let mut turns = turns
+            .into_iter()
+            .chain(std::iter::repeat((usize::MAX, false)));
+        let mut server = Server::new(cancels_at);
+        let mut answers = Answers::default();
+        let mut job = Some(test_claimed_job());
+        let mut results = 0;
+        let execute = |effect| {
+            if let Effect::Send(msg) = effect {
+                answers.sent(&msg);
+                results += usize::from(matches!(
+                    msg,
+                    RunnerMessage::Completed { .. } | RunnerMessage::Canceled { .. }
+                ));
+                server.sent.push_back(msg);
+            } else if matches!(effect, Effect::Connect) {
+                server.accept();
+                answers = Answers::default();
+                return EffectResult::Input(Input::Connected);
+            } else if matches!(effect, Effect::Probe) {
+                return EffectResult::Input(Input::Probed(Probe {
+                    reasons: Vec::new(),
+                    health: None,
+                    now: bencher_json::DateTime::now(),
+                }));
+            } else if matches!(effect, Effect::WaitForJob(_)) {
+                // The second time, the runner has given its result up.
+                let Some(job) = job.take() else {
+                    return EffectResult::Exit;
+                };
+                server.accept();
+                server.executing = Some(0);
+                return EffectResult::Input(Input::Message(ServerMessage::Job(job)));
+            } else if matches!(effect, Effect::ExecuteJob(_)) {
+                for _ in 0..heartbeats {
+                    answers.sent(&RunnerMessage::Heartbeat);
+                    server.sent.push_back(RunnerMessage::Heartbeat);
+                    server.read(turns.next().unwrap());
+                    let answer = server.answers.pop_front();
+                    if let Some(ServerMessage::Cancel) =
+                        answer.and_then(|answer| answers.received(answer))
+                    {
+                        return EffectResult::Input(Input::JobFinished(JobFinishResult::Canceled));
+                    }
+                }
+                return EffectResult::Input(Input::JobFinished(JobFinishResult::Completed {
+                    exit_code: 0,
+                    results: Vec::new(),
+                }));
+            } else if matches!(effect, Effect::Receive(_)) {
+                server.read(turns.next().unwrap());
+                while let Some(answer) = server.answers.pop_front() {
+                    if let Some(answer) = answers.received(answer) {
+                        return EffectResult::Input(Input::Message(answer));
+                    }
+                }
+                if server.is_gone {
+                    return EffectResult::Input(Input::ConnectionFailed);
+                }
+                assert!(
+                    !server.sent.is_empty(),
+                    "the runner waits, and the server has answered it all"
+                );
+                return EffectResult::Input(Input::ReceiveTimeout);
+            }
+            EffectResult::Continue
+        };
+        drive(
+            &discard(),
+            &mut ChannelStateMachine::new(30, None),
+            || false,
+            execute,
+        )
+        .unwrap();
+
+        assert!(
+            results == 1 + RESENDS || (server.has_result && results <= RESENDS),
+            "the runner sent its result {results} times, and the server has it: {}",
+            server.has_result
+        );
+    }
+
+    // Kills a heartbeat that reads an answer and leaves it owed, after which the runner passes over the
+    // answer to its result, waits for another, and sends its result again.
+    #[test]
+    fn an_answer_that_a_heartbeat_read_is_owed_no_more() {
+        let job = test_claimed_job().uuid;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let (answered, answers) = sync_channel(1);
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+                for _ in 0..2 {
+                    ws.read().unwrap();
+                    let ack =
+                        serde_json::to_string(&ServerMessage::Ack { job: Some(job) }).unwrap();
+                    ws.send(Message::Text(ack.into())).unwrap();
+                    answered.send(()).unwrap();
+                }
+            });
+            let mut channel = JobChannel::connect(&url.parse().unwrap(), "key").unwrap();
+
+            channel.send_message(&RunnerMessage::Running).unwrap();
+            answers.recv().unwrap();
+            assert!(matches!(channel.try_read_message(), Ok(None)));
+            channel
+                .send_message(&RunnerMessage::Canceled { job })
+                .unwrap();
+            let answer = channel.read_message_timeout(Duration::from_mins(1));
+
+            assert!(
+                matches!(answer, Ok(Some(ServerMessage::Ack { .. }))),
+                "{answer:?}"
+            );
+        });
+    }
+
+    // Kills a wait that ends at an answer it passes over, after which the runner sends its result again.
+    #[test]
+    fn the_wait_goes_on_past_an_answer_that_is_owed() {
+        let job = Some(test_claimed_job().uuid);
+        let answer =
+            wait_behind_running(&[ServerMessage::Ack { job: None }, ServerMessage::Ack { job }]);
+        assert!(
+            matches!(answer, Some(ServerMessage::Ack { job: Some(_) })),
+            "{answer:?}"
+        );
+    }
+
+    // Kills a count that keeps a cancel to itself, after which the runner never stops the job.
+    #[test]
+    fn a_cancel_is_never_passed_over() {
+        let job = Some(test_claimed_job().uuid);
+        let answer = wait_behind_running(&[ServerMessage::Cancel, ServerMessage::Ack { job }]);
+        assert!(matches!(answer, Some(ServerMessage::Cancel)), "{answer:?}");
+    }
+
+    /// What the runner gets for a result that it sent right after `Running`, from a server that says
+    /// all its `answers` once it has read both.
+    fn wait_behind_running(answers: &[ServerMessage]) -> Option<ServerMessage> {
+        let job = test_claimed_job().uuid;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        std::thread::scope(|scope| {
+            let server = scope.spawn(move || {
+                let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+                for _ in 0..2 {
+                    ws.read().unwrap();
+                }
+                for answer in answers {
+                    let text = serde_json::to_string(answer).unwrap();
+                    ws.send(Message::Text(text.into())).unwrap();
+                }
+                ws
+            });
+            let mut channel = JobChannel::connect(&url.parse().unwrap(), "key").unwrap();
+            channel.send_message(&RunnerMessage::Running).unwrap();
+            channel
+                .send_message(&RunnerMessage::Canceled { job })
+                .unwrap();
+            let _ws = server.join().unwrap();
+            channel
+                .read_message_timeout(Duration::from_mins(1))
+                .unwrap()
+        })
+    }
 
     #[test]
     fn unknown_event_fails() {
@@ -289,8 +583,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_signal_ends_no_wait_but_that_of_a_stopped_runner() {
-        use crate::up::state_machine::{Effect, Input};
-        use crate::up::{EffectResult, Host, tests::execute_on};
+        use crate::up::{Host, tests::execute_on};
 
         let wait_for_job = |channel, stopped| {
             let wait = Effect::WaitForJob(LIMIT);

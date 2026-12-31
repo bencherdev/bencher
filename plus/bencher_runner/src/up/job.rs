@@ -2737,6 +2737,12 @@ pub(crate) mod tests {
         assert_result_goes_out_again(Duration::from_millis(1), &ack());
     }
 
+    // Kills a runner that forgets its result for a cancel that crosses with it.
+    #[test]
+    fn a_cancel_that_crosses_with_a_result_does_not_end_it() {
+        assert_result_goes_out_again(Duration::from_millis(1), &ServerMessage::Cancel);
+    }
+
     /// Far longer than any test takes.
     const NEVER: Duration = Duration::from_hours(1);
 

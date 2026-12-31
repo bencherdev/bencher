@@ -1299,6 +1299,21 @@ mod tests {
         assert!(sm.in_flight.is_some());
     }
 
+    // Kills a runner that takes an `Ack` of no job for the one to its result.
+    #[test]
+    fn an_ack_of_no_job_is_not_the_results() {
+        let mut sm = test_sm()
+            .with_state(ChannelState::AwaitingTerminalAck {
+                job_uuid: test_job_uuid(),
+                kind: TerminalKind::Canceled,
+            })
+            .with_in_flight(test_completed_msg());
+
+        sm.step(Input::Message(ServerMessage::Ack { job: None }));
+
+        assert!(sm.in_flight.is_some());
+    }
+
     #[test]
     fn receive_timeout_during_terminal_ack_saves_pending() {
         let job_uuid = test_job_uuid();
