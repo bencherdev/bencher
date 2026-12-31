@@ -15,6 +15,12 @@ There are two kinds of API key:
   so it requires [the `--project` option](#--project-project) to be set to an existing Project.
 
 If neither the `--key` option nor [the deprecated `--token` option](#--token-token) are specified,
-then `bencher run` uses the CLI's sign-in for the host from [`bencher auth login`](/docs/reference/cli/auth/login/), if there is one.
-Otherwise, the Project must be `unclaimed`.
+then `bencher run` uses the first of these that it has:
+
+1. In a GitHub Actions job with the `id-token: write` permission, the [CI access](/docs/guides/github-actions/) that the Project gives the repository.
+2. The CLI's sign-in for the host, from [`bencher init`](/docs/reference/cli/init/) or [`bencher auth login`](/docs/reference/cli/auth/login/).
+
+A GitHub Actions job with that permission, no CI access, and no sign-in fails with [`ci_access_not_found`](/docs/reference/errors/ci_access_not_found/),
+unless the Project is `unclaimed`.
+Any other run without a credential needs an `unclaimed` Project.
 Conflicts with [the deprecated `--token` option](#--token-token).

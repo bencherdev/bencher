@@ -4,6 +4,9 @@
 - [プルリクエスト][pull requests]
 
 続行する前に、[プロジェクトAPIキー][project api key]を作成し、`BENCHER_API_KEY`という名前の[Buildkiteシークレット][buildkite secrets]として保存してください！
+[`bencher init`][bencher init]は、プロジェクトを作成します。
+リポジトリがGitHubにない場合は、プロジェクトのセットアップページがこのキーを作成します。
+CIアクセスはGitHub Actionsでのみ機能するため、GitHubにあるリポジトリの場合は、プロジェクトの`Settings`の`Keys`でキーを作成してください。
 `Agents -> Your Cluster -> Secrets -> New Secret`に移動します。
 キーを`BENCHER_API_KEY`とし、値にプロジェクトAPIキーを設定します。
 以下の各ステップは`buildkite-agent secret get BENCHER_API_KEY`でシークレットを読み取るため、
@@ -15,6 +18,7 @@ APIキーがパイプラインファイルに現れることはありません�
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 [buildkite hooks]: https://buildkite.com/docs/agent/hooks
 
+[bencher init]: /ja/docs/reference/cli/init/
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
 [project api key]: /ja/docs/guides/claim/#project-api-key
 

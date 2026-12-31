@@ -15,6 +15,7 @@ import {
 } from "./harnesses/workflow";
 import { marksOf } from "./marks";
 import { apiGroups, openapiOperation, requestExample } from "./reference/api";
+import { fixesOf } from "./reference/errors";
 
 const REPO = new URL("../../../../../", import.meta.url);
 const ROOTS = [
@@ -200,6 +201,27 @@ const TRANSLATED = [
 		"pull-requests-fork-archive",
 		"pull-requests-on-bare-metal",
 	].map((name) => `chunks/docs-how-to/github-actions/*/${name}`),
+	...["key", "token", "project"].map(
+		(name) => `chunks/docs-explanation/bencher-run/*/${name}`,
+	),
+	"chunks/docs-how-to/claim/*/sign-in",
+	"chunks/docs-how-to/claim/*/create-a-project-api-key",
+	...["intro", "target-branch", "merge-requests"].map(
+		(name) => `chunks/docs-how-to/gitlab-ci-cd/*/${name}`,
+	),
+	...["circleci", "buildkite"].flatMap((guide) =>
+		["intro", "base-branch", "pull-requests"].map(
+			(name) => `chunks/docs-how-to/${guide}/*/${name}`,
+		),
+	),
+	"chunks/docs-reference/server-config/*/console",
+	"chunks/docs-tutorial/self-hosted/*/track-benchmarks",
+	"content/docs-agents/*/claude-plugin",
+	"content/docs-api/*/keys",
+	"content/docs-api/*/registry",
+	"content/docs-start/*/agent",
+	"content/docs-start/*/bare-metal",
+	"content/docs-start/*/bencher-cloud",
 ];
 
 /** The sample that checks a fall of the throughput with a threshold on latency. */
@@ -508,9 +530,11 @@ describe("the samples a reader copies", () => {
 		}
 	});
 
+	const BLOCK = /^```[\s\S]*?^```$/gm;
 	/** What a text and its translation have in common: its code, its links, its headings, and its lists. */
 	const shapeOf = (text: string, lang: string) => ({
-		code: marksOf(text),
+		blocks: text.match(BLOCK) ?? [],
+		code: marksOf(text.replace(BLOCK, "")),
 		// A locale has its own anchors, and its own pages of GitHub's docs.
 		links: [...text.matchAll(/(?:\]\(|^\[[^\]]+\]: )([^)\s#]*)(#?)[^)\s]*/gm)]
 			.map(([, page = "", hash]) => `${page}${hash}`)
@@ -542,6 +566,13 @@ describe("the samples a reader copies", () => {
 			),
 		);
 	});
+
+	test.each(["authentication_required", "credential_missing"])(
+		"keep the fix of %s the same in every locale",
+		(code) => {
+			sameEverywhere((lang) => fixesOf(lang)?.[code] ?? "");
+		},
+	);
 
 	// Kills a guide whose sample is not the workflow that its harness's page has.
 	test("run Criterion in the GitHub Actions guide as its page does", () => {
@@ -720,6 +751,35 @@ describe("the samples a reader copies", () => {
 				)
 				.map(({ file }) => file),
 		).toEqual([]);
+	});
+
+	// Kills a README whose job asks for a secret again, or that has its reader add their own code to a
+	// job which can sign in as the repository.
+	test("the README's workflow signs in with no key, and says what it must not run", () => {
+		const readme = readFileSync(new URL("README.md", REPO), "utf8");
+		const [, workflow = ""] =
+			/```yaml\n(name: Continuous Benchmarking[\s\S]*?)```/.exec(readme) ?? [];
+		expect(workflow).toContain("id-token: write");
+		expect(codeOf(workflow)).toEqual([
+			'bencher run --project my-project-slug "bencher mock"',
+		]);
+		expect(readme).not.toContain("BENCHER_API_KEY");
+		for (const said of [
+			"So it must not run your code",
+			"`checks: write` and `pull-requests: write`",
+		]) {
+			expect(readme).toContain(said);
+		}
+	});
+
+	// Kills an error whose reader in GitHub Actions is sent to a key alone.
+	test("the errors of a missing credential name CI access", () => {
+		const fixes = fixesOf(Language.en) ?? {};
+		for (const code of ["authentication_required", "credential_missing"]) {
+			expect(fixes[code], code).toContain(
+				"In GitHub Actions, you can give the repository [CI access](/docs/guides/github-actions/) instead.",
+			);
+		}
 	});
 
 	// Kills a job whose `GITHUB_TOKEN` lets the repository's code, or that of a pull request, change

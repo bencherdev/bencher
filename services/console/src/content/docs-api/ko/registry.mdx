@@ -1,7 +1,7 @@
 ---
 title: "레지스트리"
 description: "프로젝트 베어 메탈 이미지를 위한 Bencher OCI 레지스트리"
-modified: "2026-12-22T19:00:00Z"
+modified: "2026-12-31T16:00:00Z"
 ---
 
 Bencher에는 자체 OCI 레지스트리가 있습니다.
@@ -49,7 +49,16 @@ Bencher Cloud에서 레지스트리는 `registry.bencher.dev`에 있습니다.
 
 ## 인증
 
-`docker login`으로 로그인하고, 비밀번호로 Bencher API 키를 사용하세요.
+[`bencher auth docker`](/ko/docs/reference/cli/auth/docker/)로 Docker에 로그인하세요:
+
+```bash
+bencher auth docker --project my-project
+```
+
+이 명령은 API 키, GitHub Actions 작업의 CI 액세스 또는 CLI 로그인을 사용하며,
+30분 동안 유효하고 이 프로젝트에만 푸시할 수 있는 비밀번호를 Docker에 제공합니다.
+
+CLI 없이 로그인하려면 `docker login`으로 로그인하고, 비밀번호로 Bencher API 키를 사용하세요.
 Docker는 이 키를 `/v0/auth/oci/token`에서 수명이 짧은 토큰으로 교환하고, 필요할 때 토큰을 갱신합니다.
 
 사용자 API 키(`bencher_user_*`)를 사용하면 사용자 이름은 이메일입니다:

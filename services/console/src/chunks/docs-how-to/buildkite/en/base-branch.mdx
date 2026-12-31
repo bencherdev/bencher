@@ -7,7 +7,7 @@ is having a historical baseline for your base branch.
 This historical baseline can then be used to detect performance regressions in Pull Requests.
 
 This pipeline benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the base Branch workflow on [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, and the benchmark command from the section Adapter of [its harness page][harnesses], and the Threshold options from the base Branch workflow there.
 
 It also puts a [changepoint model][changepoint detection] on the base Branch, which finds the steps that no pull request check saw.
 A changepoint model needs [BMF version 1][bmf versions].

@@ -6,7 +6,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 Приведенный ниже пример следует использовать только для веток в рамках **того же** репозитория.
 
 Этот pipeline запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для pull request на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, и команду бенчмарка из раздела «Адаптер» на [ее странице][harnesses], а опции порога возьмите из рабочего процесса для pull request на той же странице.
 
 Сначала запустите задание для [базовой ветки][base branch].
 Каждый pull request сравнивается с результатами своей базовой ветки на том же тестовом стенде.
@@ -106,6 +106,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ru/docs/start/bare-metal/
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
+[base branch]: #основная-ветка
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [key option]: /ru/docs/concepts/bencher-run/#--key-key
@@ -119,4 +120,3 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [harnesses]: /ru/docs/harnesses/
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
-[base branch]: #основная-ветка

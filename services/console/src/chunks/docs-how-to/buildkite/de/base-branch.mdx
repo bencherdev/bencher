@@ -7,7 +7,7 @@ ist, eine historische Basislinie für Ihren Basis-Branch zu haben.
 Diese historische Basislinie kann dann verwendet werden, um Leistungsregressionen in Pull Requests zu erkennen.
 
 Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
-Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, die Schwellenwert-Optionen und den Benchmark-Befehl aus dem Workflow für den Basis-Branch auf [der Seite des Harness][harnesses].
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, und den Benchmark-Befehl aus dem Abschnitt Adapter [der Seite des Harness][harnesses] sowie die Schwellenwert-Optionen aus dem dortigen Workflow für den Basis-Branch.
 
 Der Lauf setzt außerdem ein [Changepoint-Modell][changepoint detection] auf den Basis-Branch, das die Sprünge findet, die keine Pull-Request-Prüfung gesehen hat.
 Ein Changepoint-Modell braucht [BMF Version 1][bmf versions].

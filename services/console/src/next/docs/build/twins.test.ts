@@ -617,7 +617,9 @@ describe("agentBlock", () => {
 			"skips a threshold with no `--threshold-metric`, so nothing alerts.",
 		);
 		expect(STALE).toContain("(`--detach`) also needs `--github-actions`");
+		expect(STALE).toContain("`bencher init`");
 		expect(STALE).toContain("`bencher auth login`");
+		expect(STALE).toContain("`id-token: write`");
 	});
 
 	// Kills a block that lets an agent send a report on its own, put what is the

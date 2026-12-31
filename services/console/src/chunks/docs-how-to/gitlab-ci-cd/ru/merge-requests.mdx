@@ -7,7 +7,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 Ниже приведенный пример следует использовать только для веток в рамках **того же** репозитория.
 
 Этот pipeline запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для pull request на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, и команду бенчмарка из раздела «Адаптер» на [ее странице][harnesses], а опции порога возьмите из рабочего процесса для pull request на той же странице.
 
 Сначала запустите задание для [целевой ветки][target branch].
 Каждый запрос на слияние сравнивается с результатами своей целевой ветки на том же тестовом стенде.
@@ -110,6 +110,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ru/docs/start/bare-metal/
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
+[target branch]: #целевая-ветка
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [key option]: /ru/docs/concepts/bencher-run/#--key-key
@@ -125,4 +126,3 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [harnesses]: /ru/docs/harnesses/
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
-[target branch]: #целевая-ветка

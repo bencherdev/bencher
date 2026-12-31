@@ -399,14 +399,12 @@ on:
 jobs:
   benchmark_with_bencher:
     name: Benchmark with Bencher
+    permissions:
+      id-token: write
     runs-on: ubuntu-latest
-    env:
-      BENCHER_PROJECT: my-project-slug
-      BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
     steps:
-      - uses: actions/checkout@v6
       - uses: bencherdev/bencher@main
-      - run: bencher run "bencher mock"
+      - run: bencher run --project my-project-slug "bencher mock"
 ```
 
 Supported Operating Systems:
@@ -418,11 +416,15 @@ Supported Operating Systems:
 
 👉 For more details see the [explanation of how to use GitHub Actions](https://bencher.dev/docs/guides/github-actions/).
 
-### Repository Secrets
+### CI Access
 
-Add `BENCHER_API_KEY` to your **Repository** secrets (ex: `Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`), set to a [user API key you create in the Bencher Console](https://bencher.dev/console/users/keys/add).
+Run `bencher init` in your repository.
+It makes a project and gives the repository CI access, so the workflow needs no API key.
 
-👉 For more details see the [explanation of API keys](https://bencher.dev/docs/reference/cli/run/#--key).
+A job with `id-token: write` can ask GitHub for a token for any service that trusts your repository.
+So it must not run your code: run your benchmarks in a job without this permission, and send the results from a second job.
+
+👉 For more details see the [explanation of how to use GitHub Actions](https://bencher.dev/docs/guides/github-actions/).
 
 ### Error on Alert
 
@@ -442,6 +444,8 @@ You can set the `bencher run` CLI subcommand to comment on a PR with the `--gith
 ```bash
 bencher run --github-actions "${{ secrets.GITHUB_TOKEN }}" "bencher mock"
 ```
+
+The job also needs the `checks: write` and `pull-requests: write` permissions.
 
 👉 For more details see the [explanation of `bencher run`](https://bencher.dev/docs/reference/cli/run/#--github-actions).
 

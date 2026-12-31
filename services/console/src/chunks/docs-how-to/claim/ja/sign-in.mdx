@@ -13,4 +13,5 @@ Bencher Console が開き、そこでサインインして Bencher CLI を承認
 ブラウザのないマシンでは、`bencher auth login --no-browser` を実行し、
 ページに表示されるコードを貼り付けてください。
 すべてのオプションは [`bencher auth login`](/ja/docs/reference/cli/auth/login/) を参照してください。
-CI では、代わりに API キーを作成してください。
+リポジトリ全体をセットアップするには、代わりに [`bencher init`](/ja/docs/reference/cli/init/) を実行してください。
+CI では、[GitHub Actions の CIアクセス](/ja/docs/guides/github-actions/)を使用し、それ以外の CI では API キーを使用してください。

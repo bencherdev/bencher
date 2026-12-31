@@ -1,19 +1,24 @@
 ---
 title: "With Your Agent"
-description: "Get started with continuous benchmarking by asking your coding agent to add Bencher to your repository"
+description: "Ask your coding agent to set Bencher up for your repository, and merge its pull request"
 heading: "Get Started With Your Agent"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 Copy this prompt into your coding agent, from the root of your repository.
-Your agent installs Bencher, finds your benchmarks, and adds Bencher to your CI.
+Your agent runs [`bencher init`](/docs/reference/cli/init/), and you approve the setup in your browser.
+It then runs your benchmarks once on [Bare Metal](/docs/concepts/bare-metal/),
+and opens a pull request that Bencher has checked. You merge it.
 
-<Prompt />
+<SetupPrompt />
+
+On Bencher Self-Hosted, copy the prompt from `/console/setup` in your own Bencher Console.
+It names your server.
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencher is in the [Claude connectors directory](https://claude.ai/directory/benc
 Bencher is also in the [OpenAI plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), for ChatGPT and Codex.
 Add Bencher, and sign in with your Bencher account when your agent asks.
 Both reach Bencher Cloud only.
+If you have no Project yet, the answer tells you how to set one up.
 
 ## Other Agents
 
-Add the Bencher MCP server at `https://mcp.bencher.dev/mcp`,
-and point your agent at `https://bencher.dev/llms.txt`.
+Point your agent at `https://bencher.dev/.well-known/agent-skills/bencher/setup.md`, which has every step.
+To read your results without a shell, add the Bencher MCP server at `https://mcp.bencher.dev/mcp`.
 See [Agents](/docs/agents/mcp-server/) for a full overview.
 
 <br/>

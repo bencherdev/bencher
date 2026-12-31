@@ -13,4 +13,5 @@ bencher auth login
 在没有浏览器的机器上，运行 `bencher auth login --no-browser`
 并粘贴页面显示的代码。
 所有选项请参见 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。
-对于 CI，请改为创建 API 密钥。
+要设置整个仓库，请改为运行 [`bencher init`](/zh/docs/reference/cli/init/)。
+在 CI 中，请使用 [GitHub Actions 中的 CI 访问权限](/zh/docs/guides/github-actions/)，在其他任何 CI 中则使用 API 密钥。

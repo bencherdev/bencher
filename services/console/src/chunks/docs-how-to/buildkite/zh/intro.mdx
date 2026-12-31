@@ -4,6 +4,10 @@
 - [Pull Requests][pull requests]
 
 在继续之前，请确保您已创建[项目 API 密钥][project api key]，并将其存储为名为 `BENCHER_API_KEY` 的 [Buildkite 密钥][buildkite secrets]！
+[`bencher init`][bencher init] 会创建项目。
+如果您的仓库不在 GitHub 上，项目的 Set up Bencher 页面会为您创建此密钥。
+对于 GitHub 上的仓库，请在项目的 `Settings` 中的 `Keys` 下创建密钥，
+因为 CI 访问权限仅在 GitHub Actions 中有效。
 导航到 `Agents -> Your Cluster -> Secrets -> New Secret`。
 将键设置为 `BENCHER_API_KEY`，将值设置为您的项目 API 密钥。
 下面的每个步骤都使用 `buildkite-agent secret get BENCHER_API_KEY` 读取该密钥，
@@ -15,6 +19,7 @@
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 [buildkite hooks]: https://buildkite.com/docs/agent/hooks
 
+[bencher init]: /zh/docs/reference/cli/init/
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
 [project api key]: /zh/docs/guides/claim/#project-api-key
 

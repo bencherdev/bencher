@@ -4,6 +4,9 @@
 - [Pull Requests][pull requests]
 
 진행하기 전에 [프로젝트 API 키][project api key]를 생성하고, 이를 `BENCHER_API_KEY`라는 [Buildkite 시크릿][buildkite secrets]으로 저장했는지 확인하세요!
+[`bencher init`][bencher init]은 프로젝트를 생성합니다.
+저장소가 GitHub에 없으면 프로젝트의 Set up Bencher 페이지가 이 키를 대신 생성합니다.
+CI 액세스는 GitHub Actions에서만 작동하므로, GitHub에 있는 저장소의 경우 프로젝트의 `Settings`에 있는 `Keys`에서 키를 생성하세요.
 `Agents -> Your Cluster -> Secrets -> New Secret`로 이동합니다.
 키를 `BENCHER_API_KEY`로, 값을 프로젝트 API 키로 설정하세요.
 아래의 각 스텝은 `buildkite-agent secret get BENCHER_API_KEY`로 시크릿을 읽으므로,
@@ -15,6 +18,7 @@ API 키가 파이프라인 파일에 나타나지 않습니다.
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 [buildkite hooks]: https://buildkite.com/docs/agent/hooks
 
+[bencher init]: /ko/docs/reference/cli/init/
 [continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/
 [project api key]: /ko/docs/guides/claim/#project-api-key
 

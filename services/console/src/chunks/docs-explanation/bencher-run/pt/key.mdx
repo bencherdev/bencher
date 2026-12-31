@@ -12,6 +12,12 @@ Opcional: A opção `--key` ou a variável de ambiente `BENCHER_API_KEY` pode se
   portanto requer que [a opção `--project`](#--project-project) esteja definida como um Projeto existente.
 
 Se nem a opção `--key` nem [a opção obsoleta `--token`](#--token-token) forem especificadas,
-`bencher run` usa o login da CLI para o host feito com [`bencher auth login`](/pt/docs/reference/cli/auth/login/), se houver um.
-Caso contrário, o Projeto deve estar `unclaimed`.
+`bencher run` usa o primeiro destes itens que tiver:
+
+1. Em um job do GitHub Actions com a permissão `id-token: write`, o [acesso de CI](/pt/docs/guides/github-actions/) que o Projeto dá ao repositório.
+2. O login da CLI para o host, feito com [`bencher init`](/pt/docs/reference/cli/init/) ou [`bencher auth login`](/pt/docs/reference/cli/auth/login/).
+
+Um job do GitHub Actions com essa permissão, sem acesso de CI e sem login falha com [`ci_access_not_found`](/pt/docs/reference/errors/ci_access_not_found/),
+a menos que o Projeto esteja `unclaimed`.
+Qualquer outra execução sem uma credencial precisa de um Projeto `unclaimed`.
 Conflita com [a opção obsoleta `--token`](#--token-token).

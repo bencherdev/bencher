@@ -14,6 +14,12 @@ Es gibt zwei Arten von API-Schlüsseln:
   daher muss [die `--project` Option](#--project-project) auf ein bestehendes Project gesetzt sein.
 
 Wenn weder die Option `--key` noch [die veraltete `--token` Option](#--token-token) angegeben ist,
-verwendet `bencher run` die Anmeldung der CLI für den Host aus [`bencher auth login`](/de/docs/reference/cli/auth/login/), falls es eine gibt.
-Andernfalls muss das Project `unclaimed` sein.
+verwendet `bencher run` das Erste hiervon, das vorhanden ist:
+
+1. In einem GitHub Actions Job mit der Berechtigung `id-token: write` den [CI-Zugriff](/de/docs/guides/github-actions/), den das Project dem Repository gibt.
+2. Die Anmeldung der CLI für den Host aus [`bencher init`](/de/docs/reference/cli/init/) oder [`bencher auth login`](/de/docs/reference/cli/auth/login/).
+
+Ein GitHub Actions Job mit dieser Berechtigung, ohne CI-Zugriff und ohne Anmeldung schlägt mit [`ci_access_not_found`](/de/docs/reference/errors/ci_access_not_found/) fehl,
+es sei denn, das Project ist `unclaimed`.
+Jeder andere Lauf ohne Anmeldedaten braucht ein Project, das `unclaimed` ist.
 Steht in Konflikt mit [der veralteten `--token` Option](#--token-token).

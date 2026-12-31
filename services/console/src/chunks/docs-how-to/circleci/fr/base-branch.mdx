@@ -7,7 +7,7 @@ est d'avoir une base de référence historique pour votre branche de base.
 Cette base de référence historique peut alors être utilisée pour détecter les régressions de performance dans les Pull Requests.
 
 Ce workflow exécute des benchmarks avec [Criterion][criterion].
-Avec un autre harnais de benchmark, reprenez `--adapter`, l'option `--file`, `--file-size` ou `--build-time` s'il y en a une, les options de Seuil et la commande de benchmark du workflow de la Branche de base sur [la page de ce harnais][harnesses].
+Avec un autre harnais de benchmark, reprenez `--adapter`, l'option `--file`, `--file-size` ou `--build-time` s'il y en a une, et la commande de benchmark de la section Adaptateur de [la page de ce harnais][harnesses], ainsi que les options de Seuil du workflow de la Branche de base sur cette même page.
 
 L'exécution place aussi un [modèle de changepoint][changepoint detection] sur la Branche de base, qui trouve les sauts qu'aucune vérification de pull request n'a vus.
 Un modèle de changepoint a besoin de la [version 1 de BMF][bmf versions].

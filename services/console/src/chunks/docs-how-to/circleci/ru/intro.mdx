@@ -4,6 +4,10 @@
 - [Pull Requests][pull requests]
 
 Перед тем как продолжить, убедитесь, что вы создали [API-ключ проекта][project api key] и задали его как переменную окружения проекта с именем `BENCHER_API_KEY`!
+[`bencher init`][bencher init] создает Проект.
+Если ваш репозиторий не на GitHub, страница Set up Bencher вашего Проекта создает этот ключ за вас.
+Для репозитория на GitHub создайте ключ в `Settings` Проекта, в разделе `Keys`,
+потому что доступ CI работает только в GitHub Actions.
 Перейдите в `Your Project -> Project Settings -> Environment Variables -> Add Variable`.
 Назовите переменную `BENCHER_API_KEY` и задайте в качестве значения ваш API-ключ проекта.
 Смотрите [документацию по переменным окружения CircleCI][circleci environment variables] для полного обзора.
@@ -15,6 +19,7 @@
 [circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
 [circleci contexts]: https://circleci.com/docs/guides/security/contexts/
 
+[bencher init]: /ru/docs/reference/cli/init/
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
 [project api key]: /ru/docs/guides/claim/#project-api-key
 

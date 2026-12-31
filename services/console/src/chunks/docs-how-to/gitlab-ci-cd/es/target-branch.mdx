@@ -7,7 +7,7 @@ es tener una línea base histórica para su rama objetivo.
 Esta línea base histórica puede utilizarse para detectar regresiones de rendimiento en Solicitudes de Fusión.
 
 Este pipeline ejecuta los benchmarks con [Criterion][criterion].
-Con otro arnés de benchmark, tome `--adapter`, la opción `--file`, `--file-size` o `--build-time` si la hay, las opciones de Umbral y el comando de benchmark del workflow de la Rama base en [la página del arnés][harnesses].
+Con otro arnés de benchmark, tome `--adapter`, la opción `--file`, `--file-size` o `--build-time` si la hay, y el comando de benchmark de la sección Adaptador de [la página del arnés][harnesses], y las opciones de Umbral del workflow de la Rama base de esa página.
 
 La ejecución también pone un [modelo de changepoint][changepoint detection] en la Rama objetivo, que encuentra los saltos que ninguna comprobación de solicitud de fusión vio.
 Un modelo de changepoint necesita la [versión 1 de BMF][bmf versions].

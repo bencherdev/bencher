@@ -4,11 +4,13 @@
 - [マージリクエスト](#マージリクエスト)
 
 確実に、[プロジェクトAPIキー][project api key]を作成し、続行する前にマスクされた変数 `BENCHER_API_KEY` として設定してください！
+[`bencher init`][bencher init] はプロジェクトを作成し、そのセットアップページがこのキーを作成します。
 `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable` に移動します。
 変数キーは `BENCHER_API_KEY` であり、変数値はあなたのプロジェクトAPIキーであるべきです。
 `Mask variable` のボックスをチェックし、`Protect variable` はオフのままにしてください。
 保護されていないブランチのマージリクエストパイプラインは、保護された変数を受け取りません。
 
+[bencher init]: /ja/docs/reference/cli/init/
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
 [project api key]: /ja/docs/guides/claim/#project-api-key
 

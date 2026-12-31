@@ -4,6 +4,9 @@
 | :---: | :---------------------------: | :---------------------: | :---: | :-------------------------------------------: |
 |  url  | `"https://bencher.example.com"` | `"http://localhost:3000"` | はい  | [Bencher Consoleホスト](/ja/docs/reference/console-config/)のURLを指定します。 |
 
+[GitHub Actions の CIアクセス](/ja/docs/guides/github-actions/)では、`url` は Console の実際のアドレスでなければならず、サーバーごとに固有の `url` が必要です。
+`localhost` やその他のループバックアドレスの場合、API サーバーはどのリポジトリにも CIアクセスを付与しません。
+
 環境変数 `INTERNAL_CONSOLE_URL` は、API サーバー自身が `url` とは別のアドレスで Console に到達する場合の、そのアドレスです。
 API サーバーは [Bencher MCP](/ja/docs/agents/mcp-server/#ドキュメントツール) のためにそこからドキュメントを読み取りますが、回答内のリンクはすべて引き続き `url` で始まります。
 [Docker Compose](/ja/docs/reference/bencher-compose/) は、これを両者が共有する Docker ネットワーク上の Console のコンテナである `http://bencher_console:3000` に設定し、`bencher up` も同様に設定します。

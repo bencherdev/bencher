@@ -1,0 +1,10 @@
+---
+import { setupPrompt } from "../setup/prompt";
+import { BENCHER_CLOUD } from "./html";
+import CodeFrame from "./reference/CodeFrame.astro";
+
+// What a reader gives their coding agent, in English in every locale. The pages
+// are built before anybody knows their server, so it is Bencher Cloud's own.
+---
+
+<CodeFrame code={setupPrompt({ api: undefined, console: BENCHER_CLOUD })} />

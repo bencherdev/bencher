@@ -5,11 +5,13 @@ Dependiendo de tu caso de uso, puedes configurar [Benchmarking Continuo][continu
 
 ¡Asegúrate de haber creado una [clave API de proyecto][project api key]
 y de haberla configurado como una variable enmascarada llamada `BENCHER_API_KEY` antes de continuar!
+[`bencher init`][bencher init] crea el Proyecto, y su página Set up Bencher crea esta clave por ti.
 Navega a `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 La clave de la variable debe ser `BENCHER_API_KEY` y su valor debe ser tu clave API de proyecto.
 Marca la casilla `Mask variable`, y deja `Protect variable` sin marcar:
 los pipelines de merge request de ramas no protegidas no reciben una variable protegida.
 
+[bencher init]: /es/docs/reference/cli/init/
 [continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
 [project api key]: /es/docs/guides/claim/#project-api-key
 

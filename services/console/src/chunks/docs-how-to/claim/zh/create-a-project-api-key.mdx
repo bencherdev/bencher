@@ -2,7 +2,7 @@
 
 ## 创建项目 API 密钥
 
-项目 API 密钥用于在 CI 中运行 `bencher run`：它的作用范围限定于单个项目，只能用于 `bencher run` 和其他非破坏性命令。
+项目 API 密钥用于在 GitHub Actions 以外的 CI 中运行 `bencher run`；在 GitHub Actions 中，[您的仓库可以改用 CI 访问权限](/zh/docs/guides/github-actions/)。该密钥的作用范围限定于单个项目，只能用于 `bencher run` 和其他非破坏性命令。
 
 1. 在 Bencher 控制台中打开项目。
 2. 选择 `Settings`。
