@@ -538,8 +538,26 @@ jobs:
       contents: write
       packages: read
     needs: [lint, test, benchmarks, console_e2e, build_api_action, build_wasm, build, fetch_devel_builds]
+    # As in Release, every need is named. Cloud skips all of them but the fetch of devel's builds.
+    # Benchmarks and Console E2E run on a pull request only when their files change, and there Build builds the WASM.
     # A draft skips the build that a deploy needs, so a draft with the `deploy` label does not deploy.
-    if: ${{ !failure() && !cancelled() && (github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'deploy'))) }}
+    if: >-
+      ${{
+        !cancelled()
+        && (
+          (github.ref == 'refs/heads/cloud' && needs.fetch_devel_builds.result == 'success')
+          || (
+            (github.ref == 'refs/heads/devel' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'deploy')))
+            && needs.lint.result == 'success'
+            && needs.test.result == 'success'
+            && (needs.benchmarks.result == 'success' || needs.benchmarks.result == 'skipped')
+            && (needs.console_e2e.result == 'success' || needs.console_e2e.result == 'skipped')
+            && needs.build_api_action.result == 'success'
+            && (needs.build_wasm.result == 'success' || needs.build_wasm.result == 'skipped')
+            && needs.build.result == 'success'
+          )
+        )
+      }}
     uses: ./.github/workflows/deploy.yml
     with:
       mold-version: "2.34.1"
