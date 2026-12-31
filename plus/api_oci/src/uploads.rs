@@ -299,7 +299,7 @@ async fn append_chunk(
     Ok(response)
 }
 
-/// A `Content-Range` that is malformed, or that does not start at the end of the upload.
+/// A `Content-Range` that names no chunk at the end of the upload.
 #[derive(Debug, PartialEq, Eq)]
 struct DoesNotContinue;
 
@@ -319,10 +319,13 @@ fn chunk_len(content_range: &str, offset: u64) -> Result<Option<u64>, DoesNotCon
     let (Ok(start), Ok(end)) = (start.parse::<u64>(), end.parse::<u64>()) else {
         return Err(DoesNotContinue);
     };
-    if start != offset || end < start {
+    if start != offset {
         return Err(DoesNotContinue);
     }
-    Ok(Some(end - start + 1))
+    end.checked_sub(start)
+        .and_then(|last| last.checked_add(1))
+        .map(Some)
+        .ok_or(DoesNotContinue)
 }
 
 /// A 416 for a chunk that does not fit its Content-Range or that lost the commit to another
@@ -517,4 +520,71 @@ pub(crate) fn finish_phase(
     };
     phase.finish(outcome);
     response.map_err(HttpError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use hegel::TestCase;
+    use hegel::generators as gs;
+
+    use super::{DoesNotContinue, chunk_len};
+
+    const MAX: u64 = u64::MAX;
+
+    // Kills a chunk taken where the upload does not end, one whose range ends before it starts, a
+    // length that is off by 1, a length past 64 bits, and a form of the header that reads otherwise.
+    #[hegel::test]
+    #[hegel::explicit_test_case(offset = 0_u64, start = 0_u64, end = MAX, form = "{}")]
+    #[hegel::explicit_test_case(offset = 0_u64, start = 0_u64, end = MAX - 1, form = "{}")]
+    #[hegel::explicit_test_case(offset = 9_u64, start = 9_u64, end = 8_u64, form = "{}")]
+    #[hegel::explicit_test_case(offset = 9_u64, start = 9_u64, end = 9_u64, form = "bytes {}/*")]
+    #[hegel::explicit_test_case(offset = 9_u64, start = 8_u64, end = 20_u64, form = "{}")]
+    #[hegel::explicit_test_case(offset = 9_u64, start = 10_u64, end = 20_u64, form = "{}")]
+    fn property_a_chunk_has_the_length_of_its_range_at_the_end_of_the_upload(tc: TestCase) {
+        let number = || {
+            hegel::one_of!(
+                gs::integers::<u64>().max_value(3),
+                gs::integers::<u64>(),
+                gs::integers::<u64>().min_value(MAX - 3)
+            )
+        };
+        let offset = tc.draw(number());
+        let start = tc.draw(hegel::one_of!(gs::just(offset), number()));
+        let end = tc.draw(number());
+        let form = tc.draw(gs::sampled_from(vec![
+            "{}",
+            "{}/20",
+            "bytes {}",
+            "bytes {}/*",
+            "bytes {}/20",
+        ]));
+
+        let content_range = form.replace("{}", &format!("{start}-{end}"));
+        let len = u64::try_from(i128::from(end) - i128::from(start) + 1);
+        let expected = match len {
+            Ok(len) if start == offset && len > 0 => Ok(Some(len)),
+            Ok(_) | Err(_) => Err(DoesNotContinue),
+        };
+        assert_eq!(
+            chunk_len(&content_range, offset),
+            expected,
+            "{content_range} at {offset}"
+        );
+    }
+
+    // Kills a range of which only 1 side has to be a number, and a refusal of a header that names no
+    // range, which was always taken.
+    #[test]
+    fn a_range_is_2_numbers() {
+        for content_range in ["garbage-value", "0-abc", "abc-10", "0-", "-10", "-"] {
+            assert_eq!(
+                chunk_len(content_range, 0),
+                Err(DoesNotContinue),
+                "{content_range}"
+            );
+        }
+        for content_range in ["", "10", "garbage", "bytes */10"] {
+            assert_eq!(chunk_len(content_range, 0), Ok(None), "{content_range}");
+        }
+    }
 }

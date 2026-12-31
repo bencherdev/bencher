@@ -271,6 +271,7 @@ dependencies = [
  "chrono",
  "dropshot",
  "futures",
+ "hegeltest",
  "http",
  "hyper",
  "reqwest",
