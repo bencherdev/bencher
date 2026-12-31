@@ -4,6 +4,7 @@ mod artifact_download;
 mod artifacts;
 mod auth;
 mod enterprise;
+mod proxy;
 mod run;
 mod run_replay;
 mod threshold_create;

@@ -56,6 +56,8 @@
 - Fix a Bare Metal Job whose results were lost when the API server restarted, or the Runner's connection broke, just as the Job ended: it stayed `unknown` until its timeout and was then canceled. The Runner now keeps the result of a Job until the server has answered it, and sends it again on its next connection. Before, it could take the answer to an earlier message for the answer to its result
 - `bencher run` no longer gets a Report with only a part of its results when it sends its run again after a server error or a broken connection, where it could miss an Alert. The API server now answers with the whole Report, and with the status 503 and the error code [`server_busy`](/docs/reference/errors/server_busy/) while it still processes the first try
 - [Explore](/explore/) now lists the open source projects that run Bencher, each with 1 of its public Plots, its number of runs, and its last run, and has a search, categories, and a sort. On Bencher Self-Hosted, `/explore` now opens the Console
+- The `bencher` CLI now sends a request again when a proxy or a load balancer answers for the API server with the status 502, 503, or 504, as it does after a server error of the API server itself. Before, `bencher run` ended at once with the error code [`api_response_invalid`](/docs/reference/errors/api_response_invalid/), and its results were lost
+- Fix a command of the `bencher` CLI that ended as a success when a proxy refused its request with a JSON body of its own: it now ends with an error that names the status
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report
