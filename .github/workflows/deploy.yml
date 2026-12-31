@@ -18,6 +18,8 @@ on:
     secrets:
       FLY_API_TOKEN:
         required: true
+      FLY_PROD_API_TOKEN:
+        required: false
       CLOUDFLARE_ACCOUNT_ID:
         required: true
       CLOUDFLARE_API_TOKEN:
@@ -221,11 +223,18 @@ jobs:
     name: Deploy API to Fly.io Prod
     if: ${{ inputs.deploy-prod }}
     needs: deploy_api_fly_test
+    environment: Production
     permissions:
       contents: read
       packages: read
     runs-on: ubuntu-22.04
     steps:
+      - name: Verify Fly.io Token
+        env:
+          FLY_PROD_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
+        run: |
+          [ -n "$FLY_PROD_API_TOKEN" ] \
+            || { echo "::error::Found no FLY_PROD_API_TOKEN among the secrets of the environment Production"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -243,7 +252,7 @@ jobs:
       - name: Deploy API to Fly.io Prod
         working-directory: ./services/api
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.toml --wait-timeout 3600
 
   deploy_console_cloudflare_prod:
