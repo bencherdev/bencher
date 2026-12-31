@@ -106,6 +106,8 @@ jobs:
           BENCHER_SPEED_FACTOR: "8"
           HEGEL_DERANDOMIZE: "true"
           HEGEL_TEST_CASES: "100"
+          # 1 for each core. Vitest keeps 1 core free unless told.
+          VITEST_MAX_WORKERS: "4"
         run: npx vitest run
       - name: Build MCP App
         working-directory: ./services/console
