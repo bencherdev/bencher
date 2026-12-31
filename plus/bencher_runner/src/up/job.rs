@@ -809,8 +809,12 @@ pub(crate) mod tests {
     use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
     use bencher_oci::OciError;
+    use tungstenite::{Message, WebSocket};
 
-    use super::super::state_machine::build_terminal_message;
+    use super::super::state_machine::{
+        ChannelStateMachine, Effect, Input, Probe, build_terminal_message, test_claimed_job,
+    };
+    use super::super::{EffectResult, Host, drive, execute_effect};
 
     /// Construct a `JsonClaimedJob` for testing by building the JSON
     /// with the proper nested structure and deserializing.
@@ -2718,6 +2722,144 @@ pub(crate) mod tests {
                 assert_eq!(first, Heard::Text(r#"{"event":"heartbeat"}"#.to_owned()));
             });
         });
+    }
+
+    // Kills a runner that takes the answer to `Running` for the one to its result, as a job shorter
+    // than its first heartbeat leaves it unread.
+    #[test]
+    fn the_answer_to_running_ends_no_result() {
+        assert_result_goes_out_again(NEVER, &ack());
+    }
+
+    // Kills a runner that takes the answer to a heartbeat for the one to its result.
+    #[test]
+    fn the_answer_to_a_heartbeat_ends_no_result() {
+        assert_result_goes_out_again(Duration::from_millis(1), &ack());
+    }
+
+    // Kills a runner that forgets its result for a cancel that crosses with it.
+    #[test]
+    fn a_cancel_that_crosses_with_a_result_does_not_end_it() {
+        assert_result_goes_out_again(Duration::from_millis(1), &ServerMessage::Cancel);
+    }
+
+    /// Far longer than any test takes.
+    const NEVER: Duration = Duration::from_hours(1);
+
+    /// Runs a job that sends a heartbeat at each `interval`, on a server that answers each of its
+    /// messages only once the next one came. So the job's result meets the `answer` to the message
+    /// before it, and then the server hangs up, and the runner has to say its result again.
+    fn assert_result_goes_out_again(interval: Duration, answer: &ServerMessage) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = url::Url::parse(&format!("ws://{}/", listener.local_addr().unwrap())).unwrap();
+        let (heartbeats, heard) = mpsc::sync_channel(1);
+        let first = std::thread::scope(|scope| {
+            let server = scope.spawn(move || hang_up_on_a_result(&listener, &heartbeats, answer));
+            run_jobs_until_back(&url, |channel| {
+                let (running, done) = mpsc::sync_channel(0);
+                std::thread::scope(|scope| {
+                    scope.spawn(move || {
+                        let cancel_flag = AtomicBool::new(false);
+                        heartbeat_loop(&discard(), channel, &cancel_flag, interval, &done);
+                    });
+                    if interval != NEVER {
+                        heard.recv().unwrap();
+                    }
+                    drop(running);
+                });
+            });
+            server.join().unwrap()
+        });
+        assert!(
+            matches!(first, RunnerMessage::Completed { .. }),
+            "the runner came back with {first:?}"
+        );
+    }
+
+    /// The one answer of the server to each message of the job.
+    fn ack() -> ServerMessage {
+        ServerMessage::Ack {
+            job: Some(test_claimed_job().uuid),
+        }
+    }
+
+    /// Returns what the runner says first on its next channel.
+    fn hang_up_on_a_result(
+        listener: &TcpListener,
+        heartbeats: &mpsc::SyncSender<()>,
+        answer: &ServerMessage,
+    ) -> RunnerMessage {
+        let accept = || tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        let hear = |ws: &mut WebSocket<TcpStream>| -> RunnerMessage {
+            serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap()
+        };
+        let say = |ws: &mut WebSocket<TcpStream>, message: &ServerMessage| {
+            let text = serde_json::to_string(message).unwrap();
+            ws.send(Message::Text(text.into())).unwrap();
+        };
+
+        let mut ws = accept();
+        assert!(matches!(hear(&mut ws), RunnerMessage::Ready(_)));
+        say(&mut ws, &ServerMessage::Job(test_claimed_job()));
+        assert!(matches!(hear(&mut ws), RunnerMessage::Running));
+        while matches!(hear(&mut ws), RunnerMessage::Heartbeat) {
+            say(&mut ws, &ack());
+            // The job waits for the first one alone.
+            let _is_first = heartbeats.try_send(());
+        }
+        say(&mut ws, answer);
+        drop(ws);
+
+        hear(&mut accept())
+    }
+
+    /// Drives the runner on real channels, with `run` in place of each job, until it has said
+    /// something on its second one.
+    fn run_jobs_until_back<R>(url: &url::Url, run: R)
+    where
+        R: Fn(&Arc<Mutex<JobChannel>>),
+    {
+        let mut channel = None;
+        let mut channels = 0;
+        let mut host = Host::default();
+        let mut machine = ChannelStateMachine::new(30, None);
+        let execute = |effect| {
+            if matches!(effect, Effect::SleepBeforeReconnect(_)) {
+                return EffectResult::Continue;
+            }
+            if matches!(effect, Effect::Probe) {
+                return EffectResult::Input(Input::Probed(Probe {
+                    reasons: Vec::new(),
+                    health: None,
+                    now: bencher_json::DateTime::now(),
+                }));
+            }
+            if matches!(effect, Effect::ExecuteJob(_)) {
+                run(channel.as_ref().unwrap());
+                return EffectResult::Input(Input::JobFinished(JobFinishResult::Completed {
+                    exit_code: 0,
+                    results: Vec::new(),
+                }));
+            }
+            if channels == 2 && matches!(effect, Effect::Receive(_) | Effect::WaitForJob(_)) {
+                return EffectResult::Exit;
+            }
+            if matches!(effect, Effect::Connect) {
+                channels += 1;
+            }
+            let config = test_up_config();
+            execute_effect(
+                &discard(),
+                effect,
+                &config,
+                url,
+                "key",
+                &mut channel,
+                &mut host,
+                || false,
+            )
+        };
+        drive(&discard(), &mut machine, || false, execute).unwrap();
     }
 
     // Kills a slow upload that goes on past the budget, for as long as those of an iteration may,
