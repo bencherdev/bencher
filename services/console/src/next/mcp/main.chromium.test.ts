@@ -25,6 +25,12 @@ const host = (options: Parameters<typeof fakeHost>[0]) => {
 		{ postMessage: shown.answer } as unknown as Window,
 		window,
 	);
+	// The page reports its size in the frame after a change, so a report may still be on its way as it closes.
+	const end = transport.close.bind(transport);
+	transport.close = async () => {
+		await new Promise(requestAnimationFrame);
+		await end();
+	};
 	return { ...shown, transport };
 };
 
