@@ -146,7 +146,7 @@ fn get_ls_query<'q>(
 /// When a user signs in with a Google Workspace account,
 /// the account's hosted domain will be compared instead; GitHub sign-ins are never compared.
 /// If an SSO domain matches and its Organization is still Enterprise,
-/// they will be added as a Member to that Organization.
+/// they will be added as a Leader to that Organization.
 /// Membership by SSO follows the email domain, so a removed member whose email is at the domain
 /// joins again at their next email sign-in: to remove such a user for good, end their mailbox at
 /// the domain.
