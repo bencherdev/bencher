@@ -1,61 +1,8 @@
 ---
-import {
-	BENCHER_CHAT_URL,
-	BENCHER_GITHUB_URL,
-	BENCHER_LINKEDIN_URL,
-	BENCHER_REDDIT_URL,
-} from "../../util/ext";
 import ThemeWordmark from "../navbar/theme/ThemeWordmark.astro";
+import { COLUMNS, FINE_PRINT, SOCIALS } from "./footer";
 
 const year = new Date().getFullYear();
-
-const columns = [
-	{
-		label: "Product",
-		links: [
-			{ href: "/docs/", text: "Docs" },
-			{ href: "/pricing/", text: "Pricing" },
-			{ href: "/download/", text: "Download" },
-		],
-	},
-	{
-		label: "Learn",
-		links: [
-			{ href: "/learn/", text: "Learn" },
-			{ href: "/docs/api/", text: "API" },
-			{ href: "/docs/start/bare-metal/", text: "Bare Metal" },
-		],
-	},
-	{
-		label: "Community",
-		links: [
-			{ href: "/explore/", text: "Explore" },
-			{ href: "/play/", text: "Play" },
-		],
-	},
-	{
-		label: "Company",
-		links: [
-			{ href: "/help/", text: "Help" },
-			{ href: "/brand/", text: "Brand" },
-			{ href: "/legal/", text: "Legal" },
-		],
-	},
-];
-
-const finePrint = [
-	{ href: "/legal/terms-of-use/", text: "Terms" },
-	{ href: "/legal/privacy/", text: "Privacy" },
-	{ href: "/legal/license/", text: "License" },
-	{ href: "/sitemap-index.xml", text: "Sitemap" },
-];
-
-const socials = [
-	{ href: BENCHER_GITHUB_URL, label: "GitHub", icon: "fa-github" },
-	{ href: BENCHER_CHAT_URL, label: "Discord", icon: "fa-discord" },
-	{ href: BENCHER_LINKEDIN_URL, label: "LinkedIn", icon: "fa-linkedin" },
-	{ href: BENCHER_REDDIT_URL, label: "Reddit", icon: "fa-reddit-alien" },
-];
 ---
 
 <footer class="site-footer">
@@ -70,7 +17,7 @@ const socials = [
 				</p>
 			</div>
 			<nav class="site-footer-social" aria-label="Social links">
-				{socials.map((s) => (
+				{SOCIALS.map((s) => (
 					<a
 						class="site-footer-social-link"
 						href={s.href}
@@ -87,7 +34,7 @@ const socials = [
 		<hr class="site-footer-rule" />
 
 		<div class="site-footer-grid">
-			{columns.map((col) => (
+			{COLUMNS.map((col) => (
 				<div class="site-footer-col">
 					<div class="landing-eyebrow site-footer-eyebrow">{col.label}</div>
 					<ul class="site-footer-links">
@@ -106,7 +53,7 @@ const socials = [
 		<div class="site-footer-fineprint">
 			<p class="site-footer-copy">© {year} Bencher</p>
 			<ul class="site-footer-fineprint-links">
-				{finePrint.map((link) => (
+				{FINE_PRINT.map((link) => (
 					<li>
 						<a href={link.href}>{link.text}</a>
 					</li>

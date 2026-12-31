@@ -1,0 +1,112 @@
+---
+import type { ImageMetadata } from "astro";
+import type { Entry } from "./document";
+import { drawnLines, HEIGHT, WIDTH } from "./plot";
+
+interface Props {
+	entry: Entry;
+	/** Whether its picture loads with the page, as on the first screen, or once it is near. */
+	eager: boolean;
+}
+
+const { entry, eager } = Astro.props;
+const {
+	slug,
+	repository,
+	category,
+	description,
+	language,
+	topics,
+	picture,
+	stars,
+	runs,
+	lastRun,
+	plot,
+} = entry;
+
+const pictures = import.meta.glob<{ default: ImageMetadata }>(
+	"./pictures/*.webp",
+	{ eager: true },
+);
+const [owner, name] = repository.split("/");
+const last = new Date(lastRun * 1_000);
+const { format } = new Intl.NumberFormat("en-US", {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
+---
+
+<li
+	class="ui-card dir-card"
+	data-category={category}
+	data-words={[category, language, ...topics].join(" ")}
+	data-stars={stars}
+	data-runs={runs}
+	data-last={lastRun}
+>
+	<div class="dir-head">
+		<span class="dir-picture" data-tile={picture.tile && ""}>
+			<img
+				src={pictures[`./pictures/${picture.file}`]?.default.src}
+				alt=""
+				width="128"
+				height="128"
+				loading={eager ? undefined : "lazy"}
+			/>
+		</span>
+		<h2 class="dir-name">
+			<a href={`/perf/${slug}${plot.query}`} aria-label={repository}><span>{owner}/</span><b>{name}</b></a>
+		</h2>
+		<a
+			class="dir-stars"
+			href={`https://github.com/${repository}`}
+			target="_blank"
+			rel="noreferrer"
+			aria-label={`${format(stars)} stars, ${repository} on GitHub`}
+		>
+			<svg
+				class="ui-icon"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z" />
+			</svg>
+			{format(stars)}
+		</a>
+	</div>
+	<p class="dir-about">{description}</p>
+	<p class="dir-title">{plot.title}</p>
+	{/* The first line is drawn last, so it lies on top. */}
+	<svg
+		class="dir-plot"
+		viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+		preserveAspectRatio="none"
+		role="img"
+		aria-label={`${plot.title}: ${plot.lines.map((line) => line.name).join(", ")}`}
+		data-many={plot.lines.length > 4 ? "" : undefined}
+	>
+		{
+			drawnLines(plot.lines)
+				.toReversed()
+				.map(({ slot, line, gap }) => (
+					<g data-slot={slot}>
+						{gap && <path class="gap" d={gap} />}
+						<path d={line} />
+					</g>
+				))
+		}
+	</svg>
+	<div class="dir-foot">
+		<span><b>{format(runs)}</b> {runs === 1 ? "run" : "runs"}</span>
+		<time datetime={last.toISOString()}>{
+			last.toLocaleDateString("en-US", {
+				dateStyle: "medium",
+				timeZone: "UTC",
+			})
+		}</time>
+	</div>
+</li>

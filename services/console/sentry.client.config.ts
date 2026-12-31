@@ -1,8 +1,8 @@
 import { deferErrors, whenIdle } from "./src/util/deferredErrors";
 
 // The SDK arrives in its own chunk, so no page waits on it to paint. The new
-// console's pages, the auth pages, and the docs wait longer, until the page has
-// loaded and the browser is idle.
+// console's pages, the auth pages, the docs, and Explore wait longer, until the
+// page has loaded and the browser is idle.
 // Errors raised before it arrives are kept and sent once it does.
 const errors = deferErrors(window);
 
@@ -28,7 +28,9 @@ const load = () => {
 	});
 };
 
-if (document.querySelector("#console, #public, #embed, #auth, #docs")) {
+if (
+	document.querySelector("#console, #public, #embed, #auth, #docs, #explore")
+) {
 	whenIdle(load);
 } else {
 	load();

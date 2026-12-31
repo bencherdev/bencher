@@ -23,8 +23,8 @@ const SPECIFICATION: &str = "bombadil/spec.ts";
 /// Where each reader's trace goes, under `services/console`.
 const RESULTS: &str = "bombadil/results";
 /// The pages drawn on the design system, which Bombadil keeps to: not the
-/// classic onboarding and help, the marketing pages, or a docs page no route names.
-const EXPLORED: [&str; 11] = [
+/// classic onboarding and help, the other marketing pages, or a docs page no route names.
+const EXPLORED: [&str; 12] = [
     "console/projects/*",
     "console/organizations*",
     "console/server/*",
@@ -36,6 +36,7 @@ const EXPLORED: [&str; 11] = [
     "console/users/*/organizations*",
     "perf/*",
     "auth/*",
+    "explore/",
 ];
 /// A proxy where nothing listens, so each request through it fails at once.
 const REFUSES: &str = "http://127.0.0.1:9";

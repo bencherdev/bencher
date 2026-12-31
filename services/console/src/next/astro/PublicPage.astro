@@ -1,0 +1,48 @@
+---
+import SiteHead from "../../layouts/SiteHead.astro";
+import { defaultLang } from "../../i18n/ui";
+import { skipToContent } from "../docs/labels";
+import Head from "../Head.astro";
+import PublicBar from "../shell/PublicBar";
+import type { Site } from "../shell/site";
+import BarScript from "./BarScript.astro";
+import Footer from "./Footer.astro";
+import ReaderMark from "./ReaderMark.astro";
+
+// A public page drawn on the design system that is not a docs page: the public
+// bar, the page, and the site's footer, without Bulma.
+interface Props {
+	title: string;
+	description: string;
+	/** The page's one stylesheet, which imports `shell/public-page.css`. */
+	sheet: string;
+	/** The site link of the page. */
+	current: Site;
+}
+
+const { title, description, sheet, current } = Astro.props;
+---
+
+<!doctype html>
+<html lang={defaultLang}>
+	<head>
+		<SiteHead title={title} description={description} />
+		<Head />
+		<ReaderMark />
+		<link rel="stylesheet" href={sheet} />
+		{/* The build swaps this for the page's scripts and each module they load (`build/preloads.mjs`). */}
+		<link rel="modulepreload" href="@@BENCHER_EXPLORE_PRELOADS@@" />
+		<slot name="head" />
+	</head>
+	<body>
+		<a class="skip" href={`#${current}`}>{skipToContent(defaultLang)}</a>
+		<div id="public-bar" class="console" data-current={current}>
+			<PublicBar current={current} />
+		</div>
+		<BarScript />
+		<main id={current} tabindex="-1">
+			<slot />
+		</main>
+		<Footer />
+	</body>
+</html>

@@ -1,0 +1,15 @@
+/* The skip link, out of sight until the keyboard reaches it. */
+.skip {
+	position: absolute;
+	top: 8px;
+	left: 8px;
+	z-index: 50;
+	padding: 8px 12px;
+	border-radius: var(--radius-element);
+	background: var(--color-background-surface);
+	box-shadow: var(--shadow-med);
+	transform: translateY(-200%);
+}
+.skip:focus-visible {
+	transform: none;
+}

@@ -1,31 +1,33 @@
 ---
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import PublicPage from "../next/astro/PublicPage.astro";
+import Directory from "../next/directory/Directory.astro";
+import document from "../next/directory/document.json";
+import { DOCUMENT, entriesOf } from "../next/directory/document";
+import sheet from "../next/directory/page.css?url";
+
 export const prerender = true;
 
-import { IS_BENCHER_CLOUD } from "astro:env/client";
-
-import LegalLayout from "../layouts/legal/LegalLayout.astro";
-import { PROJECTS } from "../components/landing/projects.ts";
-
-const title = "Explore";
-const titleFmt = (title: string) => `🔭 ${title}`;
-const description =
-	"Explore continuous benchmarking results and performance regressions for public projects on Bencher";
+// The projects run on Bencher Cloud, so a self-hosted console opens itself.
+if (!IS_BENCHER_CLOUD) {
+	return Astro.redirect("/console", 301);
+}
+const entries = entriesOf(DOCUMENT.parse(document));
 ---
 
-<LegalLayout title={title} titleFmt={titleFmt} description={description} heading={title}>
-  {IS_BENCHER_CLOUD && PROJECTS.flat().map((project)=> (
-    <a class="box"
-      title={`View ${project.name}`}
-      href={`/perf/${project.slug}?${project.query}`}>
-      <div class="columns is-vcentered is-mobile">
-        <div class="column is-narrow">
-          <img src={project.logo} alt={project.name} width="64">
-        </div>
-        <div class="column">
-            <h3 class="title is-3">{project.name}</h3>
-        </div>
-      </div>
-      <p>{project.about}</p>
-    </a>
-  ))}
-</LegalLayout>
+<PublicPage
+	title="Explore"
+	description="Explore continuous benchmarking results and performance regressions for public projects on Bencher"
+	sheet={sheet}
+	current="explore"
+>
+	{/* With no script, every card shows and no control does. */}
+	<noscript slot="head">
+		<style is:inline>
+			.dir :is(.dir-search, .dir-sort, .dir-chips) {
+				display: none;
+			}
+		</style>
+	</noscript>
+	<Directory entries={entries} />
+</PublicPage>

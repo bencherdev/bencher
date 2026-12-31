@@ -567,6 +567,15 @@
 		"jsBytes": 126996,
 		"lateModules": 2
 	},
+	"directoryColdLoad": {
+		"cls": 0,
+		"jsBytes": 18260,
+		"deferredJsBytes": 97886,
+		"stylesheets": 1,
+		"cssBytes": 9270,
+		"htmlBytes": 42000,
+		"inlineScriptBytes": 2850
+	},
 	"docsConceptColdLoad": {
 		"cls": 0,
 		"jsBytes": 22535,

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -126,5 +126,74 @@ describe("the pages' entries", () => {
 			"/assets/shared.js",
 		]);
 		expect(built.embed.entry).toEqual(["/assets/embed.js"]);
+	});
+});
+
+describe("a prerendered page's links", () => {
+	// Kills a docs page or Explore that names a module of the other's, that misses
+	// one its scripts import, or that names a script Astro put in the page.
+	test("name each module of the page's own scripts and the bar's", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "preloads-"));
+		await mkdir(join(dir, "assets"));
+		/** @type {any} */
+		let plugin;
+		const integration = nextPreloads();
+		integration.hooks["astro:config:setup"]({
+			updateConfig: (/** @type {any} */ config) => {
+				[plugin] = config.vite.plugins;
+			},
+		});
+		const url = pathToFileURL(`${dir}/`);
+		integration.hooks["astro:config:done"]({
+			config: { build: { client: url } },
+		});
+		/** @type {[string, string[], string | null][]} */
+		const chunks = [
+			["bar", ["solid"], "astro/BarScript"],
+			["docs", ["reader"], "docs/DocsShell"],
+			["directory", [], "directory/Directory"],
+			["solid", [], null],
+			["reader", [], null],
+		];
+		plugin.generateBundle.call(
+			{ environment: { name: "client" } },
+			{},
+			Object.fromEntries(
+				chunks.map(([name, imports, component]) => [
+					`assets/${name}.js`,
+					{
+						type: "chunk",
+						fileName: `assets/${name}.js`,
+						imports: imports.map((file) => `assets/${file}.js`),
+						isEntry: component !== null,
+						facadeModuleId:
+							component &&
+							`/repo/services/console/src/next/${component}.astro?astro&type=script&index=0&lang.ts`,
+					},
+				]),
+			),
+		);
+		// The directory's script is small, so it is in the page and has no file.
+		for (const name of ["bar", "docs", "solid", "reader"]) {
+			await writeFile(join(dir, `assets/${name}.js`), "");
+		}
+		/** @type {(name: string) => Promise<string[]>} */
+		const named = async (name) =>
+			[
+				...(await readFile(join(dir, `${name}.html`), "utf8")).matchAll(
+					/href="\/assets\/(\w+)\.js"/g,
+				),
+			]
+				.map(([, file]) => file ?? "")
+				.sort();
+		for (const name of ["DOCS", "EXPLORE"]) {
+			await writeFile(
+				join(dir, `${name}.html`),
+				`<link rel="modulepreload" href="@@BENCHER_${name}_PRELOADS@@">`,
+			);
+		}
+		await integration.hooks["astro:build:done"]();
+		expect(await named("DOCS")).toEqual(["bar", "docs", "reader", "solid"]);
+		expect(await named("EXPLORE")).toEqual(["bar", "solid"]);
 	});
 });
