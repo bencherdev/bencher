@@ -11,6 +11,7 @@ const SERVED = [
 	"/console",
 	"/auth",
 	"/perf",
+	"/explore",
 	"/api",
 	"/.well-known",
 	"/chat",

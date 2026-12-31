@@ -1,6 +1,5 @@
 ---
 import Glyph from "../docs/Glyph.astro";
-import { inlineScript } from "../docs/inline";
 import { paintAgo } from "./ago";
 import Card from "./Card.astro";
 import type { Entry } from "./document";
@@ -28,7 +27,8 @@ const chips = [
 		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
 ];
 // Runs after the cards and before the first paint, so no date moves.
-const painter = await inlineScript(paintAgo, "document,Date.now()");
+// Without its indentation: a server drawing the page has no minifier.
+const painter = `(${paintAgo})(document,Date.now())`.replace(/\n\s+/g, "\n");
 ---
 
 <div class="dir">

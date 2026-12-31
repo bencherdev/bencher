@@ -64,22 +64,6 @@ const searchIndex = () => {
 								dir: SEARCH_DIR,
 							}),
 						},
-						resolve: {
-							alias:
-								config.adapter?.name === "@astrojs/cloudflare"
-									? [
-											{
-												find: /^\.\/searchRuntime$/,
-												replacement: fileURLToPath(
-													new URL(
-														"../search/searchRuntime.cloudflare.ts",
-														import.meta.url,
-													),
-												),
-											},
-										]
-									: [],
-						},
 					},
 				});
 			},

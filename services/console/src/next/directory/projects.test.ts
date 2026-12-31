@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { drawable } from "../explore/request";
 import { decodeQuery, encodeQuery } from "../query/query";
 import document from "./document.json";
-import { DOCUMENT } from "./document";
+import { DOCUMENT, entriesOf } from "./document";
 import { PROJECTS } from "./projects";
 
 const PICTURES = new URL("./pictures/", import.meta.url);
@@ -48,17 +48,11 @@ describe("the list", () => {
 		).toEqual([]);
 	});
 
-	// Kills a change to the list with no refresh after it: a project with no
-	// card, a card of a project that left, and a card whose plot is an old one.
-	test("the document in the repository is of this list", () => {
-		expect(
-			DOCUMENT.parse(document).projects.map(({ slug, plot }) => ({
-				slug,
-				title: plot.title,
-				query: plot.query,
-			})),
-		).toEqual(
-			PROJECTS.map(({ slug, title, query }) => ({ slug, title, query })),
+	// Kills a document in the repository that the page cannot fall back to, and one
+	// so old that the page would be half empty. A new project waits for a refresh.
+	test("the document in the repository has a card for most of it", () => {
+		expect(entriesOf(DOCUMENT.parse(document)).length).toBeGreaterThan(
+			PROJECTS.length / 2,
 		);
 	});
 });

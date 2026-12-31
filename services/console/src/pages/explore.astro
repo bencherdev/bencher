@@ -2,17 +2,19 @@
 import { IS_BENCHER_CLOUD } from "astro:env/client";
 import PublicPage from "../next/astro/PublicPage.astro";
 import Directory from "../next/directory/Directory.astro";
-import document from "../next/directory/document.json";
-import { DOCUMENT, entriesOf } from "../next/directory/document";
+import { currentDocument } from "../next/directory/current";
+import { entriesOf } from "../next/directory/document";
 import sheet from "../next/directory/page.css?url";
+import { directoryPreloads } from "../next/preloads";
 
-export const prerender = true;
+export const prerender = false;
 
 // The projects run on Bencher Cloud, so a self-hosted console opens itself.
 if (!IS_BENCHER_CLOUD) {
 	return Astro.redirect("/console", 301);
 }
-const entries = entriesOf(DOCUMENT.parse(document));
+const entries = entriesOf(await currentDocument());
+Astro.response.headers.set("Cache-Control", "public, max-age=300");
 ---
 
 <PublicPage
@@ -21,6 +23,9 @@ const entries = entriesOf(DOCUMENT.parse(document));
 	sheet={sheet}
 	current="explore"
 >
+	<Fragment slot="head">
+		{directoryPreloads().map((href) => <link rel="modulepreload" href={href} />)}
+	</Fragment>
 	{/* With no script, every card shows and no control does. */}
 	<noscript slot="head">
 		<style is:inline>

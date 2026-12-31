@@ -41,7 +41,12 @@
 	"observability": {
 		"enabled": true
 	},
-	// Every key above is inheritable, so each environment only sets what differs.
+	// The document that `/explore/` draws, which `explore.yml` writes each day. It has no
+	// ID because the first deploy makes the namespace `console-explore`, and each later
+	// deploy keeps it. Bindings are not inheritable, and the `dev` environment has none.
+	// https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning
+	"kv_namespaces": [{ "binding": "EXPLORE" }],
+	// Every key above but `kv_namespaces` is inheritable, so each environment only sets what differs.
 	// Environment variables are not inheritable and must be set for each environment.
 	// https://developers.cloudflare.com/workers/wrangler/environments/
 	// The OAuth settings are feature flags, not credentials.
@@ -63,6 +68,7 @@
 					"custom_domain": true
 				}
 			],
+			"kv_namespaces": [],
 			// The OAuth settings are feature flags, not credentials.
 			"vars": {
 				"BENCHER_API_URL": "https://dev.api.bencher.dev",

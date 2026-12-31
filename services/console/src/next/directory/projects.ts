@@ -27,6 +27,11 @@ export interface Project {
 		/** It has a clear background, so it stands on a light tile in both themes. */
 		tile?: true;
 	};
+	/**
+	 * What shows that the project runs Bencher, where the workflows in its
+	 * repository do not: its runs alone, so it stays longer without one.
+	 */
+	evidence?: "runs";
 }
 
 /** The open source projects on Explore. */
@@ -40,6 +45,7 @@ export const PROJECTS: readonly Project[] = [
 		query:
 			"?branches=595859eb-071c-48e9-97cf-195e0a3d6ed1&testbeds=02dcb8ad-6873-494c-aabc-9a6237601308&benchmarks=196480c8-64d1-4768-a3e2-ac3c5f75a26e,b422ed57-2b09-474b-a85f-2d71ba7ca46b&measures=63dafffb-98c4-4c27-ba43-7112cae627fc&metrics=value&window=12w",
 		picture: { file: "git.webp", tile: true },
+		evidence: "runs",
 	},
 	{
 		slug: "servo",
@@ -87,6 +93,7 @@ export const PROJECTS: readonly Project[] = [
 		query:
 			"?branches=28fae530-2b53-4482-acd4-47e16030d54f&testbeds=62ed31c3-8a58-479c-b828-52521ed67bee&benchmarks=8b725b7b-2987-4ff6-b8e0-7add776b46cc,1acbca6b-715c-4238-b1c1-0f5f8b93e02f,046c2a6e-b313-42b9-b5a9-b0254f71bd4d&measures=013468de-9c37-4605-b363-aebbbf63268d&metrics=value&window=92d",
 		picture: { file: "rustls.webp", tile: true },
+		evidence: "runs",
 	},
 	{
 		slug: "conda-tdj8rt90",
@@ -96,6 +103,7 @@ export const PROJECTS: readonly Project[] = [
 		query:
 			"?branches=67634f05-6858-4e0b-8c77-9222afaa78a3&testbeds=01a1e563-8c17-748a-8912-97748f982142&benchmarks=01a23216-0863-7028-8c4c-c86af6f1cabc&parameters={%22subcommand%22:%22update%22}&measures=d40e34c0-83a2-4f3e-926c-3f5870705694&metrics=median&window=92d",
 		picture: { file: "conda.webp", tile: true },
+		evidence: "runs",
 	},
 	{
 		slug: "libtorrent",
@@ -321,6 +329,7 @@ export const PROJECTS: readonly Project[] = [
 		query:
 			"?branches=33ef1617-322b-454a-bf3f-b3d04e3c7558&testbeds=64e77684-ceb1-4eba-8e0b-f81f0864a608&benchmarks=58c2071b-67bc-421b-83f2-d896eb52b712,e35dfc29-bfef-432d-b167-060dbbfc42ab,5c3149ba-cfc8-41dd-93a4-5956036a714a&measures=76ecf81a-972d-4e1a-8e80-a052f2cbaf74&metrics=value&window=92d",
 		picture: { file: "cowsql.webp" },
+		evidence: "runs",
 	},
 	{
 		slug: "hathor-core",
@@ -366,5 +375,6 @@ export const PROJECTS: readonly Project[] = [
 		query:
 			"?branches=119ef9d7-20ad-4dcc-8568-02c4f2346ead&testbeds=565a4607-8502-4561-b990-cb89bf1ae04e&benchmarks=f5bd20f3-bca0-42d7-be45-547af8f4c371,01a0b06b-88d9-7683-85b4-f6c1584baff0,ccfaa60d-2743-4bfc-9716-c6c8b388e996,01a0b06b-88da-7fa1-8e28-124173d72b00,7400b946-bfdd-4be7-8812-7c65c974496d,01a0b06b-88d7-7760-8a42-69d377b56027,4337b40e-6696-44ad-a253-c28dda3241aa,01a0b06b-88d8-7521-aaba-355d32c1f56e&measures=fd668f25-dee7-4693-8b49-0f15f3b0d1d2&metrics=value&window=12w",
 		picture: { file: "c2sm.webp", tile: true },
+		evidence: "runs",
 	},
 ];

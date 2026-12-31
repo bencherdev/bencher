@@ -1,0 +1,41 @@
+name: Refresh Explore
+
+# Reads each project on https://bencher.dev/explore/ from GitHub and Bencher Cloud,
+# and writes them to the Workers KV namespace that the page draws.
+# It fails after it writes when a project did not answer or left the page, so that a person looks.
+on:
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refresh-explore
+  cancel-in-progress: false
+
+jobs:
+  refresh_explore:
+    name: Refresh Explore
+    if: ${{ github.repository == 'bencherdev/bencher' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # What production runs, so the job writes the document that its page can read.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+        with:
+          working-directory: ./services/console
+      - name: Refresh Explore
+        working-directory: ./services/console
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BENCHER_API_KEY: ${{ secrets.EXPLORE_BENCHER_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.EXPLORE_CLOUDFLARE_API_TOKEN }}
+        run: npm run explore -- --cloud

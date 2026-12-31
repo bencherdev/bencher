@@ -6,9 +6,17 @@ import { withThrough } from "../plot/iterations";
 import { lineNames } from "../plot/key";
 import { lineStyles } from "../plot/series";
 import { decodeQuery } from "../query/query";
-import { type ExploreDocument, type Point, READ, type Read } from "./document";
+import {
+	type ExploreDocument,
+	type Point,
+	READ,
+	type Read,
+	readDocument,
+} from "./document";
 import { thinned } from "./points";
 import type { Project } from "./projects";
+import { answerOf, reasonOf, Unread } from "./request";
+import { runsBencher } from "./workflows";
 
 export interface Sources {
 	fetch: typeof fetch;
@@ -22,6 +30,8 @@ export interface Sources {
 
 export interface Refreshed {
 	document: ExploreDocument;
+	/** Each project that stopped running Bencher, or whose plot is empty: it leaves the page until a refresh finds otherwise. */
+	removed: Notice[];
 	/** Each project that did not answer: it keeps what `previous` has of it. */
 	failures: Notice[];
 	/** Each project whose plot lost a line since `previous`. */
@@ -33,22 +43,18 @@ interface Notice {
 	reason: string;
 }
 
-/**
- * A failure in words of this module's own. Only its message is ever a reason:
- * another error's can quote a request's header, and so its token.
- */
-class Unread extends Error {}
-
-const reasonOf = (error: unknown) => {
-	if (error instanceof Unread) {
-		return error.message;
-	}
-	return error instanceof Error ? error.name : "Unknown error";
-};
-
 /** The projects that the API is asked about at once. */
 const AT_ONCE = 4;
-const TIMEOUT = 60_000;
+/** The repositories that 1 request asks for: GitHub gives up on a request that takes 10 seconds. */
+const REPOSITORIES = 10;
+/** The most listed projects that 1 refresh may take from the page. */
+const MAX_LOST = 3;
+
+const DAY = 86_400;
+/** The days with no run after which a project whose workflows do not run Bencher leaves the page. */
+const QUIET_DAYS = 7;
+/** The same for a project that only its runs speak for. */
+const EVIDENCE_QUIET_DAYS = 60;
 
 /** Reads each project anew, over what the last refresh read. */
 export const refresh = async (
@@ -57,15 +63,16 @@ export const refresh = async (
 	sources: Sources,
 ): Promise<Refreshed> => {
 	const had = new Map(previous.projects.map((read) => [read.slug, read]));
-	const github = readGitHub(projects, sources);
+	const github = gitHubReader(projects, sources);
+	const removed: Notice[] = [];
 	const failures: Notice[] = [];
 	const warnings: Notice[] = [];
 	const readProject = async (project: Project): Promise<Read[]> => {
 		const { slug, title, query } = project;
 		const last = had.get(slug);
 		try {
-			const [repository, lines, runs] = await Promise.all([
-				github.then((read) => read(project)),
+			const [{ bencher, ...repository }, lines, runs] = await Promise.all([
+				github(project),
 				readLines(project, sources),
 				readRuns(project, last, sources),
 			]);
@@ -75,6 +82,13 @@ export const refresh = async (
 				runs.lastRun,
 				...lines.flatMap(({ points }) => points.map(([time]) => time)),
 			);
+			const quiet =
+				sources.bencherKey === undefined ? 0 : inSeconds(sources.now) - lastRun;
+			const reason = removalOf(project, bencher, lines, quiet);
+			if (reason) {
+				removed.push({ slug, reason });
+				return [];
+			}
 			const { data, error } = READ.safeParse({
 				slug,
 				...repository,
@@ -109,23 +123,86 @@ export const refresh = async (
 			}
 		}),
 	);
-	return { document: { projects: read.flat() }, failures, warnings };
+	return { document: { projects: read.flat() }, removed, failures, warnings };
 };
 
-type Repository = Pick<Read, "stars" | "description" | "language" | "topics">;
+/** Why a project leaves the page, if it does. */
+const removalOf = (
+	{ evidence }: Project,
+	bencher: boolean,
+	lines: Read["plot"]["lines"],
+	/** How long ago its last run was, in seconds, or 0 where no key can read it. */
+	quiet: number,
+): string | undefined => {
+	if (!lines.some(({ points }) => points.length > 1)) {
+		return "No line of its plot has 2 points";
+	}
+	if (evidence === "runs") {
+		return quiet >= EVIDENCE_QUIET_DAYS * DAY
+			? `It had no run for ${EVIDENCE_QUIET_DAYS} days`
+			: undefined;
+	}
+	return !bencher && quiet >= QUIET_DAYS * DAY
+		? `None of its workflows runs Bencher, and it had no run for ${QUIET_DAYS} days`
+		: undefined;
+};
 
-/** Every repository in 1 request, then each by its project. */
+/**
+ * Why a refresh must not take the place of the last document, if it must not:
+ * the page could not draw it, or too many projects are gone at once. A project
+ * that the list dropped is not one of them.
+ */
+export const faultOf = (
+	text: string,
+	previous: ExploreDocument,
+	projects: readonly Project[],
+): string | undefined => {
+	const next = readDocument(text);
+	if (!next) {
+		return "It holds no project, or does not match its schema";
+	}
+	const kept = new Set(next.projects.map(({ slug }) => slug));
+	const listed = new Set(projects.map(({ slug }) => slug));
+	const lost = previous.projects
+		.map(({ slug }) => slug)
+		.filter((slug) => listed.has(slug) && !kept.has(slug));
+	return lost.length > MAX_LOST
+		? `It loses ${lost.length} projects at once: ${lost.join(", ")}`
+		: undefined;
+};
+
+interface Repository
+	extends Pick<Read, "stars" | "description" | "language" | "topics"> {
+	/** Whether one of its workflows runs Bencher; false where the list says that only its runs can tell. */
+	bencher: boolean;
+}
+
+/** Each project's repository, some to a request, which the first project to need it sends. */
+const gitHubReader = (projects: readonly Project[], sources: Sources) => {
+	const sent: ReturnType<typeof readGitHub>[] = [];
+	return async (project: Project): Promise<Repository> => {
+		const at = Math.floor(projects.indexOf(project) / REPOSITORIES);
+		sent[at] ??= readGitHub(
+			projects.slice(at * REPOSITORIES, (at + 1) * REPOSITORIES),
+			sources,
+		);
+		return (await sent[at])(project);
+	};
+};
+
+/** The repositories in 1 request, then each by its project. */
 const readGitHub = async (
 	projects: readonly Project[],
 	{ fetch, githubToken }: Sources,
 ): Promise<(project: Project) => Repository> => {
-	const fields = projects.map(({ repository }, index) => {
+	const fields = projects.map(({ repository, evidence }, index) => {
 		const [owner, name] = repository.split("/");
 		return `r${index}: repository(owner: "${owner}", name: "${name}") {
 			stargazerCount
 			description
 			primaryLanguage { name }
 			repositoryTopics(first: 20) { nodes { topic { name } } }
+			${evidence === "runs" ? "" : WORKFLOWS}
 		}`;
 	});
 	const { data } = await answerOf<{
@@ -135,7 +212,7 @@ const readGitHub = async (
 		headers: { Authorization: `Bearer ${githubToken}` },
 		body: JSON.stringify({ query: `{ ${fields.join("\n")} }` }),
 	});
-	return ({ repository, description }) => {
+	return ({ repository, description, evidence }) => {
 		const at = projects.findIndex((each) => each.repository === repository);
 		const found = data?.[`r${at}`];
 		if (!found) {
@@ -146,8 +223,34 @@ const readGitHub = async (
 			description: description ?? plain(found.description ?? ""),
 			language: found.primaryLanguage?.name ?? "",
 			topics: found.repositoryTopics.nodes.map(({ topic }) => topic.name),
+			bencher:
+				evidence !== "runs" &&
+				workflowsOf(repository, found.workflows).some(runsBencher),
 		};
 	};
+};
+
+const WORKFLOWS = `workflows: object(expression: "HEAD:.github/workflows") {
+	... on Tree { entries { name object { ... on Blob { text isTruncated } } } }
+}`;
+
+/** The text of each workflow. With none, or with one in part, GitHub did not answer. */
+const workflowsOf = (
+	repository: string,
+	workflows: GitHubRepository["workflows"],
+): string[] => {
+	const files = (workflows?.entries ?? []).filter(({ name }) =>
+		/\.ya?ml$/.test(name),
+	);
+	const texts = files.flatMap(({ object }) =>
+		typeof object?.text === "string" && !object.isTruncated
+			? [object.text]
+			: [],
+	);
+	if (texts.length === 0 || texts.length < files.length) {
+		throw new Unread(`GitHub did not give the workflows of ${repository}`);
+	}
+	return texts;
 };
 
 interface GitHubRepository {
@@ -155,6 +258,12 @@ interface GitHubRepository {
 	description: string | null;
 	primaryLanguage: { name: string } | null;
 	repositoryTopics: { nodes: { topic: { name: string } }[] };
+	workflows?: {
+		entries?: {
+			name: string;
+			object: { text?: string | null; isTruncated?: boolean } | null;
+		}[];
+	} | null;
 }
 
 /** A description without its emoji and `:shortcodes:`, its words 1 space apart. */
@@ -180,7 +289,7 @@ const readLines = async (
 	const { x, lines, measures } = withThrough(plotData(perf));
 	const { names } = lineNames(lines, measures);
 	const styles = lineStyles(lines, "single");
-	const drawn = lines.flatMap(({ y, through }, index) => {
+	return lines.flatMap(({ y, through }, index) => {
 		const points = (through ?? y).flatMap((value, at): Point[] =>
 			value === null ? [] : [[inSeconds(x[at] as number), rounded(value)]],
 		);
@@ -194,10 +303,6 @@ const readLines = async (
 					},
 				];
 	});
-	if (drawn.length === 0) {
-		throw new Unread("No line of its plot has a point");
-	}
-	return drawn;
 };
 
 /** The number of runs that the Runs page counts, and when the last report of the newest ended. */
@@ -226,29 +331,6 @@ const readRuns = async (
 
 const projectUrl = (slug: string) =>
 	`${BENCHER_CLOUD_API_URL}/v0/console/projects/${slug}`;
-
-/** What a request answers with; a refusal is an error. */
-const answerOf = async <T>(
-	fetch: Sources["fetch"],
-	url: string,
-	init: RequestInit = {},
-): Promise<T> => {
-	const { pathname } = new URL(url);
-	try {
-		const response = await fetch(url, {
-			...init,
-			signal: AbortSignal.timeout(TIMEOUT),
-		});
-		if (!response.ok) {
-			throw new Unread(`${pathname} answered ${response.status}`);
-		}
-		return await response.json();
-	} catch (error) {
-		throw error instanceof Unread
-			? error
-			: new Unread(`${pathname} did not answer: ${reasonOf(error)}`);
-	}
-};
 
 const inSeconds = (milliseconds: number) => Math.round(milliseconds / 1_000);
 

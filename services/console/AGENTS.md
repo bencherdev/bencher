@@ -112,10 +112,10 @@ Use Node 26.13.0 or later: 26.5.0 to 26.12.0 read some JSON object keys wrongly,
 npm run built
 ```
 
-Run it after any console build, and after any change to the docs: `built/*.built.ts` reads every page in `dist/client`
+Run it after a Cloudflare build (`npm run cloudflare`), and after any change to the docs: `built/*.built.ts` reads every page in `dist/client`
 for broken links and anchors, old paths that land nowhere, twins and indexes that lost something, raw Markdown,
 and a script or stylesheet of another origin without its hash.
-CI runs it on the Cloudflare build, before it uploads it. `e2e/docs-*.e2e.ts` keeps what needs the server or a browser.
+CI runs it on the Cloudflare build, before it uploads it. On a Node build, only `explore.built.ts` fails, since it starts the Worker. `e2e/docs-*.e2e.ts` keeps what needs the server or a browser.
 
 ### End to end
 
@@ -256,11 +256,18 @@ Explore is the public page on the design system that is not a docs page:
 footer, whose links it shares with the classic footer
 (`src/components/site/footer.ts`). Its cards are `src/next/directory/`; the
 console's own Explore is `src/next/explore/`. A person edits the list,
-`projects.ts`, and `npm run explore` reads the rest from GitHub and Bencher
-Cloud into `document.json`, which the page draws. It needs `GH_TOKEN`, and
-`BENCHER_API_KEY` to read the number of runs; without the key, each project
-keeps the number it had, and a new project gets no card. Commit the document
-with the list: a test fails when they differ.
+`projects.ts`, and a refresh reads the rest from GitHub and Bencher Cloud. The
+page is drawn for each request, from what the last refresh wrote to Workers KV
+in production, and from the repository's copy, `document.json`, on the dev site,
+on Node, and wherever Workers KV gives no document that matches the schema.
+`.github/workflows/explore.yml` runs the refresh each day from `main`, so a new
+project shows after the next one. It fails after it writes when a project did
+not answer, or left the page since it stopped running Bencher or its plot is
+empty: take that project off the list or give it another plot.
+`npm run explore` refreshes the repository's copy by hand. It needs `GH_TOKEN`,
+and `BENCHER_API_KEY` to read the number of runs; without the key, each project
+keeps the number it had, no project leaves for its last run, and a new project
+gets no card.
 
 Every docs page (each section's pages, the API reference, and the docs home)
 is drawn by `src/next/docs/DocsShell.astro`, a written page through
@@ -394,6 +401,19 @@ Both deploy jobs also stop before the deploy when the Worker has no
 honors no session that a relay without the secret passes on. A new environment
 needs the secret, and its Worker, before its first deploy from CI.
 
+The binding `EXPLORE` in `wrangler.jsonc` has no ID: the first production deploy
+makes the Workers KV namespace `console-explore`, and each later one keeps it.
+So `CLOUDFLARE_API_TOKEN` needs Workers KV Storage Edit, or that first deploy
+fails. A deploy finds the namespace by the binding of the one before it. When that
+one has none, since it was of a commit from before the binding, or since the first
+deploy made the namespace and then failed, each deploy fails, as the name is
+taken. Once the namespace is there, put its ID in the binding in `wrangler.jsonc`,
+and neither can happen.
+
+`<name>Runtime.ts` is a module's version for Node, and `<name>Runtime.cloudflare.ts`
+beside it the Worker's, which `src/next/build/runtime.mjs` lists and puts in its
+place where another module imports `./<name>Runtime`.
+
 `workerd` disallowing WebAssembly code generation (which Shiki needs) is why
 `prerenderEnvironment` is `"node"`.
 
@@ -472,7 +492,7 @@ which also reads a query's terms), and writes it beside the pages as a static
 file (`/_search/<lang>.json`), not into the server bundle, so a server only
 parses it. The server reads a locale's when it first searches it, from the
 Worker's assets on Bencher Cloud and from disk on Node
-(`src/next/docs/search/searchRuntime*.ts`, which the integration picks by
+(`src/next/docs/search/searchRuntime*.ts`, which the build picks by
 adapter), and holds it from then on: each is 5 to 8 MB of heap. The searches
 that arrive before it is parsed share one read of the file. On a Worker, only
 the request that made a promise can settle it, so a promise that requests share

@@ -15,8 +15,8 @@ export const READ = z.object({
 	language: z.string(),
 	topics: z.array(z.string()),
 	runs: z.int().positive(),
-	/** When it last ran, in seconds. */
-	lastRun: z.int().positive(),
+	/** When it last ran, in seconds, up to the last that a `Date` holds. */
+	lastRun: z.int().positive().max(8.64e12),
 	/** With the title and the query that its lines were read by, so a card never draws one plot and links to another. */
 	plot: z.object({
 		title: z.string(),
@@ -35,7 +35,10 @@ export const READ = z.object({
 });
 
 /** What a refresh reads for the page. */
-export const DOCUMENT = z.object({ projects: z.array(READ) });
+export const DOCUMENT = z.object({ projects: z.array(READ).min(1) });
+
+/** Where Workers KV holds it. */
+export const DOCUMENT_KEY = "document";
 
 export type Point = z.infer<typeof POINT>;
 export type Read = z.infer<typeof READ>;
