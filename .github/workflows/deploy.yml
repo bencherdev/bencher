@@ -36,6 +36,10 @@ concurrency:
   group: ${{ inputs.deploy-prod && 'deploy-prod' || 'deploy-dev' }}
   cancel-in-progress: false
 
+# The caller grants more. A job that needs more than this names it.
+permissions:
+  contents: read
+
 env:
   GITHUB_REGISTRY: ghcr.io
   API_DOCKER_IMAGE: bencher-api
@@ -46,6 +50,9 @@ jobs:
   deploy_api_fly_dev:
     name: Deploy API to Fly.io Dev
     if: ${{ inputs.deploy-dev }}
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -173,6 +180,9 @@ jobs:
   deploy_api_fly_test:
     name: Deploy API to Fly.io Test
     if: ${{ inputs.deploy-test }}
+    permissions:
+      contents: read
+      packages: read
     # Devel and cloud share this target, so the newer deploy waits.
     concurrency:
       group: deploy-test
@@ -211,11 +221,14 @@ jobs:
     name: Deploy API to Fly.io Prod
     if: ${{ inputs.deploy-prod }}
     needs: deploy_api_fly_test
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] the prod deploy rebases main onto cloud and pushes, so it needs the persisted GITHUB_TOKEN
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -232,15 +245,6 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.toml --wait-timeout 3600
-      - name: Rebase main on cloud
-        run: |
-          set -euo pipefail
-          git config --global user.name "Bencher"
-          git config --global user.email "git@bencher.dev"
-          git fetch origin cloud main
-          git checkout main
-          git rebase origin/cloud
-          git push
 
   deploy_console_cloudflare_prod:
     name: Deploy Console UI to Cloudflare Prod
@@ -284,6 +288,39 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx wrangler deploy --env ""
+
+  # `main` holds the GitHub Action and the agent plugin, which lead to the pages and install scripts of the console.
+  # So it moves only once the console is out. It does not wait for the test.
+  rebase_main_prod:
+    name: Rebase main on cloud
+    if: ${{ inputs.deploy-prod }}
+    needs: deploy_console_cloudflare_prod
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] this job rebases main onto cloud and pushes, so it needs the persisted GITHUB_TOKEN
+        with:
+          fetch-depth: 0
+      - name: Rebase main on cloud
+        run: |
+          set -euo pipefail
+          git config --global user.name "Bencher"
+          git config --global user.email "git@bencher.dev"
+          git fetch origin main
+          git checkout main
+          git rebase "$GITHUB_SHA"
+          git push
+
+  test_console_cloudflare_prod:
+    name: Test Console UI on Cloudflare Prod
+    if: ${{ inputs.deploy-prod }}
+    needs: deploy_console_cloudflare_prod
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         with:
           mold-version: ${{ inputs.mold-version }}
