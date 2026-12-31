@@ -7,7 +7,8 @@ use bencher_json::{
     project::report::{ReportWarningAction, ReportWarningResource},
 };
 use futures_util::TryStreamExt as _;
-use reqwest::ClientBuilder;
+use progenitor_client::{ClientHooks, ClientInfo as _, OperationInfo};
+use reqwest::{ClientBuilder, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::time::{Duration, sleep};
 
@@ -81,8 +82,14 @@ pub enum ClientError {
     #[error("Custom error: {0}")]
     Custom(String),
 
-    #[error("Failed to send after {0} attempts")]
+    #[error("Failed to send (attempts: {0})")]
     SendTimeout(usize),
+    #[error(
+        "Failed to send (attempts: {attempts}). The last answer, {status}, was not a Bencher API error."
+    )]
+    ProxyResponse { attempts: usize, status: StatusCode },
+    #[error("Request failed. The answer, {0}, was not a Bencher API error.")]
+    ProxyRefusal(StatusCode),
 }
 
 impl BencherClient {
@@ -277,8 +284,8 @@ impl BencherClient {
         let max_attempts = attempts.saturating_sub(1);
         let mut retry_after = self.retry_after.min(self.max_retry_after);
         let log_attempts = self.log || self.log_attempts;
-        // The server's answer to the last attempt, when it answered, which is returned once the
-        // attempts run out, so its code and its error ID reach the caller.
+        // The answer to the last attempt, when there was one, which is returned once the attempts
+        // run out, so the server's code and error ID, or the proxy's status, reach the caller.
         let mut last_error = None;
 
         #[expect(
@@ -289,13 +296,23 @@ impl BencherClient {
             let err = match sender(client.clone()).await {
                 Ok(response_value) => return Ok(Ok(response_value.into_inner())),
                 Err(codegen::Error::CommunicationError(e)) => {
-                    last_error = None;
+                    last_error = if let Some(status) = e.status() {
+                        if !is_gateway_error(status) {
+                            return Err(ClientError::ProxyRefusal(status));
+                        }
+                        Some(ClientError::ProxyResponse {
+                            attempts: attempt + 1,
+                            status,
+                        })
+                    } else {
+                        None
+                    };
                     e.to_string()
                 },
                 Err(codegen::Error::ErrorResponse(e)) if is_sent_again(&e) => {
                     let response = ErrorResponse::from_response(e);
                     let err = format!("{}: {}", response.status, response.message);
-                    last_error = Some(response);
+                    last_error = Some(ClientError::ErrorResponse(Box::new(response)));
                     err
                 },
                 Err(err) => return Ok(Err(err)),
@@ -313,11 +330,7 @@ impl BencherClient {
             }
         }
 
-        Err(
-            last_error.map_or(ClientError::SendTimeout(attempts), |response| {
-                ClientError::ErrorResponse(Box::new(response))
-            }),
-        )
+        Err(last_error.unwrap_or(ClientError::SendTimeout(attempts)))
     }
 
     fn final_error(&self, err: codegen::Error<codegen::types::Error>) -> ClientError {
@@ -460,9 +473,34 @@ impl BencherClient {
     }
 }
 
+impl ClientHooks for codegen::Client {
+    /// Sends the request, and turns an error that is not the API's into one with its status, which
+    /// the generated client drops when it cannot read the body.
+    async fn exec(
+        &self,
+        request: reqwest::Request,
+        _info: &OperationInfo,
+    ) -> reqwest::Result<reqwest::Response> {
+        let response = self.client().execute(request).await?;
+        let Err(proxy_error) = response.error_for_status_ref() else {
+            return Ok(response);
+        };
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.bytes().await.unwrap_or_default();
+        if serde_json::from_slice::<codegen::types::Error>(&body).is_err() {
+            return Err(proxy_error);
+        }
+        let mut api_error = http::Response::new(body);
+        *api_error.status_mut() = status;
+        *api_error.headers_mut() = headers;
+        Ok(api_error.into())
+    }
+}
+
 #[derive(Debug)]
 pub struct ErrorResponse {
-    pub status: reqwest::StatusCode,
+    pub status: StatusCode,
     pub headers: reqwest::header::HeaderMap,
     pub request_id: String,
     pub error_code: Option<String>,
@@ -665,6 +703,14 @@ fn is_sent_again(error: &progenitor_client::ResponseValue<codegen::types::Error>
     error.status().is_server_error() || code == Some(ErrorCode::UploadStalled)
 }
 
+/// Whether a proxy answers with the status for a server that it got no answer from.
+fn is_gateway_error(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
 /// The error of a route that answers with a stream of bytes, whose error the generated client
 /// leaves unread, with the error read as every other route's is.
 async fn read_error(
@@ -779,27 +825,39 @@ mod tests {
 mod test_send {
     use std::net::Ipv4Addr;
 
+    use bencher_json::{JsonApiVersion, ProjectResourceId, ProjectUuid, ReportUuid};
+    use futures_util::TryStreamExt as _;
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
         net::{TcpListener, TcpSocket},
     };
 
-    use super::{BencherClient, ClientError};
+    use super::{BencherClient, ClientError, codegen};
 
     /// A server that gives each request the next of the `answers`, at the URL it returns.
     async fn server(answers: Vec<(&'static str, &'static str)>) -> url::Url {
+        let answers = answers
+            .into_iter()
+            .map(|(status, body)| answer(status, body, body.len()));
+        raw_server(answers.collect()).await
+    }
+
+    /// An answer that declares a body of `length` bytes.
+    fn answer(status: &str, body: &str, length: usize) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+        )
+    }
+
+    async fn raw_server(answers: Vec<String>) -> url::Url {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            for (status, body) in answers {
+            for answer in answers {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut request = [0; 4096];
                 let _read = stream.read(&mut request).await;
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _written = stream.write_all(response.as_bytes()).await;
+                let _written = stream.write_all(answer.as_bytes()).await;
             }
         });
         format!("http://{addr}").parse().unwrap()
@@ -814,26 +872,35 @@ mod test_send {
     }
 
     // Kills a client that turns the server's last 5xx into a send timeout, which drops the
-    // API's code and the error ID in its message.
+    // API's code and the error ID in its message, and one that loses the status or the headers of
+    // an error whose body it reads to tell the API's from a proxy's.
     #[tokio::test]
-    async fn server_errors_keep_the_last_response() {
-        let host = server(vec![(
+    async fn api_errors_keep_the_last_response() {
+        for status in [
+            "404 Not Found",
             "500 Internal Server Error",
-            r#"{"request_id":"request","error_code":"internal_error","message":"Internal Server Error\nError ID: 1234"}"#,
-        )])
-        .await;
-        let err = client(host)
-            .send(|client| async move { client.server_version_get().send().await })
-            .await
-            .unwrap_err();
-        let ClientError::ErrorResponse(response) = err else {
-            panic!("{err}");
-        };
-        assert_eq!(response.error_code.as_deref(), Some("internal_error"));
-        assert!(
-            response.to_string().contains("Error ID: 1234"),
-            "{response}"
-        );
+            "503 Service Unavailable",
+        ] {
+            let host = server(vec![(
+                status,
+                r#"{"request_id":"request","error_code":"internal_error","message":"Internal Server Error\nError ID: 1234"}"#,
+            )])
+            .await;
+            let err = client(host)
+                .send(|client| async move { client.server_version_get().send().await })
+                .await
+                .unwrap_err();
+            let ClientError::ErrorResponse(response) = err else {
+                panic!("{err}");
+            };
+            assert_eq!(response.status.to_string(), status);
+            assert!(response.headers.contains_key("content-type"), "{response}");
+            assert_eq!(response.error_code.as_deref(), Some("internal_error"));
+            assert!(
+                response.to_string().contains("Error ID: 1234"),
+                "{response}"
+            );
+        }
     }
 
     // Kills a client that gives up on a server that is busy or on a body that stalled, and one that
@@ -871,6 +938,188 @@ mod test_send {
                 .send(|client| async move { client.server_version_get().send().await })
                 .await;
             assert_eq!(sent.is_ok(), is_sent_again, "{error}: {sent:?}");
+        }
+    }
+
+    const FORBIDDEN: &str = r#"{"message":"Forbidden"}"#;
+    /// The errors of a proxy, and whether each stands for an API that did not answer.
+    const PROXY_ERRORS: [(&str, &str, bool); 13] = [
+        ("503 Service Unavailable", "", true),
+        ("502 Bad Gateway", "<html>502 Bad Gateway</html>", true),
+        (
+            "504 Gateway Timeout",
+            r#"{"message":"Endpoint request timed out"}"#,
+            true,
+        ),
+        ("401 Unauthorized", FORBIDDEN, false),
+        ("403 Forbidden", FORBIDDEN, false),
+        ("404 Not Found", FORBIDDEN, false),
+        ("404 Not Found", "<html>404 Not Found</html>", false),
+        ("408 Request Timeout", "", false),
+        ("429 Too Many Requests", FORBIDDEN, false),
+        ("500 Internal Server Error", FORBIDDEN, false),
+        ("500 Internal Server Error", "", false),
+        ("501 Not Implemented", "", false),
+        ("521 <unknown status code>", "error code: 521", false),
+    ];
+
+    // Kills a client that gives up when a proxy answers for an API that is away, one that sends
+    // again for any other error of a proxy, and one that takes such an error for the answer.
+    #[tokio::test]
+    async fn requests_are_sent_again_when_a_proxy_answers_for_the_api() {
+        let version = serde_json::json!({"version": "1.2.3"});
+        for (status, body, is_sent_again) in PROXY_ERRORS {
+            for (request, sent) in send_each(status, body, &version).await {
+                let expected = if is_sent_again {
+                    Ok(version.clone())
+                } else {
+                    Err(format!(
+                        "Request failed. The answer, {status}, was not a Bencher API error."
+                    ))
+                };
+                assert_eq!(
+                    sent.map_err(|err| err.to_string()),
+                    expected,
+                    "{request}: {status}: {body}"
+                );
+            }
+        }
+    }
+
+    /// What each way to send gets from a server that answers with the error, and then with `json`.
+    async fn send_each(
+        status: &'static str,
+        body: &'static str,
+        json: &serde_json::Value,
+    ) -> [(&'static str, Result<serde_json::Value, ClientError>); 4] {
+        let connect = async || {
+            let ok = json.to_string();
+            let host = raw_server(vec![
+                answer(status, body, body.len()),
+                answer("200 OK", &ok, ok.len()),
+            ])
+            .await;
+            client(host)
+                .into_builder()
+                .attempts(2)
+                .retry_after(0)
+                .build()
+        };
+        let run: codegen::types::JsonNewRun = serde_json::from_value(serde_json::json!({
+            "branch": "main",
+            "testbed": "localhost",
+            "start_time": "2024-01-01T00:00:00Z",
+            "end_time": "2024-01-01T00:01:00Z",
+            "results": [],
+        }))
+        .unwrap();
+
+        let untyped = connect()
+            .await
+            .send(|client| async move { client.server_version_get().send().await })
+            .await;
+        let typed = connect()
+            .await
+            .send_with(|client| async move { client.server_version_get().send().await })
+            .await
+            .map(|version: JsonApiVersion| serde_json::json!(version));
+        let new_run = connect()
+            .await
+            .send(|client| {
+                let run = run.clone();
+                async move { client.run_post().body(run).send().await }
+            })
+            .await;
+        let download = connect()
+            .await
+            .send_stream(|client| async move {
+                client
+                    .proj_artifact_get()
+                    .project(ProjectResourceId::Uuid(ProjectUuid::new()))
+                    .report(ReportUuid::new())
+                    .artifact(codegen::types::ArtifactUuid(uuid::Uuid::new_v4()))
+                    .send()
+                    .await
+            })
+            .await;
+        let download = match download {
+            Ok(stream) => {
+                let chunks: Vec<_> = stream.into_inner().try_collect().await.unwrap();
+                Ok(serde_json::from_slice(&chunks.concat()).unwrap())
+            },
+            Err(err) => Err(err),
+        };
+        [
+            ("send", untyped),
+            ("send_with", typed),
+            ("run", new_run),
+            ("send_stream", download),
+        ]
+    }
+
+    // Kills a client that sends again for a page in place of the answer, or that takes it for one.
+    #[tokio::test]
+    async fn a_page_with_a_good_status_is_no_answer() {
+        let host = server(vec![
+            ("200 OK", "<html>Sign in</html>"),
+            ("200 OK", r#"{"version":"1.2.3"}"#),
+        ])
+        .await;
+        let err = client(host)
+            .into_builder()
+            .attempts(2)
+            .retry_after(0)
+            .build()
+            .send(|client| async move { client.server_version_get().send().await })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ClientError::InvalidResponsePayload(_)),
+            "{err}"
+        );
+    }
+
+    // Kills a client that gives up when the proxy's own body stops part way.
+    #[tokio::test]
+    async fn requests_are_sent_again_when_a_proxys_answer_is_cut() {
+        let body = r#"{"version":"1.2.3"}"#;
+        let host = raw_server(vec![
+            answer("502 Bad Gateway", "<html>", 1024),
+            answer("200 OK", body, body.len()),
+        ])
+        .await;
+        client(host)
+            .into_builder()
+            .attempts(2)
+            .retry_after(0)
+            .build()
+            .send(|client| async move { client.server_version_get().send().await })
+            .await
+            .unwrap();
+    }
+
+    // Kills a client that hides the last status, also of an answer whose body is cut, or that says
+    // who sent an answer it could not read.
+    #[tokio::test]
+    async fn proxy_errors_are_named_when_the_attempts_run_out() {
+        for (body, length) in [("", 0), (r#"{"request_id":"request","#, 1024)] {
+            let host = raw_server(vec![
+                answer("502 Bad Gateway", "<html>", 6),
+                answer("503 Service Unavailable", body, length),
+            ])
+            .await;
+            let err = client(host)
+                .into_builder()
+                .attempts(2)
+                .retry_after(0)
+                .build()
+                .send(|client| async move { client.server_version_get().send().await })
+                .await
+                .unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "Failed to send (attempts: 2). The last answer, 503 Service Unavailable, was not a Bencher API error."
+            );
         }
     }
 

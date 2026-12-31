@@ -56,7 +56,9 @@ pub fn client_code(err: &ClientError) -> CliCode {
             .map_or(CliCode::Cli(CliErrorCode::ApiRefused), |code| {
                 CliCode::Api(code.code())
             }),
-        ClientError::SendTimeout(_) => CliCode::Cli(CliErrorCode::ApiUnreachable),
+        ClientError::SendTimeout(_) | ClientError::ProxyResponse { .. } => {
+            CliCode::Cli(CliErrorCode::ApiUnreachable)
+        },
         ClientError::InvalidRequest(_) => CliCode::Cli(CliErrorCode::ArgumentsInvalid),
         ClientError::DeserializeResponse(_)
         | ClientError::InvalidUpgrade(_)
@@ -65,7 +67,8 @@ pub fn client_code(err: &ClientError) -> CliCode {
         | ClientError::InvalidResponsePayload(_)
         | ClientError::UnexpectedResponseOkStrict(_)
         | ClientError::UnexpectedResponseOk(_)
-        | ClientError::UnexpectedResponseErr(_) => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
+        | ClientError::UnexpectedResponseErr(_)
+        | ClientError::ProxyRefusal(_) => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
         ClientError::NoHost
         | ClientError::HeaderValue(_)
         | ClientError::BuildClient(_)
@@ -124,6 +127,17 @@ mod tests {
         assert_eq!(
             client_code(&ClientError::SendTimeout(3)),
             CliCode::Cli(CliErrorCode::ApiUnreachable)
+        );
+        assert_eq!(
+            client_code(&ClientError::ProxyResponse {
+                attempts: 3,
+                status: reqwest::StatusCode::BAD_GATEWAY,
+            }),
+            CliCode::Cli(CliErrorCode::ApiUnreachable)
+        );
+        assert_eq!(
+            client_code(&ClientError::ProxyRefusal(reqwest::StatusCode::FORBIDDEN)),
+            CliCode::Cli(CliErrorCode::ApiResponseInvalid)
         );
     }
 
