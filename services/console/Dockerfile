@@ -107,6 +107,7 @@ COPY services/api/groups.json /usr/src/bencher/services/api/groups.json
 COPY services/cli/cli.json /usr/src/bencher/services/cli/cli.json
 COPY lib/bencher_adapter/harnesses.json /usr/src/bencher/lib/bencher_adapter/harnesses.json
 COPY lib/bencher_json/errors.json /usr/src/bencher/lib/bencher_json/errors.json
+COPY lib/bencher_json/setup_prompt.txt /usr/src/bencher/lib/bencher_json/setup_prompt.txt
 COPY services/cli/templates/output /usr/src/bencher/services/cli/templates/output
 COPY services/runner/templates/output /usr/src/bencher/services/runner/templates/output
 COPY --from=wasm-builder /usr/src/bencher/lib/bencher_valid/pkg /usr/src/bencher/lib/bencher_valid/pkg

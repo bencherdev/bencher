@@ -27,7 +27,8 @@ use slog::Logger;
 
 use crate::{
     principal::{Caller, Challenge, ClientStyle, McpPrincipal, SignInReason, resource_metadata},
-    tools::{Anonymous, McpTool, error_result},
+    setup::next_step,
+    tools::{Anonymous, McpTool, error_result, error_result_with_next_step},
     ui,
 };
 
@@ -101,7 +102,8 @@ impl BencherMcp {
     /// An anonymous caller is asked to sign in on a `404` as well as a `401`, with text that never
     /// carries the tool's error, so a private project and a missing one answer alike.
     /// The docs are public, so a missing page says so, with no word of a credential.
-    fn tool_error(
+    /// A user with no project gets how to set one up, in place of the word on credentials.
+    async fn tool_error(
         &self,
         tool: McpTool,
         principal: &McpPrincipal,
@@ -120,6 +122,11 @@ impl BencherMcp {
                 reason: SignInReason::Required,
             };
             self.challenge(challenge, meta)
+        } else if error.status_code.is_client_error()
+            // A failed look for a next step leaves the tool's own error.
+            && let Ok(Some(next_step)) = next_step(&self.rqctx, principal.actor()).await
+        {
+            error_result_with_next_step(&error, &next_step)
         } else {
             error_result(&with_auth_hint(error))
         }
@@ -201,20 +208,16 @@ impl ServerHandler for BencherMcp {
             );
             return Ok(self
                 .tool_error(tool, principal, error, &context.meta)
+                .await
                 .into());
         }
 
         let arguments = serde_json::Value::Object(arguments.unwrap_or_default());
-        let call = tool.call(
-            &self.rqctx.log,
-            self.rqctx.context(),
-            principal.actor().clone(),
-            self.rqctx.request.headers(),
-            arguments,
-        );
-        let result = catch_tool_panic(&self.rqctx.log, tool, call)
-            .await?
-            .unwrap_or_else(|error| self.tool_error(tool, principal, error, &context.meta));
+        let call = tool.call(&self.rqctx, principal.actor().clone(), arguments);
+        let result = match catch_tool_panic(&self.rqctx.log, tool, call).await? {
+            Ok(result) => result,
+            Err(error) => self.tool_error(tool, principal, error, &context.meta).await,
+        };
         Ok(result.into())
     }
 

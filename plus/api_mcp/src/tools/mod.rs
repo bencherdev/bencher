@@ -10,7 +10,7 @@ use bencher_schema::{
     error::{ErrorCode, api_error},
     model::user::actor::ApiActor,
 };
-use dropshot::HttpError;
+use dropshot::{HttpError, RequestContext};
 use rmcp::model::{
     CallToolResult, ContentBlock, JsonObject, ListToolsResult, MetaObject, Tool, ToolAnnotations,
 };
@@ -21,7 +21,6 @@ use schemars::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use slog::Logger;
 use strum::IntoEnumIterator as _;
 
 const SECURITY_SCHEMES: &str = "securitySchemes";
@@ -354,18 +353,24 @@ impl McpTool {
     /// Run the tool, keeping a failure's status for the caller to decide how to answer it.
     pub async fn call(
         self,
-        log: &Logger,
-        context: &ApiContext,
+        rqctx: &RequestContext<ApiContext>,
         api_actor: ApiActor,
-        headers: &http::HeaderMap,
         arguments: Value,
     ) -> Result<CallToolResult, HttpError> {
+        let log = &rqctx.log;
+        let context = rqctx.context();
         // Each arm is boxed so this future stays small: inlining all of the
         // endpoint handler futures into one `match` overflows the compiler's
         // `Send` bound evaluation for the enclosing dropshot endpoint
         let future: ToolFuture = match self {
-            Self::SubmitRun => Box::pin(run::submit(log, context, api_actor, headers, arguments)),
-            Self::ListProjects => Box::pin(projects::list(context, &api_actor, arguments)),
+            Self::SubmitRun => Box::pin(run::submit(
+                log,
+                context,
+                api_actor,
+                rqctx.request.headers(),
+                arguments,
+            )),
+            Self::ListProjects => Box::pin(projects::list(rqctx, &api_actor, arguments)),
             Self::ViewProject => Box::pin(projects::view(context, &api_actor, arguments)),
             Self::ListReports => Box::pin(reports::list(log, context, &api_actor, arguments)),
             Self::CreateReport => Box::pin(reports::create(log, context, api_actor, arguments)),
@@ -608,15 +613,27 @@ struct ListOutput<T> {
 /// Map an `HttpError` to a tool error, exposing only the status code and the
 /// user-facing external message (never `internal_message`).
 pub fn error_result(err: &HttpError) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(error_text(err))])
+}
+
+/// [`error_result`] with what the caller does next below it.
+pub fn error_result_with_next_step(err: &HttpError, next_step: &str) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(format!(
+        "{error}\n\n{next_step}",
+        error = error_text(err)
+    ))])
+}
+
+fn error_text(err: &HttpError) -> String {
     let code = err
         .error_code
         .as_deref()
         .map_or_else(String::new, |code| format!("\nError Code: {code}"));
-    CallToolResult::error(vec![ContentBlock::text(format!(
+    format!(
         "{status}: {message}{code}",
         status = err.status_code.as_u16(),
         message = err.external_message,
-    ))])
+    )
 }
 
 #[cfg(test)]

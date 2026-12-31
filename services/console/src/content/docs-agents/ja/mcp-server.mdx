@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "ホスト型 MCP サーバーで AI エージェントやアシスタントを Bencher に接続し、ベンチマークデータの照会と結果の送信を行います"
 heading: "Bencher MCP の使い方"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-28T14:44:00Z"
+modified: "2026-12-31T04:30:00Z"
 sortOrder: 1
 ---
 
@@ -44,6 +44,8 @@ Claude Code は OAuth でサインインし、Bencher Self-Hosted サーバー�
 <McpClaudeCode />
 
 ツールがサインインを必要としたら、Claude Code で `/mcp` を実行し、ブラウザーの手順に従ってください。
+
+アカウントにプロジェクトがない場合、ツールは次のステップを返します。プロジェクトをセットアップするページと、コーディングエージェントに渡すプロンプトです。
 
 代わりに API キーで接続するには、`Authorization` ヘッダーで送信します:
 

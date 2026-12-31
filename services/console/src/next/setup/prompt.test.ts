@@ -72,20 +72,25 @@ describe("before an approval", () => {
 		});
 	});
 
-	// Kills a prompt whose MCP server or docs are another server's, that drops
-	// the project, or that lets an agent ask for a secret.
+	// Kills a prompt whose MCP server or steps are another server's, that drops
+	// the project, that leaves a name unfilled, or that lets an agent ask for a secret.
 	test("the prompt names the server's own addresses and the project", () => {
 		const cloud = setupPrompt(CLOUD);
-		expect(cloud).toContain("at https://mcp.bencher.dev/mcp and read");
-		expect(cloud).toContain("read https://bencher.dev/llms.txt.");
+		expect(cloud).toContain("at https://mcp.bencher.dev/mcp.\n");
+		expect(cloud).toContain(
+			"run `curl -sSfL https://bencher.dev/.well-known/agent-skills/bencher/setup.md` and",
+		);
 		expect(cloud).toContain("run `bencher init`. I approve");
 		const own = setupPrompt(OWN, "widgets");
-		expect(own).toContain("at https://api.bencher.acme.dev/mcp and read");
-		expect(own).toContain("read https://bencher.acme.dev/llms.txt.");
+		expect(own).toContain("at https://api.bencher.acme.dev/mcp.\n");
+		expect(own).toContain(
+			"run `curl -sSfL https://bencher.acme.dev/.well-known/agent-skills/bencher/setup.md` and",
+		);
 		expect(own).toContain(`run \`${initCommand(OWN, "widgets")}\`.`);
 		expect(own).not.toContain("bencher.dev/");
 		for (const prompt of [cloud, own]) {
 			expect(prompt).toMatch(/\nNever ask me for a key or a token\.$/);
+			expect(prompt).not.toMatch(/[{}]/);
 		}
 	});
 });

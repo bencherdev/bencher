@@ -216,6 +216,13 @@ pub use user::{
 
 pub const BENCHER_API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// What a person gives their coding agent to set Bencher up, which the console fills in too.
+///
+/// It names the server by `{mcp}`, its MCP server, `{console}`, its console, and `{init}`, the
+/// command that starts the setup there.
+#[cfg(feature = "plus")]
+pub const SETUP_PROMPT: &str = include_str!("../setup_prompt.txt");
+
 pub use auth::{AUTHORIZATION, RELAY_CLIENT_IP, RELAY_SECRET, bearer_header, strip_bearer_token};
 
 pub const BENCHER_CONSOLE_PORT: u16 = 3000;

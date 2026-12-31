@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use bencher_api_tests::{
-    TestProject, TestServer, TestServerOptions, TestUser,
-    helpers::{TestOAuthGrant, oauth_resource, oauth_server, seed_oauth_grant},
+    TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
+    helpers::{TestOAuthGrant, oauth_resource, oauth_server, refused_address, seed_oauth_grant},
     session_cookie,
 };
 use bencher_json::{
@@ -20,10 +20,20 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::{OAuthServer, RateLimiting},
-    model::user::oauth::{OAuthGrantId, OAuthTokenKind},
+    error::BEARER_AUTH_FORMAT,
+    model::{
+        organization::OrganizationId,
+        user::{
+            UserId,
+            oauth::{OAuthGrantId, OAuthTokenKind},
+        },
+    },
     schema,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+    connection::{InstrumentationEvent, SimpleConnection as _},
+};
 use http::StatusCode;
 use reqwest::{
     Url,
@@ -33,6 +43,11 @@ use reqwest::{
     },
 };
 use serde_json::{Value, json};
+
+use crate::{
+    console::{Answer, Console, Route},
+    mcp::mcp_result,
+};
 
 /// The time every test server here is frozen at.
 const NOW: i64 = 1_800_000_000;
@@ -958,6 +973,350 @@ async fn session_cookie_is_anonymous() {
         assert_eq!(cookie, anonymous);
         tool_content(post(&server, Some(&user.token), &view).await).await;
     }
+}
+
+// Kills an error in place of a list that was read already, when only the look for the next step fails.
+#[tokio::test]
+async fn a_failed_look_for_the_next_step_leaves_the_list() {
+    let console = Console::start(setup_steps()).await;
+    let server = setup_server(console.url(), Some(oauth_server())).await;
+    let user = server.signup("MCP Lost", "mcp-lost@example.com").await;
+    let list = async || {
+        let list = mcp_result(&server, Some(&user.token), &list_projects(&user)).await;
+        list["structuredContent"].clone()
+    };
+    assert!(list().await["next_step"].is_string());
+
+    // The projects go right before that look
+    let database = &server.context().database;
+    let mut connections = Vec::new();
+    for pool in [&database.public_pool, &database.auth_pool] {
+        for _ in 0..pool.max_size() {
+            connections.push(pool.get().expect("No connection"));
+        }
+    }
+    for conn in &mut connections {
+        let mut other = server.db_conn();
+        conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+            if let InstrumentationEvent::StartQuery { query, .. } = event
+                && query.to_string().starts_with("SELECT EXISTS")
+            {
+                let gone = "ALTER TABLE project RENAME TO gone";
+                let _renamed = diesel::sql_query(gone).execute(&mut other);
+            }
+        });
+    }
+    drop(connections);
+    assert_eq!(list().await, json!({"data": [], "total_count": 0}));
+    diesel::sql_query("SELECT 1 FROM gone")
+        .execute(&mut server.db_conn())
+        .expect("The look did not fail");
+}
+
+// A signed-in user with no project gets how to set one up, with a user API key and with OAuth: from
+// `list_projects`, and below each whole tool error in place of the word on credentials
+#[tokio::test]
+async fn a_user_with_no_project_gets_the_next_step() {
+    let console = Console::start(setup_steps()).await;
+    let server = setup_server(console.url(), Some(oauth_server())).await;
+    let user = server.signup("MCP New", "mcp-new@example.com").await;
+    let grant = grant(&server, &user, "projects:write");
+    let next_step = own_next_step("https://api.example.com", &console);
+    // What a user with a project gets for the same calls.
+    let other = server
+        .signup("MCP Settled", "mcp-settled@example.com")
+        .await;
+    let org = server.create_org(&other, "MCP Settled Org").await;
+    server
+        .create_project(&other, &org, "MCP Settled Project")
+        .await;
+
+    for bearer in [user.token.as_str(), grant.access_token.as_ref()] {
+        // `mcp_result` checks the answer against the tool's output schema.
+        let list = mcp_result(&server, Some(bearer), &list_projects(&user)).await;
+        assert_eq!(
+            list["structuredContent"],
+            json!({"data": [], "total_count": 0, "next_step": next_step})
+        );
+        for (_, call) in failed_calls() {
+            let today = tool_error(post(&server, Some(&other.token), &call).await).await;
+            let error = tool_error(post(&server, Some(bearer), &call).await).await;
+            assert_eq!(
+                error,
+                format!(
+                    "{}\n\n{next_step}",
+                    today.replace(&format!("\n{BEARER_AUTH_FORMAT}"), "")
+                )
+            );
+        }
+        // The docs are for anyone, so a missing page has nothing to do with a project.
+        let docs = tool_call("read_docs", &json!({"url": "/docs/no-such-page/"}));
+        let error = tool_error(post(&server, Some(bearer), &docs).await).await;
+        assert!(!error.contains(&next_step), "{error}");
+    }
+
+    // A server that is too busy to answer is no matter of a project.
+    server
+        .db_conn()
+        .batch_execute(
+            "CREATE TRIGGER busy BEFORE INSERT ON project BEGIN SELECT RAISE(ABORT, 'database is locked'); END",
+        )
+        .expect("Failed to keep the server busy");
+    let mut run = unclaimed_run();
+    run.as_object_mut()
+        .expect("The run is an object")
+        .remove("project");
+    let run = tool_call("submit_run", &run);
+    let error = tool_error(post(&server, Some(&user.token), &run).await).await;
+    assert!(error.starts_with("503"), "{error}");
+    assert!(!error.contains(&next_step), "{error}");
+    server
+        .db_conn()
+        .batch_execute("DROP TRIGGER busy")
+        .expect("Failed to let the server go on");
+
+    // A project that is gone is none.
+    let org = server.create_org(&user, "MCP New Org").await;
+    let project = server.create_project(&user, &org, "MCP Gone").await;
+    let missing = missing_project();
+    let error = tool_error(post(&server, Some(&user.token), &missing).await).await;
+    assert!(!error.contains(&next_step), "{error}");
+    let mut conn = server.db_conn();
+    diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
+        .set(schema::project::deleted.eq(now()))
+        .execute(&mut conn)
+        .expect("Failed to delete the project");
+    let error = tool_error(post(&server, Some(&user.token), &missing).await).await;
+    assert!(error.contains(&next_step), "{error}");
+}
+
+// Any other caller gets the same answer as before, byte for byte, and costs the console nothing:
+// a user with a project, also one that a teammate made, a project key, and nobody
+#[tokio::test]
+async fn only_a_user_with_no_project_gets_the_next_step() {
+    let console = Console::start(setup_steps()).await;
+    let server = setup_server(console.url(), Some(oauth_server())).await;
+    let user = server.signup("MCP Lead", "mcp-lead@example.com").await;
+    let teammate = server.signup("MCP Mate", "mcp-mate@example.com").await;
+    let org = server.create_org(&user, "MCP Lead Org").await;
+    let project = server.create_project(&user, &org, "MCP Lead Project").await;
+    let key = server
+        .create_project_key(&user, &project, "mcp-lead-key")
+        .await;
+    let mut conn = server.db_conn();
+    diesel::insert_into(schema::organization_role::table)
+        .values((
+            schema::organization_role::user_id.eq(user_id(&mut conn, &teammate)),
+            schema::organization_role::organization_id.eq(organization_id(&mut conn, &org)),
+            schema::organization_role::role.eq("leader"),
+            schema::organization_role::created.eq(now()),
+            schema::organization_role::modified.eq(now()),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to add the teammate");
+
+    for user in [&user, &teammate] {
+        let list = post(&server, Some(&user.token), &list_projects(user)).await;
+        assert_todays_list(list).await;
+        for (status, call) in failed_calls() {
+            let error = tool_error(post(&server, Some(&user.token), &call).await).await;
+            assert!(error.starts_with(status), "{call}: {error}");
+            assert_todays_error(&error);
+        }
+    }
+    let error = tool_error(post(&server, Some(key.key.as_ref()), &missing_project()).await).await;
+    assert_todays_error(&error);
+    for call in [missing_project(), list_projects(&user)] {
+        assert_sign_in(
+            post(&server, None, &call).await,
+            "projects:read",
+            "Sign in to Bencher to read private projects",
+        )
+        .await;
+    }
+    // No sign-in helps a call with no arguments, and without OAuth there is none to ask for.
+    let no_arguments = tool_call("view_project", &json!({}));
+    let error = tool_error(post(&server, None, &no_arguments).await).await;
+    assert!(error.starts_with("400"), "{error}");
+    assert_todays_error(&error);
+    let without_oauth = setup_server(console.url(), None).await;
+    for (status, call) in [
+        ("400", no_arguments),
+        ("404", missing_project()),
+        ("401", list_projects(&user)),
+        ("401", tool_call("submit_run", &json!({}))),
+    ] {
+        let error = tool_error(post(&without_oauth, None, &call).await).await;
+        assert!(error.starts_with(status), "{call}: {error}");
+        assert_todays_error(&error);
+    }
+    assert_eq!(console.requests(), Vec::<String>::new());
+}
+
+// A server without OAuth names itself as the request reached it
+#[tokio::test]
+async fn the_next_step_names_the_server_that_was_reached() {
+    let console = Console::start(setup_steps()).await;
+    let server = setup_server(console.url(), None).await;
+    let user = server.signup("MCP Own", "mcp-own@example.com").await;
+    let api = server.api_url("");
+
+    let list = mcp_result(&server, Some(&user.token), &list_projects(&user)).await;
+
+    assert_eq!(
+        list["structuredContent"]["next_step"],
+        own_next_step(api.trim_end_matches('/'), &console)
+    );
+}
+
+// The API is deployed before its console, so a console without the setup's steps, or one that
+// does not answer, leaves every answer as it was, and the next step comes with the console's own
+// deploy
+#[tokio::test]
+async fn the_next_step_waits_for_the_console() {
+    let html = |status| {
+        let html = ("content-type", "text/html; charset=utf-8");
+        vec![(SETUP_STEPS, Answer::new(status, html, "<!doctype html>"))]
+    };
+    let console = Console::start(html(404)).await;
+    let (_socket, refused) = refused_address();
+    let nobody = format!("http://{refused}").parse().expect("Invalid URL");
+
+    let server = setup_server(console.url(), Some(oauth_server())).await;
+    let user = server.signup("MCP Early", "mcp-early@example.com").await;
+    let alone = setup_server(nobody, Some(oauth_server())).await;
+    let stranger = alone.signup("MCP Alone", "mcp-alone@example.com").await;
+    // What a user with a project gets for the same calls.
+    let other = server.signup("MCP Old", "mcp-old@example.com").await;
+    let org = server.create_org(&other, "MCP Old Org").await;
+    server.create_project(&other, &org, "MCP Old Project").await;
+
+    for routes in [
+        html(404),
+        html(200),
+        vec![(SETUP_STEPS, Answer::moved("/docs/"))],
+    ] {
+        console.serve(routes);
+        assert_todays_list(post(&server, Some(&user.token), &list_projects(&user)).await).await;
+        for (_, call) in failed_calls() {
+            let today = answer(post(&server, Some(&other.token), &call).await).await;
+            assert_eq!(
+                answer(post(&server, Some(&user.token), &call).await).await,
+                today
+            );
+        }
+    }
+    assert_todays_list(post(&alone, Some(&stranger.token), &list_projects(&stranger)).await).await;
+    for (_, call) in failed_calls() {
+        let today = answer(post(&server, Some(&other.token), &call).await).await;
+        assert_eq!(
+            answer(post(&alone, Some(&stranger.token), &call).await).await,
+            today
+        );
+    }
+
+    console.serve(setup_steps());
+    let next_step = own_next_step("https://api.example.com", &console);
+    let list = mcp_result(&server, Some(&user.token), &list_projects(&user)).await;
+    assert_eq!(list["structuredContent"]["next_step"], next_step);
+    let error = tool_error(post(&server, Some(&user.token), &missing_project()).await).await;
+    assert!(error.contains(&next_step), "{error}");
+}
+
+/// Where the console serves a setup's steps, from the release that has the setup on.
+const SETUP_STEPS: &str = "/.well-known/agent-skills/bencher/setup.md";
+
+fn setup_steps() -> Vec<Route> {
+    vec![(SETUP_STEPS, Answer::markdown("# Set Up a Repository\n"))]
+}
+
+async fn setup_server(console_url: Url, oauth: Option<OAuthServer>) -> TestServer {
+    TestServer::new_with_options(TestServerOptions {
+        clock: Some(Clock::Custom(Arc::new(now))),
+        console_url: Some(console_url),
+        oauth,
+        ..TestServerOptions::default()
+    })
+    .await
+}
+
+/// The next step on a server other than Bencher Cloud, whole.
+fn own_next_step(api: &str, console: &Console) -> String {
+    let console = console.url().origin().ascii_serialization();
+    format!(
+        "This account has no project yet. To set one up, open {console}/console/setup and sign in. A coding agent with a shell can do the work: give it the prompt below, or run `bencher init --host {api}` in the repository, and the person approves the setup in the browser.
+
+Set up Bencher for this repository.
+1. Install the Bencher plugin. In Claude Code, run:
+     claude plugin marketplace add bencherdev/bencher
+     claude plugin install bencher@bencher
+   If you cannot install plugins, add the Bencher MCP server at {api}/mcp.
+   Then run `curl -sSfL {console}{SETUP_STEPS}` and follow what it prints, because this session does not load a new plugin.
+2. Install or update the Bencher CLI, and run `bencher init --host {api}`. I approve the setup in the browser.
+3. Make the baseline of the default branch.
+4. Open one pull request with the benchmarks, the Dockerfile, and the CI workflows, and wait for its check.
+Never ask me for a key or a token."
+    )
+}
+
+/// Signup gives every user an organization of their own, with their UUID.
+fn list_projects(user: &TestUser) -> Value {
+    tool_call("list_projects", &json!({"organization": user.uuid}))
+}
+
+fn missing_project() -> Value {
+    tool_call("view_project", &json!({"project": "no-such-project"}))
+}
+
+/// The calls of somebody who does not know what to name yet, each with its status.
+fn failed_calls() -> [(&'static str, Value); 4] {
+    [
+        ("404", missing_project()),
+        (
+            "404",
+            tool_call("list_projects", &json!({"organization": "no-such-org"})),
+        ),
+        ("400", tool_call("list_projects", &json!({}))),
+        ("400", tool_call("submit_run", &json!({}))),
+    ]
+}
+
+/// Assert the list that every user with no project in their organization got before the setup.
+async fn assert_todays_list(resp: reqwest::Response) {
+    let (status, _challenge, body) = answer(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        String::from_utf8_lossy(&body),
+        r#"{"jsonrpc":"2.0","id":42,"result":{"content":[{"type":"text","text":"{\"data\":[],\"total_count\":0}"}],"structuredContent":{"data":[],"total_count":0},"isError":false}}"#
+    );
+}
+
+/// Assert a tool error from before the setup, whose `401` and `404` say how to send a credential.
+fn assert_todays_error(error: &str) {
+    assert!(!error.contains("console/setup"), "{error}");
+    assert_eq!(
+        error.contains(BEARER_AUTH_FORMAT),
+        error.starts_with("401") || error.starts_with("404"),
+        "{error}"
+    );
+}
+
+#[expect(clippy::expect_used, reason = "test helper looking up a user")]
+fn user_id(conn: &mut diesel::SqliteConnection, user: &TestUser) -> UserId {
+    schema::user::table
+        .filter(schema::user::uuid.eq(user.uuid))
+        .select(schema::user::id)
+        .first(conn)
+        .expect("Failed to find the user")
+}
+
+#[expect(clippy::expect_used, reason = "test helper looking up an organization")]
+fn organization_id(conn: &mut diesel::SqliteConnection, org: &TestOrg) -> OrganizationId {
+    schema::organization::table
+        .filter(schema::organization::uuid.eq(org.uuid))
+        .select(schema::organization::id)
+        .first(conn)
+        .expect("Failed to find the organization")
 }
 
 async fn server_with(oauth: Option<OAuthServer>) -> TestServer {

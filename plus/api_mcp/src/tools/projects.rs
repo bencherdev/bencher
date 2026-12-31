@@ -2,15 +2,17 @@ use api_organizations::projects::{
     OrgProjectsPagination, OrgProjectsParams, OrgProjectsQuery, get_ls_inner,
 };
 use api_projects::projects::{ProjectParams, get_one_inner};
+use bencher_endpoint::TotalCount;
 use bencher_json::{JsonProject, JsonProjects};
 use bencher_schema::{context::ApiContext, model::user::actor::ApiActor};
-use dropshot::HttpError;
+use dropshot::{HttpError, RequestContext};
 use rmcp::model::{CallToolResult, Tool};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{ListOutput, json_result, json_schema, list_result, parse_input};
+use super::{json_result, json_schema, parse_input};
+use crate::setup::next_step;
 
 #[derive(Deserialize, JsonSchema)]
 struct ListProjectsInput {
@@ -20,6 +22,15 @@ struct ListProjectsInput {
     pagination: OrgProjectsPagination,
     #[serde(flatten)]
     query: OrgProjectsQuery,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ListProjectsOutput {
+    data: JsonProjects,
+    total_count: TotalCount,
+    /// For an account that has no project yet: how to set one up, with a prompt for a coding agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_step: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -37,11 +48,11 @@ pub fn list_tool(name: &'static str) -> Tool {
          with a user API key, every project in the organization is returned.",
         json_schema::<ListProjectsInput>(),
     )
-    .with_raw_output_schema(json_schema::<ListOutput<JsonProjects>>())
+    .with_raw_output_schema(json_schema::<ListProjectsOutput>())
 }
 
 pub async fn list(
-    context: &ApiContext,
+    rqctx: &RequestContext<ApiContext>,
     api_actor: &ApiActor,
     arguments: Value,
 ) -> Result<CallToolResult, HttpError> {
@@ -50,8 +61,19 @@ pub async fn list(
         pagination,
         query,
     } = parse_input(arguments)?;
-    let (json, total_count) = get_ls_inner(context, path, pagination, query, api_actor).await?;
-    list_result(json, total_count)
+    let (data, total_count) =
+        get_ls_inner(rqctx.context(), path, pagination, query, api_actor).await?;
+    let next_step = if data.0.is_empty() {
+        // A failed look for a next step leaves the list as it is.
+        next_step(rqctx, api_actor).await.unwrap_or_default()
+    } else {
+        None
+    };
+    json_result(&ListProjectsOutput {
+        data,
+        total_count,
+        next_step,
+    })
 }
 
 pub fn view_tool(name: &'static str) -> Tool {

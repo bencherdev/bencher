@@ -94,7 +94,7 @@ pub use messenger::{
     Body, Button, ButtonBody, Clipboard, Email, Message, Messenger, NewUserBody, SignInBody,
 };
 #[cfg(feature = "plus")]
-pub use oauth::OAuthServer;
+pub use oauth::{OAuthServer, request_issuer};
 #[cfg(feature = "plus")]
 pub use rate_limiting::{
     HeaderMap, OAuthCredential, RateLimiting, RateLimitingError, RateLimitingPruneTask,
