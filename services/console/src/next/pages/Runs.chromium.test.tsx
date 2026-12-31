@@ -130,6 +130,7 @@ afterEach(() => {
 	document.body.replaceChildren();
 	window.scrollTo({ top: 0 });
 	window.history.replaceState(null, "");
+	vi.useRealTimers();
 });
 
 // Kills a list read before it arrives, which suspends the page so its own
@@ -606,12 +607,16 @@ const watchNoRuns = () => {
 // a card that gives way to anything but the list with that run on top, or that
 // waits for the run's results or draws it without its status.
 test("a project that never ran draws the setup card at the root, which gives way to the list once a runner job's run is queued", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+		shouldAdvanceTime: true,
+	});
 	let ran = false;
 	const queued = runFixture(0, {
 		lines: 0,
 		jobs: { queued: 1, running: 0, failed: 0, canceled: 0 },
 	});
-	const { api } = fakeApi((url) => {
+	const { api, requests } = fakeApi((url) => {
 		if (url.pathname === BOOTSTRAP) {
 			return { data: bootstrapOf() };
 		}
@@ -623,6 +628,9 @@ test("a project that never ran draws the setup card at the root, which gives way
 	expect(table().query()).toBeNull();
 
 	ran = true;
+	const before = asked(requests, 1);
+	await vi.advanceTimersByTimeAsync(POLL);
+	expect(asked(requests, 1)).toBe(before + 1);
 	await expect.element(table()).toBeVisible();
 	expect(card().query()).toBeNull();
 	expect(drawn()).toEqual([2]);

@@ -2,7 +2,7 @@ import "@bencherdev/ui/styles.css";
 import "../../styles/console.css";
 import "../explore.css";
 import "../../plot/plot.css";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Locator, commands, page, userEvent } from "vitest/browser";
 import { axeInBothThemes } from "../../axe/scan";
 import {
@@ -19,9 +19,17 @@ import {
 } from "./testing";
 
 let explore: ReturnType<typeof mountExplore> | undefined;
+// The clock goes on by itself for the page's queries, and `pause` jumps ahead.
+beforeEach(() => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout"],
+		shouldAdvanceTime: true,
+	});
+});
 afterEach(() => {
 	explore?.dispose();
 	explore = undefined;
+	vi.useRealTimers();
 });
 
 const WIDE = 1280;
@@ -56,9 +64,17 @@ const dirty = () =>
 		.elements()
 		.some((each) => each.checkVisibility({ visibilityProperty: true }));
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Longer than a draft waits to draw. */
-const pause = () => wait(260);
+/** How long a draft waits to draw. */
+const APPLY = 200;
+const realTimeout = setTimeout;
+/**
+ * Longer than a draft waits to draw, and than its answer takes to arrive.
+ * The jump takes no real time, and what the browser moves by frames needs some to show.
+ */
+const pause = async () => {
+	await vi.advanceTimersByTimeAsync(APPLY);
+	await new Promise((resolve) => realTimeout(resolve, 60));
+};
 /** Types over the expression in this very task, so a test can act inside the wait. */
 const typeNow = (text: string) => {
 	const input = inputOf(field.expression);
@@ -505,17 +521,21 @@ describe("the draft on the plot", () => {
 		await expect.poll(page_.columns).toEqual(["Latency"]);
 	});
 
-	// Kills a draft drawn at each key, and a key that does not start the wait again.
+	// Kills a draft drawn at each key, a key that does not start the wait again,
+	// and a wait that is shorter or longer.
 	test("a draft draws once the reader stops typing", async () => {
 		const page_ = await open(WIDE, { measures: [latencyRate] });
 		await reopen("1e9 / latency");
 		const { length } = page_.shown;
+		vi.setTimerTickMode("manual");
 		typeNow("2e9 / latency");
-		await wait(120);
+		await vi.advanceTimersByTimeAsync(APPLY - 1);
 		typeNow("3e9 / latency");
-		await wait(120);
+		await vi.advanceTimersByTimeAsync(APPLY - 1);
 		expect(page_.shown).toHaveLength(length);
-		await expect.poll(page_.columns).toEqual(["3e9 / latency"]);
+		// A poll would move the clock as well.
+		await vi.advanceTimersByTimeAsync(1);
+		expect(page_.columns()).toEqual(["3e9 / latency"]);
 		expect(page_.shown).toHaveLength(length + 1);
 	});
 
