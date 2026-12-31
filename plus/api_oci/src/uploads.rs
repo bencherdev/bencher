@@ -229,59 +229,21 @@ async fn append_chunk(
     // Get storage
     let storage = context.oci_storage();
 
-    // Parse Content-Range header upfront (before streaming) if present
-    // Content-Range format can be:
-    // - Standard HTTP: "bytes start-end/total" or "bytes start-end/*"
-    // - OCI variant: "start-end" (just the range numbers)
+    // Checked before the body is read, so a chunk that does not fit leaves the upload as it is.
     let expected_len = if let Some(content_range) =
         rqctx.request.headers().get(http::header::CONTENT_RANGE)
-        && let Ok(range_str) = content_range.to_str()
+        && let Ok(content_range) = content_range.to_str()
     {
-        // Parse the range, handling both formats
-        let range_part = range_str.strip_prefix("bytes ").unwrap_or(range_str);
-        // Remove trailing /total if present
-        let range_nums = range_part.split_once('/').map_or(range_part, |(r, _)| r);
-
-        if let Some((start_str, end_str)) = range_nums.split_once('-') {
-            let start_ok = start_str.parse::<u64>().ok();
-            let end_ok = end_str.parse::<u64>().ok();
-
-            // If exactly one side parses, the range is malformed
-            let partial_parse = start_ok.is_some() != end_ok.is_some();
-
-            // If neither side parses, the range is also malformed
-            let neither_parsed = start_ok.is_none() && end_ok.is_none();
-
-            // Validate start offset matches current upload size
-            let start_mismatch = start_ok.is_some_and(|start| start != current_size);
-
-            // Check for inverted range (end < start)
-            let inverted_range = match (start_ok, end_ok) {
-                (Some(start), Some(end)) => end < start,
-                _ => false,
-            };
-
-            if partial_parse || neither_parsed || start_mismatch || inverted_range {
-                // Return 416 with Location and Range headers per OCI spec
-                return Err(range_not_satisfiable(
-                    &repository_name,
-                    &upload_id,
-                    current_size,
-                    format!(
-                        "Content-Range {range_str} does not continue the upload at {current_size}"
-                    ),
-                )
-                .into());
-            }
-
-            // Compute expected length for post-stream validation
-            match (start_ok, end_ok) {
-                (Some(start), Some(end)) => Some(end - start + 1),
-                _ => None,
-            }
-        } else {
-            None
-        }
+        chunk_len(content_range, current_size).map_err(|DoesNotContinue| {
+            range_not_satisfiable(
+                &repository_name,
+                &upload_id,
+                current_size,
+                format!(
+                    "Content-Range {content_range} does not continue the upload at {current_size}"
+                ),
+            )
+        })?
     } else {
         None
     };
@@ -335,6 +297,32 @@ async fn append_chunk(
     .map_err(|e| HttpError::for_internal_error(format!("Failed to build response: {e}")))?;
 
     Ok(response)
+}
+
+/// A `Content-Range` that is malformed, or that does not start at the end of the upload.
+#[derive(Debug, PartialEq, Eq)]
+struct DoesNotContinue;
+
+/// The length that a chunk's `Content-Range` gives it, which has to start at the upload's `offset`.
+/// A header with no `-` gives none, and is ignored.
+///
+/// It is the standard `bytes start-end/total`, whose total may be `*`, or the `start-end` of the OCI
+/// spec.
+fn chunk_len(content_range: &str, offset: u64) -> Result<Option<u64>, DoesNotContinue> {
+    let range = content_range
+        .strip_prefix("bytes ")
+        .unwrap_or(content_range);
+    let range = range.split_once('/').map_or(range, |(range, _)| range);
+    let Some((start, end)) = range.split_once('-') else {
+        return Ok(None);
+    };
+    let (Ok(start), Ok(end)) = (start.parse::<u64>(), end.parse::<u64>()) else {
+        return Err(DoesNotContinue);
+    };
+    if start != offset || end < start {
+        return Err(DoesNotContinue);
+    }
+    Ok(Some(end - start + 1))
 }
 
 /// A 416 for a chunk that does not fit its Content-Range or that lost the commit to another
