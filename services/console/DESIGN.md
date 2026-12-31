@@ -127,8 +127,9 @@ and the docs' Astro components draw the rest. Their styles are
 - **Samples.** Every sample is written with the project slug
   `project-abc4567-wxyz123456789`. For a signed in reader, each one names their
   main project, as the console's wordmark link finds it in the browser's
-  memory, with no API call. A sample never shows a key; it names the
-  `BENCHER_API_KEY` secret.
+  memory, with no API call. A sample never shows a key. A job of GitHub Actions
+  signs in with its own token, and any other one names the `BENCHER_API_KEY`
+  secret.
 
 ## Page actions and the page end
 

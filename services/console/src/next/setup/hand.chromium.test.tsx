@@ -210,38 +210,24 @@ describe("what the project can run on", () => {
 		expect(asks()).toBe(2);
 	});
 
-	// Kills files that need a key with no way to one.
-	test("with no runner, a setup that has no key gets the way to one", async () => {
+	// Kills a key asked for a CI that signs in without one.
+	test("with no runner, CI signs in without a key too", async () => {
 		await open(NOT_LINKED, { noRunner: true });
-		await expect
-			.element(page.getByRole("link", { name: "Create key" }))
-			.toHaveAttribute("href", "/console/projects/widgets/keys");
-		expect(heads()[0]).toBe("1 · Secret");
+		expect(heads()).toEqual([
+			"1 · .github/workflows/base_benchmarks.yml",
+			"2 · .github/workflows/pr_benchmarks.yml",
+			"3 · Pull request",
+		]);
+		expect(files().join()).not.toContain("BENCHER_API_KEY");
+		expect(page.getByRole("link", { name: "Create key" }).query()).toBeNull();
 		expect(docs()).toEqual([
 			["GitHub Actions", "/docs/guides/github-actions/"],
 		]);
-		// Kills a way to a key beside none of the commands that need it.
-		const harness = page.getByLabelText("Harness");
-		await userEvent.selectOptions(harness, "Go · go test -bench");
+		await userEvent.selectOptions(
+			page.getByLabelText("Harness"),
+			"Go · go test -bench",
+		);
 		await expect.poll(heads).toEqual([]);
-		expect(page.getByRole("link", { name: "Create key" }).query()).toBeNull();
-		// Kills a second key for a setup whose own is live.
-		for (const [facts, first] of [
-			[
-				{ ...NOT_LINKED, key: "created" },
-				"1 · .github/workflows/base_benchmarks.yml",
-			],
-			[{ link: "linked", key: "replaced" }, "1 · Secret"],
-			[
-				{ link: "linked", key: "used" },
-				"1 · .github/workflows/base_benchmarks.yml",
-			],
-		] as const) {
-			dispose?.();
-			await open(facts, { noRunner: true });
-			expect(page.getByRole("link", { name: "Create key" }).query()).toBeNull();
-			expect(heads()[0]).toBe(first);
-		}
 	});
 });
 
@@ -284,8 +270,6 @@ test("with no runner, each pull request leads to the next step, and nothing wait
 		become({ ...facts, ...COMPARED, base: "after the merge" });
 		await vi.advanceTimersByTimeAsync(POLL);
 		await expect.poll(heads).toEqual(["1 · Merge #42"]);
-		// A key is in use, so nobody is sent to make one.
-		expect(page.getByRole("link", { name: "Create key" }).query()).toBeNull();
 		become({ ...facts, base: "done", check: "done" });
 		await vi.advanceTimersByTimeAsync(POLL);
 		await expect.poll(() => tab("By hand").query()).toBeNull();
@@ -307,56 +291,71 @@ describe("without push access", () => {
 	const invites = () => page.getByRole("link", { name: "Invite" });
 	const MEMBERS = "/console/organizations/acme/members";
 
-	// Kills commands that GitHub refuses the person of a fork, and a page that
-	// leaves them with nobody to ask.
-	test("somebody who can push does the rest, and the reader invites them", async () => {
+	// Kills a person of a fork whose own next pull request is never checked, and who is told
+	// that somebody else has to open it.
+	test("the workflows of a fork are there, and its next pull request is the reader's own", async () => {
 		await open(FORK, { noRunner: true });
-		expect(lines()).toEqual([
-			["Key", "Create key"],
-			["Secret", "BENCHER_API_KEY", "Needs push access", "Invite"],
-			["Next pull request", "Needs push access"],
-		]);
 		expect(heads()).toEqual([
 			"1 · .github/workflows/base_benchmarks.yml",
 			"2 · .github/workflows/pr_benchmarks.yml",
-			"3 · Pull request",
+			"3 · .github/workflows/fork_pr_benchmarks_run.yml",
+			"4 · .github/workflows/fork_pr_benchmarks_track.yml",
+			"5 · Pull request",
 		]);
-		await expect.element(invites()).toHaveAttribute("href", MEMBERS);
-		expect(files().join()).not.toContain("gh secret");
+		expect(lines()).toEqual([[]]);
+		await expect
+			.element(
+				page.getByText("The next pull request from your fork is checked."),
+			)
+			.toBeVisible();
+		expect(invites().query()).toBeNull();
 		dispose?.();
 
 		await open({ ...FORK, base: "just done" }, { noRunner: true });
-		expect(lines()).toEqual([
-			["Next pull request", "Needs push access", "Invite"],
-		]);
+		expect(heads()).toEqual(["1 · Next pull request"]);
+		expect(files()[0]).toContain("\ngh repo fork --remote\n");
+		expect(lines()).toEqual([]);
+	});
+
+	/** Somebody who can push opened a pull request, which waits for its merge. */
+	const TO_MERGE: Facts = {
+		...FORK,
+		base: "after the merge",
+		pull: "done",
+		check: "not compared",
+	};
+
+	// Kills commands that GitHub refuses the person of a fork, and a page that
+	// leaves them with nobody to ask.
+	test("somebody who can push merges, and the reader invites them", async () => {
+		await open(TO_MERGE, { noRunner: true });
+		expect(lines()).toEqual([["Merge #42", "Needs push access", "Invite"]]);
+		await expect.element(invites()).toHaveAttribute("href", MEMBERS);
 		expect(files()).toEqual([]);
 	});
 
 	// Kills Invite beside the key that was just made, and again below it.
 	test("while the page shows the key, Invite is beside it alone", async () => {
-		await open({ ...FORK, key: "created" }, { noRunner: true });
-		expect(lines()).toEqual([
-			["Next pull request", "Needs push access", "Invite"],
-		]);
+		await open({ ...TO_MERGE, key: "created" }, { noRunner: true });
+		expect(lines()).toEqual([["Merge #42", "Needs push access", "Invite"]]);
 		await userEvent.click(button("New key"));
 		await expect.element(page.getByText("Shown once")).toBeVisible();
 		await expect.element(invites()).toHaveAttribute("href", MEMBERS);
 		expect(invites().elements()).toHaveLength(1);
-		expect(lines()).toEqual([["Next pull request", "Needs push access"]]);
+		expect(lines()).toEqual([["Merge #42", "Needs push access"]]);
 	});
 
 	// Kills the same Invite twice, and one for a reader whom its page refuses.
 	test("Invite is on the page once, and only for a reader who may", async () => {
-		const done: Facts = { ...FORK, base: "just done" };
-		await open({ ...done, link: "needs push" }, { noRunner: true });
-		expect(lines()).toEqual([["Next pull request", "Needs push access"]]);
+		await open({ ...TO_MERGE, link: "needs push" }, { noRunner: true });
+		expect(lines()).toEqual([["Merge #42", "Needs push access"]]);
 		expect(invites().elements()).toHaveLength(1);
 		dispose?.();
-		await open(done, {
+		await open(TO_MERGE, {
 			noRunner: true,
 			reads: { [`${ALLOWED}/create_role`]: () => ({ allowed: false }) },
 		});
-		expect(lines()).toEqual([["Next pull request", "Needs push access"]]);
+		expect(lines()).toEqual([["Merge #42", "Needs push access"]]);
 		expect(invites().query()).toBeNull();
 		dispose?.();
 		// After Checked the page has the form.
@@ -546,52 +545,27 @@ test("after Checked, By hand is alone only for a key that nothing needs", async 
 	expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
 });
 
-// Kills an empty tab after Checked on a server with no runner, whose workflows
-// need the key, and tabs that come first and then go.
-test("after Checked with no runner there are no tabs", async () => {
-	vi.useFakeTimers({
-		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-	});
-	const tabs = () =>
-		[...document.querySelectorAll('[role="tab"]')].map(
-			(tab) => tab.textContent,
-		);
+// Kills a server with no runner whose late change has no commands, and an end of the key that
+// comes before the change.
+test("after Checked with no runner the key goes as it does with one", async () => {
 	const left: Facts = {
 		base: "done",
 		check: "done",
 		key: "used",
 		link: "just linked",
 	};
-	for (const change of ["drop_key", undefined] as const) {
-		let most = 0;
-		const watch = new MutationObserver(() => {
-			most = Math.max(most, tabs().length);
-		});
-		watch.observe(document.body, { childList: true, subtree: true });
-		const { asks } = await open(
-			{ ...left, change },
-			{ byHand: false, noRunner: true },
-		);
-		expect(asks()).toBe(1);
-		watch.disconnect();
-		expect(most).toBe(0);
-		dispose?.();
-	}
-
-	// The reader of By hand sees it go with its last command.
-	const { become } = await open(
-		{ ...left, check: undefined, pull: "waiting" },
-		{ noRunner: true },
-	);
-	expect(tabs()).toHaveLength(2);
-	become({ ...left, change: "drop_key" });
-	await vi.advanceTimersByTimeAsync(POLL);
-	await expect.poll(tabs).toEqual([]);
-	expect(page.getByRole("alert").query()).toBeNull();
+	await open({ ...left, change: "drop_key" }, { noRunner: true });
+	expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2);
+	expect(heads().at(-1)).toBe("5 · After this one is merged");
+	dispose?.();
+	await open(left, { byHand: false, noRunner: true });
+	await expect.poll(heads).toEqual(["1 · After the merge"]);
+	expect(document.querySelectorAll('[role="tab"]')).toHaveLength(1);
 });
 
-// Kills 2 errors for 1 read that failed, and none.
-test("what did not load says so once, in each tab", async () => {
+// Kills commands that did not load with no word of it, and an error beside the prompt, which
+// needs none of what failed.
+test("what did not load says so in By hand alone", async () => {
 	const { asks } = await open(
 		{ base: "done", pull: "waiting", key: "replaced", change: "drop_key" },
 		{
@@ -608,11 +582,10 @@ test("what did not load says so once, in each tab", async () => {
 			.getByRole("alert")
 			.elements()
 			.map((alert) => alert.querySelector(".grow")?.textContent);
-	await expect.poll(alerts).toEqual(["The setup did not load"]);
+	expect(alerts()).toEqual([]);
+	expect(asks()).toBe(0);
 	await userEvent.click(tab("By hand"));
 	await expect.poll(alerts).toEqual(["The commands did not load"]);
-	await userEvent.click(tab("With your agent"));
-	await expect.poll(alerts).toEqual(["The setup did not load"]);
 	const before = asks();
 	await userEvent.click(button("Retry"));
 	await expect.poll(asks).toBeGreaterThan(before);

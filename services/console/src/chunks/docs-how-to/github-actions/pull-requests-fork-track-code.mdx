@@ -12,6 +12,7 @@ jobs:
     permissions:
       actions: read
       checks: write
+      id-token: write
       pull-requests: write
     runs-on: ubuntu-latest
     env:
@@ -19,15 +20,17 @@ jobs:
       PR_EVENT: event.json
     steps:
       - name: Download Benchmark Results
-        uses: dawidd6/action-download-artifact@v6
+        uses: actions/download-artifact@v4
         with:
           name: ${{ env.BENCHMARK_RESULTS }}
-          run_id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Download PR Event
-        uses: dawidd6/action-download-artifact@v6
+        uses: actions/download-artifact@v4
         with:
           name: ${{ env.PR_EVENT }}
-          run_id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Export PR Event Data
         uses: actions/github-script@v9
         with:
@@ -51,7 +54,6 @@ jobs:
         run: |
           bencher run \
           --project project-abc4567-wxyz123456789 \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch "$PR_HEAD" \
           --hash '${{ github.event.workflow_run.head_sha }}' \
           --start-point "$PR_BASE" \

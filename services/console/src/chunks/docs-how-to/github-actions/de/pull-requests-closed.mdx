@@ -21,13 +21,14 @@ Dieser Workflow archiviert den PR-Branch mit dem Befehl `bencher archive`.
 5. Ausführen bei `pull_request`-Ereignissen, wenn und nur wenn der Pull-Request aus demselben Repository stammt.
    ⚠️ ENTFERNEN SIE DIESE ZEILE NICHT!
    Für die Handhabung von Fork-PRs siehe [Pull Requests from Forks][pull requests from forks] unten.
-   (z.B.: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. Legen Sie den Typ der Maschine fest, auf der der Job ausgeführt wird.
+   Sie lässt auch den Standardbranch aus, weil dieser Branch bestehen bleiben muss.
+   (z.B.: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. Setzen Sie die Berechtigungen auf `write` für `id-token`, womit sich die Bencher CLI anmeldet.
+   (z.B.: `permissions: id-token: write`)
+7. Legen Sie den Typ der Maschine fest, auf der der Job ausgeführt wird.
    Siehe die [GitHub Actions `runs-on` Dokumentation][github actions runs-on]
    für einen vollständigen Überblick.
    (z.B.: `runs-on: ubuntu-latest`)
-7. Checken Sie den Quellcode des Repositorys aus.
-   (z.B.: `uses: actions/checkout@v6`)
 8. Installieren Sie das Bencher CLI mit [dem GitHub Action][bencher cli github action].
    (z.B.: `uses: bencherdev/bencher@main`)
 9. Verwenden Sie den `bencher archive` CLI-Unterbefehl, um den PR-Branch zu archivieren.
@@ -35,10 +36,7 @@ Dieser Workflow archiviert den PR-Branch mit dem Befehl `bencher archive`.
 10. Setzen Sie die `--project` Option auf den Project-Slug.
     Siehe [die `--project` Doku][project option] für weitere Details.
     (z.B.: `--project project-abc4567-wxyz123456789`)
-11. Setzen Sie die `--key` Option auf das **Repository**-Geheimnis `BENCHER_API_KEY`.
-    Siehe [die `--key` Doku][key option] für weitere Details.
-    (z.B.: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Setzen Sie die `--branch` Option auf den PR-Branch-Namen
+11. Setzen Sie die `--branch` Option auf den PR-Branch-Namen
     unter Verwendung der [GitHub Actions `GITHUB_HEAD_REF` Standardumgebungsvariable][github default environment variables].
     (z.B.: `--branch "$GITHUB_HEAD_REF"`)
 
@@ -50,6 +48,5 @@ Dieser Workflow archiviert den PR-Branch mit dem Befehl `bencher archive`.
 [github default environment variables]: https://docs.github.com/de/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 
 [project option]: /de/docs/concepts/bencher-run/#--project-project
-[key option]: /de/docs/concepts/bencher-run/#--key-key
 
 [pull requests from forks]: #pull-requests-aus-forks

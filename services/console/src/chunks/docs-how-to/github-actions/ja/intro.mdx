@@ -28,13 +28,14 @@ GitHub Actionsでは、Bencher CLIは[GitHubのOIDCトークン][github oidc]で
 
 - Bencher Self-HostedサーバーがGitHubに接続できない、またはその[`console.url`][console url]がローカルアドレスである
 - [`--build-time`][build time option]のように、1つのジョブでコードの実行と結果の送信の両方を行う必要がある
-- ワークフローが`pull_request_target`または`issue_comment`で実行され（Bencherはそのトークンを拒否します）、信頼できる人だけがそれを開始できる
+- ワークフローが`pull_request_target`または`issue_comment`で実行され（Bencherはそのトークンを拒否します）、信頼できる人だけがそれを開始でき、フォークのコードを決して実行しない
 - リポジトリが非公開で、お使いのマシンのGitHub CLIもBencherのGitHub Appも、まだBencherにそのリポジトリを示せない
 
 フォークには、代わりに[フォークからのプルリクエスト][fork pull requests]をキーなしで使用します。
 
 キーを`BENCHER_API_KEY`という名前の**リポジトリ**のシークレットとして、`Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`で設定します。
 次に、各`bencher`コマンドに`--key '${{ secrets.BENCHER_API_KEY }}'`を追加します。
+`bencher auth docker`にはCLI `v0.6.25`以降が必要です。それより古いCLIでは、代わりに`echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev --username project-abc4567-wxyz123456789 --password-stdin`を使用します。
 APIキーは常にCIアクセスより優先されるため、APIキーがあるワークフローは変わりません。
 
 [github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect

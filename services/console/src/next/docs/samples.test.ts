@@ -124,10 +124,17 @@ const commandsOf = (job: string) =>
 		.map(([, , block, line]) => block ?? line ?? "")
 		.join("\n")
 		.replaceAll(/\\\n\s*/g, "")
-		.split(/\n|&&|\|\|?|;/)
-		.map((command) => command.trim())
-		.filter((command) => command !== "" && !command.startsWith("#"))
-		.map((command) => command.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? []);
+		.replaceAll(/^\s*#.*$/gm, "")
+		// Up to a line's end, `;`, `&&`, or a pipe that is in no quotes.
+		.match(/(?:"[^"]*"|'[^']*'|(?<!&)&(?!&)|[^"'\n;|&])+/g)
+		?.map((command) =>
+			command
+				.trim()
+				.replace(/^(?:(?:if|then|else|fi|while|do|done|!)(?:\s+|$))+/, "")
+				.replace(/^\w+=(?:\$\(|\S*$)/, ""),
+		)
+		.filter((command) => command !== "")
+		.map((command) => command.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? []) ?? [];
 
 /** The options of `bencher run` that take no value, in the samples of a job with a token of GitHub's. */
 const SWITCHES = new Set([
@@ -139,7 +146,7 @@ const SWITCHES = new Set([
 /** Whether a command runs a program of the repository. A run with `--image` takes its command to Bare Metal. */
 const runsCode = ([program = "", ...words]: readonly string[]) => {
 	if (program !== "bencher") {
-		return !/^(?:docker|gh|jq)$/.test(program);
+		return !/^(?:docker|gh|jq|grep|set|read|exit|\[|<<<)$/.test(program);
 	}
 	const [sub, ...options] = words;
 	return (
@@ -181,7 +188,19 @@ const CARGO_BENCH: HarnessRun = { command: "cargo bench" };
 
 /** The parts of the docs whose words a translation keeps in step with the English, with `*` for the locale. */
 
-const TRANSLATED = ["chunks/docs-how-to/github-actions/*/intro"];
+const TRANSLATED = [
+	...[
+		"intro",
+		"base-branch",
+		"pull-requests",
+		"pull-requests-closed",
+		"pull-requests-from-forks",
+		"pull-requests-fork-run",
+		"pull-requests-fork-track",
+		"pull-requests-fork-archive",
+		"pull-requests-on-bare-metal",
+	].map((name) => `chunks/docs-how-to/github-actions/*/${name}`),
+];
 
 /** The sample that checks a fall of the throughput with a threshold on latency. */
 const LATENCY_FOR_THROUGHPUT = "plot-formulas/latency-threshold-code.mdx";
@@ -543,6 +562,23 @@ describe("the samples a reader copies", () => {
 		}
 	});
 
+	// Kills a fork whose pull request is checked in one of the 2 guides and trusted in the other.
+	test("ask GitHub for a fork's pull request in the same way on Bare Metal", () => {
+		const [script, ...others] = new Set(
+			samples.flatMap(
+				({ code }) =>
+					code
+						.match(/^ +script: \|\n(?: {12}.*\n)+/gm)
+						?.filter((script) => script.includes("pulls.get")) ?? [],
+			),
+		);
+		expect(script).toContain("head.sha !== run.head_sha");
+		expect(others).toEqual([]);
+		expect(
+			samples.filter(({ code }) => code.includes("pulls.get")),
+		).toHaveLength(2);
+	});
+
 	// Kills a job that gives a fork's branch the name of one of the project's own.
 	test("keep a fork's branch apart from the project's own", () => {
 		/** A pull request's branch by name, in each spelling of each CI system. */
@@ -595,6 +631,7 @@ describe("the samples a reader copies", () => {
 		const files = new Set(uses.map(({ file }) => file));
 		for (const known of [
 			"github-actions/pull-requests-fork-track-code.mdx",
+			"github-actions/pull-requests-fork-bare-metal-track-code.mdx",
 			"github-actions/pull-requests-fork-archive-code.mdx",
 			"gitlab-ci-cd/merge-requests-code.mdx",
 			"gitlab-ci-cd/merge-requests-closed-code.mdx",
@@ -605,6 +642,36 @@ describe("the samples a reader copies", () => {
 			expect([...files].filter((file) => file.endsWith(known))).toHaveLength(1);
 		}
 		expect(uses.filter(({ apart }) => !apart)).toEqual([]);
+
+		// The job that archives them looks at no other branch.
+		const archive = samples.filter(({ file }) =>
+			file.endsWith("github-actions/pull-requests-fork-archive-code.mdx"),
+		);
+		expect(archive).toHaveLength(1);
+		expect(archive[0]?.code).toMatch(
+			/ --search fork\/ [^|]*\|\s*jq -r '\.\[\]\.name \| select\(startswith\("fork\/"\)\)'/,
+		);
+	});
+
+	// Kills a job for pull requests that measures the default branch as one, which starts its
+	// history again, or that archives it.
+	test("take the default branch for no pull request", () => {
+		const conditions = samples.flatMap(({ file, code }) =>
+			[
+				...code.matchAll(
+					/^ {4}if: (.*head\.repo\.full_name == github\.repository.*)$/gm,
+				),
+			].map(([, condition = ""]) => ({ file, condition })),
+		);
+		expect(conditions.length).toBeGreaterThan(5);
+		expect(
+			conditions.filter(
+				({ condition }) =>
+					!/github\.head_ref (?:!= github\.event\.repository\.default_branch|== 'bencher')$/.test(
+						condition,
+					),
+			),
+		).toEqual([]);
 	});
 
 	// Kills a self-hosted sample with a made-up project beside the other pages' example project.
@@ -635,8 +702,10 @@ describe("the samples a reader copies", () => {
 	// Kills a CI job that sends results with no credential, so its reader guesses the flag: a key,
 	// or in GitHub Actions the job's own OIDC token.
 	// A skill names the key in its text, not in its samples.
-	test("give each CI job that runs `bencher run` a key or `id-token: write`", () => {
-		const sends = ciJobs.filter(({ job }) => /\bbencher run\b/.test(job));
+	test("give each CI job that signs in a key or `id-token: write`", () => {
+		const sends = ciJobs.filter(({ job }) =>
+			/\bbencher (?:run|archive|branch|auth docker)\b/.test(job),
+		);
 		expect(sends.length).toBeGreaterThan(20);
 		expect(
 			sends
@@ -650,6 +719,24 @@ describe("the samples a reader copies", () => {
 						),
 				)
 				.map(({ file }) => file),
+		).toEqual([]);
+	});
+
+	// Kills a job whose `GITHUB_TOKEN` lets the repository's code, or that of a pull request, change
+	// something.
+	test("give the repository's code a token that can only read", () => {
+		const jobs = ciJobs.filter(
+			({ job }) => /^ {4}runs-on:/m.test(job) && codeOf(job).length > 0,
+		);
+		expect(jobs.length).toBeGreaterThan(5);
+		expect(
+			jobs
+				.filter(({ job }) => {
+					const [, permissions = "write"] =
+						/^ {4}permissions:(.*\n(?: {6}.*\n)*)/m.exec(job) ?? [];
+					return /write/.test(permissions);
+				})
+				.map(({ file, job }) => `${file}: ${job.split("\n")[0]}`),
 		).toEqual([]);
 	});
 
@@ -681,6 +768,8 @@ describe("the samples a reader copies", () => {
 			],
 			["run: gh pr view 1 | python3 read.py", "python3 read.py"],
 			["run: |\n          npm ci\n          docker push widgets", "npm ci"],
+			["run: |\n          # It's fine\n          npm ci", "npm ci"],
+			["run: if ! out=$(npm test | jq .); then exit 1; fi", "npm test"],
 			["name: Build\n        run: |\n          npm ci", "npm ci"],
 			["uses: ./.github/actions/setup", "./.github/actions/setup"],
 			["uses: widgets/setup@v1", "widgets/setup@v1"],
@@ -1082,19 +1171,19 @@ describe("the steps of a setup", () => {
 				);
 			expect(new Set(projects), guide).toEqual(new Set([SAMPLE_PROJECT]));
 		}
-		const missing = [
+		const links = [
 			...linked.matchAll(
 				/https:\/\/bencher\.dev\/docs\/guides\/([\w-]+)\/#([\w-]+)/g,
 			),
-		]
-			.filter(
-				([, guide = "", anchor = ""]) =>
-					!anchorsOf(guideText(guide)).has(anchor),
-			)
-			.map(([link]) => link);
-		// The guide has no section for these forks yet.
-		expect(missing).toEqual([
-			"https://bencher.dev/docs/guides/github-actions/#forks-on-bare-metal",
-		]);
+		];
+		expect(links.length).toBeGreaterThan(1);
+		expect(
+			links
+				.filter(
+					([, guide = "", anchor = ""]) =>
+						!anchorsOf(guideText(guide)).has(anchor),
+				)
+				.map(([link]) => link),
+		).toEqual([]);
 	});
 });

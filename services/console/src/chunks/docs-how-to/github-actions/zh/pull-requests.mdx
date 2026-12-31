@@ -4,13 +4,13 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 ## Pull Requests
 
 为了在拉取请求中捕获性能回归，您需要在 PR 上运行基准测试。
-如果您只期望从**同一个**仓库的分支中获得拉取请求，那么您可以简单地创建另一个工作流来在同一仓库的 `pull_request` 事件上运行。
+如果您只期望从**同一个**仓库的分支中获得拉取请求，那么您可以简单地创建另一个工作流来在同一仓库的 `pull_request` 事件上（`on`）运行。
 
 > ⚠️ 此解决方案仅适用于所有 PR 来自**同一个**仓库的情况！
 > 请参见下面的[来自 Fork 的拉取请求][pull requests from forks]。
 
 此工作流使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的拉取请求工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的拉取请求工作流中获取 `--adapter`、阈值选项和第一个作业；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
 
 请先运行[基础分支][base branch]的工作流。
 每个拉取请求都会与其基础分支在同一测试平台上的结果进行比较。
@@ -31,17 +31,16 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 
    查看 [GitHub Actions `on` 文档][github actions on] 和 [GitHub Actions `pull_request` 文档][github action pull_request] 以获取完整概览。
    （例如：`on: pull_request: types: [opened, reopened, edited, synchronize]`）
-4. 创建一个 GitHub Actions `job`。
-   （例如：`jobs: benchmark_pr_branch`）
+4. 创建一个运行基准测试的 GitHub Actions `job`。
+   （例如：`jobs: run_pr_benchmarks`）
 5. 如果且仅当拉取请求来自同一仓库时，在 `pull_request` 事件上运行。
    ⚠️ 不要删除此行！
    处理 Fork PR 请参见下面的[来自 Fork 的拉取请求][pull requests from forks]。
-   （例如：`if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`）
-6. 将 [`GITHUB_TOKEN` 的权限][github token permissions] 设置为：`contents` 使用 `read`，`checks` 和 `pull-requests` 使用 `write`。
-   依赖于您的 GitHub 设置，这可能不是必需的。
-   但对于所有[在 2023 年 2 月 2 日之后创建的][github token read only]组织和个人仓库，这是默认行为。
-   查看 [GitHub 文档][github token permissions security] 以获取完整概览。
-   （例如：`permissions: contents: read checks: write pull-requests: write`）
+   它还会排除默认分支，因为其运行会让该分支重新开始。
+   如果您还跟踪第二个长期分支（例如 `release`），请在此处同样将其排除。
+   （例如：`if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`）
+6. 将 [`GITHUB_TOKEN` 的权限][github token permissions] 设置为：`contents` 使用 `read`。
+   （例如：`permissions: contents: read`）
 7. 设置运行作业的机器类型。
    查看 [GitHub Actions `runs-on` 文档][github actions runs-on] 以获取完整概览。
    （例如：`runs-on: ubuntu-latest`）
@@ -49,25 +48,32 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    在 `pull_request` 事件中，这是 GitHub 将 PR 分支与其基础分支合并后的提交，而不是 PR 分支的头提交。
    基准测试测量的是该合并提交。
    （例如：`uses: actions/checkout@v6`）
-9. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
-   （例如：`uses: bencherdev/bencher@main`）
-10. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的拉取请求分支基准测试。
+9. 运行基准测试并将结果保存到文件。
+   （例如：`cargo bench > benchmark_results.txt`）
+10. 将该文件作为工件上传。
+    （例如：`uses: actions/upload-artifact@v4`）
+11. 创建第二个 `job`，在第一个作业完成后发送结果。
+    （例如：`needs: run_pr_benchmarks`）
+12. 将其权限设置为：`id-token`（让 Bencher CLI 登录）、`checks` 和 `pull-requests` 使用 `write`。
+    此作业不得运行您的代码。
+    （例如：`permissions: checks: write id-token: write pull-requests: write`）
+13. 下载该工件。
+    （例如：`uses: actions/download-artifact@v4`）
+14. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
+    （例如：`uses: bencherdev/bencher@main`）
+15. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令跟踪您的拉取请求分支基准测试。
     查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概览。
     （例如：`bencher run`）
-11. 将 `--project` 选项设置为项目 slug。
+16. 将 `--project` 选项设置为项目 slug。
     查看 [`--project` 文档][project option] 以获取详细信息。
     （例如：`--project project-abc4567-wxyz123456789`）
-12. 将 `--key` 选项设置为 `BENCHER_API_KEY` **仓库**密钥。
-    查看 [`--key` 文档][key option] 以获取详细信息。
-    （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
-13. 使用 [GitHub Actions `GITHUB_HEAD_REF` 默认环境变量][github default environment variables] 设置 `--branch` 选项为 PR 分支名称。
+17. 使用 [GitHub Actions `GITHUB_HEAD_REF` 默认环境变量][github default environment variables] 设置 `--branch` 选项为 PR 分支名称。
     查看 [`--branch` 文档][branch option] 以获取完整概览。
     （例如：`--branch "$GITHUB_HEAD_REF"`）
-14. 使用 [GitHub Actions `pull_request` 事件][github action pull_request] 将 `--hash` 选项设置为 PR 分支的 `git` hash。
-    在 `pull_request` 事件中，`actions/checkout` 检出的是合并提交，而不是 PR 的某个提交。
+18. 使用 [GitHub Actions `pull_request` 事件][github action pull_request] 将 `--hash` 选项设置为 PR 分支的 `git` hash。
     查看 [`--hash` 文档][hash option] 以获取完整概览。
     （例如：`--hash '${{ github.event.pull_request.head.sha }}'`）
-15. 设置 PR 分支的起点：
+19. 设置 PR 分支的起点：
     1. 使用 [GitHub Actions `GITHUB_BASE_REF` 默认环境变量][github default environment variables] 将 `--start-point` 选项设置为 PR 分支起点。
     查看 [`--start-point` 文档][start point] 以获取完整概览。
     （例如：`--start-point "$GITHUB_BASE_REF"`）
@@ -77,10 +83,10 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     3. 设置 `--start-point-reset` 标志以始终重置 PR 分支到起点。没有它，第二次推送会与同一个拉取请求的第一次推送比较。
     查看 [`--start-point-reset` 文档][start point reset] 以获取完整概览。
     （例如：`--start-point-reset`）
-16. 将 `--testbed` 选项设置为 Testbed 名称。此名称应与 `runs-on` 中选择的机器匹配。
+20. 将 `--testbed` 选项设置为 Testbed 名称。此名称应与 `runs-on` 中选择的机器匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详细信息。
     （例如：`--testbed ubuntu-latest`）
-17. 为 PR 分支、`ubuntu-latest` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
+21. 为 PR 分支、`ubuntu-latest` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
     1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
     请参阅 [ `--threshold-measure` 文档][threshold measure option] 了解更多详情。
     (例如：`--threshold-measure latency`)
@@ -100,32 +106,38 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     在[裸机][bare metal]上，请使用 `0.05`。
     请参阅[如何选择边界][choose a boundary]。
     (例如：`--threshold-upper-boundary 0.20`)
-18. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
-   只有当仓库[要求该检查][github required status checks]时，失败的作业才会阻止合并。
-   查看 [`--error-on-alert` 文档][alert err] 以获取完整概览。
-   （例如：`--error-on-alert`）
-19. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
-   有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
-   （例如：`--adapter rust_criterion`）
-20. 使用 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将 `--github-actions` 选项设置为 GitHub API 身份验证令牌，以便将结果作为 GitHub 检查和评论发布在拉取请求上。
+22. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+    只有当仓库[要求该检查][github required status checks]时，失败的作业才会阻止合并。
+    查看 [`--error-on-alert` 文档][alert err] 以获取完整概览。
+    （例如：`--error-on-alert`）
+23. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
+24. 使用 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将 `--github-actions` 选项设置为 GitHub API 身份验证令牌，以便将结果作为 GitHub 检查和评论发布在拉取请求上。
     查看 [`--github-actions` 文档][github actions option] 以获取更多详细信息。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
-21. 指定基准测试命令参数。
+25. 将 `--file` 选项设置为包含基准测试结果的文件。
     查看 [基准测试命令][command argument] 以获取完整概览。
-    （例如：`"cargo bench"`）
+    （例如：`--file benchmark_results.txt`）
 
 <PullRequestsClosed />
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
 [github token permissions]: https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/en/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github required status checks]: https://docs.github.com/zh/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/en/actions/security-guides/automatic-token-authentication
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[hash option]: /zh/docs/concepts/branches/#--hash-hash
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 
 [threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
@@ -133,15 +145,6 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /zh/docs/start/bare-metal/
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
-[bencher run]: /zh/docs/concepts/bencher-run/
-[project option]: /zh/docs/concepts/bencher-run/#--project-project
-[key option]: /zh/docs/concepts/bencher-run/#--key-key
-[branch option]: /zh/docs/concepts/branches/#--branch-branch
-[hash option]: /zh/docs/concepts/branches/#--hash-hash
-[start point]: /zh/docs/concepts/branches/#--start-point-branch
-[start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
-[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
-[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [harnesses]: /zh/docs/harnesses/

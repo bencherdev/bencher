@@ -33,7 +33,6 @@ const VIEW: View = {
 	members: "/console/organizations/acme/members",
 	acts: true,
 	mayInvite: true,
-	hasRunner: true,
 	now: Date.parse(NOW),
 };
 const RUNS = "/console/projects/widgets/runs";
@@ -301,26 +300,6 @@ describe("the key's row", () => {
 			"Created 3m ago",
 			"Revoke",
 		]);
-		// Its workflows sign in with the key, and nobody knows that yet of one that is not read.
-		for (const hasRunner of [false, undefined]) {
-			for (const key of ["used", "replaced"] as const) {
-				expect(of({ key }, { hasRunner })).not.toContain("Revoke");
-			}
-		}
-		// One that CI can still come to use waits, whatever took its place.
-		for (const access of [undefined, "removed"] as const) {
-			const replaced: Facts = { key: "replaced", ...(access && { access }) };
-			const view = { hasRunner: false, needsKey: true };
-			expect(of(replaced, view)).toEqual(of(created));
-			expect(of(replaced, { ...view, holdsKey: true })).toEqual(
-				of(created, { holdsKey: true }),
-			);
-			expect(of(replaced, { ...view, needsKey: false })).toEqual([
-				"done",
-				NAME,
-				"Created 3m ago",
-			]);
-		}
 		// The access that replaced it has ended, so CI can need a key again.
 		expect(of({ key: "replaced", access: "removed" })).toEqual([
 			"done",

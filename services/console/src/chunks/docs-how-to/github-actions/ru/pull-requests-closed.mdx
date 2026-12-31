@@ -19,12 +19,13 @@ import PullRequestsClosedCode from "../pull-requests-closed-code.mdx";
 5. Запускайте на событиях `pull_request` только если запрос на включение изменений из того же репозитория.
    ⚠️ НЕ УДАЛЯЙТЕ ЭТУ СТРОКУ!
    Для обработки Fork PR см. ниже [Запросы на включение изменений из форков][pull requests from forks].
-   (например, `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. Установите тип машины, на которой будет выполняться работа.
+   Она также исключает ветку по умолчанию, потому что эта ветка должна остаться.
+   (например, `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. Установите разрешения на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход.
+   (например, `permissions: id-token: write`)
+7. Установите тип машины, на которой будет выполняться работа.
    См. [документацию по GitHub Actions `runs-on`][github actions runs-on] для полного обзора.
    (например, `runs-on: ubuntu-latest`)
-7. Получите исходный код репозитория.
-   (например, `uses: actions/checkout@v6`)
 8. Установите Bencher CLI, используя [GitHub Action][bencher cli github action].
    (например, `uses: bencherdev/bencher@main`)
 9. Используйте подкоманду CLI `bencher archive` для архивирования PR-ветки.
@@ -32,10 +33,7 @@ import PullRequestsClosedCode from "../pull-requests-closed-code.mdx";
 10. Установите для опции `--project` значение идентификатора проекта (slug).
     См. [документацию по `--project` опции][project option] для более подробной информации.
     (например, `--project project-abc4567-wxyz123456789`)
-11. Установите для опции `--key` значение секрета **Репозитория** `BENCHER_API_KEY`.
-    См. [документацию по `--key` опции][key option] для более подробной информации.
-    (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Установите для опции `--branch` значение имени PR-ветки, используя [переменную среды по умолчанию GitHub Actions `GITHUB_HEAD_REF`][github default environment variables].
+11. Установите для опции `--branch` значение имени PR-ветки, используя [переменную среды по умолчанию GitHub Actions `GITHUB_HEAD_REF`][github default environment variables].
     (например, `--branch "$GITHUB_HEAD_REF"`)
 
 
@@ -46,6 +44,5 @@ import PullRequestsClosedCode from "../pull-requests-closed-code.mdx";
 [github default environment variables]: https://docs.github.com/ru/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
-[key option]: /ru/docs/concepts/bencher-run/#--key-key
 
 [pull requests from forks]: #запросы-на-вытягивание-из-форков

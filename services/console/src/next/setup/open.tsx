@@ -122,17 +122,6 @@ export const openCase = async (
 			])
 			.toEqual([true, 0]);
 	}
-	const { change, ci } = setupOf(facts);
-	const asksForRunner =
-		change !== undefined ||
-		facts.key === "replaced" ||
-		(ci.access === "granted" && facts.key !== undefined);
-	if (asksForRunner && manage !== false && !facts.closed && !reads[SETUP]) {
-		// What is late, and the end of the key, come once the page knows of a runner.
-		await expect
-			.poll(() => [fake.asked.includes(SETUP), mounted.client.isFetching()])
-			.toEqual([true, 0]);
-	}
 	const hasResult =
 		facts.base === "done" &&
 		facts.pull !== "done" &&

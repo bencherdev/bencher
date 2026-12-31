@@ -12,6 +12,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -21,11 +22,8 @@ jobs:
         env:
           IMAGE: registry.bencher.dev/project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}
         run: |
-          echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev \
-          --username project-abc4567-wxyz123456789 \
-          --password-stdin
-          # Needs a `Dockerfile` committed at the root of the repository
           docker build --tag "$IMAGE" .
+          bencher auth docker --project project-abc4567-wxyz123456789
           docker push "$IMAGE"
       # A detached run still needs `--github-actions`: without it, Bencher posts
       # no GitHub Check and no comment.
@@ -33,7 +31,6 @@ jobs:
         run: |
           bencher run \
           --project project-abc4567-wxyz123456789 \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch "$GITHUB_HEAD_REF" \
           --hash '${{ github.event.pull_request.head.sha }}' \
           --start-point "$GITHUB_BASE_REF" \

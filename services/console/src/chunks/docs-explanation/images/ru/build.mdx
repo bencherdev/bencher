@@ -1,4 +1,4 @@
-import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+import Dockerfile from "../dockerfile.mdx";
 
 ## Сборка образа
 
@@ -9,7 +9,7 @@ import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-
 Он загружает зависимости и собирает бенчмарки внутри образа, потому что у [общих Runner на выделенном оборудовании][runner] нет доступа к сети.
 Для другой [оболочки бенчмаркинга][harnesses] измените инструментарий в `FROM`, сборку в `RUN` и команду в `ENTRYPOINT`.
 
-<BareMetalDockerfile />
+<Dockerfile />
 
 Runner'ы Bencher Cloud работают на x86_64, поэтому на машине с ARM, например на Mac с Apple silicon, собирайте образ командой `docker build --platform linux/amd64`.
 

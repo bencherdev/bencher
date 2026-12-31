@@ -16,14 +16,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ex: `if: github.event.workflow_run.conclusion == 'success'`)
 6. Définissez [les permissions pour le `GITHUB_TOKEN`][github token permissions]
    sur `read` pour `actions`, afin de télécharger les artefacts dans un dépôt privé,
-   et sur `write` pour `checks` et `pull-requests`.
-   Selon vos paramètres GitHub, cela peut ne pas être nécessaire.
-   Mais pour toutes les organisations et les dépôts personnels
-   [créés après le 02 février 2023][github token read only],
-   ceci est le comportement par défaut.
-   Consultez [la documentation GitHub][github token permissions security]
-   pour un aperçu complet.
-   (ex: `permissions: actions: read checks: write pull-requests: write`)
+   et sur `write` pour `id-token`, qui connecte la CLI Bencher, pour `checks` et pour `pull-requests`.
+   (ex: `permissions: actions: read checks: write id-token: write pull-requests: write`)
 7. Définissez le type de machine sur lequel le job sera exécuté.
    Consultez la [documentation `runs-on` de GitHub Actions][github actions runs-on]
    pour un aperçu complet.
@@ -31,8 +25,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 8. Définissez les noms des fichiers de résultats de benchmark et de l'objet `pull_request` comme variables d'environnement.
    (ex: `env: ...`)
 9. Téléchargez les résultats de benchmark mis en cache et l'événement `pull_request`
-   en utilisant [l'Action GitHub `action-download-artifact`][action download artifact].
-   (ex: `uses: dawidd6/action-download-artifact@v6`)
+   en utilisant [l'Action GitHub `download-artifact`][action download artifact].
+   (ex: `uses: actions/download-artifact@v4`)
 10. Exportez les données nécessaires en tant que [variables d'environnement intermédiaires][github intermediate environment variable].
     La branche head vient de [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
     Le numéro de la pull request vient de l'événement `pull_request` que le premier workflow a transmis,
@@ -42,7 +36,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Si la pull request a un commit plus récent, le job s'arrête ici, et l'exécution de ce commit publie ses propres résultats.
     (ex: `core.exportVariable(...)`)
 11. Installez le Bencher CLI en utilisant [l'Action GitHub][bencher cli github action].
-   (ex: `uses: bencherdev/bencher@main`)
+    (ex: `uses: bencherdev/bencher@main`)
 12. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
     pour suivre vos benchmarks de branche de pull request forkée.
     Consultez la [sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
@@ -50,18 +44,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 13. Définissez l'option `--project` sur le slug du Projet.
     Consultez les [documents `--project`][project option] pour plus de détails.
     (ex: `--project project-abc4567-wxyz123456789`)
-14. Définissez l'option `--key` sur le secret **Repository** `BENCHER_API_KEY`.
-    Consultez les [documents `--key`][key option] pour plus de détails.
-    (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. Définissez l'option `--branch` sur le nom de la branche PR forkée, après `fork/`,
+14. Définissez l'option `--branch` sur le nom de la branche PR forkée, après `fork/`,
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--branch`][branch option] pour un aperçu complet.
     (ex: `--branch "$PR_HEAD"`)
-16. Définissez l'option `--hash` sur le hash `git` de la branche PR forkée
+15. Définissez l'option `--hash` sur le hash `git` de la branche PR forkée
     en utilisant [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
     Consultez les [documents `--hash`][hash option] pour un aperçu complet.
     (ex: `--hash '${{ github.event.workflow_run.head_sha }}'`)
-17. Définissez le point de départ pour la branche PR forkée :
+16. Définissez le point de départ pour la branche PR forkée :
     1. Définissez l'option `--start-point` sur le point de départ de la branche PR forkée
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--start-point`][start point] pour un aperçu complet.
@@ -74,44 +65,41 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Sans elle, un deuxième push est comparé au premier push de la même pull request.
     Consultez les [documents `--start-point-reset`][start point reset] pour un aperçu complet.
     (ex: `--start-point-reset`)
-18. Définissez l'option `--testbed` sur le nom de l'environnement de test.
+17. Définissez l'option `--testbed` sur le nom de l'environnement de test.
     Cela devrait probablement correspondre à la machine sélectionnée dans `runs-on`.
     Consultez les [documents `--testbed`][testbed option] pour plus de détails.
     (ex: `--testbed ubuntu-latest`)
-19. Définissez le Seuil pour la branche PR forkée, comme dans [Pull Requests][pull requests] ci-dessus.
+18. Définissez le Seuil pour la branche PR forkée, comme dans [Pull Requests][pull requests] ci-dessus.
     (ex: de `--threshold-measure latency` à `--threshold-upper-boundary 0.20`)
-20. Définissez le drapeau `--error-on-alert` pour échouer la commande si une alerte est générée.
-   Consultez les [documents `--error-on-alert`][alert err] pour un aperçu complet.
-   (ex: `--error-on-alert`)
-21. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
-   Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
-   (ex: `--adapter rust_criterion`)
-22. Définissez l'option `--github-actions` sur le jeton d'authentification de l'API GitHub pour publier les résultats sous forme de vérification GitHub et de commentaire sur la Pull Request en utilisant
+19. Définissez le drapeau `--error-on-alert` pour échouer la commande si une alerte est générée.
+    Consultez les [documents `--error-on-alert`][alert err] pour un aperçu complet.
+    (ex: `--error-on-alert`)
+20. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+    Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
+    (ex: `--adapter rust_criterion`)
+21. Définissez l'option `--github-actions` sur le jeton d'authentification de l'API GitHub pour publier les résultats sous forme de vérification GitHub et de commentaire sur la Pull Request en utilisant
     [la variable d'environnement `GITHUB_TOKEN` de GitHub Actions][github token].
     Consultez les [documents `--github-actions`][github actions option] pour plus de détails.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-23. Définissez l'option `--ci-number` sur le numéro de pull request
+22. Définissez l'option `--ci-number` sur le numéro de pull request
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--ci-number`][ci number option] pour plus de détails.
     (ex: `--ci-number "$PR_NUMBER"`)
-24. Définissez l'option `--file` sur le chemin du fichier des résultats de benchmark.
+23. Définissez l'option `--file` sur le chemin du fichier des résultats de benchmark.
     Consultez les [commandes de benchmark][command argument] pour un aperçu complet.
     (ex: `--file "$BENCHMARK_RESULTS"`)
 
 [github actions workflow_run]: https://docs.github.com/fr/actions/using-workflows/events-that-trigger-workflows#workflow_run
 [github token permissions]: https://docs.github.com/fr/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/fr/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github intermediate environment variable]: https://docs.github.com/fr/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-[action download artifact]: https://github.com/dawidd6/action-download-artifact
+[action download artifact]: https://github.com/actions/download-artifact
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github action pull_request]: https://docs.github.com/fr/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication
 
 [bencher run]: /fr/docs/concepts/bencher-run/
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
-[key option]: /fr/docs/concepts/bencher-run/#--key-key
 [branch option]: /fr/docs/concepts/branches/#--branch-branch
 [hash option]: /fr/docs/concepts/branches/#--hash-hash
 [start point]: /fr/docs/concepts/branches/#--start-point-branch

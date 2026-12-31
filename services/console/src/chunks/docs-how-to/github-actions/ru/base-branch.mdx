@@ -7,7 +7,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
 Этот исторический базовый уровень затем может быть использован для обнаружения ухудшений производительности в Pull Requests.
 
 Этот workflow запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для базовой ветки на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и первое задание из рабочего процесса для базовой ветки на [ее странице][harnesses].
 
 Запуск также ставит на базовую ветку [модель точек изменения][changepoint detection], которая находит скачки, которых не увидела ни одна проверка pull request.
 Модели точек изменения нужна [BMF версии 1][bmf versions].
@@ -26,37 +26,48 @@ import BaseBranchCode from "../base-branch-code.mdx";
    См. [документацию GitHub Actions `on`][github actions on]
    и [документацию о `push` для GitHub Actions][github actions push] для получения общей информации.
    (например, `on: push: branches: main`)
-4. Создайте `job` для GitHub Actions.
-   (например, `jobs: benchmark_base_branch`)
+4. Создайте `job` GitHub Actions, который запускает бенчмарки.
+   (например, `jobs: run_base_benchmarks`)
 5. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
-   на `read` для `contents` и на `write` для `checks`.
-   (например: `permissions: contents: read checks: write`)
+   на `read` для `contents`.
+   (например, `permissions: contents: read`)
 6. Установите тип машины, на которой будет выполняться задание.
    См. [документацию о `runs-on` для GitHub Actions][github actions runs-on]
    для получения подробной информации.
    (например, `runs-on: ubuntu-latest`)
 7. Получите исходный код вашей основной ветки.
    (например, `uses: actions/checkout@v6`)
-8. Установите Bencher CLI, используя [GitHub Action][bencher cli github action].
-   (например, `uses: bencherdev/bencher@main`)
-9. Используйте подкaманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
-   для запуска бенчмарков вашей ветки `main`.
-   См. [подкaманды CLI `bencher run`][bencher run] для получения полной информации.
-   (например, `bencher run`)
-10. Установите опцию `--project` на шифр проекта.
+8. Запустите бенчмарки и сохраните результаты в файл.
+   (например, `cargo bench > benchmark_results.txt`)
+9. Загрузите файл как артефакт.
+   (например, `uses: actions/upload-artifact@v4`)
+10. Создайте второй `job`, который отправляет результаты, когда первый завершится.
+    (например, `needs: run_base_benchmarks`)
+11. Установите его разрешения на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход, и для `checks`.
+    Это задание не должно запускать ваш код.
+    (например, `permissions: checks: write id-token: write`)
+12. Скачайте артефакт.
+    (например, `uses: actions/download-artifact@v4`)
+13. Установите Bencher CLI, используя [GitHub Action][bencher cli github action].
+    (например, `uses: bencherdev/bencher@main`)
+14. Используйте подкaманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
+    для отслеживания бенчмарков вашей ветки `main`.
+    См. [подкaманды CLI `bencher run`][bencher run] для получения полной информации.
+    (например, `bencher run`)
+15. Установите опцию `--project` на шифр проекта.
     См. [документацию о `--project`][project option] для получения более подробной информации.
     (например, `--project project-abc4567-wxyz123456789`)
-11. Установите опцию `--key` на секрет **Репозитория** `BENCHER_API_KEY`.
-   См. [документацию о `--key`][key option] для получения более подробной информации.
-   (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Установите опцию `--branch` на имя основной ветки.
+16. Установите опцию `--branch` на имя основной ветки.
     См. [документацию о `--branch`][branch option] для получения полной информации.
     (например, `--branch main`)
-13. Установите опцию `--testbed` на имя Testbed.
+17. Установите опцию `--hash` на отправленный коммит, поскольку в этом задании нет checkout.
+    См. [документацию `--hash`][hash option] для получения полной информации.
+    (например, `--hash '${{ github.sha }}'`)
+18. Установите опцию `--testbed` на имя Testbed.
     Это, вероятно, должно соответствовать машине, выбранной в `runs-on`.
     См. [документацию о `--testbed`][testbed option] для получения более подробной информации.
     (например, `--testbed ubuntu-latest`)
-14. Установите модель точек изменения для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
+19. Установите модель точек изменения для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
     1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое измеряет Criterion.
     См. [документацию о `--threshold-measure`][threshold measure option] для получения более подробной информации.
     (например, `--threshold-measure latency`)
@@ -77,16 +88,16 @@ import BaseBranchCode from "../base-branch-code.mdx";
     6. Установите опцию `--threshold-significance` на наибольшее p-значение скачка.
     См. [документацию о `--threshold-significance`][threshold significance] для получения полной информации.
     (например, `--threshold-significance 0.001`)
-15. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+20. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
     Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
     (например, `--adapter rust_criterion`)
-16. Установите опцию `--github-actions` на токен аутентификации API GitHub, чтобы отправить результаты в виде комментария GitHub Checks, используя
+21. Установите опцию `--github-actions` на токен аутентификации API GitHub, чтобы отправить результаты в виде комментария GitHub Checks, используя
     [переменную окружения `GITHUB_TOKEN` для GitHub Actions][github token].
     См. [документацию о `--github-actions`][github actions option] для получения более подробной информации.
     (например, `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-17. Укажите аргументы для команды бенчмарков.
+22. Укажите в опции `--file` файл с результатами бенчмарков.
     См. [документацию о команде бенчмарков][command argument] для получения полной информации.
-    (например, `"cargo bench"`)
+    (например, `--file benchmark_results.txt`)
 
 [github actions on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/ru/webhooks/webhook-events-and-payloads#push
@@ -96,23 +107,23 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
-[changepoint test]: /ru/docs/concepts/thresholds/#changepoint
-[threshold significance]: /ru/docs/concepts/thresholds/#--threshold-significance-significance
-[changepoint detection]: /ru/docs/concepts/changepoints/
-[changepoints tab]: /ru/docs/concepts/changepoints/#вкладка-changepoints
-[alert digest]: /ru/docs/concepts/alert-digest/
-[bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
-[move from cloned thresholds]: /ru/docs/guides/detect-changepoints/#перейти-с-клонированных-порогов
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
-[key option]: /ru/docs/concepts/bencher-run/#--key-key
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
+[hash option]: /ru/docs/concepts/branches/#--hash-hash
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ru/docs/harnesses/
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
+[threshold significance]: /ru/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint test]: /ru/docs/concepts/thresholds/#changepoint
+[changepoint detection]: /ru/docs/concepts/changepoints/
+[changepoints tab]: /ru/docs/concepts/changepoints/#вкладка-changepoints
+[alert digest]: /ru/docs/concepts/alert-digest/
+[bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ru/docs/guides/detect-changepoints/#перейти-с-клонированных-порогов
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

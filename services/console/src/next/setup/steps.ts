@@ -88,12 +88,8 @@ export interface View {
 	mayInvite?: boolean;
 	/** Whether the page shows the setup's key, which its row then waits for. */
 	holdsKey?: boolean;
-	/** Whether CI can still come to use a key that CI access came in place of, as with no runner. */
-	needsKey?: boolean;
 	/** Whether the reader does the steps by hand, so no agent is asked after. */
 	byHand?: boolean;
-	/** Whether the server has a runner for bare metal, once the page knows. */
-	hasRunner?: boolean | undefined;
 }
 
 export const KEY_NAME = "BENCHER_API_KEY";
@@ -200,33 +196,29 @@ const drawApproved: Draw = ({ device }) => ({
 	data: device ? [{ text: device }] : [],
 });
 
-const drawKey: Draw = (setup, step, { now, holdsKey, needsKey, hasRunner }) => {
+const drawKey: Draw = (setup, step, { now, holdsKey }) => {
 	const data = [{ text: KEY_NAME }];
-	if (step.reason === "not_created") {
-		return {
-			data,
-			state: text("Not created"),
-			actions: [{ label: "Create key", press: "key" }],
-		};
-	}
-	if (step.reason === "created" || needsKey) {
-		return holdsKey
-			? { data, mark: "ask", state: waiting(step, now) }
-			: {
-					data,
-					mark: "now",
-					state: created(step, now),
-					actions: [{ label: "New key", press: "key" }],
-				};
+	switch (step.reason) {
+		case "not_created":
+			return {
+				data,
+				state: text("Not created"),
+				actions: [{ label: "Create key", press: "key" }],
+			};
+		case "created":
+			return holdsKey
+				? { data, mark: "ask", state: waiting(step, now) }
+				: {
+						data,
+						state: created(step, now),
+						actions: [{ label: "New key", press: "key" }],
+					};
 	}
 	return {
 		data,
 		...(step.reason === "replaced" ? { state: created(step, now) } : {}),
-		// CI signs in without it, but for one with no runner, whose workflows need it.
-		actions:
-			isKeyLeft(setup) && hasRunner
-				? [{ label: "Revoke", press: "revoke" }]
-				: [],
+		// CI signs in without it.
+		actions: isKeyLeft(setup) ? [{ label: "Revoke", press: "revoke" }] : [],
 	};
 };
 /** Whether the setup still has a key, although its CI has access without one. */

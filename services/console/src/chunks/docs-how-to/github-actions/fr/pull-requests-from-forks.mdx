@@ -1,26 +1,41 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
 import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
+import ForkBareMetalBuildCode from "../pull-requests-fork-bare-metal-build-code.mdx";
+import ForkBareMetalTrackCode from "../pull-requests-fork-bare-metal-track-code.mdx";
 
 ## Pull Requests depuis des Forks
 
-Si vous envisagez d'accepter des pull requests depuis des forks, comme c'est souvent le cas dans les projets open source publics, alors vous devrez gérer les choses un peu différemment. Pour des raisons de sécurité, des secrets tels que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` ne sont pas disponibles dans les GitHub Actions pour les PRs de forks. Ainsi, si un contributeur externe ouvre une PR depuis un fork, l'exemple ci-dessus **ne** fonctionnera **pas**. Consultez cette [analyse de GitHub Security Lab][github actions pwn requests] et [cet article de blog][nathandavison.com blog] sur la prévention des pwn requests pour un aperçu complet.
+Si vous envisagez d'accepter des pull requests depuis des forks, comme c'est souvent le cas dans les projets open source publics, alors vous devrez gérer les choses un peu différemment. Pour des raisons de sécurité, GitHub ne donne à un workflow d'une PR de fork ni jeton OIDC ni secret, et lui donne un `GITHUB_TOKEN` qui ne peut que lire. L'exemple ci-dessus **ne** fonctionnera donc **pas** pour une PR depuis un fork. Consultez cette [analyse de GitHub Security Lab][github actions pwn requests] sur la prévention des pwn requests pour un aperçu complet.
 
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-[nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
-Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][continuous benchmarking] aux pull requests de forks. Cela nécessite deux workflows distincts. Le premier workflow exécute et met en cache les résultats du benchmark dans le contexte `pull_request`. Aucun secret tel que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` n'y est disponible. Ensuite, un second workflow télécharge les résultats des benchmarks mis en cache dans le contexte `workflow_run` et les télécharge vers Bencher. Cela fonctionne car `workflow_run` s'exécute dans le contexte de la branche par défaut du dépôt, où des secrets tels que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` sont disponibles. Pour un fork, GitHub donne au workflow `workflow_run` la branche head et son commit, mais pas le numéro de la pull request. Le premier workflow doit donc transmettre ce numéro. Le second demande cette pull request à GitHub, prend la branche de base dans la réponse et vérifie que la pull request est à ce commit avant de téléverser quoi que ce soit. Ces workflows ne s'exécuteront que s'ils existent sur la branche _par défaut_. Voir [utilisation des données du workflow déclencheur][github actions trigger workflow] pour un aperçu complet.
-
-[github actions trigger workflow]: https://docs.github.com/fr/actions/using-workflows/
+Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][continuous benchmarking] aux pull requests de forks. Cela nécessite deux workflows distincts. Le premier workflow exécute et met en cache les résultats du benchmark dans le contexte `pull_request`. Il n'a ni jeton OIDC ni secret. Ensuite, un second workflow télécharge les résultats des benchmarks mis en cache dans le contexte `workflow_run` et les télécharge vers Bencher. Cela fonctionne car `workflow_run` s'exécute dans le contexte de la branche par défaut du dépôt, où GitHub donne au job un jeton OIDC et un `GITHUB_TOKEN` qui peut écrire. Pour un fork, GitHub ne donne au workflow `workflow_run` aucun numéro de pull request, le premier workflow doit donc le transmettre. Ces workflows ne s'exécuteront que s'ils existent sur la branche _par défaut_.
 
 [continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
 
 <PullRequestsForkRun />
 
 Le `fork/` devant le nom de la branche sépare la branche d'un fork des vôtres : sans lui, la `main` d'un fork réinitialiserait votre `main` dans Bencher.
-Si vous utilisez déjà ces workflows sans `fork/`, remplacez celui qui suit les benchmarks par celui ci-dessous, car celui qui archive ne voit que les branches `fork/`.
-Archivez ensuite vous-même avec `bencher archive` chaque Branche qui a un ancien nom, sauf si c'est l'une de vos propres branches.
 
 <PullRequestsForkTrack />
 
 <PullRequestsForkArchive />
+
+### Forks sur Bare Metal
+
+Ces 2 workflows font la même chose avec [Bencher Bare Metal][bare metal].
+Le premier construit l'[Image][images] du fork et la transmet.
+Le second la pousse vers le registre Bencher et l'exécute sur Bare Metal.
+Le second workflow n'exécute jamais l'Image lui-même, car il a la permission `id-token: write`.
+Ils ont besoin du workflow et du `Dockerfile` de [Branche de base sur Bare Metal][bare metal base branch].
+Les options sont celles de [Pull Request sur Bare Metal][bare metal pull request] et du workflow ci-dessus.
+
+<ForkBareMetalBuildCode />
+
+<ForkBareMetalTrackCode />
+
+[bare metal]: /fr/docs/concepts/bare-metal/
+[images]: /fr/docs/concepts/images/
+[bare metal base branch]: #branche-de-base-sur-bare-metal
+[bare metal pull request]: #pull-request-sur-bare-metal

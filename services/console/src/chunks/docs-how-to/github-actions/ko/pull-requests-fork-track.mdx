@@ -13,21 +13,16 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 5. 이전 워크플로우의 결론이 성공일 경우에만 이 작업을 실행합니다
    [GitHub Actions `workflow_run` 이벤트][github actions workflow_run].
    (예: `if: github.event.workflow_run.conclusion == 'success'`)
-6. `GITHUB_TOKEN`에 대한 [권한을][github token permissions] `actions`에 대해 `read`로, `checks` 및 `pull-requests`에 대해 `write`로 설정합니다.
-   `actions` 권한은 비공개 저장소에서 아티팩트를 다운로드하는 데 필요합니다.
-   GitHub 설정에 따라, 이 작업이 필요하지 않을 수 있습니다.
-   하지만 2023년 2월 2일 이후에 [생성된 모든 조직과 개인 저장소][github token read only]에서는
-   이 동작이 기본입니다.
-   전체 개요는 [GitHub 문서][github token permissions security]를 참조하세요.
-   (예: `permissions: actions: read checks: write pull-requests: write`)
+6. `GITHUB_TOKEN`에 대한 [권한을][github token permissions] 비공개 저장소에서 아티팩트를 다운로드할 수 있도록 `actions`에 대해 `read`로, Bencher CLI가 로그인하는 데 쓰는 `id-token`과 `checks` 및 `pull-requests`에 대해 `write`로 설정합니다.
+   (예: `permissions: actions: read checks: write id-token: write pull-requests: write`)
 7. 작업이 실행될 머신 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` documentation][github actions runs-on]을 참조하세요.
    (예: `runs-on: ubuntu-latest`)
 8. 벤치마크 결과와 `pull_request` 이벤트 객체 파일 이름을 환경 변수로 설정합니다.
    (예: `env: ...`)
 9. 캐시된 벤치마크 결과와 `pull_request` 이벤트를 다운로드합니다
-   [GitHub Action `action-download-artifact`][action download artifact]를 사용하여.
-   (예: `uses: dawidd6/action-download-artifact@v6`)
+   [GitHub Action `download-artifact`][action download artifact]를 사용하여.
+   (예: `uses: actions/download-artifact@v4`)
 10. 필요한 데이터를 [중간 환경 변수][github intermediate environment variable]로 내보냅니다.
     헤드 브랜치는 [GitHub Actions `workflow_run` 이벤트][github actions workflow_run]에서 가져옵니다.
     풀 리퀘스트 번호는 첫 번째 워크플로우가 전달한 `pull_request` 이벤트에서 가져옵니다.
@@ -44,18 +39,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 13. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
     더 자세한 내용은 [`--project` 문서][project option]를 참조하세요.
     (예: `--project project-abc4567-wxyz123456789`)
-14. `--key` 옵션을 `BENCHER_API_KEY` **Repository** 시크릿으로 설정합니다.
-    더 자세한 내용은 [`--key` 문서][key option]를 참조하세요.
-    (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. `--branch` 옵션을 `fork/` 뒤에 포크 PR 브랜치 이름을 붙인 값으로 설정합니다
+14. `--branch` 옵션을 `fork/` 뒤에 포크 PR 브랜치 이름을 붙인 값으로 설정합니다
     [중간 환경 변수][github intermediate environment variable]를 사용하여.
     전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
     (예: `--branch "$PR_HEAD"`)
-16. `--hash` 옵션을 포크 PR 브랜치의 `git` 해시로 설정합니다
+15. `--hash` 옵션을 포크 PR 브랜치의 `git` 해시로 설정합니다
     [GitHub Actions `workflow_run` 이벤트][github actions workflow_run]를 사용하여.
     전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
     (예: `--hash '${{ github.event.workflow_run.head_sha }}'`)
-17. 포크 PR 브랜치의 시작점을 설정합니다:
+16. 포크 PR 브랜치의 시작점을 설정합니다:
     1. `--start-point` 옵션을 포크 PR 브랜치 시작점으로 설정합니다
     [중간 환경 변수][github intermediate environment variable]를 사용하여.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
@@ -68,43 +60,40 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     이 플래그가 없으면 두 번째 푸시는 같은 pull request의 첫 번째 푸시와 비교됩니다.
     전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
     (예: `--start-point-reset`)
-18. `--testbed` 옵션을 테스트베드 이름으로 설정합니다.
+17. `--testbed` 옵션을 테스트베드 이름으로 설정합니다.
     이는 `runs-on`에서 선택한 머신과 일치해야 합니다.
     더 자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
     (예: `--testbed ubuntu-latest`)
-19. 위의 [Pull Requests][pull requests]처럼 포크 PR 브랜치의 임계값을 설정합니다.
+18. 위의 [Pull Requests][pull requests]처럼 포크 PR 브랜치의 임계값을 설정합니다.
     (예: `--threshold-measure latency`부터 `--threshold-upper-boundary 0.20`까지)
-20. 경고가 생성되면 명령을 실패 처리하는 `--error-on-alert` 플래그를 설정합니다.
-   전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
-   (예: `--error-on-alert`)
-21. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
-   다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
-   (예: `--adapter rust_criterion`)
-22. GitHub API 인증 토큰을 사용하여 결과를 GitHub Check 및 Pull Request 주석으로 게시하기 위해 `--github-actions` 옵션을 설정합니다
+19. 경고가 생성되면 명령을 실패 처리하는 `--error-on-alert` 플래그를 설정합니다.
+    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
+    (예: `--error-on-alert`)
+20. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+    (예: `--adapter rust_criterion`)
+21. GitHub API 인증 토큰을 사용하여 결과를 GitHub Check 및 Pull Request 주석으로 게시하기 위해 `--github-actions` 옵션을 설정합니다
     [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여.
     더 자세한 내용은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-23. `--ci-number` 옵션을 중간 환경 변수를 사용하여 [풀 리퀘스트 번호로 설정][github intermediate environment variable]합니다.
+22. `--ci-number` 옵션을 중간 환경 변수를 사용하여 [풀 리퀘스트 번호로 설정][github intermediate environment variable]합니다.
     더 자세한 내용은 [`--ci-number` 문서][ci number option]를 참조하세요.
     (예: `--ci-number "$PR_NUMBER"`)
-24. `--file` 옵션을 벤치마크 결과 파일 경로로 설정합니다.
+23. `--file` 옵션을 벤치마크 결과 파일 경로로 설정합니다.
     전체 개요는 [benchmark command][command argument]를 참조하세요.
     (예: `--file "$BENCHMARK_RESULTS"`)
 
 [github actions workflow_run]: https://docs.github.com/ko/actions/using-workflows/events-that-trigger-workflows#workflow_run
 [github token permissions]: https://docs.github.com/ko/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github intermediate environment variable]: https://docs.github.com/ko/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-[action download artifact]: https://github.com/dawidd6/action-download-artifact
+[action download artifact]: https://github.com/actions/download-artifact
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github action pull_request]: https://docs.github.com/ko/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
-[key option]: /ko/docs/concepts/bencher-run/#--key-key
 [branch option]: /ko/docs/concepts/branches/#--branch-branch
 [hash option]: /ko/docs/concepts/branches/#--hash-hash
 [start point]: /ko/docs/concepts/branches/#--start-point-branch

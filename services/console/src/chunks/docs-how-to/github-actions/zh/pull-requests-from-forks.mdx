@@ -1,26 +1,41 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
 import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
+import ForkBareMetalBuildCode from "../pull-requests-fork-bare-metal-build-code.mdx";
+import ForkBareMetalTrackCode from "../pull-requests-fork-bare-metal-track-code.mdx";
 
 ## 从 Fork 中的拉取请求
 
-如果您计划接受来自 fork 的拉取请求，这通常在公共开源项目中发生，那么您需要稍微不同地处理事情。出于安全原因，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密在针对 fork 提交的 GitHub Actions 中不可用。也就是说，如果外部贡献者从 fork 中打开拉取请求，上述示例将 **不** 能工作。请参阅这个 [GitHub Security Lab 的文章][github actions pwn requests] 和 [这篇博客文章][nathandavison.com blog]，以了解完整概述如何防止恶意请求。
+如果您计划接受来自 fork 的拉取请求，这通常在公共开源项目中发生，那么您需要稍微不同地处理事情。出于安全原因，GitHub 不会为 fork PR 的工作流提供 OIDC 令牌和秘密，只提供一个仅能读取的 `GITHUB_TOKEN`。因此，上述示例对来自 fork 的 PR **不** 能工作。请参阅这个 [GitHub Security Lab 的文章][github actions pwn requests]，以了解完整概述如何防止恶意请求。
 
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-[nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
-这是为 fork 的拉取请求添加[持续基准测试][continuous benchmarking]的安全和建议方法。它需要两个独立的工作流。第一个工作流在 `pull_request` 上下文中运行并缓存基准结果。在这里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密不可用。然后，第二个工作流在 `workflow_run` 上下文中下载缓存的基准结果并将它们上传到 Bencher。这有效是因为 `workflow_run` 在仓库默认分支的上下文中运行，在那里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密是可用的。对于 fork，GitHub 会向 `workflow_run` 工作流提供 head 分支及其提交，但不提供拉取请求编号。因此第一个工作流必须传递该编号。第二个工作流会向 GitHub 查询该拉取请求，从响应中获取 base 分支，并在上传任何内容之前检查该拉取请求是否处于那个提交。这些工作流仅在它们存在于*默认*分支时才会运行。有关完整概述，请参阅[使用触发工作流的数据][github actions trigger workflow]。
-
-[github actions trigger workflow]: https://docs.github.com/en/actions/using-workflows/
+这是为 fork 的拉取请求添加[持续基准测试][continuous benchmarking]的安全和建议方法。它需要两个独立的工作流。第一个工作流在 `pull_request` 上下文中运行并缓存基准结果。它没有 OIDC 令牌，也没有秘密。然后，第二个工作流在 `workflow_run` 上下文中下载缓存的基准结果并将它们上传到 Bencher。这有效是因为 `workflow_run` 在仓库默认分支的上下文中运行，在那里，GitHub 会为作业提供 OIDC 令牌和一个可以写入的 `GITHUB_TOKEN`。对于 fork，GitHub 不会向 `workflow_run` 工作流提供拉取请求编号，因此第一个工作流必须传递该编号。这些工作流仅在它们存在于*默认*分支时才会运行。
 
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
 
 <PullRequestsForkRun />
 
 分支名称前的 `fork/` 将 fork 的分支与您自己的分支区分开：没有它，fork 的 `main` 会重置您在 Bencher 中的 `main`。
-如果您已经在使用没有 `fork/` 的这些工作流，请将负责跟踪的工作流替换为下面的工作流，因为负责归档的工作流只处理 `fork/` 分支。
-然后使用 `bencher archive` 自行归档每个使用旧名称的分支，除非它是您自己的分支。
 
 <PullRequestsForkTrack />
 
 <PullRequestsForkArchive />
+
+### 裸机上的 Fork
+
+这 2 个工作流使用 [Bencher Bare Metal][bare metal] 做同样的事情。
+第一个工作流构建 fork 的[镜像][images]并将其传递下去。
+第二个工作流将其推送到 Bencher 注册表，并在裸机上运行它。
+第二个工作流自己从不运行该镜像，因为它拥有 `id-token: write` 权限。
+它们需要[裸机上的基础分支][bare metal base branch]中的工作流和 `Dockerfile`。
+选项与[裸机上的拉取请求][bare metal pull request]以及上面工作流中的选项相同。
+
+<ForkBareMetalBuildCode />
+
+<ForkBareMetalTrackCode />
+
+[bare metal]: /zh/docs/concepts/bare-metal/
+[images]: /zh/docs/concepts/images/
+[bare metal base branch]: #裸机上的基础分支
+[bare metal pull request]: #裸机上的拉取请求

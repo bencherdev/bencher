@@ -5,13 +5,13 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 
 プルリクエスト（PR）でパフォーマンスの退行をキャッチするためには、PRでベンチマークを実行する必要があります。
 **同じ**リポジトリ内のブランチからのみPRが期待される場合は、
-同じリポジトリからの`pull_request`イベントで実行される別のワークフローを作成すれば簡単です。
+同じリポジトリからの`pull_request`イベントで（`on`）実行される別のワークフローを作成すれば簡単です。
 
 > ⚠️ このソリューションは、すべてのPRが**同じ**リポジトリからの場合にのみ機能します！
 > 以下の[フォークからのプルリクエスト][pull requests from forks]を参照してください。
 
 このワークフローは[Criterion][criterion]でベンチマークを実行します。
-別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]にあるプルリクエストのワークフローのものに置き換えてください。
+別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、最初のジョブを、[そのハーネスのページ][harnesses]にあるプルリクエストのワークフローのものに置き換えてください。
 
 まず[ベースブランチ][base branch]のワークフローを実行してください。
 各プルリクエストは、同じテストベッドでのベースブランチの結果と比較されます。
@@ -33,18 +33,16 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    [GitHub Actionsの`on`ドキュメント][github actions on]
    および[GitHub Actionsの`pull_request`ドキュメント][github action pull_request]を参照し、全体を把握してください。
    (例: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
-4. GitHub Actionsの`job`を作成します。
-   (例: `jobs: benchmark_pr_branch`)
+4. ベンチマークを実行するGitHub Actionsの`job`を作成します。
+   (例: `jobs: run_pr_benchmarks`)
 5. プルリクエストが同じリポジトリからの場合にのみ`pull_request`イベントを実行します。
    ⚠️この行を削除しないでください！
    フォークからのPRの処理については、以下の[フォークからのプルリクエスト][pull requests from forks]を参照してください。
-   (例: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. [`GITHUB_TOKEN`の権限][github token permissions]を、`contents`に対して`read`、`checks`と`pull-requests`に対して`write`に設定します。
-   GitHubの設定により、これは必要ないかもしれません。
-   しかし、[2023年2月2日以降に作成された][github token read only]すべての組織および個人リポジトリでは、
-   これはデフォルトの動作です。
-   [GitHubのドキュメント][github token permissions security]を参照し、全体を把握してください。
-   (例: `permissions: contents: read checks: write pull-requests: write`)
+   この行はデフォルトブランチも除外します。その実行は、そのブランチを最初からやり直してしまうためです。
+   `release`など、長期間使う2つ目のブランチも追跡している場合は、ここで同じように除外してください。
+   (例: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. [`GITHUB_TOKEN`の権限][github token permissions]を、`contents`に対して`read`に設定します。
+   (例: `permissions: contents: read`)
 7. ジョブが実行されるマシンタイプを設定します。
    [GitHub Actionsの`runs-on`ドキュメント][github actions runs-on]を参照し、全体を把握してください。
    (例: `runs-on: ubuntu-latest`)
@@ -52,25 +50,32 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    `pull_request`イベントでは、これはPRブランチのヘッドコミットではなく、PRブランチとそのベースブランチをGitHubがマージしたコミットです。
    ベンチマークはそのマージコミットを測定します。
    (例: `uses: actions/checkout@v6`)
-9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
-   (例: `uses: bencherdev/bencher@main`)
-10. プルリクエストブランチのベンチマークを実行するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
+9. ベンチマークを実行し、結果をファイルに保存します。
+   (例: `cargo bench > benchmark_results.txt`)
+10. そのファイルをアーティファクトとしてアップロードします。
+    (例: `uses: actions/upload-artifact@v4`)
+11. 最初のジョブが完了したら結果を送信する、2つ目の`job`を作成します。
+    (例: `needs: run_pr_benchmarks`)
+12. その権限を、Bencher CLIのサインインに使われる`id-token`と、`checks`および`pull-requests`に対して`write`に設定します。
+    このジョブでコードを実行してはいけません。
+    (例: `permissions: checks: write id-token: write pull-requests: write`)
+13. アーティファクトをダウンロードします。
+    (例: `uses: actions/download-artifact@v4`)
+14. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
+    (例: `uses: bencherdev/bencher@main`)
+15. プルリクエストブランチのベンチマークを追跡するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
     [`bencher run` CLIサブコマンド][bencher run]を参照し、全体を把握してください。
     (例: `bencher run`)
-11. `--project`オプションをプロジェクトのスラッグに設定します。
+16. `--project`オプションをプロジェクトのスラッグに設定します。
     詳細は[`--project`ドキュメント][project option]を参照してください。
     (例: `--project project-abc4567-wxyz123456789`)
-12. `--key`オプションを`BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
-    詳細は[`--key`ドキュメント][key option]を参照してください。
-    (例: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. [`GITHUB_HEAD_REF`のGitHub Actionsデフォルト環境変数][github default environment variables]を使用して、`--branch`オプションをPRブランチ名に設定します。
+17. [`GITHUB_HEAD_REF`のGitHub Actionsデフォルト環境変数][github default environment variables]を使用して、`--branch`オプションをPRブランチ名に設定します。
     全体を把握するために[`--branch`ドキュメント][branch option]を参照してください。
     (例: `--branch "$GITHUB_HEAD_REF"`)
-14. [`pull_request`イベントのGitHub Actions][github action pull_request]を使用して、`--hash`オプションをPRブランチの`git`ハッシュに設定します。
-    `pull_request`イベントでは、`actions/checkout`はPRのコミットではないマージコミットをチェックアウトします。
+18. [`pull_request`イベントのGitHub Actions][github action pull_request]を使用して、`--hash`オプションをPRブランチの`git`ハッシュに設定します。
     全体を把握するために[`--hash`ドキュメント][hash option]を参照してください。
     (例: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. PRブランチの開始ポイントを設定します:
+19. PRブランチの開始ポイントを設定します:
     1. [`GITHUB_BASE_REF`のGitHub Actionsデフォルト環境変数][github default environment variables]を使用して、`--start-point`オプションをPRブランチの開始ポイントに設定します。
     全体を把握するために[`--start-point`ドキュメント][start point]を参照してください。
     (例: `--start-point "$GITHUB_BASE_REF"`)
@@ -81,11 +86,11 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     このフラグがないと、2回目のプッシュは同じプルリクエストの最初のプッシュと比較されます。
     全体を把握するために[`--start-point-reset`ドキュメント][start point reset]を参照してください。
     (例: `--start-point-reset`)
-16. `--testbed`オプションをテストベッド名に設定します。
+20. `--testbed`オプションをテストベッド名に設定します。
     これは`runs-on`で選択したマシンと一致する可能性があります。
     詳細は[`--testbed`ドキュメント][testbed option]を参照してください。
     (例: `--testbed ubuntu-latest`)
-17. PRブランチ、`ubuntu-latest`テストベッド、`latency`メジャー、`typical`メトリックのしきい値を設定します：
+21. PRブランチ、`ubuntu-latest`テストベッド、`latency`メジャー、`typical`メトリックのしきい値を設定します：
     1. `--threshold-measure`オプションを、Criterionが測定する組み込みの`latency`メジャーに設定します。
     詳細については、[`--threshold-measure` ドキュメント][threshold measure option]を参照してください。
     （例: `--threshold-measure latency`）
@@ -105,32 +110,38 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     [ベアメタル][bare metal]では`0.05`を使用してください。
     [境界の選び方][choose a boundary]を参照してください。
     （例: `--threshold-upper-boundary 0.20`）
-18. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
-   失敗したジョブがマージをブロックするのは、リポジトリが[そのチェックを必須にしている][github required status checks]場合だけです。
-   全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
-   (例: `--error-on-alert`)
-19. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
-   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
-   (例: `--adapter rust_criterion`)
-20. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
+22. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
+    失敗したジョブがマージをブロックするのは、リポジトリが[そのチェックを必須にしている][github required status checks]場合だけです。
+    全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
+    (例: `--error-on-alert`)
+23. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+    (例: `--adapter rust_criterion`)
+24. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. ベンチマークコマンドの引数を指定します。
+25. `--file`オプションを、ベンチマーク結果のファイルに設定します。
     全体を把握するために[ベンチマークコマンド][command argument]を参照してください。
-    (例: `"cargo bench"`)
+    (例: `--file benchmark_results.txt`)
 
 <PullRequestsClosed />
 
 [github actions on]: https://docs.github.com/ja/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/ja/webhooks/webhook-events-and-payloads#pull_request
 [github token permissions]: https://docs.github.com/ja/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ja/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github required status checks]: https://docs.github.com/ja/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/ja/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[hash option]: /ja/docs/concepts/branches/#--hash-hash
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
+[start point reset]: /ja/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 
 [threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
@@ -138,15 +149,6 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ja/docs/start/bare-metal/
 [choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
-[bencher run]: /ja/docs/concepts/bencher-run/
-[project option]: /ja/docs/concepts/bencher-run/#--project-project
-[key option]: /ja/docs/concepts/bencher-run/#--key-key
-[branch option]: /ja/docs/concepts/branches/#--branch-branch
-[hash option]: /ja/docs/concepts/branches/#--hash-hash
-[start point]: /ja/docs/concepts/branches/#--start-point-branch
-[start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
-[start point reset]: /ja/docs/concepts/branches/#--start-point-reset
-[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ja/docs/harnesses/rust/criterion/
 [harnesses]: /ja/docs/harnesses/

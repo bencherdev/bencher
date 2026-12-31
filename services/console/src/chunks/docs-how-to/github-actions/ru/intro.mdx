@@ -31,7 +31,7 @@ GitHub не дает токен workflow, который запущен чере
 
 - ваш сервер Bencher Self-Hosted не может связаться с GitHub или его [`console.url`][console url] указывает на локальный адрес
 - одно и то же задание должно запускать ваш код и отправлять результаты, как с [`--build-time`][build time option]
-- ваш workflow запускается по событию `pull_request_target` или `issue_comment`, токен которого Bencher отклоняет, и запустить его могут только люди, которым вы доверяете
+- ваш workflow запускается по событию `pull_request_target` или `issue_comment`, токен которого Bencher отклоняет, запустить его могут только люди, которым вы доверяете, и он никогда не запускает код из форка
 - ваш репозиторий приватный, и ни GitHub CLI на вашей машине, ни приложение GitHub от Bencher пока не могут показать его Bencher
 
 Для форков используйте вместо этого [Запросы на вытягивание из форков][fork pull requests], без ключа.
@@ -39,6 +39,7 @@ GitHub не дает токен workflow, который запущен чере
 Задайте ключ как секрет **репозитория** с именем `BENCHER_API_KEY`
 в `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
 Затем добавьте `--key '${{ secrets.BENCHER_API_KEY }}'` к каждой команде `bencher`.
+Для `bencher auth docker` нужна CLI `v0.6.25` или новее. В более старой используйте вместо этой команды `echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev --username project-abc4567-wxyz123456789 --password-stdin`.
 API-ключ всегда имеет приоритет над доступом CI, поэтому workflow, в котором он есть, не меняется.
 
 [github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect

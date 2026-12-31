@@ -51,10 +51,8 @@ import {
 	mayInviteQuery,
 	projectPath,
 	setupPath,
-	setupQuery,
 	stepsQuery,
 } from "./query";
-import { isKeyReplaced, isReplacedKeyOpen } from "./replaced";
 import {
 	type Press,
 	docsOf,
@@ -114,15 +112,13 @@ const After = (props: {
 		key: JsonProjectKeyCreated;
 		at: number;
 	}>();
-	/** The same, until CI works with it or without it, or another tab made one in its place. */
+	/** The same, until a report came with it, or another tab made one in its place. */
 	const key = () => {
 		const mine = made();
 		const isUnread = mine !== undefined && props.at <= mine.at;
 		const isWaiting =
 			props.setup.key?.uuid === mine?.key.uuid &&
-			(props.setup.steps.some(({ reason }) => reason === "created") ||
-				// Nothing shows it again, so it stays unless a runner makes it needless.
-				(isReplacedKeyOpen(props.setup) && !hasRunner()));
+			props.setup.steps.some(({ reason }) => reason === "created");
 		return isUnread || isWaiting ? mine?.key : undefined;
 	};
 
@@ -149,30 +145,6 @@ const After = (props: {
 			? members()
 			: undefined;
 
-	// On a server with no runner for bare metal the workflows run the benchmarks
-	// themselves and sign in with the key, whatever the CI access says. So nothing
-	// asks for a late change, or for the end of the key, before the page knows.
-	const needsFacts = () =>
-		acts() &&
-		(props.setup.change !== undefined ||
-			isKeyLeft(props.setup) ||
-			isKeyReplaced(props.setup));
-	const facts = useQueryResult(() => ({
-		...setupQuery(api, slug),
-		enabled: needsFacts(),
-	}));
-	const hasRunner = () => {
-		const { data } = facts();
-		return data && data.bare_metal !== undefined;
-	};
-	const change = () => (hasRunner() ? props.setup.change : undefined);
-	/** Reads again what the page could not read, if anything. By hand has a Retry of its own. */
-	const unread = () =>
-		props.unread ??
-		(needsFacts() && facts().isError && (isChecked() || way() === "agent")
-			? () => void facts().refetch()
-			: undefined);
-
 	const rows = createMemo(() =>
 		rowsOf(props.setup, {
 			slug,
@@ -182,10 +154,7 @@ const After = (props: {
 			answer: answer(),
 			mayInvite: mayInvite().data === true,
 			holdsKey: key() !== undefined,
-			// By hand, the workflows of a server with no runner sign in with the key, whatever took its place.
-			needsKey: hasRunner() === false && isReplacedKeyOpen(props.setup),
 			byHand: props.way === "hand",
-			hasRunner: hasRunner(),
 		}),
 	);
 	const isChecked = () => props.setup.checked !== undefined;
@@ -309,7 +278,7 @@ const After = (props: {
 			return undefined;
 		}
 		const branch = setup.default_branch;
-		switch (change()) {
+		switch (setup.change) {
 			case "detach":
 				return {
 					title: "Prompt · detached jobs",
@@ -318,17 +287,14 @@ const After = (props: {
 			case "drop_key":
 				return {
 					title: "Prompt · no key",
-					text: dropKeyPrompt(server, project(), branch),
+					text: dropKeyPrompt(server, project(), branch, setup.ci.job),
 				};
 		}
 		return undefined;
 	};
 	/** Whether only a command is left that no agent is asked for: the one that deletes the key's secret. */
 	const isKeyAlone = () =>
-		isChecked() &&
-		props.setup.change === undefined &&
-		isKeyLeft(props.setup) &&
-		hasRunner();
+		isChecked() && props.setup.change === undefined && isKeyLeft(props.setup);
 	/** The one way that is left after Checked, unless both are. */
 	const only = () => (isKeyAlone() ? "hand" : undefined);
 	const way = () => only() ?? props.way;
@@ -351,7 +317,7 @@ const After = (props: {
 				/>
 			}
 		>
-			<Show when={unread()}>{(retry) => <Unread onRetry={retry()} />}</Show>
+			<Show when={props.unread}>{(retry) => <Unread onRetry={retry()} />}</Show>
 			<Show when={failure()}>
 				<Banner status="error" role="alert">
 					{failure()}
@@ -423,7 +389,7 @@ const After = (props: {
 				<Show when={isChecked()}>
 					<Invite api={api} organization={organization()} />
 				</Show>
-				<Show when={!isChecked() || change() || isKeyAlone()}>
+				<Show when={!isChecked() || props.setup.change || isKeyAlone()}>
 					<Tabs way={way()} only={only()} onWay={props.onWay}>
 						<Switch>
 							<Match when={isRunning(props.setup)}>

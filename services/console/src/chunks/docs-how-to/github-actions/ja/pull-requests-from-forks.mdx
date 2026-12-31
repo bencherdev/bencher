@@ -1,39 +1,51 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
 import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
+import ForkBareMetalBuildCode from "../pull-requests-fork-bare-metal-build-code.mdx";
+import ForkBareMetalTrackCode from "../pull-requests-fork-bare-metal-track-code.mdx";
 
 ## フォークからのプルリクエスト
 
 公開のオープンソースプロジェクトでよくあるようにフォークからのプルリクエストを受け入れる予定の場合、少し異なる方法で処理する必要があります。
-セキュリティ上の理由から、フォークのプルリクエストでは `BENCHER_API_KEY` や `GITHUB_TOKEN` などのシークレットは GitHub Actions で利用できません。
-つまり、外部のコントリビューターがフォークから PR を作成すると、上記の例は **動作しません**。
-完全な概要については、この [GitHub Security Lab の説明][github actions pwn requests] と、
-この [ブログ記事][nathandavison.com blog] を参照してください。
+セキュリティ上の理由から、GitHub はフォークの PR のワークフローに OIDC トークンもシークレットも渡さず、読み取りしかできない `GITHUB_TOKEN` を渡します。
+そのため、フォークからの PR では上記の例は **動作しません**。
+pwn リクエストを防ぐ方法の完全な概要については、この [GitHub Security Lab の説明][github actions pwn requests] を参照してください。
 
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-[nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
 これはフォークからのプルリクエストに [継続的ベンチマーク][continuous benchmarking] を追加するための安全で推奨される方法です。
 これには2つの別々のワークフローが必要です。
 最初のワークフローは `pull_request` コンテキストでベンチマーク結果を実行し、キャッシュします。
-そこでは `BENCHER_API_KEY` や `GITHUB_TOKEN` のようなシークレットは利用できません。
+そこには OIDC トークンもシークレットもありません。
 次に、2番目のワークフローが `workflow_run` コンテキストでキャッシュされたベンチマーク結果をダウンロードし、それを Bencher にアップロードします。
-これは、`workflow_run` がシークレットである `BENCHER_API_KEY` や `GITHUB_TOKEN` が利用可能なリポジトリのデフォルトブランチのコンテキストで実行されるためです。
-フォークの場合、GitHub は `workflow_run` ワークフローにヘッドブランチとそのコミットを渡しますが、プルリクエスト番号は渡しません。
-そのため、最初のワークフローがその番号を渡す必要があります。2番目のワークフローは、そのプルリクエストを GitHub に問い合わせ、応答からベースブランチを取得し、プルリクエストがそのコミットにあることを確認してからアップロードします。
+これは、`workflow_run` がリポジトリのデフォルトブランチのコンテキストで実行され、そこでは GitHub がジョブに OIDC トークンと書き込みのできる `GITHUB_TOKEN` を渡すためです。
+フォークの場合、GitHub は `workflow_run` ワークフローにプルリクエスト番号を渡さないため、最初のワークフローがその番号を渡す必要があります。
 これらのワークフローは、_デフォルト_ ブランチに存在する場合にのみ実行されます。
-完全な概要については、[トリガーワークフローのデータの使用][github actions trigger workflow] を参照してください。
-
-[github actions trigger workflow]: https://docs.github.com/en/actions/using-workflows/
 
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
 
 <PullRequestsForkRun />
 
 ブランチ名の前の`fork/`は、フォークのブランチを自分のブランチと区別します。これがないと、フォークの`main`がBencher上の自分の`main`をリセットしてしまいます。
-これらのワークフローをすでに`fork/`なしで使っている場合は、追跡するワークフローを以下のものに置き換えてください。アーカイブするワークフローは`fork/`ブランチしか対象にしないためです。
-その後、自分のブランチでない限り、古い名前のブランチを`bencher archive`で自分でアーカイブしてください。
 
 <PullRequestsForkTrack />
 
 <PullRequestsForkArchive />
+
+### ベアメタル上のフォーク
+
+これら2つのワークフローは、同じことを [Bencher Bare Metal][bare metal] で行います。
+最初のワークフローはフォークの[イメージ][images]をビルドして渡します。
+2番目のワークフローはそれを Bencher レジストリにプッシュし、ベアメタルで実行します。
+2番目のワークフローは `id-token: write` 権限を持つため、自分でイメージを実行することは決してありません。
+これらには、[ベアメタルのベースブランチ][bare metal base branch]のワークフローと `Dockerfile` が必要です。
+オプションは、[ベアメタルのプルリクエスト][bare metal pull request]と上記のワークフローのものと同じです。
+
+<ForkBareMetalBuildCode />
+
+<ForkBareMetalTrackCode />
+
+[bare metal]: /ja/docs/concepts/bare-metal/
+[images]: /ja/docs/concepts/images/
+[bare metal base branch]: #ベアメタルのベースブランチ
+[bare metal pull request]: #ベアメタルのプルリクエスト

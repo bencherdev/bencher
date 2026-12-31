@@ -60,9 +60,8 @@ jobs:
         env:
           IMAGE: registry.bencher.dev/widgets:${{ github.sha }}
         run: |
-          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
-          # Needs a `Dockerfile` committed at the root of the repository
           docker build --tag "$IMAGE" .
+          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
           docker push "$IMAGE"
       - name: Submit base branch benchmarks with Bencher
         run: |
@@ -105,9 +104,8 @@ jobs:
         env:
           IMAGE: registry.bencher.dev/widgets:${{ github.event.pull_request.head.sha }}
         run: |
-          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
-          # Needs a `Dockerfile` committed at the root of the repository
           docker build --tag "$IMAGE" .
+          bencher auth docker --project widgets --key '${{ secrets.BENCHER_API_KEY }}'
           docker push "$IMAGE"
       - name: Submit PR Benchmarks with Bencher
         run: |
@@ -124,9 +122,9 @@ jobs:
           --threshold-test percentage \
           --threshold-max-sample-size 1 \
           --threshold-upper-boundary 0.05 \
+          --error-on-alert \
           --adapter rust_criterion \
           --image 'widgets:${{ github.event.pull_request.head.sha }}' \
-          --error-on-alert \
           --github-actions '${{ secrets.GITHUB_TOKEN }}'
 
 ##### 6 · Pull request

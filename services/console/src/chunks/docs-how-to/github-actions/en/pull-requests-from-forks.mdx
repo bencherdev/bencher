@@ -1,42 +1,54 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
 import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
+import ForkBareMetalBuildCode from "../pull-requests-fork-bare-metal-build-code.mdx";
+import ForkBareMetalTrackCode from "../pull-requests-fork-bare-metal-track-code.mdx";
 
 ## Pull Requests from Forks
 
 If you plan to accept pull requests from forks, as is often the case in public open source projects,
 then you will need to handle things a little differently.
-For security reasons, secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are not available in GitHub Actions for fork PRs.
-That is if an external contributor opens up a PR from a fork the above example will **not** work.
+For security reasons, GitHub gives a workflow of a fork PR no OIDC token, no secrets, and a `GITHUB_TOKEN` that can only read.
+So the above example will **not** work for a PR from a fork.
 See this [GitHub Security Lab write up][github actions pwn requests]
-and [this blog post][nathandavison.com blog]
 on preventing pwn requests for a full overview.
 
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-[nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
 This is the safe and suggested way to add [Continuous Benchmarking][continuous benchmarking] to fork pull requests.
 It requires two separate workflows.
 The first workflow runs and caches the benchmark results in the `pull_request` context.
-No secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available there.
+It has no OIDC token and no secrets.
 Then a second workflow downloads the cached benchmark results in the `workflow_run` context and uploads them to Bencher.
 This works because `workflow_run` runs in the context of the repository's default branch,
-where secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available.
-For a fork, GitHub gives the `workflow_run` workflow the head branch and its commit, but not the pull request number.
-So the first workflow must pass the number on. The second one asks GitHub for that pull request, takes the base branch from the answer, and checks that the pull request is at that commit before it uploads anything.
+where GitHub gives the job an OIDC token and a `GITHUB_TOKEN` that can write.
+For a fork, GitHub gives the `workflow_run` workflow no pull request number, so the first workflow must pass it on.
 These workflows will only run if they exist on the _default_ branch.
-See [using data from the triggering workflow][github actions trigger workflow] for a full overview.
-
-[github actions trigger workflow]: https://docs.github.com/en/actions/using-workflows/
 
 [continuous benchmarking]: /docs/concepts/continuous-benchmarking/
 
 <PullRequestsForkRun />
 
 The `fork/` before the branch name keeps a fork's branch apart from your own: without it, a fork's `main` would reset your `main` in Bencher.
-If you already use these workflows without `fork/`, replace the one that tracks with the one below, since the archive workflow only sees `fork/` branches.
-Then archive each Branch that has an old name yourself with `bencher archive`, unless it is one of your own branches.
 
 <PullRequestsForkTrack />
 
 <PullRequestsForkArchive />
+
+### Forks on Bare Metal
+
+These 2 workflows do the same with [Bencher Bare Metal][bare metal].
+The first one builds the fork's [Image][images] and passes it on.
+The second one pushes it to the Bencher registry and runs it on Bare Metal.
+The second workflow never runs the Image itself, since it has the `id-token: write` permission.
+They need the workflow and the `Dockerfile` of [Bare Metal Base Branch][bare metal base branch].
+The options are those of [Bare Metal Pull Request][bare metal pull request] and of the workflow above.
+
+<ForkBareMetalBuildCode />
+
+<ForkBareMetalTrackCode />
+
+[bare metal]: /docs/concepts/bare-metal/
+[images]: /docs/concepts/images/
+[bare metal base branch]: #bare-metal-base-branch
+[bare metal pull request]: #bare-metal-pull-request

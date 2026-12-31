@@ -16,21 +16,16 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (например, `if: github.event.workflow_run.conclusion == 'success'`)
 6. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
    на `read` для `actions`, чтобы загружать артефакты в приватном репозитории,
-   и на `write` для `checks` и `pull-requests`.
-   В зависимости от ваших настроек GitHub, это может не требоваться.
-   Однако для всех организаций и персональных репозиториев,
-   [созданных после 02 февраля 2023 года][github token read only],
-   это поведение по умолчанию.
-   Полный обзор см. в [документации GitHub][github token permissions security].
-   (например, `permissions: actions: read checks: write pull-requests: write`)
+   и на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход, а также для `checks` и `pull-requests`.
+   (например, `permissions: actions: read checks: write id-token: write pull-requests: write`)
 7. Установите тип компьютера, на котором будет выполняться задача.
    Полный обзор см. в [документации `runs-on` для GitHub Actions][github actions runs-on].
    (например, `runs-on: ubuntu-latest`)
 8. Задайте результаты бенчмарков и файлы объектов события `pull_request` в качестве переменных среды.
    (например, `env: ...`)
 9. Скачайте кешированные результаты бенчмарков и событие `pull_request`
-   с помощью [GitHub Action `action-download-artifact`][action download artifact].
-   (например, `uses: dawidd6/action-download-artifact@v6`)
+   с помощью [GitHub Action `download-artifact`][action download artifact].
+   (например, `uses: actions/download-artifact@v4`)
 10. Экспортируйте необходимые данные как [промежуточные переменные среды][github intermediate environment variable].
     Ветка источника берется из [события `workflow_run` GitHub Actions][github actions workflow_run].
     Номер запроса на вытягивание берется из события `pull_request`, которое передал первый рабочий процесс,
@@ -40,7 +35,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Если у запроса на вытягивание есть более новый коммит, задание останавливается здесь, а запуск для того коммита публикует собственные результаты.
     (например, `core.exportVariable(...)`)
 11. Установите Bencher CLI с помощью [GitHub Action][bencher cli github action].
-   (например, `uses: bencherdev/bencher@main`)
+    (например, `uses: bencherdev/bencher@main`)
 12. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
     для отслеживания бенчмарков брэнча в вашем форке.
     Полный обзор см. в [подкоманде `bencher run` для CLI][bencher run].
@@ -48,18 +43,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 13. Установите параметр `--project` в значение Project slug.
     Подробности смотрите в [документации `--project`][project option].
     (например, `--project project-abc4567-wxyz123456789`)
-14. Установите параметр `--key` в значение секрета **Repository** `BENCHER_API_KEY`.
-    Подробности смотрите в [документации `--key`][key option].
-    (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. Установите параметр `--branch` на имя ветки PR форка после `fork/`
+14. Установите параметр `--branch` на имя ветки PR форка после `fork/`
     с использованием [промежуточной переменной среды][github intermediate environment variable].
     Полный обзор см. в [документации `--branch`][branch option].
     (например, `--branch "$PR_HEAD"`)
-16. Установите параметр `--hash` в `git` hash ветки PR форка
+15. Установите параметр `--hash` в `git` hash ветки PR форка
     с использованием [события `workflow_run` GitHub Actions][github actions workflow_run].
     Полный обзор см. в [документации `--hash`][hash option].
     (например, `--hash '${{ github.event.workflow_run.head_sha }}'`)
-17. Установите Начальную Точку для ветки PR форка:
+16. Установите Начальную Точку для ветки PR форка:
     1. Установите параметр `--start-point` на начальную точку ветки PR форка
     с использованием [промежуточной переменной среды][github intermediate environment variable].
     Полный обзор см. в [документации `--start-point`][start point].
@@ -72,44 +64,41 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Без него второй push сравнивается с первым push того же pull request.
     Полный обзор см. в [документации `--start-point-reset`][start point reset].
     (например, `--start-point-reset`)
-18. Установите параметр `--testbed` на имя Testbed.
+17. Установите параметр `--testbed` на имя Testbed.
     Это должно совпадать с машиной, выбранной в `runs-on`.
     Подробности смотрите в [документации `--testbed`][testbed option].
     (например, `--testbed ubuntu-latest`)
-19. Установите порог для ветки PR форка, как в разделе [Pull Requests][pull requests] выше.
+18. Установите порог для ветки PR форка, как в разделе [Pull Requests][pull requests] выше.
     (например, от `--threshold-measure latency` до `--threshold-upper-boundary 0.20`)
-20. Установите флаг `--error-on-alert`, чтобы команда завершилась неудачно, если сгенерируется Уведомление.
-   Полный обзор см. в [документации `--error-on-alert`][alert err].
-   (например, `--error-on-alert`)
-21. Установите параметр `--adapter` в значение `rust_criterion`, адаптер для [Criterion][criterion].
-   Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
-   (например, `--adapter rust_criterion`)
-22. Установите параметр `--github-actions` на значение токена аутентификации GitHub API для публикации результатов в виде проверки GitHub и комментария к Pull Request, используя
+19. Установите флаг `--error-on-alert`, чтобы команда завершилась неудачно, если сгенерируется Уведомление.
+    Полный обзор см. в [документации `--error-on-alert`][alert err].
+    (например, `--error-on-alert`)
+20. Установите параметр `--adapter` в значение `rust_criterion`, адаптер для [Criterion][criterion].
+    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
+    (например, `--adapter rust_criterion`)
+21. Установите параметр `--github-actions` на значение токена аутентификации GitHub API для публикации результатов в виде проверки GitHub и комментария к Pull Request, используя
     [переменную среды `GITHUB_TOKEN` GitHub Actions][github token].
     Подробности смотрите в [документации `--github-actions`][github actions option].
     (например, `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-23. Установите параметр `--ci-number` на номер pull request,
+22. Установите параметр `--ci-number` на номер pull request,
     используя [промежуточную переменную среды][github intermediate environment variable].
     Подробности смотрите в [документации `--ci-number`][ci number option].
     (например, `--ci-number "$PR_NUMBER"`)
-24. Установите параметр `--file` на путь к файлу с результатами бенчмарков.
+23. Установите параметр `--file` на путь к файлу с результатами бенчмарков.
     Полный обзор см. в [документации о команде бенчмарков][command argument].
     (например, `--file "$BENCHMARK_RESULTS"`)
 
 [github actions workflow_run]: https://docs.github.com/ru/actions/using-workflows/events-that-trigger-workflows#workflow_run
 [github token permissions]: https://docs.github.com/ru/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github intermediate environment variable]: https://docs.github.com/ru/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-[action download artifact]: https://github.com/dawidd6/action-download-artifact
+[action download artifact]: https://github.com/actions/download-artifact
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github action pull_request]: https://docs.github.com/ru/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
-[key option]: /ru/docs/concepts/bencher-run/#--key-key
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
 [hash option]: /ru/docs/concepts/branches/#--hash-hash
 [start point]: /ru/docs/concepts/branches/#--start-point-branch

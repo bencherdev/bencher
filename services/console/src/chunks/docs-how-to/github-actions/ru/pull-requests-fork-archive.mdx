@@ -20,8 +20,9 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
 4. Создайте задание `job` для GitHub Actions.
    (например, `jobs: archive_fork_pr_branches`)
 5. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
-   на `read` для `pull-requests`, чтобы получить список открытых запросов на вытягивание.
-   (например, `permissions: pull-requests: read`)
+   на `read` для `pull-requests`, чтобы получить список открытых запросов на вытягивание,
+   и на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход.
+   (например, `permissions: id-token: write pull-requests: read`)
 6. Установите тип машины, на которой будет выполнено задание.
    См. [документацию по GitHub Actions `runs-on`][github actions runs-on] для полного обзора.
    (например, `runs-on: ubuntu-latest`)
@@ -40,10 +41,7 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
 12. Установите опцию `--project` на идентификатор проекта.
     Подробнее см. в [документации по `--project`][project option].
     (например, `--project project-abc4567-wxyz123456789`)
-13. Установите опцию `--key` на секрет репозитория **`BENCHER_API_KEY`**.
-    Подробнее см. в [документации по `--key`][key option].
-    (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
-14. Установите опцию `--branch` на имя ветки.
+13. Установите опцию `--branch` на имя ветки.
     (например, `--branch "$branch"`)
 
 [github actions on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#on
@@ -53,4 +51,3 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
-[key option]: /ru/docs/concepts/bencher-run/#--key-key

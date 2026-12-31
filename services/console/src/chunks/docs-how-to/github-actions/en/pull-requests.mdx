@@ -11,7 +11,7 @@ then you can simply create another workflow to run `on` `pull_request` events fr
 > See [Pull Requests from Forks][pull requests from forks] below.
 
 This workflow benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the pull request workflow on [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the first job from the pull request workflow on [its harness page][harnesses].
 
 Run [the Base Branch][base branch] workflow first.
 Each pull request is compared with the results of its base Branch on the same Testbed.
@@ -33,21 +33,17 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
    See the [GitHub Actions `on` documentation][github actions on]
    and [GitHub Actions `pull_request` documentation][github action pull_request] for a full overview.
    (ex: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
-4. Create a GitHub Actions `job`.
-   (ex: `jobs: benchmark_pr_branch`)
+4. Create a GitHub Actions `job` that runs the benchmarks.
+   (ex: `jobs: run_pr_benchmarks`)
 5. Run on `pull_request` events if and only if the pull request is from the same repository.
    ⚠️ DO NOT REMOVE THIS LINE!
    For handling Fork PRs see [Pull Requests from Forks][pull requests from forks] below.
-   (ex: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
+   It also leaves out the default branch, whose run would start that Branch again.
+   If you track a second long-lived branch, such as `release`, leave it out here too.
+   (ex: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
 6. Set [the permissions for the `GITHUB_TOKEN`][github token permissions]
-   to `read` for `contents` and to `write` for `checks` and `pull-requests`.
-   Depending on your GitHub settings, this may not be required.
-   But for all organizations and personal repos
-   [created after 02 Feb 2023][github token read only],
-   this is the default behavior.
-   See [the GitHub documentation][github token permissions security]
-   for a full overview.
-   (ex: `permissions: contents: read checks: write pull-requests: write`)
+   to `read` for `contents`.
+   (ex: `permissions: contents: read`)
 7. Set the type of machine the job will run on.
    See the [GitHub Actions `runs-on` documentation][github actions runs-on]
    for a full overview.
@@ -56,28 +52,35 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
    On a `pull_request` event, that is GitHub's merge commit of the PR branch and its base branch, not the head commit of the PR branch.
    The benchmarks measure that merge commit.
    (ex: `uses: actions/checkout@v6`)
-9. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
-   (ex: `uses: bencherdev/bencher@main`)
-10. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
-    to run your pull request branch benchmarks.
+9. Run your benchmarks and save the results to a file.
+   (ex: `cargo bench > benchmark_results.txt`)
+10. Upload the file as an artifact.
+    (ex: `uses: actions/upload-artifact@v4`)
+11. Create a second `job` that sends the results, once the first one is done.
+    (ex: `needs: run_pr_benchmarks`)
+12. Set its permissions to `write` for `id-token`, which signs the Bencher CLI in, and for `checks` and `pull-requests`.
+    This job must not run your code.
+    (ex: `permissions: checks: write id-token: write pull-requests: write`)
+13. Download the artifact.
+    (ex: `uses: actions/download-artifact@v4`)
+14. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
+    (ex: `uses: bencherdev/bencher@main`)
+15. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
+    to track your pull request branch benchmarks.
     See [the `bencher run` CLI subcommand][bencher run] for a full overview.
     (ex: `bencher run`)
-11. Set the `--project` option to the Project slug.
+16. Set the `--project` option to the Project slug.
     See [the `--project` docs][project option] for more details.
     (ex: `--project project-abc4567-wxyz123456789`)
-12. Set the `--key` option to the `BENCHER_API_KEY` **Repository** secret.
-    See [the `--key` docs][key option] for more details.
-    (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. Set the `--branch` option to the PR branch name
+17. Set the `--branch` option to the PR branch name
     using [the GitHub Actions `GITHUB_HEAD_REF` default environment variable][github default environment variables].
     See [the `--branch` docs][branch option] for a full overview.
     (ex: `--branch "$GITHUB_HEAD_REF"`)
-14. Set the `--hash` option to the PR branch `git` hash
+18. Set the `--hash` option to the PR branch `git` hash
     using [the GitHub Actions `pull_request` event][github action pull_request].
-    On a `pull_request` event, `actions/checkout` checks out a merge commit, which is not one of the PR's commits.
     See [the `--hash` docs][hash option] for a full overview.
     (ex: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. Set the Start Point for the PR Branch:
+19. Set the Start Point for the PR Branch:
     1. Set the `--start-point` option to the PR Branch start point
     using [the GitHub Actions `GITHUB_BASE_REF` default environment variable][github default environment variables].
     See [the `--start-point` docs][start point] for a full overview.
@@ -90,11 +93,11 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
     Without it, a second push is compared with the pull request's own first push.
     See [the `--start-point-reset` docs][start point reset] for a full overview.
     (ex: `--start-point-reset`)
-16. Set the `--testbed` option to the Testbed name.
+20. Set the `--testbed` option to the Testbed name.
     This should likely match the machine selected in `runs-on`.
     See [the `--testbed` docs][testbed option] for more details.
     (ex: `--testbed ubuntu-latest`)
-17. Set the Threshold for the PR Branch, `ubuntu-latest` Testbed, `latency` Measure, and `typical` Metric:
+21. Set the Threshold for the PR Branch, `ubuntu-latest` Testbed, `latency` Measure, and `typical` Metric:
     1. Set the `--threshold-measure` option to the built-in `latency` Measure, which Criterion measures.
     See [the `--threshold-measure` docs][threshold measure option] for more details.
     (ex: `--threshold-measure latency`)
@@ -114,28 +117,26 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
     On [Bare Metal][bare metal], use `0.05`.
     See [how to choose a Boundary][choose a boundary].
     (ex: `--threshold-upper-boundary 0.20`)
-18. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
-   A failed job blocks a merge only if the repository [requires that check][github required status checks].
-   See [the `--error-on-alert` docs][alert err] for a full overview.
-   (ex: `--error-on-alert`)
-19. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
-   See [your harness page][harnesses] for the adapter of another benchmark harness.
-   (ex: `--adapter rust_criterion`)
-20. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Check and a comment on the Pull Request using
+22. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+    A failed job blocks a merge only if the repository [requires that check][github required status checks].
+    See [the `--error-on-alert` docs][alert err] for a full overview.
+    (ex: `--error-on-alert`)
+23. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+    See [your harness page][harnesses] for the adapter of another benchmark harness.
+    (ex: `--adapter rust_criterion`)
+24. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Check and a comment on the Pull Request using
     [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
     See [the `--github-actions` docs][github actions option] for more details.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. Specify the benchmark command arguments.
+25. Set the `--file` option to the file with the benchmark results.
     See [benchmark command][command argument] for a full overview.
-    (ex: `"cargo bench"`)
+    (ex: `--file benchmark_results.txt`)
 
 <PullRequestsClosed />
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
 [github token permissions]: https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/en/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github required status checks]: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
@@ -144,7 +145,6 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
 
 [bencher run]: /docs/concepts/bencher-run/
 [project option]: /docs/concepts/bencher-run/#--project-project
-[key option]: /docs/concepts/bencher-run/#--key-key
 [branch option]: /docs/concepts/branches/#--branch-branch
 [hash option]: /docs/concepts/branches/#--hash-hash
 [start point]: /docs/concepts/branches/#--start-point-branch

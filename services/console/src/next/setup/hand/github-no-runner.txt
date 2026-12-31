@@ -24,8 +24,10 @@ jobs:
   track_base_benchmarks:
     name: Track Base Branch Benchmarks with Bencher
     needs: run_base_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
     permissions:
       checks: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -38,7 +40,6 @@ jobs:
           bencher run \
           --project widgets \
           --host https://api.bencher.acme.dev \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch main \
           --hash '${{ github.sha }}' \
           --testbed ubuntu-latest \
@@ -80,8 +81,10 @@ jobs:
   track_pr_benchmarks:
     name: Track PR Benchmarks with Bencher
     needs: run_pr_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
     permissions:
       checks: write
+      id-token: write
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
@@ -95,7 +98,6 @@ jobs:
           bencher run \
           --project widgets \
           --host https://api.bencher.acme.dev \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch "$GITHUB_HEAD_REF" \
           --hash '${{ github.event.pull_request.head.sha }}' \
           --start-point "$GITHUB_BASE_REF" \

@@ -1,0 +1,129 @@
+##### 1 · After #42 is merged
+git switch main
+git pull --ff-only
+git switch --create bencher-no-key-42
+
+##### 2 · .github/workflows/base_benchmarks.yml
+name: Base Branch Benchmarks with Bencher
+
+on:
+  push:
+    branches: main
+
+jobs:
+  run_base_benchmarks:
+    name: Run Base Branch Benchmarks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_base_benchmarks:
+    name: Track Base Branch Benchmarks with Bencher
+    needs: run_base_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Finds a step after the merge. It never fails this job.
+      - name: Track base branch benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --host https://api.bencher.acme.dev \
+          --branch main \
+          --hash '${{ github.sha }}' \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
+          --threshold-upper-boundary 0.05 \
+          --threshold-significance 0.001 \
+          --adapter rust_criterion \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --file benchmark_results.txt
+
+##### 3 · .github/workflows/pr_benchmarks.yml
+name: PR Benchmarks with Bencher
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  run_pr_benchmarks:
+    name: Run PR Benchmarks
+    # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_pr_benchmarks:
+    name: Track PR Benchmarks with Bencher
+    needs: run_pr_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
+      - name: Track PR Benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --host https://api.bencher.acme.dev \
+          --branch "$GITHUB_HEAD_REF" \
+          --hash '${{ github.event.pull_request.head.sha }}' \
+          --start-point "$GITHUB_BASE_REF" \
+          --start-point-hash '${{ github.event.pull_request.base.sha }}' \
+          --start-point-reset \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.20 \
+          --error-on-alert \
+          --adapter rust_criterion \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --file benchmark_results.txt
+
+##### 4 · Pull request
+git add .github/workflows/base_benchmarks.yml .github/workflows/pr_benchmarks.yml
+git commit --message "Remove the Bencher API key"
+git push --set-upstream origin bencher-no-key-42
+gh pr create --fill
+
+##### 5 · After this one is merged
+gh secret delete BENCHER_API_KEY

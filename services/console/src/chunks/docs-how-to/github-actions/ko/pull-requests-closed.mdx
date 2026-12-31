@@ -1,6 +1,6 @@
 import PullRequestsClosedCode from "../pull-requests-closed-code.mdx";
 
-PR이 닫힌 후 PR 브랜치를 정리하려면 `closed` 타입의 `pull_request` 이벤트에서 실행할 별도의 워크플로를 생성할 수 있습니다. 이 워크플로는 `bencher archive` 명령을 사용하여 PR 브랜치를 아카이브합니다.
+PR이 닫힌 후 PR 브랜치를 정리하려면 `closed` 타입의 `pull_request` 이벤트에서(`on`) 실행할 별도의 워크플로를 생성할 수 있습니다. 이 워크플로는 `bencher archive` 명령을 사용하여 PR 브랜치를 아카이브합니다.
 
 <PullRequestsClosedCode />
 
@@ -16,23 +16,21 @@ PR이 닫힌 후 PR 브랜치를 정리하려면 `closed` 타입의 `pull_reques
 5. 풀 리퀘스트가 동일한 저장소에서 온 경우에만 `pull_request` 이벤트에서 실행하십시오.
    ⚠️ 이 줄을 제거하지 마십시오!
    포크 PR 처리에 대해서는 아래 [포크로부터 풀 리퀘스트][pull requests from forks]를 참조하십시오.
-   (예: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. 잡을 실행할 머신의 유형을 설정하십시오.
+   이 줄은 기본 브랜치도 제외합니다. 해당 브랜치는 남아 있어야 하기 때문입니다.
+   (예: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. 권한을 Bencher CLI가 로그인하는 데 쓰는 `id-token`에 대해 `write`로 설정합니다.
+   (예: `permissions: id-token: write`)
+7. 잡을 실행할 머신의 유형을 설정하십시오.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하십시오.
    (예: `runs-on: ubuntu-latest`)
-7. 저장소의 소스 코드를 체크아웃합니다.
-   (예: `uses: actions/checkout@v6`)
 8. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
-9.  PR 브랜치를 아카이브하기 위해 `bencher archive` CLI 서브커맨드를 사용하십시오.
+9. PR 브랜치를 아카이브하기 위해 `bencher archive` CLI 서브커맨드를 사용하십시오.
    (예: `bencher archive`)
 10. 프로젝트 슬러그로 `--project` 옵션을 설정하십시오.
     자세한 내용은 [`--project` 문서][project option]를 참조하십시오.
     (예: `--project project-abc4567-wxyz123456789`)
-11. `--key` 옵션을 `BENCHER_API_KEY` **저장소** 시크릿으로 설정하십시오.
-    자세한 내용은 [`--key` 문서][key option]를 참조하십시오.
-    (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름으로 `--branch` 옵션을 설정하십시오.
+11. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름으로 `--branch` 옵션을 설정하십시오.
     (예: `--branch "$GITHUB_HEAD_REF"`)
 
 [github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
@@ -42,6 +40,5 @@ PR이 닫힌 후 PR 브랜치를 정리하려면 `closed` 타입의 `pull_reques
 [github default environment variables]: https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
-[key option]: /ko/docs/concepts/bencher-run/#--key-key
 
 [pull requests from forks]: #포크로부터의-풀-리퀘스트

@@ -1,42 +1,54 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
 import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
+import ForkBareMetalBuildCode from "../pull-requests-fork-bare-metal-build-code.mdx";
+import ForkBareMetalTrackCode from "../pull-requests-fork-bare-metal-track-code.mdx";
 
 ## Pull-Requests aus Forks
 
 Wenn Sie planen, Pull-Requests aus Forks zu akzeptieren, wie es in öffentlichen Open-Source-Projekten oft der Fall ist,
 müssen Sie die Dinge ein wenig anders handhaben.
-Aus Sicherheitsgründen sind Geheimnisse wie Ihr `BENCHER_API_KEY` und der `GITHUB_TOKEN` in GitHub Actions für Fork-PRs nicht verfügbar.
-Das bedeutet, dass, wenn ein externer Mitwirkender einen PR aus einem Fork öffnet, das obige Beispiel **nicht** funktioniert.
+Aus Sicherheitsgründen gibt GitHub einem Workflow eines Fork-PRs kein OIDC-Token, keine Geheimnisse und ein `GITHUB_TOKEN`, das nur lesen kann.
+Daher funktioniert das obige Beispiel **nicht** für einen PR aus einem Fork.
 Siehe dieses [GitHub Security Lab Artikel][github actions pwn requests]
-und [diesen Blog-Beitrag][nathandavison.com blog]
 über die Verhinderung von schädlichen Anfragen für einen vollständigen Überblick.
 
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-[nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
 Dies ist der sichere und empfohlene Weg, um [Kontinuierliches Benchmarking][continuous benchmarking] zu Fork-Pull-Requests hinzuzufügen.
 Es erfordert zwei separate Workflows.
 Der erste Workflow läuft und speichert die Benchmark-Ergebnisse im `pull_request`-Kontext.
-Keine Geheimnisse wie Ihr `BENCHER_API_KEY` und der `GITHUB_TOKEN` sind dort verfügbar.
+Er hat kein OIDC-Token und keine Geheimnisse.
 Dann lädt ein zweiter Workflow die zwischengespeicherten Benchmark-Ergebnisse im `workflow_run`-Kontext herunter und lädt sie zu Bencher hoch.
 Dies funktioniert, weil `workflow_run` im Kontext des Standard-Branches des Repositorys läuft,
-wo Geheimnisse wie Ihr `BENCHER_API_KEY` und der `GITHUB_TOKEN` verfügbar sind.
-Für einen Fork gibt GitHub dem `workflow_run`-Workflow den Head-Branch und dessen Commit, aber nicht die Pull-Request-Nummer.
-Der erste Workflow muss die Nummer also weitergeben. Der zweite fragt GitHub nach diesem Pull Request, nimmt den Base-Branch aus der Antwort und prüft, ob der Pull Request auf diesem Commit steht, bevor er etwas hochlädt.
+wo GitHub dem Job ein OIDC-Token und ein `GITHUB_TOKEN` gibt, das schreiben kann.
+Für einen Fork gibt GitHub dem `workflow_run`-Workflow keine Pull-Request-Nummer, daher muss der erste Workflow sie weitergeben.
 Diese Workflows werden nur ausgeführt, wenn sie im _Standard_-Branch existieren.
-Siehe [Verwenden von Daten aus dem auslösenden Workflow][github actions trigger workflow] für einen vollständigen Überblick.
-
-[github actions trigger workflow]: https://docs.github.com/en/actions/using-workflows/
 
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 
 <PullRequestsForkRun />
 
 Das `fork/` vor dem Branch-Namen trennt den Branch eines Forks von Ihren eigenen: Ohne es würde der `main` eines Forks Ihren `main` in Bencher zurücksetzen.
-Wenn Sie diese Workflows schon ohne `fork/` verwenden, ersetzen Sie den Workflow, der verfolgt, durch den folgenden, denn der Workflow, der archiviert, sieht nur `fork/`-Branches.
-Archivieren Sie danach jeden Branch mit einem alten Namen selbst mit `bencher archive`, außer er ist einer Ihrer eigenen Branches.
 
 <PullRequestsForkTrack />
 
 <PullRequestsForkArchive />
+
+### Forks auf Bare Metal
+
+Diese 2 Workflows tun dasselbe mit [Bencher Bare Metal][bare metal].
+Der erste baut das [Image][images] des Forks und gibt es weiter.
+Der zweite pusht es in die Bencher-Registry und führt es auf Bare Metal aus.
+Der zweite Workflow führt das Image nie selbst aus, da er die Berechtigung `id-token: write` hat.
+Sie brauchen den Workflow und das `Dockerfile` aus [Basis-Branch auf Bare Metal][bare metal base branch].
+Die Optionen sind die aus [Pull Request auf Bare Metal][bare metal pull request] und aus dem obigen Workflow.
+
+<ForkBareMetalBuildCode />
+
+<ForkBareMetalTrackCode />
+
+[bare metal]: /de/docs/concepts/bare-metal/
+[images]: /de/docs/concepts/images/
+[bare metal base branch]: #basis-branch-auf-bare-metal
+[bare metal pull request]: #pull-request-auf-bare-metal
