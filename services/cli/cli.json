@@ -8082,11 +8082,69 @@
       {
         "path": [
           "bencher",
+          "init"
+        ],
+        "usage": "bencher init [OPTIONS]",
+        "about": "Set up benchmarks for a repository",
+        "long_about": "Set up benchmarks for a repository\n\nProposes a project for the repository of the current directory. A person approves it in the browser, which signs the CLI in. The command then prints what comes next, as JSON.\n\nThe exit code is 3 when somebody has to act first, such as to approve the setup. The output says who, and which command goes on.",
+        "args": [
+          {
+            "id": "project",
+            "long": "project",
+            "value_names": [
+              "PROJECT"
+            ],
+            "takes_value": true,
+            "env": "BENCHER_PROJECT",
+            "help": "Project slug or UUID, or the name of a new project"
+          },
+          {
+            "id": "no_browser",
+            "long": "no-browser",
+            "help": "Do not open a browser: print the page to open on any machine, which shows a code"
+          },
+          {
+            "id": "code",
+            "long": "code",
+            "value_names": [
+              "CODE"
+            ],
+            "takes_value": true,
+            "conflicts_with": [
+              "wait",
+              "no_browser"
+            ],
+            "help": "The code that the approval page shows"
+          },
+          {
+            "id": "wait",
+            "long": "wait",
+            "value_names": [
+              "SECONDS"
+            ],
+            "takes_value": true,
+            "help": "How long to wait for the approval, at most 5400 seconds. The default is until the setup is approved in a terminal, and 100 seconds anywhere else"
+          }
+        ],
+        "backend": [
+          "host",
+          "insecure_host",
+          "native_tls",
+          "timeout",
+          "attempts",
+          "retry_after",
+          "max_retry_after",
+          "strict"
+        ]
+      },
+      {
+        "path": [
+          "bencher",
           "auth"
         ],
         "usage": "bencher auth <COMMAND>",
         "about": "Sign the CLI in to a Bencher server through the browser",
-        "long_about": "Sign the CLI in to a Bencher server through the browser\n\nOnce you are signed in, each command that calls the API acts as you, without an API key. In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.\n\nA sign-in cannot create API keys, invite members, cancel or resume a plan, or change an email or a member's role. Do those in the Bencher Console.",
+        "long_about": "Sign the CLI in to a Bencher server through the browser\n\nOnce you are signed in, each command that calls the API acts as you, without an API key. In GitHub Actions, a project can give the repository CI access, and the job needs no key. In any other CI, use an API key with `--key` or `BENCHER_API_KEY`. An API key always goes first.\n\nA sign-in cannot create API keys, invite members, cancel or resume a plan, or change an email or a member's role. Do those in the Bencher Console.",
         "subcommands": [
           {
             "path": [
@@ -8096,7 +8154,7 @@
             ],
             "usage": "bencher auth login [OPTIONS]",
             "about": "Sign in through the browser",
-            "long_about": "Sign in through the browser\n\nOpens the Bencher Console in your browser, where you sign in and approve the CLI. To choose the browser, set `BROWSER` to its command.\n\nEach command then uses the sign-in for its `--host` when no API key or API token is set, and renews it as needed.\n\nA sign-in ends after 30 days without use, and lasts at most 1 year. The Bencher Console lists it under Connected Apps by the name of your device, where you can revoke it.\n\nThe CLI keeps 1 sign-in for each host: in the Credential Manager on Windows, in the Secret Service on Linux, and in `bencher/auth.json` in your config directory on macOS, or wherever the other two do not answer.\n\nThe config directory is `$XDG_CONFIG_HOME` or `~/.config`, or `%LOCALAPPDATA%` on Windows. Only your user can read the file.",
+            "long_about": "Sign in through the browser\n\nOpens the Bencher Console in your browser, where you sign in and approve the CLI. To choose the browser, set `BROWSER` to its command.\n\nEach command then uses the sign-in for its `--host` when no API key or API token is set, and renews it as needed.\n\nA sign-in ends after 30 days without use, and lasts at most 1 year. The Bencher Console lists it under Connected Apps by the name of your device, where you can revoke it.\n\nThe CLI keeps 1 sign-in for each host: in the Credential Manager on Windows, in the Secret Service on Linux, and in `bencher/auth.json` in your config directory on macOS, or wherever the other two do not answer.\n\nThe config directory is `$XDG_CONFIG_HOME` or `~/.config`, or `%LOCALAPPDATA%` on Windows. Only your user can read the file.\n\nTo set up a repository, run `bencher init` instead.",
             "args": [
               {
                 "id": "no_browser",
@@ -8153,6 +8211,41 @@
             "long_about": "Show who is signed in\n\nNames the user, the server, and whether it is an admin sign-in. It never prints a token.",
             "backend": [
               "host",
+              "insecure_host",
+              "native_tls",
+              "timeout",
+              "attempts",
+              "retry_after",
+              "max_retry_after",
+              "strict"
+            ]
+          },
+          {
+            "path": [
+              "bencher",
+              "auth",
+              "docker"
+            ],
+            "usage": "bencher auth docker [OPTIONS] --project <PROJECT>",
+            "about": "Sign Docker in to a project's image registry",
+            "long_about": "Sign Docker in to a project's image registry\n\nRuns `docker login` with a password that pushes images to this project alone and lasts 30 minutes, so Docker never stores an API key or the CLI's sign-in.\n\nThe password is made with `--key`, or else with the CI access that the project gives a GitHub Actions job, or else with the stored sign-in.",
+            "args": [
+              {
+                "id": "project",
+                "long": "project",
+                "value_names": [
+                  "PROJECT"
+                ],
+                "takes_value": true,
+                "required": true,
+                "env": "BENCHER_PROJECT",
+                "help": "Project slug or UUID"
+              }
+            ],
+            "backend": [
+              "host",
+              "token",
+              "key",
               "insecure_host",
               "native_tls",
               "timeout",

@@ -16,6 +16,11 @@ const MAX_FILE_LEN: u64 = 256 * 1024;
 /// More bytes than any project is named by.
 const MAX_VALUE_LEN: usize = 256;
 
+pub const GITHUB_WORKFLOWS: &str = ".github/workflows";
+pub const GITLAB_CI: &str = ".gitlab-ci.yml";
+pub const CIRCLECI: &str = ".circleci/config.yml";
+pub const BUILDKITE: &str = ".buildkite";
+
 const PROJECT_FLAG: &str = "--project";
 const PROJECT_VARIABLE: &str = "BENCHER_PROJECT";
 
@@ -53,14 +58,14 @@ where
 }
 
 fn configuration_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = yaml_files(&root.join(".github/workflows"));
-    files.push(root.join(".gitlab-ci.yml"));
-    files.push(root.join(".circleci/config.yml"));
-    files.extend(yaml_files(&root.join(".buildkite")));
+    let mut files = yaml_files(&root.join(GITHUB_WORKFLOWS));
+    files.push(root.join(GITLAB_CI));
+    files.push(root.join(CIRCLECI));
+    files.extend(yaml_files(&root.join(BUILDKITE)));
     files
 }
 
-fn yaml_files(directory: &Path) -> Vec<PathBuf> {
+pub fn yaml_files(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };

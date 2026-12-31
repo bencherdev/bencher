@@ -13,28 +13,28 @@ use bencher_json::{
         ci::{JsonSetupCi, SetupCiAccess, SetupCiJob, SetupCiReason},
         setup::{
             JsonSetupBareMetal, JsonSetupPlan, JsonSetupRun, JsonSetupStep, JsonSetupSummary,
-            SetupStepName, SetupStepReason, SetupStepState,
+            SetupProvider, SetupStepName, SetupStepReason, SetupStepState,
         },
     },
 };
 use serde::Serialize;
 use url::Url;
 
-use super::{Checkout, credential::Credential, thresholds::Thresholds};
+use super::{
+    Checkout,
+    credential::Credential,
+    signed_in::Found,
+    thresholds::Thresholds,
+    workflow::{GITHUB_COM, THEN_TELL, Workflow},
+};
 
-/// The docs of the whole setup.
-const DOCS: &str = "https://bencher.dev/docs/agents/";
-/// What an agent does about a run that ended well and measured nothing.
-const NO_RESULTS: &str = "The run ended with no results. Check the benchmark filter, the output file, the adapter, and the measures of the run, and then run it again.";
-/// What an agent does about a pull request that nothing was compared with.
-const NOT_COMPARED: &str = "Bencher had nothing to compare the results of the pull request with. Check that its run has the testbed of the baseline, the threshold flags in thresholds, and `--start-point`, and then run it again.";
 /// What an agent does about a run that has not ended, with the command that waits for its job.
 const WAIT_FOR_JOB: &str =
     "The run of this step has not ended. Wait for it with this command, and start no other one.";
 /// What an agent does about a run that has not ended and has no job.
 const WAIT_FOR_RUN: &str = "The run of this step has not ended. Start no other one, and run `bencher init` again in a moment.";
 /// What a person does with a key that no run has used yet.
-const KEY_CREATED: &str = "The key is there. Store it as the CI secret BENCHER_API_KEY, if it is not stored yet. This step is done once a run in CI uses it. Make a new key at setup_url only if this one is lost.";
+const KEY_CREATED: &str = "The key is there. Store it as the CI secret BENCHER_API_KEY, if it is not stored yet. This step is done once a run in CI uses it. Make a new key at setup_url only if this one is lost. Then tell your agent, which pushes no workflow before.";
 /// What a person does about a GitHub App that is there already.
 const INSTALLED: &str =
     "The Bencher GitHub App is there. Link the repository at setup_url. Do not wait for it.";
@@ -47,8 +47,10 @@ const SUSPENDED: &str =
 const DISCONNECTED: &str = "The Bencher GitHub App no longer has the repository. Install it for the repository again from setup_url. Do not wait for it.";
 /// What a person does about a repository that they cannot push to.
 const NEEDS_PUSH: &str = "Somebody who can push to the repository links it at setup_url. Invite them to the Bencher organization if they are not in it. Do not wait for it.";
-/// The host whose repositories a server can link that says nothing else.
-const GITHUB_COM: &str = "https://github.com/";
+/// What an agent asks for before a setup of no repository can go on.
+const NO_REPOSITORY: &str = "No git remote leads to a repository on a host. Ask the person for its address, run `git remote add origin <address>`, and run this command again.";
+/// What an agent asks for before it compares a pull request with a branch that nobody knows.
+const NO_DEFAULT_BRANCH: &str = "Nobody recorded the default branch, so ask the person for it. A wrong name gives no error, and Bencher then compares nothing.";
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -136,7 +138,8 @@ pub struct Ready {
     /// Goes on with this setup.
     command: String,
     setup_url: Url,
-    docs: &'static str,
+    /// The file of the Bencher skill that the agent follows to finish the setup.
+    docs: Url,
     steps: Vec<Step>,
     /// The request that this setup finishes, which stays in the file until the setup is printed.
     #[serde(skip)]
@@ -215,7 +218,7 @@ enum StepName {
 
 impl StepName {
     /// The step of the setup page that this one is, if the page says more of it than that it is there.
-    fn of_setup(self) -> Option<SetupStepName> {
+    fn of_page(self) -> Option<SetupStepName> {
         match self {
             Self::Key => Some(SetupStepName::Key),
             Self::CiAccess => Some(SetupStepName::CiAccess),
@@ -230,15 +233,19 @@ impl StepName {
 
 /// How far the server says that a setup has come.
 pub struct Progress {
+    pub provider: SetupProvider,
     pub steps: Vec<JsonSetupStep>,
     /// The command that waits for the job of each run that has not ended.
     pub waits: Vec<(ReportUuid, String)>,
 }
 
 impl Progress {
-    fn step(&self, name: StepName) -> Option<&JsonSetupStep> {
-        let name = name.of_setup()?;
+    pub fn step(&self, name: SetupStepName) -> Option<&JsonSetupStep> {
         self.steps.iter().find(|step| step.step == name)
+    }
+
+    fn of(&self, name: StepName) -> Option<&JsonSetupStep> {
+        self.step(name.of_page()?)
     }
 
     fn wait(&self, run: &JsonSetupRun) -> Option<String> {
@@ -415,17 +422,18 @@ impl Choose {
 }
 
 impl Ready {
-    /// `repository` is where the checkout's own one is in its proposal, and `projects` are the
-    /// setups of that one. `is_found` says that a run which names no project finds this one.
+    /// `projects` are the setups of the checkout's own repository. `is_found` says that a run which
+    /// names no project finds this one.
     pub fn new(
         commands: &Commands,
         checkout: &Checkout,
-        repository: Option<usize>,
+        found: Found,
         user: UserSlug,
-        setup: JsonProjectSetup,
         mut projects: Vec<ProjectSlug>,
         is_found: bool,
+        workflow: &Workflow<'_>,
     ) -> Self {
+        let Found { setup, repository } = found;
         let default_branch = checkout.default_branch(repository).cloned();
         let repository = repository
             .and_then(|at| checkout.proposal.repositories.get(at))
@@ -435,7 +443,10 @@ impl Ready {
                 default_branch: default_branch.clone(),
                 push: remote.github.as_ref().and_then(|github| github.push),
             });
-        let steps = steps(commands, repository.as_ref(), &setup);
+        let mut steps = steps(commands, repository.as_ref(), &setup, workflow);
+        if let Some(step) = steps.iter_mut().find(|step| step.is_for_agent()) {
+            step.first(repository.as_ref());
+        }
         let JsonProjectSetup {
             project,
             organization,
@@ -481,7 +492,7 @@ impl Ready {
             ci: ci.into(),
             thresholds,
             setup_url: url,
-            docs: DOCS,
+            docs: workflow.docs(),
             steps,
             request: None,
         }
@@ -490,32 +501,6 @@ impl Ready {
     /// The setup, whose other commands sign in with this credential.
     pub fn with(self, credential: Credential) -> Self {
         Self { credential, ..self }
-    }
-
-    /// The setup with its steps as far as the server says that they have come.
-    pub fn at(mut self, progress: &Progress) -> Self {
-        // Only the server knows whether CI uses a key in place of an access that has ended, and which
-        // repositories it can link
-        self.steps.retain(|step| {
-            !matches!(step.name, StepName::CiAccess | StepName::RepositoryLinked)
-                || progress.step(step.name).is_some()
-        });
-        for step in [key(), repository_linked(self.ci.job, self.ci.reason)] {
-            if progress.step(step.name).is_some()
-                && !self.steps.iter().any(|other| other.name == step.name)
-            {
-                self.steps.push(step);
-            }
-        }
-        self.steps.sort_by_key(|step| step.name);
-        Self {
-            steps: self
-                .steps
-                .into_iter()
-                .map(|step| step.at(progress))
-                .collect(),
-            ..self
-        }
     }
 }
 
@@ -562,55 +547,80 @@ fn steps(
     commands: &Commands,
     repository: Option<&ReadyRepository>,
     setup: &JsonProjectSetup,
+    workflow: &Workflow<'_>,
 ) -> Vec<Step> {
+    let progress = workflow.progress();
+    // Only the server knows whether CI uses a key in place of an access that has ended, and which
+    // repositories it can link
+    let is_there = |name, guess| progress.map_or(guess, |progress| progress.step(name).is_some());
+    let has_key = is_there(SetupStepName::Key, setup.ci.access == SetupCiAccess::Key);
+    let needs_access = is_there(
+        SetupStepName::CiAccess,
+        setup.ci.access == SetupCiAccess::None,
+    );
+    let has_link = is_there(SetupStepName::RepositoryLinked, can_link(repository, setup));
+    [
+        is_v0(setup.project.bmf_version).then(|| move_to_v1(commands, setup)),
+        Some(Step {
+            done: true,
+            ..Step::todo(StepName::Approved)
+        }),
+        has_key.then(|| key(workflow)),
+        (needs_access && workflow.has_ci_access()).then(|| ci_access(setup)),
+        (has_link && workflow.has_ci_access())
+            .then(|| repository_linked(setup.ci.job, setup.ci.reason)),
+        Some(Step::of_agent(StepName::Baseline, workflow.baseline())),
+        Some(Step::of_agent(
+            StepName::PullRequest,
+            workflow.pull_request(),
+        )),
+        Some(Step::of_agent(StepName::Checked, workflow.checked())),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|step| match progress {
+        Some(progress) => step.at(progress),
+        None => step,
+    })
+    .collect()
+}
+
+fn move_to_v1(commands: &Commands, setup: &JsonProjectSetup) -> Step {
     let slug: &str = setup.project.slug.as_ref();
-    let move_to_v1 = is_v0(setup.project.bmf_version).then(|| Step {
+    let again = commands.init(None);
+    let after_no = commands.init(Some("<new name>"));
+    Step {
         who: Some(Who::Person),
-        action: Some(
-            "Agree to move the project to Bencher Metric Format version 1, which changepoint thresholds need. The agent then runs this command, and this one again."
-                .to_owned(),
-        ),
+        action: Some(format!(
+            "Agree to move the project to Bencher Metric Format version 1, which its thresholds need. Only a server admin can undo it, and a threshold that checks `value` can stop checking. After a yes, the agent runs this command and `{again}` again, before anything else. After a no, it runs `{after_no}`."
+        )),
         command: Some(commands.command(
             &format!("bencher project update {slug}"),
             &[("--bmf-version", Some("1"))],
         )),
         ..Step::todo(StepName::BmfVersion)
-    });
-    let ci = match setup.ci.access {
-        SetupCiAccess::Granted => None,
-        SetupCiAccess::Key => Some(key()),
-        SetupCiAccess::None => Some(Step {
-            who: Some(Who::Person),
-            action: Some(ci_action(&setup.ci)),
-            url: setup.url.join("connections").ok(),
-            ..Step::todo(StepName::CiAccess)
-        }),
-    };
-    let linked =
-        can_link(repository, setup).then(|| repository_linked(setup.ci.job, setup.ci.reason));
-    move_to_v1
-        .into_iter()
-        .chain([Step {
-            done: true,
-            ..Step::todo(StepName::Approved)
-        }])
-        .chain(ci)
-        .chain(linked)
-        .chain([
-            baseline(commands, setup),
-            pull_request(repository),
-            checked(repository),
-        ])
-        .collect()
+    }
 }
 
-fn key() -> Step {
+fn key(workflow: &Workflow<'_>) -> Step {
+    let who = if workflow.needs_push() {
+        Who::Agent
+    } else {
+        Who::Person
+    };
+    Step {
+        who: Some(who),
+        action: Some(workflow.key()),
+        ..Step::todo(StepName::Key)
+    }
+}
+
+fn ci_access(setup: &JsonProjectSetup) -> Step {
     Step {
         who: Some(Who::Person),
-        action: Some(
-            "Create the key at setup_url and store it as the CI secret BENCHER_API_KEY.".to_owned(),
-        ),
-        ..Step::todo(StepName::Key)
+        action: Some(format!("{} {THEN_TELL}", ci_action(&setup.ci))),
+        url: setup.url.join("connections").ok(),
+        ..Step::todo(StepName::CiAccess)
     }
 }
 
@@ -682,59 +692,7 @@ fn ci_action(ci: &JsonSetupCi) -> String {
     }
 }
 
-fn baseline(commands: &Commands, setup: &JsonProjectSetup) -> Step {
-    let slug: &str = setup.project.slug.as_ref();
-    let is_bare_metal = setup.bare_metal.is_some();
-    let action = if is_bare_metal {
-        "Build an image of the base commit with a Dockerfile of 2 stages that ships only what the benchmarks need to run, tag it with that commit, and run it on bare metal."
-    } else {
-        "Run the benchmarks of the base commit with `bencher run` and the thresholds in thresholds.base."
-    };
-    Step {
-        who: Some(Who::Agent),
-        action: Some(action.to_owned()),
-        command: is_bare_metal
-            .then(|| commands.command("bencher auth docker", &[("--project", Some(slug))])),
-        ..Step::todo(StepName::Baseline)
-    }
-}
-
-fn pull_request(repository: Option<&ReadyRepository>) -> Step {
-    let branch = repository
-        .is_none_or(|repository| repository.default_branch.is_none())
-        .then_some(
-            "Put the pull request's base branch in place of <base branch> in thresholds.pull_request.always. A wrong name gives no error: Bencher then compares nothing.",
-        );
-    let push = match repository.map(|repository| repository.push) {
-        Some(Some(false)) => {
-            Some("Push the branch to the person's fork, and open the pull request from there.")
-        },
-        Some(None) => Some(
-            "Push the branch to the repository, and to the person's fork if that is refused. The check of a pull request from a fork comes after the merge.",
-        ),
-        Some(Some(true)) | None => None,
-    };
-    let action = [branch, push].into_iter().flatten().collect::<Vec<_>>();
-    Step {
-        who: Some(Who::Agent),
-        action: (!action.is_empty()).then(|| action.join(" ")),
-        ..Step::todo(StepName::PullRequest)
-    }
-}
-
-fn checked(repository: Option<&ReadyRepository>) -> Step {
-    let is_from_fork = repository.is_some_and(|repository| repository.push == Some(false));
-    Step {
-        who: Some(Who::Agent),
-        action: is_from_fork.then(|| {
-            "The job of a pull request from a fork has no access, so the check comes after the merge."
-                .to_owned()
-        }),
-        ..Step::todo(StepName::Checked)
-    }
-}
-
-/// What there is to do about a step that has this reason, unless the step says it already.
+/// What a person does about a step that has this reason, unless the step says it already.
 fn action_for(reason: SetupStepReason, state: SetupStepState) -> Option<&'static str> {
     match reason {
         SetupStepReason::Created => Some(KEY_CREATED),
@@ -743,12 +701,12 @@ fn action_for(reason: SetupStepReason, state: SetupStepState) -> Option<&'static
         SetupStepReason::Disconnected if state == SetupStepState::Waiting => Some(SUSPENDED),
         SetupStepReason::Disconnected => Some(DISCONNECTED),
         SetupStepReason::NeedsPush => Some(NEEDS_PUSH),
-        SetupStepReason::NoResults => Some(NO_RESULTS),
-        SetupStepReason::NotCompared => Some(NOT_COMPARED),
         SetupStepReason::NotCreated
         | SetupStepReason::Replaced
         | SetupStepReason::NotLinked
         | SetupStepReason::InPullRequest
+        | SetupStepReason::NoResults
+        | SetupStepReason::NotCompared
         | SetupStepReason::FromFork
         | SetupStepReason::AfterMerge => None,
     }
@@ -763,7 +721,7 @@ impl Step {
             run,
             error,
             ..
-        }) = progress.step(self.name)
+        }) = progress.of(self.name)
         else {
             return self;
         };
@@ -799,11 +757,46 @@ impl Step {
             };
         }
         match reason.and_then(|reason| action_for(reason, *state)) {
-            Some(action) => Self {
+            Some(action) if !step.is_for_agent() => Self {
                 action: Some(action.to_owned()),
                 ..step
             },
-            None => step,
+            Some(_) | None => step,
+        }
+    }
+
+    fn is_for_agent(&self) -> bool {
+        !self.done && matches!(self.who, Some(Who::Agent))
+    }
+
+    /// What is missing before the agent's first step can go on comes before its action.
+    fn first(&mut self, repository: Option<&ReadyRepository>) {
+        let Some(ReadyRepository {
+            url,
+            remotes,
+            default_branch,
+            ..
+        }) = repository
+        else {
+            self.action = Some(NO_REPOSITORY.to_owned());
+            self.command = None;
+            return;
+        };
+        let remote = remotes.is_empty().then(|| {
+            format!("Run `git remote add upstream {url}` first, and use `upstream` as the remote.")
+        });
+        let branch = default_branch
+            .is_none()
+            .then(|| NO_DEFAULT_BRANCH.to_owned());
+        let actions = [remote, branch, self.action.take()];
+        self.action = Some(actions.into_iter().flatten().collect::<Vec<_>>().join(" "));
+    }
+
+    fn of_agent(name: StepName, action: String) -> Self {
+        Self {
+            who: Some(Who::Agent),
+            action: Some(action),
+            ..Self::todo(name)
         }
     }
 
@@ -824,17 +817,40 @@ impl Step {
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        BENCHER_API_URL, JsonProjectSetup, ProjectSlug, project::setup::JsonSetupSteps,
+        BENCHER_API_URL, JsonProjectSetup, ProjectSlug,
+        project::setup::{JsonSetupSteps, SetupProvider, SetupStepName},
     };
     use serde_json::{Value, json};
 
     use super::{Access, Commands, Progress, Ready, Said, WorkflowProject, approve, waiting};
-    use crate::{auth::oauth::host_key, bencher::sub::init::Checkout};
+    use crate::{
+        auth::oauth::host_key,
+        bencher::sub::init::{
+            Checkout,
+            signed_in::Found,
+            workflow::{Baseline, Ci, Facts, Workflow},
+        },
+    };
 
     const REPOSITORY: &str = "https://github.com/acme/widgets";
     /// A report whose bare metal job has not ended, and the command that waits for it.
     const RUN: &str = "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e01";
     const WAIT: &str = "bencher run --project widgets --job 0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e02";
+    const SKILL: &str = "https://bencher.dev/.well-known/agent-skills/bencher/";
+    const THEN_TELL: &str = "Then tell your agent, which pushes no workflow before.";
+    /// Where a setup of GitHub Actions is, on a machine with Docker.
+    const GITHUB: Place = Place {
+        provider: SetupProvider::GitHub,
+        ci: Ci::GitHubActions,
+        has_docker: true,
+    };
+
+    #[derive(Clone, Copy)]
+    struct Place {
+        provider: SetupProvider,
+        ci: Ci,
+        has_docker: bool,
+    }
 
     fn cloud() -> Commands {
         Commands {
@@ -917,6 +933,16 @@ mod tests {
     /// The setup of a server that says how far it has come: the name of each step, and what else it
     /// says of it.
     fn ready_at(checkout: &Checkout, setup: &Value, progress: Option<&[(&str, Value)]>) -> Value {
+        ready_in(GITHUB, &cloud(), checkout, setup, progress)
+    }
+
+    fn ready_in(
+        place: Place,
+        commands: &Commands,
+        checkout: &Checkout,
+        setup: &Value,
+        progress: Option<&[(&str, Value)]>,
+    ) -> Value {
         let progress = progress.map(|steps| {
             let steps = steps.iter().map(|(name, said)| {
                 let mut step = said.clone();
@@ -925,26 +951,42 @@ mod tests {
             });
             let progress = json!({
                 "now": "2026-12-25T18:30:00Z",
-                "provider": "github",
+                "provider": place.provider,
                 "server_github": true,
                 "ci": setup["ci"],
                 "steps": steps.collect::<Vec<_>>(),
                 "last_request": "2026-12-25T18:30:00Z",
                 "quiet": false,
             });
-            let JsonSetupSteps { steps, .. } = serde_json::from_value(progress).unwrap();
+            let JsonSetupSteps {
+                provider, steps, ..
+            } = serde_json::from_value(progress).unwrap();
             Progress {
+                provider,
                 steps,
                 waits: vec![(RUN.parse().unwrap(), WAIT.to_owned())],
             }
         });
         let setup: JsonProjectSetup = serde_json::from_value(setup.clone()).unwrap();
+        let progress = progress.as_ref();
+        let remote = checkout.proposal.repositories.first();
+        let facts = Facts {
+            provider: place.provider,
+            ci: remote.map(|_| place.ci),
+            push: remote.and_then(|remote| remote.github.as_ref()?.push),
+            has_bare_metal: setup.bare_metal.is_some(),
+            baseline: Baseline::new(
+                progress.and_then(|progress| progress.step(SetupStepName::Baseline)),
+            ),
+        };
+        let workflow = Workflow::new(facts, place.has_docker, setup.url.clone(), progress);
         let projects: Vec<ProjectSlug> = vec!["widgets".parse().unwrap()];
+        let found = Found {
+            setup,
+            repository: remote.map(|_| 0),
+        };
         let user = "ada".parse().unwrap();
-        let mut ready = Ready::new(&cloud(), checkout, Some(0), user, setup, projects, true);
-        if let Some(progress) = progress {
-            ready = ready.at(&progress);
-        }
+        let ready = Ready::new(commands, checkout, found, user, projects, true, &workflow);
         serde_json::to_value(Said::Ready(Box::new(ready))).unwrap()
     }
 
@@ -955,6 +997,10 @@ mod tests {
     fn steps(ready: &Value) -> Vec<&str> {
         let steps = ready["steps"].as_array().unwrap().iter();
         steps.map(|step| step["step"].as_str().unwrap()).collect()
+    }
+
+    fn action<'ready>(ready: &'ready Value, name: &str) -> &'ready str {
+        step(ready, name)["action"].as_str().unwrap()
     }
 
     fn step<'ready>(ready: &'ready Value, name: &str) -> &'ready Value {
@@ -1025,7 +1071,7 @@ mod tests {
                 },
                 "command": "bencher init",
                 "setup_url": "https://bencher.dev/console/projects/widgets/setup",
-                "docs": "https://bencher.dev/docs/agents/",
+                "docs": format!("{SKILL}setup.md"),
                 "steps": [
                     { "step": "approved", "done": true },
                     {
@@ -1034,11 +1080,16 @@ mod tests {
                     },
                     {
                         "step": "baseline", "done": false, "who": "agent",
-                        "action": "Build an image of the base commit with a Dockerfile of 2 stages that ships only what the benchmarks need to run, tag it with that commit, and run it on bare metal.",
-                        "command": "bencher auth docker --project widgets",
+                        "action": format!("Read {SKILL}setup.md and follow it, up to the end of its step 6."),
                     },
-                    { "step": "pull_request", "done": false, "who": "agent" },
-                    { "step": "checked", "done": false, "who": "agent" },
+                    {
+                        "step": "pull_request", "done": false, "who": "agent",
+                        "action": format!("Do step 3 of {SKILL}setup.md, which goes on with the branch. Take the options of the harness, as its step 4 says. Then do its steps 7 and 8."),
+                    },
+                    {
+                        "step": "checked", "done": false, "who": "agent",
+                        "action": format!("Wait for the check, as step 8 of {SKILL}setup.md says."),
+                    },
                 ],
             })
         );
@@ -1080,19 +1131,29 @@ mod tests {
         let old = ready(&[("/project/bmf_version", json!(0))]);
         assert_eq!(old["thresholds"]["base"], json!([]));
         assert_eq!(
-            step(&old, "bmf_version")["command"],
-            "bencher project update widgets --bmf-version 1"
+            step(&old, "bmf_version"),
+            &json!({
+                "step": "bmf_version", "done": false, "who": "person",
+                "action": "Agree to move the project to Bencher Metric Format version 1, which its thresholds need. Only a server admin can undo it, and a threshold that checks `value` can stop checking. After a yes, the agent runs this command and `bencher init` again, before anything else. After a no, it runs `bencher init --project <new name>`.",
+                "command": "bencher project update widgets --bmf-version 1",
+            })
         );
         let no_runner = ready(&[("/bare_metal", Value::Null), ("/plan", Value::Null)]);
         assert_eq!(no_runner["bare_metal"], Value::Null);
         assert_eq!(no_runner["plan"], Value::Null);
-        assert_eq!(step(&no_runner, "baseline")["command"], Value::Null);
+        assert_eq!(
+            action(&no_runner, "baseline"),
+            format!(
+                "This server has no Bare Metal, so your CI's own runner makes the baseline. Read {SKILL}setup-ci-runner.md and follow its way for a CI runner, up to the end of its step 6."
+            )
+        );
 
         // On another host, nobody can link the repository
         let mut elsewhere = checkout(None, None);
         elsewhere.proposal.repositories[0].repository =
             "https://git.example.com/acme/widgets".parse().unwrap();
-        let ready = ready_of(&elsewhere, &setup_with(&[("/ci/access", json!("key"))]));
+        let elsewhere_with_key = setup_with(&[("/ci/access", json!("key"))]);
+        let ready = ready_of(&elsewhere, &elsewhere_with_key);
         assert_eq!(steps(&ready), [&["approved", "key"][..], &rest].concat());
     }
 
@@ -1116,40 +1177,280 @@ mod tests {
             );
             let action = step["action"].as_str().unwrap();
             assert!(
-                action.contains(word) && action.contains("a key"),
+                action.contains(word) && action.contains("a key") && action.ends_with(THEN_TELL),
                 "{action}"
             );
         }
     }
 
-    // Kills a pull request that compares nothing without a word, and a branch that goes where the
-    // person cannot push.
+    // Kills a pull request that compares nothing without a word, one whose branch goes where the person
+    // cannot push, one that brings GitHub Actions to a repository with another CI, and a check that
+    // nothing brings.
     #[test]
-    fn a_pull_request_says_what_nobody_knows() {
-        let base = "in place of <base branch>";
-        for (push, branch, pull_request, checked) in [
-            (Some(true), Some("main"), &[][..], false),
-            (Some(true), None, &[base], false),
-            (
-                Some(false),
-                Some("main"),
-                &["open the pull request from there"],
-                true,
-            ),
-            (None, Some("main"), &["if that is refused"], false),
-            (None, None, &[base, "if that is refused"], false),
+    fn a_pull_request_says_where_it_goes() {
+        let after =
+            "Bencher checks the next pull request after the merge. Tell the person, and stop.";
+        for (push, file) in [
+            (Some(true), "setup.md"),
+            (Some(false), "setup-fork.md"),
+            (None, "setup.md"),
         ] {
-            let ready = ready_of(&checkout(push, branch), &setup());
+            let ready = ready_of(&checkout(push, Some("main")), &setup());
             assert_eq!(ready["repository"]["push"], json!(push));
-            assert_eq!(ready["repository"]["default_branch"], json!(branch));
-            let action = &step(&ready, "pull_request")["action"];
-            assert_eq!(action.is_null(), pull_request.is_empty(), "{action}");
-            for words in pull_request {
-                assert!(action.as_str().unwrap().contains(words), "{action}");
-            }
-            let has_action = !step(&ready, "checked")["action"].is_null();
-            assert_eq!(has_action, checked, "{push:?}");
+            assert_eq!(ready["docs"], format!("{SKILL}{file}"));
+            let steps = format!(
+                "Do step 3 of {SKILL}{file}, which goes on with the branch. Take the options of the harness, as its step 4 says. Then do its steps 7 and 8."
+            );
+            let more = match push {
+                Some(true) => String::new(),
+                Some(false) => " If its jobs are on the default branch already, open another pull request from a new branch, with an empty commit, and Bencher checks that one.".to_owned(),
+                None => format!(" If GitHub refuses the push, read {SKILL}setup-fork.md, and go on with its step 7."),
+            };
+            assert_eq!(
+                action(&ready, "pull_request"),
+                format!("{steps}{more}"),
+                "{push:?}"
+            );
+            let wait = format!("Wait for the check, as step 8 of {SKILL}{file} says.");
+            let checked = if push == Some(false) { after } else { &wait };
+            assert_eq!(action(&ready, "checked"), checked, "{push:?}");
         }
+        for (provider, ci, file) in [
+            (SetupProvider::GitLab, Ci::GitLab, "setup-gitlab.md"),
+            (SetupProvider::Other, Ci::Other, "setup-other-ci.md"),
+            (SetupProvider::GitHub, Ci::Other, "setup-other-ci.md"),
+        ] {
+            let place = Place {
+                provider,
+                ci,
+                has_docker: true,
+            };
+            let ready = ready_in(
+                place,
+                &cloud(),
+                &checkout(None, Some("main")),
+                &setup(),
+                None,
+            );
+            assert_eq!(ready["docs"], format!("{SKILL}{file}"));
+            assert_eq!(
+                action(&ready, "pull_request"),
+                format!(
+                    "Do step 3 of {SKILL}{file}, which goes on with the branch. Take the options of the harness, as its step 4 says. Then do its steps 7 and 8. If the push is refused, somebody who can push has to do the setup. If its jobs are on the default branch already, open another pull request from a new branch, with an empty commit, and Bencher checks that one."
+                )
+            );
+        }
+    }
+
+    // Kills a person who is told to start Docker for a server that needs none, and an agent that has
+    // no way on when Docker does not answer.
+    #[test]
+    fn a_machine_without_docker_leaves_the_baseline_to_ci() {
+        let place = Place {
+            has_docker: false,
+            ..GITHUB
+        };
+        let checkout = checkout(Some(true), Some("main"));
+        let ready = ready_in(place, &cloud(), &checkout, &setup(), None);
+        assert_eq!(ready["docs"], format!("{SKILL}setup-ci-runner.md"));
+        assert_eq!(
+            action(&ready, "baseline"),
+            format!(
+                "Docker does not answer on this machine, so CI makes the baseline. If the person can start Docker, ask them, and run this command again. If not, read {SKILL}setup-ci-runner.md and follow its way for Bare Metal, up to the end of its step 6."
+            )
+        );
+    }
+
+    // Kills an agent that goes on with no remote, or with a base branch that nobody knows, and one that
+    // hears of it at each step.
+    #[test]
+    fn the_first_step_says_what_is_missing() {
+        let remote = format!(
+            "Run `git remote add upstream {REPOSITORY}` first, and use `upstream` as the remote."
+        );
+        let branch = "Nobody recorded the default branch, so ask the person for it. A wrong name gives no error, and Bencher then compares nothing.";
+        let agent = ["baseline", "pull_request", "checked"];
+        let done = json!({ "state": "done", "time": "2026-12-25T18:20:00Z" });
+        for has_baseline in [false, true] {
+            let progress = [("baseline", done.clone())];
+            let progress = has_baseline.then_some(&progress[..]);
+            let first = usize::from(has_baseline);
+            for (has_remote, has_branch) in
+                [(true, true), (true, false), (false, true), (false, false)]
+            {
+                let whole = checkout(Some(true), Some("main"));
+                let mut lacking = checkout(Some(true), has_branch.then_some("main"));
+                if !has_remote {
+                    lacking.proposal.repositories[0].remotes.clear();
+                }
+                let whole = ready_at(&whole, &setup(), progress);
+                let ready = ready_at(&lacking, &setup(), progress);
+                let missing = [(has_remote, remote.as_str()), (has_branch, branch)]
+                    .into_iter()
+                    .filter(|(is_there, _)| !is_there)
+                    .map(|(_, words)| words)
+                    .collect::<Vec<_>>();
+                for (at, name) in agent.iter().enumerate().skip(first) {
+                    let own = [action(&whole, name)];
+                    let before = if at == first { &missing[..] } else { &[] };
+                    let words = [before, &own].concat().join(" ");
+                    assert_eq!(action(&ready, name), words, "{name}");
+                }
+            }
+
+            let mut nowhere = checkout(None, None);
+            nowhere.proposal.repositories.clear();
+            let ready = ready_at(&nowhere, &setup(), progress);
+            assert_eq!(ready["repository"], Value::Null);
+            assert_eq!(ready["docs"], format!("{SKILL}setup.md"));
+            assert_eq!(
+                action(&ready, agent[first]),
+                "No git remote leads to a repository on a host. Ask the person for its address, run `git remote add origin <address>`, and run this command again."
+            );
+            assert!(!action(&ready, agent[first + 1]).contains("git remote"));
+        }
+    }
+
+    // Kills a key that goes where the CI does not look, one that nobody can store, and an agent that
+    // pushes a job before its key is there.
+    #[test]
+    fn a_key_goes_where_the_ci_looks() {
+        let command = "Press Create key at setup_url, and run the command that the page shows in your own terminal. Then tell your agent, which pushes no workflow before.";
+        let secrets = "Press Create key at setup_url, and store the key as BENCHER_API_KEY in the secrets of your CI. Then tell your agent, which pushes no workflow before.";
+        let github = format!(
+            "{command} Without `gh`, store the key on GitHub, in the repository's Settings, under Secrets and variables, Actions, as BENCHER_API_KEY."
+        );
+        let somebody = "Somebody who can push to the repository has to store the key, so they have to do the setup. Tell the person, and stop.";
+        let setup = setup_with(&[("/ci/access", json!("key"))]);
+        for (provider, ci, push, who, words) in [
+            (
+                SetupProvider::GitHub,
+                Ci::GitHubActions,
+                Some(true),
+                "person",
+                github.as_str(),
+            ),
+            (
+                SetupProvider::GitHub,
+                Ci::GitHubActions,
+                None,
+                "person",
+                &github,
+            ),
+            (
+                SetupProvider::GitHub,
+                Ci::GitHubActions,
+                Some(false),
+                "agent",
+                somebody,
+            ),
+            (
+                SetupProvider::GitHub,
+                Ci::Other,
+                Some(false),
+                "agent",
+                somebody,
+            ),
+            // The command would store it where only GitHub Actions looks
+            (
+                SetupProvider::GitHub,
+                Ci::Other,
+                Some(true),
+                "person",
+                secrets,
+            ),
+            (SetupProvider::GitLab, Ci::GitLab, None, "person", command),
+            (SetupProvider::Other, Ci::GitLab, None, "person", secrets),
+            (SetupProvider::Other, Ci::Other, None, "person", secrets),
+        ] {
+            let place = Place {
+                provider,
+                ci,
+                has_docker: true,
+            };
+            let checkout = checkout(push, Some("main"));
+            let ready = ready_in(place, &cloud(), &checkout, &setup, None);
+            let key = step(&ready, "key");
+            assert_eq!(key["who"], who, "{provider:?} {ci:?} {push:?}");
+            assert_eq!(key["action"], words, "{provider:?} {ci:?} {push:?}");
+            // Nobody gives CI access to a CI that cannot use it, or links its repository
+            let own = steps(&ready);
+            assert_eq!(own.contains(&"repository_linked"), ci != Ci::Other);
+        }
+        let none = setup_with(&[("/ci/access", json!("none"))]);
+        let circleci = Place {
+            ci: Ci::Other,
+            ..GITHUB
+        };
+        let checkout = checkout(Some(true), Some("main"));
+        let ready = ready_in(circleci, &cloud(), &checkout, &none, None);
+        assert_eq!(
+            steps(&ready),
+            ["approved", "baseline", "pull_request", "checked"]
+        );
+    }
+
+    // Kills an address of Bencher Cloud in the setup of another server.
+    #[test]
+    fn each_address_is_on_the_server_of_the_setup() {
+        let own = Commands {
+            host: "https://api.acme.dev".to_owned(),
+            is_cloud: false,
+        };
+        let console = "https://bencher.acme.dev";
+        let url = json!(format!("{console}/console/projects/widgets/setup"));
+        let failed = json!({ "state": "failed", "error": "job_timeout" });
+        for (push, file) in [(None, "setup.md"), (Some(false), "setup-fork.md")] {
+            let checkout = checkout(push, Some("main"));
+            for progress in [None, Some(&[("baseline", failed.clone())][..])] {
+                let there = setup_with(&[
+                    ("/url", url.clone()),
+                    ("/project/bmf_version", json!(0)),
+                    ("/ci/access", json!("none")),
+                ]);
+                let here = setup_with(&[
+                    ("/project/bmf_version", json!(0)),
+                    ("/ci/access", json!("none")),
+                ]);
+                let there = ready_in(GITHUB, &own, &checkout, &there, progress);
+                let here = ready_in(GITHUB, &cloud(), &checkout, &here, progress);
+                assert_eq!(
+                    there["docs"],
+                    format!("{console}/.well-known/agent-skills/bencher/{file}")
+                );
+                let moved = here
+                    .to_string()
+                    .replace("https://api.bencher.dev", "https://api.acme.dev")
+                    .replace("https://bencher.dev", console)
+                    .replace("bencher init", "bencher init --host https://api.acme.dev")
+                    .replace(
+                        "bencher project update widgets",
+                        "bencher project update widgets --host https://api.acme.dev",
+                    );
+                assert_eq!(there.to_string(), moved);
+            }
+        }
+    }
+
+    // Kills a finished setup that still asks somebody for something.
+    #[test]
+    fn a_finished_setup_asks_for_nothing() {
+        let done = json!({ "state": "done", "time": "2026-12-25T18:20:00Z" });
+        let names = [
+            "key",
+            "repository_linked",
+            "baseline",
+            "pull_request",
+            "checked",
+        ];
+        let progress = names.map(|name| (name, done.clone()));
+        let setup = setup_with(&[("/ci/access", json!("key")), ("/ci/job", json!("detach"))]);
+        let lacking = checkout(None, None);
+        let ready = ready_at(&lacking, &setup, Some(&progress));
+        for name in [&["approved"], &names[..]].concat() {
+            assert_eq!(step(&ready, name), &json!({ "step": name, "done": true }));
+        }
+        assert_eq!(ready["steps"].as_array().unwrap().len(), 6);
     }
 
     // Kills a step that is done and still says what to do, one of another name that ends this one, and
@@ -1178,6 +1479,12 @@ mod tests {
             let said = at(name, json!({ "state": "failed", "error": "job_timeout" }));
             let mut failed = step(&before, name).clone();
             failed["error"] = json!("job_timeout");
+            if matches!(name, "baseline" | "pull_request") {
+                let fix = "The newest run failed with job_timeout. Read https://bencher.dev/docs/reference/errors/job_timeout/, fix the cause, and ";
+                let action = said["action"].as_str().unwrap();
+                assert!(action.starts_with(fix), "{action}");
+                failed["action"] = said["action"].clone();
+            }
             assert_eq!(said, failed);
         }
         // Only the CLI knows whether the job of the checkout has to wait
@@ -1185,11 +1492,16 @@ mod tests {
         assert_eq!(&linked, step(&before, "repository_linked"));
 
         for (name, reason, words) in [
-            ("key", "not_created", &["Create the key"][..]),
+            ("key", "not_created", &["Press Create key"][..]),
             (
                 "key",
                 "created",
-                &["Store it", "BENCHER_API_KEY", "only if this one is lost"],
+                &[
+                    "Store it",
+                    "BENCHER_API_KEY",
+                    "only if this one is lost",
+                    THEN_TELL,
+                ],
             ),
             ("repository_linked", "not_linked", &["Install"]),
             ("repository_linked", "installed", &["Link the repository"]),
@@ -1198,22 +1510,18 @@ mod tests {
             (
                 "baseline",
                 "no_results",
-                &["filter", "output file", "adapter", "measures"],
+                &["filter", "adapter", "measure", "what the image prints"],
             ),
-            ("baseline", "in_pull_request", &["Build an image"]),
+            ("baseline", "in_pull_request", &["Read ", "step 6"]),
             (
                 "pull_request",
                 "no_results",
-                &["filter", "output file", "adapter", "measures"],
+                &["filter", "adapter", "measure", "what the image prints"],
             ),
             (
                 "checked",
                 "not_compared",
-                &[
-                    "testbed of the baseline",
-                    "threshold flags",
-                    "`--start-point`",
-                ],
+                &["ran before the baseline was there"],
             ),
         ] {
             let said = at(name, json!({ "state": "active", "reason": reason }));
@@ -1291,6 +1599,9 @@ mod tests {
         let person = || json!({ "state": "person" });
         let created = || json!({ "state": "active", "reason": "created" });
         let done = || json!({ "state": "done" });
+        // The jobs that the agent writes sign in with the CI access, with a runner and without one
+        let replaced = || json!({ "state": "done", "reason": "replaced" });
+        let no_runner = setup_with(&[("/bare_metal", Value::Null)]);
         let rest = ["baseline", "pull_request", "checked"];
         for (setup, progress, first) in [
             (&ended, vec![("ci_access", person())], &["ci_access"][..]),
@@ -1301,6 +1612,8 @@ mod tests {
             ),
             (&ended, vec![("key", done())], &["key"]),
             (&setup(), vec![("key", done())], &["key"]),
+            (&setup(), vec![("key", replaced())], &["key"]),
+            (&no_runner, vec![("key", replaced())], &["key"]),
             (&setup(), vec![], &[]),
             (&key, vec![("key", created())], &["key"]),
         ] {

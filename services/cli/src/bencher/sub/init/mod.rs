@@ -21,6 +21,7 @@ mod programs;
 mod signed_in;
 mod thresholds;
 mod waiting;
+mod workflow;
 mod workflows;
 
 pub use command::Init;

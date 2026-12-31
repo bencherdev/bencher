@@ -139,6 +139,46 @@ async fn run_post_unauthenticated() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
+// POST /v0/run - Kills a refusal that leaves out a way in, in the log of a job where nobody has read
+// the docs: for a claimed project, and for a new one that a claimed organization has the slug of.
+#[tokio::test]
+async fn a_run_with_no_credential_hears_each_way_in() {
+    let server = TestServer::new().await;
+    let user = server.signup("Ways In", "waysin@example.com").await;
+    let org = server.create_org(&user, "Ways In Org").await;
+    let project = server.create_project(&user, &org, "Ways In Project").await;
+    let ci_access = if cfg!(feature = "plus") {
+        " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later."
+    } else {
+        ""
+    };
+    for slug in [project.slug.to_string(), org.slug.to_string()] {
+        let resp = server
+            .client
+            .post(server.api_url("/v0/run"))
+            .json(&serde_json::json!({
+                "project": slug,
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": "2024-01-01T00:00:00Z",
+                "end_time": "2024-01-01T00:01:00Z",
+                "results": [bmf_v1_results().to_string()],
+                "context": { "bencher.dev/v0/repo/name": "Ways In" },
+            }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{slug}");
+        let error: serde_json::Value = resp.json().await.expect("Invalid error");
+        assert_eq!(error["error_code"], "authentication_required", "{slug}");
+        let message = error["message"].as_str().expect("No message");
+        assert_eq!(
+            message.lines().next(),
+            Some(format!("This project ({slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`.{ci_access}").as_str())
+        );
+    }
+}
+
 // POST /v0/run - an authenticated run whose claim finds its organization claimed by someone else
 // since the run checked it is a conflict, not a failed credential
 #[tokio::test]

@@ -179,13 +179,7 @@ async fn post_inner(
             PublicUser::Public(remote_ip) => {
                 slog::info!(log, "Public user attempted to create a run for a claimed project"; "project" => ?query_project.uuid, "remote_ip" => ?remote_ip);
 
-                return Err(api_error(
-                    ErrorCode::AuthenticationRequired,
-                    format!(
-                        "This project ({slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`.",
-                        slug = query_project.slug
-                    ),
-                ));
+                return Err(QueryProject::claimed_error(&query_project.slug));
             },
             PublicUser::Auth(auth_user) => {
                 let auth_user = auth_user.reload(public_conn!(context, public_user))?;

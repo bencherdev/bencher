@@ -28,6 +28,23 @@ fn run_in(github: Option<&GitHub>, env: &[(&str, &str)], args: &[&str]) -> Run {
     run
 }
 
+const CIRCLECI: [(&str, &str); 3] = [
+    ("CIRCLECI", "true"),
+    ("CIRCLE_REPOSITORY_URL", "git@github.example:owner/repo.git"),
+    (
+        "CIRCLE_PULL_REQUEST",
+        "https://github.example/owner/repo/pull/8",
+    ),
+];
+const BUILDKITE: [(&str, &str); 3] = [
+    ("BUILDKITE", "true"),
+    (
+        "BUILDKITE_REPO",
+        "https://ada:secret@github.example/owner/repo.git",
+    ),
+    ("BUILDKITE_PULL_REQUEST", "9"),
+];
+
 const LOCAL: [&str; 2] = ["--file", "Cargo.toml"];
 const REMOTE: [&str; 3] = ["--image", "alpine:3.18", "--detach"];
 
@@ -114,8 +131,7 @@ fn a_run_goes_on_without_what_its_ci_does_not_say() {
     }
 }
 
-// Kills: a run that takes a variable of GitHub Actions or of GitLab for a run in that CI, as a
-// developer's shell can have one.
+// Kills: a run that takes a variable of a CI for a run in that CI, as a developer's shell can have one.
 #[test]
 fn a_run_outside_ci_names_no_repository() {
     let [server_url, repository] = REPOSITORY_ENV;
@@ -123,8 +139,24 @@ fn a_run_outside_ci_names_no_repository() {
         ("CI_PROJECT_URL", "https://gitlab.example/group/project"),
         ("CI_MERGE_REQUEST_IID", "3"),
     ];
-    let env = [&[server_url, repository][..], &gitlab].concat();
+    let [_, circleci @ ..] = CIRCLECI;
+    let [_, buildkite @ ..] = BUILDKITE;
+    let env = [
+        &[server_url, repository][..],
+        &gitlab,
+        &circleci,
+        &buildkite,
+    ]
+    .concat();
     assert_sent(&run_in(None, &env, &LOCAL), None, None);
+    // Another CI, whose variables nobody knows
+    let jenkins = [
+        ("CI", "true"),
+        ("JENKINS_URL", "https://ci.example"),
+        ("GIT_URL", "https://git.example/owner/repo"),
+        ("CHANGE_ID", "9"),
+    ];
+    assert_sent(&run_in(None, &jenkins, &LOCAL), None, None);
     assert_sent(&run_in(None, &[], &LOCAL), None, None);
 }
 
@@ -142,5 +174,41 @@ fn a_run_in_gitlab_names_its_project_and_merge_request() {
     let merge_request = [&gitlab[..], &[("CI_MERGE_REQUEST_IID", "3")]].concat();
     for kind in [&LOCAL[..], &REMOTE] {
         assert_sent(&run_in(None, &merge_request, kind), repository, Some("3"));
+    }
+}
+
+// Kills: a setup that stops at its baseline because its CI does not say which pull request ran, a
+// build of a branch that names one, and a repository's address that keeps a credential or that no
+// browser opens.
+#[test]
+fn a_run_in_circleci_or_buildkite_names_its_repository_and_pull_request() {
+    for (ci, number) in [(CIRCLECI, "8"), (BUILDKITE, "9")] {
+        for kind in [&LOCAL[..], &REMOTE] {
+            assert_sent(&run_in(None, &ci, kind), FROM_GITHUB, Some(number));
+        }
+        let [is_ci, _, pull_request] = ci;
+        for remote in [
+            "https://github.example/owner/repo",
+            "https://token@github.example/owner/repo.git",
+            "ssh://git@github.example/owner/repo.git",
+            "git@github.example:owner/repo.git",
+        ] {
+            let ci = [is_ci, (ci[1].0, remote), pull_request];
+            let run = run_in(None, &ci, &LOCAL);
+            assert_sent(&run, FROM_GITHUB, Some(number));
+        }
+        // The variable is there with no address, or with one that is no repository
+        for remote in ["", "/srv/git/repo"] {
+            let ci = [is_ci, (ci[1].0, remote), pull_request];
+            assert_sent(&run_in(None, &ci, &LOCAL), None, Some(number));
+        }
+        for none in ["", "false"] {
+            let ci = [is_ci, ci[1], (pull_request.0, none)];
+            assert_sent(&run_in(None, &ci, &LOCAL), FROM_GITHUB, None);
+        }
+        assert_sent(&run_in(None, &ci[..2], &LOCAL), FROM_GITHUB, None);
+        // A shell that says no
+        let off = [(is_ci.0, "false"), ci[1], pull_request];
+        assert_sent(&run_in(None, &off, &LOCAL), None, None);
     }
 }

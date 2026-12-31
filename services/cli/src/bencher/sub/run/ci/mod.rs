@@ -6,6 +6,8 @@ use url::Url;
 
 use crate::parser::run::CliRunCi;
 
+#[cfg(feature = "plus")]
+mod git_remote;
 mod github_actions;
 
 pub(crate) use github_actions::github_api_url;
@@ -72,20 +74,25 @@ impl CiError {
 /// The context of a run, with what its CI job is for, whether or not it posts results to CI.
 pub fn run_context(ci: Option<&Ci>) -> RunContext {
     let ci_number = ci.and_then(|Ci::GitHubActions(github_actions)| github_actions.ci_number);
+    let origin = github_actions::origin(ci_number).or_else(gitlab_origin);
+    #[cfg(feature = "plus")]
+    let origin = origin.or_else(git_remote::origin);
     let CiOrigin {
         repository,
         pull_request,
-    } = github_actions::origin(ci_number)
-        .or_else(gitlab_origin)
-        .unwrap_or_default();
+    } = origin.unwrap_or_default();
     RunContext::current().in_ci(repository, pull_request)
 }
 
 fn gitlab_origin() -> Option<CiOrigin> {
-    (std::env::var(GITLAB_CI).as_deref() == Ok("true")).then(|| CiOrigin {
+    is_true(GITLAB_CI).then(|| CiOrigin {
         repository: env_var(CI_PROJECT_URL),
         pull_request: env_var(CI_MERGE_REQUEST_IID).and_then(|number| number.parse().ok()),
     })
+}
+
+fn is_true(name: &str) -> bool {
+    std::env::var(name).as_deref() == Ok("true")
 }
 
 /// The value of an environment variable that is set to one.

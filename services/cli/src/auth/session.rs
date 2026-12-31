@@ -3,8 +3,8 @@
 
 use bencher_client::BencherClient;
 use bencher_json::{
-    BENCHER_API_URL, BENCHER_URL, JsonConsole, JsonUser, OAuthRefreshToken, PROD_BENCHER_API_URL,
-    PROD_BENCHER_URL, UserResourceId,
+    BENCHER_API_URL, BENCHER_URL, JsonApiVersion, JsonConsole, JsonUser, OAuthRefreshToken,
+    PROD_BENCHER_API_URL, PROD_BENCHER_URL, UserResourceId,
 };
 use tokio::time::{Duration, Instant, timeout_at};
 use url::Url;
@@ -212,6 +212,20 @@ pub async fn named_console(client: &BencherClient) -> Result<Url, AuthError> {
             host: host_key(&client.host),
             err,
         })
+}
+
+/// The version of Bencher that the host runs.
+pub async fn server_version(client: &BencherClient) -> Result<String, AuthError> {
+    let mut client = client.clone();
+    client.log = false;
+    let version: JsonApiVersion = client
+        .send_with(|client| async move { client.server_version_get().send().await })
+        .await
+        .map_err(|err| AuthError::Version {
+            host: host_key(&client.host),
+            err,
+        })?;
+    Ok(version.version)
 }
 
 /// The Console's page that shows the code to paste, for a browser that cannot reach the CLI.

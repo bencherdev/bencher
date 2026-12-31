@@ -3,7 +3,8 @@
 
 use bencher_json::{
     DateTime, JsonOAuthListener, JsonOAuthSetup, JsonSetupProposal, OAuthAuthorizationUuid,
-    OAuthCode, OAuthListenSeconds, OAuthSetupState, ProjectResourceId, ProjectUuid,
+    OAuthCode, OAuthListenSeconds, OAuthSetupState, PROD_BENCHER_API_URL, ProjectResourceId,
+    ProjectUuid,
 };
 use futures_concurrency::future::Join as _;
 use tokio::time::{Duration, Instant, sleep};
@@ -23,9 +24,12 @@ use crate::{
         AuthError, Kept, OAuth, OAuthError, Pkce, SignIn, browser,
         loopback::Loopback,
         oauth::{AuthorizeRequest, device, random_secret},
-        session::{before, code_page, console},
+        session::{before, code_page, console, server_version},
     },
-    bencher::BackendError,
+    bencher::{
+        BackendError,
+        sub::{CI_ACCESS_VERSION, is_at_least},
+    },
     cli_eprintln,
 };
 
@@ -366,8 +370,14 @@ impl<'i> Flow<'i> {
     ) -> Result<Option<(PendingRequest, View, Option<Loopback>)>, InitError> {
         let metadata = self.oauth.metadata().await?;
         let host = self.oauth.host_key().to_owned();
-        if !metadata.setup_supported {
-            return Err(InitError::OlderServer { host });
+        // A server can take a setup before its Console has the page that approves one
+        if !(metadata.setup_supported
+            && is_at_least(
+                &server_version(&self.init.client).await?,
+                &CI_ACCESS_VERSION,
+            ))
+        {
+            return Err(older_server(&self.init.client.host, host));
         }
         let console = console(&self.init.client).await?;
         // Another run waits for this lock, so only calls that nothing repeats come while it is held
@@ -851,6 +861,15 @@ impl From<Said> for Outcome {
     }
 }
 
+/// The refusal to start a setup at a server that cannot finish one.
+fn older_server(host: &Url, host_key: String) -> InitError {
+    if *host == *PROD_BENCHER_API_URL {
+        InitError::OlderCloud
+    } else {
+        InitError::OlderServer { host: host_key }
+    }
+}
+
 fn is_open(state: OAuthSetupState) -> bool {
     match state {
         OAuthSetupState::Pending | OAuthSetupState::Checkout | OAuthSetupState::Approved => true,
@@ -877,7 +896,7 @@ mod tests {
     use clap::Parser as _;
     use serde_json::json;
 
-    use super::{Checkout, Flow, Init};
+    use super::{Checkout, Flow, Init, older_server};
     use crate::{
         auth::OAuth,
         parser::{CliBencher, CliSub},
@@ -904,6 +923,21 @@ mod tests {
 
     fn length(proposal: &JsonSetupProposal) -> usize {
         serde_json::to_string(proposal).unwrap().len()
+    }
+
+    // Kills a person who is told to upgrade Bencher Cloud, and one who waits for a server of their own.
+    #[test]
+    fn an_older_server_says_who_can_change_it() {
+        for (host, words) in [
+            ("https://api.bencher.dev", "Bencher Cloud is about to get"),
+            (
+                "https://api.acme.dev",
+                "The server at https://api.acme.dev cannot",
+            ),
+        ] {
+            let err = older_server(&host.parse().unwrap(), host.to_owned()).to_string();
+            assert!(err.starts_with(words), "{err}");
+        }
     }
 
     // Kills a request after a lost answer that the server refuses, since the project that it names

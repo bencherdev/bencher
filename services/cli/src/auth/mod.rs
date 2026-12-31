@@ -81,6 +81,11 @@ pub enum AuthError {
         host: String,
         err: bencher_client::ClientError,
     },
+    #[error("Failed to read the version of the server at {host}: {err}")]
+    Version {
+        host: String,
+        err: bencher_client::ClientError,
+    },
     #[error("The Bencher Console of {host} has an invalid URL: {err}")]
     ConsoleUrl {
         host: String,
@@ -147,7 +152,9 @@ impl AuthError {
             Self::OAuth(err) => err.code(),
             Self::Loopback(err) => err.code(),
             Self::Stdin(..) | Self::BadCode => CliCode::Cli(CliErrorCode::SignInCodeInvalid),
-            Self::Console { err, .. } | Self::User { err, .. } => crate::code::client_code(err),
+            Self::Console { err, .. } | Self::Version { err, .. } | Self::User { err, .. } => {
+                crate::code::client_code(err)
+            },
             Self::ConsoleUrl { .. } => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
             Self::CloudConsole { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
             Self::RegistryNeedsServer(..) | Self::RegistryNeedsPlus(..) => {
