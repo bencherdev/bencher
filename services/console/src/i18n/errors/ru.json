@@ -266,5 +266,6 @@
 	"setup_needs_newer_server": "Обновите сервер Bencher. Иначе запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/) и укажите проект с помощью `--project`.",
 	"setup_request_missing": "Запустите `bencher init` в репозитории, чтобы начать настройку. Затем запустите `bencher init --code` с кодом, который показывает страница одобрения, на том же компьютере и от имени того же пользователя.",
 	"setup_request_ended": "Запустите `bencher init` еще раз и одобрите настройку на указанной странице.",
-	"setup_code_refused": "Возьмите новый код на странице одобрения и запустите с ним `bencher init --code`."
+	"setup_code_refused": "Возьмите новый код на странице одобрения и запустите с ним `bencher init --code`.",
+	"credential_cannot_run": "Удалите `BENCHER_API_KEY` и `BENCHER_API_TOKEN` из окружения и снова запустите `bencher init`: тогда CLI использует сохраненный вход. Или задайте только `BENCHER_API_KEY`, указав API-ключ проекта."
 }

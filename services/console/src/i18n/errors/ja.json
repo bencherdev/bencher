@@ -266,5 +266,6 @@
 	"setup_needs_newer_server": "Bencherサーバーをアップグレードしてください。または、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)を実行し、`--project`でプロジェクトを指定してください。",
 	"setup_request_missing": "リポジトリで`bencher init`を実行してセットアップを開始してください。次に、承認ページに表示されるコードを付けて、同じマシンで同じユーザーとして`bencher init --code`を実行してください。",
 	"setup_request_ended": "`bencher init`をもう一度実行し、示されたページでセットアップを承認してください。",
-	"setup_code_refused": "承認ページで新しいコードを取得し、そのコードを付けて`bencher init --code`を実行してください。"
+	"setup_code_refused": "承認ページで新しいコードを取得し、そのコードを付けて`bencher init --code`を実行してください。",
+	"credential_cannot_run": "`BENCHER_API_KEY`と`BENCHER_API_TOKEN`の設定を解除し、`bencher init`をもう一度実行してください。CLIは保存されたサインインを使用します。または、`BENCHER_API_KEY`だけをプロジェクトのAPIキーに設定してください。"
 }

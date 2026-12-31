@@ -266,5 +266,6 @@
 	"setup_needs_newer_server": "升级 Bencher 服务器。否则，请运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)，并使用 `--project` 指定一个项目。",
 	"setup_request_missing": "在仓库中运行 `bencher init` 以开始设置。然后在同一台机器上，以同一用户身份，使用批准页面显示的代码运行 `bencher init --code`。",
 	"setup_request_ended": "再次运行 `bencher init`，并在它给出的页面上批准该设置。",
-	"setup_code_refused": "从批准页面获取新的代码，并使用它运行 `bencher init --code`。"
+	"setup_code_refused": "从批准页面获取新的代码，并使用它运行 `bencher init --code`。",
+	"credential_cannot_run": "取消设置 `BENCHER_API_KEY` 和 `BENCHER_API_TOKEN`，然后再次运行 `bencher init`：CLI 将使用其存储的登录信息。或者仅将 `BENCHER_API_KEY` 设置为该项目的 API 密钥。"
 }

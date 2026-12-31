@@ -2146,6 +2146,14 @@
       ],
       "status": null,
       "cause": "The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open."
+    },
+    {
+      "code": "credential_cannot_run",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The API key or the token of the environment, in `BENCHER_API_KEY` or `BENCHER_API_TOKEN`, cannot send runs to the project that `bencher init` sets up."
     }
   ],
   "uncoded": "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405). The CLI reports each of them, and any code this catalog does not list, as api_refused."

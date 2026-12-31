@@ -266,5 +266,6 @@
 	"The server is too old to set up a repository with `bencher init`.": "サーバーが古すぎるため、`bencher init`でリポジトリをセットアップできません。",
 	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code`にコードがありますが、このマシンにはコードを待っているこのリポジトリのセットアップがありません。",
 	"The setup was not approved in time.": "セットアップが時間内に承認されませんでした。",
-	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "承認ページのコードが、入力ミス、期限切れ、新しいコードへの置き換え、または使用済みです。セットアップはまだ開いています。"
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "承認ページのコードが、入力ミス、期限切れ、新しいコードへの置き換え、または使用済みです。セットアップはまだ開いています。",
+	"The API key or the token of the environment, in `BENCHER_API_KEY` or `BENCHER_API_TOKEN`, cannot send runs to the project that `bencher init` sets up.": "環境の`BENCHER_API_KEY`または`BENCHER_API_TOKEN`にあるAPIキーまたはトークンでは、`bencher init`がセットアップするプロジェクトに実行を送信できません。"
 }

@@ -9,6 +9,7 @@ use bencher_json::{
 
 mod agent;
 mod command;
+mod credential;
 mod error;
 mod flow;
 mod git;

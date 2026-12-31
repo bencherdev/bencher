@@ -266,5 +266,6 @@
 	"setup_needs_newer_server": "Bencher 서버를 업그레이드하세요. 그렇지 않으면 [`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 실행하고 `--project`로 프로젝트를 지정하세요.",
 	"setup_request_missing": "저장소에서 `bencher init`을 실행해 설정을 시작하세요. 그런 다음 같은 컴퓨터에서 같은 사용자로, 승인 페이지에 표시되는 코드와 함께 `bencher init --code`를 실행하세요.",
 	"setup_request_ended": "`bencher init`을 다시 실행하고, 안내된 페이지에서 설정을 승인하세요.",
-	"setup_code_refused": "승인 페이지에서 새 코드를 받아 그 코드로 `bencher init --code`를 실행하세요."
+	"setup_code_refused": "승인 페이지에서 새 코드를 받아 그 코드로 `bencher init --code`를 실행하세요.",
+	"credential_cannot_run": "`BENCHER_API_KEY`와 `BENCHER_API_TOKEN`의 설정을 해제하고 `bencher init`을 다시 실행하세요. 그러면 CLI가 저장된 로그인을 사용합니다. 또는 `BENCHER_API_KEY`만 프로젝트의 API 키로 설정하세요."
 }

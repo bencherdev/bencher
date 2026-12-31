@@ -3,7 +3,7 @@ use std::{fmt, io};
 use bencher_json::{CliErrorCode, ErrorCode, ProjectResourceId};
 use url::Url;
 
-use super::CheckoutError;
+use super::{CheckoutError, credential::CannotRun};
 use crate::{
     auth::{AuthError, OAuthError, StoreError, loopback::LoopbackError},
     bencher::BackendError,
@@ -52,6 +52,8 @@ pub enum InitError {
         "The setup is done, but the CLI failed to read it: {err}\nRun `{command}` to try again."
     )]
     Unread { err: Box<Self>, command: String },
+    #[error("{why}, and run `{command}` again.")]
+    CannotRun { why: CannotRun, command: String },
     #[error("{0}")]
     Auth(#[from] AuthError),
     #[error("{0}")]
@@ -106,6 +108,7 @@ impl InitError {
                 CliCode::Cli(CliErrorCode::ServerAnswerInvalid)
             },
             Self::Unread { err, .. } => err.code(),
+            Self::CannotRun { .. } => CliCode::Cli(CliErrorCode::CredentialCannotRun),
             Self::Auth(err) => err.code(),
             Self::Backend(err) => err.code(),
         }

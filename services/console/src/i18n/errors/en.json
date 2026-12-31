@@ -266,5 +266,6 @@
 	"setup_needs_newer_server": "Upgrade the Bencher server. Otherwise, run [`bencher auth login`](/docs/reference/cli/auth/login/), and name a project with `--project`.",
 	"setup_request_missing": "Run `bencher init` in the repository to start a setup. Then run `bencher init --code` with the code that its page shows, on the same machine and as the same user.",
 	"setup_request_ended": "Run `bencher init` again, and approve the setup on the page that it names.",
-	"setup_code_refused": "Take a new code from the approval page, and run `bencher init --code` with it."
+	"setup_code_refused": "Take a new code from the approval page, and run `bencher init --code` with it.",
+	"credential_cannot_run": "Unset `BENCHER_API_KEY` and `BENCHER_API_TOKEN`, and run `bencher init` again: the CLI then uses its stored sign-in. Or set `BENCHER_API_KEY` alone, to an API key of the project."
 }

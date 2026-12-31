@@ -266,5 +266,6 @@
 	"The server is too old to set up a repository with `bencher init`.": "服务器版本过旧，无法使用 `bencher init` 设置仓库。",
 	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code` 带有代码，但此机器上没有该仓库的设置在等待代码。",
 	"The setup was not approved in time.": "该设置未及时获得批准。",
-	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "批准页面的代码输入有误、已过期、已被更新的代码取代或已使用。该设置仍处于打开状态。"
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "批准页面的代码输入有误、已过期、已被更新的代码取代或已使用。该设置仍处于打开状态。",
+	"The API key or the token of the environment, in `BENCHER_API_KEY` or `BENCHER_API_TOKEN`, cannot send runs to the project that `bencher init` sets up.": "环境中 `BENCHER_API_KEY` 或 `BENCHER_API_TOKEN` 的 API 密钥或令牌无法向 `bencher init` 设置的项目发送运行。"
 }

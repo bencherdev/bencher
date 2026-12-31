@@ -77,6 +77,16 @@ pub fn client_code(err: &ClientError) -> CliCode {
     }
 }
 
+/// The status that the server refused a request with.
+#[cfg(feature = "plus")]
+pub fn refusal(err: &ClientError) -> Option<u16> {
+    if let ClientError::ErrorResponse(response) = err {
+        Some(response.status.as_u16())
+    } else {
+        None
+    }
+}
+
 /// The code of a failed noise measurement.
 pub fn noise_code(err: &bencher_noise::NoiseError) -> CliCode {
     use bencher_noise::NoiseError;
