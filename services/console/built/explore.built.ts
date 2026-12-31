@@ -110,11 +110,14 @@ describe("Explore on the dev site's Worker", () => {
 	});
 });
 
-// Kills a build whose production page never leaves the repository's document, and
-// a dev site that takes a namespace of its own, which nothing fills.
+// Kills a production page that never leaves the repository's document, a binding
+// with no ID, whose namespace depends on the deploy before, and a dev site with a
+// namespace, which nothing fills.
 test("production alone has the namespace", () => {
 	expect(built.kv_namespaces).toEqual(
-		built.name === "console" ? [{ binding: "EXPLORE" }] : [],
+		built.name === "console"
+			? [{ binding: "EXPLORE", id: expect.stringMatching(/^[0-9a-f]{32}$/) }]
+			: [],
 	);
 });
 

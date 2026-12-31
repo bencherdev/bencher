@@ -41,11 +41,16 @@
 	"observability": {
 		"enabled": true
 	},
-	// The document that `/explore/` draws, which `explore.yml` writes each day. It has no
-	// ID because the first deploy makes the namespace `console-explore`, and each later
-	// deploy keeps it. Bindings are not inheritable, and the `dev` environment has none.
-	// https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning
-	"kv_namespaces": [{ "binding": "EXPLORE" }],
+	// The namespace `console-explore`, with the document that `/explore/` draws, which
+	// `explore.yml` writes each day. Bindings are not inheritable, and the `dev`
+	// environment has none.
+	// https://developers.cloudflare.com/workers/wrangler/configuration/#kv-namespaces
+	"kv_namespaces": [
+		{
+			"binding": "EXPLORE",
+			"id": "b91438b12301423084f9d9ea84622be3"
+		}
+	],
 	// Every key above but `kv_namespaces` is inheritable, so each environment only sets what differs.
 	// Environment variables are not inheritable and must be set for each environment.
 	// https://developers.cloudflare.com/workers/wrangler/environments/
