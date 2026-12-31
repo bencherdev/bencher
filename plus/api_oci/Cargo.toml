@@ -67,6 +67,7 @@ bencher_json = { workspace = true, features = ["server"] }
 bencher_oci_storage = { workspace = true, features = ["plus", "test-clock"] }
 bencher_token.workspace = true
 chrono.workspace = true
+hegeltest.workspace = true
 http.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "rustls-no-provider"] }
 sentry = { workspace = true, features = ["test"] }
