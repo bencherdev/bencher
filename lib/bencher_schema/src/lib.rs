@@ -421,29 +421,17 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
-    // Kills a later rebuild, up or down, that gives a deleted row's ID to a later row: one that loses
-    // the `AUTOINCREMENT` keyword, or whose new table starts from the highest ID that it copied.
+    // Kills a later rebuild, up or down, that gives a deleted row's ID to a later row, with an older row
+    // left or with none: one that loses the `AUTOINCREMENT` keyword, or whose new table goes on from
+    // any ID but the highest that the old one gave, such as that of another table.
     #[test]
     fn a_later_migration_gives_no_id_again() {
-        let mut conn = SqliteConnection::establish(":memory:")
-            .expect("Failed to create an in-memory database");
-        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
-        conn.batch_execute("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON")
+        let (mut conn, later) = before_later_migrations();
+        conn.batch_execute("PRAGMA ignore_check_constraints = ON")
             .expect("Failed to lift the constraints");
-        let pending = conn
-            .pending_migrations(MIGRATIONS)
-            .expect("Failed to list the migrations");
-        let row_id = pending
-            .iter()
-            .position(|migration| migration.name().version().to_string() == ROW_ID_MIGRATION)
-            .expect("the migration");
-        let (earlier, later) = pending.split_at(row_id + 1);
-        for migration in earlier {
-            conn.run_migration(migration)
-                .expect("Failed to run a migration");
-        }
         let mut last_ids = BTreeMap::<String, i64>::new();
-        let mut give_the_next_id = |conn: &mut SqliteConnection, after: &str| {
+        // Empty each table, then give it 1 or 2 rows and delete the newest.
+        let mut give_ids = |conn: &mut SqliteConnection, is_row_left: bool, after: &str| {
             let tables = texts(
                 conn,
                 "SELECT name AS text FROM sqlite_master WHERE type = 'table'",
@@ -455,34 +443,174 @@ mod tests {
                 "SELECT name AS text FROM sqlite_master
                     WHERE type = 'table' AND sql LIKE '%AUTOINCREMENT%'",
             ) {
-                last_ids.entry(table).or_default();
+                if !last_ids.contains_key(&table) {
+                    // No 2 tables go on from the same ID
+                    let last_id = last_ids.values().max().unwrap_or(&0) + 100;
+                    conn.batch_execute(&format!(
+                        "DELETE FROM sqlite_sequence WHERE name = '{table}';
+                            INSERT INTO sqlite_sequence (name, seq) VALUES ('{table}', {last_id})"
+                    ))
+                    .expect("Failed to set the sequence");
+                    last_ids.insert(table, last_id);
+                }
             }
             for (table, last_id) in &mut last_ids {
-                insert_row(conn, table, 1, true);
-                let id = texts(conn, "SELECT CAST(last_insert_rowid() AS TEXT) AS text")
-                    .concat()
-                    .parse()
-                    .expect("an ID");
-                assert!(id > *last_id, "{table} gave {id} again, after {after}");
-                *last_id = id;
+                // The migration may have added rows of its own
+                let highest = format!(
+                    "SELECT CAST(MAX(id) AS TEXT) AS text FROM \"{table}\" HAVING MAX(id) > {last_id}"
+                );
+                if let Some(id) = texts(conn, &highest).first() {
+                    *last_id = id.parse().expect("an ID");
+                }
                 conn.batch_execute(&format!("DELETE FROM \"{table}\""))
-                    .expect("Failed to delete a row");
+                    .expect("Failed to delete the rows");
+                for n in 1..=1 + u8::from(is_row_left) {
+                    insert_row(conn, table, n, n == 1);
+                    let id = texts(conn, "SELECT CAST(last_insert_rowid() AS TEXT) AS text")
+                        .concat()
+                        .parse::<i64>()
+                        .expect("an ID");
+                    assert_eq!(id, *last_id + 1, "{table}, after {after}");
+                    *last_id = id;
+                }
+                conn.batch_execute(&format!("DELETE FROM \"{table}\" WHERE id = {last_id}"))
+                    .expect("Failed to delete the newest row");
             }
         };
 
-        give_the_next_id(&mut conn, "the first migration of the IDs");
-        for migration in later {
-            let name = migration.name().to_string();
-            conn.run_migration(migration)
-                .expect("Failed to run a migration");
-            give_the_next_id(&mut conn, &format!("{name} up"));
-            conn.revert_migration(migration)
-                .expect("Failed to revert a migration");
-            give_the_next_id(&mut conn, &format!("{name} down"));
-            conn.run_migration(migration)
-                .expect("Failed to run a migration again");
-            give_the_next_id(&mut conn, &format!("{name} up again"));
+        let mut after = "the first migration of the IDs".to_owned();
+        for migration in &later {
+            for (is_up, is_row_left) in [
+                (true, false),
+                (false, false),
+                (true, true),
+                (false, true),
+                (true, false),
+            ] {
+                give_ids(&mut conn, is_row_left, &after);
+                after = step(migration.as_ref(), is_up);
+                run_step(&mut conn, migration.as_ref(), is_up)
+                    .unwrap_or_else(|e| panic!("Failed to run {after}: {e}"));
+            }
         }
+        give_ids(&mut conn, false, &after);
+    }
+
+    // Kills a later rebuild, up or down, that runs while foreign keys are on, where the drop deletes
+    // every row that cascades from the table, or empties the column that names it.
+    #[test]
+    fn a_later_migration_refuses_foreign_keys_or_does_the_same_with_them() {
+        let (mut conn, later) = before_later_migrations();
+        for migration in &later {
+            for is_up in [true, false, true] {
+                let step = step(migration.as_ref(), is_up);
+                let run = |conn: &mut SqliteConnection| {
+                    run_step(conn, migration.as_ref(), is_up)
+                        .unwrap_or_else(|e| panic!("Failed to run {step}: {e}"));
+                };
+                refill_tables(&mut conn);
+                let expected = conn.test_transaction(|conn| {
+                    run(conn);
+                    diesel::QueryResult::Ok(all_rows(conn))
+                });
+
+                set_foreign_keys(&mut conn, "ON");
+                let ran = run_step(&mut conn, migration.as_ref(), is_up);
+                set_foreign_keys(&mut conn, "OFF");
+                if let Err(e) = ran {
+                    assert_foreign_keys_refused(&Err(format!("{step}: {e}").into()));
+                    run(&mut conn);
+                }
+
+                assert_eq!(all_rows(&mut conn), expected, "{step}");
+            }
+        }
+    }
+
+    /// A database whose newest migration is the one that stops a row's ID from being given again, with
+    /// foreign keys off, and every later migration.
+    fn before_later_migrations() -> (SqliteConnection, Vec<Box<dyn Migration<Sqlite>>>) {
+        let mut conn = SqliteConnection::establish(":memory:")
+            .expect("Failed to create an in-memory database");
+        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
+        set_foreign_keys(&mut conn, "OFF");
+        let mut migrations = conn
+            .pending_migrations(MIGRATIONS)
+            .expect("Failed to list the migrations");
+        let row_id = migrations
+            .iter()
+            .position(|migration| migration.name().version().to_string() == ROW_ID_MIGRATION)
+            .expect("the migration");
+        let later = migrations.split_off(row_id + 1);
+        conn.run_migrations(&migrations)
+            .expect("Failed to run the migrations");
+        (conn, later)
+    }
+
+    fn step(migration: &dyn Migration<Sqlite>, is_up: bool) -> String {
+        format!("{} {}", migration.name(), if is_up { "up" } else { "down" })
+    }
+
+    fn run_step(
+        conn: &mut SqliteConnection,
+        migration: &dyn Migration<Sqlite>,
+        is_up: bool,
+    ) -> diesel::migration::Result<()> {
+        if is_up {
+            conn.run_migration(migration)
+        } else {
+            conn.revert_migration(migration)
+        }
+        .map(drop)
+    }
+
+    fn set_foreign_keys(conn: &mut SqliteConnection, on: &str) {
+        conn.batch_execute(&format!("PRAGMA foreign_keys = {on}"))
+            .expect("Failed to set the foreign keys");
+    }
+
+    /// Empty every table and fill it again, with each row that names another naming one that is there.
+    fn refill_tables(conn: &mut SqliteConnection) {
+        for table in tables(conn) {
+            conn.batch_execute(&format!("DELETE FROM \"{table}\""))
+                .expect("Failed to delete the rows");
+        }
+        // Each table gives the IDs 1 and 2 again
+        conn.batch_execute("DELETE FROM sqlite_sequence")
+            .expect("Failed to delete the sequences");
+        let _rows = fill_tables(conn);
+        let references = texts(
+            conn,
+            r#"SELECT format('UPDATE "%w" SET "%w" = (SELECT "%w" FROM "%w" AS parent
+                    WHERE parent.rowid = "%w".rowid) WHERE "%w" IS NOT NULL',
+                    m.name, f."from", f."to", f."table", m.name, f."from") AS text
+                FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS f
+                WHERE m.type = 'table'"#,
+        );
+        conn.batch_execute(&references.join(";"))
+            .expect("Failed to name the rows");
+        let missing = "SELECT \"table\" AS text FROM pragma_foreign_key_check";
+        assert_eq!(texts(conn, missing), Vec::<String>::new());
+    }
+
+    fn tables(conn: &mut SqliteConnection) -> Vec<String> {
+        texts(
+            conn,
+            "SELECT name AS text FROM sqlite_master WHERE type = 'table'
+                AND name NOT LIKE 'sqlite_%' AND name != '__diesel_schema_migrations'
+                ORDER BY name",
+        )
+    }
+
+    /// Every row of every table, with the columns it has now.
+    fn all_rows(conn: &mut SqliteConnection) -> Vec<String> {
+        tables(conn)
+            .iter()
+            .flat_map(|table| {
+                let rows = dump(conn, table);
+                texts(conn, &rows)
+            })
+            .collect()
     }
 
     /// Run the migration with this name, revert it, and run it again: the way down gives back the
@@ -702,71 +830,6 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
-    // Kills a rebuild that forgets the highest ID the table gave, up or down: the next report would
-    // take the ID of the last one deleted, also when no report is left.
-    #[test]
-    fn report_ci_migration_gives_no_id_of_a_deleted_report_again() {
-        let (mut conn, migration) = before_migration(&version_of("report_ci"));
-        for (kept, last) in [("id = 1", 3), ("FALSE", 6)] {
-            for up in [true, false] {
-                conn.batch_execute("DELETE FROM report")
-                    .expect("Failed to delete the reports");
-                conn.batch_execute(&format!(
-                    "UPDATE sqlite_sequence SET seq = {last} - 3 WHERE name = 'report'"
-                ))
-                .expect("Failed to set the sequence");
-                for n in 1..=3 {
-                    insert_row(&mut conn, "report", n, false);
-                }
-                conn.batch_execute(&format!("DELETE FROM report WHERE NOT ({kept})"))
-                    .expect("Failed to delete reports");
-
-                let moved = if up {
-                    conn.run_migration(&migration)
-                } else {
-                    conn.revert_migration(&migration)
-                };
-                moved.expect("Failed to run the migration");
-
-                insert_row(&mut conn, "report", 4, false);
-                assert_eq!(
-                    texts(
-                        &mut conn,
-                        "SELECT CAST(MAX(id) AS TEXT) AS text FROM report"
-                    ),
-                    [(last + 1).to_string()],
-                    "kept {kept}, up {up}"
-                );
-            }
-        }
-    }
-
-    // Kills a rebuild of the reports that runs while foreign keys are on, up or down, where the drop
-    // deletes every row that cascades from a report.
-    #[test]
-    fn report_ci_migration_refuses_to_run_while_foreign_keys_are_on() {
-        let (mut conn, migration) = before_migration(&version_of("report_ci"));
-        let rows = fill_tables(&mut conn);
-        let rows_before = rows(&mut conn);
-        for up in [true, false] {
-            conn.batch_execute("PRAGMA foreign_keys = ON")
-                .expect("Failed to turn foreign keys on");
-            let refused = if up {
-                conn.run_migration(&migration)
-            } else {
-                conn.revert_migration(&migration)
-            };
-            assert_foreign_keys_refused(&refused.map(drop));
-            assert_eq!(rows(&mut conn), rows_before, "up {up}");
-            conn.batch_execute("PRAGMA foreign_keys = OFF")
-                .expect("Failed to turn foreign keys off");
-            if up {
-                conn.run_migration(&migration)
-                    .expect("Failed to run the migration");
-            }
-        }
-    }
-
     // Kills a rebuild of the jobs that loses a row, a column's value, an index, a check, or a foreign
     // key on the way up, down, or up again, or that puts the code in another place than after the error.
     #[test]
@@ -816,67 +879,6 @@ mod tests {
             if up {
                 let coded = "SELECT uuid AS text FROM job WHERE error_code IS NOT NULL";
                 assert_eq!(texts(&mut conn, coded), Vec::<String>::new());
-            }
-        }
-    }
-
-    // Kills a rebuild that forgets the highest ID the table gave, up or down: the next job would take the
-    // ID of the last one deleted, also when no job is left.
-    #[test]
-    fn job_error_code_migration_gives_no_id_of_a_deleted_job_again() {
-        let (mut conn, migration) = before_migration(&version_of("job_error_code"));
-        let mut last = 0;
-        for kept in ["id = (SELECT MIN(id) FROM job)", "FALSE"] {
-            for up in [true, false] {
-                for n in 1..=3 {
-                    insert_row(&mut conn, "job", n, false);
-                }
-                last += 3;
-                conn.batch_execute(&format!("DELETE FROM job WHERE NOT ({kept})"))
-                    .expect("Failed to delete jobs");
-
-                if up {
-                    conn.run_migration(&migration)
-                } else {
-                    conn.revert_migration(&migration)
-                }
-                .expect("Failed to run the migration");
-
-                insert_row(&mut conn, "job", 4, false);
-                last += 1;
-                assert_eq!(
-                    texts(&mut conn, "SELECT CAST(MAX(id) AS TEXT) AS text FROM job"),
-                    [last.to_string()],
-                    "kept {kept}, up {up}"
-                );
-                conn.batch_execute("DELETE FROM job")
-                    .expect("Failed to delete the jobs");
-            }
-        }
-    }
-
-    // Kills a rebuild of the jobs that runs while foreign keys are on, up or down, where the drop
-    // deletes each job's executions, its callback, and its GitHub post.
-    #[test]
-    fn job_error_code_migration_refuses_to_run_while_foreign_keys_are_on() {
-        let (mut conn, migration) = before_migration(&version_of("job_error_code"));
-        let rows = fill_tables(&mut conn);
-        let rows_before = rows(&mut conn);
-        for up in [true, false] {
-            conn.batch_execute("PRAGMA foreign_keys = ON")
-                .expect("Failed to turn foreign keys on");
-            let refused = if up {
-                conn.run_migration(&migration)
-            } else {
-                conn.revert_migration(&migration)
-            };
-            assert_foreign_keys_refused(&refused.map(drop));
-            assert_eq!(rows(&mut conn), rows_before, "up {up}");
-            conn.batch_execute("PRAGMA foreign_keys = OFF")
-                .expect("Failed to turn foreign keys off");
-            if up {
-                conn.run_migration(&migration)
-                    .expect("Failed to run the migration");
             }
         }
     }

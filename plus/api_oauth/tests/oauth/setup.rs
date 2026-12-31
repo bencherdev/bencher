@@ -45,28 +45,6 @@ const MAX_PROPOSAL: usize = 4096;
 const MARK: &str = "zanzibar";
 /// The longest that a CLI says it listens for.
 const LONGEST: i64 = 5400;
-/// Text that is not what it looks like, or that is more than one line.
-const HIDDEN: [&str; 19] = [
-    "a\u{202E}b",
-    "a\u{2067}b",
-    "a\u{FEFF}b",
-    "a\u{34F}b",
-    "a\u{2800}b",
-    "\u{3164}",
-    "a\u{FE0F}b",
-    "a\u{E0061}b",
-    "a\tb",
-    "a\u{A0}b",
-    "a\u{3000}b",
-    "\u{200B}",
-    "a\u{200B}b",
-    "a\u{200D}b",
-    "a\nb",
-    "a\u{85}b",
-    "a\u{2028}b",
-    "a\u{2029}b",
-    "a\u{1B}[2Jb",
-];
 
 // Kills a proposal that is read past its limit, or in part, a request that is recorded as a plain
 // sign-in when its proposal is bad, and a refusal that quotes the proposal.
@@ -112,54 +90,32 @@ async fn bad_setup_is_refused_and_records_nothing() {
     assert_eq!(harness.authorizations(), 1);
 }
 
-// Kills a proposal that the consent page would show as another one than it is: with characters that
-// turn the text around, that nobody sees, or that end the line.
+// Kills a field that the consent page would show as another text than it is, a name that is judged
+// before it is cleaned, and one that keeps the space beside what nobody sees. `bencher_valid` tests
+// each character.
 #[tokio::test]
 async fn setup_is_one_line_of_visible_text() {
     let harness = Harness::new(false).await;
     // The person can edit the name, so it is cleaned
-    for (name, shown) in [
-        ("widgets\u{202E}live.moc", "widgetslive.moc"),
-        ("wid\u{200B}gets", "widgets"),
-        ("a\u{200D}b\u{200C}c", "abc"),
-        ("a\nb", "a b"),
-        ("a\u{2028}b", "a b"),
-        ("a\u{0}b", "ab"),
-        ("a\u{1B}[2Jb", "a[2Jb"),
-        ("\u{3164}wid\u{2800}gets\u{FE0F}", "widgets"),
-        ("a\u{A0}b\u{3000}c", "a b c"),
-        ("\u{A0}widgets\u{3000}", "widgets"),
-        (" widgets\n", "widgets"),
-        ("\u{200B} caf\u{E9} \u{202C}", "caf\u{E9}"),
-    ] {
-        let uuid = propose(&harness, &proposal_with("name", name)).await;
-        let read = setup(&harness, uuid).await;
-        assert_eq!(read["proposal"]["name"], shown, "{name:?}");
-    }
+    let name = proposal_with("name", "\u{200B} caf\u{E9}\n\u{2800}b \u{202C}");
+    let uuid = propose(&harness, &name).await;
+    assert_eq!(
+        setup(&harness, uuid).await["proposal"]["name"],
+        "caf\u{E9} b"
+    );
     // The directory and the branch are exact, so one that is not what it looks like is refused
     for (field, hidden) in [
-        (
-            "name",
-            [
-                "\u{200B}",
-                "\u{202E}",
-                "\u{200C}\u{200D}",
-                "\u{2800}\u{A0}\u{3164}",
-            ]
-            .as_slice(),
-        ),
-        ("directory", &HIDDEN),
-        ("default_branch", &HIDDEN),
+        ("name", "\u{2800}\u{A0}\u{3164}"),
+        ("directory", "a\u{2800}b"),
+        ("default_branch", "a\u{2800}b"),
     ] {
-        for value in hidden {
-            let proposal = proposal_with(field, value);
-            let answer = query(&refused(&harness, &[("setup", Some(&proposal))]).await);
-            assert_eq!(
-                param(&answer, "error_description"),
-                "The setup parameter is not valid",
-                "{field}: {value:?}"
-            );
-        }
+        let proposal = proposal_with(field, hidden);
+        let answer = query(&refused(&harness, &[("setup", Some(&proposal))]).await);
+        assert_eq!(
+            param(&answer, "error_description"),
+            "The setup parameter is not valid",
+            "{field}"
+        );
         let visible = "caf\u{E9}/\u{30D9}\u{30F3}\u{30C1}";
         let uuid = propose(&harness, &proposal_with(field, visible)).await;
         let read = setup(&harness, uuid).await;
