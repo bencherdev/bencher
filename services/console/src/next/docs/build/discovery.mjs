@@ -257,8 +257,8 @@ export const withHeaders = (existing, site) =>
 /**
  * The docs' rules for Bencher Cloud's static assets (`_headers`): the content
  * signals on the docs, the API reference, and the learn posts, in every
- * locale, and their indexes, each twin's canonical link, and the AI Catalog's
- * media type. The Console, the perf pages, and sign-in send no signal.
+ * locale, and their indexes, each twin's canonical link, and the media types of
+ * the AI Catalog and of the skills' files, which no page stands for. The Console, the perf pages, and sign-in send no signal.
  *
  * Cloudflare runs the rules in the byte order of their paths, so a twin at
  * `<page>/index.md` drops the link that `/*.md` gave it, then sets its own.
@@ -279,6 +279,7 @@ export const headersFile = (site) => {
 		.concat(
 			`/*.md\n${canonical}`,
 			`/*/index.md\n  ! Link\n${canonical}`,
+			"/.well-known/agent-skills/*.md\n  ! Link\n  Content-Type: text/markdown; charset=utf-8",
 			`${AI_CATALOG}\n  Content-Type: application/ai-catalog+json`,
 		)
 		.join("\n\n")}\n`;

@@ -20,7 +20,7 @@ bencher run --host http://localhost:6610 "bencher mock"
 
 To claim the project, open the `Claim this project` link from the output and create an account on the server.
 Without SMTP configured, the server sends no email: the sign-in code is in `docker logs bencher_api`.
-Once the project is claimed, each run needs a sign-in or an API key.
+Once the project is claimed, each run needs a sign-in, CI access, or an API key.
 
 ## Point the CLI at Your Instance
 
@@ -119,7 +119,8 @@ To set up a server for a team, after `bencher up`:
 1. Open `http://localhost:3000`
 2. Create your admin account through the console
 3. Create an organization and project
-4. Generate a project API key (or user API key) for CLI/CI use
+4. Set a repository up with `bencher init --host <url>`. For CI access, `console.url` has to be the
+   console's real address, and each server needs one of its own.
 
 ## Full Documentation
 

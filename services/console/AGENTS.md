@@ -593,8 +593,9 @@ does, stands in its index for the pages under it. The sections are search's (`bu
 built sidebar.
 
 The build also writes the discovery files (`build/discovery.mjs`): each of the
-Bencher plugin's skills as an archive (`/.well-known/agent-skills/<name>.tar.gz`)
-and their index (`/.well-known/agent-skills/index.json`, and
+Bencher plugin's skills as an archive (`/.well-known/agent-skills/<name>.tar.gz`),
+each of its files (`/.well-known/agent-skills/<name>/<file>`, where the setup
+prompt sends an agent to `setup.md`), and their index (`/.well-known/agent-skills/index.json`, and
 `/.well-known/skills/index.json`), the changelog's Atom feed
 (`/changelog.atom`), and on Bencher Cloud the AI Catalog
 (`/.well-known/ai-catalog.json`) with the MCP server card inline (SEP-2127) and

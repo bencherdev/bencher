@@ -5,8 +5,8 @@ eliminating noisy-neighbor effects from shared CI runners.
 
 ## Quick Start
 
-Every example here assumes the user has run `bencher auth login` or set
-`BENCHER_API_KEY` to an API key (see [Authentication](./SKILL.md#authentication)).
+Every example here assumes that the CLI is signed in
+(see [Authentication](./SKILL.md#authentication)).
 
 The simplest bare metal run uses the `bencher` CLI image and its built-in noise
 measurement tool. `--image` runs an image from the Bencher registry, whose
@@ -22,7 +22,7 @@ This submits a job that runs `bencher noise --format json` (the image's entrypoi
 is `bencher`) on dedicated hardware and reports back environment noise metrics.
 A command after `--image` goes to the image's entrypoint as its arguments. When the
 entrypoint already runs the benchmarks, leave the command out.
-For a claimed project, log in to the registry before the push (see
+For a claimed project, sign Docker in before the push (see
 [Build and Push](#build-and-push)).
 
 ## Available Specs (Bencher Cloud)
@@ -48,29 +48,41 @@ bencher run --project my-project --image my-project:latest --spec intel-v1
 
 ### Writing a Dockerfile
 
-The image must contain everything needed to run benchmarks.
+The image must contain everything needed to run benchmarks, and no secret. Beside the `Dockerfile`,
+write a `.dockerignore` with `.git`, the build output, such as `target`, `**/.env*`, and `**/.npmrc`.
 Commit the `Dockerfile` at the root of the repository, where a CI workflow's `docker build` looks for it.
+If the repository has a `Dockerfile` or a `.dockerignore` of its own there, leave both as they are. Write
+`bencher.Dockerfile` and `bencher.Dockerfile.dockerignore`, and add `--file bencher.Dockerfile` to each
+`docker build`. On your own machine, put `DOCKER_BUILDKIT=1` in front of it, because Docker's classic builder
+does not read `bencher.Dockerfile.dockerignore`.
 The command passed to `bencher run` executes inside the container.
 
 Example for Rust (Criterion):
 ```dockerfile
-FROM rust:1-bookworm
+FROM rust:1-bookworm AS build
 WORKDIR /app
 COPY . .
-RUN cargo bench --no-run
-ENTRYPOINT ["cargo", "bench", "--offline"]
+RUN cargo bench --bench '*' --no-run
+RUN mkdir /benches && cargo bench --bench '*' --no-run --message-format=json \
+  | sed -n 's/.*"kind":\["bench"\].*"executable":"\([^"]*\)".*/\1/p' \
+  | xargs cp -t /benches
+
+FROM debian:bookworm-slim
+WORKDIR /app
+COPY . .
+COPY --from=build /benches /benches
+ENTRYPOINT ["sh", "-c", "for bench in /benches/*; do $bench --bench || exit 1; done"]
 ```
 Shared runners have no network access, so the build downloads the dependencies.
 With this entrypoint, leave the command out of `bencher run`.
-If the push or the pull is slow, or the project reaches a transfer limit, use the 2 stages of
-[Make the Image Smaller](https://bencher.dev/docs/concepts/images/#make-the-image-smaller).
 
 Example for Go:
 ```dockerfile
 FROM golang:1.24
 WORKDIR /app
 COPY . .
-RUN go build ./...
+RUN go test -run '^$' ./...
+ENTRYPOINT ["go", "test", "-run", "^$", "-bench", ".", "./..."]
 ```
 
 Example for Python (pytest-benchmark):
@@ -79,20 +91,24 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY . .
 RUN pip install -e ".[bench]"
+ENTRYPOINT ["sh", "-c", "pytest --benchmark-json /tmp/results.json benchmarks/ >&2 && cat /tmp/results.json"]
 ```
+pytest-benchmark writes its results to a file, so the entrypoint prints that file and nothing else.
 
 ### Build and Push
 
-A claimed project's repository needs a login first. With a project API key
-(`bencher_run_*`), the username is the project slug. With a user API key
-(`bencher_user_*`), it is the user's email. The password is the key, read here from
-`BENCHER_API_KEY`. Bencher Cloud's runners are x86_64, so an image built on an ARM machine, such as an
+Sign Docker in to the project's repository first. The password lasts 30 minutes, and works
+for this project alone. Bencher Cloud's runners are x86_64, so an image built on an ARM machine, such as an
 Apple silicon Mac, needs `--platform linux/amd64`.
 ```bash
-docker login registry.bencher.dev -u my-project --password-stdin <<< "$BENCHER_API_KEY"
 docker build --platform linux/amd64 -t registry.bencher.dev/my-project:latest .
+bencher auth docker --project my-project &&
 docker push registry.bencher.dev/my-project:latest
 ```
+`bencher auth docker` needs the CLI v0.6.25 or later. With an older one, log in with an API key in its place:
+`docker login registry.bencher.dev -u my-project --password-stdin <<< "$BENCHER_API_KEY"`. With a project API
+key (`bencher_run_*`), the username is the project slug. With a user API key (`bencher_user_*`), it is the
+user's email.
 
 ### Submit
 
@@ -104,8 +120,8 @@ bencher run \
   --spec intel-v1 \
   --adapter rust_criterion
 ```
-This image's entrypoint runs the benchmarks. For an image with none, such as the Go and
-Python examples, add the benchmark command, such as `"go test -bench ."`.
+This image's entrypoint runs the benchmarks. For an image with none, add the
+benchmark command.
 
 To catch regressions, give each pull request's run the `percentage` test with
 `--threshold-max-sample-size 1` and a boundary of `0.05`, which suits Bare Metal, and the base branch's
@@ -209,8 +225,7 @@ bencher run \
   --project my-project \
   --image my-project:latest \
   --env BENCH_SIZE=large \
-  --env FEATURE_FLAG=true \
-  "pytest benchmarks/"
+  --env FEATURE_FLAG=true
 ```
 
 Pass a secret with `--env` too, never in the command. Its value is stored with the job, and is not in
