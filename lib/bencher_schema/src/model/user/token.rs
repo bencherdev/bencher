@@ -397,14 +397,11 @@ mod tests {
         drop(conn);
 
         let file = std::fs::read(&path).unwrap();
+        // Keeps every ASCII byte, so also a signature.
+        let text = String::from_utf8_lossy(&file);
         for (id, jwt) in &jwts {
             let (_, signature) = jwt.as_ref().rsplit_once('.').unwrap();
-            assert!(
-                !file
-                    .windows(signature.len())
-                    .any(|window| window == signature.as_bytes()),
-                "token {id}"
-            );
+            assert!(!text.contains(signature), "token {id}");
         }
     }
 
