@@ -393,7 +393,8 @@ mod tests {
         revert_to_before_the_migration(&mut conn);
         let jwts = seed_tokens(&mut conn);
         copy_tokens(&mut conn, copies);
-        run_migrations(&mut conn).unwrap();
+        // A later migration may write over what this one leaves.
+        conn.run_next_migration(crate::MIGRATIONS).unwrap();
         drop(conn);
 
         let file = std::fs::read(&path).unwrap();
