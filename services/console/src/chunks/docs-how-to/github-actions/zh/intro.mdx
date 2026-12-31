@@ -5,14 +5,45 @@
 - [来自 fork 的拉取请求][fork pull requests]
 - [裸机上的 Pull Requests][pull requests on bare metal]
 
-确保您已创建[项目 API 密钥][project api key]并将其设置为名为 `BENCHER_API_KEY` 的**仓库**密钥后再继续！导航到 `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`。将密钥命名为 `BENCHER_API_KEY` 并将密钥值设置为您的项目 API 密钥。
+在继续之前，请确保您的仓库对某个项目拥有 CI 访问权限！
+在 GitHub Actions 中，Bencher CLI 使用 [GitHub 的 OIDC 令牌][github oidc]登录，因此您无需创建 API 密钥，也无需存储任何机密。
+[`bencher init`][bencher init] 会创建项目，并为您的仓库授予 CI 访问权限。
+对于您已有的项目，请运行 `bencher init --project <slug>`，或者在项目的 `Settings` 中的 `Connections` 下关联仓库。
+如果仓库已经关联，您也可以在那里点击 `Grant CI access`。
 
-在 GitHub Actions 中，[当工作流由 fork 的仓库触发时，密钥不会传递给运行器][github actions secrets]。因此，当您通过拉取请求将以下任何工作流添加到您的仓库时，需要使用*相同*仓库中的分支。如果尝试通过来自 fork 的拉取请求添加 Bencher，那么 `BENCHER_API_KEY` 密钥将不可用。`${{ secrets.BENCHER_API_KEY }}` 将为空字符串。
+作业需要 `id-token: write` 权限才能获得该令牌。
+拥有此权限后，作业中的任何代码都可以向 GitHub 请求令牌，用于信任您仓库的任何服务。
+因此，下面拥有此权限的作业都不会运行您的代码。
+一个作业在没有此权限的情况下运行基准测试，第二个作业发送结果。
+在裸机上，您的代码在 `docker build` 中以及 Bencher Bare Metal 的 Job 中运行。
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+对于由来自 fork 的拉取请求启动的工作流，GitHub 不会提供令牌。
+因此，当您通过拉取请求将以下任何工作流添加到您的仓库时，需要使用*相同*仓库中的分支。
+
+<span id="api-key"></span>
+
+## API 密钥
+
+如果符合以下任一情况，请改用[项目 API 密钥][project api key]：
+
+- 您的 Bencher Self-Hosted 服务器无法访问 GitHub，或者其 [`console.url`][console url] 是本地地址
+- 同一个作业必须既运行您的代码又发送结果，例如使用 [`--build-time`][build time option] 时
+- 您的工作流在 `pull_request_target` 或 `issue_comment` 上运行（Bencher 会拒绝其令牌），并且只有您信任的人才能启动它
+- 您的仓库是私有的，并且您机器上的 GitHub CLI 和 Bencher 的 GitHub App 目前都还无法让 Bencher 看到该仓库
+
+对于 fork，请改用[来自 fork 的拉取请求][fork pull requests]，无需密钥。
+
+将该密钥设置为名为 `BENCHER_API_KEY` 的**仓库**密钥，位置在 `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`。
+然后将 `--key '${{ secrets.BENCHER_API_KEY }}'` 添加到每个 `bencher` 命令。
+API 密钥始终优先于 CI 访问权限，因此已有 API 密钥的工作流不会改变。
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[bencher init]: /zh/docs/reference/cli/init/
 [project api key]: /zh/docs/guides/claim/#project-api-key
+[console url]: /zh/docs/reference/server-config/#console
+[build time option]: /zh/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #基础分支
 [pull requests]: #pull-requests

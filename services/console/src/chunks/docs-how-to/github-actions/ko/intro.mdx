@@ -5,21 +5,48 @@
 - [포크로부터의 풀 리퀘스트][fork pull requests]
 - [베어 메탈에서의 Pull Requests][pull requests on bare metal]
 
-진행하기 전에 [프로젝트 API 키][project api key]를 생성하고, 이를 `BENCHER_API_KEY`이라는 **저장소** 비밀로 설정했는지 확인하세요!
-`Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`로 이동합니다.
-비밀 이름을 `BENCHER_API_KEY`으로 지정하고 비밀값을 프로젝트 API 키로 설정하세요.
+진행하기 전에 저장소에 프로젝트에 대한 CI 액세스가 있는지 확인하세요!
+GitHub Actions에서 Bencher CLI는 [GitHub의 OIDC 토큰][github oidc]으로 로그인하므로,
+API 키를 생성하거나 비밀을 저장할 필요가 없습니다.
+[`bencher init`][bencher init]은 프로젝트를 생성하고 저장소에 CI 액세스를 부여합니다.
+이미 있는 프로젝트의 경우 `bencher init --project <slug>`를 실행하거나,
+프로젝트의 `Settings`에 있는 `Connections`에서 저장소를 연결하세요.
+저장소가 이미 연결되어 있다면 그곳에서 `Grant CI access`를 클릭해도 됩니다.
 
-GitHub Actions에서,
-[비밀은 포크된 리포지토리에서 워크플로우가 트리거될 때 실행자에게 전달되지 않습니다][github actions secrets].
+작업이 그 토큰을 받으려면 `id-token: write` 권한이 필요합니다.
+이 권한이 있으면 작업 안의 모든 코드가 저장소를 신뢰하는 모든 서비스에 대한 토큰을 GitHub에 요청할 수 있습니다.
+따라서 아래 작업 중 이 권한이 있는 작업은 어느 것도 여러분의 코드를 실행하지 않습니다.
+한 작업이 이 권한 없이 벤치마크를 실행하고, 두 번째 작업이 결과를 전송합니다.
+베어 메탈에서는 여러분의 코드가 `docker build` 안과 Bencher Bare Metal Job에서 실행됩니다.
+
+GitHub는 포크로부터의 풀 리퀘스트가 시작한 워크플로에 토큰을 주지 않습니다.
 따라서 아래의 워크플로 중 하나를 저장소에 풀 리퀘스트로 추가할 때는 _같은_ 저장소의 브랜치를 사용해야 합니다.
-포크로부터 풀 리퀘스트로 Bencher를 추가하면,
-`BENCHER_API_KEY` 비밀은 사용 가능하지 않습니다.
-`${{ secrets.BENCHER_API_KEY }}`는 빈 문자열이 될 것입니다.
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+<span id="api-key"></span>
+
+## API 키
+
+다음과 같은 경우에는 대신 [프로젝트 API 키][project api key]를 사용하세요.
+
+- Bencher Self-Hosted 서버가 GitHub에 연결할 수 없거나, 서버의 [`console.url`][console url]이 로컬 주소인 경우
+- [`--build-time`][build time option]처럼 한 작업이 코드를 실행하고 결과도 전송해야 하는 경우
+- 워크플로가 `pull_request_target` 또는 `issue_comment`에서 실행되고 (Bencher는 그 토큰을 거부합니다), 신뢰하는 사람만 워크플로를 시작할 수 있는 경우
+- 저장소가 비공개이고, 사용자 컴퓨터의 GitHub CLI도 Bencher의 GitHub 앱도 아직 Bencher에 저장소를 보여 줄 수 없는 경우
+
+포크에는 대신 키 없이 [포크로부터의 풀 리퀘스트][fork pull requests]를 사용하세요.
+
+키를 `BENCHER_API_KEY`라는 이름의 **저장소** 비밀로 설정하세요.
+위치는 `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`입니다.
+그런 다음 각 `bencher` 명령에 `--key '${{ secrets.BENCHER_API_KEY }}'`를 추가하세요.
+API 키는 항상 CI 액세스보다 우선하므로, API 키가 있는 워크플로는 바뀌지 않습니다.
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/
+[bencher init]: /ko/docs/reference/cli/init/
 [project api key]: /ko/docs/guides/claim/#project-api-key
+[console url]: /ko/docs/reference/server-config/#console
+[build time option]: /ko/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #기본-브랜치
 [pull requests]: #pull-requests

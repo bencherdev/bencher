@@ -5,14 +5,45 @@
 - [フォークからのプルリクエスト][fork pull requests]
 - [ベアメタル上のプルリクエスト][pull requests on bare metal]
 
-続行する前に、[プロジェクトAPIキー][project api key]を作成したうえで、**リポジトリ**のシークレットとして`BENCHER_API_KEY`という名前で設定してください。`Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`に移動します。シークレット名を`BENCHER_API_KEY`として、シークレットの値にプロジェクトAPIキーを設定します。
+続行する前に、リポジトリにプロジェクトへのCIアクセスがあることを確認してください。
+GitHub Actionsでは、Bencher CLIは[GitHubのOIDCトークン][github oidc]でサインインするため、APIキーの作成もシークレットの保存も不要です。
+[`bencher init`][bencher init]は、プロジェクトを作成し、リポジトリにCIアクセスを付与します。
+すでにあるプロジェクトの場合は、`bencher init --project <slug>`を実行するか、プロジェクトの`Settings`の`Connections`でリポジトリをリンクします。
+リポジトリがすでにリンクされている場合は、そこで`Grant CI access`をクリックすることもできます。
 
-GitHub Actionsでは、[フォークされたリポジトリからワークフローがトリガーされた場合、シークレットはランナーに渡されません][github actions secrets]。したがって、以下のいずれかのワークフローをプルリクエストでリポジトリに追加する際には、*同じ*リポジトリのブランチを使用する必要があります。フォークからのプルリクエストでBencherを追加しようとすると、`BENCHER_API_KEY`シークレットは利用できません。`${{ secrets.BENCHER_API_KEY }}`は空の文字列になります。
+そのトークンを取得するには、ジョブに`id-token: write`権限が必要です。
+この権限があると、ジョブ内のどのコードも、リポジトリを信頼する任意のサービス向けのトークンをGitHubに要求できます。
+そのため、以下のジョブのうち、この権限を持つものはどれもあなたのコードを実行しません。
+1つのジョブがこの権限なしでベンチマークを実行し、2つ目のジョブが結果を送信します。
+ベアメタルでは、あなたのコードは`docker build`の中とBencher Bare MetalのJobで実行されます。
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+フォークからのプルリクエストが開始したワークフローには、GitHubはトークンを発行しません。
+したがって、以下のいずれかのワークフローをプルリクエストでリポジトリに追加する際には、*同じ*リポジトリのブランチを使用する必要があります。
+
+<span id="api-key"></span>
+
+## APIキー
+
+次のいずれかに当てはまる場合は、代わりに[プロジェクトAPIキー][project api key]を使用します。
+
+- Bencher Self-HostedサーバーがGitHubに接続できない、またはその[`console.url`][console url]がローカルアドレスである
+- [`--build-time`][build time option]のように、1つのジョブでコードの実行と結果の送信の両方を行う必要がある
+- ワークフローが`pull_request_target`または`issue_comment`で実行され（Bencherはそのトークンを拒否します）、信頼できる人だけがそれを開始できる
+- リポジトリが非公開で、お使いのマシンのGitHub CLIもBencherのGitHub Appも、まだBencherにそのリポジトリを示せない
+
+フォークには、代わりに[フォークからのプルリクエスト][fork pull requests]をキーなしで使用します。
+
+キーを`BENCHER_API_KEY`という名前の**リポジトリ**のシークレットとして、`Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`で設定します。
+次に、各`bencher`コマンドに`--key '${{ secrets.BENCHER_API_KEY }}'`を追加します。
+APIキーは常にCIアクセスより優先されるため、APIキーがあるワークフローは変わりません。
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
+[bencher init]: /ja/docs/reference/cli/init/
 [project api key]: /ja/docs/guides/claim/#project-api-key
+[console url]: /ja/docs/reference/server-config/#console
+[build time option]: /ja/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #ベースブランチ
 [pull requests]: #プルリクエスト

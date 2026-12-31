@@ -6,21 +6,41 @@ on:
     branches: main
 
 jobs:
-  benchmark_base_branch:
-    name: Continuous Benchmarking with Bencher
+  run_base_benchmarks:
+    name: Run Base Branch Benchmarks
     permissions:
       contents: read
-      checks: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_base_benchmarks:
+    name: Track Base Branch Benchmarks with Bencher
+    needs: run_base_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
       - uses: bencherdev/bencher@main
+      # Finds a step after the merge. It never fails this job.
       - name: Track base branch benchmarks with Bencher
         run: |
           bencher run \
           --project project-abc4567-wxyz123456789 \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch main \
+          --hash '${{ github.sha }}' \
           --testbed ubuntu-latest \
           --threshold-measure latency \
           --threshold-metric typical \
@@ -30,5 +50,5 @@ jobs:
           --threshold-significance 0.001 \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          "cargo bench"
+          --file benchmark_results.txt
 ```

@@ -5,23 +5,49 @@ Dependiendo de tu caso de uso, puedes configurar [Benchmarking Continuo][continu
 - [Pull Requests desde Forks][fork pull requests]
 - [Pull Requests en Bare Metal][pull requests on bare metal]
 
-¡Asegúrate de haber creado una [clave API de proyecto][project api key]
-y de haberla configurado como un secreto de **Repository** llamado `BENCHER_API_KEY` antes de continuar!
-Navega a `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
-Nombra el secreto `BENCHER_API_KEY` y configura su valor con tu clave API de proyecto.
+¡Asegúrate de que tu repositorio tenga acceso de CI a un Proyecto antes de continuar!
+En GitHub Actions, la CLI de Bencher inicia sesión con [el token OIDC de GitHub][github oidc],
+así que no creas ninguna clave API ni guardas ningún secreto.
+[`bencher init`][bencher init] crea el Proyecto y da acceso de CI a tu repositorio.
+Para un Proyecto que ya tienes, ejecuta `bencher init --project <slug>`,
+o vincula el repositorio en los `Settings` del Proyecto, en `Connections`.
+Si el repositorio ya está vinculado, también puedes hacer clic allí en `Grant CI access`.
 
-En GitHub Actions,
-[los secretos no se pasan al runner cuando un workflow se activa desde un repositorio bifurcado (fork)][github actions secrets].
+Un job necesita el permiso `id-token: write` para obtener ese token.
+Con este permiso, cualquier código del job puede pedir a GitHub un token para cualquier servicio que confíe en tu repositorio.
+Por eso, ninguno de los jobs de abajo que lo tienen ejecuta tu código.
+Un job ejecuta los benchmarks sin él, y un segundo job envía los resultados.
+En Bare Metal, tu código se ejecuta dentro de `docker build` y en el Job de Bencher Bare Metal.
+
+GitHub no da ningún token a un workflow iniciado por un pull request desde un fork.
 Por lo tanto, necesitas usar una rama del _mismo_ repositorio
 cuando agregues cualquiera de los workflows de abajo a tu repositorio con un pull request.
-Si intentas agregar Bencher con un pull request desde un fork,
-el secreto `BENCHER_API_KEY` no estará disponible.
-`${{ secrets.BENCHER_API_KEY }}` será una cadena vacía.
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+<span id="api-key"></span>
+
+## Clave API
+
+Usa en su lugar una [clave API de proyecto][project api key] si:
+
+- tu servidor de Bencher Self-Hosted no puede llegar a GitHub, o su [`console.url`][console url] es una dirección local
+- un solo job tiene que ejecutar tu código y enviar los resultados, como con [`--build-time`][build time option]
+- tu workflow se ejecuta en `pull_request_target` o `issue_comment`, cuyo token Bencher rechaza, y solo pueden iniciarlo personas de tu confianza
+- tu repositorio es privado, y ni la CLI de GitHub de tu máquina ni la GitHub App de Bencher pueden mostrárselo todavía a Bencher
+
+Para los forks, usa en su lugar [Pull Requests desde Forks][fork pull requests], sin clave.
+
+Configura la clave como un secreto de **Repository** llamado `BENCHER_API_KEY`,
+en `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
+Luego agrega `--key '${{ secrets.BENCHER_API_KEY }}'` a cada comando `bencher`.
+Una clave API siempre tiene prioridad sobre el acceso de CI, así que un workflow que tiene una no cambia.
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
+[bencher init]: /es/docs/reference/cli/init/
 [project api key]: /es/docs/guides/claim/#project-api-key
+[console url]: /es/docs/reference/server-config/#console
+[build time option]: /es/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #rama-base
 [pull requests]: #pull-requests

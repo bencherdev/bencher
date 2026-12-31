@@ -6,24 +6,42 @@ on:
     types: [opened, reopened, edited, synchronize]
 
 jobs:
-  benchmark_pr_branch:
-    name: Continuous Benchmarking PRs with Bencher
+  run_pr_benchmarks:
+    name: Run PR Benchmarks
     # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
     permissions:
       contents: read
-      checks: write
-      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_pr_benchmarks:
+    name: Track PR Benchmarks with Bencher
+    needs: run_pr_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
       - uses: bencherdev/bencher@main
       # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
       - name: Track PR Benchmarks with Bencher
         run: |
           bencher run \
           --project project-abc4567-wxyz123456789 \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch "$GITHUB_HEAD_REF" \
           --hash '${{ github.event.pull_request.head.sha }}' \
           --start-point "$GITHUB_BASE_REF" \
@@ -38,5 +56,5 @@ jobs:
           --error-on-alert \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          "cargo bench"
+          --file benchmark_results.txt
 ```

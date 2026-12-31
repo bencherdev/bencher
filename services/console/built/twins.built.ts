@@ -13,6 +13,24 @@ import {
 	sitemapPages,
 } from "./site";
 
+/** The Markdown of each section that the search finds, by its URL. */
+const sectionsOf = (lang: string) => {
+	const { s: sections }: { s: { u: string; m: string }[] } = JSON.parse(
+		read(`/_search/${lang}.json`) ?? "{}",
+	);
+	return new Map(sections.map(({ u, m }) => [u, m]));
+};
+
+/** The path of each harness's page. */
+const harnessPages = (sections: ReadonlyMap<string, string>) => {
+	const pages = [...sections.keys()].flatMap(
+		(url) =>
+			/^(.*\/docs\/harnesses\/.+\/)#github-actions$/.exec(url)?.[1] ?? [],
+	);
+	expect(pages.length).toBeGreaterThan(40);
+	return pages;
+};
+
 /** The fields of a twin's frontmatter, in order. */
 const FRONTMATTER = ["title", "description", "url", "locale", "modified"];
 
@@ -262,41 +280,65 @@ test("read_docs returns all of each section that the search finds, and each that
 	expect([...faults]).toEqual([]);
 });
 
-/** The harnesses whose workflows, 3 in a section, are longer than a search returns. */
-const CUT_WORKFLOWS = [
-	"grpc/ghz",
-	"haskell/criterion",
-	"http/artillery",
-	"http/bombardier",
-	"http/fortio",
-	"http/hey",
-	"http/jmeter",
-	"http/locust",
-	"http/oha",
-	"http/vegeta",
-	"shell/hyperfine",
-	"web/lighthouse",
-].map((harness) => `/docs/harnesses/${harness}/#github-actions`);
-
 // Kills a sentence too many in a section that holds a whole workflow, which the
-// MCP server's `search_docs` would then return without its end.
-test("search_docs returns the Bare Metal base workflow and the harnesses' workflows whole", () => {
-	const { s: sections }: { s: { u: string; m: string }[] } = JSON.parse(
-		read("/_search/en.json") ?? "{}",
-	);
+// MCP server's `search_docs` would then return without its end, and a workflow of
+// a harness that shares its section with another one.
+test("search_docs returns the Bare Metal base workflow and each harness's 3 whole", () => {
+	const sections = sectionsOf("en");
 	const base = "/docs/guides/github-actions/#bare-metal-base-branch";
-	const whole = sections.filter(
-		({ u }) =>
-			u === base ||
-			(/^\/docs\/harnesses\/.+\/#github-actions$/.test(u) &&
-				!CUT_WORKFLOWS.includes(u)),
+	expect([...sections.keys()]).toContain(base);
+	const harnesses = harnessPages(sections);
+	const faults: string[] = [];
+	const workflows = harnesses.flatMap((page) =>
+		(
+			[
+				["base-branch", "Base Branch Benchmarks with Bencher"],
+				["pull-requests", "PR Benchmarks with Bencher"],
+				["closed-pull-requests", "Archive Closed PR Branch with Bencher"],
+			] as const
+		).map(([anchor, name]) => {
+			const url = `${page}#${anchor}`;
+			const names = [
+				...(sections.get(url) ?? "").matchAll(/^name: (.+)$/gm),
+			].map(([, found]) => found);
+			if (names.join() !== name) {
+				faults.push(`${url}: ${names.join() || "no workflow"}`);
+			}
+			return url;
+		}),
 	);
-	expect(whole.map(({ u }) => u)).toContain(base);
-	expect(whole.length).toBeGreaterThan(CUT_WORKFLOWS.length);
-	const cut = whole.flatMap(({ u, m }) => {
-		const answer = m.replaceAll("](/", "](https://bencher.dev/").trimEnd();
-		const over = [...answer].length - MAX_SECTION;
-		return over > 0 ? [`${u}: ${over} characters over`] : [];
-	});
-	expect(cut).toEqual([]);
+	for (const url of [base, ...workflows]) {
+		const length = [...(sections.get(url) ?? "").trimEnd()].length;
+		if (length > MAX_SECTION) {
+			faults.push(`${url}: ${length - MAX_SECTION} characters over`);
+		}
+	}
+	expect(faults).toEqual([]);
+});
+
+// Kills a page that has the reader make a key which its workflows do not use, and
+// one whose workflows need a key that it does not name.
+test("each harness says whether its workflows need an API key", () => {
+	const KEY = "BENCHER_API_KEY";
+	const INIT = "/docs/reference/cli/init/";
+	for (const locale of LOCALES) {
+		const lang = locale.slice(1) || "en";
+		const sections = sectionsOf(lang);
+		const faults = harnessPages(sections).filter((page) => {
+			const [first = "", ...workflows] = [
+				"github-actions",
+				"base-branch",
+				"pull-requests",
+				"closed-pull-requests",
+			].map((anchor) => sections.get(`${page}#${anchor}`));
+			const needsKey = page.endsWith("/build-time/");
+			return !(
+				first.includes(KEY) === needsKey &&
+				first.includes(INIT) !== needsKey &&
+				workflows.length === 3 &&
+				workflows.every((workflow) => workflow?.includes(KEY) === needsKey)
+			);
+		});
+		expect(faults, lang).toEqual([]);
+	}
 });
