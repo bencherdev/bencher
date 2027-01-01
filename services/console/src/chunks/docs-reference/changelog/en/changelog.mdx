@@ -60,6 +60,7 @@
 - Fix a command of the `bencher` CLI that ended as a success when a proxy refused its request with a JSON body of its own: it now ends with an error that names the status
 - Fix the lists of Branches, Testbeds, Benchmarks, and Measures in a Project's settings, where a date of another year hid Unarchive or was cut itself: both now show whole
 - In a GitHub Actions job with `id-token: write` and no API key, a run now fails when its project gives the repository no CI access (`ci_access_not_found`), or when the server cannot check the job with GitHub, unless `bencher auth login` has stored a sign-in on the machine. An unclaimed project still takes runs without a key
+- `bencher auth login` and `bencher auth logout` no longer wait without end for an OS keychain that does not answer. In a terminal, both wait a minute, so that you can unlock it. When the keychain does not take the new sign-in, `bencher auth login` keeps it in a file that only your user can read. It warns you when the keychain can still have an older one
 
 ## `v0.6.24` (2026-12-28)
 - Fix Send feedback on an Organization's pages, which listed a Project named `undefined`: it now lists the Organization, and sends its slug with the report

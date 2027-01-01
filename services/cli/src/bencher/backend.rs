@@ -608,7 +608,8 @@ impl Backend {
             .send_with(|client| async move { client.server_version_get().send().await })
             .await
             .map_err(BackendError::ApiVersion)?;
-        Ok(self.api_version.get_or_init(|| json_api_version.version))
+        let api_version = bencher_client::printable(&json_api_version.version);
+        Ok(self.api_version.get_or_init(|| api_version))
     }
 
     pub async fn get_console_url(&self) -> Result<url::Url, BackendError> {

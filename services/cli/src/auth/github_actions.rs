@@ -9,9 +9,9 @@ use std::sync::{
 
 use bencher_client::{BencherClient, ClientError};
 use bencher_json::{
-    BENCHER_API_URL, BENCHER_URL, BencherResource, CiToken, CliErrorCode, ErrorCode,
-    JsonCiTokenCreated, JsonConsole, Jwt, PROD_BENCHER_API_URL, PROD_BENCHER_URL,
-    ProjectResourceId, Secret, ValidError, github_actions_audience, project::ci::JsonNewCiToken,
+    BencherResource, CiToken, CliErrorCode, ErrorCode, JsonCiTokenCreated, Jwt,
+    PROD_BENCHER_API_URL, PROD_BENCHER_URL, ProjectResourceId, Secret, github_actions_audience,
+    project::ci::JsonNewCiToken,
 };
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -21,7 +21,11 @@ use tokio::{
 };
 use url::Url;
 
-use super::answer::{AnswerStatus, answer, named, post};
+use super::{
+    AuthError,
+    answer::{AnswerStatus, answer, named, post},
+    session::named_console,
+};
 use crate::{
     bencher::backend::NoAccess,
     cli_eprintln,
@@ -79,10 +83,8 @@ pub enum CiExchangeError {
         "The server at {host} names the Bencher Console of Bencher Cloud as its own, so the CLI sent it no token of this job. Set `console.url` in the server config to the server's own Bencher Console, or use an API key with `--key` or `BENCHER_API_KEY`."
     )]
     CloudConsole { host: Url },
-    #[error("Failed to find the server's Bencher Console: {0}")]
-    Console(ClientError),
-    #[error("Invalid console URL: {0}")]
-    ConsoleUrl(ValidError),
+    #[error("{0}")]
+    Console(AuthError),
     #[error("Failed to get a CI token for project ({project}): {err}")]
     Exchange {
         project: ProjectResourceId,
@@ -135,8 +137,8 @@ impl CiExchangeError {
         match self {
             Self::GitHub(..) => CliCode::Cli(CliErrorCode::GitHubOidcFailed),
             Self::CloudConsole { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
-            Self::Console(err) | Self::Exchange { err, .. } => client_code(err),
-            Self::ConsoleUrl(..) => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
+            Self::Console(err) => err.code(),
+            Self::Exchange { err, .. } => client_code(err),
             Self::Answer { .. } => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
         }
     }
@@ -171,10 +173,7 @@ impl CiExchangeError {
                     _ => Verdict::Stops,
                 }
             },
-            Self::Console(..)
-            | Self::ConsoleUrl(..)
-            | Self::Exchange { .. }
-            | Self::Answer { .. } => Verdict::Stops,
+            Self::Console(..) | Self::Exchange { .. } | Self::Answer { .. } => Verdict::Stops,
         }
     }
 
@@ -201,10 +200,7 @@ impl CiExchangeError {
             },
             // A proxy answers for a server that is away.
             Self::Answer { status, .. } => status.is_some_and(|status| status.is_server_error()),
-            Self::CloudConsole { .. }
-            | Self::Console(..)
-            | Self::ConsoleUrl(..)
-            | Self::Exchange { .. } => false,
+            Self::CloudConsole { .. } | Self::Console(..) | Self::Exchange { .. } => false,
         }
     }
 
@@ -329,20 +325,9 @@ impl CiExchange {
     /// The server's Bencher Console, read once and with no credential.
     pub async fn console_url(&self, client: &BencherClient) -> Result<&Url, CiExchangeError> {
         self.console_url
-            .get_or_try_init(|| async {
-                if client.host == *BENCHER_API_URL {
-                    return Ok(BENCHER_URL.clone());
-                }
-                let client = client.clone().into_builder().log(false).build();
-                let JsonConsole { url } = client
-                    .send_with(
-                        |client| async move { client.server_config_console_get().send().await },
-                    )
-                    .await
-                    .map_err(CiExchangeError::Console)?;
-                url.try_into().map_err(CiExchangeError::ConsoleUrl)
-            })
+            .get_or_try_init(|| named_console(client))
             .await
+            .map_err(CiExchangeError::Console)
     }
 
     /// The server's Bencher Console, if the command has read it.

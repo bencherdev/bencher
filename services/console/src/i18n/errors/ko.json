@@ -261,5 +261,10 @@
 	"keychain_failed": "OS 키체인의 잠금을 해제한 다음, [`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하세요. 그렇지 않으면 `--key` 또는 `BENCHER_API_KEY`를 API 키로 설정하세요.",
 	"server_cannot_sign_in_cli": "Bencher 서버를 업그레이드하거나, 로그인하는 대신 `--key` 또는 `BENCHER_API_KEY`를 API 키로 설정하세요.",
 	"not_a_bencher_server": "[`--host`](/ko/docs/reference/cli/auth/login/#--host) 또는 `BENCHER_HOST`를 `https://api.bencher.dev` 같은 Bencher API 서버의 URL로 설정하세요.",
-	"server_answer_invalid": "[`--host`](/ko/docs/reference/cli/auth/login/#--host) 또는 `BENCHER_HOST`를 확인한 다음, [`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하세요. Bencher Self-Hosted에서는 [`plus.oauth`](/ko/docs/reference/server-config/#plusoauth) 발급자와 `console.url`을 확인하세요."
+	"server_answer_invalid": "[`--host`](/ko/docs/reference/cli/auth/login/#--host) 또는 `BENCHER_HOST`를 확인한 다음, [`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하세요. Bencher Self-Hosted에서는 [`plus.oauth`](/ko/docs/reference/server-config/#plusoauth) 발급자와 `console.url`을 확인하세요.",
+	"repository_missing": "설정하려는 git 저장소 안에서 `bencher init`을 실행하세요. git이 다른 사용자의 저장소라고 알리고 그 저장소를 신뢰한다면, 전역 git 설정의 `safe.directory`에 그 경로를 추가하세요.",
+	"setup_needs_newer_server": "Bencher 서버를 업그레이드하세요. 그렇지 않으면 [`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 실행하고 `--project`로 프로젝트를 지정하세요.",
+	"setup_request_missing": "저장소에서 `bencher init`을 실행해 설정을 시작하세요. 그런 다음 같은 컴퓨터에서 같은 사용자로, 승인 페이지에 표시되는 코드와 함께 `bencher init --code`를 실행하세요.",
+	"setup_request_ended": "`bencher init`을 다시 실행하고, 안내된 페이지에서 설정을 승인하세요.",
+	"setup_code_refused": "승인 페이지에서 새 코드를 받아 그 코드로 `bencher init --code`를 실행하세요."
 }

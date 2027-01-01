@@ -261,5 +261,10 @@
 	"keychain_failed": "Разблокируйте связку ключей ОС, затем снова запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/). В противном случае задайте в `--key` или `BENCHER_API_KEY` API-ключ.",
 	"server_cannot_sign_in_cli": "Обновите сервер Bencher или задайте в `--key` или `BENCHER_API_KEY` API-ключ вместо входа.",
 	"not_a_bencher_server": "Задайте в [`--host`](/ru/docs/reference/cli/auth/login/#--host) или `BENCHER_HOST` URL API-сервера Bencher, например `https://api.bencher.dev`.",
-	"server_answer_invalid": "Проверьте [`--host`](/ru/docs/reference/cli/auth/login/#--host) или `BENCHER_HOST`, затем снова запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/). В Bencher Self-Hosted проверьте издателя [`plus.oauth`](/ru/docs/reference/server-config/#plusoauth) и `console.url`."
+	"server_answer_invalid": "Проверьте [`--host`](/ru/docs/reference/cli/auth/login/#--host) или `BENCHER_HOST`, затем снова запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/). В Bencher Self-Hosted проверьте издателя [`plus.oauth`](/ru/docs/reference/server-config/#plusoauth) и `console.url`.",
+	"repository_missing": "Запустите `bencher init` внутри git-репозитория, который хотите настроить. Если git сообщает, что он принадлежит другому пользователю, а вы ему доверяете, добавьте его путь в `safe.directory` в глобальной конфигурации git.",
+	"setup_needs_newer_server": "Обновите сервер Bencher. Иначе запустите [`bencher auth login`](/ru/docs/reference/cli/auth/login/) и укажите проект с помощью `--project`.",
+	"setup_request_missing": "Запустите `bencher init` в репозитории, чтобы начать настройку. Затем запустите `bencher init --code` с кодом, который показывает страница одобрения, на том же компьютере и от имени того же пользователя.",
+	"setup_request_ended": "Запустите `bencher init` еще раз и одобрите настройку на указанной странице.",
+	"setup_code_refused": "Возьмите новый код на странице одобрения и запустите с ним `bencher init --code`."
 }

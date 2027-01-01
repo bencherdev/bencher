@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "Связка ключей ОС дала сбой или не ответила.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "У сервера нет входа для CLI, или он слишком старый, чтобы сообщить, кто вошел.",
 	"The host is not a Bencher API server.": "Хост не является API-сервером Bencher.",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "Ответ сервера на вход недействителен, или сервер, который не является Bencher Cloud, называет Bencher Console от Bencher Cloud своей."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "Ответ сервера на вход недействителен, или сервер, который не является Bencher Cloud, называет Bencher Console от Bencher Cloud своей.",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init` запущен вне git-репозитория либо в репозитории, который он не может прочитать или который принадлежит другому пользователю.",
+	"The server is too old to set up a repository with `bencher init`.": "Сервер слишком старый, чтобы настроить репозиторий с помощью `bencher init`.",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "У `bencher init --code` есть код, но на этом компьютере нет настройки репозитория, которая его ждет.",
+	"The setup was not approved in time.": "Настройку не одобрили вовремя.",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "Код со страницы одобрения введен с ошибкой, истек, заменен более новым или уже использован. Настройка еще открыта."
 }

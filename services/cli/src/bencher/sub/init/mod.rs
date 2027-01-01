@@ -1,19 +1,29 @@
-//! What `bencher init` reads on this machine, before it asks Bencher anything.
+//! `bencher init`, and what it reads on this machine before it asks Bencher anything.
 
 use std::path::{Path, PathBuf};
 
 use bencher_json::{
-    BranchName, GitCheckout, GitCheckoutError, JsonSetupProposal, ProjectResourceId, ResourceName,
-    SetupAgent, ValidError, is_visible, setup_line,
+    BranchName, GitCheckout, GitCheckoutError, JsonSetupProposal, ProjectResourceId, RepositoryUrl,
+    ResourceName, SetupAgent, ValidError, is_visible, setup_line,
 };
 
 mod agent;
+mod command;
+mod error;
+mod flow;
 mod git;
 mod github;
+mod limits;
+mod output;
+mod pending;
 mod programs;
+mod signed_in;
 mod thresholds;
+mod waiting;
 mod workflows;
 
+pub use command::Init;
+pub use error::InitError;
 use git::{Repository, repositories, setup_directory};
 use github::ask_github;
 use programs::Programs;
@@ -29,6 +39,8 @@ const LOCAL_DEFAULT_BRANCHES: [&str; 2] = ["main", "master"];
 pub struct Checkout {
     pub root: PathBuf,
     pub proposal: JsonSetupProposal,
+    /// The default branch of each repository of the proposal, in its order.
+    pub default_branches: Vec<Option<BranchName>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,7 +66,14 @@ impl Checkout {
         let mut repositories = ask_github(programs, repositories).await;
         repositories.truncate(JsonSetupProposal::MAX_ENTRIES);
 
-        let default_branch = default_branch(&checkout, repositories.first());
+        let default_branches = repositories
+            .iter()
+            .map(|repository| default_branch(&checkout, Some(repository)))
+            .collect::<Vec<_>>();
+        let default_branch = default_branches
+            .first()
+            .cloned()
+            .unwrap_or_else(|| default_branch(&checkout, None));
         let name = repositories
             .first()
             .map(|repository| repository.remote.repository.name());
@@ -70,16 +89,48 @@ impl Checkout {
             workflow_projects: workflow_projects(&root),
             agent,
         };
-        // The last repositories are the least likely ones.
-        while is_too_long(&proposal) && proposal.repositories.pop().is_some() {}
-        Ok(Self { root, proposal })
+        fit(&mut proposal);
+        Ok(Self {
+            root,
+            proposal,
+            default_branches,
+        })
+    }
+
+    /// The repository that the setup proposes, if any remote leads to one.
+    pub fn repository(&self) -> Option<&RepositoryUrl> {
+        self.proposal
+            .repositories
+            .first()
+            .map(|remote| &remote.repository)
+    }
+
+    /// The default branch of the repository at this place in the proposal, or of the checkout if a
+    /// setup is of no repository.
+    pub fn default_branch(&self, repository: Option<usize>) -> Option<&BranchName> {
+        if let Some(repository) = repository {
+            self.default_branches.get(repository)?.as_ref()
+        } else {
+            self.proposal.default_branch.as_ref()
+        }
+    }
+
+    /// The root as a file can name it.
+    pub fn root_name(&self) -> String {
+        self.root.to_string_lossy().into_owned()
     }
 }
 
-/// The default branch of the proposed repository. The branch that is checked out is no guess, since
-/// an agent often works on another one.
-fn default_branch(checkout: &GitCheckout, proposed: Option<&Repository>) -> Option<BranchName> {
-    let recorded = proposed.and_then(|repository| repository.default_branch.clone());
+/// Leave out the last repositories, which are the least likely ones, until a request can carry the
+/// proposal.
+fn fit(proposal: &mut JsonSetupProposal) {
+    while is_too_long(proposal) && proposal.repositories.pop().is_some() {}
+}
+
+/// The default branch of the repository. The branch that is checked out is no guess, since an agent
+/// often works on another one.
+fn default_branch(checkout: &GitCheckout, repository: Option<&Repository>) -> Option<BranchName> {
+    let recorded = repository.and_then(|repository| repository.default_branch.clone());
     let branch = recorded.or_else(|| {
         LOCAL_DEFAULT_BRANCHES
             .into_iter()

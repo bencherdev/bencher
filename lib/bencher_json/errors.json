@@ -716,7 +716,8 @@
     {
       "code": "setup_refused",
       "raised_by": [
-        "api"
+        "api",
+        "cli"
       ],
       "status": 409,
       "cause": "Something is in the way of the setup, such as a project that another approval of it made with the other visibility. The message names it."
@@ -2105,6 +2106,46 @@
       ],
       "status": null,
       "cause": "The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own."
+    },
+    {
+      "code": "repository_missing",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user."
+    },
+    {
+      "code": "setup_needs_newer_server",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The server is too old to set up a repository with `bencher init`."
+    },
+    {
+      "code": "setup_request_missing",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "`bencher init --code` has a code, and this machine has no setup of the repository that waits for one."
+    },
+    {
+      "code": "setup_request_ended",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The setup was not approved in time."
+    },
+    {
+      "code": "setup_code_refused",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open."
     }
   ],
   "uncoded": "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405). The CLI reports each of them, and any code this catalog does not list, as api_refused."

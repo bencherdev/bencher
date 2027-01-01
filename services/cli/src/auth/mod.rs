@@ -15,18 +15,22 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::bencher::sub::CI_ACCESS_VERSION;
+use crate::{bencher::sub::CI_ACCESS_VERSION, cli_eprintln};
 
 pub mod answer;
 pub mod browser;
 pub mod github_actions;
 pub mod loopback;
 pub mod oauth;
+pub mod session;
 pub mod store;
+#[cfg(test)]
+pub mod testing;
 
 pub use github_actions::{CiExchange, CiExchangeError};
 pub use oauth::{OAuth, OAuthError, Pkce};
-pub use store::{KEYCHAIN_WAIT, Store, StoreError};
+pub use session::Kept;
+pub use store::{ConfigDir, KEYCHAIN_WAIT, Store, StoreError};
 
 /// The Bencher CLI's OAuth client ID, built into every Bencher Plus server.
 pub const CLIENT_ID: &str = "bencher_cli";
@@ -170,12 +174,11 @@ pub struct HostSignIn {
 }
 
 impl HostSignIn {
-    /// The sign-in stored for the host `oauth` reaches, if there is one, for a command that calls
-    /// the API, which waits at most [`KEYCHAIN_WAIT`] for the OS keychain.
+    /// The sign-in stored for the host `oauth` reaches, if there is one.
     pub fn load(oauth: OAuth) -> Result<Option<Self>, AuthError> {
         let host = oauth.host_key().to_owned();
-        let (store, sign_in) = Store::open_within(&host, KEYCHAIN_WAIT)?;
-        Ok(sign_in.map(|sign_in| Self {
+        let store = Store::new(KEYCHAIN_WAIT);
+        Ok(store.get(&host)?.map(|sign_in| Self {
             host,
             store,
             oauth,
@@ -210,7 +213,7 @@ impl HostSignIn {
             return Ok(current.access_token.clone());
         }
         let _lock = self.store.lock().await?;
-        let Some(stored) = self.store.get_within(&self.host, KEYCHAIN_WAIT)? else {
+        let Some(stored) = self.store.get(&self.host)? else {
             return Err(self.ended());
         };
         if stored.access_token != *used {
@@ -221,13 +224,16 @@ impl HostSignIn {
         let tokens = match self.oauth.refresh(&stored.refresh_token).await {
             Ok(tokens) => tokens,
             Err(OAuthError::Refused { .. }) => {
-                self.store.delete(&self.host)?;
+                // It has ended, also if the keychain does not forget it
+                let _ignored = self.store.delete(&self.host);
                 return Err(self.ended());
             },
             Err(err) => return Err(err.into()),
         };
         let refreshed = tokens.into_sign_in(stored.user, now())?;
-        self.store.set(&self.host, &refreshed)?;
+        if let Some(err) = self.store.set(&self.host, &refreshed)? {
+            cli_eprintln!("{}", file_warning(&err));
+        }
         let access_token = refreshed.access_token.clone();
         *current = refreshed;
         Ok(access_token)
@@ -238,6 +244,14 @@ impl HostSignIn {
             host: self.host.clone(),
         }
     }
+}
+
+/// What the CLI says when a keychain which does not answer, or which refuses, leaves the sign-in to the
+/// file.
+fn file_warning(err: &StoreError) -> String {
+    format!(
+        "Warning: {err}. The CLI keeps the sign-in in a file. The keychain can still have an older one."
+    )
 }
 
 /// Seconds since the Unix epoch by this machine's clock.

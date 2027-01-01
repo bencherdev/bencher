@@ -261,5 +261,10 @@
 	"The OS keychain failed or did not answer.": "Der Schlüsselbund des Betriebssystems ist fehlgeschlagen oder hat nicht geantwortet.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "Der Server hat keine Anmeldung für die CLI, oder er ist zu alt, um zu sagen, wer angemeldet ist.",
 	"The host is not a Bencher API server.": "Der Host ist kein Bencher API-Server.",
-	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "Die Antwort des Servers auf die Anmeldung ist nicht gültig, oder ein Server, der nicht Bencher Cloud ist, nennt die Bencher Console von Bencher Cloud als seine eigene."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "Die Antwort des Servers auf die Anmeldung ist nicht gültig, oder ein Server, der nicht Bencher Cloud ist, nennt die Bencher Console von Bencher Cloud als seine eigene.",
+	"`bencher init` ran outside of a git repository, or in one that it cannot read or that belongs to another user.": "`bencher init` lief außerhalb eines Git-Repositorys oder in einem, das es nicht lesen kann oder das einem anderen Benutzer gehört.",
+	"The server is too old to set up a repository with `bencher init`.": "Der Server ist zu alt, um ein Repository mit `bencher init` einzurichten.",
+	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code` hat einen Code, und auf diesem Rechner wartet kein Setup des Repositorys auf einen.",
+	"The setup was not approved in time.": "Das Setup wurde nicht rechtzeitig freigegeben.",
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "Der Code der Freigabeseite ist vertippt, abgelaufen, durch einen neueren ersetzt oder verbraucht. Das Setup ist noch offen."
 }

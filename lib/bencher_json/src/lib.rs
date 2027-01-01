@@ -109,6 +109,8 @@ pub use project::changepoint::{ChangepointUuid, JsonChangepoint, JsonChangepoint
 pub use project::ci::JsonCiTokenCreated;
 #[cfg(feature = "plus")]
 pub use project::registry::JsonRegistryCredential;
+#[cfg(feature = "plus")]
+pub use project::setup::{JsonProjectSetup, JsonSetups};
 pub use project::{
     JsonNewProject, JsonProject, JsonProjects, ProjectResourceId, ProjectSlug, ProjectUuid,
     alert::{AlertUuid, JsonAlert, JsonAlerts},

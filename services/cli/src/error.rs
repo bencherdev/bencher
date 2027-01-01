@@ -28,11 +28,27 @@ pub enum CliError {
     #[cfg(feature = "plus")]
     #[error("{0}")]
     Auth(#[from] crate::auth::AuthError),
+    #[cfg(feature = "plus")]
+    #[error("{0}")]
+    Init(#[from] crate::bencher::sub::InitError),
     #[error("{0}")]
     Arguments(#[from] clap::Error),
 }
 
 impl CliError {
+    /// The error as the CLI prints it. It can quote a server, whose text has nothing in it that a
+    /// terminal acts on. The output of the user's own benchmark stays as it is, with its colors.
+    pub fn message(&self) -> String {
+        let message = self.to_string();
+        if let Self::Run(err) = self
+            && err.has_benchmark_output()
+        {
+            message
+        } else {
+            bencher_client::printable(&message)
+        }
+    }
+
     /// The stable code of the error.
     pub fn code(&self) -> crate::code::CliCode {
         use bencher_json::CliErrorCode;
@@ -53,6 +69,8 @@ impl CliError {
             Self::Docker(err) => err.code(),
             #[cfg(feature = "plus")]
             Self::Auth(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::Init(err) => err.code(),
             Self::Arguments(..) => CliCode::Cli(CliErrorCode::ArgumentsInvalid),
         }
     }

@@ -261,5 +261,10 @@
 	"keychain_failed": "解锁操作系统钥匙串，然后再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。否则，请将 `--key` 或 `BENCHER_API_KEY` 设置为一个 API 密钥。",
 	"server_cannot_sign_in_cli": "升级 Bencher 服务器，或将 `--key` 或 `BENCHER_API_KEY` 设置为一个 API 密钥，而不是登录。",
 	"not_a_bencher_server": "将 [`--host`](/zh/docs/reference/cli/auth/login/#--host) 或 `BENCHER_HOST` 设置为 Bencher API 服务器的 URL，例如 `https://api.bencher.dev`。",
-	"server_answer_invalid": "检查 [`--host`](/zh/docs/reference/cli/auth/login/#--host) 或 `BENCHER_HOST`，然后再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。在 Bencher Self-Hosted 上，请检查 [`plus.oauth`](/zh/docs/reference/server-config/#plusoauth) 的签发者以及 `console.url`。"
+	"server_answer_invalid": "检查 [`--host`](/zh/docs/reference/cli/auth/login/#--host) 或 `BENCHER_HOST`，然后再次运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)。在 Bencher Self-Hosted 上，请检查 [`plus.oauth`](/zh/docs/reference/server-config/#plusoauth) 的签发者以及 `console.url`。",
+	"repository_missing": "在要设置的 git 仓库内运行 `bencher init`。如果 git 提示该仓库属于其他用户，而您信任它，请将其路径添加到全局 git 配置的 `safe.directory` 中。",
+	"setup_needs_newer_server": "升级 Bencher 服务器。否则，请运行 [`bencher auth login`](/zh/docs/reference/cli/auth/login/)，并使用 `--project` 指定一个项目。",
+	"setup_request_missing": "在仓库中运行 `bencher init` 以开始设置。然后在同一台机器上，以同一用户身份，使用批准页面显示的代码运行 `bencher init --code`。",
+	"setup_request_ended": "再次运行 `bencher init`，并在它给出的页面上批准该设置。",
+	"setup_code_refused": "从批准页面获取新的代码，并使用它运行 `bencher init --code`。"
 }

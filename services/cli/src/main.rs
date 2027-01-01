@@ -18,7 +18,7 @@ async fn main() -> ExitCode {
     }
 
     match bencher_cli::exec().await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(exit_code) => exit_code,
         // https://github.com/rust-lang/rust/issues/46016#issuecomment-1242039016
         Err(CliError::Run(RunError::RunCommand { err, .. }))
             if err.kind() == ErrorKind::BrokenPipe =>
@@ -34,7 +34,7 @@ async fn main() -> ExitCode {
             ExitCode::from(USAGE_ERROR)
         },
         Err(err) => {
-            eprintln!("\n{}", report(&err.to_string(), &err.code()));
+            eprintln!("\n{}", report(&err.message(), &err.code()));
             ExitCode::FAILURE
         },
     }

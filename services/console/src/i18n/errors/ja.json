@@ -261,5 +261,10 @@
 	"keychain_failed": "OSのキーチェーンのロックを解除してから、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行してください。それ以外の場合は、`--key`または`BENCHER_API_KEY`にAPIキーを設定してください。",
 	"server_cannot_sign_in_cli": "Bencherサーバーをアップグレードするか、サインインする代わりに`--key`または`BENCHER_API_KEY`にAPIキーを設定してください。",
 	"not_a_bencher_server": "[`--host`](/ja/docs/reference/cli/auth/login/#--host)または`BENCHER_HOST`に、`https://api.bencher.dev`のようなBencher APIサーバーのURLを設定してください。",
-	"server_answer_invalid": "[`--host`](/ja/docs/reference/cli/auth/login/#--host)または`BENCHER_HOST`を確認してから、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行してください。Bencher Self-Hostedでは、[`plus.oauth`](/ja/docs/reference/server-config/#plusoauth)の発行者と`console.url`を確認してください。"
+	"server_answer_invalid": "[`--host`](/ja/docs/reference/cli/auth/login/#--host)または`BENCHER_HOST`を確認してから、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)をもう一度実行してください。Bencher Self-Hostedでは、[`plus.oauth`](/ja/docs/reference/server-config/#plusoauth)の発行者と`console.url`を確認してください。",
+	"repository_missing": "セットアップするgitリポジトリの中で`bencher init`を実行してください。別のユーザーのものだとgitが示し、それを信頼できる場合は、グローバルなgit設定の`safe.directory`にそのパスを追加してください。",
+	"setup_needs_newer_server": "Bencherサーバーをアップグレードしてください。または、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)を実行し、`--project`でプロジェクトを指定してください。",
+	"setup_request_missing": "リポジトリで`bencher init`を実行してセットアップを開始してください。次に、承認ページに表示されるコードを付けて、同じマシンで同じユーザーとして`bencher init --code`を実行してください。",
+	"setup_request_ended": "`bencher init`をもう一度実行し、示されたページでセットアップを承認してください。",
+	"setup_code_refused": "承認ページで新しいコードを取得し、そのコードを付けて`bencher init --code`を実行してください。"
 }

@@ -2369,6 +2369,26 @@ fn a_failed_job_prints_its_recorded_error() {
     );
 }
 
+/// A benchmark's own colors and progress lines are the user's, on this machine and in a remote job.
+///
+/// Kills: a final error that takes them out, which is all that a quiet run prints.
+#[test]
+fn a_failed_benchmark_keeps_its_own_output() {
+    const OUTPUT: &str = "\u{1b}[1m\u{1b}[91merror[E0308]\u{1b}[0m: 10%\r20%";
+    let printf = r"printf '\033[1m\033[91merror[E0308]\033[0m: 10%%\r20%%' >&2; exit 3";
+    for (job_read, args) in [
+        (
+            JobRead::NotFound,
+            &["--quiet", "--adapter", "json", printf][..],
+        ),
+        (JobRead::Failed(OUTPUT), &["--quiet", "--job", JOB]),
+    ] {
+        let run = bencher_run(job_read, &[&ATTEMPTS[..], &PROJECT, args].concat());
+        assert_eq!(run.output.status.code(), Some(1), "{}", run.stderr());
+        assert!(run.stderr().contains(OUTPUT), "{:?}", run.stderr());
+    }
+}
+
 /// A failed job says why, with a code of its own for a refused pull of its image. A run with no
 /// credential, which the server shows no output, says how to see it.
 ///
