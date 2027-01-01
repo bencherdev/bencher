@@ -32,6 +32,7 @@ use crate::model::spec::SpecId;
 use crate::model::{
     organization::OrganizationId,
     project::{
+        project_setup::{QueryProjectSetup, SetupWrite},
         series::{SeriesKey, upsert_series_last_seen},
         threshold::{changepoint_pending::PendingReport, changepoint_scan::ChangepointWatch},
     },
@@ -106,6 +107,8 @@ pub struct ReportResults {
     /// that the report asks for counts results that then go.
     #[cfg(feature = "plus")]
     pub queue_each_iteration: bool,
+    #[cfg(feature = "plus")]
+    pub written: Written,
     /// The family of a BMF version 1 report, counted once [`Self::process`] has parsed it.
     pub family: Option<Family>,
     /// How the results parsed, once [`Self::process`] has parsed them.
@@ -114,6 +117,16 @@ pub struct ReportResults {
     /// and stores with the job's own results once those are parsed.
     #[cfg(feature = "plus")]
     pub counters: RunnerCounters,
+}
+
+/// What the iterations that have committed hold.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Written {
+    /// A metric.
+    pub measured: bool,
+    /// A result that was compared with those of other reports.
+    pub limited: bool,
 }
 
 impl ReportResults {
@@ -145,6 +158,8 @@ impl ReportResults {
             pending: false,
             #[cfg(feature = "plus")]
             queue_each_iteration: true,
+            #[cfg(feature = "plus")]
+            written: Written::default(),
             family: None,
             parse: None,
             #[cfg(feature = "plus")]
@@ -281,6 +296,43 @@ impl ReportResults {
         Ok(())
     }
 
+    /// Whether the setup of the report's project counts what the report has: a metric that stays.
+    #[cfg(feature = "plus")]
+    pub fn is_kept(&self, is_whole: bool) -> bool {
+        // A report that is queued only once whole keeps nothing before
+        self.written.measured && (is_whole || self.queue_each_iteration)
+    }
+
+    /// Without Bencher Plus no project has a setup.
+    #[cfg(not(feature = "plus"))]
+    #[expect(clippy::unused_self, reason = "the same call with Bencher Plus")]
+    pub fn is_kept(&self, _is_whole: bool) -> bool {
+        false
+    }
+
+    /// Record what the report has reached in its project's setup, in the transaction of its last
+    /// write.
+    #[cfg(feature = "plus")]
+    pub fn record_setup(
+        &self,
+        conn: &mut DbConnection,
+        context: &ApiContext,
+        report: &QueryReport,
+        is_whole: bool,
+    ) {
+        if !self.is_kept(is_whole) {
+            return;
+        }
+        let write = SetupWrite {
+            is_whole,
+            limited: self.written.limited,
+        };
+        let now = context.clock.now();
+        QueryProjectSetup::beside(conn, report.project_id, |conn| {
+            QueryProjectSetup::record(conn, &context.github_actions, report, write, now)
+        });
+    }
+
     /// The report's thresholds, by the measure each checks, and those with a changepoint model,
     /// by the measure each watches.
     async fn load_thresholds(&mut self, context: &ApiContext) -> Result<(), HttpError> {
@@ -339,6 +391,10 @@ impl ReportResults {
 
         #[cfg(feature = "plus")]
         let watched = prepared_variants.iter().any(|prepared| prepared.watched);
+        #[cfg(feature = "plus")]
+        let measured = prepared_variants.iter().any(PreparedVariant::has_metric);
+        #[cfg(feature = "plus")]
+        let limited = prepared_variants.iter().any(|prepared| prepared.limited);
 
         // Phase 2: Write all data in a single transaction.
         #[cfg(feature = "otel")]
@@ -404,6 +460,8 @@ impl ReportResults {
             *usage =
                 usage.saturating_add(u32::try_from(iteration_metric_count).unwrap_or(u32::MAX));
             self.pending |= watched;
+            self.written.measured |= measured;
+            self.written.limited |= limited;
         }
 
         Ok(())
@@ -506,6 +564,8 @@ impl ReportResults {
         let mut prepared_measures = Vec::with_capacity(metrics.inner.len());
         #[cfg(feature = "plus")]
         let mut watched = false;
+        #[cfg(feature = "plus")]
+        let mut limited = false;
         for (measure_key, metric) in metrics.inner {
             let units = units.get(&measure_key);
             let Some(measure_id) = self.measure_id(log, context, measure_key, units).await? else {
@@ -542,6 +602,11 @@ impl ReportResults {
                 let value = value.into_inner();
                 let detection =
                     detector.prepare_detection(log, history.results(), value, ignore_benchmark)?;
+                // A later check of the line is compared with the report's own results too
+                #[cfg(feature = "plus")]
+                {
+                    limited |= !history.has_own() && detection.has_limit();
+                }
                 history.add(iteration, value);
                 detections.entry(name).or_default().push(detection);
             }
@@ -571,6 +636,8 @@ impl ReportResults {
             measures: prepared_measures,
             #[cfg(feature = "plus")]
             watched,
+            #[cfg(feature = "plus")]
+            limited,
         }))
     }
 
@@ -991,9 +1058,19 @@ struct PreparedVariant {
     /// Whether a changepoint model watches a line of this variant.
     #[cfg(feature = "plus")]
     watched: bool,
+    /// Whether the first check of a line in the report has a limit in this variant.
+    #[cfg(feature = "plus")]
+    limited: bool,
 }
 
 impl PreparedVariant {
+    #[cfg(feature = "plus")]
+    fn has_metric(&self) -> bool {
+        self.measures
+            .iter()
+            .any(|prepared_measure| !prepared_measure.named.is_empty())
+    }
+
     /// The series this variant bills: one per measure, however many names the
     /// measure carried.
     #[cfg(feature = "plus")]
@@ -1024,6 +1101,8 @@ fn write_variant(
         measures,
         #[cfg(feature = "plus")]
             watched: _,
+        #[cfg(feature = "plus")]
+            limited: _,
     } = prepared;
     let report_id = insert_report_benchmark.report_id;
 

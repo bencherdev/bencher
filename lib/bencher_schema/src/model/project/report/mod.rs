@@ -1072,7 +1072,7 @@ impl QueryReport {
         #[cfg(feature = "plus")]
         let queue_whole =
             written_whole && report_results.pending && !report_results.queue_each_iteration;
-        if parse.is_some() || written_whole {
+        if parse.is_some() || written_whole || report_results.is_kept(written_whole) {
             let report_id = self.id;
             let written = write_transaction!(context, |conn| {
                 if let Some(parse) = parse {
@@ -1088,6 +1088,8 @@ impl QueryReport {
                 if queue_whole {
                     PendingReport::insert(conn, report_id, context.clock.now())?;
                 }
+                #[cfg(feature = "plus")]
+                report_results.record_setup(conn, context, self, written_whole);
                 diesel::QueryResult::Ok(())
             })
             .map_err(|e| {

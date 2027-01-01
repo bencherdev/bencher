@@ -11,6 +11,7 @@ mod counters;
 mod dispatch;
 mod iterations;
 mod mail;
+mod setup;
 mod status;
 mod websocket;
 

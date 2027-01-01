@@ -1,14 +1,14 @@
 use std::{cmp::Reverse, collections::HashSet};
 
-use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
+use bencher_github_client::{GitHubActions, GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
     BranchName, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, ProjectResourceId, RepositoryKey, RepositoryUrl, SetupAgent,
-    SetupDirectory, UserUuid, project::setup::SetupLookup,
+    SetupDirectory, Url, UserUuid, project::setup::SetupLookup,
 };
 use bencher_rbac::{organization, project};
 use diesel::{
-    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _,
+    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, JoinOnDsl as _,
     NullableExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
     SelectableHelper as _,
     dsl::{exists, not},
@@ -19,14 +19,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ProjectId, QueryProject,
+    branch::head_version::HeadVersionId,
     ci_access::{CiGrant, GitHubRepositoryNow, QueryCiAccess, SetupRepository},
     key::ProjectKeyId,
     linked_repository::{QueryLinkedRepository, REPOSITORY_BATCH},
-    report::ReportId,
+    report::{QueryReport, ReportId},
 };
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
-    error::issue_error,
+    error::{issue_error, touched},
     macros::sql::{lower, lower_nullable},
     model::{
         organization::OrganizationId,
@@ -336,9 +337,8 @@ impl QueryProjectSetup {
         let Some(setup) = Self::get(conn, link.project_id)? else {
             return Ok(());
         };
-        let linked = setup
-            .subject(host)
-            .zip(ProjectRepository::of_link(host, link));
+        let own = setup.subject(host).repository;
+        let linked = own.zip(ProjectRepository::of_link(host, link));
         if !linked.is_some_and(|(own, linked)| own.is(&linked)) {
             return Ok(());
         }
@@ -426,7 +426,8 @@ impl QueryProjectSetup {
         let Some(setup) = Self::get(conn, project_id)? else {
             return Ok(());
         };
-        let Some((own, url)) = setup.subject(host).zip(github_url(host, full_name)) else {
+        let own = setup.subject(host).repository;
+        let Some((own, url)) = own.zip(github_url(host, full_name)) else {
             return Ok(());
         };
         let is_renamed = own.id.map_or_else(
@@ -510,13 +511,71 @@ impl QueryProjectSetup {
         Ok(())
     }
 
-    /// The setup's own repository: the one that a person approved last, also while another one holds
+    /// Record what the report, whose last results are being written, has reached: the baseline of the
+    /// project's setup, or its first pull request that was compared. A caller has seen a metric in it
+    /// that stays.
+    ///
+    /// Each is recorded once and never goes back, and only a run of the setup's own repository since
+    /// it started reaches either.
+    pub fn record(
+        conn: &mut DbConnection,
+        github: &GitHubActions,
+        report: &QueryReport,
+        write: SetupWrite,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let Some(setup) = Self::get(conn, report.project_id)? else {
+            return Ok(());
+        };
+        let progress = &setup.progress;
+        let is_before = report.created.timestamp() < progress.started.timestamp();
+        if progress.checked.is_some() || is_before {
+            return Ok(());
+        }
+        let (host, issuer) = (github.host(), github.issuer());
+        let subject = setup.subject(host);
+        if !subject.sent(conn, host, issuer, report)? {
+            return Ok(());
+        }
+        let SetupWrite { is_whole, limited } = write;
+        let row = schema::project_setup::table
+            .filter(schema::project_setup::project_id.eq(setup.project_id));
+        if subject.is_base(conn, report)? {
+            if progress.baseline.is_none() {
+                diesel::update(row)
+                    .set((
+                        schema::project_setup::baseline.eq(now),
+                        schema::project_setup::baseline_report_id.eq(report.id),
+                        schema::project_setup::modified.eq(now),
+                    ))
+                    .execute(conn)
+                    .and_then(touched)?;
+            }
+        } else if report.pull_request.is_some() && is_whole && limited {
+            diesel::update(row)
+                .set((
+                    schema::project_setup::checked.eq(now),
+                    schema::project_setup::checked_report_id.eq(report.id),
+                    schema::project_setup::refusal.eq(None::<StoredJson<SetupRefusal>>),
+                    schema::project_setup::modified.eq(now),
+                ))
+                .execute(conn)
+                .and_then(touched)?;
+        }
+        Ok(())
+    }
+
+    /// What the setup is of: the repository that a person approved last, also while another one holds
     /// the project. A repository that only the project's link names is never it.
-    pub fn subject(&self, host: &GitHubHost) -> Option<ProjectRepository> {
-        if let Some(StoredJson(wanted)) = &self.wanted {
+    pub fn subject(&self, host: &GitHubHost) -> SetupSubject<'_> {
+        let repository = if let Some(StoredJson(wanted)) = &self.wanted {
             Some(wanted.to_project_repository(host))
         } else {
             self.own_repository(host)
+        };
+        SetupSubject {
+            setup: self,
+            repository,
         }
     }
 
@@ -643,6 +702,90 @@ impl QueryProjectSetup {
     }
 }
 
+/// What the last results of a report say of the project's setup.
+#[derive(Debug, Clone, Copy)]
+pub struct SetupWrite {
+    /// Whether every iteration was written.
+    pub is_whole: bool,
+    /// Whether a result was compared with those of other reports.
+    pub limited: bool,
+}
+
+/// What a setup is of, which each fact of its project is compared with: the CI of another repository
+/// goes on while that one holds the project, and its reports are still there after it.
+#[derive(Debug, Clone)]
+pub struct SetupSubject<'a> {
+    setup: &'a QueryProjectSetup,
+    /// None for a checkout with no remote.
+    repository: Option<ProjectRepository>,
+}
+
+impl SetupSubject<'_> {
+    /// Whether the report is of a run of the setup's own repository.
+    fn sent(
+        &self,
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        report: &QueryReport,
+    ) -> QueryResult<bool> {
+        let Some(own) = &self.repository else {
+            return Ok(true);
+        };
+        if let Some(ci_access_id) = report.ci_access_id {
+            let access = QueryCiAccess::get(conn, ci_access_id)?;
+            let sender = ProjectRepository::of_access(host, issuer, &access);
+            return Ok(sender.is_some_and(|sender| own.is(&sender)));
+        }
+        if let Some(repository) = &report.repository {
+            return Ok(self.is_named(host, own, repository));
+        }
+        let QueryProjectSetup {
+            wanted,
+            user_id,
+            progress: SetupProgress { project_key_id, .. },
+            ..
+        } = self.setup;
+        let is_by_key = project_key_id.is_some() && report.project_key_id == *project_key_id;
+        Ok(wanted.is_none() || report.user_id == Some(*user_id) || is_by_key)
+    }
+
+    /// Whether the web URL that CI sent is of the setup's `own` repository. On another host than the
+    /// server's GitHub the path alone tells, since the web can have another host or port than git.
+    fn is_named(&self, host: &GitHubHost, own: &ProjectRepository, web_url: &Url) -> bool {
+        let Some(named) = RepositoryUrl::from_remote(web_url.as_ref()) else {
+            return false;
+        };
+        if github_name(host, &own.url).is_none() {
+            return path(&own.url).is_some_and(|path_of_own| path(&named) == Some(path_of_own));
+        }
+        let key = named.key();
+        // A run from before a rename has the name of the approval
+        let QueryProjectSetup {
+            wanted, repository, ..
+        } = self.setup;
+        key == own.url.key() || (wanted.is_none() && *repository == Some(key))
+    }
+
+    /// Whether the report is on the base branch, over all of its heads. With no known default branch,
+    /// only the start point of a pull request tells it from a base run.
+    fn is_base(&self, conn: &mut DbConnection, report: &QueryReport) -> QueryResult<bool> {
+        let (branch, start_point) = schema::head::table
+            .inner_join(schema::branch::table.on(schema::head::branch_id.eq(schema::branch::id)))
+            .filter(schema::head::id.eq(report.head_id))
+            .select((schema::branch::name, schema::head::start_point_id))
+            .first::<(BranchName, Option<HeadVersionId>)>(conn)?;
+        let default_branch = match &self.setup.wanted {
+            Some(StoredJson(wanted)) => &wanted.default_branch,
+            None => &self.setup.default_branch,
+        };
+        Ok(default_branch.as_ref().map_or_else(
+            || start_point.is_none(),
+            |default_branch| branch == *default_branch,
+        ))
+    }
+}
+
 /// A project's setup as it is before a write that can change what holds the project, with the
 /// setup's own repository and what holds the project then.
 #[derive(Debug, Clone)]
@@ -663,7 +806,7 @@ impl SetupBefore {
         let Some(setup) = QueryProjectSetup::get(conn, project_id)? else {
             return Ok(None);
         };
-        let own = setup.subject(host);
+        let own = setup.subject(host).repository;
         let holder = ProjectHold::get(conn, host, issuer, project_id, now)?;
         Ok(Some(Self { setup, own, holder }))
     }
@@ -1216,6 +1359,12 @@ pub async fn read_repository(
 /// The name of the repository, if it is on the server's one GitHub.
 pub fn github_name(host: &GitHubHost, repository: &RepositoryUrl) -> Option<GitHubRepositoryName> {
     host.repository_name(&repository.to_string().parse().ok()?)
+}
+
+/// The path of the repository on its host, in lowercase.
+fn path(repository: &RepositoryUrl) -> Option<String> {
+    let url: url::Url = repository.key().to_string().parse().ok()?;
+    Some(url.path().to_owned())
 }
 
 /// The repository with this name on the server's one GitHub.

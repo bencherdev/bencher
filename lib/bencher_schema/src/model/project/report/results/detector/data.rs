@@ -129,6 +129,9 @@ pub struct History {
     limit: usize,
     /// Where the report's own results go, or `None` when the window of the model leaves them out.
     place: Option<Place>,
+    /// Whether the report under check has added a result, also one that the window leaves out.
+    #[cfg(feature = "plus")]
+    has_own: bool,
 }
 
 impl History {
@@ -169,11 +172,19 @@ impl History {
             place: start_time
                 .is_none_or(|start_time| report.start_time >= start_time)
                 .then(|| Place::new(report, &rows)),
+            #[cfg(feature = "plus")]
+            has_own: false,
         })
     }
 
     pub fn results(&self) -> &MetricsData {
         &self.results
+    }
+
+    /// Whether the report under check has checked this line before.
+    #[cfg(feature = "plus")]
+    pub fn has_own(&self) -> bool {
+        self.has_own
     }
 
     /// Add the report's own result of an iteration, which is later than each that it added before.
@@ -182,7 +193,13 @@ impl History {
             results: MetricsData { data },
             limit,
             place,
+            #[cfg(feature = "plus")]
+            has_own,
         } = self;
+        #[cfg(feature = "plus")]
+        {
+            *has_own = true;
+        }
         if let Some(index) = place.as_ref().map(|place| place.of(iteration))
             && index < *limit
         {

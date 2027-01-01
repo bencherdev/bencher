@@ -35,6 +35,12 @@ pub struct PreparedDetection {
 }
 
 impl PreparedDetection {
+    /// Whether the result was compared with anything: a line with no history has no limit.
+    #[cfg(feature = "plus")]
+    pub fn has_limit(&self) -> bool {
+        self.lower_limit.is_some() || self.upper_limit.is_some()
+    }
+
     /// Write this prepared detection (boundary + optional alert) into the database
     /// using the provided connection (expected to be within a transaction).
     pub fn write(
