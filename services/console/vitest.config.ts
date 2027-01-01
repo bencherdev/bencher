@@ -16,8 +16,11 @@ const BENCHER_VALID = fileURLToPath(
 	new URL("../../lib/bencher_valid/pkg", import.meta.url),
 );
 
-/** How long `expect.poll` waits, enough for a busy machine: a wait ends once it is met. */
-const WAIT = { poll: { timeout: 15_000 } };
+/**
+ * How long `expect.poll` waits, enough for a busy machine: a wait ends once it is met.
+ * It looks at once, and sleeps for `interval` before each further look.
+ */
+const WAIT = { poll: { timeout: 15_000, interval: 10 } };
 
 /**
  * Compiles Sass in a process of its own. Vite compiles it in this one, which

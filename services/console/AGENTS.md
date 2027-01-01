@@ -78,7 +78,7 @@ A test that counts what a pause in the typing sends drives the clock with `vi.us
 on a busy machine 2 keys can be further apart than the pause.
 Move it with `await vi.advanceTimersByTimeAsync`: `vi.advanceTimersByTime` runs every timer due in 1 step,
 so of several searches the page may send only the last, and the count is right by accident.
-An `expect.poll` moves a set clock too, by 50 ms after each look that fails, so look once where the exact time counts.
+An `expect.poll` moves a set clock too, by its `interval` after each look that fails, so look once where the exact time counts.
 It ends at the first look that is met, so where something must happen only once, or must stay drawn, `await moment()` from `src/next/ui/testing.ts` and look again.
 A jump of the clock takes no real time, so let some pass before a check that nothing moved or was drawn.
 A table folds, and a name is cut, a frame after it is drawn, so poll for what either decides.
