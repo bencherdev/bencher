@@ -599,6 +599,7 @@ cli_error_codes! {
     GitHubApiFailed = "github_api_failed", "The GitHub API refused or failed a request to post the check or comment.";
     GitHubPermissionsMissing = "github_permissions_missing", "The workflow's token lacks the permissions to post the check or comment.";
     GitHubApiEnvInvalid = "github_api_env_invalid", "The GitHub API URL in `GITHUB_API_URL` is not valid.";
+    GitHubOidcFailed = "github_oidc_failed", "GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.";
     BrowserSignInFailed = "browser_sign_in_failed", "The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.";
     SignInDenied = "sign_in_denied", "The sign-in was denied in the browser.";
     SignInRefused = "sign_in_refused", "The server refused the CLI's sign-in.";
@@ -609,7 +610,7 @@ cli_error_codes! {
     KeychainFailed = "keychain_failed", "The OS keychain failed or did not answer.";
     ServerCannotSignInCli = "server_cannot_sign_in_cli", "The server has no sign-in for the CLI, or it is too old to say who signed in.";
     NotABencherServer = "not_a_bencher_server", "The host is not a Bencher API server.";
-    ServerAnswerInvalid = "server_answer_invalid", "The server's answer to the sign-in is not valid.";
+    ServerAnswerInvalid = "server_answer_invalid", "The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.";
 }
 
 impl CliErrorCode {

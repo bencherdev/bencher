@@ -1847,7 +1847,7 @@ async fn read_request<S: AsyncRead + Unpin>(stream: &mut S) -> Option<Request> {
 /// A TLS acceptor with a self-signed certificate for `127.0.0.1`, which the CLI takes with
 /// `--insecure-host`.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn tls_acceptor() -> tokio_rustls::TlsAcceptor {
+pub fn tls_acceptor() -> tokio_rustls::TlsAcceptor {
     use tokio_rustls::rustls::{
         ServerConfig,
         crypto::aws_lc_rs,

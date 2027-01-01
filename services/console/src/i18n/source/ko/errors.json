@@ -248,6 +248,7 @@
 	"The GitHub API refused or failed a request to post the check or comment.": "GitHub API가 체크 또는 댓글 게시 요청을 거부했거나 실패했습니다.",
 	"The workflow's token lacks the permissions to post the check or comment.": "워크플로의 토큰에 체크 또는 댓글을 게시할 권한이 없습니다.",
 	"The GitHub API URL in `GITHUB_API_URL` is not valid.": "`GITHUB_API_URL`의 GitHub API URL이 유효하지 않습니다.",
+	"GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.": "GitHub가 작업에 OIDC 토큰을 주지 않아 CLI가 프로젝트의 CI 토큰을 받을 수 없었습니다.",
 	"The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.": "브라우저 로그인이 끝나지 않았습니다: CLI가 로그인을 수신하거나, 읽거나, 일치시킬 수 없었거나, 시간이 초과되었습니다.",
 	"The sign-in was denied in the browser.": "브라우저에서 로그인이 거부되었습니다.",
 	"The server refused the CLI's sign-in.": "서버가 CLI의 로그인을 거부했습니다.",
@@ -258,5 +259,5 @@
 	"The OS keychain failed or did not answer.": "OS 키체인이 실패했거나 응답하지 않았습니다.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "서버에 CLI용 로그인이 없거나, 너무 오래되어 누가 로그인했는지 알려 주지 못합니다.",
 	"The host is not a Bencher API server.": "호스트가 Bencher API 서버가 아닙니다.",
-	"The server's answer to the sign-in is not valid.": "로그인에 대한 서버의 응답이 유효하지 않습니다."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "로그인에 대한 서버의 응답이 유효하지 않거나, Bencher Cloud가 아닌 서버가 Bencher Cloud의 Bencher Console을 자신의 것으로 알립니다."
 }

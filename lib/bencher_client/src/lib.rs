@@ -278,6 +278,7 @@ try_from_client!(
 try_from_client!(
     JsonChangepoints,
     JsonChangepoint,
+    JsonCiTokenCreated,
     JsonOAuth,
     JsonPlan,
     JsonSsos,

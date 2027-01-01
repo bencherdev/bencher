@@ -3,6 +3,7 @@
 mod artifact_download;
 mod artifacts;
 mod auth;
+mod ci_access;
 mod enterprise;
 mod proxy;
 mod run;

@@ -1995,6 +1995,14 @@
       "cause": "The GitHub API URL in `GITHUB_API_URL` is not valid."
     },
     {
+      "code": "github_oidc_failed",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project."
+    },
+    {
       "code": "browser_sign_in_failed",
       "raised_by": [
         "cli"
@@ -2080,7 +2088,7 @@
         "cli"
       ],
       "status": null,
-      "cause": "The server's answer to the sign-in is not valid."
+      "cause": "The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own."
     }
   ],
   "uncoded": "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405). The CLI reports each of them, and any code this catalog does not list, as api_refused."

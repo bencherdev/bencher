@@ -248,6 +248,7 @@
 	"The GitHub API refused or failed a request to post the check or comment.": "GitHub API отклонил или не выполнил запрос на публикацию проверки или комментария.",
 	"The workflow's token lacks the permissions to post the check or comment.": "У токена рабочего процесса нет разрешений на публикацию проверки или комментария.",
 	"The GitHub API URL in `GITHUB_API_URL` is not valid.": "URL GitHub API в `GITHUB_API_URL` недействителен.",
+	"GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.": "GitHub не выдал заданию OIDC-токен, поэтому CLI не смог получить токен CI для проекта.",
 	"The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.": "Вход через браузер не завершился: CLI не смог ожидать его, прочитать или сопоставить, либо истекло время ожидания.",
 	"The sign-in was denied in the browser.": "Вход был отклонен в браузере.",
 	"The server refused the CLI's sign-in.": "Сервер отклонил вход CLI.",
@@ -258,5 +259,5 @@
 	"The OS keychain failed or did not answer.": "Связка ключей ОС дала сбой или не ответила.",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "У сервера нет входа для CLI, или он слишком старый, чтобы сообщить, кто вошел.",
 	"The host is not a Bencher API server.": "Хост не является API-сервером Bencher.",
-	"The server's answer to the sign-in is not valid.": "Ответ сервера на вход недействителен."
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "Ответ сервера на вход недействителен, или сервер, который не является Bencher Cloud, называет Bencher Console от Bencher Cloud своей."
 }

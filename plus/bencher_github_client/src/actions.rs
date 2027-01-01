@@ -10,7 +10,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bencher_valid::{
     DateTime, GitHubOwnerId, GitHubRepositoryId, GitHubRepositoryName, Jwt, NonEmpty, Secret,
-    ValidError,
+    ValidError, github_actions_audience,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, errors::ErrorKind};
 use reqwest::{
@@ -737,10 +737,9 @@ impl JsonClaims {
             event_name,
             git_ref,
         } = self;
-        let origin = console_url.origin();
-        let audience = origin.ascii_serialization();
+        let audience = github_actions_audience(console_url);
         // Every URL that has no origin has the same text for one.
-        if matches!(origin, Origin::Opaque(_)) || !aud.is(&audience) {
+        if matches!(console_url.origin(), Origin::Opaque(_)) || !aud.is(&audience) {
             return Err(GitHubActionsError::Audience(audience));
         }
         let now = now.timestamp();
@@ -846,7 +845,8 @@ mod tests {
         },
     };
 
-    const AUDIENCE: &str = "https://bencher.dev";
+    const CONSOLE: &str = "https://bencher.dev";
+    const AUDIENCE: &str = "https://bencher.dev/bencher-ci";
     const MINUTE: i64 = 60;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
@@ -948,7 +948,7 @@ mod tests {
     fn claims(now: DateTime, changes: &[(&str, Value)]) -> Value {
         let mut claims = job_claims(
             &GitHubHost::default().actions_issuer().unwrap(),
-            AUDIENCE,
+            CONSOLE,
             now,
         );
         for (claim, value) in changes {
@@ -1086,11 +1086,22 @@ mod tests {
                 "Issuer",
             ),
             ("iss", Value::Null, "Claims"),
+            ("aud", json!("https://bencher.dev"), "Audience"),
             ("aud", json!("https://bencher.dev/"), "Audience"),
-            ("aud", json!("http://bencher.dev"), "Audience"),
-            ("aud", json!("https://Bencher.dev"), "Audience"),
-            ("aud", json!("https://bencher.dev:8443"), "Audience"),
-            ("aud", json!("https://dev.bencher.dev"), "Audience"),
+            ("aud", json!("https://bencher.dev/bencher-ci/"), "Audience"),
+            ("aud", json!("https://bencher.dev/other"), "Audience"),
+            ("aud", json!("http://bencher.dev/bencher-ci"), "Audience"),
+            ("aud", json!("https://Bencher.dev/bencher-ci"), "Audience"),
+            (
+                "aud",
+                json!("https://bencher.dev:8443/bencher-ci"),
+                "Audience",
+            ),
+            (
+                "aud",
+                json!("https://dev.bencher.dev/bencher-ci"),
+                "Audience",
+            ),
             ("aud", json!("https://github.com/octo-cat"), "Audience"),
             ("aud", json!([AUDIENCE]), "Audience"),
             (
@@ -1308,29 +1319,33 @@ mod tests {
     // Kills an audience that keeps the console URL's path, drops its port, or that a console URL
     // with no origin turns into the text `null`.
     #[tokio::test]
-    async fn the_audience_is_the_origin_of_the_console() {
+    async fn the_audience_is_a_path_of_the_console() {
         let issuer = Issuer::new("key");
         let server = Server::start(vec![key_set(&[issuer.jwk()])]).await;
         let actions = github_com(&server.base());
 
         for (console_url, audience, expected) in [
-            ("http://localhost:3000", "http://localhost:3000", "Ok"),
+            (
+                "http://localhost:3000",
+                "http://localhost:3000/bencher-ci",
+                "Ok",
+            ),
             (
                 "https://Bencher.example:443/",
-                "https://bencher.example",
+                "https://bencher.example/bencher-ci",
                 "Ok",
             ),
             (
                 "https://bencher.example:8443/a/b",
-                "https://bencher.example:8443",
+                "https://bencher.example:8443/bencher-ci",
                 "Ok",
             ),
             (
                 "https://bencher.example:8443",
-                "https://bencher.example",
+                "https://bencher.example/bencher-ci",
                 "Audience",
             ),
-            ("data:text/plain,console", "null", "Audience"),
+            ("data:text/plain,console", "null/bencher-ci", "Audience"),
         ] {
             let token = issuer.token(&claims(at(0), &[("aud", json!(audience))]));
             let verified = actions

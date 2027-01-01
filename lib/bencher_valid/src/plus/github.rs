@@ -191,6 +191,12 @@ impl AsRef<str> for GitHubActionsIssuer {
     }
 }
 
+/// Whom the token of a GitHub Actions job is for, which gives the job a CI token: the Bencher server
+/// with this console. The path is Bencher's own, so a token for any other purpose is not taken.
+pub fn github_actions_audience(console_url: &Url) -> String {
+    format!("{}/bencher-ci", console_url.origin().ascii_serialization())
+}
+
 /// The app's name in its GitHub URLs, safe to use as one URL path segment.
 #[derive(Debug, Display, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]

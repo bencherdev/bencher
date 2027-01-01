@@ -135,6 +135,9 @@ pub enum RunError {
 
     #[error("Failed to serialize report JSON: {0}")]
     SerializeReport(serde_json::Error),
+    #[cfg(feature = "plus")]
+    #[error("Failed to sign in to run the benchmark: {0}")]
+    Exchange(crate::bencher::BackendError),
     #[error("Failed to create new report: {0}")]
     SendReport(crate::bencher::BackendError),
     #[error("Failed to get console URL: {0}")]
@@ -264,6 +267,8 @@ impl RunError {
             Self::OutputFileRead(..) | Self::OutputFileSize(..) => {
                 CliCode::Cli(CliErrorCode::OutputFileUnreadable)
             },
+            #[cfg(feature = "plus")]
+            Self::Exchange(err) => err.code(),
             Self::SendReport(err) => err.code(),
             Self::ConsoleUrl(err) => err.code(),
             Self::Alerts(..) => CliCode::Cli(CliErrorCode::AlertsDetected),

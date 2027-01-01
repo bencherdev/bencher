@@ -248,6 +248,7 @@
 	"github_api_failed": "[`--github-actions`](/ko/docs/reference/cli/run/#--github-actions)가 `${{ secrets.GITHUB_TOKEN }}`으로 설정되어 있는지 확인한 다음, 다시 실행하세요.",
 	"github_permissions_missing": "작업에 `checks`와 `pull-requests`에 대한 `write` 권한을 부여하세요. [GitHub Actions](/ko/docs/guides/github-actions/)를 참조하세요.",
 	"github_api_env_invalid": "`GITHUB_API_URL`을 유효한 URL로 설정하거나, GitHub 기본값을 사용하려면 설정을 해제하세요.",
+	"github_oidc_failed": "작업에 `id-token: write` 권한을 부여하고 다시 실행하세요. GitHub가 응답하지 않았거나 서버 오류로 응답했다면 잠시 기다린 후 작업을 다시 실행하세요. 그렇지 않으면 CI에서 API 키를 사용하세요.",
 	"browser_sign_in_failed": "[`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하세요. 이 머신에 브라우저가 없으면 [`--no-browser`](/ko/docs/reference/cli/auth/login/#--no-browser)를 추가하고 코드를 붙여 넣으세요.",
 	"sign_in_denied": "[`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하고 로그인을 승인하세요.",
 	"sign_in_refused": "[`bencher auth login`](/ko/docs/reference/cli/auth/login/)을 다시 실행하세요. [`--admin`](/ko/docs/reference/cli/auth/login/#--admin)은 서버 관리자만 승인할 수 있습니다.",

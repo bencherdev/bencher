@@ -76,11 +76,18 @@ impl TryFrom<(CliArchive, ArchiveAction)> for Archive {
             dimension,
             backend,
         } = mock;
+        let dimension = Dimension::from(dimension);
+        // The API takes a job's CI token for this alone.
+        let backend = if let (Dimension::Branch(_), ArchiveAction::Archive) = (&dimension, action) {
+            AuthBackend::for_job(backend, &project)
+        } else {
+            backend.try_into()
+        };
         Ok(Self {
             project,
-            dimension: dimension.into(),
+            dimension,
             action,
-            backend: AuthBackend::try_from(backend)?.log(false),
+            backend: backend?.log(false),
         })
     }
 }

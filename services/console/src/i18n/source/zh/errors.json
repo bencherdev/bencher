@@ -248,6 +248,7 @@
 	"The GitHub API refused or failed a request to post the check or comment.": "GitHub API 拒绝了发布检查或评论的请求，或该请求失败。",
 	"The workflow's token lacks the permissions to post the check or comment.": "该工作流的令牌缺少发布检查或评论的权限。",
 	"The GitHub API URL in `GITHUB_API_URL` is not valid.": "`GITHUB_API_URL` 中的 GitHub API URL 无效。",
+	"GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.": "GitHub 没有给作业 OIDC 令牌，因此 CLI 无法为该项目获取 CI 令牌。",
 	"The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.": "浏览器登录没有完成：CLI 无法监听、读取或匹配它，或者它已超时。",
 	"The sign-in was denied in the browser.": "在浏览器中拒绝了该登录。",
 	"The server refused the CLI's sign-in.": "服务器拒绝了 CLI 的登录。",
@@ -258,5 +259,5 @@
 	"The OS keychain failed or did not answer.": "操作系统钥匙串失败或没有响应。",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "服务器没有面向 CLI 的登录功能，或者其版本太旧，无法告知谁已登录。",
 	"The host is not a Bencher API server.": "该主机不是 Bencher API 服务器。",
-	"The server's answer to the sign-in is not valid.": "服务器对登录的响应无效。"
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "服务器对登录的响应无效，或者某个并非 Bencher Cloud 的服务器将 Bencher Cloud 的 Bencher Console 声明为自己的。"
 }

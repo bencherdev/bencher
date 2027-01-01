@@ -3,7 +3,10 @@ use bencher_json::{BranchName, ProjectResourceId};
 
 use crate::{
     CliError,
-    bencher::{backend::PubBackend, sub::SubCmd},
+    bencher::{
+        backend::{NoAccess, PubBackend},
+        sub::SubCmd,
+    },
     parser::{
         CliPagination,
         project::branch::{CliBranchList, CliBranchesSort},
@@ -40,13 +43,14 @@ impl TryFrom<CliBranchList> for List {
             archived,
             backend,
         } = list;
+        let backend = PubBackend::for_job(backend, Some(&project), NoAccess::GoesOn)?;
         Ok(Self {
             project,
             name,
             search,
             pagination: pagination.into(),
             archived,
-            backend: backend.try_into()?,
+            backend,
         })
     }
 }

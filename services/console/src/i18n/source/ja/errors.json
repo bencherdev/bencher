@@ -248,6 +248,7 @@
 	"The GitHub API refused or failed a request to post the check or comment.": "GitHub APIが、チェックまたはコメントを投稿するリクエストを拒否したか、失敗しました。",
 	"The workflow's token lacks the permissions to post the check or comment.": "ワークフローのトークンに、チェックまたはコメントを投稿する権限がありません。",
 	"The GitHub API URL in `GITHUB_API_URL` is not valid.": "`GITHUB_API_URL`にあるGitHub API URLが無効です。",
+	"GitHub gave the job no OIDC token, so the CLI could not get a CI token for the project.": "GitHubがジョブにOIDCトークンを発行しなかったため、CLIはプロジェクトのCIトークンを取得できませんでした。",
 	"The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.": "ブラウザでのサインインが完了しませんでした: CLIがそれを待ち受けられなかったか、読み取れなかったか、照合できなかったか、タイムアウトしました。",
 	"The sign-in was denied in the browser.": "ブラウザでサインインが拒否されました。",
 	"The server refused the CLI's sign-in.": "サーバーがCLIのサインインを拒否しました。",
@@ -258,5 +259,5 @@
 	"The OS keychain failed or did not answer.": "OSのキーチェーンが失敗したか、応答しませんでした。",
 	"The server has no sign-in for the CLI, or it is too old to say who signed in.": "サーバーにCLIのサインインがないか、サーバーが古すぎてサインインしたユーザーを示せません。",
 	"The host is not a Bencher API server.": "このホストはBencherのAPIサーバーではありません。",
-	"The server's answer to the sign-in is not valid.": "サインインに対するサーバーの応答が無効です。"
+	"The server's answer to the sign-in is not valid, or a server that is not Bencher Cloud names the Bencher Console of Bencher Cloud as its own.": "サインインに対するサーバーの応答が無効です。または、Bencher Cloudではないサーバーが、Bencher CloudのBencher Consoleを自身のものとして返しています。"
 }

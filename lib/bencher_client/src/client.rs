@@ -1,11 +1,11 @@
 use std::env;
 
-#[cfg(feature = "plus")]
-use bencher_json::OAuthAccessToken;
 use bencher_json::{
     BENCHER_API_URL, BencherKey, ErrorCode, Jwt,
     project::report::{ReportWarningAction, ReportWarningResource},
 };
+#[cfg(feature = "plus")]
+use bencher_json::{CiToken, OAuthAccessToken};
 use futures_util::TryStreamExt as _;
 use progenitor_client::{ClientHooks, ClientInfo as _, OperationInfo};
 use reqwest::{ClientBuilder, StatusCode};
@@ -34,6 +34,9 @@ pub struct BencherClient {
     /// The Bencher CLI's OAuth access token, from its stored sign-in.
     #[cfg(feature = "plus")]
     pub access_token: Option<OAuthAccessToken>,
+    /// The token that a job in CI got for its project.
+    #[cfg(feature = "plus")]
+    pub ci_token: Option<CiToken>,
     pub insecure_host: bool,
     pub native_tls: bool,
     pub timeout: Duration,
@@ -106,6 +109,8 @@ impl BencherClient {
             key: self.key,
             #[cfg(feature = "plus")]
             access_token: self.access_token,
+            #[cfg(feature = "plus")]
+            ci_token: self.ci_token,
             insecure_host: Some(self.insecure_host),
             native_tls: Some(self.native_tls),
             timeout: Some(self.timeout),
@@ -412,7 +417,9 @@ impl BencherClient {
             .map(AsRef::as_ref)
             .or(self.token.as_ref().map(AsRef::as_ref));
         #[cfg(feature = "plus")]
-        let bearer_value = bearer_value.or(self.access_token.as_ref().map(AsRef::as_ref));
+        let bearer_value = bearer_value
+            .or(self.access_token.as_ref().map(AsRef::as_ref))
+            .or(self.ci_token.as_ref().map(AsRef::as_ref));
         if let Some(value) = bearer_value {
             let mut headers = reqwest::header::HeaderMap::new();
             let bearer_token =
@@ -542,6 +549,8 @@ pub struct BencherClientBuilder {
     key: Option<BencherKey>,
     #[cfg(feature = "plus")]
     access_token: Option<OAuthAccessToken>,
+    #[cfg(feature = "plus")]
+    ci_token: Option<CiToken>,
     insecure_host: Option<bool>,
     native_tls: Option<bool>,
     timeout: Option<Duration>,
@@ -587,6 +596,14 @@ impl BencherClientBuilder {
     /// Set the Bencher CLI's OAuth access token credential.
     pub fn access_token(mut self, access_token: OAuthAccessToken) -> Self {
         self.access_token = Some(access_token);
+        self
+    }
+
+    #[cfg(feature = "plus")]
+    #[must_use]
+    /// Set the token that a job in CI got for its project.
+    pub fn ci_token(mut self, ci_token: CiToken) -> Self {
+        self.ci_token = Some(ci_token);
         self
     }
 
@@ -667,6 +684,8 @@ impl BencherClientBuilder {
             key,
             #[cfg(feature = "plus")]
             access_token,
+            #[cfg(feature = "plus")]
+            ci_token,
             insecure_host,
             native_tls,
             timeout,
@@ -683,6 +702,8 @@ impl BencherClientBuilder {
             key,
             #[cfg(feature = "plus")]
             access_token,
+            #[cfg(feature = "plus")]
+            ci_token,
             insecure_host: insecure_host.unwrap_or_default(),
             native_tls: native_tls.unwrap_or_default(),
             timeout: timeout.unwrap_or(DEFAULT_TIMEOUT),

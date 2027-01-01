@@ -21,7 +21,7 @@ use url::Url;
 
 use crate::{
     CliError,
-    bencher::backend::PubBackend,
+    bencher::backend::{NoAccess, PubBackend},
     cli_eprintln, cli_eprintln_quietable, cli_println, cli_println_quietable,
     parser::run::{CliRun, CliRunOutput},
 };
@@ -104,6 +104,7 @@ impl TryFrom<CliRun> for Run {
     type Error = CliError;
 
     fn try_from(run: CliRun) -> Result<Self, Self::Error> {
+        let no_access = no_access(&run);
         let CliRun {
             project,
             branch,
@@ -162,12 +163,9 @@ impl TryFrom<CliRun> for Run {
         // (`[{registry}/]{project}[/{name}]:{tag}`) when `--project` is not specified.
         // Mirror that derivation here to relax the `--project` requirements.
         #[cfg(feature = "plus")]
-        let has_image_project = matches!(&job, Some(Job::Submit(job)) if job
-            .image
-            .project_repository()
-            .is_some_and(|repository| repository.parse::<ProjectResourceId>().is_ok()));
+        let image_project = job.as_ref().and_then(Job::image_project);
         #[cfg(not(feature = "plus"))]
-        let has_image_project = false;
+        let image_project: Option<ProjectResourceId> = None;
 
         let ci: Option<Ci> = ci.try_into().map_err(RunError::Ci)?;
         // The attach continues the detached run whose callback started its workflow, and tags its
@@ -183,8 +181,12 @@ impl TryFrom<CliRun> for Run {
             (ci, _) => (ci, sub_adapter),
         };
 
+        let project = resolve_project(project, backend.key.as_ref(), image_project.is_some())?;
+        let job_project = project.as_ref().or(image_project.as_ref());
+        let backend = PubBackend::for_job(backend, job_project, no_access)?;
+
         Ok(Self {
-            project: resolve_project(project, backend.key.as_ref(), has_image_project)?,
+            project,
             branch: branch.try_into().map_err(RunError::Branch)?,
             testbed,
             #[cfg(feature = "plus")]
@@ -209,8 +211,21 @@ impl TryFrom<CliRun> for Run {
             job,
             #[cfg(feature = "plus")]
             artifacts,
-            backend: PubBackend::try_from(backend)?.log(false),
+            backend: backend.log(false),
         })
+    }
+}
+
+/// Only a run that sends a report can make a project, which a dry run and an attach do not.
+fn no_access(run: &CliRun) -> NoAccess {
+    #[cfg(feature = "plus")]
+    let is_attach = run.job.job.is_some();
+    #[cfg(not(feature = "plus"))]
+    let is_attach = false;
+    if run.dry_run || is_attach {
+        NoAccess::GoesOn
+    } else {
+        NoAccess::Stops
     }
 }
 
@@ -306,6 +321,13 @@ impl Run {
             *ci_check = ci
                 .start(project.as_ref(), &self.sub_adapter.into(), self.log)
                 .await;
+        }
+
+        // A job that has to stop for its credential does so before the time of the benchmark. A dry
+        // run may need none.
+        #[cfg(feature = "plus")]
+        if !self.dry_run {
+            self.backend.exchange().await.map_err(RunError::Exchange)?;
         }
 
         self.run_and_report(ci_check).await
@@ -897,7 +919,7 @@ impl Run {
             .filter(|_| is_sandboxed)
             .and_then(|output| missing_counts(&output.results));
         let iterations = output.as_ref().map_or(0, |output| output.results.len());
-        let unread = output.is_none() && !self.backend.has_credential();
+        let unread = output.is_none() && !self.backend.has_credential().await;
         let error = output.and_then(|output| output.error);
         let (err, failure) = match outcome {
             JobOutcome::Processed => {
@@ -1226,6 +1248,10 @@ struct Skipped {
 #[cfg(feature = "plus")]
 const PROFILE_VERSION: semver::Version = semver::Version::new(0, 6, 22);
 
+/// The first server version that exchanges the token of a GitHub Actions job for a CI token.
+#[cfg(feature = "plus")]
+pub const CI_ACCESS_VERSION: semver::Version = semver::Version::new(0, 6, 25);
+
 /// An exit code, with the signal that it stands for, if it does.
 #[cfg(feature = "plus")]
 fn exit_code_text(exit_code: i32) -> String {
@@ -1269,7 +1295,7 @@ fn missing_counts(results: &[JsonIterationOutput]) -> Option<String> {
 }
 
 #[cfg(feature = "plus")]
-fn is_at_least(server_version: &str, first: &semver::Version) -> bool {
+pub fn is_at_least(server_version: &str, first: &semver::Version) -> bool {
     semver::Version::parse(server_version).is_ok_and(|version| version >= *first)
 }
 
