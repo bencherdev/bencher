@@ -213,6 +213,7 @@ describe("GitHubReturn", () => {
 			expect(takeGitHubReturn(memory)).toEqual({
 				code: "c0de",
 				state: "s7a7e",
+				action: undefined,
 			});
 			expect(takeGitHubReturn(memory)).toEqual({
 				code: undefined,
@@ -220,13 +221,27 @@ describe("GitHubReturn", () => {
 			});
 		}
 	});
+
+	// Kills a request to an administrator, which GitHub sends back with no
+	// code, told as a return that failed.
+	test("what GitHub did leaves the URL too, for the page", async () => {
+		const { replaced, memory } = await land(
+			"https://bencher.dev/console/github?setup_action=request&state=s7a7e",
+			SIGNED_IN,
+		);
+		expect(replaced).toEqual(["/console/github"]);
+		expect(takeGitHubReturn(memory)).toEqual({
+			state: "s7a7e",
+			action: "request",
+		});
+	});
 });
 
 describe("AuthReturn", () => {
 	/** An auth page's first script, run on a page at `url`. */
-	const land = async (url: string) => {
+	const land = async (url: string, props: { request?: boolean } = {}) => {
 		const page = new Window().document;
-		page.body.innerHTML = await container.renderToString(AuthReturn);
+		page.body.innerHTML = await container.renderToString(AuthReturn, { props });
 		const source = page.querySelector("script")?.textContent ?? "";
 		const { pathname, search, hash } = new URL(url);
 		const replaced: string[] = [];
@@ -265,6 +280,24 @@ describe("AuthReturn", () => {
 			expect(replaced).toEqual([new URL(url).pathname]);
 			expect(takeAuthReturn(memory)).toEqual({ ...none, ...kept });
 			expect(takeAuthReturn(memory)).toEqual(none);
+		}
+	});
+
+	// Kills a code page whose reload cannot say which setup it was for, one that
+	// keeps the code beside it, one that keeps what is no request, and any other
+	// page that keeps one.
+	test("only the code page keeps the request that its address names", async () => {
+		const request = "6f0c1c1e-3f0a-4a53-9d0c-0d7a3f1f2b10";
+		const url = "https://bencher.dev/auth/cli?code=c0de&state=s7a7e&request=";
+		for (const [named, props, address] of [
+			[request, { request: true }, `/auth/cli?request=${request}`],
+			["%3Cscript%3E", { request: true }, "/auth/cli"],
+			["", { request: true }, "/auth/cli"],
+			[request, {}, "/auth/cli"],
+		] as const) {
+			const { replaced, memory } = await land(`${url}${named}`, props);
+			expect(replaced).toEqual([address]);
+			expect(takeAuthReturn(memory).code).toBe("c0de");
 		}
 	});
 });

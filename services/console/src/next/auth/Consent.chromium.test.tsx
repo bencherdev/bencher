@@ -14,6 +14,7 @@ import Consent, {
 	type ConsentEffects,
 	consentEffects,
 } from "./Consent";
+import { authorizationOf, optionsOf } from "./setup/testing";
 
 const UUID = "0b5c4f6e-2a1d-4c3b-9e8f-7a6b5c4d3e2f";
 const EMAIL = "ada@example.com";
@@ -88,10 +89,13 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-const mount = (fx: ConsentEffects) => {
+const mount = (fx: ConsentEffects, isPaid = false) => {
 	const root = document.createElement("main");
 	document.body.append(root);
-	dispose = render(() => <Consent uuid={UUID} effects={fx} />, root);
+	dispose = render(
+		() => <Consent uuid={UUID} effects={fx} isPaid={isPaid} />,
+		root,
+	);
 };
 
 const button = (name: string) =>
@@ -215,6 +219,11 @@ test("a 401 for the session forgets the reader, and one for a key does not", asy
 	const effects = consentEffects(async () => {}, forget, fetch);
 	const decision = `/api/v0/oauth/authorizations/${UUID}`;
 
+	// Nobody said that the session ended.
+	answers["/api/v0/auth/session"] = 500;
+	await expect(effects.session()).rejects.toThrow("500");
+	expect(forget).not.toHaveBeenCalled();
+
 	answers["/api/v0/auth/session"] = 401;
 	expect(await effects.session()).toBeUndefined();
 	expect(forget).toHaveBeenCalledOnce();
@@ -322,6 +331,106 @@ test("as admin, only a server admin can approve", async () => {
 	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 	await button("Approve").click();
 	expect(fx.decide).toHaveBeenCalledOnce();
+});
+
+// Kills a setup drawn as a plain sign-in, whose Approve the API refuses, and a
+// plain sign-in that asks what a setup can be for.
+test("a request with a setup shows the setup's choices", async () => {
+	const asked: string[] = [];
+	const stub = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+		asked.push(String(url));
+		return Response.json(
+			String(url).endsWith("/setup") ? optionsOf() : { projects: [] },
+		);
+	});
+	mount(cliEffects(CLI, SESSION));
+	await expect
+		.element(page.getByRole("heading", { level: 1 }))
+		.toHaveTextContent("Connect Bencher CLI");
+	expect(asked).toEqual([]);
+	dispose?.();
+	document.body.replaceChildren();
+
+	mount(cliEffects({ ...authorizationOf(), uuid: UUID }, SESSION));
+	await expect
+		.element(page.getByRole("heading", { level: 1 }))
+		.toHaveTextContent("Set up Bencher");
+	await expect.element(button("Approve")).toBeEnabled();
+	expect(asked[0]).toBe(`/api/v0/oauth/authorizations/${UUID}/setup`);
+	stub.mockRestore();
+});
+
+// Kills a person who has paid sent back to an app that they do not know, with no
+// way to try again.
+test("a request that did not load after a checkout is a setup's", async () => {
+	let isDown = true;
+	const stub = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+		if (isDown) {
+			return Response.json({ message: "Bencher is busy" }, { status: 503 });
+		}
+		return Response.json(
+			String(url).endsWith("/setup") ? optionsOf() : authorizationOf(),
+		);
+	});
+	const failed = {
+		...effects(SESSION),
+		view: async () => ({ refusal: Refusal.Failed }),
+	};
+	mount(failed, true);
+	await expect
+		.element(page.getByRole("heading", { level: 1 }))
+		.toHaveTextContent("Set up Bencher");
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent("Bencher is busy");
+	isDown = false;
+	await button("Try again").click();
+	await expect.element(button("Approve")).toBeEnabled();
+	dispose?.();
+	document.body.replaceChildren();
+	stub.mockRestore();
+
+	// Kills an app's request that is told as a setup.
+	mount(failed);
+	await expect
+		.element(page.getByRole("heading", { level: 1 }))
+		.toHaveTextContent("Connect an app to Bencher");
+});
+
+// Kills a page with nothing on it when nobody can say who reads it, and a person
+// who is signed in and is asked to sign in to a setup.
+test("a session that did not load leaves a request, and a setup says so", async () => {
+	let isDown = true;
+	const session = async () => {
+		if (isDown) {
+			throw new Error("The session answered 500");
+		}
+		return SESSION;
+	};
+	mount({ ...effects(undefined), session });
+	await expect
+		.element(page.getByRole("heading", { name: "Sign in to approve" }))
+		.toBeVisible();
+	dispose?.();
+	document.body.replaceChildren();
+
+	const stub = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+		const answer = String(url).endsWith("/setup")
+			? optionsOf()
+			: authorizationOf();
+		return new Response(JSON.stringify(answer));
+	});
+	mount({ ...cliEffects(authorizationOf(), undefined), session });
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent("Bencher could not be reached. Try again.");
+	await expect
+		.element(page.getByRole("heading", { name: "Sign in to approve" }))
+		.not.toBeInTheDocument();
+	isDown = false;
+	await button("Try again").click();
+	await expect.element(button("Approve")).toBeEnabled();
+	stub.mockRestore();
 });
 
 // Kills an approval that a stale sign-in leaves refused, or that asks to sign

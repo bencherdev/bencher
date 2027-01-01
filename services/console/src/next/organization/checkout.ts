@@ -1,6 +1,5 @@
 import type { JsonPlanCheckout } from "../../types/bencher";
-import { type Api, ApiError } from "../api";
-import { messageOf } from "../apiMessage";
+import type { Api, ApiError } from "../api";
 
 /** What Billing shows of Stripe's return, from a checkout that sells only Pro. */
 export interface Enrollment {
@@ -21,16 +20,16 @@ const CONFLICT = 409;
 // which a replayed return meets once its plan is recorded.
 const HAS_PLAN = "Organization already has a plan";
 
+// By shape, not by class: the approval page records a plan too, and an import
+// of the console's API would move that out of the console's first load.
 const hasPlan = (error: unknown) => {
-	if (!(error instanceof ApiError && error.status === CONFLICT)) {
-		return false;
-	}
-	return messageOf(error.message)?.endsWith(HAS_PLAN) === true;
+	const { status, message } = error as Partial<ApiError>;
+	return status === CONFLICT && message?.includes(HAS_PLAN) === true;
 };
 
 /** Record the plan the return names, then `reread` the usage, so the outcome shows with the plan it bought. */
 export const recordCheckout = async (
-	api: Api,
+	api: Pick<Api, "send">,
 	organization: string,
 	search: string,
 	reread: () => Promise<void>,

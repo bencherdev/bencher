@@ -12,6 +12,7 @@ import {
 	Switch,
 	createResource,
 	createSignal,
+	lazy,
 	onMount,
 } from "solid-js";
 import {
@@ -36,6 +37,31 @@ import type {
 	OAuthScope,
 } from "../../types/bencher";
 
+/** In place of a setup's page whose script did not load. */
+const Unloaded = () => (
+	<>
+		<Heading level={1} size="xl">
+			Set up Bencher
+		</Heading>
+		<Banner status="error" role="alert">
+			{refusalText(Refusal.Failed)}
+		</Banner>
+		<Button
+			variant="primary"
+			size="lg"
+			full
+			onClick={() => window.location.reload()}
+		>
+			Try again
+		</Button>
+	</>
+);
+
+// A setup's page, which only a request of `bencher init` loads.
+const Setup = lazy(() =>
+	import("./setup/SetupPage").catch(() => ({ default: Unloaded })),
+);
+
 // By value: importing the enum regroups the shared types chunk and grows every new console page.
 const OAuthScopeUser = "user" as OAuthScope;
 const OAuthScopeAdmin = "admin" as OAuthScope;
@@ -43,7 +69,7 @@ const OAuthScopeAdmin = "admin" as OAuthScope;
 /** What the page asks the API, so a test can stand in for it. */
 export interface ConsentEffects {
 	view: (uuid: string) => Promise<Loaded>;
-	/** The reader this browser is signed in as, if any. */
+	/** The reader this browser is signed in as, if any. It fails when nobody can say. */
 	session: () => Promise<JsonSession | undefined>;
 	decide: (
 		uuid: string,
@@ -62,16 +88,25 @@ export type Loaded =
 export type Answer = { to: string } | { refusal: Refusal };
 
 /** An app's request to connect: approved with the session or a pasted user key, or denied. */
-const Consent = (props: { uuid: string; effects: ConsentEffects }) => {
+const Consent = (props: {
+	uuid: string;
+	effects: ConsentEffects;
+	/** Whether the browser comes back from a checkout, which only a setup has. */
+	isPaid?: boolean;
+}) => {
 	const [loaded] = createResource(() =>
 		Promise.all([
 			props.effects.view(props.uuid),
-			props.effects.session().catch(() => undefined),
+			// None when nobody can say, which a setup's page asks again.
+			props.effects.session().then(
+				(session) => ({ session }),
+				() => undefined,
+			),
 		]),
 	);
 	// Signed out here, by a session that ended or Use a different account.
 	const [signedOut, setSignedOut] = createSignal(false);
-	const reader = () => (signedOut() ? undefined : loaded()?.[1]?.user);
+	const reader = () => (signedOut() ? undefined : loaded()?.[1]?.session?.user);
 	const signedIn = () => reader()?.email;
 	const [ended, setEnded] = createSignal<Refusal>();
 	const [leaving, setLeaving] = createSignal<string>();
@@ -363,11 +398,25 @@ const Consent = (props: { uuid: string; effects: ConsentEffects }) => {
 			</Match>
 			<Match when={loaded()}>
 				{(loaded) => {
-					const [view] = loaded();
+					const [view, known] = loaded();
 					if (!("authorization" in view)) {
-						return <Ended text={refusalText(view.refusal)} />;
+						// The setup's page reads the request again, and has a way to try again.
+						return props.isPaid ? (
+							<Setup uuid={props.uuid} effects={props.effects} />
+						) : (
+							<Ended text={refusalText(view.refusal)} />
+						);
 					}
-					return request(view.authorization);
+					const { authorization } = view;
+					return authorization.setup ? (
+						<Setup
+							uuid={props.uuid}
+							effects={props.effects}
+							first={known && [authorization, known.session]}
+						/>
+					) : (
+						request(authorization)
+					);
 				}}
 			</Match>
 		</Switch>
@@ -439,18 +488,18 @@ export const consentEffects = (
 			}
 		},
 		session: async () => {
-			try {
-				const response = await askInSession(() =>
-					fetch("/api/v0/auth/session", { cache: "no-store" }),
-				);
-				const text = await response.text();
-				if (response.status === 401) {
-					forget();
-				}
-				return response.ok ? (JSON.parse(text) as JsonSession) : undefined;
-			} catch {
+			const response = await askInSession(() =>
+				fetch("/api/v0/auth/session", { cache: "no-store" }),
+			);
+			const text = await response.text();
+			if (response.status === 401) {
+				forget();
 				return undefined;
 			}
+			if (!response.ok) {
+				throw new Error(`The session answered ${response.status}`);
+			}
+			return JSON.parse(text) as JsonSession;
 		},
 		decide: async (uuid, decision, credential) => {
 			try {

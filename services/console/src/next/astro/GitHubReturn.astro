@@ -7,6 +7,10 @@ import { RETURN_KEY } from "./githubReturn";
 
 <script is:inline define:vars={{ RETURN_KEY }}>
 	const query = new URLSearchParams(location.search);
-	window[RETURN_KEY] = { code: query.get("code"), state: query.get("state") };
+	window[RETURN_KEY] = {
+		code: query.get("code"),
+		state: query.get("state"),
+		action: query.get("setup_action"),
+	};
 	history.replaceState(history.state, "", location.pathname + location.hash);
 </script>

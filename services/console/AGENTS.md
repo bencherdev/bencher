@@ -233,6 +233,13 @@ and a new email's confirm) is drawn by
 module a page. `src/middleware.ts` sends `Referrer-Policy: no-referrer` and
 `Cache-Control: no-store` with each, and only the door and Check your inbox
 load Turnstile, on a build with `TURNSTILE_SITE_KEY`.
+A request that proposes a setup (`bencher init`) is drawn by
+`src/next/auth/setup/`, on the consent page and on the CLI's code page. Both
+load it, with its stylesheet as text, only for such a request, so any other
+consent page is unchanged. It imports nothing that the console's or the consent
+page's own chunks hold (`api.ts`, `apiMessage.ts`, `consent.ts`, `Token`,
+`Selector`): a shared module would leave those chunks for a file of its own, and
+the speed ceilings fail.
 
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,

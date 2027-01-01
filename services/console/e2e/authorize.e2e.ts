@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { createReader } from "./api";
 import { axeInBothThemes } from "./axe";
 import { continueWithEmail, typeCode } from "./door";
@@ -11,6 +11,7 @@ import {
 	expect,
 	consolePath,
 	hintOf,
+	provedAgo,
 	seed,
 	signedIn,
 	signedOut,
@@ -18,8 +19,9 @@ import {
 	RELAY,
 } from "./fixtures";
 import { GITHUB_FINISH, finishGitHub, startGitHub } from "./github";
+import { mailMark, mailedSignIn } from "./mail";
 import { sentry } from "./sentry";
-import { inSession, signUp } from "./session";
+import { fromConsole, inSession, sessionOf, signUp } from "./session";
 
 // The app the harness configures: it calls itself ChatGPT, but it is served from
 // client.example, and the browser never really reaches its redirects.
@@ -79,6 +81,32 @@ const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const approve = (page: Page) =>
 	page.getByRole("button", { name: "Approve", exact: true });
 const main = (page: Page) => page.getByRole("main");
+/** What the page's error reporter would send of `event`, once it loads, with the page idle. */
+const reported = async (page: Page, event: object) => {
+	const report = () =>
+		page.evaluate((event) => {
+			type Filter = (event: unknown, hint: object) => unknown;
+			type Scope = {
+				getClient: () =>
+					| undefined
+					| { getOptions: () => { beforeSend?: Filter } };
+			};
+			const carrier =
+				(globalThis as { __SENTRY__?: Record<string, unknown> }).__SENTRY__ ??
+				{};
+			const [filter] = Object.values(carrier).flatMap((sdk) => {
+				const beforeSend = (
+					sdk as undefined | { defaultCurrentScope?: Scope }
+				)?.defaultCurrentScope
+					?.getClient()
+					?.getOptions().beforeSend;
+				return beforeSend ? [beforeSend] : [];
+			});
+			return filter ? JSON.stringify(filter(event, {})) : undefined;
+		}, event);
+	await expect.poll(report, { timeout: 15_000 }).toContain("[Filtered]");
+	return (await report()) ?? "";
+};
 const hint = (page: Page) =>
 	page.evaluate((key) => localStorage.getItem(key), READER_KEY);
 const keyField = (page: Page) =>
@@ -418,52 +446,20 @@ test.describe("signed out", () => {
 		await expect(page.getByRole("button", { name: "Deny" })).toBeVisible();
 
 		const key = `bencher_user_${"a".repeat(30)}`;
-		const report = () =>
-			page.evaluate(
-				({ key, uuid }) => {
-					type Filter = (event: unknown, hint: object) => unknown;
-					type Scope = {
-						getClient: () =>
-							| undefined
-							| { getOptions: () => { beforeSend?: Filter } };
-					};
-					const carrier =
-						(globalThis as { __SENTRY__?: Record<string, unknown> })
-							.__SENTRY__ ?? {};
-					const [filter] = Object.values(carrier).flatMap((sdk) => {
-						const beforeSend = (
-							sdk as undefined | { defaultCurrentScope?: Scope }
-						)?.defaultCurrentScope
-							?.getClient()
-							?.getOptions().beforeSend;
-						return beforeSend ? [beforeSend] : [];
-					});
-					return filter
-						? JSON.stringify(
-								filter(
-									{
-										message: `Bearer ${key} at ${uuid}`,
-										transaction: `GET /v0/oauth/authorizations/${uuid}`,
-										request: {
-											url: `${location.origin}/auth/authorize?request=${uuid.toUpperCase()}`,
-											query_string: `request=${uuid}`,
-										},
-										breadcrumbs: [
-											{
-												category: "fetch",
-												data: { url: `/v0/oauth/authorizations/${uuid}` },
-											},
-										],
-									},
-									{},
-								),
-							)
-						: undefined;
+		const filtered = await reported(page, {
+			message: `Bearer ${key} at ${uuid}`,
+			transaction: `GET /v0/oauth/authorizations/${uuid}`,
+			request: {
+				url: `${seed.console_url}${CONSENT}?request=${uuid.toUpperCase()}`,
+				query_string: `request=${uuid}`,
+			},
+			breadcrumbs: [
+				{
+					category: "fetch",
+					data: { url: `/v0/oauth/authorizations/${uuid}` },
 				},
-				{ key, uuid },
-			);
-		await expect.poll(report, { timeout: 15_000 }).toContain("[Filtered]");
-		const filtered = (await report()) ?? "";
+			],
+		});
 		expect(filtered).not.toContain(key);
 		expect(filtered.toLowerCase()).not.toContain(uuid);
 	});
@@ -789,6 +785,291 @@ test.describe("Bencher CLI", () => {
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 			await code.textContent(),
 		);
+	});
+
+	/** The verifier of `CHALLENGE`, which the CLI keeps. */
+	const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+	/** A page of a reader of the test's own, whose setup leaves the others' accounts alone. */
+	const ownPage = async (
+		newContext: (options: {
+			storageState: ReturnType<typeof signedIn>;
+		}) => Promise<BrowserContext>,
+	) =>
+		(
+			await newContext({ storageState: signedIn(await createReader()) })
+		).newPage();
+
+	/** Open the page of a setup, as `bencher init` asks for one, and choose a public project. */
+	const setUp = async (page: Page, redirectUri: string) => {
+		const setup = {
+			repositories: [
+				{
+					repository: "https://gitlab.com/acme/widgets",
+					remotes: ["origin"],
+				},
+			],
+			name: `widgets-${randomUUID().slice(0, 8)}`,
+			workflow_projects: [],
+		};
+		await page.goto(
+			`${cliUrl()}&${new URLSearchParams({ setup: JSON.stringify(setup) })}`.replace(
+				encodeURIComponent(`${seed.console_url}${CODE_PAGE}`),
+				encodeURIComponent(redirectUri),
+			),
+		);
+		await expect(heading(page)).toHaveText("Set up Bencher");
+		await expect(main(page)).toContainText("gitlab.com/acme/widgets");
+		// The server reads no visibility of a repository on another host.
+		await expect(main(page)).toContainText("visibility unknown");
+		await page.getByRole("radio", { name: "Public", exact: true }).check();
+		return new URL(page.url()).searchParams.get("request") ?? "";
+	};
+
+	// A fresh sign-in gives the session a new cookie. Kills an approval that has to
+	// be pressed again after it, one that goes out with the old cookie, and
+	// another tab of the setup that signs the person out for a request on its way.
+	test("a setup asks an old sign-in to sign in again, and the same press goes through", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(
+			/^403 POST \/api\/v0\/oauth\/authorizations\/[^/]+$/,
+			/^401 GET \/api\/v0\/oauth\/authorizations\/[^/]+\/setup$/,
+		);
+		const reader = await signUp();
+		provedAgo(reader.session, 60 * 60);
+		const context = await newContext({ storageState: signedIn(reader) });
+		const page = await context.newPage();
+		const uuid = await setUp(page, LOOPBACK);
+
+		// The other tab's request leaves with the old cookie, and the API answers it
+		// only once the proof has replaced that.
+		const tab = await context.newPage();
+		let prove = () => {};
+		const proved = new Promise<void>((resolve) => {
+			prove = resolve;
+		});
+		let overtaken = 0;
+		const options = `/v0/oauth/authorizations/${uuid}/setup`;
+		await tab.route(
+			`${RELAY}${options}`,
+			async (route) => {
+				overtaken += 1;
+				await proved;
+				const { status, data } = await fromConsole<unknown>("GET", options, {
+					cookie: [SESSION_COOKIE, reader.session],
+				});
+				expect(status).toBe(401);
+				await route.fulfill({ status, json: data });
+			},
+			{ times: 1 },
+		);
+		await tab.goto(`${CONSENT}?request=${uuid}`);
+		await expect.poll(() => overtaken).toBe(1);
+
+		const mark = mailMark();
+		await approve(page).click();
+		const again = page.getByRole("dialog", { name: "Sign in again" });
+		await again.getByRole("button", { name: "Email a code" }).click();
+		const { code } = await mailedSignIn(reader.user.email, mark);
+		await typeCode(page, code);
+		await expect(again).toBeHidden();
+		await expect(main(page)).toContainText("bencher init --host");
+		prove();
+
+		// The tab goes on as the same person.
+		await expect(main(tab)).toContainText(reader.user.email);
+		expect(await sessionOf(context)).not.toBe(reader.session);
+		expect((await inSession(reader, "GET", "/v0/auth/session")).status).toBe(
+			401,
+		);
+	});
+
+	// Kills a setup's code page that keeps the code in its address, that a reload
+	// leaves with no way to another one, whose command names no server, or that
+	// waits on after the CLI used the code.
+	test("a setup's code page has the whole command, also after a reload", async ({
+		allowErrors,
+		newContext,
+		request,
+	}) => {
+		const page = await ownPage(newContext);
+		// The setup page, which a later change adds.
+		allowErrors(/^404 GET \/console\/setup\?request=/);
+		const codePage = `${seed.console_url}${CODE_PAGE}`;
+		const uuid = await setUp(page, codePage);
+		await approve(page).click();
+		await expect(main(page)).toContainText("bencher init --host");
+		const code = /bencher_code_[A-Za-z0-9]{30}/.exec(
+			(await main(page).textContent()) ?? "",
+		);
+		// The API takes this console's own address for a CLI's, since both are on
+		// loopback, so the page keeps the code. Any other console sends it here.
+		await page.goto(
+			`${CODE_PAGE}?${new URLSearchParams({ code: code?.[0] ?? "", state: "s7a7e", request: uuid })}`,
+		);
+
+		await expect(page).toHaveURL(`${CODE_PAGE}?request=${uuid}`);
+		const command = main(page).getByText(
+			`bencher init --host ${seed.api_url} --code bencher_code_`,
+		);
+		await expect(command).toBeVisible();
+		await expect(main(page)).toContainText("Code for ada-macbook");
+		await expect(main(page)).toContainText(/Expires in\s*4:\d\d/);
+		const first = await command.textContent();
+
+		await page.reload();
+		await expect(main(page)).toContainText("Hidden");
+		await page.getByRole("button", { name: "Show code" }).click();
+		await expect(command).toBeVisible();
+		const second = (await command.textContent()) ?? "";
+		expect(second).not.toBe(first);
+
+		const token = await request.post(`${seed.api_url}/oauth/token`, {
+			form: {
+				grant_type: "authorization_code",
+				client_id: "bencher_cli",
+				redirect_uri: codePage,
+				code: second.split(" ").at(-1) ?? "",
+				code_verifier: VERIFIER,
+			},
+		});
+		expect(token.status()).toBe(200);
+		await expect(page).toHaveURL(`/console/setup?request=${uuid}`);
+	});
+
+	// Kills a code page whose error reports carry the code of its address, one that
+	// the page makes later, or the request that makes one.
+	test("a setup's code page keeps its codes and its request out of error reports", async ({
+		newContext,
+	}) => {
+		const page = await ownPage(newContext);
+		const uuid = await setUp(page, `${seed.console_url}${CODE_PAGE}`);
+		const first = `bencher_code_${"b".repeat(30)}`;
+		const later = `bencher_code_${"c".repeat(30)}`;
+		await page.goto(
+			`${CODE_PAGE}?${new URLSearchParams({ code: first, state: "s7a7e", request: uuid })}`,
+		);
+		await expect(heading(page)).toHaveText("Set up Bencher");
+		const filtered = await reported(page, {
+			message: `bencher init --code ${first}`,
+			breadcrumbs: [
+				{ category: "console", data: { arguments: [later] } },
+				{
+					category: "fetch",
+					data: { url: `/v0/oauth/authorizations/${uuid}/code` },
+				},
+			],
+		});
+		for (const secret of [first, later, uuid]) {
+			expect(filtered).not.toContain(secret);
+		}
+	});
+
+	// Kills a page that stays empty when the setup's own script does not load, one
+	// whose Try again brings nothing, and a code in hand that is then lost.
+	test("a setup whose script does not load has a way on", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(/Failed to load resource/);
+		const page = await ownPage(newContext);
+		const uuid = await setUp(page, LOOPBACK);
+		const script = /\/(SetupPage|CodePage)\.[^/]*\.js/;
+		await page.route(script, (route) => route.abort());
+		const code = `bencher_code_${"b".repeat(30)}`;
+		await page.goto(
+			`${CODE_PAGE}?${new URLSearchParams({ code, state: "s7a7e", request: uuid })}`,
+		);
+		await expect(main(page)).toContainText(code);
+
+		// A reload has no code, and goes to the page that makes another one.
+		await page.reload();
+		await expect(page).toHaveURL(`${CONSENT}?request=${uuid}`);
+		await expect(heading(page)).toHaveText("Set up Bencher");
+		await expect(page.getByRole("alert")).toHaveText(
+			"Bencher could not be reached. Try again.",
+		);
+		await page.unroute(script);
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect(main(page)).toContainText("gitlab.com/acme/widgets");
+		await expect(approve(page)).toBeVisible();
+	});
+
+	// Kills a person back from Stripe who is told to go back to an app, because
+	// the request did not load at once.
+	test("a return from a checkout can try again", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(/503/);
+		const page = await ownPage(newContext);
+		const uuid = await setUp(page, LOOPBACK);
+		const view = new RegExp(`/oauth/authorizations/${uuid}$`);
+		await page.route(view, (route) =>
+			route.fulfill({ status: 503, body: "<h1>Bad gateway</h1>" }),
+		);
+		await page.goto(`${CONSENT}?request=${uuid}&checkout=cs_test_1`);
+		await expect(heading(page)).toHaveText("Set up Bencher");
+		await expect(page.getByRole("alert")).toHaveText(
+			"Bencher could not be reached. Try again.",
+		);
+		await page.unroute(view);
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect(main(page)).toContainText("gitlab.com/acme/widgets");
+		await expect(heading(page)).toBeFocused();
+	});
+
+	// Kills a plain sign-in of the CLI that is told as answered, at the address of
+	// a setup's code page and at the one that Stripe sends a person back to.
+	test("a request with no setup opens on its own page", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/503/);
+		await page.goto(cliUrl());
+		await expect(heading(page)).toHaveText("Connect Bencher CLI");
+		const uuid = new URL(page.url()).searchParams.get("request") ?? "";
+
+		await page.goto(`${CODE_PAGE}?request=${uuid}`);
+		await expect(page).toHaveURL(`${CONSENT}?request=${uuid}`);
+		await expect(approve(page)).toBeVisible();
+
+		await page.route(
+			new RegExp(`/oauth/authorizations/${uuid}$`),
+			(route) => route.fulfill({ status: 503, body: "Bad gateway" }),
+			{ times: 1 },
+		);
+		await page.goto(`${CONSENT}?request=${uuid}&checkout=cs_test_1`);
+		await expect(page).toHaveURL(`${CONSENT}?request=${uuid}`);
+		await expect(heading(page)).toHaveText("Connect Bencher CLI");
+		await expect(approve(page)).toBeVisible();
+	});
+
+	// Kills a browser sent to a CLI that does not listen, and a page that waits on
+	// once it does.
+	test("a setup waits for a CLI that listens", async ({
+		newContext,
+		request,
+	}) => {
+		const page = await ownPage(newContext);
+		await page.route(`${new URL(LOOPBACK).origin}/**`, (route) =>
+			route.fulfill({ contentType: "text/plain", body: "Connected" }),
+		);
+		const uuid = await setUp(page, LOOPBACK);
+		await approve(page).click();
+		await expect(main(page)).toContainText("bencher init --host");
+
+		// The page asks for the request every 2 seconds, and then for a new code.
+		const code = page.waitForRequest(/\/code$/);
+		const listener = await request.put(
+			`${seed.api_url}/v0/oauth/authorizations/${uuid}/listener`,
+			{ data: { seconds: 60 } },
+		);
+		expect(listener.ok()).toBe(true);
+		await code;
+		const query = await arrived(page, LOOPBACK);
+		expect(query.get("code")).toMatch(/^bencher_code_[A-Za-z0-9]{30}$/);
 	});
 
 	// Kills contrast, names, and roles on the code page that fail axe in either
