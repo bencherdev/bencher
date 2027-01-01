@@ -553,7 +553,10 @@ fn steps(
     // Only the server knows whether CI uses a key in place of an access that has ended, and which
     // repositories it can link
     let is_there = |name, guess| progress.map_or(guess, |progress| progress.step(name).is_some());
-    let has_key = is_there(SetupStepName::Key, setup.ci.access == SetupCiAccess::Key);
+    let has_key = is_there(
+        SetupStepName::Key,
+        setup.ci.access == SetupCiAccess::Key && repository.is_some(),
+    );
     let needs_access = is_there(
         SetupStepName::CiAccess,
         setup.ci.access == SetupCiAccess::None,
@@ -1155,6 +1158,12 @@ mod tests {
         let elsewhere_with_key = setup_with(&[("/ci/access", json!("key"))]);
         let ready = ready_of(&elsewhere, &elsewhere_with_key);
         assert_eq!(steps(&ready), [&["approved", "key"][..], &rest].concat());
+
+        // Once there is a repository, its CI may need no key
+        let mut nowhere = checkout(None, None);
+        nowhere.proposal.repositories.clear();
+        let ready = ready_of(&nowhere, &elsewhere_with_key);
+        assert_eq!(steps(&ready), [&["approved"][..], &rest].concat());
     }
 
     #[test]
