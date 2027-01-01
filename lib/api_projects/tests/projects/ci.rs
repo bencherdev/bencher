@@ -4212,10 +4212,10 @@ async fn two_jobs_at_once_each_get_an_answer() {
     assert_eq!(codes, [403, 404]);
 }
 
-// Kills expired tokens that pile up, a live one that the next exchange takes away from a job that
-// still runs, and a sweep of another access's rows.
+// Kills expired tokens that pile up, also those of a project whose jobs no longer come, and a live one
+// that the next exchange takes away from a job that still runs.
 #[tokio::test]
-async fn an_exchange_sweeps_the_expired_tokens_of_its_access() {
+async fn an_exchange_sweeps_the_expired_tokens_of_every_access() {
     let setup = setup(vec![private()]).await;
     let Setup {
         server,
@@ -4234,18 +4234,18 @@ async fn an_exchange_sweeps_the_expired_tokens_of_its_access() {
     setup.exchange_ok(&[]).await;
     clock.advance(1);
     setup.exchange_ok(&[]).await;
-    let [others, _first, second] = &setup.tokens()[..] else {
+    let [_others, _first, second] = &setup.tokens()[..] else {
         panic!("{:?}", setup.tokens());
     };
 
-    // The first token ends now, and the second in 1 second.
+    // The first token of each project ends now, and the second in 1 second.
     clock.advance(15 * 60 - 1);
     setup.exchange_ok(&[]).await;
 
-    let [others_now, second_now, _third] = &setup.tokens()[..] else {
+    let [second_now, _third] = &setup.tokens()[..] else {
         panic!("{:?}", setup.tokens());
     };
-    assert_eq!((others_now, second_now), (others, second));
+    assert_eq!(second_now, second);
 }
 
 // Kills an exchange that no limit holds, a limit on the address that a token with no valid

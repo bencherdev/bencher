@@ -49,6 +49,10 @@ const UNUSED_TTL: chrono::Duration = chrono::Duration::days(7);
 #[cfg(feature = "plus")]
 const TOKEN_TTL: chrono::Duration = chrono::Duration::minutes(15);
 
+/// The most CI tokens that an exchange looks at for expired ones, which no index finds.
+#[cfg(feature = "plus")]
+const EXPIRED_BATCH: i64 = 64;
+
 /// The event whose token names a pull request in its ref.
 #[cfg(feature = "plus")]
 const PULL_REQUEST_EVENT: &str = "pull_request";
@@ -353,7 +357,7 @@ impl QueryCiAccess {
             }
             return Ok(Err(refusal));
         }
-        QueryCiToken::delete_expired(conn, access.id, now)?;
+        QueryCiToken::delete_expired(conn, now)?;
         let insert_token = InsertCiToken {
             ci_access_id: access.id,
             token_hash: CiTokenHash::from(token),
@@ -1148,14 +1152,18 @@ impl QueryCiToken {
         self.expiration.timestamp() <= now.timestamp()
     }
 
-    fn delete_expired(
-        conn: &mut DbConnection,
-        ci_access_id: CiAccessId,
-        now: DateTime,
-    ) -> QueryResult<usize> {
+    /// Delete the expired tokens of every access, of the [`EXPIRED_BATCH`] oldest ones. Each exchange
+    /// adds 1 and deletes more, so none of a backlog stays, and the writer is never held for long.
+    fn delete_expired(conn: &mut DbConnection, now: DateTime) -> QueryResult<usize> {
+        // Every token lives equally long, so the oldest ones expire first.
+        let oldest = diesel::alias!(schema::ci_token as oldest);
+        let batch = oldest
+            .order(oldest.field(schema::ci_token::id))
+            .limit(EXPIRED_BATCH)
+            .select(oldest.field(schema::ci_token::id));
         diesel::delete(
             schema::ci_token::table
-                .filter(schema::ci_token::ci_access_id.eq(ci_access_id))
+                .filter(schema::ci_token::id.eq_any(batch))
                 .filter(schema::ci_token::expiration.le(now)),
         )
         .execute(conn)
@@ -1192,8 +1200,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{
-        CiAccessId, CiGrant, CiTokenId, HeldBy, InsertCiAccess, InsertCiToken, OtherRepository,
-        OtherRepositoryHeld, QueryCiAccess, QueryCiToken, SetupRepository,
+        CiAccessId, CiGrant, CiTokenId, EXPIRED_BATCH, HeldBy, InsertCiAccess, InsertCiToken,
+        OtherRepository, OtherRepositoryHeld, QueryCiAccess, QueryCiToken, SetupRepository,
     };
     use crate::{
         macros::sql::last_insert_rowid,
@@ -1538,6 +1546,39 @@ mod tests {
         );
         let second = insert_token(&mut conn, access.id, &token, None);
         assert!(is_unique_violation(&second), "{second:?}");
+    }
+
+    // Kills a sweep that holds the writer for a whole backlog, one that leaves some of it for good, and
+    // one that takes a token which still works.
+    #[test]
+    fn a_backlog_of_expired_tokens_goes_in_batches() {
+        let (mut conn, project_id, grant) = setup();
+        let access = insert(&mut conn, project_id, &grant).unwrap();
+        let mut insert = |expiration: DateTime| {
+            diesel::insert_into(schema::ci_token::table)
+                .values(InsertCiToken {
+                    ci_access_id: access.id,
+                    token_hash: CiTokenHash::from(&CiToken::generate()),
+                    pull_request: None,
+                    created: seconds(1),
+                    expiration,
+                })
+                .execute(&mut conn)
+                .unwrap();
+        };
+        for _ in 0..=EXPIRED_BATCH {
+            insert(seconds(901));
+        }
+        insert(seconds(902));
+
+        let deleted =
+            [(); 3].map(|()| QueryCiToken::delete_expired(&mut conn, seconds(901)).unwrap());
+        assert_eq!(deleted, [usize::try_from(EXPIRED_BATCH).unwrap(), 1, 0]);
+        let left: Vec<DateTime> = schema::ci_token::table
+            .select(schema::ci_token::expiration)
+            .load(&mut conn)
+            .unwrap();
+        assert_eq!(left, [seconds(902)]);
     }
 
     // Kills a token that outlives its access, and an access that outlives its project.
