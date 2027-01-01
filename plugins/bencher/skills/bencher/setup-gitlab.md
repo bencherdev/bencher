@@ -6,6 +6,8 @@ GitLab signs in to Bencher with a key that the person makes. Tell the person to 
 
 Without `glab`, or if the page shows no command, the person adds it on GitLab, in the project's Settings, under CI/CD, Variables, with the key `BENCHER_API_KEY`. They mask it, and they leave Protect variable off: a merge request from a branch that is not protected gets no protected variable.
 
+GitLab runs the pipeline of a merge request from a fork in the fork's project, with no key. But a member can start one in this project. It runs the fork's own `.gitlab-ci.yml` with this project's variables, the key among them. Tell the person to read the fork's changes first.
+
 Do steps 1 to 6 of setup.md, and never go to `setup-ci-runner.md`. If the step `baseline` says that the merge makes the baseline, or if the image takes more than 15 minutes to build, write the image files of step 5 and leave step 6 out.
 
 If `bare_metal` is `null`, or if the benchmarks cannot run on Bare Metal, leave steps 5 and 6 out. In step 7, write the first job of each of the sections Target Branch and Merge Requests of https://bencher.dev/docs/guides/gitlab-ci-cd/. Put in your slug, your benchmark command, and your options. Give both jobs the same `image`, with the tools of your harness, and that name as `--testbed`.

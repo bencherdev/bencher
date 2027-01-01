@@ -10,8 +10,13 @@
 `Mask variable` のボックスをチェックし、`Protect variable` はオフのままにしてください。
 保護されていないブランチのマージリクエストパイプラインは、保護された変数を受け取りません。
 
+GitLabは、フォークからのマージリクエストのパイプラインを、このキーなしでフォーク側のプロジェクトで実行します。
+ただし、あなたのプロジェクトのメンバーは、[あなたのプロジェクトでそのパイプラインを開始する][gitlab parent project]ことができます。
+そのパイプラインは、フォークの`.gitlab-ci.yml`をあなたの変数で実行するため、先にフォークの変更を確認してください。
+
 [bencher init]: /ja/docs/reference/cli/init/
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /ja/docs/guides/claim/#project-api-key
 
 [target branch]: #ターゲットブランチ

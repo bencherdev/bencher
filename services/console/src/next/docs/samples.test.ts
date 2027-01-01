@@ -958,6 +958,44 @@ describe("the steps of a setup", () => {
 		);
 	});
 
+	// Kills a report whose lines GitLab runs as quick actions: whatever ran in the merge request's
+	// job can write the file, and the job that posts it has another token.
+	test("post no quick action of GitLab with a report", () => {
+		const text = skillText("ci.md").replaceAll(/\s+/g, " ");
+		const [, pattern = ""] =
+			/fails when `grep -q '([^']+)' report\.html` finds a line/.exec(text) ??
+			[];
+		const starts = new RegExp(pattern.replace("[[:space:]]", "\\s"), "m");
+		for (const report of [
+			"/close",
+			"<p>\n/label ~x\n</p>",
+			"<p>\n \t/merge",
+			"<p>\n\r/close",
+		]) {
+			expect(report).toMatch(starts);
+		}
+		for (const report of ["<td>/users</td>", "</table>\n<a href='/'>x</a>"]) {
+			expect(report).not.toMatch(starts);
+		}
+	});
+
+	// Kills a project whose members start the pipeline of a fork's merge request in it unread: that
+	// pipeline runs the fork's own `.gitlab-ci.yml` with the project's variables.
+	test("say what GitLab runs for a merge request from a fork", () => {
+		expect(skillText("setup-gitlab.md")).toMatch(
+			/fork's own `\.gitlab-ci\.yml` with this project's variables[^\n]* read the fork's changes first/,
+		);
+		for (const lang of Object.values(Language)) {
+			const intro = pages.find(({ file }) =>
+				file.endsWith(`/docs-how-to/gitlab-ci-cd/${lang}/intro.mdx`),
+			);
+			expect(intro?.text, lang).toContain(
+				"https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project",
+			);
+			expect(intro?.text, lang).toContain("`.gitlab-ci.yml`");
+		}
+	});
+
 	// Kills a file that grows until an agent loses its place in it.
 	test("stay short", () => {
 		for (const [file, limit] of Object.entries(STEPS)) {
