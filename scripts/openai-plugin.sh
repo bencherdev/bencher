@@ -34,6 +34,22 @@ open(dst, "w", encoding="utf-8", newline="").write(staged)
 ' "$OPENAI_DEMO_RECORDING_URL" plugin.json "$STAGE/plugin.json"
 fi
 
-zip -q -r -X "$ZIP" mcp.json skills assets -x '.*' '*/.*'
-(cd "$STAGE" && zip -q -X "$ZIP" plugin.json)
+# OpenAI reads how to sign in from `mcp.json`. The Agent Plugins schema refuses these settings, so only the ZIP has them
+python3 -I -c '
+import json, sys
+src, dst = sys.argv[1:]
+config = json.load(open(src, encoding="utf-8"))
+config["mcpServers"]["bencher"]["extensions"] = {"com.openai": {"auth": {
+    "type": "mixed",
+    "authorizationUrl": "https://api.bencher.dev/oauth/authorize",
+    "tokenUrl": "https://api.bencher.dev/oauth/token",
+    "client": {"mode": "cimd"},
+}}}
+with open(dst, "w", encoding="utf-8") as staged:
+    json.dump(config, staged, indent=2)
+    staged.write("\n")
+' mcp.json "$STAGE/mcp.json"
+
+cp -R skills assets "$STAGE"
+(cd "$STAGE" && zip -q -r -X "$ZIP" mcp.json skills assets plugin.json -x '.*' '*/.*')
 echo "$ZIP"
