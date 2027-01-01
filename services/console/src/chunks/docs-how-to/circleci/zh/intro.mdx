@@ -4,6 +4,10 @@
 - [Pull Requests][pull requests]
 
 在继续之前，请确保您已创建[项目 API 密钥][project api key]，并将其设置为名为 `BENCHER_API_KEY` 的项目环境变量！
+[`bencher init`][bencher init] 会创建项目。
+如果您的仓库不在 GitHub 上，项目的 Set up Bencher 页面会为您创建此密钥。
+对于 GitHub 上的仓库，请在项目的 `Settings` 中的 `Keys` 下创建密钥，
+因为 CI 访问权限仅在 GitHub Actions 中有效。
 导航到 `Your Project -> Project Settings -> Environment Variables -> Add Variable`。
 将变量命名为 `BENCHER_API_KEY`，并将值设置为您的项目 API 密钥。
 查看 [CircleCI 环境变量文档][circleci environment variables] 以获取完整概述。
@@ -15,6 +19,7 @@
 [circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
 [circleci contexts]: https://circleci.com/docs/guides/security/contexts/
 
+[bencher init]: /zh/docs/reference/cli/init/
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
 [project api key]: /zh/docs/guides/claim/#project-api-key
 

@@ -6,7 +6,7 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
 
 이 워크플로는 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 풀 리퀘스트 워크플로에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`와 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]의 어댑터 섹션에서 가져오고, 임계값 옵션은 같은 페이지의 풀 리퀘스트 워크플로에서 가져오세요.
 
 먼저 [기본 브랜치][base branch] 작업을 실행하세요.
 각 풀 리퀘스트는 같은 테스트베드에서 나온 기본 브랜치의 결과와 비교됩니다.
@@ -106,6 +106,7 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ko/docs/start/bare-metal/
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[base branch]: #기본-브랜치
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
 [key option]: /ko/docs/concepts/bencher-run/#--key-key
@@ -119,4 +120,3 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [harnesses]: /ko/docs/harnesses/
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
-[base branch]: #기본-브랜치

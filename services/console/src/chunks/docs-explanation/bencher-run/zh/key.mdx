@@ -14,6 +14,12 @@ API 密钥有两种：
   因此需要将 [`--project` 选项](#--project-project)设置为现有项目。
 
 如果 `--key` 选项和[已弃用的 `--token` 选项](#--token-token)都未指定，
-`bencher run` 会使用 CLI 通过 [`bencher auth login`](/zh/docs/reference/cli/auth/login/) 为该主机保存的登录信息（如果有）。
-否则，项目必须是 `unclaimed`（未认领）的。
+`bencher run` 会使用以下各项中它拥有的第一项：
+
+1. 在拥有 `id-token: write` 权限的 GitHub Actions 作业中，使用项目授予仓库的 [CI 访问权限](/zh/docs/guides/github-actions/)。
+2. CLI 通过 [`bencher init`](/zh/docs/reference/cli/init/) 或 [`bencher auth login`](/zh/docs/reference/cli/auth/login/) 为该主机保存的登录信息。
+
+拥有该权限但没有 CI 访问权限也没有登录信息的 GitHub Actions 作业会失败，并显示 [`ci_access_not_found`](/zh/docs/reference/errors/ci_access_not_found/)，
+除非项目是 `unclaimed`（未认领）的。
+任何其他没有凭证的运行都需要一个 `unclaimed`（未认领）的项目。
 与[已弃用的 `--token` 选项](#--token-token)冲突。

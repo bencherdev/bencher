@@ -6,7 +6,7 @@ In order to catch performance regression in Pull Requests, you will need to run 
 The below example should only be used for branches within the **same** repository.
 
 This pipeline benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the pull request workflow on [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, and the benchmark command from the section Adapter of [its harness page][harnesses], and the Threshold options from the pull request workflow there.
 
 Run [the Base Branch][base branch] job first.
 Each pull request is compared with the results of its base Branch on the same Testbed.

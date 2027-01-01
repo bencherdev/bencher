@@ -1,19 +1,24 @@
 ---
 title: "Con su agente"
-description: "Comience con el benchmarking continuo pidiendo a su agente de programación que agregue Bencher a su repositorio"
+description: "Pida a su agente de programación que configure Bencher para su repositorio, y fusione su pull request"
 heading: "Comience con su agente"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 Copie este prompt en su agente de programación, desde la raíz de su repositorio.
-Su agente instala Bencher, encuentra sus benchmarks y agrega Bencher a su CI.
+Su agente ejecuta [`bencher init`](/es/docs/reference/cli/init/), y usted aprueba la configuración en su navegador.
+Luego ejecuta sus benchmarks una vez en [Bare Metal](/es/docs/concepts/bare-metal/)
+y abre un pull request que Bencher ha comprobado. Usted lo fusiona.
 
-<Prompt />
+<SetupPrompt />
+
+En Bencher Self-Hosted, copie el prompt de `/console/setup` en su propia Bencher Console.
+Ese prompt nombra su servidor.
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencher está en el [directorio de conectores de Claude](https://claude.ai/direc
 Bencher también está en el [directorio de plugins de OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), para ChatGPT y Codex.
 Agregue Bencher e inicie sesión con su cuenta de Bencher cuando su agente se lo pida.
 Ambos se conectan solo a Bencher Cloud.
+Si todavía no tiene ningún Proyecto, la respuesta le dice cómo configurar uno.
 
 ## Otros agentes
 
-Agregue el servidor MCP de Bencher en `https://mcp.bencher.dev/mcp`
-y dirija a su agente a `https://bencher.dev/llms.txt`.
+Dirija a su agente a `https://bencher.dev/.well-known/agent-skills/bencher/setup.md`, que tiene todos los pasos.
+Para leer sus resultados sin una shell, agregue el servidor MCP de Bencher en `https://mcp.bencher.dev/mcp`.
 Vea [Agentes](/es/docs/agents/mcp-server/) para una visión completa.
 
 <br/>

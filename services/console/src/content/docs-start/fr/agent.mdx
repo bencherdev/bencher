@@ -1,19 +1,24 @@
 ---
 title: "Avec votre agent"
-description: "Démarrez avec le benchmarking continu en demandant à votre agent de code d'ajouter Bencher à votre dépôt"
+description: "Demandez à votre agent de code de configurer Bencher pour votre dépôt, puis fusionnez sa pull request"
 heading: "Démarrer avec votre agent"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 Copiez ce prompt dans votre agent de code, depuis la racine de votre dépôt.
-Votre agent installe Bencher, trouve vos benchmarks et ajoute Bencher à votre CI.
+Votre agent exécute [`bencher init`](/fr/docs/reference/cli/init/), et vous approuvez la configuration dans votre navigateur.
+Il exécute ensuite vos benchmarks une fois sur [Bare Metal](/fr/docs/concepts/bare-metal/),
+et ouvre une pull request que Bencher a vérifiée. Vous la fusionnez.
 
-<Prompt />
+<SetupPrompt />
+
+Avec Bencher Self-Hosted, copiez le prompt depuis `/console/setup` dans votre propre Bencher Console.
+Il nomme votre serveur.
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencher figure dans l'[annuaire des connecteurs Claude](https://claude.ai/direct
 Bencher figure aussi dans l'[annuaire des plugins OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), pour ChatGPT et Codex.
 Ajoutez Bencher, puis connectez-vous avec votre compte Bencher lorsque votre agent vous le demande.
 Les deux se connectent uniquement à Bencher Cloud.
+Si vous n'avez pas encore de Projet, la réponse vous indique comment en configurer un.
 
 ## Autres agents
 
-Ajoutez le serveur MCP Bencher à l'adresse `https://mcp.bencher.dev/mcp`,
-et indiquez à votre agent `https://bencher.dev/llms.txt`.
+Indiquez à votre agent `https://bencher.dev/.well-known/agent-skills/bencher/setup.md`, qui contient chaque étape.
+Pour lire vos résultats sans shell, ajoutez le serveur MCP Bencher à l'adresse `https://mcp.bencher.dev/mcp`.
 Consultez [Agents](/fr/docs/agents/mcp-server/) pour un aperçu complet.
 
 <br/>

@@ -1,19 +1,24 @@
 ---
 title: "에이전트와 함께"
-description: "코딩 에이전트에게 저장소에 Bencher를 추가하도록 요청하여 지속적 벤치마킹을 시작하세요"
+description: "코딩 에이전트에게 저장소에 Bencher를 설정하도록 요청하고, 에이전트의 풀 리퀘스트를 병합하세요"
 heading: "에이전트와 함께 시작하기"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 저장소의 루트에서 이 프롬프트를 코딩 에이전트에 복사하세요.
-에이전트가 Bencher를 설치하고, 벤치마크를 찾고, CI에 Bencher를 추가합니다.
+에이전트가 [`bencher init`](/ko/docs/reference/cli/init/)을 실행하고, 사용자는 브라우저에서 설정을 승인합니다.
+그런 다음 에이전트가 [베어 메탈](/ko/docs/concepts/bare-metal/)에서 벤치마크를 한 번 실행하고,
+Bencher가 검사한 풀 리퀘스트를 엽니다. 병합은 사용자가 합니다.
 
-<Prompt />
+<SetupPrompt />
+
+Bencher Self-Hosted에서는 자신의 Bencher Console에 있는 `/console/setup`에서 프롬프트를 복사하세요.
+그 프롬프트에는 사용자의 서버가 명시되어 있습니다.
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencher는 claude.ai, Claude Desktop, Claude Mobile, Claude Code에서 사용하
 Bencher는 ChatGPT와 Codex에서 사용하는 [OpenAI 플러그인 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e)에도 등록되어 있습니다.
 Bencher를 추가하고, 에이전트가 요청하면 Bencher 계정으로 로그인하세요.
 둘 다 Bencher Cloud에만 연결됩니다.
+아직 프로젝트가 없다면, 답변에서 프로젝트를 설정하는 방법을 알려 줍니다.
 
 ## 기타 에이전트
 
-`https://mcp.bencher.dev/mcp`에서 Bencher MCP 서버를 추가하고,
-에이전트가 `https://bencher.dev/llms.txt`를 참조하도록 하세요.
+에이전트가 모든 단계가 담긴 `https://bencher.dev/.well-known/agent-skills/bencher/setup.md`를 참조하도록 하세요.
+셸 없이 결과를 읽으려면 `https://mcp.bencher.dev/mcp`에서 Bencher MCP 서버를 추가하세요.
 전체 개요는 [에이전트](/ko/docs/agents/mcp-server/)를 참조하십시오.
 
 <br/>

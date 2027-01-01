@@ -4,5 +4,7 @@
 - On the base branch's run, set a changepoint model: `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`. It needs all of these, `--threshold-measure` (such as `latency`), and `--threshold-metric` (a metric of that measure, such as `median`), and none of them has a default. Where a smaller value is worse, use `--threshold-lower-boundary` in place of the upper one.
 - Each pull request run needs `--start-point <base branch>`, `--start-point-reset`, and its own percentage threshold with the same measure and metric and `--threshold-max-sample-size 1`. Do not clone thresholds with `--start-point-clone-thresholds`.
 - A detached Bare Metal run (`--detach`) also needs `--github-actions` to post to the pull request.
-- On a person's machine, `bencher auth login` signs the CLI in. CI uses an API key.
+- To set up a repository, run `bencher init` in it and follow `/.well-known/agent-skills/bencher/setup.md` on this site. It signs the CLI in: a person approves in the browser. `bencher auth login` only signs in.
+- GitHub Actions needs no API key. The project gives the repository CI access, and the job that runs `bencher` has `id-token: write` and never runs the repository's code. Any other CI uses `BENCHER_API_KEY`.
+- `bencher auth docker --project <project>` signs Docker in to the image registry, with no key as the password.
 - `bencher --version` prints the installed CLI, and the install script installs the current one. Do not pin a version from memory.

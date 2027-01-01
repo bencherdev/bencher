@@ -15,6 +15,12 @@
   поэтому требуется, чтобы [опция `--project`](#--project-project) была установлена в существующий Проект.
 
 Если не заданы ни опция `--key`, ни [устаревшая опция `--token`](#--token-token),
-то `bencher run` использует вход CLI для этого хоста из [`bencher auth login`](/ru/docs/reference/cli/auth/login/), если он есть.
-Иначе Проект должен быть `unclaimed`.
+то `bencher run` использует первое из следующего, что у него есть:
+
+1. В задании GitHub Actions с разрешением `id-token: write` это [доступ CI](/ru/docs/guides/github-actions/), который Проект дает репозиторию.
+2. Вход CLI для этого хоста из [`bencher init`](/ru/docs/reference/cli/init/) или [`bencher auth login`](/ru/docs/reference/cli/auth/login/).
+
+Задание GitHub Actions с этим разрешением, без доступа CI и без входа завершается с ошибкой [`ci_access_not_found`](/ru/docs/reference/errors/ci_access_not_found/),
+если только Проект не `unclaimed`.
+Для любого другого запуска без учетных данных нужен Проект `unclaimed`.
 Конфликтует с [устаревшей опцией `--token`](#--token-token).

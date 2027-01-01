@@ -7,7 +7,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
 
 이 파이프라인은 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 풀 리퀘스트 워크플로에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`와 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]의 어댑터 섹션에서 가져오고, 임계값 옵션은 같은 페이지의 풀 리퀘스트 워크플로에서 가져오세요.
 
 먼저 [타겟 브랜치][target branch] 작업을 실행하세요.
 각 병합 요청은 같은 테스트베드에서 나온 타겟 브랜치의 결과와 비교됩니다.
@@ -19,7 +19,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
    (예: `.gitlab-ci.yml`)
 2. GitLab CI/CD 작업 생성.
    (예: `benchmark_mr_branch`)
-3. 파이프라인이 `merge_request_event`에 의해 트리거될 경우 실행.
+3. 파이프라인이 `merge_request_event`에 의해 트리거될 경우(`if`) 실행.
    두 번째 조건은 포크에서 온 MR을 제외합니다. 포크의 브랜치가 `main`처럼 자신의 브랜치와 같은 이름일 수 있기 때문입니다.
    전체 개요는 [GitLab CI/CD `rules` 문서][gitlab ci cd rules]와 [GitLab CI/CD 사전 정의 변수 문서][gitlab ci cd redefined variables]를 참조하세요.
    (예: `rules: if: ...`)
@@ -103,6 +103,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ko/docs/start/bare-metal/
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[target branch]: #타겟-브랜치
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
 [key option]: /ko/docs/concepts/bencher-run/#--key-key
@@ -118,4 +119,3 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [harnesses]: /ko/docs/harnesses/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
-[target branch]: #타겟-브랜치

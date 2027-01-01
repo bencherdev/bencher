@@ -4,6 +4,9 @@
 - [プルリクエスト][pull requests]
 
 続行する前に、[プロジェクトAPIキー][project api key]を作成し、`BENCHER_API_KEY`という名前のプロジェクト環境変数として設定してください！
+[`bencher init`][bencher init]は、プロジェクトを作成します。
+リポジトリがGitHubにない場合は、プロジェクトのセットアップページがこのキーを作成します。
+CIアクセスはGitHub Actionsでのみ機能するため、GitHubにあるリポジトリの場合は、プロジェクトの`Settings`の`Keys`でキーを作成してください。
 `Your Project -> Project Settings -> Environment Variables -> Add Variable`に移動します。
 変数名を`BENCHER_API_KEY`とし、値にプロジェクトAPIキーを設定します。
 詳細については、[CircleCIの環境変数ドキュメンテーション][circleci environment variables]をご覧ください。
@@ -15,6 +18,7 @@
 [circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
 [circleci contexts]: https://circleci.com/docs/guides/security/contexts/
 
+[bencher init]: /ja/docs/reference/cli/init/
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
 [project api key]: /ja/docs/guides/claim/#project-api-key
 

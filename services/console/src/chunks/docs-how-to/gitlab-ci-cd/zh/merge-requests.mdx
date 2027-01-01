@@ -7,7 +7,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 下面的例子应该仅用于**相同**存储库内的分支。
 
 此流水线使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的拉取请求工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]的“适配器”部分获取 `--adapter` 和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。阈值选项请从该页面上的拉取请求工作流中获取。
 
 请先运行[目标分支][target branch]的作业。
 每个合并请求都会与其目标分支在同一测试平台上的结果进行比较。
@@ -105,6 +105,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /zh/docs/start/bare-metal/
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
+[target branch]: #目标分支
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
 [key option]: /zh/docs/concepts/bencher-run/#--key-key
@@ -120,4 +121,3 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [harnesses]: /zh/docs/harnesses/
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
-[target branch]: #目标分支

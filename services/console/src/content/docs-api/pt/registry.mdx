@@ -1,7 +1,7 @@
 ---
 title: "Registro"
 description: "O registro OCI do Bencher para as imagens bare metal de um projeto"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-31T16:00:00Z"
 ---
 
 O Bencher tem o seu próprio registro OCI.
@@ -49,7 +49,16 @@ Em cada caminho, `<name>` é um repositório, como `my-project` ou `my-project/c
 
 ## Autenticação
 
-Faça login com `docker login` e uma chave de API do Bencher como senha.
+Faça o login do Docker com [`bencher auth docker`](/pt/docs/reference/cli/auth/docker/):
+
+```bash
+bencher auth docker --project my-project
+```
+
+O comando usa uma chave de API, o acesso de CI de um job do GitHub Actions ou o login da CLI,
+e dá ao Docker uma senha que dura 30 minutos e que só permite enviar para este projeto.
+
+Sem a CLI, faça login com `docker login` e uma chave de API do Bencher como senha.
 O Docker a troca por um token de curta duração em `/v0/auth/oci/token`, e renova o token conforme precisa.
 
 Com uma chave de API de usuário (`bencher_user_*`), o nome de usuário é o seu e-mail:

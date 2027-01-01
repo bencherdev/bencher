@@ -1,19 +1,24 @@
 ---
 title: "エージェントで始める"
-description: "コーディングエージェントにBencherをリポジトリへ追加してもらい、継続的ベンチマーキングを始めます"
+description: "コーディングエージェントにリポジトリへのBencherのセットアップを依頼し、そのプルリクエストをマージします"
 heading: "エージェントで始める"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 リポジトリのルートから、このプロンプトをコーディングエージェントにコピーしてください。
-エージェントがBencherをインストールし、ベンチマークを見つけ、CIにBencherを追加します。
+エージェントが[`bencher init`](/ja/docs/reference/cli/init/)を実行し、あなたがブラウザでセットアップを承認します。
+次にエージェントが[ベアメタル](/ja/docs/concepts/bare-metal/)でベンチマークを1回実行し、
+Bencherがチェックしたプルリクエストを作成します。それをマージするのはあなたです。
 
-<Prompt />
+<SetupPrompt />
+
+Bencher Self-Hostedでは、ご自身のBencher Consoleの`/console/setup`からプロンプトをコピーします。
+そのプロンプトには、あなたのサーバーが記載されています。
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencherは、claude.ai、Claude Desktop、Claude Mobile、Claude Codeで使え�
 Bencherは、ChatGPTとCodexで使える[OpenAIプラグインディレクトリ](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e)にも掲載されています。
 Bencherを追加し、エージェントに求められたらBencherアカウントでサインインします。
 どちらもBencher Cloudにのみ接続します。
+プロジェクトがまだない場合は、回答でセットアップの方法が示されます。
 
 ## その他のエージェント
 
-`https://mcp.bencher.dev/mcp`でBencher MCPサーバーを追加し、
-エージェントに`https://bencher.dev/llms.txt`を参照させます。
+エージェントに`https://bencher.dev/.well-known/agent-skills/bencher/setup.md`を参照させます。そこにすべてのステップがあります。
+シェルなしで結果を読むには、`https://mcp.bencher.dev/mcp`でBencher MCPサーバーを追加します。
 詳細については、[エージェント](/ja/docs/agents/mcp-server/)をご覧ください。
 
 <br/>

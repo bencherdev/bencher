@@ -1,19 +1,24 @@
 ---
 title: "С вашим агентом"
-description: "Начните непрерывный бенчмаркинг, попросив вашего агента для программирования добавить Bencher в ваш репозиторий"
+description: "Попросите вашего агента для программирования настроить Bencher для вашего репозитория и выполните слияние его pull request"
 heading: "Начните работу с вашим агентом"
 published: "2026-12-18T20:00:00Z"
-modified: "2026-12-23T19:11:00Z"
+modified: "2026-12-31T16:00:00Z"
 sortOrder: 0
 ---
 
-import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import SetupPrompt from "../../../next/docs/SetupPrompt.astro";
 import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
 
 Скопируйте этот промпт в вашего агента для программирования из корня вашего репозитория.
-Ваш агент установит Bencher, найдет ваши бенчмарки и добавит Bencher в ваш CI.
+Ваш агент запустит [`bencher init`](/ru/docs/reference/cli/init/), а вы одобрите настройку в браузере.
+Затем он один раз запустит ваши бенчмарки на [Bare Metal](/ru/docs/concepts/bare-metal/)
+и откроет pull request, который Bencher уже проверил. Слияние выполняете вы.
 
-<Prompt />
+<SetupPrompt />
+
+В Bencher Self-Hosted скопируйте промпт со страницы `/console/setup` в вашей собственной Bencher Console.
+В нем указан ваш сервер.
 
 ## Claude Code
 
@@ -30,11 +35,12 @@ Bencher есть в [каталоге коннекторов Claude](https://cla
 Bencher также есть в [каталоге плагинов OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e) для ChatGPT и Codex.
 Добавьте Bencher и войдите с помощью своей учётной записи Bencher, когда ваш агент попросит.
 Оба подключаются только к Bencher Cloud.
+Если у вас еще нет Проекта, ответ подскажет, как его настроить.
 
 ## Другие агенты
 
-Добавьте MCP-сервер Bencher по адресу `https://mcp.bencher.dev/mcp`
-и укажите вашему агенту `https://bencher.dev/llms.txt`.
+Укажите вашему агенту `https://bencher.dev/.well-known/agent-skills/bencher/setup.md`, где описан каждый шаг.
+Чтобы читать результаты без командной оболочки, добавьте MCP-сервер Bencher по адресу `https://mcp.bencher.dev/mcp`.
 Смотрите [Агенты](/ru/docs/agents/mcp-server/) для полного обзора.
 
 <br/>

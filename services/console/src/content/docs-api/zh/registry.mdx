@@ -1,7 +1,7 @@
 ---
 title: "镜像仓库"
 description: "用于项目裸机镜像的 Bencher OCI 镜像仓库"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-31T16:00:00Z"
 ---
 
 Bencher 拥有自己的 OCI 镜像仓库。
@@ -49,7 +49,16 @@ Bencher 拥有自己的 OCI 镜像仓库。
 
 ## 身份验证
 
-使用 `docker login` 登录，并以 Bencher API 密钥作为密码。
+使用 [`bencher auth docker`](/zh/docs/reference/cli/auth/docker/) 让 Docker 登录：
+
+```bash
+bencher auth docker --project my-project
+```
+
+它使用 API 密钥、GitHub Actions 作业的 CI 访问权限或 CLI 的登录信息，
+并为 Docker 提供一个有效期为 30 分钟且只能推送到此项目的密码。
+
+如果不使用 CLI，请使用 `docker login` 登录，并以 Bencher API 密钥作为密码。
 Docker 会在 `/v0/auth/oci/token` 将其换成一个短期令牌，并按需续期该令牌。
 
 使用用户 API 密钥（`bencher_user_*`）时，用户名是你的电子邮件：

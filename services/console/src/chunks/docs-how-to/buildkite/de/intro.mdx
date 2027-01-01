@@ -4,6 +4,10 @@ Je nach Anwendungsfall können Sie [Continuous Benchmarking][continuous benchmar
 - [Pull Requests][pull requests]
 
 Stellen Sie sicher, dass Sie einen [Projekt-API-Schlüssel][project api key] erstellt und ihn als [Buildkite-Secret][buildkite secrets] mit dem Namen `BENCHER_API_KEY` gespeichert haben, bevor Sie fortfahren!
+[`bencher init`][bencher init] erstellt das Projekt.
+Wenn Ihr Repository nicht auf GitHub liegt, erstellt die Einrichtungsseite des Projekts diesen Schlüssel für Sie.
+Für ein Repository auf GitHub erstellen Sie den Schlüssel in den `Settings` des Projekts unter `Keys`,
+da CI-Zugriff nur in GitHub Actions funktioniert.
 Navigieren Sie zu `Agents -> Your Cluster -> Secrets -> New Secret`.
 Setzen Sie den Schlüssel auf `BENCHER_API_KEY` und den Wert auf Ihren Projekt-API-Schlüssel.
 Jeder der folgenden Steps liest das Secret mit `buildkite-agent secret get BENCHER_API_KEY`,
@@ -15,6 +19,7 @@ Entfernen Sie dann die Zeile mit `buildkite-agent secret get` aus jedem Step.
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 [buildkite hooks]: https://buildkite.com/docs/agent/hooks
 
+[bencher init]: /de/docs/reference/cli/init/
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 [project api key]: /de/docs/guides/claim/#project-api-key
 

@@ -5,6 +5,10 @@ Depending on your use case, you can set up [Continuous Benchmarking][continuous 
 
 Make sure you have created a [project API key][project api key]
 and set it as a project environment variable named `BENCHER_API_KEY` before continuing on!
+[`bencher init`][bencher init] makes the Project.
+If your repository is not on GitHub, its setup page creates this key for you.
+For a repository on GitHub, create the key in the Project's `Settings`, under `Keys`,
+because CI access works only in GitHub Actions.
 Navigate to `Your Project -> Project Settings -> Environment Variables -> Add Variable`.
 Name the variable `BENCHER_API_KEY` and set the value to your project API key.
 See the [CircleCI environment variables documentation][circleci environment variables] for a full overview.
@@ -16,6 +20,7 @@ Then set `context` to the name of that context for each job in your workflow.
 [circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
 [circleci contexts]: https://circleci.com/docs/guides/security/contexts/
 
+[bencher init]: /docs/reference/cli/init/
 [continuous benchmarking]: /docs/concepts/continuous-benchmarking/
 [project api key]: /docs/guides/claim/#project-api-key
 

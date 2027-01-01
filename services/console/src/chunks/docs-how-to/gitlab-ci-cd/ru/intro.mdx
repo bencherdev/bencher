@@ -5,11 +5,13 @@
 
 Убедитесь, что вы создали [ключ API проекта][project api key]
 и задали его как переменную с маской под именем `BENCHER_API_KEY` перед тем, как продолжить!
+[`bencher init`][bencher init] создает Проект, а его страница Set up Bencher создает этот ключ за вас.
 Перейдите в `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 Ключ переменной должен быть `BENCHER_API_KEY`, а значение переменной должно быть вашим ключом API проекта.
 Отметьте поле `Mask variable`, а `Protect variable` оставьте выключенным:
 конвейеры мерж-реквестов из незащищенных веток не получают защищенную переменную.
 
+[bencher init]: /ru/docs/reference/cli/init/
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
 [project api key]: /ru/docs/guides/claim/#project-api-key
 

@@ -7,7 +7,7 @@ Um alicerce do [Benchmarking Estatístico Contínuo][statistical continuous benc
 Essa linha de base histórica pode então ser usada para detectar regressões de desempenho nos Pull Requests.
 
 Este workflow executa benchmarks com o [Criterion][criterion].
-Com outro harness de benchmark, copie o `--adapter`, a opção `--file`, `--file-size` ou `--build-time`, se houver, as opções de Limiar e o comando de benchmark do workflow do Branch base na [página desse harness][harnesses].
+Com outro harness de benchmark, copie o `--adapter`, a opção `--file`, `--file-size` ou `--build-time`, se houver, e o comando de benchmark da seção Adaptador da [página desse harness][harnesses], e as opções de Limiar do workflow do Branch base dessa mesma página.
 
 A execução também coloca um [modelo de changepoint][changepoint detection] no Branch base, que encontra os saltos que nenhuma verificação de pull request viu.
 Um modelo de changepoint precisa da [versão 1 do BMF][bmf versions].

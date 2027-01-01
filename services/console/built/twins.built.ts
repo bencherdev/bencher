@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { MAX_SECTION, links, twins } from "../e2e/docs";
+import { BENCHER_CLOUD } from "../src/next/docs/html";
+import { setupPrompt } from "../src/next/setup/prompt";
 import { anchorsIn, reader } from "./reader";
 import {
 	LOCALES,
@@ -12,6 +14,9 @@ import {
 	read,
 	sitemapPages,
 } from "./site";
+
+// The prompt needs none of what the console's own pages do, which draw in a browser alone.
+vi.mock("../src/next/project", () => ({}));
 
 /** The Markdown of each section that the search finds, by its URL. */
 const sectionsOf = (lang: string) => {
@@ -340,5 +345,17 @@ test("each harness says whether its workflows need an API key", () => {
 			);
 		});
 		expect(faults, lang).toEqual([]);
+	}
+});
+
+// Kills an agent page whose prompt is not the one that the setup page gives, in a locale or in a twin.
+test("the agent page has the prompt of the setup page", () => {
+	const prompt = setupPrompt({ api: undefined, console: BENCHER_CLOUD });
+	const pages = sitemapPages().filter((path) =>
+		/^\/(?:[a-z]{2}\/)?docs\/start\/agent\/$/.test(path),
+	);
+	expect(pages).toHaveLength(9);
+	for (const path of pages) {
+		expect(read(twins(path)[0]), path).toContain(`\n${prompt}\n`);
 	}
 });

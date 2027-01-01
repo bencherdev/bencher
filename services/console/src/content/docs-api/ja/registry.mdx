@@ -1,7 +1,7 @@
 ---
 title: "レジストリ"
 description: "プロジェクトのベアメタルイメージのためのBencher OCIレジストリ"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-31T16:00:00Z"
 ---
 
 Bencherは独自のOCIレジストリを持っています。
@@ -49,7 +49,16 @@ Bencher Cloudでは、レジストリは`registry.bencher.dev`にあります。
 
 ## 認証
 
-`docker login`で、パスワードとしてBencherのAPIキーを使用してログインします。
+[`bencher auth docker`](/ja/docs/reference/cli/auth/docker/)でDockerをサインインさせます:
+
+```bash
+bencher auth docker --project my-project
+```
+
+このコマンドは、APIキー、GitHub ActionsジョブのCIアクセス、またはCLIのサインインを使用し、
+30分間有効で、このプロジェクトにのみプッシュできるパスワードをDockerに渡します。
+
+CLIを使わない場合は、`docker login`で、パスワードとしてBencherのAPIキーを使用してログインします。
 Dockerは`/v0/auth/oci/token`でそれを短期間有効なトークンと交換し、必要に応じてトークンを更新します。
 
 ユーザーのAPIキー (`bencher_user_*`) を使う場合、ユーザー名はあなたのメールアドレスです:

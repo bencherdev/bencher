@@ -6,7 +6,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
 这个历史基线可以用于检测 Pull Request 中的性能回归。
 
 此工作流使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的基础分支工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]的“适配器”部分获取 `--adapter` 和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。阈值选项请从该页面上的基础分支工作流中获取。
 
 这次运行还会在基础分支上设置一个[变点模型][changepoint detection]，它会找到任何拉取请求检查都没有看到的阶跃。
 变点模型需要 [BMF 版本 1][bmf versions]。

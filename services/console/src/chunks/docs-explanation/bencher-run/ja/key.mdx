@@ -14,6 +14,12 @@ APIキーには 2 種類あります:
   [`--project` オプション](#--project-project)を既存の Project に設定する必要があります。
 
 `--key` オプションと[非推奨の `--token` オプション](#--token-token)のどちらも指定されていない場合、
-`bencher run` は [`bencher auth login`](/ja/docs/reference/cli/auth/login/) によるそのホストの CLI のサインインがあれば、それを使用します。
-サインインがない場合、プロジェクトは `unclaimed` でなければなりません。
+`bencher run` は次のうち最初に見つかったものを使用します:
+
+1. `id-token: write` 権限を持つ GitHub Actions のジョブでは、プロジェクトがリポジトリに付与する[CIアクセス](/ja/docs/guides/github-actions/)。
+2. [`bencher init`](/ja/docs/reference/cli/init/) または [`bencher auth login`](/ja/docs/reference/cli/auth/login/) による、そのホストの CLI のサインイン。
+
+この権限を持ち、CIアクセスもサインインもない GitHub Actions のジョブは、プロジェクトが `unclaimed` でない限り、
+[`ci_access_not_found`](/ja/docs/reference/errors/ci_access_not_found/) で失敗します。
+認証情報のないその他の実行には、`unclaimed` のプロジェクトが必要です。
 [非推奨の `--token` オプション](#--token-token)と競合します。

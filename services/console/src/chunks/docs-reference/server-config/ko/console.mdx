@@ -4,6 +4,9 @@
 | :---: | :---------------------------: | :---------------------: | :---: | :----------------------------------------: |
 |  url  | `"https://bencher.example.com"` | `"http://localhost:3000"` |  예   | [Bencher Console 호스트](/ko/docs/reference/console-config/)의 URL을 지정합니다. |
 
+[GitHub Actions의 CI 액세스](/ko/docs/guides/github-actions/)를 사용하려면 `url`이 Console의 실제 주소여야 하며, 각 서버에는 고유한 `url`이 필요합니다.
+`localhost`나 다른 루프백 주소를 사용하면 API 서버는 어떤 저장소에도 CI 액세스를 부여하지 않습니다.
+
 `INTERNAL_CONSOLE_URL` 환경 변수는 API 서버 자신이 `url`이 아닌 다른 주소로 Console에 접근할 때의 주소입니다.
 API 서버는 [Bencher MCP](/ko/docs/agents/mcp-server/#문서-도구)를 위해 그곳에서 문서를 읽으며, 답변의 모든 링크는 여전히 `url`로 시작합니다.
 [Docker Compose](/ko/docs/reference/bencher-compose/)는 이를 두 서버가 공유하는 Docker 네트워크의 Console 컨테이너인 `http://bencher_console:3000`으로 설정하며, `bencher up`도 같게 설정합니다.

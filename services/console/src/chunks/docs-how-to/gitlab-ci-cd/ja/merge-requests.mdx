@@ -7,7 +7,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 以下の例は、**同じ** リポジトリ内のブランチにのみ使用してください。
 
 このパイプラインは[Criterion][criterion]でベンチマークを実行します。
-別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]にあるプルリクエストのワークフローのものに置き換えてください。
+別のベンチマークハーネスを使用する場合は、`--adapter`、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]の「アダプター」セクションのものに置き換え、しきい値のオプションを、同じページにあるプルリクエストのワークフローのものに置き換えてください。
 
 まず[ターゲットブランチ][target branch]のジョブを実行してください。
 各マージリクエストは、同じテストベッドでのターゲットブランチの結果と比較されます。
@@ -19,7 +19,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    （例: `.gitlab-ci.yml`）
 2. GitLab CI/CD ジョブを作成します。
    （例: `benchmark_mr_branch`）
-3. パイプラインが `merge_request_event` によってトリガーされた場合に実行します。
+3. パイプラインが `merge_request_event` によってトリガーされた場合（`if`）に実行します。
    2つ目の条件は、フォークからのMRを除外します。フォークのブランチは、`main`のように、自分のブランチと同じ名前のことがあるためです。
    [GitLab CI/CD `rules` ドキュメント][gitlab ci cd rules] と [GitLab CI/CD 定義済み変数ドキュメント][gitlab ci cd redefined variables] を参照して、全体像を確認してください。
    （例: `rules: if: ...`）
@@ -103,6 +103,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ja/docs/start/bare-metal/
 [choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
+[target branch]: #ターゲットブランチ
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
 [key option]: /ja/docs/concepts/bencher-run/#--key-key
@@ -118,4 +119,3 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [harnesses]: /ja/docs/harnesses/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
-[target branch]: #ターゲットブランチ

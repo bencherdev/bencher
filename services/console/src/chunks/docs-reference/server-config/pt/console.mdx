@@ -4,6 +4,9 @@
 | :---: | :---------------------------: | :---------------------: | :---------: | :------------------------------------------------: |
 |  url  | `"https://bencher.example.com"` | `"http://localhost:3000"` |     Sim     | Indica a URL do [host do Bencher Console](/pt/docs/reference/console-config/). |
 
+Para o [acesso de CI no GitHub Actions](/pt/docs/guides/github-actions/), `url` precisa ser o endereço real do Console, e cada servidor precisa de uma `url` própria.
+Com `localhost` ou outro endereço de loopback, o servidor de API não dá acesso de CI a nenhum repositório.
+
 A variável de ambiente `INTERNAL_CONSOLE_URL` é o endereço em que o próprio servidor de API alcança o seu Console, quando não é `url`.
 O servidor de API lê ali a documentação para o [Bencher MCP](/pt/docs/agents/mcp-server/#ferramentas-de-documentação), e cada link de uma resposta continua começando com `url`.
 O [Docker Compose](/pt/docs/reference/bencher-compose/) a define como `http://bencher_console:3000`, o contêiner do Console na rede Docker que os dois compartilham, assim como o `bencher up`.

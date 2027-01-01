@@ -6,7 +6,7 @@ import TargetBranchCode from "../target-branch-code.mdx";
 この履歴ベースラインを使用して、マージリクエストにおけるパフォーマンスの低下を検出できます。
 
 このパイプラインは[Criterion][criterion]でベンチマークを実行します。
-別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]にあるベースブランチのワークフローのものに置き換えてください。
+別のベンチマークハーネスを使用する場合は、`--adapter`、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]の「アダプター」セクションのものに置き換え、しきい値のオプションを、同じページにあるベースブランチのワークフローのものに置き換えてください。
 
 この実行は、ターゲットブランチに[チェンジポイントモデル][changepoint detection]も設定します。これは、どのマージリクエストのチェックも見なかったステップを見つけます。
 チェンジポイントモデルには[BMFバージョン1][bmf versions]が必要です。
@@ -21,7 +21,7 @@ import TargetBranchCode from "../target-branch-code.mdx";
    (例: `.gitlab-ci.yml`)
 2. GitLab CI/CDジョブを作成します。
    (例: `benchmark_target_branch`)
-3. パイプラインが`main`ブランチへの`push`によってトリガーされた場合にのみ実行します。
+3. パイプラインが`main`ブランチへの`push`によってトリガーされた場合（`if`）にのみ実行します。
    詳細については、[GitLab CI/CDの`rules`ドキュメンテーション][gitlab ci cd rules]と[GitLab CI/CDのあらかじめ定義された変数のドキュメンテーション][gitlab ci cd redefined variables]をご覧ください。
    (例: `rules: if: ...`)
 4. ジョブが実行される`image`を設定します。
