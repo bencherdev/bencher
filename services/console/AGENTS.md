@@ -453,14 +453,10 @@ Both deploy jobs also stop before the deploy when the Worker has no
 honors no session that a relay without the secret passes on. A new environment
 needs the secret, and its Worker, before its first deploy from CI.
 
-The binding `EXPLORE` in `wrangler.jsonc` has no ID: the first production deploy
-makes the Workers KV namespace `console-explore`, and each later one keeps it.
-So `CLOUDFLARE_API_TOKEN` needs Workers KV Storage Edit, or that first deploy
-fails. A deploy finds the namespace by the binding of the one before it. When that
-one has none, since it was of a commit from before the binding, or since the first
-deploy made the namespace and then failed, each deploy fails, as the name is
-taken. Once the namespace is there, put its ID in the binding in `wrangler.jsonc`,
-and neither can happen.
+The binding `EXPLORE` in `wrangler.jsonc` has the ID of the Workers KV namespace
+`console-explore`, so that no deploy needs the binding of the one before it.
+Without the ID, Wrangler takes the namespace from the binding of the deploy
+before, and tries to make a new one where that deploy has no such binding.
 
 `<name>Runtime.ts` is a module's version for Node, and `<name>Runtime.cloudflare.ts`
 beside it the Worker's, which `src/next/build/runtime.mjs` lists and puts in its

@@ -7,10 +7,7 @@ export interface Store {
 	write: (text: string) => Promise<void>;
 }
 
-/**
- * The name that Wrangler gives the namespace of the binding `EXPLORE` when the
- * first deploy of the Worker `console` makes it (`wrangler.jsonc`).
- */
+/** The name of the namespace whose ID the binding `EXPLORE` has (`wrangler.jsonc`). */
 const NAMESPACE = "console-explore";
 
 /** The Workers KV namespace that Bencher Cloud's page reads. */
@@ -34,9 +31,7 @@ export const cloudStore = ({
 		}>(fetch, `${namespaces}?per_page=100&order=title`, request);
 		const found = result.find(({ title }) => title === NAMESPACE);
 		if (!found) {
-			throw new Unread(
-				`Workers KV has no namespace ${NAMESPACE}: the first production deploy of the console makes it`,
-			);
+			throw new Unread(`Workers KV has no namespace ${NAMESPACE}`);
 		}
 		return `${namespaces}/${found.id}/values/${DOCUMENT_KEY}`;
 	};
