@@ -201,7 +201,7 @@ export const useRowStatus = (page: RowPage) => {
 		});
 		setInFlight(inFlight() + 1);
 		try {
-			const changed = await updateAlerts(api, slug(), {
+			const changed = await updateAlerts(api, client, slug(), {
 				status: status as JsonUpdateAlerts["status"],
 				alerts: [line.key],
 			});

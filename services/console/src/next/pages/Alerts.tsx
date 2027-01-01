@@ -376,7 +376,7 @@ const Alerts = () => {
 			setGuesses(rest);
 		};
 		try {
-			const changed = await updateAlerts(api, slug(), body);
+			const changed = await updateAlerts(api, client, slug(), body);
 			const moved = status === "dismissed" ? -changed : changed;
 			const partial = changed < lines.length;
 			holdFocus(() => {

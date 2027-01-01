@@ -1,4 +1,8 @@
-import { QueryClient, QueryObserver } from "@tanstack/solid-query";
+import {
+	QueryClient,
+	QueryObserver,
+	onlineManager,
+} from "@tanstack/solid-query";
 import { afterEach, expect, test } from "vitest";
 import type {
 	JsonAlert,
@@ -282,6 +286,39 @@ test("marks every view of the project's alerts stale, and nothing else", async (
 	expect(fresh.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
 		fresh.map(() => false),
 	);
+});
+
+// Kills a change the client does not count while it is unanswered, which
+// leaves what the browser saves meanwhile fresh, one that counts for good once
+// it is refused, and one that waits for the network to come back.
+test("a change is a mutation until the API answers or refuses it", async () => {
+	const client = new QueryClient();
+	const answers: PromiseWithResolvers<unknown>[] = [];
+	const held: Api = {
+		get: () => new Promise(() => {}),
+		send: async <T>() => {
+			const answer = Promise.withResolvers<unknown>();
+			answers.push(answer);
+			return { data: (await answer.promise) as T, headers: new Headers() };
+		},
+	};
+	const change = () =>
+		sendChange(held, client, "hashbrown", ALERT, "dismissed");
+	onlineManager.setOnline(false);
+	try {
+		const taken = change();
+		const refused = change().catch(() => "refused");
+		expect(client.isMutating()).toBe(2);
+		await expect.poll(() => answers.length).toBe(2);
+		answers[0]?.resolve({ changed: 1 });
+		expect(await taken).toBe(1);
+		expect(client.isMutating()).toBe(1);
+		answers[1]?.reject(new Error("no"));
+		expect(await refused).toBe("refused");
+		expect(client.isMutating()).toBe(0);
+	} finally {
+		onlineManager.setOnline(true);
+	}
 });
 
 // Kills writing a change the API did not make.
