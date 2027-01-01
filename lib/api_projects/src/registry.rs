@@ -8,7 +8,11 @@ use bencher_schema::{
     context::ApiContext,
     error::with_token_hint,
     model::{
-        project::{QueryProject, registry},
+        project::{
+            QueryProject,
+            project_setup::{QueryProjectSetup, SetupSender},
+            registry,
+        },
         user::actor::{ApiActor, PubCiBearerToken},
     },
 };
@@ -89,5 +93,6 @@ async fn post_inner(
         (query_project, parent)
     });
 
+    QueryProjectSetup::note(context, query_project.id, SetupSender::of(api_actor)).await;
     registry::credential(context, query_project, parent)
 }

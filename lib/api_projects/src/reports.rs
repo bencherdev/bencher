@@ -448,7 +448,9 @@ pub async fn post_inner(
         job: None,
     };
 
-    QueryReport::create(log, context, &query_project, new_run_report, &api_actor).await
+    QueryReport::create(log, context, &query_project, new_run_report, &api_actor)
+        .await
+        .map_err(Into::into)
 }
 
 #[derive(Deserialize, JsonSchema)]

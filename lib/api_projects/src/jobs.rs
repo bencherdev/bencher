@@ -13,7 +13,10 @@ use bencher_schema::{
     context::ApiContext,
     error::{resource_not_found_err, with_auth_hint},
     model::{
-        project::{QueryProject, artifact},
+        project::{
+            QueryProject, artifact,
+            project_setup::{QueryProjectSetup, SetupSender},
+        },
         runner::{JobId, QueryJob, QueryJobCallbackView, QueryJobGitHubView},
         user::actor::ApiActor,
     },
@@ -298,6 +301,8 @@ pub async fn get_one_inner(
         ))
         .first(actor_conn!(context, api_actor))
         .map_err(resource_not_found_err!(Job, (&query_project, job_uuid)))?;
+    // Between 2 runs an agent waits here
+    QueryProjectSetup::note(context, query_project.id, SetupSender::of(api_actor)).await;
 
     let output = if query_job.status.has_run() && api_actor.is_auth() {
         job_output(context, api_actor, log, query_project.uuid, &query_job).await?

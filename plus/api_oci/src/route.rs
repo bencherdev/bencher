@@ -13,6 +13,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Patch, Post, Put, StreamingBody};
 use bencher_json::ProjectResourceId;
@@ -25,6 +26,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::auth::{extract_oci_bearer_token, note_refusal};
 use crate::error::{RegistryError, protocol_response};
 use crate::{blobs, manifests, referrers, tags, uploads};
 
@@ -154,6 +156,28 @@ impl fmt::Display for Route {
     }
 }
 
+/// Answer a request that a push can hold. A refused one is noted for the setup of the project whose
+/// token it has.
+async fn push<F, A>(
+    rqctx: RequestContext<ApiContext>,
+    answer: A,
+) -> Result<Response<Body>, RegistryError>
+where
+    F: Future<Output = Result<Response<Body>, HttpError>>,
+    A: FnOnce(RequestContext<ApiContext>) -> F,
+{
+    let log = rqctx.log.clone();
+    let server = Arc::clone(&rqctx.server);
+    let token = extract_oci_bearer_token(&rqctx).ok();
+    let answer = answer(rqctx).await;
+    if let Err(error) = &answer
+        && let Some(token) = &token
+    {
+        note_refusal(&server.private, token, error).await;
+    }
+    protocol_response(&log, answer)
+}
+
 /// CORS preflight for every route under a project
 #[endpoint {
     method = OPTIONS,
@@ -178,8 +202,7 @@ pub async fn oci_head(
     rqctx: RequestContext<ApiContext>,
     path: Path<RegistryPath>,
 ) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, head(rqctx, path.into_inner()).await)
+    push(rqctx, |rqctx| head(rqctx, path.into_inner())).await
 }
 
 async fn head(
@@ -208,8 +231,7 @@ pub async fn oci_get(
     rqctx: RequestContext<ApiContext>,
     path: Path<RegistryPath>,
 ) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, get(rqctx, path.into_inner()).await)
+    push(rqctx, |rqctx| get(rqctx, path.into_inner())).await
 }
 
 async fn get(
@@ -247,8 +269,7 @@ pub async fn oci_put(
     path: Path<RegistryPath>,
     body: StreamingBody,
 ) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, put(rqctx, path.into_inner(), body).await)
+    push(rqctx, |rqctx| put(rqctx, path.into_inner(), body)).await
 }
 
 async fn put(
@@ -288,8 +309,7 @@ pub async fn oci_post(
     rqctx: RequestContext<ApiContext>,
     path: Path<RegistryPath>,
 ) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, post(rqctx, path.into_inner()).await)
+    push(rqctx, |rqctx| post(rqctx, path.into_inner())).await
 }
 
 async fn post(
@@ -321,8 +341,7 @@ pub async fn oci_patch(
     path: Path<RegistryPath>,
     body: StreamingBody,
 ) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, patch(rqctx, path.into_inner(), body).await)
+    push(rqctx, |rqctx| patch(rqctx, path.into_inner(), body)).await
 }
 
 async fn patch(

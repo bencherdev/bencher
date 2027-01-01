@@ -19,7 +19,10 @@ use bencher_schema::{
     error::{is_conflict, is_not_found},
     model::{
         organization::QueryOrganization,
-        project::QueryProject,
+        project::{
+            QueryProject,
+            project_setup::{QueryProjectSetup, Refused, SetupRefusal, SetupSender},
+        },
         user::{QueryUser, auth::AuthUser, public::PublicUser},
     },
     public_conn,
@@ -134,6 +137,31 @@ pub(crate) fn validate_project_token(
                 .token_key
                 .validate_oci_push(token, context.clock.now())
         })
+}
+
+/// Keep the code of a refused push for the setup of the token's project, if its credential is one of
+/// the setup's own.
+pub(crate) async fn note_refusal(context: &ApiContext, token: &Jwt, error: &HttpError) {
+    // A push asks for each blob before it sends it, and most are not there
+    if SetupRefusal::code(error).is_none() {
+        return;
+    }
+    let Ok(claims) = validate_project_token(context, token) else {
+        return;
+    };
+    // A token from before the claim says nothing of its credential
+    let Some(parent) = claims.parent else {
+        return;
+    };
+    let read = async {
+        let conn = public_conn!(context);
+        let project = ProjectResourceId::Uuid(claims.project_uuid());
+        let query_project = QueryProject::from_resource_id(conn, &project)?;
+        Ok::<_, HttpError>((query_project.id, SetupSender::of_parent(conn, parent).ok()))
+    };
+    if let Ok((project_id, Some(sender))) = read.await {
+        QueryProjectSetup::refuse(context, project_id, Refused::Push { sender }, error).await;
+    }
 }
 
 /// Try to validate a bearer token as a runner, user, or public OCI token,

@@ -127,6 +127,7 @@ impl TokenKey {
     pub fn new_oci_project(
         &self,
         project_uuid: ProjectUuid,
+        parent: RegistryParent,
         ttl: u32,
         repository: Option<String>,
         actions: Vec<OciAction>,
@@ -143,6 +144,7 @@ impl TokenKey {
                 repository,
                 actions,
             }),
+            parent: Some(parent),
         };
         Jwt::from_str(
             &encode(&HEADER, &claims, &self.encoding)
@@ -185,9 +187,9 @@ impl TokenKey {
         now: DateTime,
         project: ProjectUuid,
         user: Option<UserUuid>,
+        parent: RegistryParent,
         ttl: u32,
-        repository: Option<String>,
-        actions: Vec<OciAction>,
+        scope: OciScopeClaims,
     ) -> Result<Jwt, TokenError> {
         let (iat, exp) = issued_and_expires(now, ttl);
         self.encode_claims(&ProjectOciTokenClaims {
@@ -197,10 +199,8 @@ impl TokenKey {
             iss: self.issuer.clone(),
             sub: project,
             user,
-            oci: Some(OciScopeClaims {
-                repository,
-                actions,
-            }),
+            oci: Some(scope),
+            parent: Some(parent),
         })
     }
 
@@ -923,7 +923,9 @@ mod tests {
             Kind::OciPublic => key.new_oci_public(ttl, repository, actions),
             Kind::OciAuth => key.new_oci_auth(EMAIL.clone(), ttl, repository, actions),
             #[cfg(feature = "plus")]
-            Kind::OciProject => key.new_oci_project(subject.project, ttl, repository, actions),
+            Kind::OciProject => {
+                key.new_oci_project(subject.project, subject.parent, ttl, repository, actions)
+            },
             #[cfg(feature = "plus")]
             Kind::OciRunner => key.new_oci_runner(subject.runner, ttl, repository, actions),
             #[cfg(feature = "plus")]
@@ -931,9 +933,12 @@ mod tests {
                 at(now),
                 subject.project,
                 Some(subject.user),
+                subject.parent,
                 ttl,
-                repository,
-                actions,
+                OciScopeClaims {
+                    repository,
+                    actions,
+                },
             ),
             #[cfg(feature = "plus")]
             Kind::RegistryCredential => {
@@ -1009,6 +1014,7 @@ mod tests {
                     sub: subject.project,
                     user: (kind == Kind::OciPush).then_some(subject.user),
                     oci,
+                    parent: Some(subject.parent),
                 },
             ),
             #[cfg(feature = "plus")]
@@ -1302,6 +1308,75 @@ mod tests {
                 .unwrap();
             let claims = key.validate_registry_credential(&token, now).unwrap();
             assert_eq!(claims.parent, parent);
+        }
+    }
+
+    // Kills a registry token that does not say which credential got it, and one from before that claim
+    // that the server refuses, or that opens something else.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_project_s_registry_token_names_its_parent() {
+        #[derive(Serialize)]
+        struct OldProjectOciTokenClaims {
+            aud: String,
+            exp: i64,
+            iat: i64,
+            iss: String,
+            sub: ProjectUuid,
+            oci: OciScopeClaims,
+        }
+
+        let key = key();
+        let issued = now();
+        let project = ProjectUuid::new();
+        let repository = Some("project/api".to_owned());
+        let actions = vec![OciAction::Pull, OciAction::Push];
+        let read = |token: &Jwt, is_push: bool| {
+            let claims = if is_push {
+                key.validate_oci_push(token, at(issued))
+            } else {
+                key.validate_oci_project(token)
+            };
+            let claims = claims.unwrap();
+            let OciScopeClaims {
+                repository,
+                actions,
+            } = claims.oci;
+            (claims.sub, repository, actions, claims.parent)
+        };
+        let scope = (repository, actions);
+        for (is_push, aud) in [(false, Audience::OciProject), (true, Audience::OciPush)] {
+            let (repository, actions) = scope.clone();
+            let old = encode(
+                &key,
+                &OldProjectOciTokenClaims {
+                    aud: aud.to_string(),
+                    exp: issued + 300,
+                    iat: issued,
+                    iss: ISSUER.to_owned(),
+                    sub: project,
+                    oci: OciScopeClaims {
+                        repository,
+                        actions,
+                    },
+                },
+            );
+            let expected = (project, scope.0.clone(), scope.1.clone(), None);
+            assert_eq!(read(&old, is_push), expected);
+            for parent in parents() {
+                let (repository, actions) = scope.clone();
+                let token = if is_push {
+                    let scope = OciScopeClaims {
+                        repository,
+                        actions,
+                    };
+                    key.new_oci_push(at(issued), project, None, parent, 300, scope)
+                } else {
+                    key.new_oci_project(project, parent, 300, repository, actions)
+                };
+                let expected = (project, scope.0.clone(), scope.1.clone(), Some(parent));
+                assert_eq!(read(&token.unwrap(), is_push), expected);
+            }
         }
     }
 

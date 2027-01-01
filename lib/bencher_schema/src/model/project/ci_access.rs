@@ -127,6 +127,17 @@ impl QueryCiAccess {
             .first(conn)
     }
 
+    /// The name that GitHub signed for the `job`, if the access is of its repository and its owner and
+    /// has another name.
+    pub(super) fn new_name<'a>(
+        &self,
+        issuer: &GitHubActionsIssuer,
+        job: &'a GitHubActionsClaims,
+    ) -> Option<&'a GitHubRepositoryName> {
+        let is_of_job = self.is_of(issuer, job.repository_id) && self.owner_id == job.owner_id;
+        (is_of_job && !self.full_name.names_same(&job.repository)).then_some(&job.repository)
+    }
+
     /// The project's access with this UUID, live or ended.
     pub fn from_uuid(
         conn: &mut DbConnection,
@@ -517,6 +528,14 @@ impl QueryCiAccess {
         };
         // An access that ended says something of its own repository alone.
         let own_newest = newest.as_ref().filter(|access| is_own_access(access));
+        let setup = QueryProjectSetup::get(conn, project_id).map_err(failed)?;
+        let renamed = setup
+            .as_ref()
+            .zip(own_newest)
+            .and_then(|(setup, access)| setup.renamed(access, now));
+        let is_suspended = link
+            .as_ref()
+            .is_some_and(QueryLinkedRepository::is_suspended);
 
         let (access, reason) = if repository.is_none() || issuer.is_none() {
             (SetupCiAccess::Key, None)
@@ -524,15 +543,12 @@ impl QueryCiAccess {
             || (link.is_some() && !is_own_link)
         {
             (SetupCiAccess::None, Some(SetupCiReason::OtherRepository))
+        } else if live.is_some() && is_suspended {
+            (SetupCiAccess::None, Some(SetupCiReason::Suspended))
+        } else if renamed.is_some() {
+            (SetupCiAccess::None, Some(SetupCiReason::Renamed))
         } else if live.is_some() {
-            if link
-                .as_ref()
-                .is_some_and(QueryLinkedRepository::is_suspended)
-            {
-                (SetupCiAccess::None, Some(SetupCiReason::Suspended))
-            } else {
-                (SetupCiAccess::Granted, None)
-            }
+            (SetupCiAccess::Granted, None)
         } else {
             match own_newest.map(|access| access.end_reason) {
                 Some(None) => (SetupCiAccess::None, Some(SetupCiReason::Unused)),
@@ -564,8 +580,9 @@ impl QueryCiAccess {
             access,
             reason,
             proven: live.is_some_and(|access| access.proved.is_some()),
-            repository: live
-                .map(|access| &access.full_name)
+            repository: renamed
+                .filter(|_| reason == Some(SetupCiReason::Renamed))
+                .or(live.map(|access| &access.full_name))
                 .or(link.as_ref().map(|link| &link.full_name))
                 .or(own_newest.map(|access| &access.full_name))
                 .cloned(),

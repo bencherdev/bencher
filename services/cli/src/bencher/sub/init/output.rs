@@ -549,6 +549,10 @@ fn ci_action(ci: &JsonSetupCi) -> String {
         Some(SetupCiReason::Suspended) => {
             "The Bencher GitHub App is suspended. Restore it on GitHub, or use a key.".to_owned()
         },
+        Some(SetupCiReason::Renamed) => {
+            "The repository has a new name on GitHub, so its jobs get no token yet. Grant the CI access at url, which shows the new name, or use a key."
+                .to_owned()
+        },
         Some(SetupCiReason::Unused) => {
             "No job used the CI access in time, so it has ended. Grant it again at url, or use a key."
                 .to_owned()
@@ -878,6 +882,7 @@ mod tests {
         for (reason, word) in [
             ("other_repository", "acme/widgets holds the CI access"),
             ("suspended", "suspended"),
+            ("renamed", "a new name on GitHub"),
             ("unused", "in time"),
             ("removed", "removed"),
             ("uninstalled", "no longer has the repository"),

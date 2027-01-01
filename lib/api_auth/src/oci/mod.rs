@@ -29,12 +29,17 @@ use bencher_schema::{
     context::ApiContext,
     error::issue_error,
     model::{
-        project::{QueryProject, key::QueryProjectKey, registry},
+        project::{
+            QueryProject,
+            key::QueryProjectKey,
+            project_setup::{QueryProjectSetup, SetupSender},
+            registry,
+        },
         user::{QueryUser, auth::AuthUser},
     },
     public_conn,
 };
-use bencher_token::{OciAction, RegistryCredentialClaims};
+use bencher_token::{OciAction, OciScopeClaims, RegistryCredentialClaims, RegistryParent};
 use chrono::Utc;
 use dropshot::{Body, ClientErrorStatusCode, HttpError, Query, RequestContext, endpoint};
 use http::Response;
@@ -626,7 +631,13 @@ async fn project_key_oci_token(
 
     context
         .token_key
-        .new_oci_project(query_project.uuid, OCI_TOKEN_TTL, repository, actions)
+        .new_oci_project(
+            query_project.uuid,
+            RegistryParent::ProjectKey(query_key.uuid),
+            OCI_TOKEN_TTL,
+            repository,
+            actions,
+        )
         .map_err(|e| {
             HttpError::for_internal_error(format!("Failed to create OCI project token: {e}"))
         })
@@ -649,12 +660,19 @@ async fn registry_credential_oci_token(
         ..
     } = claims;
     let unauthorized = |e| log_unauthorized_with_www_authenticate(rqctx, scope, &e);
-    let conn = public_conn!(context);
-    let query_project =
-        QueryProject::from_resource_id(conn, &ProjectResourceId::Uuid(project_uuid))
-            .map_err(unauthorized)?;
-    let auth_user =
-        registry::authenticate(context, conn, &query_project, parent).map_err(unauthorized)?;
+    let (query_project, auth_user, sender) = {
+        let conn = public_conn!(context);
+        let query_project =
+            QueryProject::from_resource_id(conn, &ProjectResourceId::Uuid(project_uuid))
+                .map_err(unauthorized)?;
+        let auth_user =
+            registry::authenticate(context, conn, &query_project, parent).map_err(unauthorized)?;
+        (
+            query_project,
+            auth_user,
+            SetupSender::of_parent(conn, parent),
+        )
+    };
     // The credential counts as the one that it was made with: a person's, or the project's own.
     let user_uuid = auth_user.as_ref().map(|auth_user| auth_user.user.uuid);
     if let Some(user_uuid) = user_uuid {
@@ -699,6 +717,9 @@ async fn registry_credential_oci_token(
         ));
     }
 
+    // The parent was read above, so this fails only when it has gone since
+    QueryProjectSetup::note(context, query_project.id, sender.ok()).await;
+
     slog::info!(
         &rqctx.log,
         "Issuing OCI push token via registry credential";
@@ -712,9 +733,12 @@ async fn registry_credential_oci_token(
             context.clock.now(),
             project_uuid,
             user_uuid,
+            parent,
             OCI_TOKEN_TTL,
-            repository,
-            actions,
+            OciScopeClaims {
+                repository,
+                actions,
+            },
         )
         .map_err(|e| HttpError::for_internal_error(format!("Failed to create OCI push token: {e}")))
 }

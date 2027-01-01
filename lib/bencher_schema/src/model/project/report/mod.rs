@@ -5,9 +5,9 @@ use bencher_json::{
     organization::plan::JsonReportLicense,
     runner::job::{JobUuid, JsonNewRunJob},
 };
-use std::collections::HashSet;
 #[cfg(feature = "plus")]
 use std::slice;
+use std::{collections::HashSet, pin::Pin};
 
 #[cfg(feature = "plus")]
 use bencher_json::project::report::MAX_CHANGEPOINT_THRESHOLDS;
@@ -206,21 +206,91 @@ pub struct QueryReport {
     pub created: DateTime,
 }
 
+/// Why the request for a report failed.
+#[derive(Debug)]
+pub enum CreateError {
+    /// There is no report.
+    Refused(HttpError),
+    /// The report is there, from this request or from another one with its idempotency key, and its row
+    /// says how far it came.
+    Reported(HttpError),
+}
+
+impl From<CreateError> for HttpError {
+    fn from(error: CreateError) -> Self {
+        match error {
+            CreateError::Refused(error) | CreateError::Reported(error) => error,
+        }
+    }
+}
+
 impl QueryReport {
     fn_get_id!(report, ReportId, ReportUuid);
     fn_get_uuid!(report, ReportId, ReportUuid);
 
-    #[expect(
-        clippy::too_many_lines,
-        clippy::cognitive_complexity,
-        reason = "report creation has many dimensions and steps"
-    )]
     pub async fn create(
         log: &Logger,
         context: &ApiContext,
         query_project: &QueryProject,
         new_run_report: NewRunReport,
         api_actor: &ApiActor,
+    ) -> Result<JsonReport, CreateError> {
+        let (project_id, idempotency_key) = (query_project.id, new_run_report.idempotency_key);
+        let mut is_reported = false;
+        // The type is erased here: it nests too deep for the compiler to look through it again in each
+        // caller.
+        let created: Pin<Box<dyn Future<Output = Result<JsonReport, HttpError>> + Send + '_>> =
+            Box::pin(Self::create_inner(
+                log,
+                context,
+                query_project,
+                new_run_report,
+                api_actor,
+                &mut is_reported,
+            ));
+        let error = match created.await {
+            Ok(json_report) => return Ok(json_report),
+            Err(error) => error,
+        };
+        Err(
+            if is_reported || Self::is_there(context, project_id, idempotency_key).await {
+                CreateError::Reported(error)
+            } else {
+                CreateError::Refused(error)
+            },
+        )
+    }
+
+    /// Whether a request with this idempotency key has made its report, whether or not that is whole.
+    pub async fn is_there(
+        context: &ApiContext,
+        project_id: ProjectId,
+        idempotency_key: Option<ReportIdempotencyKey>,
+    ) -> bool {
+        let Some(idempotency_key) = idempotency_key else {
+            return false;
+        };
+        // A failure is logged where it happens
+        let Ok(mut conn) = context.database.get_public_conn().await else {
+            return false;
+        };
+        Self::from_idempotency_key(&mut conn, project_id, idempotency_key)
+            .is_ok_and(|report| report.is_some())
+    }
+
+    /// Create the report, and set `is_reported` once its row has committed, whatever fails after it.
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "report creation has many dimensions and steps"
+    )]
+    async fn create_inner(
+        log: &Logger,
+        context: &ApiContext,
+        query_project: &QueryProject,
+        new_run_report: NewRunReport,
+        api_actor: &ApiActor,
+        is_reported: &mut bool,
     ) -> Result<JsonReport, HttpError> {
         #[cfg(feature = "otel")]
         let create_start = context.clock.now();
@@ -488,6 +558,7 @@ impl QueryReport {
             diesel::QueryResult::Ok(insert_report.uuid)
         })
         .map_err(resource_conflict_err!(Report, &json_report))?;
+        *is_reported = true;
 
         // The callback is counted only once its row has committed.
         #[cfg(all(feature = "plus", feature = "otel"))]

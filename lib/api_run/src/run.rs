@@ -1,11 +1,17 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseCreated, SecretBody};
+#[cfg(feature = "plus")]
+use bencher_json::Url;
 use bencher_json::{
     JsonNewRun, JsonReport, ProjectResourceId, ProjectSlug, ResourceName, RunContext,
 };
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
 use bencher_schema::model::{
-    project::{report::NewRunJob, testbed::RunTestbed},
+    project::{
+        project_setup::{QueryProjectSetup, Refused, SetupSender},
+        report::{CreateError, NewRunJob},
+        testbed::RunTestbed,
+    },
     runner::SourceIp,
     user::actor::CiActor,
 };
@@ -324,9 +330,6 @@ async fn create_run_report(
         }
     });
 
-    #[cfg(feature = "plus")]
-    context.rate_limiting.project_run(query_project.uuid)?;
-
     // Before the log, as the repository's URL can hold a password.
     let origin = json_run.context.as_mut().map_or_default(ReportOrigin::take);
     #[cfg(feature = "plus")]
@@ -335,6 +338,22 @@ async fn create_run_report(
     } else {
         origin
     };
+    #[cfg(feature = "plus")]
+    let repository = origin.repository.clone();
+    #[cfg(feature = "plus")]
+    if let Err(error) = context.rate_limiting.project_run(query_project.uuid) {
+        if !QueryReport::is_there(context, query_project.id, json_run.idempotency_key).await {
+            refuse_run(
+                context,
+                query_project,
+                api_actor,
+                repository.as_ref(),
+                &error,
+            )
+            .await;
+        }
+        return Err(error);
+    }
     slog::info!(log, "New run requested"; "project" => ?query_project, "run" => ?json_run, "origin" => ?origin);
 
     let idempotency_key = json_run.idempotency_key.take();
@@ -353,14 +372,41 @@ async fn create_run_report(
         job,
     };
 
-    Box::pin(QueryReport::create(
+    let created = Box::pin(QueryReport::create(
         log,
         context,
         query_project,
         new_run_report,
         api_actor,
     ))
-    .await
+    .await;
+    #[cfg(feature = "plus")]
+    if let Err(CreateError::Refused(error)) = &created {
+        refuse_run(
+            context,
+            query_project,
+            api_actor,
+            repository.as_ref(),
+            error,
+        )
+        .await;
+    }
+    created.map_err(Into::into)
+}
+
+/// Keep the code of a run that made no report for the project's setup, if the run is one of its own.
+#[cfg(feature = "plus")]
+async fn refuse_run(
+    context: &ApiContext,
+    query_project: &QueryProject,
+    api_actor: &ApiActor,
+    repository: Option<&Url>,
+    error: &HttpError,
+) {
+    if let Some(sender) = SetupSender::of(api_actor) {
+        let refused = Refused::Run { sender, repository };
+        QueryProjectSetup::refuse(context, query_project.id, refused, error).await;
+    }
 }
 
 /// Where a job's run comes from: the repository of its CI access, and the pull request that GitHub

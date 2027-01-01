@@ -28,7 +28,7 @@ use bencher_api_tests::{
 use bencher_json::{
     CiToken, CiTokenHash, DateTime, GitHubInstallationId, GitHubRepositoryId, JobStatus,
     JsonArtifact, JsonArtifactUpload, JsonBranch, JsonBranches, JsonJob, JsonProject, JsonReport,
-    Jwt, Priority, ReportUuid, RepositoryUrl, SessionToken, Sha256,
+    Jwt, Priority, ProjectKeyHash, ReportUuid, RepositoryUrl, SessionToken, Sha256,
     project::{
         Visibility,
         ci::{CiAccessEnd, JsonCiAccess, JsonNewCiAccess, JsonProjectCi},
@@ -46,8 +46,12 @@ use bencher_schema::{
                 CiGrant, CiGrantRead, GitHubRepositoryNow, InsertCiAccess, NoCiGrant,
                 QueryCiAccess, QueryCiToken,
             },
+            key::ProjectKeyId,
             linked_repository::QueryLinkedRepository,
-            project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
+            project_setup::{
+                QueryProjectSetup, SetupProgress, SetupRefusal, SetupRequest, SetupWanted,
+                github_url,
+            },
         },
         stored_json::StoredJson,
         user::{QueryUser, UserId},
@@ -268,6 +272,39 @@ impl Setup {
         setup
     }
 
+    /// The same approval while its setup waits for the first pull request, with a baseline since a day.
+    fn approve_open(&self, wanted: Option<SetupWanted>) -> QueryProjectSetup {
+        let approval = self.approve(wanted);
+        let setup = QueryProjectSetup {
+            progress: SetupProgress {
+                last_request: None,
+                refusal: None,
+                checked: None,
+                checked_report_id: None,
+                closed: None,
+                closed_by: None,
+                ..approval.progress
+            },
+            ..approval
+        };
+        self.write(&setup);
+        setup
+    }
+
+    fn refusal(&self) -> Option<SetupRefusal> {
+        self.approved()
+            .and_then(|setup| setup.progress.refusal)
+            .map(|StoredJson(refusal)| refusal)
+    }
+
+    /// What the setup says of the CI access: its state, why, and the repository.
+    async fn ci(&self) -> (String, Option<String>, Option<String>) {
+        let view = self.view().await;
+        let text = |field: &str| view.pointer(field)?.as_str().map(ToOwned::to_owned);
+        let access = text("/ci/access").expect("No access");
+        (access, text("/ci/reason"), text("/ci/repository"))
+    }
+
     fn approved(&self) -> Option<QueryProjectSetup> {
         QueryProjectSetup::get(&mut self.server.db_conn(), self.project_id())
             .expect("Failed to read the setup")
@@ -299,10 +336,13 @@ impl Setup {
             .expect("Failed to write the setup");
     }
 
-    /// The setup of the project as the endpoint answers it.
+    /// The setup of the project as the endpoint answers a browser, which leaves nothing in it.
     async fn view(&self) -> serde_json::Value {
-        let path = format!("/v0/projects/{}/setup", self.project.slug);
-        let request = bearer_request(&self.server, Method::GET, &path, &self.leader.token);
+        let request = self
+            .server
+            .client
+            .get(self.server.api_url(&path_in(&self.project, "/setup")))
+            .headers(self.server.fresh_session(&self.leader));
         let (status, json) = answer(request).await;
         assert_eq!(status, StatusCode::OK, "{json}");
         json
@@ -4909,4 +4949,921 @@ async fn a_removed_access_stops_a_run_at_its_next_request() {
     // Also where the public may look, so that a job learns it from any request.
     let (status, json) = send(server, Method::GET, &path_in(project, ""), token, None).await;
     assert_eq!((status, error_code(&json)), stopped, "{json}");
+}
+
+/// The refusal of a job's exchange, as the setup keeps it.
+fn refused_exchange(code: &str, at: DateTime, repository: Option<&str>) -> SetupRefusal {
+    SetupRefusal {
+        request: SetupRequest::Exchange,
+        code: code.to_owned(),
+        at,
+        repository: repository.map(|name| name.parse().expect("Invalid name")),
+    }
+}
+
+/// The setup once it has kept the refusal, and nothing else has changed.
+fn with_refusal(setup: &QueryProjectSetup, refusal: SetupRefusal) -> QueryProjectSetup {
+    QueryProjectSetup {
+        modified: refusal.at,
+        progress: SetupProgress {
+            refusal: Some(StoredJson(refusal)),
+            ..setup.progress.clone()
+        },
+        ..setup.clone()
+    }
+}
+
+/// How the exchange refuses a job of the setup's repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    NoAccess,
+    Event,
+    NewOwner,
+    NewName,
+    Suspended,
+    NoLicense,
+}
+
+impl Refusal {
+    /// The refusal's code, and the name that it keeps.
+    fn kept(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::NoAccess => ("ci_access_not_found", None),
+            Self::Event => ("ci_event_refused", None),
+            Self::NewOwner => ("ci_access_owner_changed", None),
+            Self::NewName => ("ci_access_name_mismatch", Some(RENAMED)),
+            Self::Suspended => ("ci_access_suspended", None),
+            Self::NoLicense => ("enterprise_plan_required", None),
+        }
+    }
+
+    /// A server whose exchange refuses the job in this way, and the job's own claims.
+    async fn setup(self) -> (Setup, Vec<(&'static str, &'static str)>) {
+        let setup = setup_with(Vec::new(), |base| TestServerOptions {
+            github_actions: (self == Self::NoLicense).then(|| {
+                let host = bencher_github_client::GitHubHost::new(base.clone());
+                Arc::new(github::actions_on(host))
+            }),
+            ..TestServerOptions::default()
+        })
+        .await;
+        if self != Self::NoAccess {
+            insert_access(&setup);
+        }
+        if self == Self::Suspended {
+            setup.link(REPOSITORY, NAME);
+            setup
+                .deliver("installation", installation_event("suspend"))
+                .await;
+        }
+        let changes = match self {
+            Self::Event => vec![("event_name", "issue_comment")],
+            Self::NewOwner => transferred().to_vec(),
+            Self::NewName => vec![("repository", RENAMED)],
+            Self::NoAccess | Self::Suspended | Self::NoLicense => Vec::new(),
+        };
+        (setup, changes)
+    }
+}
+
+// Kills a refused job of the setup's repository that leaves nothing, or anything but its code and the
+// new name that it showed, and an answer that shows that the project has a setup.
+#[tokio::test]
+async fn a_refused_exchange_of_the_setup_is_kept() {
+    for refusal in [
+        Refusal::NoAccess,
+        Refusal::Event,
+        Refusal::NewOwner,
+        Refusal::NewName,
+        Refusal::Suspended,
+        Refusal::NoLicense,
+    ] {
+        // Each server has a GitHub of its own
+        let answered = |setup: &Setup, (status, json): (StatusCode, serde_json::Value)| {
+            let message = message(&json).replace(setup.github.base().as_str(), "");
+            (status, error_code(&json).to_owned(), message)
+        };
+        let (bare, changes) = refusal.setup().await;
+        let expected = answered(&bare, bare.exchange(&changes).await);
+        assert!(expected.0.is_client_error(), "{refusal:?}: {expected:?}");
+        assert_eq!(bare.approved(), None);
+
+        let (setup, changes) = refusal.setup().await;
+        let url = |name: &str| {
+            let name = name.parse().expect("Invalid name");
+            github_url(setup.server.context().github_actions.host(), &name)
+        };
+        let before = QueryProjectSetup {
+            repository: url(NAME).as_ref().map(RepositoryUrl::key),
+            repository_url: url(NAME),
+            ..setup.approve_open(None)
+        };
+        setup.write(&before);
+        setup.clock.advance(1);
+        let answer = answered(&setup, setup.exchange(&changes).await);
+
+        assert_eq!(answer, expected, "{refusal:?}");
+        let (code, name) = refusal.kept();
+        let kept = refused_exchange(code, setup.clock.now(), name);
+        let before = QueryProjectSetup {
+            repository_url: if refusal == Refusal::NewOwner {
+                url(TRANSFERRED)
+            } else {
+                before.repository_url.clone()
+            },
+            ..before
+        };
+        assert_eq!(
+            setup.approved(),
+            Some(with_refusal(&before, kept)),
+            "{refusal:?}"
+        );
+    }
+}
+
+// Kills a refusal that is kept although GitHub signed nothing, or signed it for another repository, a
+// new one with the old name among them.
+#[tokio::test]
+async fn a_job_that_nobody_verified_leaves_nothing() {
+    let setup = setup(Vec::new()).await;
+    insert_access(&setup);
+    let before = setup.approve_open(None);
+    let other_id = OTHER_REPOSITORY.to_string();
+    let forged = Issuer::new("key").token(&setup.claims(&[]));
+    for (case, token) in [
+        ("no token", None),
+        ("a bad signature", Some(forged)),
+        (
+            "another audience",
+            Some(setup.job(&[("aud", "https://bencher.dev")])),
+        ),
+        (
+            "another issuer",
+            Some(setup.job(&[("iss", "https://gitlab.com")])),
+        ),
+        (
+            "another repository",
+            Some(setup.job(&[("repository", OTHER_NAME), ("repository_id", &other_id)])),
+        ),
+        (
+            "a new one with the old name",
+            Some(setup.job(&[("repository_id", &other_id)])),
+        ),
+    ] {
+        let (status, json) = answer(setup.exchange_request(token.as_ref())).await;
+        assert!(status.is_client_error(), "{case}: {json}");
+        assert_eq!(setup.approved().as_ref(), Some(&before), "{case}");
+    }
+    let missing = exchange_request(&setup.server, "no-such-project", Some(&setup.job(&[])));
+    assert_eq!(answer(missing).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(setup.approved(), Some(before));
+
+    let down = self::setup(Vec::new()).await;
+    down.stop_github().await;
+    let before = down.approve_open(None);
+    let (status, json) = down.exchange(&[]).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(down.approved(), Some(before));
+}
+
+// Kills a refused job of the repository that holds the project that is kept for the one that waits, a
+// token of its that ends a refusal, and a refused job of the one that waits that is not kept.
+#[tokio::test]
+async fn a_refused_exchange_of_the_holder_is_not_kept() {
+    let other_id = OTHER_REPOSITORY.to_string();
+    let other = [("repository", OTHER_NAME), ("repository_id", &*other_id)];
+    for has_ids in [true, false] {
+        let setup = setup(Vec::new()).await;
+        insert_access(&setup);
+        let before = setup.approve_open(Some(waiting(on_github(OTHER_NAME), has_ids)));
+        setup
+            .exchange(&[("event_name", "pull_request_target")])
+            .await;
+        assert_eq!(setup.approved().as_ref(), Some(&before), "{has_ids}");
+
+        setup.clock.advance(1);
+        setup.exchange(&other).await;
+        let refusal = refused_exchange("ci_access_not_found", setup.clock.now(), None);
+        let kept = with_refusal(&before, refusal);
+        assert_eq!(setup.approved().as_ref(), Some(&kept), "{has_ids}");
+
+        setup.clock.advance(1);
+        let token = setup.exchange_ok(&[]).await;
+        let slug: &str = setup.project.slug.as_ref();
+        let path = format!("/v0/projects/{slug}/registry/credentials");
+        send_ok::<serde_json::Value>(&setup.server, Method::POST, &path, token.as_ref(), None)
+            .await;
+        assert_eq!(setup.approved(), Some(kept), "{has_ids}");
+    }
+}
+
+// Kills an access that ended and no longer says which repository the setup is of, and a job whose name
+// alone tells when nobody knows an ID.
+#[tokio::test]
+async fn a_refused_exchange_is_of_the_setup_by_its_id_first() {
+    let other_id = OTHER_REPOSITORY.to_string();
+    let ended = setup(Vec::new()).await;
+    insert_access(&ended);
+    ended.approve_open(None);
+    ended.remove().await;
+    ended.exchange(&[("repository_id", &other_id)]).await;
+    assert_eq!(ended.refusal(), None);
+    ended.exchange(&[("repository", RENAMED)]).await;
+    let now = ended.clock.now();
+    let kept = refused_exchange("ci_access_not_found", now, Some(RENAMED));
+    assert_eq!(ended.refusal(), Some(kept));
+
+    let unknown = setup(Vec::new()).await;
+    unknown.approve_open(None);
+    unknown.exchange(&[("repository", RENAMED)]).await;
+    assert_eq!(unknown.refusal(), None);
+    unknown
+        .exchange(&[
+            ("repository", "Octo-Cat/Repo"),
+            ("repository_id", &other_id),
+        ])
+        .await;
+    let kept = refused_exchange("ci_access_not_found", now, None);
+    assert_eq!(unknown.refusal(), Some(kept));
+}
+
+// Kills an exchange that waits for the writer, or for another process with the database, to keep its
+// refusal.
+#[tokio::test]
+async fn a_busy_writer_holds_up_no_exchange() {
+    let setup = setup(Vec::new()).await;
+    let before = setup.approve_open(None);
+    let hold = setup.server.hold_the_writer().await;
+    let (status, json) = setup.exchange(&[]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+    drop(hold);
+    assert_eq!(setup.approved().as_ref(), Some(&before));
+
+    let lock = setup.server.hold_the_write_lock();
+    let started = Instant::now();
+    let (status, json) = setup.exchange(&[]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+    assert!(started.elapsed() < BUSY, "{:?}", started.elapsed());
+    drop(lock);
+    assert_eq!(setup.approved(), Some(before));
+}
+
+// Kills a job that shows the approved name and leaves the new name of an earlier job to be approved.
+#[tokio::test]
+async fn a_refused_job_with_the_approved_name_clears_the_new_one() {
+    let setup = setup(Vec::new()).await;
+    insert_access(&setup);
+    setup.approve_open(None);
+    setup.exchange(&[("repository", RENAMED)]).await;
+    assert_eq!(setup.ci().await.1.as_deref(), Some("renamed"));
+    setup.clock.advance(10);
+    setup.exchange(&[("event_name", "issue_comment")]).await;
+    let kept = refused_exchange("ci_event_refused", setup.clock.now(), None);
+    assert_eq!(setup.refusal(), Some(kept));
+    assert_eq!(setup.ci().await.0, "granted");
+}
+
+/// What happens between a job that is refused for its new name and the press that approves the name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Between {
+    Nothing,
+    /// A person removes the access.
+    Removed,
+    /// 7 days go by.
+    RanOut,
+    /// The server refuses a run of the setup.
+    RefusedRun,
+}
+
+// A repository gets a new name before its first job. Kills a setup that does not say so, a press by the
+// new name that is refused or takes the access of another repository, a job that is refused after it,
+// and a setup that starts again.
+#[tokio::test]
+async fn a_new_name_that_a_job_showed_can_be_approved() {
+    let renamed = [("repository", RENAMED)];
+    for is_public in [true, false] {
+        for between in [
+            Between::Nothing,
+            Between::Removed,
+            Between::RanOut,
+            Between::RefusedRun,
+        ] {
+            let case = format!("{is_public} {between:?}");
+            let now = if is_public {
+                public(REPOSITORY, OWNER, RENAMED)
+            } else {
+                private()
+            };
+            let setup = setup(vec![now]).await;
+            // Another repository had this name, and an access, before
+            insert_access(&setup);
+            diesel::update(schema::ci_access::table)
+                .set((
+                    schema::ci_access::repository_id
+                        .eq(i64::try_from(OTHER_REPOSITORY).expect("An ID")),
+                    schema::ci_access::full_name.eq(RENAMED),
+                    schema::ci_access::ended.eq(at(NOW - DAY)),
+                    schema::ci_access::end_reason.eq(CiAccessEnd::Replaced),
+                ))
+                .execute(&mut setup.server.db_conn())
+                .expect("Failed to change the access");
+            insert_access(&setup);
+            let before = setup.approve_open(None);
+            assert_eq!(setup.ci().await.0, "granted", "{case}");
+
+            setup.clock.advance(1);
+            setup
+                .assert_refused(&renamed, StatusCode::FORBIDDEN, "ci_access_name_mismatch")
+                .await;
+            match between {
+                Between::Nothing => {},
+                Between::Removed => setup.remove().await,
+                Between::RanOut => setup.age_access(7 * DAY),
+                Between::RefusedRun => {
+                    setup.clock.advance(10);
+                    let branch = "4a7e9f1c-0d5b-4c5e-9a55-3f0b8f6f0c11";
+                    let run = run_of(&setup.project, branch);
+                    let token = &setup.leader.token;
+                    let path = "/v0/run";
+                    let refused = send(&setup.server, Method::POST, path, token, Some(&run)).await;
+                    assert_eq!(refused.0, StatusCode::NOT_FOUND, "{case}");
+                    let kept = setup.refusal().expect("No refusal");
+                    assert_eq!(kept.request, SetupRequest::Run, "{case}");
+                },
+            }
+            let ci = ("none", Some("renamed"), Some(RENAMED));
+            let (access, reason, repository) = setup.ci().await;
+            assert_eq!(
+                (access.as_str(), reason.as_deref(), repository.as_deref()),
+                ci,
+                "{case}"
+            );
+
+            let refused = setup.refusal().expect("No refusal").at;
+            setup.put_ok(name_alone(RENAMED)).await;
+            let mut accesses = setup.accesses();
+            let given = accesses.pop().expect("No access");
+            let replaced = accesses.pop().expect("No older access");
+            assert_eq!(
+                repository_of(&given),
+                (REPOSITORY, OWNER, RENAMED.to_owned()),
+                "{case}"
+            );
+            assert!(given.proved.is_none(), "{case}");
+            assert_eq!(repository_of(&replaced).2, NAME, "{case}");
+            let reason = if between == Between::Removed {
+                CiAccessEnd::Removed
+            } else {
+                CiAccessEnd::Replaced
+            };
+            assert_eq!(replaced.end_reason, Some(reason), "{case}");
+            let after = QueryProjectSetup {
+                repository_url: Some(on_github(RENAMED)),
+                progress: SetupProgress {
+                    last_request: Some(refused),
+                    ..before.progress
+                },
+                modified: setup.clock.now(),
+                ..before
+            };
+            assert_eq!(setup.approved(), Some(after), "{case}");
+            assert_eq!(setup.ci().await.0, "granted", "{case}");
+            setup.exchange_ok(&renamed).await;
+        }
+    }
+}
+
+// Kills a job that gives its own name to an access, a press by a name that no job showed, a name that a
+// job of another owner showed, and one from before a job got a token.
+#[tokio::test]
+async fn a_new_name_opens_nothing_by_itself() {
+    let renamed = [("repository", RENAMED)];
+    let setup = setup(vec![private()]).await;
+    insert_access(&setup);
+    setup.approve_open(None);
+    for _ in 0..2 {
+        setup
+            .assert_refused(&renamed, StatusCode::FORBIDDEN, "ci_access_name_mismatch")
+            .await;
+        assert_eq!(repository_of(&setup.newest()).2, NAME);
+        setup.clock.advance(60);
+    }
+    let (status, json) = setup.put(name_alone(THIRD_NAME)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+    assert_eq!(error_code(&json), "ci_repository_unreadable");
+
+    // A job got a token in the same second as the refusal, or after it
+    setup.exchange(&renamed).await;
+    assert!(
+        setup
+            .refusal()
+            .is_some_and(|kept| kept.repository.is_some())
+    );
+    setup.use_access();
+    setup.remove().await;
+    assert_eq!(setup.ci().await.1.as_deref(), Some("removed"));
+    setup.clock.advance(10);
+    let run = run_of(&setup.project, "4a7e9f1c-0d5b-4c5e-9a55-3f0b8f6f0c11");
+    let token = &setup.leader.token;
+    send(&setup.server, Method::POST, "/v0/run", token, Some(&run)).await;
+    let kept = setup.refusal().expect("No refusal");
+    assert_eq!((kept.request, kept.repository), (SetupRequest::Run, None));
+
+    let transferred = self::setup(Vec::new()).await;
+    insert_access(&transferred);
+    transferred.approve_open(None);
+    transferred.exchange(&renamed).await;
+    transferred.clock.advance(1);
+    // Too soon for another refusal, but the name of the old owner is wrong now
+    transferred.transfer().await;
+    let kept = transferred.refusal().expect("No refusal");
+    assert_eq!(kept.repository, None);
+    let (_, reason, repository) = transferred.ci().await;
+    assert_eq!(reason.as_deref(), Some("owner_changed"));
+    assert_eq!(repository.as_deref(), Some(TRANSFERRED));
+    transferred.clock.advance(60);
+    let of_new_owner = [
+        ("repository", "hubot/renamed"),
+        ("repository_owner_id", OTHER_OWNER_ID),
+    ];
+    transferred.exchange(&of_new_owner).await;
+    let now = transferred.clock.now();
+    let kept = refused_exchange("ci_access_not_found", now, None);
+    assert_eq!(transferred.refusal(), Some(kept));
+}
+
+// GitHub answers the new name with the name of a new owner. Kills a setup that goes on showing the name
+// that every press is then refused by.
+#[tokio::test]
+async fn a_press_that_moved_forgets_the_name_that_a_job_showed() {
+    let setup = setup(vec![public(REPOSITORY, OTHER_OWNER, TRANSFERRED)]).await;
+    insert_access(&setup);
+    setup.approve_open(None);
+    setup.exchange(&[("repository", RENAMED)]).await;
+    setup.put_moved(name_alone(RENAMED), TRANSFERRED).await;
+    let kept = setup.refusal().expect("No refusal");
+    assert_eq!(kept.repository, None);
+    assert_eq!(kept.code, "ci_access_name_mismatch");
+    assert_eq!(setup.ci().await.0, "granted");
+}
+
+// Kills a link that proves an access of another name, a grant after it that does not, and a suspended
+// app that the new name hides.
+#[tokio::test]
+async fn a_link_under_the_new_name_leaves_the_access_to_the_press_after_it() {
+    let renamed = [("repository", RENAMED)];
+    let setup = setup(vec![minted(REPOSITORY, OWNER, RENAMED)]).await;
+    insert_access(&setup);
+    setup.approve_open(None);
+    setup.exchange(&renamed).await;
+    setup.clock.advance(60);
+    setup.put_link_ok(REPOSITORY, RENAMED).await;
+    assert_eq!(setup.newest().proved, None);
+    assert_eq!(setup.ci().await.0, "granted");
+
+    setup.exchange(&renamed).await;
+    setup
+        .deliver("installation", installation_event("suspend"))
+        .await;
+    assert_eq!(setup.ci().await.1.as_deref(), Some("suspended"));
+    setup
+        .deliver("installation", installation_event("unsuspend"))
+        .await;
+    assert_eq!(setup.ci().await.1.as_deref(), Some("renamed"));
+
+    setup.put_ok(name_alone(RENAMED)).await;
+    assert_eq!(setup.newest().proved, Some(setup.clock.now()));
+    setup.exchange_ok(&renamed).await;
+}
+
+// Kills a new name that shows although the access takes every name of its repository, since the returning
+// app has proved it, and one that does not once such an access has ended.
+#[tokio::test]
+async fn a_new_name_waits_only_while_the_access_does_not_take_it() {
+    let renamed = [("repository", RENAMED)];
+    let proven = setup(Vec::new()).await;
+    insert_access(&proven);
+    proven.approve_open(None);
+    proven.link(REPOSITORY, NAME);
+    proven
+        .deliver("installation", installation_event("suspend"))
+        .await;
+    proven
+        .assert_refused(&renamed, StatusCode::FORBIDDEN, "ci_access_name_mismatch")
+        .await;
+    proven
+        .deliver("installation", installation_event("unsuspend"))
+        .await;
+    assert!(proven.newest().proved.is_some());
+    assert!(
+        proven
+            .refusal()
+            .is_some_and(|kept| kept.repository.is_some())
+    );
+    assert_eq!(proven.ci().await.0, "granted");
+    proven.exchange_ok(&renamed).await;
+
+    // A job has used the access, which nothing proves, and a later one is refused for its event
+    let live = setup(Vec::new()).await;
+    insert_access(&live);
+    live.approve_open(None);
+    live.exchange_ok(&[]).await;
+    live.clock.advance(1);
+    live.exchange(&[("repository", RENAMED), ("event_name", "issue_comment")])
+        .await;
+    let kept = refused_exchange("ci_event_refused", live.clock.now(), Some(RENAMED));
+    assert_eq!(live.refusal(), Some(kept));
+    assert_eq!(live.newest().proved, None);
+    assert_eq!(live.ci().await.0, "granted");
+    live.exchange_ok(&renamed).await;
+
+    let used = setup(Vec::new()).await;
+    insert_access(&used);
+    used.approve_open(None);
+    used.exchange_ok(&[]).await;
+    used.clock.advance(1);
+    used.remove().await;
+    used.exchange(&renamed).await;
+    let (_, reason, repository) = used.ci().await;
+    assert_eq!(reason.as_deref(), Some("renamed"));
+    assert_eq!(repository.as_deref(), Some(RENAMED));
+}
+
+// Connections shows the new name also once the setup is over. Kills a setup that is over and keeps no
+// new name, that writes the same one again, or that keeps any other refusal.
+#[tokio::test]
+async fn a_setup_that_is_over_keeps_a_new_name_once() {
+    for is_checked in [true, false] {
+        let setup = setup(Vec::new()).await;
+        insert_access(&setup);
+        let approval = setup.approve(None);
+        let progress = approval.progress.clone();
+        let over = QueryProjectSetup {
+            progress: if is_checked {
+                SetupProgress {
+                    refusal: None,
+                    closed: None,
+                    closed_by: None,
+                    ..progress
+                }
+            } else {
+                SetupProgress {
+                    refusal: None,
+                    checked: None,
+                    checked_report_id: None,
+                    ..progress
+                }
+            },
+            ..approval
+        };
+        setup.write(&over);
+        setup.exchange(&[("event_name", "issue_comment")]).await;
+        assert_eq!(setup.approved().as_ref(), Some(&over), "{is_checked}");
+
+        for name in [RENAMED, THIRD_NAME] {
+            setup.clock.advance(60);
+            let now = setup.clock.now();
+            setup.exchange(&[("repository", name)]).await;
+            let kept = refused_exchange("ci_access_name_mismatch", now, Some(name));
+            let kept = with_refusal(&over, kept);
+            assert_eq!(
+                setup.approved().as_ref(),
+                Some(&kept),
+                "{is_checked} {name}"
+            );
+            setup.clock.advance(60);
+            setup.exchange(&[("repository", name)]).await;
+            assert_eq!(setup.approved(), Some(kept), "{is_checked} {name}");
+        }
+    }
+}
+
+/// Far less than the 5 seconds that a write waits for another process with the database.
+const BUSY: Duration = Duration::from_secs(3);
+
+/// A credential, or none, of a request that can move the time of a setup's last request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    UserKey,
+    CliSignIn,
+    SetupKey,
+    Job,
+    /// An API key of another member, who can manage the project too.
+    Member,
+    OtherKey,
+    Session,
+    Nobody,
+}
+
+/// What an agent asks between 2 runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Setup,
+    RegistryCredential,
+    /// A registry token with a registry credential, as Docker does.
+    RegistryToken,
+    Job,
+}
+
+/// A project with a job on bare metal, whose setup has a key.
+struct Agent {
+    setup: Setup,
+    member: TestUser,
+    setup_key: String,
+    other_key: String,
+    job: String,
+    /// The setup with a last request that is a minute old.
+    before: QueryProjectSetup,
+}
+
+impl Agent {
+    async fn new() -> Self {
+        let setup = setup(Vec::new()).await;
+        let (server, project) = (&setup.server, &setup.project);
+        bare_metal(server, &setup.admin, &setup.leader, project).await;
+        let member = server.signup("Member User", "member@example.com").await;
+        grant_project_role(server, &member, project.slug.as_ref(), Role::Maintainer);
+        let run = remote_run_of(project, "agent");
+        let token = &setup.leader.token;
+        let report: JsonReport = send_ok(server, Method::POST, "/v0/run", token, Some(&run)).await;
+        let setup_key = server.create_project_key(&setup.leader, project, "setup");
+        let setup_key = setup_key.await.key;
+        let other_key = server.create_project_key(&setup.leader, project, "other");
+        let other_key = other_key.await.key;
+        insert_access(&setup);
+        let approval = setup.approve_open(None);
+        let key_id: ProjectKeyId = schema::project_key::table
+            .filter(schema::project_key::key_hash.eq(ProjectKeyHash::from(&setup_key)))
+            .select(schema::project_key::id)
+            .first(&mut server.db_conn())
+            .expect("No key");
+        let before = QueryProjectSetup {
+            progress: SetupProgress {
+                project_key_id: Some(key_id),
+                last_request: Some(at(NOW - 60)),
+                ..approval.progress
+            },
+            ..approval
+        };
+        Self {
+            job: report.job.expect("No job").to_string(),
+            member,
+            setup_key: setup_key.as_ref().to_owned(),
+            other_key: other_key.as_ref().to_owned(),
+            before,
+            setup,
+        }
+    }
+
+    async fn credential(&self, by: Asker) -> Option<String> {
+        match by {
+            Asker::UserKey => Some(self.setup.leader.token.clone()),
+            Asker::CliSignIn => Some(self.setup.cli_sign_in()),
+            Asker::SetupKey => Some(self.setup_key.clone()),
+            Asker::Job => Some(self.setup.exchange_ok(&[]).await.as_ref().to_owned()),
+            Asker::Member => Some(self.member.token.clone()),
+            Asker::OtherKey => Some(self.other_key.clone()),
+            Asker::Session | Asker::Nobody => None,
+        }
+    }
+
+    /// Ask by this credential, and read what the setup has then of the one that is written before.
+    async fn ask(&self, by: Asker, asked: Asked, before: &QueryProjectSetup) -> QueryProjectSetup {
+        let Self { setup, .. } = self;
+        let credential = self.credential(by).await;
+        let request = |method: Method, path: &str| {
+            let request = setup
+                .server
+                .client
+                .request(method, setup.server.api_url(path));
+            if let Some(credential) = &credential {
+                request.bearer_auth(credential)
+            } else if by == Asker::Session {
+                request.headers(setup.server.fresh_session(&setup.leader))
+            } else {
+                request
+            }
+        };
+        let credentials = path_in(&setup.project, "/registry/credentials");
+        let request = match asked {
+            Asked::Setup => request(Method::GET, &path_in(&setup.project, "/setup")),
+            Asked::RegistryCredential => request(Method::POST, &credentials),
+            Asked::Job => request(
+                Method::GET,
+                &path_in(&setup.project, &format!("/jobs/{}", self.job)),
+            ),
+            Asked::RegistryToken => {
+                let (status, made) = answer(request(Method::POST, &credentials)).await;
+                assert_eq!(status, StatusCode::CREATED, "{by:?}: {made}");
+                let slug: &str = setup.project.slug.as_ref();
+                let scope = format!("repository:{slug}:pull,push");
+                setup
+                    .server
+                    .client
+                    .get(setup.server.api_url("/v0/auth/oci/token"))
+                    .query(&[("service", "localhost"), ("scope", &scope)])
+                    .basic_auth(
+                        slug,
+                        made.get("password").and_then(serde_json::Value::as_str),
+                    )
+            },
+        };
+        setup.write(before);
+        let (status, json) = answer(request).await;
+        assert!(status.is_success(), "{by:?} {asked:?}: {status} {json}");
+        setup.approved().expect("No setup")
+    }
+
+    fn asked_now(&self) -> QueryProjectSetup {
+        let now = self.setup.clock.now();
+        QueryProjectSetup {
+            progress: SetupProgress {
+                last_request: Some(now),
+                ..self.before.progress.clone()
+            },
+            modified: now,
+            ..self.before.clone()
+        }
+    }
+}
+
+// Kills a request of the setup's agent that leaves no time, by any of its credentials, and one of
+// anybody else, of a browser, or of nobody that does.
+#[tokio::test]
+async fn only_the_setups_own_requests_move_the_last_one() {
+    let agent = Agent::new().await;
+    for (asked, own, others) in [
+        (
+            Asked::Setup,
+            &[Asker::UserKey, Asker::CliSignIn][..],
+            &[Asker::Session, Asker::Member][..],
+        ),
+        (
+            Asked::RegistryCredential,
+            &[
+                Asker::UserKey,
+                Asker::CliSignIn,
+                Asker::SetupKey,
+                Asker::Job,
+            ],
+            &[Asker::Member, Asker::OtherKey],
+        ),
+        (
+            Asked::RegistryToken,
+            &[
+                Asker::UserKey,
+                Asker::CliSignIn,
+                Asker::SetupKey,
+                Asker::Job,
+            ],
+            &[Asker::Member, Asker::OtherKey],
+        ),
+        (
+            Asked::Job,
+            &[
+                Asker::UserKey,
+                Asker::CliSignIn,
+                Asker::SetupKey,
+                Asker::Job,
+            ],
+            &[
+                Asker::Member,
+                Asker::OtherKey,
+                Asker::Session,
+                Asker::Nobody,
+            ],
+        ),
+    ] {
+        for by in own {
+            let after = agent.ask(*by, asked, &agent.before).await;
+            assert_eq!(after, agent.asked_now(), "{by:?} {asked:?}");
+        }
+        for by in others {
+            let after = agent.ask(*by, asked, &agent.before).await;
+            assert_eq!(after, agent.before, "{by:?} {asked:?}");
+        }
+    }
+
+    // A project with no setup gets none
+    diesel::delete(schema::project_setup::table)
+        .execute(&mut agent.setup.server.db_conn())
+        .expect("Failed to delete the setup");
+    let path = path_in(&agent.setup.project, &format!("/jobs/{}", agent.job));
+    let token = &agent.setup.leader.token;
+    let _job: JsonJob = send_ok(&agent.setup.server, Method::GET, &path, token, None).await;
+    assert_eq!(agent.setup.approved(), None);
+}
+
+// Kills a time that is written more than once a minute, one that never comes when there is none, one of a
+// setup that is over, and a job of the repository that holds the project that moves the one of the
+// repository that waits.
+#[tokio::test]
+async fn the_last_request_is_written_once_a_minute_while_the_setup_is_open() {
+    let agent = Agent::new().await;
+    let with = |progress: SetupProgress| QueryProjectSetup {
+        progress,
+        ..agent.before.clone()
+    };
+    let progress = agent.before.progress.clone();
+    let none = with(SetupProgress {
+        last_request: None,
+        ..progress.clone()
+    });
+    let after = agent.ask(Asker::UserKey, Asked::Job, &none).await;
+    assert_eq!(after, agent.asked_now());
+
+    let now = Some(at(NOW));
+    let user_id = Some(agent.before.user_id);
+    for progress in [
+        SetupProgress {
+            last_request: Some(at(NOW - 59)),
+            ..progress.clone()
+        },
+        SetupProgress {
+            checked: now,
+            ..progress.clone()
+        },
+        SetupProgress {
+            closed: now,
+            closed_by: user_id,
+            ..progress
+        },
+    ] {
+        let before = with(progress);
+        let after = agent.ask(Asker::UserKey, Asked::Job, &before).await;
+        assert_eq!(after, before);
+    }
+
+    let waits = QueryProjectSetup {
+        wanted: Some(StoredJson(waiting(on_github(OTHER_NAME), true))),
+        ..agent.before.clone()
+    };
+    for asked in [Asked::RegistryCredential, Asked::RegistryToken, Asked::Job] {
+        let after = agent.ask(Asker::Job, asked, &waits).await;
+        assert_eq!(after, waits, "{asked:?}");
+    }
+}
+
+// Kills a request that waits for the writer to note its time.
+#[tokio::test]
+async fn a_busy_writer_holds_up_no_request() {
+    let agent = Agent::new().await;
+    let hold = agent.setup.server.hold_the_writer().await;
+    for asked in [
+        Asked::Setup,
+        Asked::RegistryCredential,
+        Asked::RegistryToken,
+        Asked::Job,
+    ] {
+        let after = agent.ask(Asker::UserKey, asked, &agent.before).await;
+        assert_eq!(after, agent.before, "{asked:?}");
+    }
+    drop(hold);
+}
+
+// Another process has the database's write lock. Kills a request that waits for it to note its time, a
+// note that takes it for an error, and a writer that then waits for no lock any more.
+#[tokio::test]
+async fn a_locked_database_holds_up_no_request() {
+    let agent = Agent::new().await;
+    let (server, project) = (&agent.setup.server, &agent.setup.project);
+    agent.setup.write(&agent.before);
+    let lock = server.hold_the_write_lock();
+    for (method, path) in [
+        (Method::GET, path_in(project, "/setup")),
+        (Method::POST, path_in(project, "/registry/credentials")),
+        (
+            Method::GET,
+            path_in(project, &format!("/jobs/{}", agent.job)),
+        ),
+    ] {
+        let started = Instant::now();
+        let token = &agent.setup.leader.token;
+        send_ok::<serde_json::Value>(server, method, &path, token, None).await;
+        assert!(started.elapsed() < BUSY, "{path} {:?}", started.elapsed());
+    }
+    let database = &server.context().database;
+    let locked = database.try_write(|conn| {
+        diesel::update(schema::project_setup::table)
+            .set(schema::project_setup::closed.eq(None::<DateTime>))
+            .execute(conn)
+            .map(drop)
+    });
+    assert_eq!(locked, Ok(()), "a locked database is no error");
+    drop(lock);
+    assert_eq!(agent.setup.approved().as_ref(), Some(&agent.before));
+
+    let failed = database.try_write(|_| Err(diesel::result::Error::NotFound));
+    assert_eq!(failed, Err(diesel::result::Error::NotFound));
+    let mut writer = database.connection.lock().await;
+    let BusyTimeout { timeout } = diesel::sql_query("PRAGMA busy_timeout")
+        .get_result(&mut *writer)
+        .expect("Failed to read the timeout");
+    assert_eq!(timeout, 5_000);
+}
+
+#[derive(diesel::QueryableByName)]
+struct BusyTimeout {
+    #[diesel(sql_type = diesel::sql_types::Integer)]
+    timeout: i32,
 }

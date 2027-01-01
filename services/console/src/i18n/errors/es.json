@@ -18,7 +18,7 @@
 	"project_key_not_allowed": "Establezca `--key` en una clave de API de usuario (`bencher_user_...`), o realice la acción en la Bencher Console.",
 	"api_token_not_allowed": "Establezca `--key` en una clave de API de usuario (`bencher_user_...`), o inicie sesión en la Bencher Console y realice la acción allí.",
 	"ci_token_not_allowed": "Establezca `--key` o `BENCHER_API_KEY` en una clave de API y ejecute el comando de nuevo.",
-	"ci_access_name_mismatch": "Si el repositorio tiene un nombre nuevo, déle acceso de CI otra vez con ese nombre en Connections, en el proyecto de la Bencher Console. Si no, ejecute el job en el repositorio aprobado, que nombra el mensaje.",
+	"ci_access_name_mismatch": "Si el repositorio tiene un nombre nuevo, pulse Grant CI access en Connections, en el proyecto de la Bencher Console, que muestra el nombre nuevo. Si no aparece ese botón, vincule allí el repositorio. Si no, ejecute el job en el repositorio aprobado, que nombra el mensaje.",
 	"ci_access_owner_changed": "Si confía en el nuevo propietario, dé acceso de CI al repositorio otra vez en Connections, en el proyecto de la Bencher Console.",
 	"ci_access_suspended": "Reactive la GitHub App en los ajustes de su instalación en GitHub, y luego ejecute el job de nuevo.",
 	"ci_event_refused": "Inicie el job con otro evento. Para los pull requests desde forks, consulte [pull requests desde forks](/es/docs/guides/github-actions/#pull-requests-desde-forks).",

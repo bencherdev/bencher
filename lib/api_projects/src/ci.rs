@@ -4,7 +4,7 @@ use bencher_endpoint::{
     CorsResponse, Delete, Endpoint, Get, Post, Put, ResponseCreated, ResponseDeleted, ResponseOk,
     SecretBody, TypedBody,
 };
-use bencher_github_client::GitHubActionsError;
+use bencher_github_client::{GitHubActionsClaims, GitHubActionsError};
 use bencher_json::{
     CiToken, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, ProjectResourceId,
@@ -27,7 +27,7 @@ use bencher_schema::{
                 CiGrant, CiGrantRead, GitHubRepositoryNow, HeldBy, NoCiGrant, NoCiToken,
                 OtherRepository, OtherRepositoryHeld, QueryCiAccess, is_loopback,
             },
-            project_setup::{Followed, ProjectRepository, QueryProjectSetup, SetupBefore},
+            project_setup::{Followed, ProjectRepository, QueryProjectSetup, Refused, SetupBefore},
         },
         stored_json::StoredJson,
         user::auth::{AuthUser, BearerToken},
@@ -166,7 +166,8 @@ async fn put_inner(
             context,
             &query_project,
             &issuer,
-            &approved.repository
+            &approved.repository,
+            context.clock.now()
         ))
         .map_err(resource_not_found_err!(CiAccess, query_project))?;
         (approved.repository_id, approved.owner_id) = claims.unzip();
@@ -213,20 +214,32 @@ async fn put_inner(
 }
 
 /// Both IDs of the repository with this name, as the project's rows have them: as an approval said
-/// of the repository that waits, or else as its newest access had them. They are claims, as in a
-/// request.
+/// of the repository that waits, or else as the newest access had them, for the new name that a job
+/// has shown and for its own. They are claims, as in a request.
 fn claims(
     conn: &mut DbConnection,
     context: &ApiContext,
     query_project: &QueryProject,
     issuer: &GitHubActionsIssuer,
     name: &GitHubRepositoryName,
+    now: DateTime,
 ) -> QueryResult<Option<(GitHubRepositoryId, GitHubOwnerId)>> {
-    let wanted = QueryProjectSetup::get(conn, query_project.id)?
-        .and_then(|setup| setup.wanted)
-        .and_then(|StoredJson(wanted)| wanted.ids(context.github_actions.host(), name));
-    if wanted.is_some() {
-        return Ok(wanted);
+    if let Some(setup) = QueryProjectSetup::get(conn, query_project.id)? {
+        let wanted = setup
+            .wanted
+            .as_ref()
+            .and_then(|StoredJson(wanted)| wanted.ids(context.github_actions.host(), name));
+        if wanted.is_some() {
+            return Ok(wanted);
+        }
+        // Before any older access that had this name, which can be another repository's
+        if let Some(access) = QueryCiAccess::newest(conn, query_project.id)?
+            && setup
+                .renamed(&access, now)
+                .is_some_and(|renamed| renamed.names_same(name))
+        {
+            return Ok(Some((access.repository_id, access.owner_id)));
+        }
     }
     QueryCiAccess::claims(conn, query_project.id, issuer, name)
 }
@@ -345,12 +358,17 @@ async fn token_post_inner(
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::CiTokenCreate);
             Ok(json)
         },
-        Err(ExchangeError::Refused(reason)) => {
+        Err(ExchangeError::Refused { reason, job }) => {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::CiTokenRefused(
                 (&reason).into(),
             ));
-            Err(no_token(context, project, reason))
+            let error = no_token(context, project, reason);
+            if let Some((project_id, job)) = job.as_deref() {
+                let refused = Refused::Exchange { job };
+                QueryProjectSetup::refuse(context, *project_id, refused, &error).await;
+            }
+            Err(error)
         },
         Err(ExchangeError::Failed(error)) => Err(error),
     }
@@ -358,13 +376,17 @@ async fn token_post_inner(
 
 /// Why an exchange gave no token.
 enum ExchangeError {
-    Refused(NoCiToken),
+    Refused {
+        reason: NoCiToken,
+        /// The job, once GitHub's signature has said whose it is, and the project that it named.
+        job: Option<Box<(ProjectId, GitHubActionsClaims)>>,
+    },
     Failed(HttpError),
 }
 
 impl From<NoCiToken> for ExchangeError {
     fn from(reason: NoCiToken) -> Self {
-        Self::Refused(reason)
+        Self::Refused { reason, job: None }
     }
 }
 
@@ -400,19 +422,40 @@ async fn exchange(
     }
 
     let now = context.clock.now();
-    let actions = &context.github_actions;
-    let issuer = actions.issuer();
     let token = token.ok_or(NoCiToken::TokenMissing)?;
-    let job = actions
+    let job = context
+        .github_actions
         .verify(now, &context.console_url, &token)
         .await
         .map_err(NoCiToken::TokenRefused)?;
     context.rate_limiting.ci_exchange(job.repository_id)?;
 
+    let project_id = query_project.as_ref().map(|project| project.id);
+    exchange_job(context, project, query_project, &job, now)
+        .await
+        .map_err(|error| match error {
+            ExchangeError::Refused { reason, job: _ } => ExchangeError::Refused {
+                reason,
+                job: project_id.map(|project_id| Box::new((project_id, job))),
+            },
+            failed @ ExchangeError::Failed(_) => failed,
+        })
+}
+
+/// Give the job, whose token GitHub signed, a CI token of the project.
+async fn exchange_job(
+    context: &ApiContext,
+    project: &ProjectResourceId,
+    query_project: Option<QueryProject>,
+    job: &GitHubActionsClaims,
+    now: DateTime,
+) -> Result<JsonCiTokenCreated, ExchangeError> {
+    let actions = &context.github_actions;
+    let issuer = actions.issuer();
     if is_loopback(&context.console_url) {
         return Err(NoCiToken::ConsoleUrlLocal.into());
     }
-    let query_project = query_project.ok_or_else(|| NoCiToken::not_found(&job))?;
+    let query_project = query_project.ok_or_else(|| NoCiToken::not_found(job))?;
     // A read that fails is no refusal, which a job would take for a project with no CI access.
     let failed = |e| {
         issue_error(
@@ -429,13 +472,13 @@ async fn exchange(
         now,
     )
     .map_err(failed)?
-    .ok_or_else(|| NoCiToken::not_found(&job))?;
+    .ok_or_else(|| NoCiToken::not_found(job))?;
     if !context.has_github_license(actions.host()).await? {
         return Err(NoCiToken::LicenseMissing.into());
     }
     // Only a new owner is a refusal that writes. The rest leave the writer alone.
     let refusal = access
-        .refusal(public_conn!(context), &job)
+        .refusal(public_conn!(context), job)
         .map_err(failed)?
         .filter(|refusal| !matches!(refusal, NoCiToken::OwnerChanged(_)));
     if let Some(refusal) = refusal {
@@ -448,7 +491,7 @@ async fn exchange(
         actions.host(),
         query_project.id,
         issuer,
-        &job,
+        job,
         &token,
         now
     ))
@@ -513,7 +556,7 @@ fn no_token(context: &ApiContext, project: &ProjectResourceId, reason: NoCiToken
         } => api_error(
             ErrorCode::CiAccessNameMismatch,
             format!(
-                "Project ({project}) gives CI access to the GitHub repository ({approved}), and this job runs in ({repository}). If ({approved}) has a new name, give it CI access again by that name in the project's Connections in the Bencher Console."
+                "Project ({project}) gives CI access to the GitHub repository ({approved}), and this job runs in ({repository}). If ({approved}) has a new name, press Grant CI access in the project's Connections in the Bencher Console, which shows the new name. If it has no such button, link the repository there."
             ),
         ),
         NoCiToken::Suspended => api_error(

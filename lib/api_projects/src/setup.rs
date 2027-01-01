@@ -25,7 +25,8 @@ use bencher_schema::{
         project::{
             ci_access::{CiGrant, QueryCiAccess},
             project_setup::{
-                ManagedProjects, ProjectRepository, QueryProjectSetup, github_name, read_repository,
+                ManagedProjects, ProjectRepository, QueryProjectSetup, SetupSender, github_name,
+                read_repository,
             },
         },
         spec::QuerySpec,
@@ -146,6 +147,7 @@ async fn get_one_inner(
     let query_setup = QueryProjectSetup::get(auth_conn!(context), query_project.id)
         .map_err(failed)?
         .ok_or_else(|| no_setup(&project))?;
+    QueryProjectSetup::note(context, query_project.id, SetupSender::of_user(auth_user)).await;
 
     let now = context.clock.now();
     let caller = if let Some(repository) = repository {

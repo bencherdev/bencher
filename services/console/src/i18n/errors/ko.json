@@ -18,7 +18,7 @@
 	"project_key_not_allowed": "`--key`를 사용자 API 키(`bencher_user_...`)로 설정하거나, Bencher Console에서 작업하세요.",
 	"api_token_not_allowed": "`--key`를 사용자 API 키(`bencher_user_...`)로 설정하거나, Bencher Console에 로그인하여 그곳에서 작업하세요.",
 	"ci_token_not_allowed": "`--key` 또는 `BENCHER_API_KEY`를 API 키로 설정하고 명령을 다시 실행하세요.",
-	"ci_access_name_mismatch": "저장소 이름이 바뀌었다면 Bencher Console의 프로젝트에 있는 Connections에서 새 이름으로 CI 액세스를 다시 부여하세요. 그렇지 않으면 메시지에 있는 승인된 저장소에서 작업을 실행하세요.",
+	"ci_access_name_mismatch": "저장소 이름이 바뀌었다면 새 이름이 표시되는 Bencher Console 프로젝트의 Connections에서 Grant CI access를 누르세요. 이 버튼이 없으면 그곳에서 저장소를 연결하세요. 그렇지 않으면 메시지에 있는 승인된 저장소에서 작업을 실행하세요.",
 	"ci_access_owner_changed": "새 소유자를 신뢰한다면 Bencher Console의 프로젝트에 있는 Connections에서 저장소에 CI 액세스를 다시 부여하세요.",
 	"ci_access_suspended": "GitHub의 설치 설정에서 GitHub App의 일시 중지를 해제한 다음, 작업을 다시 실행하세요.",
 	"ci_event_refused": "다른 이벤트로 작업을 시작하세요. 포크의 풀 리퀘스트는 [포크로부터의 풀 리퀘스트](/ko/docs/guides/github-actions/#포크로부터의-풀-리퀘스트)를 참조하세요.",
