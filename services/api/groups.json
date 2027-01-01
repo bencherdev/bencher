@@ -913,6 +913,12 @@
           "summary": "View the steps of a project's setup"
         },
         {
+          "operation_id": "proj_setup_key_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/setup/key",
+          "summary": "Create a key for CI in a project's setup"
+        },
+        {
           "operation_id": "proj_setup_install_request_post",
           "method": "POST",
           "path": "/v0/projects/{project}/setup/install-request",

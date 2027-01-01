@@ -1,11 +1,12 @@
 #![cfg(feature = "plus")]
 
 use bencher_endpoint::{
-    CorsResponse, Endpoint, Get, Patch, Post, ResponseAccepted, ResponseOk, SecretBody, TypedBody,
+    CorsResponse, Endpoint, Get, Patch, Post, ResponseAccepted, ResponseCreated, ResponseOk,
+    SecretBody, TypedBody,
 };
 use bencher_json::{
-    Architecture, DateTime, GitHubRepositoryId, OperatingSystem, PlanLevel, ProjectResourceId,
-    ProjectSlug, RepositoryUrl, Timeout, UserUuid,
+    Architecture, DateTime, GitHubRepositoryId, JsonNewProjectKey, JsonProjectKeyCreated,
+    OperatingSystem, PlanLevel, ProjectResourceId, ProjectSlug, RepositoryUrl, Timeout, UserUuid,
     project::{
         github::JsonNewInstallRequest,
         setup::{
@@ -27,6 +28,7 @@ use bencher_schema::{
         project::{
             QueryProject,
             ci_access::{CiGrant, QueryCiAccess},
+            key::InsertProjectKey,
             project_setup::{
                 ManagedProjects, ProjectRepository, QueryProjectSetup, SetupSender, github_name,
                 read_repository,
@@ -46,7 +48,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use url::Url;
 
-use crate::github::{is_allowed, link_state};
+use crate::{
+    github::{is_allowed, link_state},
+    keys::{key_creator, key_project},
+};
 
 /// The most setups in a list.
 const MAX_SETUPS: usize = 64;
@@ -56,6 +61,9 @@ const FREE_JOBS: u32 = 1;
 const LINUX_AMD64: &str = "linux/amd64";
 const SETUP: &str = "Failed to view the setup of a project";
 const CLOSE: &str = "Failed to close or reopen the setup steps of a project";
+const KEY: &str = "Failed to create the key of a setup";
+/// The name of the setup's key, which is that of the secret and the variable that CI has it in.
+const KEY_NAME: &str = "BENCHER_API_KEY";
 const INSTALL_REQUEST: &str = "Failed to record a request for the GitHub App";
 
 pub(super) fn register(
@@ -65,12 +73,14 @@ pub(super) fn register(
     if http_options {
         api_description.register(proj_setup_options)?;
         api_description.register(proj_setup_steps_options)?;
+        api_description.register(proj_setup_key_options)?;
         api_description.register(proj_setup_install_request_options)?;
         api_description.register(setups_options)?;
     }
     api_description.register(proj_setup_get)?;
     api_description.register(proj_setup_patch)?;
     api_description.register(proj_setup_steps_get)?;
+    api_description.register(proj_setup_key_post)?;
     api_description.register(proj_setup_install_request_post)?;
     api_description.register(setups_get)?;
     Ok(())
@@ -365,6 +375,71 @@ async fn read_steps(
         };
         reader.read(conn, query_project)
     })
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/projects/{project}/setup/key",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_key_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<ProjSetupParams>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Post.into()]))
+}
+
+/// Create a key for CI in a project's setup
+///
+/// Create an API key for the project that does not end, and make it the setup's own.
+/// It takes the place of the key that the setup had, which is revoked if no report has come with it.
+/// The plaintext key is only returned once in the response.
+/// Requires `manage` permission on the project and a user session:
+/// neither a user API key nor a deprecated user API token can create a project key.
+/// A user session needs a sign-in within the last 10 minutes.
+#[endpoint {
+    method = POST,
+    path =  "/v0/projects/{project}/setup/key",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_key_post(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<ProjSetupParams>,
+) -> Result<ResponseCreated<JsonProjectKeyCreated>, HttpError> {
+    let auth_user = key_creator(rqctx.context(), bearer_token).await?;
+    let json = key_inner(rqctx.context(), path_params.into_inner(), &auth_user)
+        .await
+        .map_err(with_token_hint)?;
+    Ok(Post::auth_response_created(json))
+}
+
+async fn key_inner(
+    context: &ApiContext,
+    ProjSetupParams { project }: ProjSetupParams,
+    auth_user: &AuthUser,
+) -> Result<JsonProjectKeyCreated, HttpError> {
+    let query_project = key_project(context, &project, auth_user).await?;
+    let now = context.clock.now();
+    let json_key = JsonNewProjectKey {
+        name: KEY_NAME.parse().map_err(|e| issue_error(KEY, KEY, e))?,
+        ttl: None,
+    };
+    let (insert_key, plaintext_key) =
+        InsertProjectKey::from_json(query_project.id, auth_user.user.id, json_key, now)?;
+    write_transaction!(context, |conn| QueryProjectSetup::replace_key(
+        conn,
+        &insert_key,
+        now
+    ))
+    .map_err(|error| {
+        if error == diesel::result::Error::NotFound {
+            no_setup(&project)
+        } else {
+            issue_error(KEY, KEY, error)
+        }
+    })?;
+    Ok(insert_key.into_json(query_project.uuid, plaintext_key))
 }
 
 #[endpoint {

@@ -24,14 +24,14 @@ use super::{
     ProjectId, QueryProject,
     branch::head_version::HeadVersionId,
     ci_access::{CiAccessId, CiGrant, GitHubRepositoryNow, QueryCiAccess, SetupRepository},
-    key::ProjectKeyId,
+    key::{InsertProjectKey, ProjectKeyId, QueryProjectKey},
     linked_repository::{QueryLinkedRepository, REPOSITORY_BATCH},
     report::{QueryReport, ReportId},
 };
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
     error::{ErrorCode, issue_error, touched},
-    macros::sql::{lower, lower_nullable},
+    macros::sql::{last_insert_rowid, lower, lower_nullable},
     model::{
         organization::OrganizationId,
         stored_json::StoredJson,
@@ -912,6 +912,40 @@ impl QueryProjectSetup {
         .set((
             schema::project_setup::closed.eq(closed_by.map(|_| now)),
             schema::project_setup::closed_by.eq(closed_by),
+            schema::project_setup::modified.eq(now),
+        ))
+        .execute(conn)
+        .and_then(touched)
+        .map(drop)
+    }
+
+    /// Insert the key, and make it the setup's own. The one before it is revoked, unless a report ever
+    /// came with it: its workflow would stop. The caller wraps this in a transaction.
+    pub fn replace_key(
+        conn: &mut DbConnection,
+        insert_key: &InsertProjectKey,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let project_id = insert_key.project_id;
+        let setup = Self::get(conn, project_id)?.ok_or(diesel::result::Error::NotFound)?;
+        if let SetupProgress {
+            project_key_id: Some(key_id),
+            key_used: None,
+            ..
+        } = setup.progress
+        {
+            QueryProjectKey::revoke(conn, key_id, now)?;
+        }
+        diesel::insert_into(schema::project_key::table)
+            .values(insert_key)
+            .execute(conn)?;
+        let key_id = diesel::select(last_insert_rowid()).get_result::<ProjectKeyId>(conn)?;
+        diesel::update(
+            schema::project_setup::table.filter(schema::project_setup::project_id.eq(project_id)),
+        )
+        .set((
+            schema::project_setup::project_key_id.eq(key_id),
+            schema::project_setup::key_used.eq(None::<DateTime>),
             schema::project_setup::modified.eq(now),
         ))
         .execute(conn)

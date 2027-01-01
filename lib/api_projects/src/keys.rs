@@ -229,14 +229,7 @@ pub async fn proj_key_post(
     body: TypedBody<JsonNewProjectKey>,
 ) -> Result<ResponseCreated<JsonProjectKeyCreated>, HttpError> {
     let body = body.read(&rqctx).await?;
-    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
-    if !auth_user.is_session() {
-        return Err(api_error(
-            ErrorCode::SessionRequired,
-            "Only a user session can create a project API key.",
-        ));
-    }
-    auth_user.check_fresh_sign_in(rqctx.context())?;
+    let auth_user = key_creator(rqctx.context(), bearer_token).await?;
     let json = post_inner(
         rqctx.context(),
         path_params.into_inner(),
@@ -248,24 +241,50 @@ pub async fn proj_key_post(
     Ok(Post::auth_response_created(json))
 }
 
+/// The user, if the request can create a project key: a person in the console, who signed in just
+/// now.
+pub(crate) async fn key_creator(
+    context: &ApiContext,
+    bearer_token: BearerToken,
+) -> Result<AuthUser, HttpError> {
+    let auth_user = AuthUser::from_token(context, bearer_token).await?;
+    if !auth_user.is_session() {
+        return Err(api_error(
+            ErrorCode::SessionRequired,
+            "Only a user session can create a project API key.",
+        ));
+    }
+    auth_user.check_fresh_sign_in(context)?;
+    Ok(auth_user)
+}
+
+/// The project that the user may create a key for, which counts toward their limit.
+pub(crate) async fn key_project(
+    context: &ApiContext,
+    project: &ProjectResourceId,
+    auth_user: &AuthUser,
+) -> Result<QueryProject, HttpError> {
+    let query_project = QueryProject::is_allowed(
+        auth_conn!(context),
+        &context.rbac,
+        project,
+        auth_user,
+        Permission::Manage,
+    )?;
+    #[cfg(feature = "plus")]
+    context
+        .rate_limiting
+        .create_credential(auth_user.user.uuid)?;
+    Ok(query_project)
+}
+
 async fn post_inner(
     context: &ApiContext,
     path_params: ProjKeysParams,
     json_key: JsonNewProjectKey,
     auth_user: &AuthUser,
 ) -> Result<JsonProjectKeyCreated, HttpError> {
-    let query_project = QueryProject::is_allowed(
-        auth_conn!(context),
-        &context.rbac,
-        &path_params.project,
-        auth_user,
-        Permission::Manage,
-    )?;
-
-    #[cfg(feature = "plus")]
-    context
-        .rate_limiting
-        .create_credential(auth_user.user.uuid)?;
+    let query_project = key_project(context, &path_params.project, auth_user).await?;
 
     let now = context.clock.now();
     let (insert_key, plaintext_key) =

@@ -82,6 +82,7 @@ pub const LEFT_OUT: &[LeftOut] = &[
             "proj_setup_get",
             "proj_setup_patch",
             "proj_setup_steps_get",
+            "proj_setup_key_post",
             "proj_setup_install_request_post",
             "setups_get",
         ],
