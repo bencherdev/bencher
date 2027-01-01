@@ -1,7 +1,7 @@
 import { THEME_ATTRIBUTE } from "@bencherdev/ui/ThemeToggle";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { page } from "vitest/browser";
-import { axeInBothThemes } from "../axe/testing";
+import { axeInBothThemes, setTheme } from "../axe/testing";
 import Setup from "../pages/Setup";
 import { keepAnswer } from "./answer";
 import { PROJECT, READER, STEPS, WIDGETS, apiOf, stepsOf } from "./fixtures";
@@ -178,38 +178,6 @@ const places = () => {
 };
 
 describe("the look", () => {
-	for (const width of WIDTHS) {
-		// Kills a page that a phone cuts, in any state or theme, and a state of 2
-		// lines that covers its step's name.
-		test(`nothing is cut or covered at ${width}`, async () => {
-			await page.viewport(width, 900);
-			for (const [name, open] of EVERY) {
-				const dispose = await open();
-				await document.fonts.ready;
-				for (const theme of ["light", "dark"]) {
-					document.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
-					expect(cut(), `${name} ${theme}`).toEqual([]);
-					expect(covered(), `${name} ${theme}`).toEqual([]);
-				}
-				dispose();
-			}
-		});
-
-		// Kills a state that moves a row under the reader's finger. A new name
-		// alone, which the reader approves, makes its row grow.
-		test(`no state moves a row at ${width}`, async () => {
-			await page.viewport(width, 900);
-			for (const [name, open] of EVERY) {
-				if (name === "the repository was renamed") {
-					continue;
-				}
-				const dispose = await open();
-				expect(places(), name).toEqual(places().map((_, index) => index * 64));
-				dispose();
-			}
-		});
-	}
-
 	// Kills a new name that the person cannot read before they approve it.
 	test("a new name is there in full, however long", async () => {
 		const renamed = STATES["the repository was renamed"];
@@ -295,34 +263,58 @@ describe("the look", () => {
 			dispose();
 		}
 	});
-
-	// Kills a target that a finger misses.
-	test("every action is at least 44 pixels tall on a phone", async () => {
-		await page.viewport(390, 900);
-		for (const [name, open] of EVERY) {
-			const dispose = await open();
-			for (const target of document.querySelectorAll("main a, main button")) {
-				expect(
-					box(target).height,
-					`${name}: ${target.textContent}`,
-				).toBeGreaterThanOrEqual(44);
-			}
-			dispose();
-		}
-	});
 });
 
-describe("axe", () => {
+describe("each state", () => {
 	// A pulse never ends, and the scan waits for a page where nothing moves.
 	const still = document.createElement("style");
 	still.textContent = ".rn-pulse { animation: none; }";
 	beforeAll(() => document.head.append(still));
 	afterAll(() => still.remove());
 
-	// Kills a name, a role, or a contrast that a reader cannot use.
+	/** Check the layout of `name` at `width`, in both themes. */
+	const look = (name: string, width: number) => {
+		for (const theme of ["light", "dark"] as const) {
+			setTheme(theme);
+			// Kills a page that a phone cuts, and a state of 2 lines that covers its
+			// step's name.
+			expect(cut(), `${name} at ${width}, ${theme}`).toEqual([]);
+			expect(covered(), `${name} at ${width}, ${theme}`).toEqual([]);
+			// Kills a state that moves a row under the reader's finger. A new name
+			// alone, which the reader approves, makes its row grow.
+			if (name !== "the repository was renamed") {
+				expect(places(), `${name} at ${width}, ${theme}`).toEqual(
+					places().map((_, index) => index * 64),
+				);
+			}
+			// Kills a target that a finger misses.
+			if (width === 390) {
+				for (const target of document.querySelectorAll("main a, main button")) {
+					expect(
+						box(target).height,
+						`${name}, ${theme}: ${target.textContent}`,
+					).toBeGreaterThanOrEqual(44);
+				}
+			}
+		}
+	};
+
+	// Kills a name, a role, or a contrast that a reader cannot use. The layout is
+	// checked on the scan's own page, and after it, since a new theme starts
+	// transitions of the colors.
 	for (const [name, open] of EVERY) {
-		test(`${name} passes in both themes`, async () => {
-			await axeInBothThemes(open, [1440, 390, 360]);
+		test(`${name} fits, and passes axe, in both themes`, async () => {
+			await axeInBothThemes(async (width) => {
+				const dispose = await open();
+				await document.fonts.ready;
+				return () => {
+					try {
+						look(name, width);
+					} finally {
+						dispose();
+					}
+				};
+			}, WIDTHS);
 		});
 	}
 });

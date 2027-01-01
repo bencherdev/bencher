@@ -13,7 +13,7 @@ import {
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsoleProject } from "../../types/bencher";
 import { ApiError } from "../api";
-import { axeInBothThemes } from "../axe/testing";
+import { axeInBothThemes, setTheme } from "../axe/testing";
 import Runs from "../pages/Runs";
 import { runFixture } from "../runs/testing";
 import {
@@ -262,129 +262,154 @@ describe("each state", () => {
 
 describe("the look", () => {
 	const box = (element: Element) => element.getBoundingClientRect();
-	const each = async (
-		width: number,
-		check: (name: string) => void | Promise<void>,
-	) => {
-		await page.viewport(width, 900);
-		for (const [name, state] of Object.entries(STRIPS)) {
-			await openCase(state);
-			await document.fonts.ready;
-			await check(`${name} at ${width}`);
-			dispose?.();
-		}
-	};
 	const middle = (element: Element) => {
 		const { left, right } = box(element);
 		return [left, right];
 	};
 
-	for (const width of [360, 390, 768, 1280, 1440]) {
-		// Kills a step, a mark, or an action that stands over another one, a page
-		// that scrolls to the side, and words that are cut with nowhere to read them.
-		test(`nothing is covered or lost at ${width}`, async () => {
-			await each(width, (name) => {
-				expect(document.documentElement.scrollWidth, name).toBeLessThanOrEqual(
-					width,
-				);
-				const row = document.querySelector(".su-strip") as Element;
-				const parts = [
-					...row.querySelectorAll(
-						"b, small, .muted, .su-mark, .su-open, .ui-button, .ro-note",
-					),
-				].filter(isDrawn);
-				for (const part of parts) {
-					const own = box(part);
-					expect(own.left, name).toBeGreaterThanOrEqual(box(row).left);
-					expect(own.right, name).toBeLessThanOrEqual(box(row).right);
-					expect(own.bottom, name).toBeLessThanOrEqual(box(row).bottom);
-					for (const other of parts) {
-						const its = box(other);
-						const isApart =
-							part === other ||
-							own.right <= its.left + 0.5 ||
-							its.right <= own.left + 0.5 ||
-							own.bottom <= its.top + 0.5 ||
-							its.bottom <= own.top + 0.5;
-						expect(
-							isApart,
-							`${name}: ${part.textContent} | ${other.textContent}`,
-						).toBe(true);
-					}
-				}
-				for (const words of row.querySelectorAll("b, small")) {
-					if (isDrawn(words) && words.scrollWidth > words.clientWidth) {
-						expect(words.getAttribute("title"), name).toBe(words.textContent);
-					}
-				}
-			});
-		});
-	}
+	// Kills a step, a mark, or an action that stands over another one, a page
+	// that scrolls to the side, and words that are cut with nowhere to read them.
+	const nothingIsLost = (name: string) => {
+		expect(document.documentElement.scrollWidth, name).toBeLessThanOrEqual(
+			innerWidth,
+		);
+		const row = document.querySelector(".su-strip") as Element;
+		const parts = [
+			...row.querySelectorAll(
+				"b, small, .muted, .su-mark, .su-open, .ui-button, .ro-note",
+			),
+		].filter(isDrawn);
+		for (const part of parts) {
+			const own = box(part);
+			expect(own.left, name).toBeGreaterThanOrEqual(box(row).left);
+			expect(own.right, name).toBeLessThanOrEqual(box(row).right);
+			expect(own.bottom, name).toBeLessThanOrEqual(box(row).bottom);
+			for (const other of parts) {
+				const its = box(other);
+				const isApart =
+					part === other ||
+					own.right <= its.left + 0.5 ||
+					its.right <= own.left + 0.5 ||
+					own.bottom <= its.top + 0.5 ||
+					its.bottom <= own.top + 0.5;
+				expect(
+					isApart,
+					`${name}: ${part.textContent} | ${other.textContent}`,
+				).toBe(true);
+			}
+		}
+		for (const words of row.querySelectorAll("b, small")) {
+			if (isDrawn(words) && words.scrollWidth > words.clientWidth) {
+				expect(words.getAttribute("title"), name).toBe(words.textContent);
+			}
+		}
+	};
 
 	// Kills a state that moves another step under the reader's pointer, and one
 	// that moves the runs.
-	test("no state moves a step, the action's place, or the runs", async () => {
-		for (const width of [390, 1440]) {
-			const seen = new Map<number, unknown>();
-			await each(width, (name) => {
-				const steps = cells().length || 0;
-				const places = [
-					box(document.querySelector("h1") as Element).top,
-					...cells().flatMap(middle),
-				];
-				seen.set(steps, seen.get(steps) ?? places);
-				// The room of a reader who cannot act has no Close, and other steps have other rooms.
-				if (!/key|CI access|suspended|read only/.test(name)) {
-					expect(places, name).toEqual(seen.get(steps));
-				}
-			});
+	const nothingMoves = (name: string, seen: Map<number, unknown>) => {
+		const steps = cells().length;
+		const places = [
+			box(document.querySelector("h1") as Element).top,
+			...cells().flatMap(middle),
+		];
+		seen.set(steps, seen.get(steps) ?? places);
+		// The room of a reader who cannot act has no Close, and other steps have other rooms.
+		if (!/key|CI access|suspended|read only/.test(name)) {
+			expect(places, name).toEqual(seen.get(steps));
 		}
-	});
+	};
 
 	// Kills words of the step that the row is about which nobody can read.
-	test("the current step's words are whole on every screen", async () => {
-		for (const width of [360, 390, 768, 1279]) {
-			await each(width, (name) => {
-				const words = document.querySelector(".su-strip-now small") as Element;
-				if (!words.textContent?.startsWith("Held by")) {
-					expect(words.scrollWidth, name).toBeLessThanOrEqual(
-						words.clientWidth,
-					);
-				}
+	const wordsAreWhole = (name: string) => {
+		const words = document.querySelector(".su-strip-now small") as Element;
+		if (!words.textContent?.startsWith("Held by")) {
+			expect(words.scrollWidth, name).toBeLessThanOrEqual(words.clientWidth);
+		}
+	};
+
+	// Kills a target that a finger misses.
+	const fingersHit = (name: string) => {
+		for (const target of document.querySelectorAll(
+			".su-strip a, .su-strip button",
+		)) {
+			expect(
+				box(target).height,
+				`${name}: ${target.textContent}`,
+			).toBeGreaterThanOrEqual(44);
+		}
+	};
+
+	// Where the first state has its steps, at the widths that compare them.
+	const places = new Map<number, Map<number, unknown>>([
+		[390, new Map()],
+		[1440, new Map()],
+	]);
+	/** Check the row of `state` at `width`, in both themes. */
+	const look = (state: string, width: number) => {
+		const marks = document.querySelectorAll(".su-strip-marks .su-mark").length;
+		for (const theme of ["light", "dark"] as const) {
+			setTheme(theme);
+			const name = `${state} at ${width}, ${theme}`;
+			// The narrowest screen that has room for every step shows them.
+			expect(cells().length, name).toBe(width >= 1280 ? marks : 0);
+			if (width !== 1279) {
+				nothingIsLost(name);
+			}
+			if (width < 1280) {
+				wordsAreWhole(name);
+			}
+			const seen = places.get(width);
+			if (seen) {
+				nothingMoves(name, seen);
+			}
+			if (width === 390) {
+				fingersHit(name);
+			}
+		}
+	};
+
+	// The widths that axe does not scan.
+	for (const width of [768, 1279, 1280]) {
+		test(`no state covers or cuts a part of the row at ${width}`, async () => {
+			await page.viewport(width, 900);
+			for (const [name, state] of Object.entries(STRIPS)) {
+				await openCase(state);
+				await document.fonts.ready;
+				look(name, width);
+				dispose?.();
+			}
+		});
+	}
+
+	describe("with axe", () => {
+		// A pulse never ends, and the scan waits for a page where nothing moves.
+		const still = document.createElement("style");
+		still.textContent = ".rn-pulse { animation: none; }";
+		beforeAll(() => document.head.append(still));
+		afterAll(() => still.remove());
+
+		// The layout is checked on the scan's own page, and after it, since a new
+		// theme starts transitions of the colors.
+		for (const [name, state] of Object.entries(STRIPS)) {
+			test(`${name} fits, and passes axe, in both themes`, async () => {
+				await axeInBothThemes(
+					async (width) => {
+						const opened = await openCase(state);
+						await document.fonts.ready;
+						return () => {
+							try {
+								look(name, width);
+							} finally {
+								opened.dispose();
+							}
+						};
+					},
+					[1440, 390, 360],
+				);
 			});
 		}
 	});
-
-	// Kills a target that a finger misses.
-	test("every action is at least 44 pixels tall on a phone", async () => {
-		await each(390, (name) => {
-			for (const target of document.querySelectorAll(
-				".su-strip a, .su-strip button",
-			)) {
-				expect(
-					box(target).height,
-					`${name}: ${target.textContent}`,
-				).toBeGreaterThanOrEqual(44);
-			}
-		});
-	});
-});
-
-describe("axe", () => {
-	// A pulse never ends, and the scan waits for a page where nothing moves.
-	const still = document.createElement("style");
-	still.textContent = ".rn-pulse { animation: none; }";
-	beforeAll(() => document.head.append(still));
-	afterAll(() => still.remove());
-
-	for (const [name, state] of Object.entries(STRIPS)) {
-		test(`${name} passes in both themes`, async () => {
-			await axeInBothThemes(
-				async () => (await openCase(state)).dispose,
-				[1440, 390, 360],
-			);
-		});
-	}
 });
 
 describe("the list below", () => {
