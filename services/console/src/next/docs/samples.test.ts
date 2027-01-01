@@ -719,6 +719,25 @@ describe("the samples a reader copies", () => {
 		expect(new Set(projects)).toEqual(new Set([SAMPLE_PROJECT]));
 	});
 
+	// Kills an artifact action on a Node.js that GitHub is taking away, which warns the reader in
+	// each run, and a download of another version than the one that fits the upload.
+	test("take 1 version of each artifact action, on Node.js 24", () => {
+		const texts = [
+			...pages.map(({ text }) => text),
+			baseWorkflow(CRITERION, CARGO_BENCH),
+			pullWorkflow(CRITERION, CARGO_BENCH),
+		];
+		expect(
+			[
+				...new Set(
+					texts.flatMap(
+						(text) => text.match(/actions\/\w+-artifact@[\w.]+/g) ?? [],
+					),
+				),
+			].sort(),
+		).toEqual(["actions/download-artifact@v8", "actions/upload-artifact@v7"]);
+	});
+
 	// Kills an API key in the flag for a deprecated token, which the CLI refuses.
 	test("give an API key to `--key`, never to `--token`", () => {
 		expect(

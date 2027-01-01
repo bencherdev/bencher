@@ -34,14 +34,14 @@ Si los pull requests clonan hoy los Umbrales de la Rama base, consulta primero [
 8. Ejecuta tus benchmarks y guarda los resultados en un archivo.
    (ej: `cargo bench > benchmark_results.txt`)
 9. Sube el archivo como artefacto.
-   (ej: `uses: actions/upload-artifact@v4`)
+   (ej: `uses: actions/upload-artifact@v7`)
 10. Crea un segundo `job` que envíe los resultados cuando el primero haya terminado.
     (ej: `needs: run_base_benchmarks`)
 11. Establece sus permisos a `write` para `id-token`, con el que la CLI de Bencher inicia sesión, y para `checks`.
     Este job no debe ejecutar tu código.
     (ej: `permissions: checks: write id-token: write`)
 12. Descarga el artefacto.
-    (ej: `uses: actions/download-artifact@v4`)
+    (ej: `uses: actions/download-artifact@v8`)
 13. Instala la CLI de Bencher usando [la Acción de GitHub][bencher cli github action].
     (ej: `uses: bencherdev/bencher@main`)
 14. Usa el subcomando <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> de la CLI para registrar tus benchmarks de la rama `main`. Consulta [el subcomando `bencher run` de la CLI][bencher run] para una visión completa.

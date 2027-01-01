@@ -37,14 +37,14 @@ changepoint를 보려면 [Changepoints 탭][changepoints tab]을 열거나 매�
 8. 벤치마크를 실행하고 결과를 파일에 저장합니다.
    (예: `cargo bench > benchmark_results.txt`)
 9. 파일을 아티팩트로 업로드합니다.
-   (예: `uses: actions/upload-artifact@v4`)
+   (예: `uses: actions/upload-artifact@v7`)
 10. 첫 번째 작업이 끝나면 결과를 전송하는 두 번째 `job`을 만듭니다.
     (예: `needs: run_base_benchmarks`)
 11. 권한을 Bencher CLI가 로그인하는 데 쓰는 `id-token`과 `checks`에 대해 `write`로 설정합니다.
     이 작업은 여러분의 코드를 실행하면 안 됩니다.
     (예: `permissions: checks: write id-token: write`)
 12. 아티팩트를 다운로드합니다.
-    (예: `uses: actions/download-artifact@v4`)
+    (예: `uses: actions/download-artifact@v8`)
 13. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치하세요.
     (예: `uses: bencherdev/bencher@main`)
 14. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용하여 `main` 브랜치 벤치마크를 추적하세요.

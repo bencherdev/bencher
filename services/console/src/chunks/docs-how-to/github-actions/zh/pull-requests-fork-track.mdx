@@ -21,7 +21,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 8. 将基准测试结果和 `pull_request` 事件对象文件名称设置为环境变量。
    （例如：`env: ...`）
 9. 使用[ `download-artifact` GitHub Action][action download artifact] 下载缓存的基准测试结果和 `pull_request` 事件。
-   （例如：`uses: actions/download-artifact@v4`）
+   （例如：`uses: actions/download-artifact@v8`）
 10. 将必要的数据导出为[中间环境变量][github intermediate environment variable]。
     head 分支来自 [GitHub Actions `workflow_run` 事件][github actions workflow_run]。
     拉取请求编号来自第一个工作流传递的 `pull_request` 事件，

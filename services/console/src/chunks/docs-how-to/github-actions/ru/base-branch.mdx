@@ -40,14 +40,14 @@ import BaseBranchCode from "../base-branch-code.mdx";
 8. Запустите бенчмарки и сохраните результаты в файл.
    (например, `cargo bench > benchmark_results.txt`)
 9. Загрузите файл как артефакт.
-   (например, `uses: actions/upload-artifact@v4`)
+   (например, `uses: actions/upload-artifact@v7`)
 10. Создайте второй `job`, который отправляет результаты, когда первый завершится.
     (например, `needs: run_base_benchmarks`)
 11. Установите его разрешения на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход, и для `checks`.
     Это задание не должно запускать ваш код.
     (например, `permissions: checks: write id-token: write`)
 12. Скачайте артефакт.
-    (например, `uses: actions/download-artifact@v4`)
+    (например, `uses: actions/download-artifact@v8`)
 13. Установите Bencher CLI, используя [GitHub Action][bencher cli github action].
     (например, `uses: bencherdev/bencher@main`)
 14. Используйте подкaманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>

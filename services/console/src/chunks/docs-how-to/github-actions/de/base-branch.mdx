@@ -40,14 +40,14 @@ Wenn Ihre Pull Requests heute die Schwellenwerte Ihres Basis-Branches klonen, le
 8. Führen Sie Ihre Benchmarks aus und speichern Sie die Ergebnisse in einer Datei.
    (z.B.: `cargo bench > benchmark_results.txt`)
 9. Laden Sie die Datei als Artefakt hoch.
-   (z.B.: `uses: actions/upload-artifact@v4`)
+   (z.B.: `uses: actions/upload-artifact@v7`)
 10. Erstellen Sie einen zweiten `job`, der die Ergebnisse sendet, sobald der erste fertig ist.
     (z.B.: `needs: run_base_benchmarks`)
 11. Setzen Sie seine Berechtigungen auf `write` für `id-token`, womit sich die Bencher CLI anmeldet, und für `checks`.
     Dieser Job darf Ihren Code nicht ausführen.
     (z.B.: `permissions: checks: write id-token: write`)
 12. Laden Sie das Artefakt herunter.
-    (z.B.: `uses: actions/download-artifact@v4`)
+    (z.B.: `uses: actions/download-artifact@v8`)
 13. Installieren Sie die Bencher CLI mithilfe der [GitHub Action][bencher cli github action].
     (z.B.: `uses: bencherdev/bencher@main`)
 14. Verwenden Sie das <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterkommando,

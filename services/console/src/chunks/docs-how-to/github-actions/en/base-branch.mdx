@@ -40,14 +40,14 @@ If your pull requests clone the Thresholds of your base Branch today, see [how t
 8. Run your benchmarks and save the results to a file.
    (ex: `cargo bench > benchmark_results.txt`)
 9. Upload the file as an artifact.
-   (ex: `uses: actions/upload-artifact@v4`)
+   (ex: `uses: actions/upload-artifact@v7`)
 10. Create a second `job` that sends the results, once the first one is done.
     (ex: `needs: run_base_benchmarks`)
 11. Set its permissions to `write` for `id-token`, which signs the Bencher CLI in, and for `checks`.
     This job must not run your code.
     (ex: `permissions: checks: write id-token: write`)
 12. Download the artifact.
-    (ex: `uses: actions/download-artifact@v4`)
+    (ex: `uses: actions/download-artifact@v8`)
 13. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
     (ex: `uses: bencherdev/bencher@main`)
 14. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand

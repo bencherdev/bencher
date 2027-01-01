@@ -36,9 +36,9 @@ Nesse caso, adicione `if: github.event.pull_request.head.repo.full_name != githu
 8. Execute seus benchmarks e salve os resultados em um arquivo.
    (ex: `cargo bench > benchmark_results.txt`)
 9. Envie o arquivo de resultados de benchmark como um artefato.
-   (ex: `uses: actions/upload-artifact@v4`)
+   (ex: `uses: actions/upload-artifact@v7`)
 10. Envie o objeto de evento `pull_request` como um artefato.
-  (ex: `uses: actions/upload-artifact@v4`)
+  (ex: `uses: actions/upload-artifact@v7`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request

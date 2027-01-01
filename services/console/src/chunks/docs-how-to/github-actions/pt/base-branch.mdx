@@ -40,14 +40,14 @@ Se hoje seus pull requests clonam os Limiares do seu Branch base, veja primeiro 
 8. Execute seus benchmarks e salve os resultados em um arquivo.
    (ex: `cargo bench > benchmark_results.txt`)
 9. Envie o arquivo como um artefato.
-   (ex: `uses: actions/upload-artifact@v4`)
+   (ex: `uses: actions/upload-artifact@v7`)
 10. Crie um segundo `job` que envie os resultados, depois que o primeiro terminar.
     (ex: `needs: run_base_benchmarks`)
 11. Defina as permissões dele como `write` para `id-token`, com o qual a CLI do Bencher faz login, e para `checks`.
     Este job não deve executar o seu código.
     (ex: `permissions: checks: write id-token: write`)
 12. Baixe o artefato.
-    (ex: `uses: actions/download-artifact@v4`)
+    (ex: `uses: actions/download-artifact@v8`)
 13. Instale o Bencher CLI usando [a Ação do GitHub][bencher cli github action].
     (ex: `uses: bencherdev/bencher@main`)
 14. Use o subcomando <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code> do CLI

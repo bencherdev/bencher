@@ -22,7 +22,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 8. ベンチマーク結果および `pull_request` イベントのオブジェクトファイル名を環境変数として設定します。
    (例: `env: ...`)
 9. [GitHub Action `download-artifact`][action download artifact]を使用して、キャッシュされたベンチマーク結果と `pull_request` イベントをダウンロードします。
-   (例: `uses: actions/download-artifact@v4`)
+   (例: `uses: actions/download-artifact@v8`)
 10. 必要なデータを[中間環境変数][github intermediate environment variable]としてエクスポートします。
     ヘッドブランチは [GitHub Actions の `workflow_run` イベント][github actions workflow_run]から取得します。
     プルリクエスト番号は、最初のワークフローが渡した `pull_request` イベントから取得します。

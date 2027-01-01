@@ -85,8 +85,8 @@ const setupSteps = (run: HarnessRun) =>
 
 const CHECKOUT = "      - uses: actions/checkout@v6";
 const INSTALL = "      - uses: bencherdev/bencher@main";
-const UPLOAD = "      - uses: actions/upload-artifact@v4";
-const DOWNLOAD = "      - uses: actions/download-artifact@v4";
+const UPLOAD = "      - uses: actions/upload-artifact@v7";
+const DOWNLOAD = "      - uses: actions/download-artifact@v8";
 const ARTIFACT = "benchmark-results";
 
 /** The steps that run `bencher`, with a comment that says what the command does. */
