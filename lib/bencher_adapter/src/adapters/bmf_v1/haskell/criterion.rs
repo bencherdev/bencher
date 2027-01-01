@@ -7,7 +7,9 @@ use bencher_json::{
             BuiltInMeasure as _,
             default::{CpuTime, Cycles, Latency},
             dotnet::Allocated,
-            haskell::{GcCollections, GcCopied},
+            haskell::{
+                GcCollections, GcCopied, GcCpuTime, GcWallTime, MutatorCpuTime, MutatorWallTime,
+            },
         },
         report::Adapter,
     },
@@ -149,6 +151,10 @@ fn responder(responder: &str) -> Option<(MeasureNameId, Scale)> {
         "allocated" => (Allocated::name_id(), Scale::AsWritten),
         "bytesCopied" => (GcCopied::name_id(), Scale::AsWritten),
         "numGcs" => (GcCollections::name_id(), Scale::AsWritten),
+        "gcWallSeconds" => (GcWallTime::name_id(), Scale::Seconds),
+        "gcCpuSeconds" => (GcCpuTime::name_id(), Scale::Seconds),
+        "mutatorWallSeconds" => (MutatorWallTime::name_id(), Scale::Seconds),
+        "mutatorCpuSeconds" => (MutatorCpuTime::name_id(), Scale::Seconds),
         _ => return None,
     })
 }
@@ -318,7 +324,9 @@ mod test_haskell_criterion {
                 BuiltInMeasure as _,
                 default::{CpuTime, Cycles, Latency},
                 dotnet::Allocated,
-                haskell::{GcCollections, GcCopied},
+                haskell::{
+                    GcCollections, GcCopied, GcCpuTime, GcWallTime, MutatorCpuTime, MutatorWallTime,
+                },
             },
             report::Adapter,
         },
@@ -400,8 +408,7 @@ mod test_haskell_criterion {
     }
 
     /// Kills a leaf that maps a responder to another measure, scales a count as seconds or CPU
-    /// time not at all, reads a responder with no measure, or lets a repeated `time` regression
-    /// overwrite the first, each without counting the skip.
+    /// time not at all, or lets a repeated `time` overwrite the first without counting the skip.
     #[test]
     fn adapter_haskell_criterion_responders() {
         let results = convert_v1(
@@ -433,9 +440,59 @@ mod test_haskell_criterion {
                 slope(Cycles::SLUG_STR, RESPONDERS_CYCLES),
                 slope(GcCollections::SLUG_STR, RESPONDERS_GC_COLLECTIONS),
                 slope(GcCopied::SLUG_STR, RESPONDERS_GC_COPIED),
+                slope(GcCpuTime::SLUG_STR, RESPONDERS_GC_CPU_TIME),
             ],
         );
-        // `gcCpuSeconds`, and the repeated `time`.
+        // Only the repeated `time`.
+        assert_eq!(results.skipped.measures, 1);
+    }
+
+    /// With or without `+RTS -T`, the default regression gives only latency. Raw RTS
+    /// measurements alone must not create measures or count as skipped regressions.
+    #[test]
+    fn adapter_haskell_criterion_with_and_without_rts_stats() {
+        let without_stats = convert_v1(
+            Adapter::HaskellCriterion,
+            "haskell/criterion/criterion.json",
+        );
+        let with_stats = convert_edited_v1(
+            Adapter::HaskellCriterion,
+            "haskell/criterion/criterion_rts.json",
+            |report| {
+                // Keep the raw RTS measurements and only the default `time:iters` regression.
+                report[2][0]["reportAnalysis"]["anRegress"]
+                    .as_array_mut()
+                    .expect("the regressions")
+                    .truncate(1);
+            },
+        );
+        for (results, expected) in [(without_stats, FIB_10), (with_stats, RTS_FIB_10)] {
+            assert_variant(&results, "fib/10", "{}", &[latency("95", expected)]);
+            assert_eq!(results.skipped, Skipped::default());
+        }
+    }
+
+    /// Captured from criterion 1.6.4.0 with `+RTS -T`. The fixture omits raw measurements and KDEs.
+    /// The GC slopes are per iteration, distinct from mitata's `gc-time` per collection.
+    #[test]
+    fn adapter_haskell_criterion_rts_times() {
+        let results = convert_v1(
+            Adapter::HaskellCriterion,
+            "haskell/criterion/criterion_rts_times.json",
+        );
+        assert_variant(
+            &results,
+            "reverse/10000",
+            "{}",
+            &[
+                latency("95", RTS_REVERSE),
+                slope(GcWallTime::SLUG_STR, RTS_GC_WALL_TIME),
+                slope(GcCpuTime::SLUG_STR, RTS_GC_CPU_TIME),
+                slope(MutatorWallTime::SLUG_STR, RTS_MUTATOR_WALL_TIME),
+                slope(MutatorCpuTime::SLUG_STR, RTS_MUTATOR_CPU_TIME),
+            ],
+        );
+        // `peakMbAllocated` has no measure. The first `gcWallSeconds` regression uses both `iters` and `numGcs`.
         assert_eq!(results.skipped.measures, 2);
     }
 
@@ -754,6 +811,17 @@ mod test_haskell_criterion {
     ];
     const RTS_ALLOCATED: [f64; 3] = [480.00005690092155, 479.9992039880652, 480.00101375087615];
     const RTS_CPU_TIME: [f64; 3] = [53.99296837744352, 53.09116605297978, 55.03418992234432];
+    const RTS_REVERSE: [[f64; 3]; 3] = [
+        [43337.7308635732, 39329.730541979276, 47368.89826590752],
+        [44197.100127433725, 41312.26241690004, 47665.051795487765],
+        [6569.834709539164, 5015.790902692008, 9693.0519709095],
+    ];
+    const RTS_GC_WALL_TIME: [f64; 3] = [3846.828536177287, 2789.8849236909955, 4671.016323677387];
+    const RTS_GC_CPU_TIME: [f64; 3] = [3348.3800322537295, 3222.4078321063685, 3444.6587279759087];
+    const RTS_MUTATOR_WALL_TIME: [f64; 3] =
+        [39427.06189902191, 36009.84090546549, 42762.14288436109];
+    const RTS_MUTATOR_CPU_TIME: [f64; 3] =
+        [34270.10220328472, 32882.462924793166, 35496.43952488554];
     const RESPONDERS_FIB_10: [[f64; 3]; 3] = [
         [60.44717063681524, 60.00295360788791, 60.90767957912435],
         [60.46080739860406, 59.99375444311853, 60.82984311719123],
@@ -771,6 +839,8 @@ mod test_haskell_criterion {
         0.02003613282163964,
         0.02055010336977823,
     ];
+    const RESPONDERS_GC_CPU_TIME: [f64; 3] =
+        [0.13180173434384332, 0.1264472620733905, 0.13686752815711198];
     const PREDICTORS_FIB_10: [[f64; 3]; 3] = [
         [60.34307513249244, 59.44278876276535, 61.42187487779402],
         [60.81917625398654, 59.90604908169494, 63.2351446825635],

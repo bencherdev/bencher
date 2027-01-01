@@ -144,6 +144,7 @@ CI runs the tests on Ubuntu 22.04 with `ld` replaced by mold, so a test that bui
 - Run a request to a `TestServer` on paused time through `bencher_api_tests::raw::on_paused_time`, which goes on in steps: time that jumps passes the 30 seconds that the server gives a request body while its bytes are still on their way
 - For unit tests without access to `ApiContext`/`Clock`, use `bencher_json::DateTime::TEST` (a fixed deterministic const). Enable `test-clock` in `bencher_json` dev-dependencies to access it.
 - No tautological tests. Do not write tests for anything the type system already guarantees.
+- When a new built-in measure has a known `better` value, add a migration to fill missing directions for its exact slug and units. The `api_projects` test `migration_backfills_the_direction_of_built_in_measures` checks every built-in.
 - Most wire type definitions are in the `bencher_valid` or `bencher_json` crate
 - Always pass strong types (`MyTypeId`, `MyTypeUuid`, etc) into a function instead of its stringly typed equivalent, even in tests
 - Do **NOT** use shared, global mutable state

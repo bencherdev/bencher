@@ -598,6 +598,28 @@
         ]
       },
       {
+        "slug": "gc-cpu-time",
+        "name": "GC CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "gc-wall-time",
+        "name": "GC Wall Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
         "slug": "latency",
         "name": "Latency",
         "units": "nanoseconds (ns)",
@@ -624,6 +646,28 @@
           "std_dev_ci99_9_upper",
           "std_dev_ci99_lower",
           "std_dev_ci99_upper"
+        ]
+      },
+      {
+        "slug": "mutator-cpu-time",
+        "name": "Mutator CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "mutator-wall-time",
+        "name": "Mutator Wall Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
         ]
       }
     ],

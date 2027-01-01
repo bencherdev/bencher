@@ -6,6 +6,7 @@ There are no Parameters.
 - `slope` is criterion's regression of time on iterations.
   You can threshold it instead of `mean`: criterion's docs call it usually more accurate.
 - With `--regress`, the responders `cpuTime`, `cycles`, `allocated`, `bytesCopied`, and `numGcs` are Measures too, but only against `iters`.
+- With `+RTS -T -RTS`, regress `gcWallSeconds`, `gcCpuSeconds`, `mutatorWallSeconds`, or `mutatorCpuSeconds` on `iters` (for example, `--regress gcWallSeconds:iters`). Bencher converts each slope and its confidence interval from seconds to nanoseconds per iteration.
 
 The raw measurements are not read.
 A repeated name is skipped, and a file with several reports joined together is refused.

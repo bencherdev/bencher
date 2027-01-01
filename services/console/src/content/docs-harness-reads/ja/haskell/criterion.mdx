@@ -6,6 +6,7 @@
 - `slope` は、反復回数に対する時間の criterion による回帰です。
   criterion のドキュメントでは通常はこちらの方が正確であるとされているため、`mean` の代わりにこちらにしきい値を設定することもできます。
 - `--regress` を指定すると、応答変数 `cpuTime`、`cycles`、`allocated`、`bytesCopied`、`numGcs` もメジャーになりますが、`iters` に対する回帰のみが対象です。
+- `+RTS -T -RTS` を指定すると、`iters` を説明変数として `gcWallSeconds`、`gcCpuSeconds`、`mutatorWallSeconds`、`mutatorCpuSeconds` の回帰分析ができます（例：`--regress gcWallSeconds:iters`）。Bencher は各回帰直線の傾きとその信頼区間を、反復 1 回あたりの秒数からナノ秒数に変換します。
 
 生の測定値は読み取られません。
 繰り返された名前はスキップされ、複数のレポートを連結したファイルは拒否されます。

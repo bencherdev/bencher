@@ -148,6 +148,10 @@ pub const ALL: &[BuiltIn] = &[
     BuiltIn::of::<reassure::Renders>(),
     BuiltIn::of::<haskell::GcCopied>(),
     BuiltIn::of::<haskell::GcCollections>(),
+    BuiltIn::of::<haskell::GcWallTime>(),
+    BuiltIn::of::<haskell::GcCpuTime>(),
+    BuiltIn::of::<haskell::MutatorWallTime>(),
+    BuiltIn::of::<haskell::MutatorCpuTime>(),
     BuiltIn::of::<json::BuildTime>(),
     BuiltIn::of::<json::FileSize>(),
     BuiltIn::of::<iai::Instructions>(),
@@ -1566,7 +1570,7 @@ pub mod swift {
 }
 
 pub mod haskell {
-    use bencher_valid::BYTES;
+    use bencher_valid::{BYTES, NANOSECONDS};
 
     create_measure!(GcCopied, "GC Copied", "gc-copied", BYTES, lower);
     create_measure!(
@@ -1574,6 +1578,28 @@ pub mod haskell {
         "GC Collections",
         "gc-collections",
         "collections",
+        lower
+    );
+    create_measure!(
+        GcWallTime,
+        "GC Wall Time",
+        "gc-wall-time",
+        NANOSECONDS,
+        lower
+    );
+    create_measure!(GcCpuTime, "GC CPU Time", "gc-cpu-time", NANOSECONDS, lower);
+    create_measure!(
+        MutatorWallTime,
+        "Mutator Wall Time",
+        "mutator-wall-time",
+        NANOSECONDS,
+        lower
+    );
+    create_measure!(
+        MutatorCpuTime,
+        "Mutator CPU Time",
+        "mutator-cpu-time",
+        NANOSECONDS,
         lower
     );
 }
