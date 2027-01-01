@@ -103,7 +103,7 @@ jobs:
           --file benchmark_results.txt
 ```
 
-If `ci.access` is `key`, change the file as [With an API Key](./ci.md#with-an-api-key) says. If the step `ci_access` or `key` is open, wait until the person says that it is done.
+If `ci.access` is `key`, or if it is `none` and the step `key` is there, change the file as [With an API Key](./ci.md#with-an-api-key) says. If the step `ci_access` or `key` is open, wait until the person says that it is done. One of the 2 is enough. If the person made a key in place of the CI access, the file needs the change for a key too.
 
 Add the image files and your benchmarks to the first line. Write no other workflow of Bencher yet:
 
@@ -129,7 +129,7 @@ git rm .github/workflows/bencher_baseline.yml
 ```
 
 - **Bare Metal:** do step 7 of setup.md.
-- **CI runner:** write `base_benchmarks.yml` and `pr_benchmarks.yml` as your harness's page has them. Put your project's slug in place of `project-abc4567-wxyz123456789`, and your runner in the 2 places of step 5. If `ci.access` is `key`, change them as With an API Key says.
+- **CI runner:** write `base_benchmarks.yml` and `pr_benchmarks.yml` as your harness's page has them. Put your project's slug in place of `project-abc4567-wxyz123456789`, and your runner in the 2 places of step 5. If `ci.access` is `key`, or if it is `none` and the step `key` is there, change them as With an API Key says.
 
 ## 8. Check the Pull Request
 

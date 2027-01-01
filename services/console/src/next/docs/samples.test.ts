@@ -920,6 +920,25 @@ describe("the steps of a setup", () => {
 		}
 	});
 
+	// Kills a workflow with no key for a person who made one in place of a CI access that has
+	// ended: `ci.access` stays `none` then, and the job cannot sign in.
+	test("change the workflows for a key that takes the place of a CI access", () => {
+		for (const file of ["setup.md", "setup-ci-runner.md", "setup-fork.md"]) {
+			const text = skillText(file);
+			expect(text, file).toContain(
+				"If `ci.access` is `key`, or if it is `none` and the step `key` is there,",
+			);
+			expect(text, file).not.toMatch(
+				/If `ci\.access` is `key`,\*{0,2} (?:change|stop)/,
+			);
+		}
+		for (const file of ["setup.md", "setup-ci-runner.md"]) {
+			expect(skillText(file), file).toMatch(
+				/If the step `ci_access` or `key` is open, wait [^\n]* made a key in place of the CI access/,
+			);
+		}
+	});
+
 	// Kills a job with the key that a fork's pull request can change and start.
 	test("run no job with a key for a pull request from a fork", () => {
 		expect(skillText("setup-other-ci.md")).toContain(

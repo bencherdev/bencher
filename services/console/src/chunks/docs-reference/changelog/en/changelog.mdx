@@ -7,6 +7,7 @@
 - The page that approves a setup now says Checkout not finished only while Pro is selected
 - **BREAKING CHANGE** In a GitHub Actions job of a private repository, `bencher run` without an API key, a sign-in, or CI access now needs a Project that exists. It stops before the benchmark with the new error code [`ci_project_missing`](/docs/reference/errors/ci_project_missing/) when it finds no Project with the slug or UUID of `--project`, or with the slug in `--image` when only the Image names one. Create the Project first, for example with [`bencher init`](/docs/reference/cli/init/), or use an API key. A run to a Project that takes runs without a key, and every run outside of such a job, works as before
 - The workflows of the [GitHub Actions guide](/docs/guides/github-actions/), each harness page, and a Project's setup page now use `actions/upload-artifact@v7` and `actions/download-artifact@v8`, which run on Node.js 24. A workflow with `v4` of both still works, with a warning of GitHub's in each run
+- A coding agent that sets Bencher up now writes its workflows for an API key when the person makes one after the approval
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
