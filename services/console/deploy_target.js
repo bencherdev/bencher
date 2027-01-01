@@ -2,17 +2,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 // The Cloudflare adapter resolves `wrangler.jsonc` at build time and writes the
-// deployable config here. `wrangler deploy` reads it through
-// `.wrangler/deploy/config.json`, so `--env` on the deploy is ignored and the
+// deployable config here. Wrangler reads it through
+// `.wrangler/deploy/config.json`, so `--env` on the deploy selects nothing and the
 // environment is whatever `CLOUDFLARE_ENV` selected during the build.
 // A build that forgets `CLOUDFLARE_ENV` silently produces the production
 // config, and nothing downstream would notice. Check before deploying.
 const CONFIG = "./dist/server/wrangler.json";
-// The redirect that sends `wrangler deploy` to CONFIG. It is a hidden file, so
+// The redirect that sends wrangler to CONFIG. It is a hidden file, so
 // it is the part of the build most easily lost in transit: artifact uploads skip
-// hidden files unless told otherwise. Losing it is silent rather than loud,
-// because wrangler then falls back to the source `wrangler.jsonc` and deploys
-// whatever `--env` says, which is exactly the mismatch this script prevents.
+// hidden files unless told otherwise. Without it wrangler falls back to the source
+// `wrangler.jsonc`, and its error names an entry point that it did not find.
 const DEPLOY_CONFIG = "./.wrangler/deploy/config.json";
 
 const expected = process.argv[2];
@@ -31,7 +30,7 @@ if (!fs.existsSync(CONFIG)) {
 
 if (!fs.existsSync(DEPLOY_CONFIG)) {
 	console.error(
-		`No ${DEPLOY_CONFIG}. Without it \`wrangler deploy\` ignores ${CONFIG} and falls back to \`wrangler.jsonc\`.`,
+		`No ${DEPLOY_CONFIG}. Without it wrangler ignores ${CONFIG} and falls back to \`wrangler.jsonc\`.`,
 	);
 	process.exit(1);
 }
