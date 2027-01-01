@@ -13,6 +13,7 @@ import Choices from "./Choices";
 import {
 	type Approved,
 	DELETED,
+	EVERY_STEP,
 	NO_ACCESS,
 	type Refusal,
 	type Selection,
@@ -23,6 +24,7 @@ import {
 	refusedSelection,
 	repositoryName,
 	selectionOf,
+	stepsAfter,
 } from "./choice";
 import Closed, { type End } from "./Closed";
 import {
@@ -103,6 +105,8 @@ const Setup = (props: {
 	const [ahead, setAhead] = createSignal<number>();
 	/** The name of the repository that was approved. */
 	const [repository, setRepository] = createSignal<string>();
+	/** The steps after its approval. */
+	const [steps, setSteps] = createSignal(EVERY_STEP);
 	/** Why a Deny did not go through, for a page that shows no choices. */
 	const [denial, setDenial] = createSignal<string>();
 	adoptStyles();
@@ -213,6 +217,7 @@ const Setup = (props: {
 		const reply = await record();
 		if (reply.ok) {
 			nameRepository(reply.data, reply.data.selected.repository);
+			setSteps(stepsAfter(reply.data));
 		}
 		return reply;
 	};
@@ -364,7 +369,13 @@ const Setup = (props: {
 			return leave(RETURNING, to);
 		}
 		if (isHeld || promise !== undefined) {
-			// The end of the code, for its countdown.
+			// The server says the steps once it has the choice. That can take a while, and the
+			// code waits for nothing but its end, for its countdown.
+			void props.effects.options().then((options) => {
+				if (options.ok) {
+					setSteps(stepsAfter(options.data));
+				}
+			});
 			return hold(code, await read(), focus);
 		}
 		if (url.origin !== location.origin) {
@@ -465,6 +476,8 @@ const Setup = (props: {
 		}
 		if (seen.kind === "choices") {
 			nameRepository(seen.options, choice.repository);
+			// Those of an earlier choice
+			setSteps(EVERY_STEP);
 		}
 		return follow(reply.data);
 	};
@@ -560,6 +573,7 @@ const Setup = (props: {
 						host={props.host}
 						authorization={authorization()}
 						repository={repository()}
+						steps={steps()}
 						code={held.code}
 						end={held.end}
 						focus={held.focus}

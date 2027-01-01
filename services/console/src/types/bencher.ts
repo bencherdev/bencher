@@ -4511,6 +4511,14 @@ export interface JsonSetupCheckout {
 	recorded: boolean;
 }
 
+/** What comes after the approval of a setup. */
+export interface JsonSetupNext {
+	/** Where the setup's repository is, which names some of the steps. */
+	provider: SetupProvider;
+	/** The steps that the server expects the setup to have after the approval, in their order. */
+	steps: SetupStepName[];
+}
+
 /** Who can see a repository, as the server itself reads it. */
 export enum RepositoryVisibility {
 	Public = "public",
@@ -4607,6 +4615,8 @@ export interface JsonSetupOptions {
 	new_name: ResourceName;
 	/** What is selected at first. */
 	selected: JsonSetupChoice;
+	/** What comes once the setup of a choice that the reader has made is there. Absent before that. */
+	next?: JsonSetupNext;
 	/**
 	 * A checkout that the reader has paid and whose plan is not recorded yet, also one of another
 	 * setup of theirs, or else the one of this setup.

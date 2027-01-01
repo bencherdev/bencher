@@ -338,6 +338,27 @@ export const isGivenCi = (
 				(facts.holder === undefined || isSame(facts.holder, repository));
 };
 
+/** The steps of every setup, for a reader to whom the server says no more. */
+export const EVERY_STEP = ["Baseline", "Pull request", "Checked"];
+/** Their names on the setup page. */
+const STEP_NAMES: Record<string, string> = {
+	key: "Key",
+	ci_access: "CI access",
+	repository_linked: "Repository linked",
+	baseline: "Baseline",
+	pull_request: "Pull request",
+	checked: "Checked",
+};
+
+/** The steps that come after the approval, as the setup page then has them. */
+export const stepsAfter = ({ next }: JsonSetupOptions): string[] =>
+	next?.steps.flatMap((step) =>
+		(step as string) === "pull_request" &&
+		(next.provider as string) === "gitlab"
+			? "Merge request"
+			: (STEP_NAMES[step] ?? []),
+	) ?? EVERY_STEP;
+
 /** A repository as its row names it: on the server's GitHub by its name alone. */
 export const repositoryName = ({
 	repository,

@@ -10,9 +10,9 @@ use bencher_json::{
     BranchName, BranchUuid, CiAccessUuid, CiToken, CiTokenHash, DateTime, HeadUuid, JobStatus,
     JobUuid, Jwt, JwtHash, MAX_METRIC_NAMES, MetricName, MetricUuid, OAuthAccessToken,
     OAuthAuthorizationUuid, OAuthClientId, OAuthGrantUuid, OAuthRefreshToken, OAuthResource,
-    OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectKeyUuid, ProjectUuid,
-    ReportUuid, RepositoryUrl, ResourceName, SsoUuid, TestbedUuid, TokenUuid, UserKeyUuid,
-    UserUuid, VariantUuid, VersionUuid,
+    OAuthScopes, OAuthTokenHash, OrganizationUuid, ParameterSet, ProjectKey, ProjectKeyHash,
+    ProjectKeyUuid, ProjectUuid, ReportUuid, RepositoryUrl, ResourceName, SsoUuid, TestbedUuid,
+    TokenUuid, UserKeyUuid, UserUuid, VariantUuid, VersionUuid,
     organization::member,
     system::config::{JsonOAuthServer, JsonSmtp},
 };
@@ -575,7 +575,7 @@ pub fn seed_setup_progress(
             schema::project_key::uuid.eq(uuid),
             schema::project_key::project_id.eq(project_id),
             schema::project_key::name.eq("setup"),
-            schema::project_key::key_hash.eq(uuid.to_string()),
+            schema::project_key::key_hash.eq(ProjectKeyHash::from(&ProjectKey::generate())),
             schema::project_key::creation.eq(started),
             schema::project_key::expiration.eq(started),
         ))

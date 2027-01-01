@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import {
 	type JsonSetupCheckout,
+	type JsonSetupOptions,
 	OAuthScope,
 	OAuthSetupState,
 	SetupMatch,
 	SetupPrivate,
+	SetupProvider,
+	SetupStepName,
 	Visibility,
 } from "../../../types/bencher";
 import { scopeText } from "../../../components/auth/authorize/scope";
@@ -323,6 +326,22 @@ describe("load, signed in", () => {
 		await expect.element(radio("Private")).toBeChecked();
 		await expect.element(button("Approve")).toBeEnabled();
 		expect(effects.code).not.toHaveBeenCalled();
+	});
+
+	// Kills a checkout that is still to finish for a choice that needs none.
+	test("a choice without Pro has no checkout to finish", async () => {
+		open({
+			...view(OAuthSetupState.Checkout),
+			options: async () =>
+				ok(privateOptions({ checkout: checkout({ paid: false }) })),
+		});
+		const unfinished = page.getByText("Checkout not finished");
+		await expect.element(unfinished).toBeVisible();
+		await radio("Public").click();
+		await expect.element(radio(/^Free/)).toBeChecked();
+		await expect.element(unfinished).not.toBeInTheDocument();
+		await radio(/^Pro/).click();
+		await expect.element(unfinished).toBeVisible();
 	});
 
 	// Kills a person who has paid told that they have not: before the payment
@@ -2363,7 +2382,16 @@ describe("the code page", () => {
 	// Kills a page that shows a code with nothing to run it with, or for no
 	// device or repository.
 	test("it has the steps and the whole command", async () => {
-		const effects = codePage();
+		const next = {
+			provider: SetupProvider.GitHub,
+			steps: [
+				SetupStepName.RepositoryLinked,
+				SetupStepName.Baseline,
+				SetupStepName.PullRequest,
+				SetupStepName.Checked,
+			],
+		};
+		const effects = codePage({ options: async () => ok(optionsOf({ next })) });
 		await expect.element(heading()).toHaveTextContent("Set up Bencher");
 		await expect
 			.element(page.getByRole("heading", { name: "Code for build-box" }))
@@ -2386,6 +2414,100 @@ describe("the code page", () => {
 		await expect.element(page.getByText("Waiting for the code")).toBeVisible();
 		await expect.element(page.getByText(/^Expires in 4:4\d$/)).toBeVisible();
 		expect(effects.code).not.toHaveBeenCalled();
+	});
+
+	const steps = () =>
+		[...document.querySelectorAll("ol > li")].map(
+			(step) => step.querySelector(".su-name")?.textContent,
+		);
+
+	// Kills steps that change under the reader once the code is used.
+	test("its steps are those of the approved repository", async () => {
+		const options = optionsOf({
+			next: {
+				provider: SetupProvider.GitLab,
+				steps: [
+					SetupStepName.Key,
+					SetupStepName.Baseline,
+					SetupStepName.PullRequest,
+					SetupStepName.Checked,
+				],
+			},
+		});
+		const expected = [
+			"Approved",
+			"Key",
+			"Baseline",
+			"Merge request",
+			"Checked",
+		];
+		codePage({ options: async () => ok(options) });
+		await expect.poll(steps).toEqual(expected);
+		dispose?.();
+		document.body.replaceChildren();
+
+		// The same right after the press, since the server says them once it has the choice
+		let state = OAuthSetupState.Pending;
+		open({
+			view: async () => ok(authorizationOf({ state })),
+			options: async () =>
+				ok(state === OAuthSetupState.Pending ? optionsOf() : options),
+			decide: async () => {
+				state = OAuthSetupState.Approved;
+				return ok({ url: toCli(), hold: true });
+			},
+		});
+		await button("Approve").click();
+		await expect.poll(steps).toEqual(expected);
+		dispose?.();
+		document.body.replaceChildren();
+
+		// Nobody says what was approved, so only the steps of every setup are there
+		codePage(signedOut);
+		await expect
+			.poll(steps)
+			.toEqual(["Approved", "Baseline", "Pull request", "Checked"]);
+	});
+
+	// Kills a code that waits for a slow read of the options, and steps of an earlier
+	// choice beside it meanwhile.
+	test("the code shows at once, and its steps follow", async () => {
+		const withKey = (provider: SetupProvider) =>
+			ok(
+				optionsOf({
+					next: {
+						provider,
+						steps: [SetupStepName.Key, SetupStepName.PullRequest],
+					},
+				}),
+			);
+		let arrive: (options: Reply<JsonSetupOptions>) => void = () => {};
+		const late = new Promise<Reply<JsonSetupOptions>>((resolve) => {
+			arrive = resolve;
+		});
+		let state = OAuthSetupState.Pending;
+		open({
+			view: async () => ok(authorizationOf({ state })),
+			options: async () =>
+				state === OAuthSetupState.Pending
+					? withKey(SetupProvider.GitHub)
+					: late,
+			decide: async () => {
+				state = OAuthSetupState.Approved;
+				return ok({ url: toCli(), hold: true });
+			},
+		});
+		await button("Approve").click();
+		await expect.element(page.getByText(CODE)).toBeVisible();
+		expect(steps()).toEqual([
+			"Approved",
+			"Baseline",
+			"Pull request",
+			"Checked",
+		]);
+		arrive(withKey(SetupProvider.GitLab));
+		await expect.poll(steps).toEqual(["Approved", "Key", "Merge request"]);
+		await expect.element(page.getByText(CODE)).toBeVisible();
 	});
 
 	// Kills a code in hand that a session that ended, or a failed read, hides.

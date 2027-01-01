@@ -24,7 +24,11 @@ use bencher_api_tests::{
 use bencher_github_client::GitHubActionsClaims;
 use bencher_json::{
     CiToken, OAuthAuthorizationUuid, OrganizationUuid, ProjectUuid, RepositoryUrl, SessionToken,
-    project::{Visibility, ci::CiAccessEnd, github::LinkedRepositoryStatus},
+    project::{
+        Visibility,
+        ci::CiAccessEnd,
+        github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+    },
     system::config::JsonRateLimiting,
 };
 use bencher_rbac::{organization, project::Role};
@@ -298,10 +302,56 @@ async fn assert_ends_its_sign_in(world: &World, code: &str, tokens: &Value, case
     assert_eq!(sign_in().await, StatusCode::UNAUTHORIZED, "{case}");
 }
 
-/// The project of a whole setup, from the CLI's request to the exchange.
+/// The project of a whole setup, from the CLI's request to the exchange. Each has the steps that the
+/// page with the code said before it was used.
 async fn set_up(world: &World, proposal: &Value, choice: &Value) -> QueryProject {
+    set_up_with_steps(world, proposal, choice).await.0
+}
+
+/// The same, with what the page says of the steps that come after the approval.
+async fn set_up_with_steps(
+    world: &World,
+    proposal: &Value,
+    choice: &Value,
+) -> (QueryProject, Value) {
+    let (project, next, after) = next_and_after(world, proposal, choice).await;
+    assert_eq!(next, after, "{choice} of {proposal}");
+    (project, next)
+}
+
+/// The same for an approval that gives no CI access where the server expected it to: GitHub still does
+/// not answer at the exchange, or the repository has another name than the approved one. CI then needs a
+/// key, which is the 1 step that the page did not say.
+async fn set_up_with_unsaid_key(world: &World, proposal: &Value, choice: &Value) -> QueryProject {
+    let (project, mut next, after) = next_and_after(world, proposal, choice).await;
+    let steps = next["steps"].as_array_mut().unwrap();
+    steps.insert(0, json!("key"));
+    assert_eq!(next, after, "{choice} of {proposal}");
+    project
+}
+
+/// A whole setup, what the page with the code says of the steps that come after the approval, and those
+/// that the setup then has.
+async fn next_and_after(
+    world: &World,
+    proposal: &Value,
+    choice: &Value,
+) -> (QueryProject, Value, Value) {
     let uuid = world.propose(proposal).await;
-    redeem(world, &approve(world, uuid, choice).await).await
+    let code = approve(world, uuid, choice).await;
+    let next = json(world.view(uuid, &world.ada).await).await["next"].clone();
+    let project = redeem(world, &code).await;
+
+    let path = format!("/v0/projects/{}/setup/steps", project.uuid);
+    let server = &world.harness.server;
+    let request = world.harness.client.get(server.api_url(&path));
+    let session = server.fresh_session(&world.ada);
+    let setup = json(request.headers(session).send().await.unwrap()).await["setup"].clone();
+    let steps = setup["steps"].as_array().unwrap().iter();
+    let steps = steps.map(|step| &step["step"]).collect::<Vec<_>>();
+    assert_eq!(steps[0], "approved", "{setup}");
+    let after = json!({ "provider": setup["provider"], "steps": steps[1..] });
+    (project, next, after)
 }
 
 pub(super) fn stored_project(world: &World, uuid: &str) -> QueryProject {
@@ -2068,7 +2118,12 @@ async fn a_removed_access_holds_nothing() {
             .unwrap();
         world.harness.advance(1);
 
-        set_up(&world, &proposal, &existing(repository, &project)).await;
+        let choice = existing(repository, &project);
+        if repository == BROKEN {
+            set_up_with_unsaid_key(&world, &proposal, &choice).await;
+        } else {
+            set_up(&world, &proposal, &choice).await;
+        }
         assert_eq!(access_of(&world, project_id), None);
         let row = setup_of(&world, project_id);
         assert_eq!(row.repository_url, Some(url(repository)));
@@ -2169,7 +2224,11 @@ async fn an_approval_by_the_old_name_and_the_id_keeps_the_new_name() {
         for approval in ["first", "second"] {
             let case = format!("{name} {approval}");
             let (proposal, choice) = (full(repository, id), existing(repository, &project));
-            set_up(&world, &proposal, &choice).await;
+            if repository == BROKEN {
+                set_up_with_unsaid_key(&world, &proposal, &choice).await;
+            } else {
+                set_up(&world, &proposal, &choice).await;
+            }
             let row = setup_of(&world, project_id);
             assert_eq!(row.repository, Some(url(repository).key()), "{case}");
             assert_eq!(row.repository_url, Some(url(newest)), "{case}");
@@ -2208,7 +2267,10 @@ async fn a_repository_that_got_its_old_name_back_shows_it_at_once() {
             }
             .replace(&mut world.harness.server.db_conn())
             .unwrap();
-            set_up(&world, &by, &existing(SECRET, &project)).await;
+            // Only the GitHub App knows the name of today, which no option asks for the steps
+            let uuid = world.propose(&by).await;
+            let code = approve(&world, uuid, &existing(SECRET, &project)).await;
+            redeem(&world, &code).await;
             let row = setup_of(&world, project_id);
             assert_eq!(row.repository_url, Some(url(SECRET)), "{case}: {by}");
             assert_eq!(
@@ -2535,7 +2597,12 @@ async fn a_setup_without_ci_access_is_a_setup() {
         // What the CLI says of an ID counts on the server's GitHub alone
         ("another host", full(ELSEWHERE, 1), ELSEWHERE, None, None),
     ] {
-        let project = set_up(&world, &proposal, &new(repository, &org, name, "public")).await;
+        let choice = new(repository, &org, name, "public");
+        let project = if repository == BROKEN {
+            set_up_with_unsaid_key(&world, &proposal, &choice).await
+        } else {
+            set_up(&world, &proposal, &choice).await
+        };
         let access = id.zip(access.map(ToOwned::to_owned));
         assert_eq!(access_of(&world, project.id), access, "{name}");
         let row = setup_of(&world, project.id);
@@ -2595,7 +2662,7 @@ async fn an_approval_has_the_name_that_the_app_gave_the_link() {
             .set(schema::linked_repository::status.eq(status))
             .execute(&mut world.harness.server.db_conn())
             .unwrap();
-        set_up(&world, &full(BROKEN, 4), &existing(BROKEN, &project)).await;
+        set_up_with_unsaid_key(&world, &full(BROKEN, 4), &existing(BROKEN, &project)).await;
         let row = setup_of(&world, world.project_id(&project));
         let expected = url(&format!("https://github.com/{expected}"));
         assert_eq!(row.repository, Some(url(BROKEN).key()), "{status:?}");
@@ -2628,7 +2695,12 @@ async fn the_options_say_that_a_renamed_repository_gets_ci_access() {
         let options = world.options(&proposal).await;
         let said = &options["projects"][0]["ci_repositories"];
         assert_eq!(*said, json!([SECRET]), "{linked}");
-        let project = set_up(&world, &proposal, &existing(SECRET, &project)).await;
+        let choice = existing(SECRET, &project);
+        let project = if is_given {
+            set_up(&world, &proposal, &choice).await
+        } else {
+            set_up_with_unsaid_key(&world, &proposal, &choice).await
+        };
         let access = is_given.then(|| (3, "acme/secret".to_owned()));
         assert_eq!(access_of(&world, project.id), access, "{linked}");
     }
@@ -2746,6 +2818,188 @@ async fn the_options_say_what_each_approval_gives() {
             }
         }
     }
+}
+
+// Kills steps that the page with the code says before anything was chosen, those of a choice that is
+// gone since, and those of a project that the exchange would refuse.
+#[tokio::test]
+async fn no_steps_are_said_of_a_choice_that_is_not_there() {
+    let world = world(&[("acme/widgets", shown(1, "acme/widgets"))]).await;
+    let org = world.org("Ada Org").await;
+    let widgets = proposal(&[origin(WIDGETS)]);
+    let options = async |uuid| json(world.view(uuid, &world.ada).await).await;
+
+    // The project is deleted after its approval, and the page selects a new one
+    let gone = world.project(&org, "Gone").await;
+    let uuid = world.propose(&widgets).await;
+    assert_eq!(options(uuid).await["next"], Value::Null);
+    approve(&world, uuid, &existing(WIDGETS, &gone)).await;
+    let steps = ["baseline", "pull_request", "checked"];
+    assert_eq!(options(uuid).await["next"]["steps"], json!(steps));
+    world.delete(&gone);
+    let after = options(uuid).await;
+    assert_eq!(after["next"], Value::Null, "{after}");
+    assert_eq!(after["selected"]["name"], WIDGETS_NAME);
+
+    // Another request has made the project since, and with another visibility
+    let org = world.org("Licensed Org").await;
+    let server = &world.harness.server;
+    server.store_license(&org, &server.sign_license(&org));
+    let first = world.propose(&widgets).await;
+    let second = world.propose(&widgets).await;
+    let choice = |visibility| new(WIDGETS, &org, WIDGETS_NAME, visibility);
+    approve(&world, second, &choice("private")).await;
+    assert_ne!(options(second).await["next"], Value::Null);
+    redeem(&world, &approve(&world, first, &choice("public")).await).await;
+    let refused = options(second).await;
+    assert_eq!(refused["next"], Value::Null, "{refused}");
+    assert_eq!(refused["selected"]["visibility"], "private");
+}
+
+/// What a project has before an approval that gives no CI access.
+#[derive(Debug, Clone, Copy)]
+enum Own {
+    New,
+    Nothing,
+    /// An access of the private repository, which works.
+    Access,
+    /// The same, which a person removed.
+    Removed,
+    /// The same, with a key of its setup that CI uses in its place.
+    RemovedWithKey,
+    /// The access of another repository.
+    Held,
+    /// A link to the private repository.
+    Linked,
+    /// A link to the public repository, which waits for a suspended GitHub App.
+    Suspended,
+    /// A setup for a repository on GitLab.
+    Elsewhere,
+}
+
+// Kills a key that the page with the code names and that nobody has to make, and a step that changes
+// once the code is used: for a project that has CI access or had one, for the second repository of a
+// checkout, for one on another host, and for a checkout with no git remote.
+#[tokio::test]
+async fn the_steps_after_an_approval_are_those_of_its_setup() {
+    const GITLAB: &str = "https://gitlab.com/acme/widgets";
+    const LINK: &[&str] = &["repository_linked"];
+    const KEY_LINK: &[&str] = &["key", "repository_linked"];
+    const CI_LINK: &[&str] = &["ci_access", "repository_linked"];
+    for (has_app, console) in [
+        (true, CONSOLE_URL),
+        (false, CONSOLE_URL),
+        (true, "http://localhost:3000"),
+    ] {
+        let (status, body) = shown(1, "acme/widgets");
+        let mut answers = app_answers("secret");
+        answers.insert("/repos/acme/widgets".to_owned(), (status, body.to_string()));
+        let github = GitHubByPath::start(answers).await;
+        let options = TestServerOptions {
+            github_app: has_app.then(|| Arc::new(app(github.base()))),
+            console_url: Some(console.parse().unwrap()),
+            ..TestServerOptions::default()
+        };
+        let world = World::with_github(github, options).await;
+        let org = world.org("Ada Org").await;
+        let gives = console == CONSOLE_URL;
+        for (before, repository, expected, without_access) in [
+            (Own::New, Some(SECRET), KEY_LINK, KEY_LINK),
+            (Own::New, Some(GITLAB), &["key"][..], &["key"][..]),
+            (Own::New, None, &[], &[]),
+            (Own::Nothing, Some(SECRET), KEY_LINK, KEY_LINK),
+            (Own::Nothing, None, &[], &[]),
+            (Own::Access, Some(SECRET), LINK, KEY_LINK),
+            (Own::Access, Some(GITLAB), &["key"], &["key"]),
+            (Own::Access, None, LINK, KEY_LINK),
+            (Own::Removed, Some(SECRET), CI_LINK, KEY_LINK),
+            (Own::Removed, None, &[], &[]),
+            (Own::RemovedWithKey, Some(SECRET), KEY_LINK, KEY_LINK),
+            (Own::Held, Some(SECRET), CI_LINK, KEY_LINK),
+            (Own::Held, Some(GITLAB), &["key"], &["key"]),
+            (Own::Linked, None, KEY_LINK, KEY_LINK),
+            (Own::Suspended, Some(WIDGETS), CI_LINK, KEY_LINK),
+            (Own::Elsewhere, Some(SECRET), KEY_LINK, KEY_LINK),
+            (Own::Elsewhere, None, &["key"], &["key"]),
+        ] {
+            let case = format!("{console} {has_app} {before:?} {repository:?}");
+            let name = match repository {
+                Some(GITLAB) => format!("{before:?} GitLab"),
+                Some(_) => format!("{before:?} GitHub"),
+                None => format!("{before:?}"),
+            };
+            let project = if matches!(before, Own::New) {
+                None
+            } else {
+                Some(project_with(&world, &org, &name, before).await)
+            };
+            let choice = match &project {
+                Some(project) => json!({ "project": project.uuid }),
+                None => without(new("", &org, &name, "public"), "repository"),
+            };
+            // The second git remote is the one that is chosen
+            let (proposal, choice) = match repository {
+                Some(chosen) => (
+                    proposal(&[origin(OTHER), origin(chosen)]),
+                    with(choice, "repository", json!(chosen)),
+                ),
+                None => (proposal(&[]), choice),
+            };
+            let (_, next) = set_up_with_steps(&world, &proposal, &choice).await;
+            let first = if gives { expected } else { without_access };
+            let steps = first
+                .iter()
+                .filter(|step| has_app || **step != "repository_linked")
+                .chain(&["baseline", "pull_request", "checked"])
+                .collect::<Vec<_>>();
+            assert_eq!(next["steps"], json!(steps), "{case}");
+            world.harness.advance(1);
+        }
+    }
+}
+
+/// A project that has this before its approval.
+async fn project_with(world: &World, org: &TestOrg, name: &str, own: Own) -> TestProject {
+    let project = world.project(org, name).await;
+    let project_id = world.project_id(&project);
+    match own {
+        Own::New | Own::Nothing => {},
+        Own::Access | Own::Removed | Own::RemovedWithKey => {
+            world.give_access(&project, 3, "acme/secret");
+        },
+        Own::Held => world.give_access(&project, 8, "acme/held"),
+        Own::Linked => link(world, &project, 3, "acme/secret"),
+        Own::Suspended => {
+            link(world, &project, 1, "acme/widgets");
+            diesel::update(schema::linked_repository::table.find(project_id))
+                .set((
+                    schema::linked_repository::status.eq(LinkedRepositoryStatus::Disconnected),
+                    schema::linked_repository::reason.eq(LinkedRepositoryReason::Suspended),
+                ))
+                .execute(&mut world.harness.server.db_conn())
+                .unwrap();
+        },
+        Own::Elsewhere => world.set_up(&project, ELSEWHERE),
+    }
+    if matches!(own, Own::Removed | Own::RemovedWithKey) {
+        let conn = &mut world.harness.server.db_conn();
+        QueryCiAccess::remove(conn, project_id, world.now()).unwrap();
+    }
+    if matches!(own, Own::RemovedWithKey) {
+        world.set_up(&project, SECRET);
+        let server = &world.harness.server;
+        let path = format!("/v0/projects/{}/setup/key", project.uuid);
+        let request = world.harness.client.post(server.api_url(&path));
+        let session = server.fresh_session(&world.ada);
+        let resp = request.headers(session).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        diesel::update(schema::project_setup::table)
+            .filter(schema::project_setup::project_id.eq(project_id))
+            .set(schema::project_setup::key_used.eq(Some(world.now())))
+            .execute(&mut server.db_conn())
+            .unwrap();
+    }
+    project
 }
 
 async fn github_of_widgets() -> GitHubByPath {

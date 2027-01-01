@@ -137,6 +137,7 @@ const Choices = (props: {
 	const isUnfinished = () =>
 		(setup()?.state as string | undefined) === "checkout" &&
 		isNew() &&
+		props.selection.pro &&
 		plan()?.kind === "cards" &&
 		props.options.checkout?.paid !== true;
 	/** The only repository is a fact, unless it is another one than what was approved before. */

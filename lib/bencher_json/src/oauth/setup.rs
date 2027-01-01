@@ -10,7 +10,11 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     OrganizationSlug, OrganizationUuid, ProjectResourceId, ProjectSlug, ProjectUuid,
-    project::{Visibility, ci::JsonSetupCi},
+    project::{
+        Visibility,
+        ci::JsonSetupCi,
+        setup::{SetupProvider, SetupStepName},
+    },
 };
 
 /// What `bencher init` proposes to set up. Every value is a claim from the caller's machine.
@@ -121,12 +125,26 @@ pub struct JsonSetupOptions {
     pub new_name: ResourceName,
     /// What is selected at first.
     pub selected: JsonSetupChoice,
+    /// What comes once the setup of a choice that the reader has made is there. Absent before that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<JsonSetupNext>,
     /// A checkout that the reader has paid and whose plan is not recorded yet, also one of another
     /// setup of theirs, or else the one of this setup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkout: Option<JsonSetupCheckout>,
     /// Whether this server sells plans.
     pub plans: bool,
+}
+
+/// What comes after the approval of a setup.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupNext {
+    /// Where the setup's repository is, which names some of the steps.
+    pub provider: SetupProvider,
+    /// The steps that the server expects the setup to have after the approval, in their order.
+    pub steps: Vec<SetupStepName>,
 }
 
 /// The checkout of a plan that a setup needs.

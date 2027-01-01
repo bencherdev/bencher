@@ -5,7 +5,8 @@ use std::cmp::Reverse;
 use bencher_github_client::{GitHubActions, GitHubHost};
 use bencher_json::{
     Boundary, BranchName, CliErrorCode, DateTime, ErrorCode, GitHash, GitHubActionsIssuer,
-    GitHubRepositoryId, JobStatus, ModelTest, OAuthDevice, RepositoryUrl, Timeout, VersionUuid,
+    GitHubRepositoryId, JobStatus, JsonSetupNext, ModelTest, OAuthDevice, RepositoryUrl, Timeout,
+    VersionUuid,
     project::{
         alert::AlertStatus,
         ci::{JsonSetupCi, SetupCiAccess, SetupCiJob, SetupCiReason},
@@ -38,7 +39,8 @@ use super::{
     key::{ProjectKeyId, QueryProjectKey},
     linked_repository::QueryLinkedRepository,
     project_setup::{
-        ProjectRepository, QueryProjectSetup, SetupRefusal, SetupRequest, SetupSubject, github_name,
+        ApprovedRepository, ProjectRepository, QueryProjectSetup, SetupApproval, SetupBefore,
+        SetupProgress, SetupRefusal, SetupRequest, SetupSubject, github_name,
     },
     report::{QueryReport, ReportId},
     threshold::model::QueryModel,
@@ -87,14 +89,111 @@ impl SetupStepsReader<'_> {
         conn.transaction(|conn| self.read_now(conn, query_project))
             .map_err(|error| match error {
                 ReadError::Api(error) => error,
-                ReadError::Database(error) => {
-                    let message = format!(
-                        "Failed to read the setup steps of project ({})",
-                        query_project.uuid
-                    );
-                    issue_error(&message, &message, error)
-                },
+                ReadError::Database(error) => failed(query_project, error),
             })
+    }
+
+    /// What comes once a person has approved the project, by the rows from before that. An approval
+    /// that makes the project has none yet. `is_given` says whether it gives its repository CI access.
+    pub fn after(
+        &self,
+        conn: &mut DbConnection,
+        query_project: Option<&QueryProject>,
+        approval: SetupApproval,
+        is_given: bool,
+    ) -> Result<JsonSetupNext, HttpError> {
+        let Some(query_project) = query_project else {
+            let repository = approval.repository.as_ref();
+            let repository = repository.map(ApprovedRepository::to_project_repository);
+            let access = if is_given {
+                SetupCiAccess::Granted
+            } else {
+                SetupCiAccess::Key
+            };
+            let has_key = has_key_step(access, repository.as_ref(), None);
+            return Ok(self.next(repository.as_ref(), has_key, false));
+        };
+        conn.transaction(|conn| self.after_now(conn, query_project, approval, is_given))
+            .map_err(|error| failed(query_project, error))
+    }
+
+    fn after_now(
+        &self,
+        conn: &mut DbConnection,
+        query_project: &QueryProject,
+        approval: SetupApproval,
+        is_given: bool,
+    ) -> QueryResult<JsonSetupNext> {
+        let (host, issuer, now) = (self.github.host(), self.github.issuer(), self.now);
+        let project_id = query_project.id;
+        let before = SetupBefore::read(conn, host, issuer, project_id, now)?;
+        let setup =
+            QueryProjectSetup::approved(conn, host, issuer, project_id, approval, before, now)?;
+        let subject = setup.subject(host);
+        let repository = subject.repository();
+        let own = repository.and_then(|repository| repository.to_setup_repository(host));
+        let (access, reason) = if is_given {
+            let link = QueryLinkedRepository::get(conn, project_id)?;
+            if link.is_some_and(|link| link.is_suspended()) {
+                (SetupCiAccess::None, Some(SetupCiReason::Suspended))
+            } else {
+                (SetupCiAccess::Granted, None)
+            }
+        } else {
+            let (setup, own) = (Some(&setup), own.as_ref());
+            let (issuer, linking) = (self.issuer, self.linking);
+            let ci = QueryCiAccess::of_setup(conn, project_id, setup, own, issuer, linking, now)?;
+            (ci.access, ci.reason)
+        };
+        let key = SetupKey::of(conn, &setup.progress, now)?;
+        let newest = self.own_access(conn, project_id, repository)?;
+        let has_key = has_key_step(access, repository, key.as_ref());
+        let has_ci_access = has_ci_access_step(access, reason, key.as_ref(), newest.as_ref());
+        Ok(self.next(repository, has_key, has_ci_access))
+    }
+
+    /// The steps after the approval, in the order of [`Facts::steps`].
+    fn next(
+        &self,
+        repository: Option<&ProjectRepository>,
+        has_key: bool,
+        has_ci_access: bool,
+    ) -> JsonSetupNext {
+        let steps = [
+            (SetupStepName::Key, has_key),
+            (SetupStepName::CiAccess, has_ci_access),
+            (SetupStepName::RepositoryLinked, self.can_link(repository)),
+            (SetupStepName::Baseline, true),
+            (SetupStepName::PullRequest, true),
+            (SetupStepName::Checked, true),
+        ];
+        JsonSetupNext {
+            provider: provider(self.github.host(), repository.map(|own| &own.url)),
+            steps: steps
+                .into_iter()
+                .filter_map(|(step, is_there)| is_there.then_some(step))
+                .collect(),
+        }
+    }
+
+    /// The project's newest CI access, if it is of the setup's own repository.
+    fn own_access(
+        &self,
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        own: Option<&ProjectRepository>,
+    ) -> QueryResult<Option<QueryCiAccess>> {
+        let (host, issuer) = (self.github.host(), self.github.issuer());
+        Ok(QueryCiAccess::newest(conn, project_id)?.filter(|access| {
+            own.zip(ProjectRepository::of_access(host, issuer, access))
+                .is_some_and(|(own, other)| own.is(&other))
+        }))
+    }
+
+    /// Whether the GitHub App can be linked to the repository.
+    fn can_link(&self, repository: Option<&ProjectRepository>) -> bool {
+        self.linking == GitHubLinking::Available
+            && repository.is_some_and(|own| github_name(self.github.host(), &own.url).is_some())
     }
 
     fn read_now(
@@ -171,24 +270,16 @@ impl<'f> Facts<'f> {
         subject: &'f SetupSubject<'f>,
         ci: JsonSetupCi,
     ) -> QueryResult<Self> {
-        let (host, issuer) = (reader.github.host(), reader.github.issuer());
-        let now = reader.now;
+        let host = reader.github.host();
         let progress = &setup.progress;
         let repository = subject.repository();
-        let is_own = |other: Option<ProjectRepository>| {
+        let link = QueryLinkedRepository::get(conn, query_project.id)?.filter(|link| {
             repository
-                .zip(other)
+                .zip(ProjectRepository::of_link(host, link))
                 .is_some_and(|(own, other)| own.is(&other))
-        };
-        let link = QueryLinkedRepository::get(conn, query_project.id)?
-            .filter(|link| is_own(ProjectRepository::of_link(host, link)));
-        let access = QueryCiAccess::newest(conn, query_project.id)?
-            .filter(|access| is_own(ProjectRepository::of_access(host, issuer, access)));
-        let key = progress
-            .project_key_id
-            .map(|key_id| SetupKey::read(conn, key_id, progress.key_used, now))
-            .transpose()?
-            .flatten();
+        });
+        let access = reader.own_access(conn, query_project.id, repository)?;
+        let key = SetupKey::of(conn, progress, reader.now)?;
 
         let mut facts = Self {
             reader,
@@ -350,34 +441,17 @@ impl<'f> Facts<'f> {
         self.key.as_ref().and(self.setup.progress.key_used)
     }
 
-    /// A setup with no repository yet asks for no key: the CI of its repository may need none.
     fn has_key_step(&self) -> bool {
-        self.key.is_some()
-            || (self.ci.access == SetupCiAccess::Key && self.subject.repository().is_some())
+        has_key_step(self.ci.access, self.subject.repository(), self.key.as_ref())
     }
 
-    /// A project that another repository holds waits for its change in this step, whatever key its
-    /// CI has.
     fn has_ci_access_step(&self) -> bool {
-        self.ci.access == SetupCiAccess::None
-            && (self.ci.reason == Some(SetupCiReason::OtherRepository) || !self.is_key_in_use())
+        let (key, access) = (self.key.as_ref(), self.access.as_ref());
+        has_ci_access_step(self.ci.access, self.ci.reason, key, access)
     }
 
     fn has_link_step(&self) -> bool {
-        self.server_github && self.reader.linking == GitHubLinking::Available
-    }
-
-    /// Whether CI uses the setup's key now, and not the CI access that it had or was given since.
-    fn is_key_in_use(&self) -> bool {
-        let Some(last_report) = self.key.as_ref().and_then(|key| key.last_report) else {
-            return false;
-        };
-        self.access.as_ref().is_none_or(|access| {
-            is_after(last_report, access.created)
-                && access
-                    .last_used
-                    .is_none_or(|last_used| is_after(last_report, last_used))
-        })
+        self.reader.can_link(self.subject.repository())
     }
 
     /// Whether the person who approved the setup can push to its repository. Their link proves it,
@@ -883,6 +957,49 @@ impl<'f> Facts<'f> {
     }
 }
 
+/// Whether the setup has the step for a key. One with no repository yet asks for none: the CI of its
+/// repository may need none.
+fn has_key_step(
+    access: SetupCiAccess,
+    repository: Option<&ProjectRepository>,
+    key: Option<&SetupKey>,
+) -> bool {
+    key.is_some() || (access == SetupCiAccess::Key && repository.is_some())
+}
+
+/// Whether the setup has the step for a person who gives CI access again. A project that another
+/// repository holds waits for its change in this step, whatever key its CI has.
+fn has_ci_access_step(
+    access: SetupCiAccess,
+    reason: Option<SetupCiReason>,
+    key: Option<&SetupKey>,
+    newest: Option<&QueryCiAccess>,
+) -> bool {
+    access == SetupCiAccess::None
+        && (reason == Some(SetupCiReason::OtherRepository) || !is_key_in_use(key, newest))
+}
+
+/// Whether CI uses the setup's key now, and not the CI access that it had or was given since.
+fn is_key_in_use(key: Option<&SetupKey>, access: Option<&QueryCiAccess>) -> bool {
+    let Some(last_report) = key.and_then(|key| key.last_report) else {
+        return false;
+    };
+    access.is_none_or(|access| {
+        is_after(last_report, access.created)
+            && access
+                .last_used
+                .is_none_or(|last_used| is_after(last_report, last_used))
+    })
+}
+
+fn failed(query_project: &QueryProject, error: diesel::result::Error) -> HttpError {
+    let message = format!(
+        "Failed to read the setup steps of project ({})",
+        query_project.uuid
+    );
+    issue_error(&message, &message, error)
+}
+
 fn step(step: SetupStepName, state: SetupStepState) -> JsonSetupStep {
     JsonSetupStep {
         step,
@@ -940,6 +1057,19 @@ struct SetupKey {
 }
 
 impl SetupKey {
+    /// The key of the setup with this progress, if it has one that still works.
+    fn of(
+        conn: &mut DbConnection,
+        progress: &SetupProgress,
+        now: DateTime,
+    ) -> QueryResult<Option<Self>> {
+        progress
+            .project_key_id
+            .map(|key_id| Self::read(conn, key_id, progress.key_used, now))
+            .transpose()
+            .map(Option::flatten)
+    }
+
     /// The key, if it still works. A report came with it at `used`, whether or not one is left.
     fn read(
         conn: &mut DbConnection,
