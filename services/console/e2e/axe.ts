@@ -78,8 +78,10 @@ export const axeInBothThemes = async (
 		// The axe integration types `page` against its own copy of Playwright. By
 		// default it also carries each node that passed a rule out of the page and
 		// into a second one, which takes several times as long as the scan. Legacy
-		// mode ends the scan in the page. It skips only the frames of another
-		// origin, and no page that the suite scans holds a frame.
+		// mode ends the scan in the page. It skips a frame of another origin, which
+		// a sandboxed frame is by default, without a word, so a scanned page must
+		// hold no frame.
+		expect(page.frames().map((frame) => frame.url())).toEqual([page.url()]);
 		const { violations } = await new AxeBuilder({
 			page: page as unknown as AxePage,
 		})
