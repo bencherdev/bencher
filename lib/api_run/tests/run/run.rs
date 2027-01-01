@@ -148,7 +148,7 @@ async fn a_run_with_no_credential_hears_each_way_in() {
     let org = server.create_org(&user, "Ways In Org").await;
     let project = server.create_project(&user, &org, "Ways In Project").await;
     let ci_access = if cfg!(feature = "plus") {
-        " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later."
+        " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later. The job then needs the permission `id-token: write`. Run none of your code in that job: run the benchmarks in another one."
     } else {
         ""
     };

@@ -251,7 +251,7 @@ impl QueryProject {
     /// anybody reads the docs, so it names each way in.
     pub fn claimed_error(project_slug: &ProjectSlug) -> HttpError {
         const CI_ACCESS: &str = if cfg!(feature = "plus") {
-            " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later."
+            " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later. The job then needs the permission `id-token: write`. Run none of your code in that job: run the benchmarks in another one."
         } else {
             ""
         };

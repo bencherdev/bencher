@@ -630,12 +630,19 @@ fn no_grant(context: &ApiContext, approved: &JsonNewCiAccess, reason: NoCiGrant)
                 "GitHub at ({host}) shows this server no public repository ({repository}). The project is already linked to a GitHub repository, whose name may have changed since this page loaded. Reload Connections, and give CI access to the repository that it shows."
             ),
         ),
-        NoCiGrant::LinkedByAnotherName | NoCiGrant::RepositoryUnreadable => api_error(
-            ErrorCode::CiRepositoryUnreadable,
-            format!(
-                "GitHub at ({host}) shows this server no public repository ({repository}). If it is private, link it to the project with the GitHub App, or use an API key in CI."
-            ),
-        ),
+        NoCiGrant::LinkedByAnotherName | NoCiGrant::RepositoryUnreadable => {
+            let fix = if context.github_app.is_some() {
+                "link it to the project with the GitHub App, or use an API key in CI"
+            } else {
+                "use an API key in CI"
+            };
+            api_error(
+                ErrorCode::CiRepositoryUnreadable,
+                format!(
+                    "GitHub at ({host}) shows this server no public repository ({repository}). If it is private, {fix}."
+                ),
+            )
+        },
         NoCiGrant::RepositoryMoved(GitHubRepositoryNow { full_name, .. }) => api_error(
             ErrorCode::CiRepositoryMoved,
             format!(
