@@ -370,7 +370,8 @@ mod tests {
     }
 
     // Kills a command that drops the entrypoint or the arguments, that joins 2 argument lists
-    // into one value, and that holds an environment variable's value.
+    // into one value, that holds an environment variable's value, and that a shell would expand or
+    // split.
     #[test]
     fn a_command_is_the_entrypoint_and_the_arguments() {
         assert_eq!(
@@ -382,6 +383,10 @@ mod tests {
         assert_eq!(command(None, Some(&["a b"])), "'a b'");
         assert_eq!(command(None, Some(&["it's", ""])), r"'it'\''s' ''");
         assert_eq!(command(None, Some(&["\u{a0}"])), "'\u{a0}'");
+        assert_eq!(
+            command(None, Some(&["$HOME", "a;b", "*", "~"])),
+            "'$HOME' 'a;b' '*' '~'"
+        );
         assert_eq!(command(None, None), "");
     }
 

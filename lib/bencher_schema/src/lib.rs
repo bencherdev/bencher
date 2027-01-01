@@ -1109,10 +1109,7 @@ mod tests {
     // by `ANALYZE` would steer it into scanning instead of using the indexes.
     #[test]
     fn migrations_leave_no_planner_statistics_behind() {
-        let mut conn = SqliteConnection::establish(":memory:")
-            .expect("Failed to create an in-memory database");
-
-        run_migrations(&mut conn).expect("Failed to run migrations");
+        let mut conn = setup_test_db();
 
         let statistics_tables: Vec<String> =
             diesel::sql_query("SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'")
@@ -1131,10 +1128,7 @@ mod tests {
     // which walks the whole table unless the child columns lead the rowid alias or an index.
     #[test]
     fn migrations_index_every_foreign_key() {
-        let mut conn = SqliteConnection::establish(":memory:")
-            .expect("Failed to create an in-memory database");
-
-        run_migrations(&mut conn).expect("Failed to run migrations");
+        let mut conn = setup_test_db();
 
         let foreign_keys = key_columns(
             &mut conn,

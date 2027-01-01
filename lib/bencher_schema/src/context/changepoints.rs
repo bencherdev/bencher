@@ -2688,10 +2688,11 @@ mod tests {
         kill_one_at(batches, 1, KillAt::Lines).await;
     }
 
-    // Kills a read of a report's lines that holds more of them than a page.
+    // Kills a read of a report's lines that holds more of them than a page, and a line beside the end
+    // of a page that is lost or scanned twice.
     #[tokio::test(start_paused = true)]
     async fn the_lines_of_a_report_are_read_a_page_at_a_time() {
-        let batch = Batch::with_lines(TURN_LINES + 1).await;
+        let batch = Batch::unscanned(TURN_LINES + 1);
         let pages = Arc::new(Mutex::new(Vec::new()));
         let read_lines: ReadLines = Arc::new({
             let pages = Arc::clone(&pages);
@@ -2713,7 +2714,7 @@ mod tests {
         assert_eq!(*pages.lock().expect("a record"), [TURN_LINES, 1]);
         assert_eq!(
             batch.counted(),
-            vec![(20, ChangepointState::Candidate, 3); TURN_LINES + 1]
+            vec![(20, ChangepointState::Candidate, 1); TURN_LINES + 1]
         );
         assert_eq!(batch.state().2, []);
     }
