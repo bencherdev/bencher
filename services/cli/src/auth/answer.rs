@@ -1,10 +1,10 @@
 //! The answer to a request for a secret. The generated client drops the HTTP status of an answer
-//! that is not the API's JSON, such as a proxy's error page, so these requests keep it: an error can
-//! then name the status and nothing of the body, which may hold the secret.
+//! that it cannot read, so these requests keep it: an error can then name the status and nothing of the
+//! body, which may hold the secret.
 
 use std::sync::atomic::{AtomicU16, Ordering};
 
-use bencher_client::{Client, Error, types};
+use bencher_client::{Client, Error, api_answer, types};
 use progenitor_client::{ClientInfo as _, ResponseValue};
 use reqwest::{RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
@@ -29,7 +29,8 @@ pub fn post(client: &Client, path: &str) -> RequestBuilder {
     client.client().post(format!("{}{path}", client.baseurl()))
 }
 
-/// Sends the request as the generated client does, and keeps the status of its answer.
+/// Sends the request as the generated client does, also when a proxy answers in place of the API, and
+/// keeps the status of its answer.
 pub async fn answer<T>(
     request: RequestBuilder,
     status: &AnswerStatus,
@@ -41,6 +42,9 @@ where
     let response = request.send().await.map_err(|err| Box::new(err.into()))?;
     let answered = response.status();
     status.set(Some(answered));
+    let response = api_answer(response)
+        .await
+        .map_err(|err| Box::new(err.into()))?;
     if answered.is_success() {
         ResponseValue::from_response(response)
             .await

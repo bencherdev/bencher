@@ -477,6 +477,8 @@ struct Script {
     failed_job: bool,
     /// The status and the body for a request for Docker's password, in place of the API's.
     credential: Option<(u16, String)>,
+    /// The statuses that a proxy answers such a request with in turn, before the API gets one.
+    registry_outages: Vec<u16>,
 }
 
 impl Default for Script {
@@ -492,6 +494,7 @@ impl Default for Script {
             refused_tokens: 0,
             failed_job: false,
             credential: None,
+            registry_outages: Vec::new(),
         }
     }
 }
@@ -646,6 +649,12 @@ impl Behind {
                     "message": "Only a user session can do this.",
                 });
                 Some((403, body.to_string()))
+            },
+            path if path.ends_with(CREDENTIALS_PATH) && !script.registry_outages.is_empty() => {
+                Some((
+                    script.registry_outages.remove(0),
+                    "<html></html>".to_owned(),
+                ))
             },
             path if path.ends_with(CREDENTIALS_PATH) => script.credential.clone(),
             _ if request.credential() == Credential::Ci && script.refused_tokens > 0 => {
@@ -1183,9 +1192,17 @@ async fn an_answer_that_is_not_the_servers_names_its_status() {
         });
         ci.finish(ci.command_of(&RUN, GRANTED, "2")).await
     };
-    for (status, exchanges) in [(502, 2), (503, 2), (404, 1), (201, 1)] {
+    let (away, invalid) = ("api_unreachable", "api_response_invalid");
+    for (status, exchanges, code) in [
+        (502, 2, away),
+        (503, 2, away),
+        (504, 2, away),
+        (500, 2, invalid),
+        (404, 1, invalid),
+        (201, 1, invalid),
+    ] {
         let done = run(vec![Exchange::Answers(status, page); ALWAYS]).await;
-        done.assert_stopped("api_response_invalid");
+        done.assert_stopped(code);
         assert_eq!(done.exchanges(), (exchanges, 0), "{done}");
         assert!(done.printed().contains(&format!("({status}")), "{done}");
         assert!(!done.printed().contains("page-marker"), "{done}");
@@ -1963,8 +1980,8 @@ async fn an_answer_that_cannot_be_read_shows_no_password() {
     for (flags, status, body) in [
         (&[][..], 201, &password),
         (&["--strict"], 201, &password),
-        // A proxy answers for a server that is away.
-        (&[], 502, &"<html>eyJ</html>".to_owned()),
+        // A proxy answers in place of the server.
+        (&[], 404, &"<html>eyJ</html>".to_owned()),
     ] {
         ci.front.set(Script {
             credential: Some((status, body.clone())),
@@ -2001,6 +2018,39 @@ async fn a_server_that_restarts_is_asked_again_aloud() {
         assert!(printed.contains(attempt), "{attempt}: {done}");
     }
     assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    ci.server.close().await;
+}
+
+// Kills a job that ends, and whose image is not pushed, because a proxy answers once for a server that
+// restarts, and a code that blames the answer when the server does not come back.
+#[tokio::test]
+async fn a_proxy_that_answers_for_the_registry_is_asked_again() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    let run = async |outages| {
+        ci.front.set(Script {
+            registry_outages: outages,
+            ..Script::default()
+        });
+        ci.finish(ci.docker_command(&[], true, "2")).await
+    };
+    for status in [502, 503, 504] {
+        let done = run(vec![status; 2]).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = done.printed();
+        assert!(
+            printed.contains("Error Code: api_unreachable\n")
+                && printed.contains(&status.to_string())
+                && printed.contains("Send attempt #2/2"),
+            "{done}"
+        );
+        assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    }
+    for status in [502, 503, 504] {
+        let done = run(vec![status]).await;
+        done.assert_sent_as(Credential::Ci);
+        assert!(ci.docker_got("docker.stdin").is_some(), "{done}");
+    }
     ci.server.close().await;
 }
 

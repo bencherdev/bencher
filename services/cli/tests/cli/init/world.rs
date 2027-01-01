@@ -232,6 +232,8 @@ pub enum Trouble {
     Hangs,
     /// The answer is a 503.
     Unavailable,
+    /// A proxy answers with a 502 and a page of its own.
+    Proxied,
     /// The connection ends with no answer.
     Dropped,
 }
@@ -437,6 +439,10 @@ impl Shared {
         }
         let trouble = trouble();
         if trouble == Some(Trouble::Dropped) {
+            return;
+        }
+        if trouble == Some(Trouble::Proxied) {
+            respond(&mut stream, 502, None, b"<html></html>").await;
             return;
         }
         let is_old = self.is_old.load(Ordering::SeqCst);

@@ -39,8 +39,8 @@ pub struct PendingRequest {
     pub verifier: String,
     /// Whether every answer names the server, since the server says so.
     pub iss_supported: bool,
-    /// The end of the request as the server last said it, in seconds since the Unix epoch. A press
-    /// can move it while no run looks.
+    /// The end of the request as the server last said it, in seconds since the Unix epoch, or when it
+    /// was made until the server has said it. A press can move it while no run looks.
     pub expires_at: i64,
     /// Whether a run has opened the page.
     pub opened: bool,

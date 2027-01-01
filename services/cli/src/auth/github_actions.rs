@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use bencher_client::{BencherClient, ClientError};
+use bencher_client::{BencherClient, ClientError, is_gateway_error};
 use bencher_json::{
     BencherResource, CiToken, CliErrorCode, ErrorCode, JsonCiTokenCreated, Jwt,
     PROD_BENCHER_API_URL, PROD_BENCHER_URL, ProjectResourceId, Secret, github_actions_audience,
@@ -139,6 +139,10 @@ impl CiExchangeError {
             Self::CloudConsole { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
             Self::Console(err) => err.code(),
             Self::Exchange { err, .. } => client_code(err),
+            Self::Answer {
+                status: Some(status),
+                ..
+            } if is_gateway_error(*status) => CliCode::Cli(CliErrorCode::ApiUnreachable),
             Self::Answer { .. } => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
         }
     }
