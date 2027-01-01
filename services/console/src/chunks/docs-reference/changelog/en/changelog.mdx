@@ -16,6 +16,7 @@
 - Fix the Alerts page and an Alert's own page after a reload that came before a Dismiss or a Reactivate was answered: they now read the Alerts again, where before they could show the old status for up to 30 seconds
 - Fix a Bare Metal Job whose result is larger than the API server takes in 1 message: the Job now fails at once, with an error that names the limit, [`server.request_body_max_bytes`](/docs/reference/server-config/#server). Before, it stayed `running` or `unknown` until after its timeout, and was then canceled with no reason
 - `bencher run` now goes on with its wait for a Bare Metal Job when a rate limit refuses a request for the Job's status or its Report. It asks again after 30 seconds, and waits longer after each further refusal, up to 5 minutes, until its time to wait is over. Before, it ended at once with the error code [`rate_limited`](/docs/reference/errors/rate_limited/), while the Job went on
+- Fix a link to a pinned Plot that moved the page while it loaded, where the Plot's title and its buttons do not fit in 1 row: the page now waits for both, and draws them together
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
