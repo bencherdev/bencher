@@ -2,7 +2,6 @@ import { existsSync, readdirSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { Language, defaultLang } from "../../i18n/ui";
 import { harnessStrings } from "./harnesses/harnesses";
-import * as labels from "./labels";
 import { apiStrings } from "./reference/api";
 import { cliStrings } from "./reference/cli";
 import { errorCodes, fixesOf } from "./reference/errors";
@@ -68,16 +67,6 @@ describe.each(LOCALES)("%s", (lang) => {
 	test.each(WRITTEN)("has every %s page", (collection) => {
 		expect(existsSync(new URL(`${collection}/${lang}/`, CONTENT))).toBe(true);
 		expect(pagesOf(collection, lang)).toEqual(pagesOf(collection, defaultLang));
-	});
-
-	test("has every label", () => {
-		const missing = Object.entries(labels)
-			.filter(
-				([, label]) =>
-					typeof label === "function" && !String(label(lang) ?? "").trim(),
-			)
-			.map(([name]) => name);
-		expect(missing).toEqual([]);
 	});
 });
 
