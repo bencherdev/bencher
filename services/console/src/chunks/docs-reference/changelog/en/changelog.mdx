@@ -17,6 +17,8 @@
 - Fix a Bare Metal Job whose result is larger than the API server takes in 1 message: the Job now fails at once, with an error that names the limit, [`server.request_body_max_bytes`](/docs/reference/server-config/#server). Before, it stayed `running` or `unknown` until after its timeout, and was then canceled with no reason
 - `bencher run` now goes on with its wait for a Bare Metal Job when a rate limit refuses a request for the Job's status or its Report. It asks again after 30 seconds, and waits longer after each further refusal, up to 5 minutes, until its time to wait is over. Before, it ended at once with the error code [`rate_limited`](/docs/reference/errors/rate_limited/), while the Job went on
 - Fix a link to a pinned Plot that moved the page while it loaded, where the Plot's title and its buttons do not fit in 1 row: the page now waits for both, and draws them together
+- A command that uses the sign-in of `bencher auth login` or `bencher init` now ends with the error code [`cli_sign_in_ended`](/docs/reference/errors/cli_sign_in_ended/) when somebody else signs in to the same server on the same machine while it runs, and it has to renew its access token. Run it again to go on as that person. When the same person signs in again, the command goes on as before
+- Fix `bencher init` when it waits on a machine where another person was signed in, and another run finishes the setup: it now waits for the new sign-in, where before it could end with the error code [`permission_denied`](/docs/reference/errors/permission_denied/)
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs

@@ -56,14 +56,26 @@ impl<'c> SignedIn<'c> {
         let Some(sign_in) = HostSignIn::load(oauth.clone())? else {
             return Ok(None);
         };
-        Ok(Some(Self {
+        Ok(Some(
+            Self::new(client, sign_in, checkout, commands, limits).await,
+        ))
+    }
+
+    pub async fn new(
+        client: &'c BencherClient,
+        sign_in: HostSignIn,
+        checkout: &'c Checkout,
+        commands: &'c Commands,
+        limits: Limits,
+    ) -> Self {
+        Self {
             client,
             user: sign_in.current().await.user,
             backend: Backend::with_sign_in(client.clone(), sign_in),
             checkout,
             commands,
             limits,
-        }))
+        }
     }
 
     /// The setup of the checkout, if there is one that no approval would change.

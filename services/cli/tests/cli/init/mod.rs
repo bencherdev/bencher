@@ -438,6 +438,17 @@ async fn a_request_that_closes_before_the_first_look_is_no_fault_of_the_server()
         .await;
 }
 
+/// Set the checkout of [`OTHER`] up as this person, who then is signed in on the machine.
+async fn set_up_as(world: &World, machine: &Machine, person: &TestUser) {
+    let org = world.server.create_org(person, "Their Org").await;
+    let run = machine.spawn(world, &["--wait", "60"]);
+    let page = machine.page(world, 0).await.by(person);
+    let mut choice = world.new_project(Some(OTHER), "other");
+    choice["organization"] = json!(org.uuid);
+    page.leave(&page.press(&choice).await).await;
+    said(&finish(run).await, "ready");
+}
+
 /// Send the signal of this name to a run.
 fn signal(run: &Child, name: &str) {
     let status = std::process::Command::new("kill")
@@ -579,6 +590,27 @@ async fn a_server_that_forgets_the_setup_is_wrong() {
         assert_eq!(machine.opened(), 0);
         assert!(machine.has_no_request());
     }
+}
+
+// Kills a request that is gone from the file while the code of its page can still come.
+#[tokio::test]
+async fn a_look_that_fails_leaves_the_request() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    world
+        .front
+        .break_down("/v0/oauth/authorizations", Trouble::Proxied);
+    let output = machine.init(&world, &["--wait", "60"]).await;
+    assert_fails(&output, "api_unreachable");
+    assert_eq!(machine.pending().len(), 1);
+    world.front.mend();
+    world
+        .front
+        .lie(|authorization| authorization["setup"]["state"] = json!("hushed"));
+    let output = machine.init(&world, &["--wait", "60"]).await;
+    assert_fails(&output, "server_answer_invalid");
+    assert_eq!(machine.pending().len(), 1);
+    assert_eq!(world.front.asked(), 1);
 }
 
 // Kills a request whose page never opens, since its run was stopped just before.
@@ -1854,6 +1886,76 @@ async fn a_run_gives_another_one_the_time_to_store_the_sign_in() {
         assert_eq!(machine.opened(), opened + 1, "{before:?}");
         assert_eq!(world.front.asked(), opened + 1, "{before:?}");
     }
+}
+
+// A run that waits has begun to read the setup with the sign-in from before, when another run puts the
+// one of the setup in its place. Kills a run that ends there.
+#[tokio::test]
+async fn a_run_looks_again_when_another_person_signed_in() {
+    let world = World::new().await;
+    let grace = world.server.signup("Grace", "grace@example.com").await;
+    let mut machine = Machine::new(&[("origin", OTHER)]);
+    set_up_as(&world, &machine, &grace).await;
+    machine.enter(&ORIGIN);
+    let waiting = machine.spawn(&world, &["--wait", "60"]);
+    let page = machine.page(&world, 1).await;
+    let answer = page.press(&world.new_project(Some(WIDGETS), NAME)).await;
+    world.front.break_down("/v0/users", Trouble::Hangs);
+    let other = machine.spawn(&world, &["--code", &code_of(&answer)]);
+    page.until(|setup| setup["state"] == "redeemed").await;
+    signal(&other, "STOP");
+    // One run asks for the setup as Grace, and the other one once it has ended her sign-in
+    let asked = || world.front.requests("GET", "/v0/projects").len();
+    let before = asked();
+    world.front.break_down("/setup", Trouble::Hangs);
+    let asks = async |run: usize| {
+        while asked() < before + run {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(WAIT, asks(1)).await.unwrap();
+    signal(&other, "CONT");
+    timeout(WAIT, asks(2)).await.unwrap();
+    world.front.mend();
+    for run in [other, waiting] {
+        let ready = said(&finish(run).await, "ready");
+        assert_eq!(ready["user"], world.ada.slug.to_string());
+    }
+    assert_eq!((machine.opened(), world.front.asked()), (2, 2));
+}
+
+// A run reads its setup with the sign-in that it got for it, also when somebody else signs in right
+// after.
+#[tokio::test]
+async fn a_run_reads_its_setup_as_the_person_who_approved() {
+    let world = World::new().await;
+    let grace = world.server.signup("Grace", "grace@example.com").await;
+    let of_grace = {
+        let machine = Machine::new(&[("origin", OTHER)]);
+        set_up_as(&world, &machine, &grace).await;
+        machine.cli.stored_at(&world.front.url)
+    };
+    let mut machine = Machine::new(&[("origin", OTHER)]);
+    let choice = world.new_project(Some(OTHER), "another");
+    said(&machine.set_up(&world, &[], &choice).await, "ready");
+    machine.enter(&ORIGIN);
+    let run = machine.spawn(&world, &["--wait", "60"]);
+    let page = machine.page(&world, 1).await;
+    let answer = page.press(&world.new_project(Some(WIDGETS), NAME)).await;
+    // The run ends the sign-in from before once it has stored the new one
+    world.front.break_down("/oauth/revoke", Trouble::Hangs);
+    page.leave(&answer).await;
+    let ends = async {
+        while world.front.requests("POST", "/oauth/revoke").is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(WAIT, ends).await.unwrap();
+    machine.cli.store_at(&world.front.url, of_grace.clone());
+    world.front.mend();
+    let ready = said(&finish(run).await, "ready");
+    assert_eq!(ready["user"], world.ada.slug.to_string());
+    assert_eq!(machine.cli.stored_at(&world.front.url), of_grace);
 }
 
 // Kills 2 runs that each start a request, and one that asks for a code since the other one has not
