@@ -6,7 +6,7 @@ import { adapterCommand } from "../../components/adapter/name";
 import { Language } from "../../i18n/ui";
 import { recommendedBoundary } from "../thresholds/boundary";
 import { SAMPLE_PROJECT } from "./build/code.mjs";
-import { orderedHarnesses } from "./harnesses/harnesses";
+import { harnessPath, orderedHarnesses } from "./harnesses/harnesses";
 import {
 	type HarnessRun,
 	baseWorkflow,
@@ -97,8 +97,22 @@ const jsonModels = (code: string): Model[] =>
 				: [];
 		});
 
+/** The workflows that each harness's page generates. */
+const harnessSamples = orderedHarnesses().flatMap((harness) => {
+	const file = `services/console/src/content/docs-harnesses/en/${harnessPath(harness)}.mdx`;
+	const page = readFileSync(new URL(file, REPO), "utf8");
+	const run = parse(
+		/^---\n([\s\S]*?)^---$/m.exec(page)?.[1] ?? "",
+	) as HarnessRun;
+	return [
+		baseWorkflow(harness, run),
+		pullWorkflow(harness, run),
+		closedWorkflow(harness),
+	].map((code) => ({ file, language: "yaml", code: `${code}\n` }));
+});
+
 /** Each job of each CI sample, and whether GitHub gives it an OIDC token: by the job's own permissions, or else by the workflow's. */
-const ciJobs = samples
+const ciJobs = [...samples, ...harnessSamples]
 	.filter(({ language }) => /^ya?ml$/.test(language))
 	.flatMap(({ file, code }) => {
 		const asks = (text: string) =>
@@ -820,7 +834,8 @@ describe("the samples a reader copies", () => {
 	});
 
 	// Kills a job whose `GITHUB_TOKEN` lets the repository's code, or that of a pull request, change
-	// something.
+	// something. Build Time alone is an exception: the CLI times the build, so 1 job runs it and
+	// posts its result.
 	test("give the repository's code a token that can only read", () => {
 		const jobs = ciJobs.filter(
 			({ job }) => /^ {4}runs-on:/m.test(job) && codeOf(job).length > 0,
@@ -833,8 +848,13 @@ describe("the samples a reader copies", () => {
 						/^ {4}permissions:(.*\n(?: {6}.*\n)*)/m.exec(job) ?? [];
 					return /write/.test(permissions);
 				})
-				.map(({ file, job }) => `${file}: ${job.split("\n")[0]}`),
-		).toEqual([]);
+				.map(({ file, job }) => `${file}:${job.split("\n")[0]}`),
+		).toEqual(
+			["benchmark_base_branch", "benchmark_pr_branch"].map(
+				(job) =>
+					`services/console/src/content/docs-harnesses/en/custom/build-time.mdx:  ${job}:`,
+			),
+		);
 	});
 
 	// Kills a job that lets the repository's own code ask GitHub for a token: one that has the
