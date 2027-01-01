@@ -488,21 +488,25 @@ impl ClientHooks for codegen::Client {
         request: reqwest::Request,
         _info: &OperationInfo,
     ) -> reqwest::Result<reqwest::Response> {
-        let response = self.client().execute(request).await?;
-        let Err(proxy_error) = response.error_for_status_ref() else {
-            return Ok(response);
-        };
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = response.bytes().await.unwrap_or_default();
-        if serde_json::from_slice::<codegen::types::Error>(&body).is_err() {
-            return Err(proxy_error);
-        }
-        let mut api_error = http::Response::new(body);
-        *api_error.status_mut() = status;
-        *api_error.headers_mut() = headers;
-        Ok(api_error.into())
+        api_answer(self.client().execute(request).await?).await
     }
+}
+
+/// The response, or an error with its status if it is an error that is not the API's.
+pub async fn api_answer(response: reqwest::Response) -> reqwest::Result<reqwest::Response> {
+    let Err(proxy_error) = response.error_for_status_ref() else {
+        return Ok(response);
+    };
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response.bytes().await.unwrap_or_default();
+    if serde_json::from_slice::<codegen::types::Error>(&body).is_err() {
+        return Err(proxy_error);
+    }
+    let mut api_error = http::Response::new(body);
+    *api_error.status_mut() = status;
+    *api_error.headers_mut() = headers;
+    Ok(api_error.into())
 }
 
 #[derive(Debug)]
@@ -732,7 +736,7 @@ fn is_sent_again(error: &progenitor_client::ResponseValue<codegen::types::Error>
 }
 
 /// Whether a proxy answers with the status for a server that it got no answer from.
-fn is_gateway_error(status: StatusCode) -> bool {
+pub fn is_gateway_error(status: StatusCode) -> bool {
     matches!(
         status,
         StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT

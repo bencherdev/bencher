@@ -39,8 +39,8 @@ use tokio::{
 use url::Url;
 
 use crate::auth::{
-    BIN, NO_ANSWER, NOW, SilentBus, UNKNOWN_KEY, UNKNOWN_TOKEN, all, finish, land, spawn, stdout,
-    string, warnings,
+    BIN, NO_ANSWER, NOW, SilentBus, UNKNOWN_KEY, UNKNOWN_TOKEN, WAIT, all, finish, land, spawn,
+    stdout, string, warnings,
 };
 
 mod world;
@@ -264,7 +264,13 @@ async fn a_start_ends_when_the_server_does_not_answer() {
     [
         ("/v0/server/config/console", false, Trouble::Unavailable),
         ("/v0/server/config/console", false, Trouble::Hangs),
+        ("/.well-known/", false, Trouble::Unavailable),
+        ("/.well-known/", false, Trouble::Proxied),
+        ("/v0/server/version", false, Trouble::Proxied),
+        ("/v0/oauth/authorizations", false, Trouble::Proxied),
         ("/oauth/authorize", false, Trouble::Dropped),
+        ("/oauth/authorize", false, Trouble::Unavailable),
+        ("/oauth/authorize", false, Trouble::Proxied),
         ("/v0/setups", true, Trouble::Unavailable),
         ("/v0/setups", true, Trouble::Hangs),
     ]
@@ -276,10 +282,13 @@ async fn a_start_ends_when_the_server_does_not_answer() {
                 let choice = world.new_project(Some(WIDGETS), NAME);
                 said(&machine.set_up(&world, &[], &choice).await, "ready");
             }
-            let opened = machine.opened();
+            let (opened, asked) = (machine.opened(), world.front.asked());
             world.front.break_down(path, trouble);
             let started = Instant::now();
             let output = finish(spawn(machine.patient(&world, &["--wait", "1"]))).await;
+            // The server may have made the request all the same, so it is asked for once
+            let is_asked = path.contains("/oauth/");
+            assert_eq!(world.front.asked() - asked, usize::from(is_asked), "{path}");
             let took = started.elapsed();
             assert_fails(&output, "api_unreachable");
             assert!(!all(&output).contains("state="), "{}", all(&output));
@@ -288,11 +297,174 @@ async fn a_start_ends_when_the_server_does_not_answer() {
                 "{path} {trouble:?} {took:?}"
             );
             assert_eq!(machine.opened(), opened);
-            assert!(machine.has_no_request());
+            // The server has made the request, so the next run goes on with it
+            let is_made = path.starts_with("/v0/oauth/");
+            assert_eq!(machine.has_no_request(), !is_made, "{path}");
+            if is_made {
+                world.front.mend();
+                said(&machine.init(&world, &["--wait", "0"]).await, "waiting");
+                assert_eq!((machine.opened(), world.front.asked()), (1, 1));
+            }
         })
     })
     .join()
     .await;
+}
+
+// Kills a run that waits for the pause of another one, which asks for its new request again, and then
+// says that a server is away which is back.
+#[tokio::test]
+async fn a_run_waits_for_no_other_one_that_asks_again() {
+    const LOOKS: &str = "/v0/oauth/authorizations";
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    world.front.break_down(LOOKS, Trouble::Proxied);
+    let pause = ["--retry-after", "600", "--max-retry-after", "600"];
+    let args = [&["--wait", "600"][..], &pause].concat();
+    let mut first = spawn(machine.patient(&world, &args));
+    let asks = async {
+        while world.front.requests("GET", LOOKS).is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(WAIT, asks).await.unwrap();
+    world.front.mend();
+    said(&machine.init(&world, &["--wait", "0"]).await, "waiting");
+    assert_eq!(world.front.asked(), 1);
+    first.kill().await.unwrap();
+}
+
+// Kills a run that gives up on a server which restarts, and one that makes a request for each time that
+// it asks again.
+#[tokio::test]
+async fn a_start_goes_on_when_the_trouble_ends() {
+    [
+        "/.well-known/",
+        "/v0/server/version",
+        "/v0/oauth/authorizations",
+    ]
+    .map(|path| {
+        Box::pin(async move {
+            let world = World::new().await;
+            let machine = Machine::new(&ORIGIN);
+            // The second run goes on with the request of the first one, and only looks at it
+            let runs = if path.starts_with("/v0/oauth/") { 2 } else { 1 };
+            for _ in 0..runs {
+                let asked = || world.front.requests("GET", path).len();
+                let before = asked();
+                world.front.break_down(path, Trouble::Proxied);
+                let run = spawn(machine.patient(&world, &["--wait", "0"]));
+                let asks_again = async {
+                    while asked() < before + 2 {
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                timeout(Duration::from_secs(20), asks_again).await.unwrap();
+                world.front.mend();
+                said(&finish(run).await, "waiting");
+                assert_eq!((machine.opened(), world.front.asked()), (1, 1), "{path}");
+            }
+        })
+    })
+    .join()
+    .await;
+}
+
+/// How another run or the person closes a request while the run that made it pauses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Meanwhile {
+    Redeemed,
+    Denied,
+    Ended,
+}
+
+// Kills a run that calls the server wrong because its new request was closed while it paused.
+#[tokio::test]
+async fn a_request_that_closes_before_the_first_look_is_no_fault_of_the_server() {
+    const LOOKS: &str = "/v0/oauth/authorizations";
+    [Meanwhile::Redeemed, Meanwhile::Denied, Meanwhile::Ended]
+        .map(|meanwhile| {
+            Box::pin(async move {
+                let world = World::new().await;
+                let machine = Machine::new(&ORIGIN);
+                world.front.break_down(LOOKS, Trouble::Proxied);
+                let pause = ["--retry-after", "4", "--max-retry-after", "4"];
+                let args = [&["--wait", "60"][..], &pause].concat();
+                let run = spawn(machine.patient(&world, &args));
+                let asks = async {
+                    while world.front.requests("GET", LOOKS).is_empty() {
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                timeout(WAIT, asks).await.unwrap();
+                // However long the rest takes, the run asks again after it
+                signal(&run, "STOP");
+                let page = Page::of(&world, &machine.waiting());
+                let choice = world.new_project(Some(WIDGETS), NAME);
+                world.front.mend();
+                match meanwhile {
+                    Meanwhile::Redeemed => {
+                        let code = code_of(&page.press(&choice).await);
+                        said(&machine.init(&world, &["--code", &code]).await, "ready");
+                    },
+                    Meanwhile::Denied => drop(page.deny().await),
+                    Meanwhile::Ended => page.drop_request(),
+                }
+                signal(&run, "CONT");
+                let expected = match meanwhile {
+                    Meanwhile::Redeemed => {
+                        let ready = said(&finish(run).await, "ready");
+                        assert_eq!(ready["project"]["slug"], NAME);
+                        (0, 1)
+                    },
+                    Meanwhile::Denied => {
+                        assert_fails(&finish(run).await, "sign_in_denied");
+                        (0, 1)
+                    },
+                    // The run asks for another one
+                    Meanwhile::Ended => {
+                        let page = machine.page(&world, 0).await;
+                        page.leave(&page.press(&choice).await).await;
+                        said(&finish(run).await, "ready");
+                        (1, 2)
+                    },
+                };
+                let counts = (machine.opened(), world.front.asked());
+                assert_eq!(counts, expected, "{meanwhile:?}");
+                assert!(machine.has_no_request(), "{meanwhile:?}");
+            })
+        })
+        .join()
+        .await;
+}
+
+/// Send the signal of this name to a run.
+fn signal(run: &Child, name: &str) {
+    let status = std::process::Command::new("kill")
+        .args(["-s", name, &run.id().unwrap().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success(), "{name}");
+}
+
+// Kills a version that cannot be read and ends the run with a code that says nothing of the server.
+#[tokio::test]
+async fn a_server_that_does_not_say_its_version_is_unreachable() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    world
+        .front
+        .break_down("/v0/server/version", Trouble::Proxied);
+    let args = ["--wait", "30", "--attempts", "1"];
+    let output = finish(spawn(machine.patient(&world, &args))).await;
+    assert_fails(&output, "api_unreachable");
+    let printed = all(&output);
+    assert!(
+        printed.contains("Failed to read the version of the server"),
+        "{printed}"
+    );
+    assert_eq!((machine.opened(), world.front.asked()), (0, 0));
+    assert!(machine.has_no_request());
 }
 
 // Kills a run that goes on without end after its code came, at each call that it then makes.
@@ -398,7 +570,9 @@ async fn a_server_that_forgets_the_setup_is_wrong() {
     ];
     for lie in lies {
         world.front.lie(lie);
+        let asked = world.front.asked();
         let output = machine.init(&world, &["--wait", "8"]).await;
+        assert!(world.front.asked() <= asked + 2, "it asks without end");
         assert_fails(&output, "server_answer_invalid");
         assert!(all(&output).contains(&world.front.url), "{}", all(&output));
         assert!(!all(&output).contains("hushed"), "{}", all(&output));

@@ -1,6 +1,7 @@
 //! The Bencher CLI's calls to the server's OAuth endpoints, every one built from `--host`.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bencher_client::is_gateway_error;
 use bencher_json::{
     ErrorCode, JsonApiVersion, JsonOAuthAuthorization, JsonOAuthListen, JsonOAuthListener,
     OAuthAccessToken, OAuthAuthorizationUuid, OAuthCode, OAuthDevice, OAuthListenSeconds,
@@ -11,8 +12,10 @@ use serde::{Deserialize, de::DeserializeOwned};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
+use tokio::time::{Duration, sleep};
+
 use super::{ADMIN_SCOPE, CLIENT_ID, SignIn};
-use crate::CLI_VERSION;
+use crate::{CLI_VERSION, cli_eprintln};
 
 const METADATA_PATH: &str = "/.well-known/oauth-authorization-server";
 const AUTHORIZE_PATH: &str = "/oauth/authorize";
@@ -58,6 +61,11 @@ pub enum OAuthError {
     Request { host: String, err: reqwest::Error },
     #[error("The server at {host} did not answer in time")]
     NoAnswer { host: String },
+    #[error("The server at {host} cannot be reached now: the answer was {status}")]
+    Away {
+        host: String,
+        status: reqwest::StatusCode,
+    },
     #[error(
         "The server at {host} cannot sign in the Bencher CLI. Upgrade it to Bencher v{CLI_VERSION} or later, or use an API key with `--key` or `BENCHER_API_KEY`."
     )]
@@ -127,6 +135,21 @@ pub enum OAuthError {
 }
 
 impl OAuthError {
+    /// Whether the server is away, as while it restarts, so that the same question can get an answer
+    /// soon.
+    fn is_away(&self) -> bool {
+        matches!(
+            self,
+            Self::Away { status, .. } | Self::Authorization { status, .. }
+                if is_gateway_error(*status)
+        )
+    }
+
+    /// Whether no answer of the server came, so that it may be there later.
+    pub fn is_unreachable(&self) -> bool {
+        self.is_away() || matches!(self, Self::Request { .. } | Self::NoAnswer { .. })
+    }
+
     /// The stable code of the error.
     pub fn code(&self) -> crate::code::CliCode {
         use bencher_json::CliErrorCode;
@@ -136,7 +159,7 @@ impl OAuthError {
             Self::Client(..) | Self::Random(..) | Self::Device(..) => {
                 CliCode::Cli(CliErrorCode::CliInternalError)
             },
-            Self::Request { .. } | Self::NoAnswer { .. } => {
+            Self::Request { .. } | Self::NoAnswer { .. } | Self::Away { .. } => {
                 CliCode::Cli(CliErrorCode::ApiUnreachable)
             },
             Self::OlderServer { .. } | Self::NoCliSignIn { .. } | Self::NoUser { .. } => {
@@ -314,6 +337,10 @@ pub struct OAuth {
     host: Url,
     /// The host as its sign-in is stored, without a trailing `/`.
     host_key: String,
+    attempts: usize,
+    /// How long the first wait between 2 attempts is, and the longest one.
+    retry_after: Duration,
+    max_retry_after: Duration,
 }
 
 impl OAuth {
@@ -328,6 +355,9 @@ impl OAuth {
             http,
             host_key: host_key(&client.host),
             host: client.host.clone(),
+            attempts: client.attempts,
+            retry_after: Duration::from_secs(client.retry_after),
+            max_retry_after: Duration::from_secs(client.max_retry_after),
         })
     }
 
@@ -353,10 +383,46 @@ impl OAuth {
         }
     }
 
+    fn away(&self, status: reqwest::StatusCode) -> OAuthError {
+        OAuthError::Away {
+            host: self.host_key.clone(),
+            status,
+        }
+    }
+
+    /// Ask a question that changes nothing, and ask it again while the server is away, as often as the
+    /// API's client does. A caller whose time is limited cuts this off.
+    pub async fn patiently<T, A, F>(&self, ask: A) -> Result<T, OAuthError>
+    where
+        A: Fn() -> F,
+        F: Future<Output = Result<T, OAuthError>>,
+    {
+        let attempts = self.attempts;
+        let mut retry_after = self.retry_after.min(self.max_retry_after);
+        let mut attempt = 1;
+        loop {
+            let err = match ask().await {
+                Err(err) if attempt < attempts && err.is_away() => err,
+                answer => return answer,
+            };
+            cli_eprintln!(
+                "{err}. Trying again in {} second(s) (attempt {attempt} of {attempts}).",
+                retry_after.as_secs()
+            );
+            sleep(retry_after).await;
+            retry_after = retry_after.saturating_mul(2).min(self.max_retry_after);
+            attempt += 1;
+        }
+    }
+
     /// The server's metadata, whose issuer must be the origin of `--host`. Every endpoint is
     /// still built from `--host`, so a server behind a proxy that ends TLS, which may name its
     /// issuer with `http`, is never reached over plain HTTP.
     pub async fn metadata(&self) -> Result<Metadata, OAuthError> {
+        self.patiently(|| self.read_metadata()).await
+    }
+
+    async fn read_metadata(&self) -> Result<Metadata, OAuthError> {
         let resp = self
             .http
             .get(self.endpoint(METADATA_PATH))
@@ -365,6 +431,9 @@ impl OAuth {
             .map_err(|err| self.request_error(err))?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(self.no_metadata().await);
+        }
+        if is_gateway_error(resp.status()) {
+            return Err(self.away(resp.status()));
         }
         if !resp.status().is_success() {
             return Err(OAuthError::Metadata {
@@ -447,6 +516,10 @@ impl OAuth {
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(self.older_server());
         }
+        // It is asked once, since the server may have made the request all the same.
+        if is_gateway_error(resp.status()) {
+            return Err(self.away(resp.status()));
+        }
         let location = resp
             .status()
             .is_redirection()
@@ -497,6 +570,7 @@ impl OAuth {
     }
 
     /// An authorization request as it now stands, or none if the server does not have it any more.
+    /// This asks once, for a caller that looks again and again by itself.
     pub async fn authorization(
         &self,
         request: OAuthAuthorizationUuid,
@@ -534,10 +608,15 @@ impl OAuth {
         }
         if !status.is_success() {
             let error = self.read::<JsonApiError>(resp).await.ok();
-            return Err(OAuthError::Authorization {
-                host: self.host_key.clone(),
-                status,
-                code: error.and_then(|error| ErrorCode::from_code(&error.error_code)),
+            let code = error.and_then(|error| ErrorCode::from_code(&error.error_code));
+            return Err(if code.is_none() && is_gateway_error(status) {
+                self.away(status)
+            } else {
+                OAuthError::Authorization {
+                    host: self.host_key.clone(),
+                    status,
+                    code,
+                }
             });
         }
         self.read(resp).await.map(Some)
@@ -749,6 +828,11 @@ pub fn error_param(url: &Url) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
     use bencher_client::BencherClient;
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -808,7 +892,7 @@ mod tests {
             (200, "metadata", invalid),
             (200, "version", "not_a_bencher_server"),
             (200, "request", invalid),
-            (503, "request", invalid),
+            (503, "request", "api_unreachable"),
             (200, "code", invalid),
             (400, "code", invalid),
         ] {
@@ -826,6 +910,113 @@ mod tests {
             // The rest is what the system keeps between the 2
             let sent = sent.await.expect("The server failed");
             assert!(sent < 32 * MAX_ANSWER, "{call} {status}: {sent}");
+        }
+    }
+
+    /// What a proxy answers with in place of the API.
+    const PROXY: &str = "<html></html>";
+
+    /// A server that answers each request with the next of these statuses, and the last one always,
+    /// each with this body but for 200, and that counts the requests.
+    async fn away(
+        statuses: &'static [u16],
+        refusal: &'static str,
+        attempts: usize,
+    ) -> (OAuth, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("Failed to bind");
+        let host = format!("http://{}", listener.local_addr().expect("No address"));
+        let client = BencherClient::builder()
+            .host(host.parse().expect("Invalid host"))
+            .attempts(attempts)
+            .retry_after(0)
+            .build();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let mut serves = tokio::task::JoinSet::new();
+        serves.spawn(async move {
+            loop {
+                let (mut stream, _addr) = listener.accept().await.expect("Failed to accept");
+                assert_ne!(stream.read(&mut [0; 2048]).await.expect("No request"), 0);
+                let nth = count.fetch_add(1, Ordering::SeqCst);
+                let status = statuses.get(nth).or(statuses.last()).expect("No status");
+                let body = if *status == 200 {
+                    format!("{{\"issuer\":\"{host}\"}}")
+                } else {
+                    refusal.to_owned()
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status} Status\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream
+                    .write_all(answer.as_bytes())
+                    .await
+                    .expect("Failed to answer");
+            }
+        });
+        (OAuth::new(&client).expect("Failed to build"), asked, serves)
+    }
+
+    // Kills a sign-in that ends because a proxy answers once for a server that restarts, one that asks a
+    // server again which refuses it, and one that says of such an answer that it refuses the person.
+    #[tokio::test]
+    async fn a_server_that_is_away_is_asked_again() {
+        let (unreachable, invalid) = (Some("api_unreachable"), Some("server_answer_invalid"));
+        for (statuses, code, requests) in [
+            (&[502, 503, 504, 200][..], None, 4),
+            (&[502], unreachable, 5),
+            (&[500], invalid, 1),
+            (&[403], invalid, 1),
+        ] {
+            let (oauth, asked, _serves) = away(statuses, PROXY, 5).await;
+            let err = oauth.metadata().await.err();
+            let found = err.as_ref().map(|err| err.code().to_string());
+            assert_eq!(found.as_deref(), code, "{statuses:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), requests, "{statuses:?}");
+        }
+    }
+
+    // Kills a look that ends at the first answer of an API which is busy and says so with its own code,
+    // and one that asks again when the API refuses the question.
+    #[tokio::test]
+    async fn an_api_that_is_busy_is_asked_again() {
+        const REFUSAL: &str = r#"{"request_id":"x","message":"Later","error_code":"server_busy"}"#;
+        for (status, requests) in [(&[502][..], 5), (&[503], 5), (&[504], 5), (&[403], 1)] {
+            let (oauth, asked, _serves) = away(status, REFUSAL, 5).await;
+            let request = OAuthAuthorizationUuid::new();
+            let look = oauth.patiently(|| oauth.authorization(request)).await;
+            let err = look.expect_err("The API refuses");
+            assert_eq!(err.code().to_string(), "server_busy", "{status:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), requests, "{status:?}");
+        }
+    }
+
+    // Kills a request to sign in that is made again, and a question that a caller which looks again and
+    // again by itself cannot ask once.
+    #[tokio::test]
+    async fn a_request_to_sign_in_is_made_once() {
+        for status in [&[502][..], &[503], &[504]] {
+            let (oauth, asked, _serves) = away(status, PROXY, 5).await;
+            let request = AuthorizeRequest {
+                redirect_uri: "http://127.0.0.1/callback",
+                pkce: &Pkce::from_verifier("verifier".to_owned()),
+                state: "state",
+                device: &device("ada-mac").expect("device"),
+                admin: false,
+                setup: None,
+            };
+            let console = "http://127.0.0.1/".parse().expect("Invalid URL");
+            let err = oauth.authorize(&request, &console).await;
+            let err = err.expect_err("The server is away");
+            assert_eq!(err.code().to_string(), "api_unreachable", "{status:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), 1, "{status:?}");
+
+            let look = oauth.authorization(OAuthAuthorizationUuid::new()).await;
+            let err = look.expect_err("The server is away");
+            assert_eq!(err.code().to_string(), "api_unreachable", "{status:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), 2, "{status:?}");
         }
     }
 

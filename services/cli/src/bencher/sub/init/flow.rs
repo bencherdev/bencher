@@ -23,6 +23,7 @@ use crate::{
     auth::{
         AuthError, Kept, OAuth, OAuthError, Pkce, SignIn, browser,
         loopback::Loopback,
+        now,
         oauth::{AuthorizeRequest, device, random_secret},
         session::{before, code_page, console, server_version},
     },
@@ -258,28 +259,44 @@ impl<'i> Flow<'i> {
     }
 
     /// The request that waits for this checkout, or a new one. One that is closed is added to
-    /// `closed`.
+    /// `closed`. Another run, or the person, can close a new one before this run looks at it.
     async fn next(
         &self,
         made: Option<ProjectUuid>,
         no_browser: bool,
         closed: &mut Vec<OAuthAuthorizationUuid>,
     ) -> Result<Next, InitError> {
+        let mut started = 0;
         loop {
-            let Some(request) = self.own_request(closed).await? else {
-                if let Some(started) = self.start(made, no_browser, closed).await? {
-                    return Ok(Next::Open(Box::new(started)));
-                }
+            let (request, loopback) = if let Some(request) = self.own_request(closed).await? {
+                (request, None)
+            } else if let Some((request, loopback)) = self.start(made, no_browser, closed).await? {
+                started += 1;
+                (request, Some(loopback))
+            } else {
                 // Another run has started one meanwhile
                 continue;
             };
-            match self.standing(&request).await? {
+            let is_new = loopback.is_some();
+            match self.look(&request, is_new).await? {
                 Standing::Open(view) => {
-                    let loopback = self.listen_again(&request, no_browser).await;
+                    let loopback = match loopback {
+                        Some(loopback) => loopback,
+                        None => self.listen_again(&request, no_browser).await,
+                    };
                     return Ok(Next::Open(Box::new((request, view, loopback))));
                 },
                 Standing::Closed(Closed::Denied) => return Err(self.denied(&request).await?),
-                Standing::Closed(Closed::Ended) => closed.push(request.request),
+                Standing::Closed(Closed::Ended) => {
+                    // Nobody ends 2 in a row, so the server does not keep them
+                    if is_new && started > 1 {
+                        self.pending.remove(request.request).await?;
+                        return Err(InitError::NotOpen {
+                            host: self.oauth.host_key().to_owned(),
+                        });
+                    }
+                    closed.push(request.request);
+                },
                 Standing::Closed(Closed::Redeemed(redemption)) => {
                     let said = self.redeemed(&request, redemption.project).await?;
                     return Ok(if let Some(said) = said {
@@ -336,7 +353,17 @@ impl<'i> Flow<'i> {
 
     /// The request as the server has it now. The file then has one that is open, with its end.
     pub async fn standing(&self, request: &PendingRequest) -> Result<Standing, InitError> {
-        let Some((end, setup)) = self.setup_of(request).await? else {
+        let setup = self.setup_of(request).await?;
+        self.stands(request, setup).await
+    }
+
+    /// How the request stands by what the server has of it: the request's end and its setup.
+    async fn stands(
+        &self,
+        request: &PendingRequest,
+        setup: Option<(DateTime, JsonOAuthSetup)>,
+    ) -> Result<Standing, InitError> {
+        let Some((end, setup)) = setup else {
             return Ok(Standing::Closed(Closed::Ended));
         };
         let JsonOAuthSetup {
@@ -360,6 +387,21 @@ impl<'i> Flow<'i> {
         }))
     }
 
+    /// The request as the server has it, which is asked again while it is away. A new one goes from the
+    /// file if nobody can read what the server says of it, and it stays there for the next run while the
+    /// server cannot be reached.
+    async fn look(&self, request: &PendingRequest, is_new: bool) -> Result<Standing, InitError> {
+        match self.oauth.patiently(|| self.setup_of(request)).await {
+            Ok(setup) => self.stands(request, setup).await,
+            Err(err) => {
+                if is_new && !err.is_unreachable() {
+                    self.pending.remove(request.request).await?;
+                }
+                Err(err.into())
+            },
+        }
+    }
+
     /// Ask for a new request, and keep it before anybody can open its page. None if another run on
     /// this machine has started one for the same checkout.
     async fn start(
@@ -367,7 +409,7 @@ impl<'i> Flow<'i> {
         made: Option<ProjectUuid>,
         no_browser: bool,
         closed: &[OAuthAuthorizationUuid],
-    ) -> Result<Option<(PendingRequest, View, Option<Loopback>)>, InitError> {
+    ) -> Result<Option<(PendingRequest, Option<Loopback>)>, InitError> {
         let metadata = self.oauth.metadata().await?;
         let host = self.oauth.host_key().to_owned();
         // A server can take a setup before its Console has the page that approves one
@@ -411,7 +453,7 @@ impl<'i> Flow<'i> {
             setup: Some(&setup),
         };
         let approve_url = self.oauth.authorize(&authorize, &console).await?;
-        let mut request = PendingRequest {
+        let request = PendingRequest {
             repository: self.checkout.repository().cloned(),
             root: self.checkout.root_name(),
             project: self.project().cloned(),
@@ -421,24 +463,14 @@ impl<'i> Flow<'i> {
             state,
             verifier: pkce.verifier,
             iss_supported: metadata.iss_supported,
-            expires_at: 0,
+            expires_at: now(),
             opened: false,
             sent: Vec::new(),
-            host: host.clone(),
+            host,
         };
-        let setup = self.setup_of(&request).await?;
-        let Some((end, setup)) = setup.filter(|(_, setup)| is_open(setup.state)) else {
-            return Err(InitError::NotOpen { host });
-        };
-        request.expires_at = end.timestamp();
         self.pending.insert(request.clone()).await?;
-        let view = View {
-            state: setup.state,
-            end,
-            listener: setup.listener,
-        };
         let loopback = loopback.map(|loopback| loopback.landing(landing(&request)));
-        Ok(Some((request, view, loopback)))
+        Ok(Some((request, loopback)))
     }
 
     /// The proposal, which names the project that a lost answer was for in place of the one that the

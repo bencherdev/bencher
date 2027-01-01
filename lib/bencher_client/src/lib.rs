@@ -12,7 +12,10 @@ mod client;
 mod tls;
 
 pub use bencher_json as json;
-pub use client::{BencherClient, BencherClientBuilder, ClientError, ErrorResponse, printable};
+pub use client::{
+    BencherClient, BencherClientBuilder, ClientError, ErrorResponse, api_answer, is_gateway_error,
+    printable,
+};
 pub use codegen::*;
 
 pub const SSL_CLIENT_CERT: &str = "SSL_CLIENT_CERT";
