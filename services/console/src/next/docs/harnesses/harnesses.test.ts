@@ -1,8 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { parse } from "yaml";
 import { Language } from "../../../i18n/ui";
+import { marksOf } from "../marks";
 import { redirectOf } from "../redirects";
 import {
+	type Harness,
 	groupSlug,
 	harnessGroups,
 	harnessHref,
@@ -12,6 +15,7 @@ import {
 } from "./harnesses";
 import { harnessPaths } from "./paths";
 import {
+	type HarnessRun,
 	adapterCommand,
 	baseWorkflow,
 	closedWorkflow,
@@ -30,9 +34,33 @@ const NO_READS = ["custom/build-time", "custom/file-size"];
 const readsOf = (lang: Language, path: string) =>
 	readFileSync(new URL(`${lang}/${path}.mdx`, READS), "utf8");
 
-/** A text's inline code, in order. */
-const marksOf = (text: string) =>
-	[...text.matchAll(/`([^`]+)`/g)].map(([, code]) => code).sort();
+/** What a harness's page says of its run. */
+const runOf = (harness: Harness) => {
+	const page = readFileSync(
+		new URL(`en/${harnessPath(harness)}.mdx`, CONTENT),
+		"utf8",
+	);
+	return parse(/^---\n([\s\S]*?)^---$/m.exec(page)?.[1] ?? "") as HarnessRun;
+};
+
+interface Step {
+	uses?: string;
+	run?: string;
+	with?: {
+		name?: string;
+		path?: string;
+		"include-hidden-files"?: boolean;
+	};
+}
+interface Job {
+	needs?: string;
+	if?: string;
+	permissions?: Record<string, string>;
+	steps: Step[];
+}
+/** The jobs of a workflow, as GitHub reads them. */
+const jobsOf = (workflow: string) =>
+	Object.entries((parse(workflow) as { jobs: Record<string, Job> }).jobs);
 
 const byName = (name: string, family?: string) => {
 	const harness = orderedHarnesses().find(
@@ -186,10 +214,13 @@ describe("the harnesses", () => {
 	test("write workflows that read the harness's output", () => {
 		const criterion = byName("Criterion", "rust");
 		const base = baseWorkflow(criterion, { command: "cargo bench" });
+		expect(base).toContain("run: cargo bench > benchmark_results.txt\n");
 		expect(base).toContain("--adapter rust_criterion \\");
 		expect(base).toContain("--threshold-metric typical \\");
-		expect(base).toContain(`--key '\${{ secrets.BENCHER_API_KEY }}' \\`);
-		expect(base.trimEnd().endsWith('"cargo bench"')).toBe(true);
+		expect(base).not.toContain("BENCHER_API_KEY");
+		expect(base.endsWith(" \\\n          --file benchmark_results.txt")).toBe(
+			true,
+		);
 		const pull = pullWorkflow(criterion, {
 			command: "cargo bench",
 			setup: "- uses: dtolnay/rust-toolchain@stable",
@@ -216,6 +247,112 @@ describe("the harnesses", () => {
 		).toContain("--build-time \\");
 	});
 
+	// Kills a page whose workflows do not parse, whose results never reach the job that
+	// sends them, or whose own code gets a token that signs in.
+	test("run the page's command in one job, and send its results from another", () => {
+		for (const harness of orderedHarnesses()) {
+			const { name } = harness;
+			const run = runOf(harness);
+			const isBuild = name === "Build Time";
+			for (const [workflow, permissions] of [
+				[baseWorkflow(harness, run), { checks: "write", "id-token": "write" }],
+				[
+					pullWorkflow(harness, run),
+					{
+						checks: "write",
+						"id-token": "write",
+						"pull-requests": "write",
+					},
+				],
+			] as const) {
+				expect(workflow.includes("secrets.BENCHER_API_KEY"), name).toBe(
+					isBuild,
+				);
+				const jobs = jobsOf(workflow);
+				const [[id, first] = [], [, second] = []] = jobs;
+				if (isBuild) {
+					expect(jobs, name).toHaveLength(1);
+					expect(first?.permissions, name).not.toHaveProperty("id-token");
+					expect(first?.steps.at(-1)?.run, name).toContain(
+						`--build-time \\\n--adapter json \\\n--github-actions '$\{{ secrets.GITHUB_TOKEN }}' \\\n"${run.command}"`,
+					);
+					continue;
+				}
+				expect(jobs, name).toHaveLength(2);
+				expect(first?.permissions, name).toEqual({ contents: "read" });
+				const setup = (parse(run.setup ?? "[]") as Step[]) ?? [];
+				expect(first?.steps.slice(1, -2), name).toEqual(setup);
+				const [command, upload] = first?.steps.slice(-2) ?? [];
+				const path = upload?.with?.path ?? "";
+				expect(command?.run, name).toBe(
+					run.file
+						? run.command
+						: name === "time"
+							? `(${run.command}) > ${path}`
+							: `${run.command} > ${path}`,
+				);
+				expect(path, name).toBe(run.file ?? "benchmark_results.txt");
+				expect(upload?.uses, name).toMatch(/^actions\/upload-artifact@/);
+				// GitHub leaves out a file whose path has a hidden directory.
+				expect(upload?.with?.["include-hidden-files"], name).toBe(
+					name === "Reassure" ? true : undefined,
+				);
+
+				expect(second?.needs, name).toBe(id);
+				expect(second?.if, name).toBeUndefined();
+				expect(second?.permissions, name).toEqual(permissions);
+				const [download, bencher, send, ...more] = second?.steps ?? [];
+				expect(more, name).toEqual([]);
+				expect(download?.uses, name).toMatch(/^actions\/download-artifact@/);
+				expect(download?.with, name).toEqual({ name: upload?.with?.name });
+				expect(bencher?.uses, name).toBe("bencherdev/bencher@main");
+				// The artifact of 1 file has it at its root.
+				const [option, sent] =
+					send?.run?.trimEnd().split("\n").at(-1)?.split(" ") ?? [];
+				expect(option, name).toBe(
+					name === "File Size" ? "--file-size" : "--file",
+				);
+				expect(sent, name).toBe(path.replace(/^.*\//, ""));
+				expect(send?.run, name).toMatch(/^bencher run \\\n/);
+			}
+		}
+	});
+
+	// Kills a command of a list of which the file gets the last part alone, and one that YAML
+	// reads as a comment or as a key.
+	test("keep a command that a workflow's line would break", () => {
+		const criterion = byName("Criterion", "rust");
+		for (const [command, line] of [
+			["make && ./bench", "(make && ./bench) > benchmark_results.txt"],
+			["make; ./bench", "(make; ./bench) > benchmark_results.txt"],
+			["make || ./bench", "(make || ./bench) > benchmark_results.txt"],
+			["./bench 2>&1", "(./bench 2>&1) > benchmark_results.txt"],
+			["a | b", "a | b > benchmark_results.txt"],
+			[
+				"./bench --name 'a: b'",
+				"./bench --name 'a: b' > benchmark_results.txt",
+			],
+			["./bench '#1' #2", "./bench '#1' #2 > benchmark_results.txt"],
+		] as const) {
+			const [[, first] = []] = jobsOf(baseWorkflow(criterion, { command }));
+			expect(first?.steps.at(-2)?.run?.trimEnd(), command).toBe(line);
+		}
+	});
+
+	// Kills a page whose command has not all that an agent takes from it for its own workflow.
+	test("have a command with the adapter, the threshold, and the benchmarks", () => {
+		for (const harness of orderedHarnesses()) {
+			const command = thresholdCommand(harness, runOf(harness));
+			expect(command, harness.name).toContain(
+				`\n--adapter ${harness.adapter} \\\n`,
+			);
+			expect(command, harness.name).toContain(
+				`\n--threshold-measure ${harness.threshold.measure} \\\n--threshold-metric ${harness.threshold.metric} \\\n`,
+			);
+			expect(command, harness.name).toMatch(/\n"[^\n]+"$/);
+		}
+	});
+
 	// Kills a workflow on a shared runner held to 5%, which its noise crosses, an
 	// exact metric allowed 20%, a workflow that does not say why, and a base branch
 	// that watches another metric, or the other side, than the pull request checks.
@@ -234,7 +371,7 @@ describe("the harnesses", () => {
 				return workflow
 					.split("\n")
 					.map((line) => line.trim().replace(/ \\$/, ""))
-					.filter((line) => /^(?:--threshold|# )/.test(line));
+					.filter((line) => /^(?:--threshold|# (?!`id-token: ))/.test(line));
 			});
 			const side = LOWER.includes(harness.name) ? "lower" : "upper";
 			const { measure, metric } = harness.threshold;
@@ -261,16 +398,16 @@ describe("the harnesses", () => {
 		}
 	});
 
-	// Kills a copied workflow that runs a fork's code with the repository's secrets,
-	// cannot read a private repository, compares with the wrong branch, or never fails.
+	// Kills a copied workflow that a fork's pull request starts, that cannot read a
+	// private repository, compares with the wrong branch, or never fails.
 	test("write workflows that guard, compare, fail, and clean up", () => {
 		const run = { command: "cargo bench" };
 		const criterion = byName("Criterion", "rust");
 		const base = baseWorkflow(criterion, run);
 		const pull = pullWorkflow(criterion, run);
-		const closed = closedWorkflow();
+		const closed = closedWorkflow(criterion);
 		const guard =
-			"if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
+			"if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch";
 		expect(pull).toContain(guard);
 		expect(closed).toContain(guard);
 		for (const workflow of [base, pull]) {
@@ -289,6 +426,13 @@ describe("the harnesses", () => {
 		expect(closed).toContain("types: [closed]");
 		expect(closed).toContain("bencher archive \\");
 		expect(closed).toContain('--branch "$GITHUB_HEAD_REF"');
+		// It signs in as the other 2 workflows of its page do.
+		const [[, archive] = []] = jobsOf(closed);
+		expect(archive?.permissions).toEqual({ "id-token": "write" });
+		expect(closed).not.toContain("BENCHER_API_KEY");
+		const build = closedWorkflow(byName("Build Time"));
+		expect(build).toContain(`--key '\${{ secrets.BENCHER_API_KEY }}' \\`);
+		expect(build).not.toContain("id-token");
 	});
 
 	// Kills a harness with no part on how its output reads, in any locale, and a

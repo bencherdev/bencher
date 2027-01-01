@@ -1,11 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { parse } from "yaml";
 import { adapterCommand } from "../../components/adapter/name";
 import { Language } from "../../i18n/ui";
 import { recommendedBoundary } from "../thresholds/boundary";
 import { SAMPLE_PROJECT } from "./build/code.mjs";
 import { orderedHarnesses } from "./harnesses/harnesses";
+import {
+	type HarnessRun,
+	baseWorkflow,
+	closedWorkflow,
+	pullWorkflow,
+} from "./harnesses/workflow";
+import { marksOf } from "./marks";
 import { apiGroups, openapiOperation, requestExample } from "./reference/api";
 
 const REPO = new URL("../../../../../", import.meta.url);
@@ -159,6 +167,21 @@ const codeOf = (job: string) => [
 			(action) => !/^(?:actions\/[\w-]+|bencherdev\/bencher)@/.test(action),
 		),
 ];
+
+const CRITERION = (() => {
+	const [harness] = orderedHarnesses().filter(
+		({ adapter }) => adapter === "rust_criterion",
+	);
+	if (!harness) {
+		throw new Error("The docs have no Criterion");
+	}
+	return harness;
+})();
+const CARGO_BENCH: HarnessRun = { command: "cargo bench" };
+
+/** The parts of the docs whose words a translation keeps in step with the English, with `*` for the locale. */
+
+const TRANSLATED = ["chunks/docs-how-to/github-actions/*/intro"];
 
 /** The sample that checks a fall of the throughput with a threshold on latency. */
 const LATENCY_FOR_THROUGHPUT = "plot-formulas/latency-threshold-code.mdx";
@@ -466,6 +489,60 @@ describe("the samples a reader copies", () => {
 		}
 	});
 
+	/** What a text and its translation have in common: its code, its links, its headings, and its lists. */
+	const shapeOf = (text: string, lang: string) => ({
+		code: marksOf(text),
+		// A locale has its own anchors, and its own pages of GitHub's docs.
+		links: [...text.matchAll(/(?:\]\(|^\[[^\]]+\]: )([^)\s#]*)(#?)[^)\s]*/gm)]
+			.map(([, page = "", hash]) => `${page}${hash}`)
+			.map((link) =>
+				link
+					.replace(new RegExp(`^/${lang}/`), "/")
+					.replace(/^(https:\/\/docs\.github\.com\/)\w+\//, "$1en/"),
+			)
+			.sort(),
+		headings: text.match(/^#+ /gm)?.length ?? 0,
+		steps: text.match(/^ *\d+\. /gm)?.map((step) => step.trim()) ?? [],
+		points: text.match(/^ *- /gm)?.length ?? 0,
+	});
+	const sameEverywhere = (textIn: (lang: Language) => string) => {
+		const english = shapeOf(textIn(Language.en), Language.en);
+		expect(english.code.length + english.links.length).toBeGreaterThan(0);
+		for (const lang of Object.values(Language)) {
+			expect(shapeOf(textIn(lang), lang), lang).toEqual(english);
+		}
+	};
+
+	// Kills a flag that a translation renames, a link that it loses, and a step that it
+	// leaves out or does not number again.
+	test.each(TRANSLATED)("keep %s the same in every locale", (part) => {
+		sameEverywhere((lang) =>
+			readFileSync(
+				new URL(`services/console/src/${part.replace("*", lang)}.mdx`, REPO),
+				"utf8",
+			),
+		);
+	});
+
+	// Kills a guide whose sample is not the workflow that its harness's page has.
+	test("run Criterion in the GitHub Actions guide as its page does", () => {
+		const [base, pull, closed] = [
+			baseWorkflow(CRITERION, CARGO_BENCH),
+			pullWorkflow(CRITERION, CARGO_BENCH),
+			closedWorkflow(CRITERION),
+		];
+		for (const [chunk, workflow] of [
+			["base-branch", base],
+			["pull-requests", pull],
+			["pull-requests-closed", closed],
+		]) {
+			const found = samples.filter(({ file }) =>
+				file.endsWith(`/docs-how-to/github-actions/${chunk}-code.mdx`),
+			);
+			expect(found.map(({ code }) => code)).toEqual([`${workflow}\n`]);
+		}
+	});
+
 	// Kills a job that gives a fork's branch the name of one of the project's own.
 	test("keep a fork's branch apart from the project's own", () => {
 		/** A pull request's branch by name, in each spelling of each CI system. */
@@ -567,7 +644,7 @@ describe("the samples a reader copies", () => {
 					({ file, job, signsIn }) =>
 						!signsIn &&
 						!/--key\b|BENCHER_API_KEY/.test(
-							file.startsWith("plugins/")
+							file.startsWith("plugins/") && !/^ +runs-on:/m.test(job)
 								? readFileSync(new URL(file, REPO), "utf8")
 								: job,
 						),
@@ -581,7 +658,7 @@ describe("the samples a reader copies", () => {
 	// is neither GitHub's own nor Bencher's.
 	test("run none of the repository's code in a job with `id-token: write`", () => {
 		const signedIn = ciJobs.filter(({ signsIn }) => signsIn);
-		expect(signedIn.length).toBeGreaterThan(3);
+		expect(signedIn.length).toBeGreaterThan(5);
 		expect(
 			signedIn.flatMap(({ file, job }) =>
 				codeOf(job).map((code) => `${file}: ${code}`),
@@ -737,7 +814,9 @@ describe("the steps of a setup", () => {
 		expect(flagsOf(block("setup.md", 'BASE="$(git merge-base'), OWN)).toEqual(
 			base,
 		);
-		expect(flagsOf(runner, [...OWN, "--file"])).toEqual(base);
+		expect(flagsOf(runner, OWN)).toEqual(
+			flagsOf(block("ci.md", "track_base_benchmarks:"), OWN),
+		);
 		for (const workflow of [bareMetal, runner]) {
 			const [, first = ""] = workflow.split(/^jobs:\n/m);
 			expect(first.match(/^ {4}if: .*$/m)?.[0]).toBe(
@@ -746,6 +825,76 @@ describe("the steps of a setup", () => {
 			// Each other job waits for the first one, and is skipped with it.
 			expect(first.match(/^ {2}[\w-]+:$/gm)).toHaveLength(
 				1 + (first.match(/^ {4}needs: run_bencher_baseline$/gm) ?? []).length,
+			);
+		}
+	});
+
+	/** A workflow of the docs as the skill has it, for a project of the reader's own. */
+	const inSkill = (workflow: string) =>
+		`${workflow}\n`
+			.replaceAll(SAMPLE_PROJECT, "my-project")
+			.replaceAll(`'\${{ secrets.GITHUB_TOKEN }}'`, "<token>");
+
+	// Kills a workflow of the skill that is not the one of the harness's page.
+	test("have the workflows of a CI runner from the harness's page", () => {
+		expect(block("ci.md", "track_base_benchmarks:")).toBe(
+			inSkill(baseWorkflow(CRITERION, CARGO_BENCH)),
+		);
+		expect(block("ci.md", "track_pr_benchmarks:")).toBe(
+			inSkill(pullWorkflow(CRITERION, CARGO_BENCH)),
+		);
+	});
+
+	// Kills a baseline whose job does not find the results, once an agent has put in the steps
+	// of its harness's page as the file says.
+	test("make a baseline from the first job of the harness's page", () => {
+		const steps = skillText("setup-ci-runner.md");
+		expect(steps).toContain(
+			"in the first job, put the steps of the first job of `base_benchmarks.yml` on your harness's page",
+		);
+		expect(steps).toContain("In the last line, use the page's `--file`.");
+		const pytest = orderedHarnesses().find(
+			({ name }) => name === "pytest-benchmark",
+		);
+		if (!pytest) {
+			throw new Error("The docs have no pytest-benchmark");
+		}
+		for (const [harness, run, path] of [
+			[CRITERION, CARGO_BENCH, "benchmark_results.txt"],
+			[
+				pytest,
+				{
+					command: "pytest --benchmark-json out/results.json",
+					file: "out/results.json",
+					setup: "- run: pip install pytest-benchmark",
+				},
+				"out/results.json",
+			],
+		] as const) {
+			const page = baseWorkflow(harness, run);
+			const [, first = ""] =
+				/^ {4}steps:\n([\s\S]*?)\n\n {2}track_base_benchmarks:$/m.exec(page) ??
+				[];
+			const last = page.split("\n").at(-1) ?? "";
+			const baseline = block("setup-ci-runner.md", "run_bencher_baseline:")
+				.replace(
+					/(^ {4}steps:\n)[\s\S]*?(?=\n\n {2}bencher_baseline:$)/m,
+					(_, steps) => `${steps}${first}`,
+				)
+				.replace(/^ +--file .*$/m, last);
+			interface Artifact {
+				name?: string;
+				path?: string;
+			}
+			const { jobs } = parse(baseline) as {
+				jobs: Record<string, { steps: { run?: string; with?: Artifact }[] }>;
+			};
+			const [running, sending] = Object.values(jobs).map(({ steps }) => steps);
+			expect(running?.at(-2)?.run).toContain(run.command);
+			expect(running?.at(-1)?.with?.path).toBe(path);
+			expect(sending?.[0]?.with?.name).toBe(running?.at(-1)?.with?.name);
+			expect(sending?.at(-1)?.run?.trimEnd()).toMatch(
+				new RegExp(`--file ${path.replace(/^.*\//, "")}$`),
 			);
 		}
 	});

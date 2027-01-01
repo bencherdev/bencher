@@ -9,7 +9,11 @@ import {
 	adapterLabel,
 	adapterReads,
 	apiKeyFirst,
+	baseBranch,
 	betterCol,
+	buildTimeKey,
+	ciAccessFirst,
+	closedPullRequests,
 	congratsHarness,
 	higher,
 	howItReads,
@@ -23,6 +27,7 @@ import {
 	metricsCol,
 	ownMeasures,
 	perfPlot,
+	pullRequests,
 	exactNote,
 	sharedNote,
 	tailNote,
@@ -47,6 +52,7 @@ import {
 	baseWorkflow,
 	closedWorkflow,
 	commandName,
+	needsKey,
 	pullWorkflow,
 	thresholdCommand,
 } from "./workflow";
@@ -183,12 +189,21 @@ const source = `docs-harnesses/${entry.id}.mdx`;
   <h2 id="github-actions">{GITHUB_ACTIONS}</h2>
   <div class="dz-callout" role="note" data-form="tip">
     <img class="dz-bun" src="/favicon.svg" alt="" width="22" height="22" />
-    <div><Prose text={fill(apiKeyFirst(lang), lang)} /></div>
+    <div>
+      {
+        (needsKey(harness) ? [apiKeyFirst, buildTimeKey] : [ciAccessFirst]).map((text) => (
+          <Prose text={fill(text(lang), lang)} />
+        ))
+      }
+    </div>
   </div>
-  <CodeFrame code={baseWorkflow(harness, run)} title=".github/workflows/base_benchmarks.yml" lang="yaml" />
-  <CodeFrame code={pullWorkflow(harness, run)} title=".github/workflows/pr_benchmarks.yml" lang="yaml" />
-  <CodeFrame code={closedWorkflow()} title=".github/workflows/pr_benchmarks_closed.yml" lang="yaml" />
   <Prose text={fill(actionsGuide(lang), lang)} />
+  <h3 id="base-branch">{baseBranch(lang)}</h3>
+  <CodeFrame code={baseWorkflow(harness, run)} title=".github/workflows/base_benchmarks.yml" lang="yaml" />
+  <h3 id="pull-requests">{pullRequests(lang)}</h3>
+  <CodeFrame code={pullWorkflow(harness, run)} title=".github/workflows/pr_benchmarks.yml" lang="yaml" />
+  <h3 id="closed-pull-requests">{closedPullRequests(lang)}</h3>
+  <CodeFrame code={closedWorkflow(harness)} title=".github/workflows/pr_benchmarks_closed.yml" lang="yaml" />
   {
     plot && (
       <>

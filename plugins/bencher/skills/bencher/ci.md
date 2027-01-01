@@ -1,10 +1,14 @@
 # CI Integration
 
-To set a repository up from the start, follow [setup.md](./setup.md).
+To set a repository up from the start, follow [setup.md](./setup.md). In GitHub Actions, a job needs
+no API key: the project gives the repository CI access, and the job has `id-token: write`. In every
+other CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`), which the person creates in
+the Console and stores as a CI secret.
 
-In CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`) for least
-privilege. Create one in the Console, store it as a CI secret, and have the job set
-`BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
+`id-token: write` lets any code in the job ask GitHub for a token for any service that trusts the
+repository. So no job that has it runs the repository's code: one job runs the benchmarks, and a second
+job sends the results. `docker build` is fine, because the build does not see the token. Bencher refuses
+the token of `pull_request_target` and `issue_comment` (`ci_event_refused`).
 
 Give the two runs different checks:
 
@@ -21,10 +25,11 @@ Do not clone thresholds with `--start-point-clone-thresholds`: from a base branc
 changepoint model, the pull request gets no check. To move a repository that clones, see
 [Move from Cloned Thresholds](#move-from-cloned-thresholds).
 
-Every job below needs `BENCHER_API_KEY` in its environment. An API key never goes in
+The GitLab jobs below need `BENCHER_API_KEY` in their environment. A key goes before CI access, so a
+workflow that has one needs no change. An API key never goes in
 `--token`, which takes a deprecated token and refuses an API key.
-In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`,
-which the step passes to `--github-actions` through its `env:`.
+In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`, as the expression
+`${{ secrets.GITHUB_TOKEN }}` in single quotes.
 See https://bencher.dev/docs/guides/github-actions/ for the full workflow.
 
 ## GitHub Actions (Native)
@@ -34,61 +39,126 @@ as PR comments.
 
 ### Target Branch (runs on push to main)
 
-```yaml
-- uses: bencherdev/bencher@main
-- run: |
-    bencher run \
-      --project my-project \
-      --branch main \
-      --testbed github-actions \
-      --adapter rust_criterion \
-      --threshold-measure latency \
-      --threshold-metric typical \
-      --threshold-test changepoint \
-      --threshold-max-sample-size 64 \
-      --threshold-upper-boundary 0.05 \
-      --threshold-significance 0.001 \
-      "cargo bench"
+```yaml title=".github/workflows/base_benchmarks.yml"
+name: Base Branch Benchmarks with Bencher
+
+on:
+  push:
+    branches: main
+
+jobs:
+  run_base_benchmarks:
+    name: Run Base Branch Benchmarks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_base_benchmarks:
+    name: Track Base Branch Benchmarks with Bencher
+    needs: run_base_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Finds a step after the merge. It never fails this job.
+      - name: Track base branch benchmarks with Bencher
+        run: |
+          bencher run \
+          --project my-project \
+          --branch main \
+          --hash '${{ github.sha }}' \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
+          --threshold-upper-boundary 0.05 \
+          --threshold-significance 0.001 \
+          --adapter rust_criterion \
+          --github-actions <token> \
+          --file benchmark_results.txt
 ```
 
 ### Pull Request (runs on PR)
 
 Run the PR workflow on `pull_request` for same-repository PRs only, and never on
-`pull_request_target` with secrets.
+`pull_request_target` with secrets. Leave out a pull request from the default branch into another one:
+its run would start the default branch's history again. Do the same for any other long-lived branch.
 
-```yaml
-# on: pull_request
-benchmark_pr:
-  if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-  permissions:
-    checks: write
-    contents: read
-    pull-requests: write
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v6
-    - uses: bencherdev/bencher@main
-    - run: |
-        bencher run \
+```yaml title=".github/workflows/pr_benchmarks.yml"
+name: PR Benchmarks with Bencher
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  run_pr_benchmarks:
+    name: Run PR Benchmarks
+    # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_pr_benchmarks:
+    name: Track PR Benchmarks with Bencher
+    needs: run_pr_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
+      - name: Track PR Benchmarks with Bencher
+        run: |
+          bencher run \
           --project my-project \
           --branch "$GITHUB_HEAD_REF" \
-          --hash "$HEAD_SHA" \
+          --hash '${{ github.event.pull_request.head.sha }}' \
           --start-point "$GITHUB_BASE_REF" \
-          --start-point-hash "$BASE_SHA" \
+          --start-point-hash '${{ github.event.pull_request.base.sha }}' \
           --start-point-reset \
-          --testbed github-actions \
-          --adapter rust_criterion \
+          --testbed ubuntu-latest \
           --threshold-measure latency \
           --threshold-metric typical \
           --threshold-test percentage \
           --threshold-max-sample-size 1 \
           --threshold-upper-boundary 0.20 \
           --error-on-alert \
+          --adapter rust_criterion \
           --github-actions <token> \
-          "cargo bench"
-      env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          --file benchmark_results.txt
 ```
 
 The sample size of `1` compares the run only with the newest result of the base branch
@@ -105,13 +175,16 @@ branch, so the benchmarks measure that merge commit, not the head commit in `--h
 
 | Flag | Purpose |
 |------|---------|
-| `--github-actions <token>` | Enable PR comments (`<token>` is the workflow's `GITHUB_TOKEN`, passed through the step's `env:`) |
+| `--github-actions <token>` | Enable PR comments (`<token>` is the workflow's `GITHUB_TOKEN`) |
 | `--ci-only-thresholds` | Only post if a threshold exists for the branch/testbed/measure |
 | `--ci-only-on-alert` | Only post when an alert is generated |
 | `--ci-id <id>` | Labels the job's Report row in the Project's PR comment, used in place of the project name in the GitHub Check name (`Bencher Report (<id>)`) |
 | `--ci-number <n>` | Issue/PR number to post on |
 
-### Bare Metal Without a Waiting Runner (Bencher Plus)
+### Bare Metal (Bencher Plus)
+
+Step 7 of [setup.md](./setup.md#7-write-the-workflows) has the 2 whole workflows, which wait for the
+result, and says what changes when Bencher posts it.
 
 `--detach` with `--github-actions` submits the job with the PR context (repository, head SHA, PR
 number, `--ci-id`, `--ci-only-thresholds`, and `--ci-only-on-alert`) and exits. Bencher starts the
@@ -119,7 +192,8 @@ GitHub Check, and when the job finishes, completes it and writes the PR comment 
 GitHub App on the project's linked repository. There is no second workflow, and the workflow's
 token needs no write access. A user with the Maintainer role on the project, which Organization
 Leaders and server admins hold, and push access to the repository links it once in the project's
-Settings, under Connections.
+Settings, under Connections. CI access is separate from this link: the press that links the
+repository also gives it.
 
 Write 2 workflows. The pull request compares with the results of its base branch on the same testbed,
 and a bare metal run with no `--testbed` uses its spec's name as the testbed. So the base branch
@@ -129,85 +203,8 @@ Both runs need `--threshold-measure` and `--threshold-metric`.
 With only an `ubuntu-latest` run on `main`, the check passes with nothing compared.
 Leave `--testbed` out of both.
 
-Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
-never benchmarks an old image. The pull request's image is tagged with the head commit and holds GitHub's
-merge commit. The build needs a `Dockerfile` committed at the root of the repository:
-without one, the job stops before `bencher run`, so write it with the workflows. See
-[Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for the image, whose entrypoint runs the
-benchmarks here. Before the push, log in to `registry.bencher.dev`: the username is the project slug,
-and the password is the project's API key. With a user API key, the username is the user's email. The
-command is in [Build and Push](./bare-metal.md#build-and-push), and its step needs `BENCHER_API_KEY`
-in its `env:`. Leave out the login, the build, and the push only if something else builds and pushes an
-image for each commit, and name the image of that commit in `--image`. With a fixed tag, such as `latest`,
-the pull request and the base branch can measure the same code, and then no regression shows.
-
-```yaml
-# on: push, to main
-submit_base_benchmarks:
-  permissions:
-    contents: read
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v6
-    - uses: bencherdev/bencher@main
-    # Log in to registry.bencher.dev here.
-    - run: |
-        # Needs a `Dockerfile` committed at the root of the repository
-        docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
-        docker push "registry.bencher.dev/my-project:$HEAD_SHA"
-        bencher run \
-          --project my-project \
-          --branch main \
-          --hash "$HEAD_SHA" \
-          --threshold-measure latency \
-          --threshold-metric typical \
-          --threshold-test changepoint \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.05 \
-          --threshold-significance 0.001 \
-          --adapter rust_criterion \
-          --image "my-project:$HEAD_SHA" \
-          --detach \
-          --github-actions <token>
-      env:
-        HEAD_SHA: ${{ github.sha }}
-```
-
-```yaml
-# on: pull_request
-submit_pr_benchmarks:
-  if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-  permissions:
-    contents: read
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v6
-    - uses: bencherdev/bencher@main
-    # Log in to registry.bencher.dev here.
-    - run: |
-        # Needs a `Dockerfile` committed at the root of the repository
-        docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
-        docker push "registry.bencher.dev/my-project:$HEAD_SHA"
-        bencher run \
-          --project my-project \
-          --branch "$GITHUB_HEAD_REF" \
-          --hash "$HEAD_SHA" \
-          --start-point "$GITHUB_BASE_REF" \
-          --start-point-hash "$BASE_SHA" \
-          --start-point-reset \
-          --adapter rust_criterion \
-          --threshold-measure latency \
-          --threshold-metric typical \
-          --threshold-test percentage \
-          --threshold-max-sample-size 1 \
-          --threshold-upper-boundary 0.05 \
-          --image "my-project:$HEAD_SHA" \
-          --detach \
-          --github-actions <token>
-      env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-```
+Each workflow builds the image from its own checkout and tags it with the commit. With a fixed tag, such
+as `latest`, both runs can measure the same code, and then no regression shows.
 
 `bencher run` fails and no job runs when the server has no GitHub App, the project is unclaimed, or the
 project has no connected linked repository for the workflow's repository. This is true for both workflows.
@@ -217,14 +214,13 @@ The check belongs to Bencher's GitHub App, so a required status check must name 
 If the app's installation has not approved Checks and Pull requests write, the post fails and the
 CLI prints the approval link when it sees the failure.
 Give each detached job of one PR its own `--ci-id`, so each keeps its own Report row in the PR comment.
-Anyone with the project's API key can make Bencher post a check or comment to the linked
-repository, so keep the key secret.
+Any job of the linked repository, and anyone with a key of the project, can make Bencher post a check
+or a comment there.
 
 ### With an API Key
 
-The workflows of [setup.md](./setup.md#7-write-the-workflows) sign in with the project's CI access. To use a
-key there, remove `id-token: write`. If nothing is left below `permissions:`, write `permissions: {}`. In each
-step that runs `bencher`, set `BENCHER_API_KEY` in its `env:` from the repository secret of the same name.
+Remove `id-token: write`. If nothing is left below `permissions:`, write `permissions: {}`. In each step
+that runs `bencher`, set `BENCHER_API_KEY` in its `env:` from the repository secret of the same name.
 `bencher auth docker` and `bencher run` read it there.
 
 ### On-the-Fly Project Creation

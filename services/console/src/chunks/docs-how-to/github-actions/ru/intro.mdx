@@ -5,23 +5,49 @@
 - [Запросы на вытягивание из форков][fork pull requests]
 - [Pull Requests на выделенном оборудовании][pull requests on bare metal]
 
-Перед тем как продолжить, убедитесь, что вы создали [API-ключ проекта][project api key]
-и задали его как секрет **репозитория** с именем `BENCHER_API_KEY`!
-Перейдите в `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
-Назовите секрет `BENCHER_API_KEY` и задайте в качестве значения ваш API-ключ проекта.
+Перед тем как продолжить, убедитесь, что у вашего репозитория есть доступ CI к Проекту!
+В GitHub Actions Bencher CLI входит с помощью [OIDC-токена GitHub][github oidc],
+поэтому вы не создаете API-ключ и не храните секрет.
+[`bencher init`][bencher init] создает Проект и дает вашему репозиторию доступ CI.
+Для Проекта, который у вас уже есть, запустите `bencher init --project <slug>`
+или свяжите репозиторий в `Settings` Проекта, в разделе `Connections`.
+Если репозиторий уже связан, там же можно нажать `Grant CI access`.
 
-В GitHub Actions
-[секреты не передаются раннеру, когда workflow запускается из форка репозитория][github actions secrets].
+Чтобы получить этот токен, заданию нужно разрешение `id-token: write`.
+С этим разрешением любой код в задании может запросить у GitHub токен для любого сервиса, который доверяет вашему репозиторию.
+Поэтому ни одно из приведенных ниже заданий, у которых оно есть, не запускает ваш код.
+Одно задание запускает бенчмарки без него, а второе задание отправляет результаты.
+На Bare Metal ваш код выполняется внутри `docker build` и в Job Bencher Bare Metal.
+
+GitHub не дает токен workflow, который запущен через pull request из форка.
 Поэтому, когда вы добавляете любой из приведенных ниже workflow в свой репозиторий через pull request,
 используйте ветку из _того же_ репозитория.
-Если вы попытаетесь добавить Bencher через pull request из форка,
-то секрет `BENCHER_API_KEY` будет недоступен.
-`${{ secrets.BENCHER_API_KEY }}` будет пустой строкой.
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+<span id="api-key"></span>
+
+## API-ключ
+
+Используйте вместо этого [API-ключ проекта][project api key], если:
+
+- ваш сервер Bencher Self-Hosted не может связаться с GitHub или его [`console.url`][console url] указывает на локальный адрес
+- одно и то же задание должно запускать ваш код и отправлять результаты, как с [`--build-time`][build time option]
+- ваш workflow запускается по событию `pull_request_target` или `issue_comment`, токен которого Bencher отклоняет, и запустить его могут только люди, которым вы доверяете
+- ваш репозиторий приватный, и ни GitHub CLI на вашей машине, ни приложение GitHub от Bencher пока не могут показать его Bencher
+
+Для форков используйте вместо этого [Запросы на вытягивание из форков][fork pull requests], без ключа.
+
+Задайте ключ как секрет **репозитория** с именем `BENCHER_API_KEY`
+в `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
+Затем добавьте `--key '${{ secrets.BENCHER_API_KEY }}'` к каждой команде `bencher`.
+API-ключ всегда имеет приоритет над доступом CI, поэтому workflow, в котором он есть, не меняется.
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[bencher init]: /ru/docs/reference/cli/init/
 [project api key]: /ru/docs/guides/claim/#project-api-key
+[console url]: /ru/docs/reference/server-config/#console
+[build time option]: /ru/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #основная-ветка
 [pull requests]: #pull-requests

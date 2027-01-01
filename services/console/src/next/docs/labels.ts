@@ -869,6 +869,28 @@ export const ownMeasures = label({
 });
 
 /** Before a harness's GitHub Actions workflows. */
+export const ciAccessFirst = label({
+	[Language.en]:
+		"Run [`bencher init`](/docs/reference/cli/init/) in your repository first. It makes the Project and gives the repository CI access, so these workflows need no API key. If your repository cannot have CI access, use [an API key](/docs/guides/github-actions/#api-key).",
+	[Language.de]:
+		"Führen Sie zuerst [`bencher init`](/docs/reference/cli/init/) in Ihrem Repository aus. Der Befehl erstellt das Projekt und gibt dem Repository CI-Zugriff, sodass diese Workflows keinen API-Schlüssel brauchen. Wenn Ihr Repository keinen CI-Zugriff haben kann, verwenden Sie [einen API-Schlüssel](/docs/guides/github-actions/#api-key).",
+	[Language.es]:
+		"Ejecute primero [`bencher init`](/docs/reference/cli/init/) en su repositorio. El comando crea el Proyecto y da acceso de CI al repositorio, así que estos workflows no necesitan una clave de API. Si su repositorio no puede tener acceso de CI, use [una clave de API](/docs/guides/github-actions/#api-key).",
+	[Language.fr]:
+		"Exécutez d'abord [`bencher init`](/docs/reference/cli/init/) dans votre dépôt. La commande crée le Projet et donne l'accès CI au dépôt, ces workflows n'ont donc pas besoin de clé API. Si votre dépôt ne peut pas avoir d'accès CI, utilisez [une clé API](/docs/guides/github-actions/#api-key).",
+	[Language.ja]:
+		"最初に、リポジトリで [`bencher init`](/docs/reference/cli/init/) を実行します。このコマンドはプロジェクトを作成し、リポジトリに CIアクセスを付与するため、これらのワークフローに API キーは不要です。リポジトリに CIアクセスを付与できない場合は、[API キー](/docs/guides/github-actions/#api-key)を使用します。",
+	[Language.ko]:
+		"먼저 저장소에서 [`bencher init`](/docs/reference/cli/init/)을 실행합니다. 이 명령은 프로젝트를 만들고 저장소에 CI 액세스를 부여하므로, 이 워크플로에는 API 키가 필요하지 않습니다. 저장소에 CI 액세스를 부여할 수 없다면 [API 키](/docs/guides/github-actions/#api-key)를 사용합니다.",
+	[Language.pt]:
+		"Primeiro, execute [`bencher init`](/docs/reference/cli/init/) no seu repositório. O comando cria o Projeto e dá acesso de CI ao repositório, então estes workflows não precisam de uma chave de API. Se o seu repositório não puder ter acesso de CI, use [uma chave de API](/docs/guides/github-actions/#api-key).",
+	[Language.ru]:
+		"Сначала запустите [`bencher init`](/docs/reference/cli/init/) в вашем репозитории. Команда создает Проект и дает репозиторию доступ CI, поэтому этим workflow не нужен ключ API. Если у вашего репозитория не может быть доступа CI, используйте [ключ API](/docs/guides/github-actions/#api-key).",
+	[Language.zh]:
+		"请先在您的仓库中运行 [`bencher init`](/docs/reference/cli/init/)。它会创建项目，并为仓库授予 CI 访问权限，因此这些工作流不需要 API 密钥。如果您的仓库无法拥有 CI 访问权限，请使用 [API 密钥](/docs/guides/github-actions/#api-key)。",
+});
+
+/** Before the GitHub Actions workflows of a harness whose job needs a key. */
 export const apiKeyFirst = label({
 	[Language.en]:
 		"Create a [project API key](/docs/guides/claim/#project-api-key) and add it to your repository as a secret named `BENCHER_API_KEY` before you add these workflows.",
@@ -890,7 +912,29 @@ export const apiKeyFirst = label({
 		"在添加这些工作流之前，请创建一个 [项目 API 密钥](/docs/guides/claim/#project-api-key)，并将其作为名为 `BENCHER_API_KEY` 的 secret 添加到您的仓库。",
 });
 
-/** After a harness's GitHub Actions workflows. */
+/** After it, on Build Time. */
+export const buildTimeKey = label({
+	[Language.en]:
+		"This job keeps an API key, because `--build-time` runs your build in the job that sends the result.",
+	[Language.de]:
+		"Dieser Job behält einen API-Schlüssel, weil `--build-time` Ihren Build in dem Job ausführt, der das Ergebnis sendet.",
+	[Language.es]:
+		"Este job conserva una clave de API, porque `--build-time` ejecuta su build en el job que envía el resultado.",
+	[Language.fr]:
+		"Ce job garde une clé API, car `--build-time` exécute votre build dans le job qui envoie le résultat.",
+	[Language.ja]:
+		"`--build-time` は結果を送信するジョブの中でビルドを実行するため、このジョブでは引き続き API キーを使用します。",
+	[Language.ko]:
+		"`--build-time`은 결과를 전송하는 작업에서 빌드를 실행하므로, 이 작업은 API 키를 계속 사용합니다.",
+	[Language.pt]:
+		"Este job mantém uma chave de API, porque `--build-time` executa o seu build no job que envia o resultado.",
+	[Language.ru]:
+		"Это задание сохраняет ключ API, потому что `--build-time` запускает вашу сборку в том же задании, которое отправляет результат.",
+	[Language.zh]:
+		"此作业仍然使用 API 密钥，因为 `--build-time` 会在发送结果的作业中运行您的构建。",
+});
+
+/** Before a harness's GitHub Actions workflows, after what its repository needs. */
 export const actionsGuide = label({
 	[Language.en]:
 		"See [the GitHub Actions guide](/docs/guides/github-actions/) for a full overview.",
@@ -910,6 +954,45 @@ export const actionsGuide = label({
 		"Полный обзор см. в [руководстве по GitHub Actions](/docs/guides/github-actions/).",
 	[Language.zh]:
 		"完整概述请参阅 [GitHub Actions 指南](/docs/guides/github-actions/)。",
+});
+
+/** Above a harness's workflow for the base branch, as the GitHub Actions guide says it. */
+export const baseBranch = label({
+	[Language.en]: "Base Branch",
+	[Language.de]: "Basis-Branch",
+	[Language.es]: "Rama Base",
+	[Language.fr]: "Branche de Base",
+	[Language.ja]: "ベースブランチ",
+	[Language.ko]: "기본 브랜치",
+	[Language.pt]: "Branch Base",
+	[Language.ru]: "Основная ветка",
+	[Language.zh]: "基础分支",
+});
+
+/** Above a harness's workflow for pull requests. */
+export const pullRequests = label({
+	[Language.en]: "Pull Requests",
+	[Language.de]: "Pull Requests",
+	[Language.es]: "Pull Requests",
+	[Language.fr]: "Pull Requests",
+	[Language.ja]: "プルリクエスト",
+	[Language.ko]: "Pull Requests",
+	[Language.pt]: "Pull Requests",
+	[Language.ru]: "Pull Requests",
+	[Language.zh]: "Pull Requests",
+});
+
+/** Above a harness's workflow that archives the branch of a closed pull request. */
+export const closedPullRequests = label({
+	[Language.en]: "Closed Pull Requests",
+	[Language.de]: "Geschlossene Pull Requests",
+	[Language.es]: "Pull Requests Cerrados",
+	[Language.fr]: "Pull Requests Fermées",
+	[Language.ja]: "クローズされたプルリクエスト",
+	[Language.ko]: "닫힌 Pull Requests",
+	[Language.pt]: "Pull Requests Fechados",
+	[Language.ru]: "Закрытые Pull Requests",
+	[Language.zh]: "已关闭的 Pull Requests",
 });
 
 /** A harness page's plot section. */

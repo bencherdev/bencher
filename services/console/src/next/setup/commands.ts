@@ -192,16 +192,24 @@ const baseChanges = (kind: Kind): Change[] => [
 ];
 
 /**
- * A workflow that runs the benchmarks in the job itself. It runs the
- * repository's code, so it gets no token of GitHub's and signs in with a key.
+ * The docs' 2 jobs of a workflow, of which one runs the benchmarks and the other
+ * sends the results. Here that one signs in with a key, and not with GitHub's token.
  */
-const jobWorkflow = (sample: Sample, kind: Kind): Sample => ({
-	path: sample.path,
-	text: edit(sample.text, [
-		projectChange(kind, RUN),
-		...(sample === BASE ? baseChanges(kind) : []),
-	]),
-});
+const jobWorkflow = (sample: Sample, kind: Kind): Sample => {
+	const [project, own] = projectChange(kind, RUN);
+	return {
+		path: sample.path,
+		text: edit(sample.text, [
+			[project, `${own}${RUN}--key ${KEY} \\\n`],
+			["      id-token: write\n", ""],
+			[
+				"    # `id-token: write` signs this job in to Bencher, so it runs none of your code.\n",
+				"",
+			],
+			...(sample === BASE ? baseChanges(kind) : []),
+		]),
+	};
+};
 
 /** How the docs' jobs of GitLab install the CLI. */
 const SAMPLE_INSTALL =

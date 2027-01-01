@@ -84,7 +84,8 @@
 		"vite-plugin-singlefile": "2.3.4",
 		"vite-plugin-solid": "^2.11.14",
 		"vitest": "^4.1.12",
-		"wrangler": "^4.171.0"
+		"wrangler": "^4.171.0",
+		"yaml": "^2.9.1"
 	},
 	"overrides": {
 		"solid-devtools": {

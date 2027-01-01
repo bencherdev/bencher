@@ -5,22 +5,49 @@ Je nach Anwendungsfall können Sie [Continuous Benchmarking][continuous benchmar
 - [Pull Requests aus Forks][fork pull requests]
 - [Pull Requests auf Bare Metal][pull requests on bare metal]
 
-Stellen Sie sicher, dass Sie einen [Projekt-API-Schlüssel][project api key] erstellt haben und ihn als **Repository**-Geheimnis mit dem Namen `BENCHER_API_KEY` festgelegt haben, bevor Sie fortfahren!
-Navigieren Sie zu `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
-Benennen Sie das Geheimnis `BENCHER_API_KEY` und setzen Sie den Geheimniswert auf Ihren Projekt-API-Schlüssel.
+Stellen Sie sicher, dass Ihr Repository CI-Zugriff auf ein Projekt hat, bevor Sie fortfahren!
+In GitHub Actions meldet sich die Bencher CLI mit [dem OIDC-Token von GitHub][github oidc] an.
+Sie erstellen also keinen API-Schlüssel und speichern kein Geheimnis.
+[`bencher init`][bencher init] erstellt das Projekt und gibt Ihrem Repository CI-Zugriff.
+Für ein Projekt, das Sie bereits haben, führen Sie `bencher init --project <slug>` aus
+oder verknüpfen Sie das Repository in den `Settings` des Projekts unter `Connections`.
+Wenn das Repository bereits verknüpft ist, können Sie dort auch auf `Grant CI access` klicken.
 
-In GitHub Actions werden
-[Geheimnisse nicht an den Runner übergeben, wenn ein Workflow von einem geforkten Repository ausgelöst wird][github actions secrets].
-Daher müssen Sie einen Branch aus demselben Repository verwenden,
-wenn Sie eines der untenstehenden Workflows mit einem Pull Request zu Ihrem Repository hinzufügen.
-Wenn Sie versuchen, Bencher mit einem Pull Request von einem Fork hinzuzufügen,
-dann wird das `BENCHER_API_KEY`-Geheimnis nicht verfügbar sein.
-`${{ secrets.BENCHER_API_KEY }}` wird eine leere Zeichenfolge sein.
+Ein Job braucht die Berechtigung `id-token: write`, um dieses Token zu erhalten.
+Mit dieser Berechtigung kann jeder Code im Job bei GitHub ein Token für jeden Dienst anfordern, der Ihrem Repository vertraut.
+Daher führt keiner der untenstehenden Jobs, die diese Berechtigung haben, Ihren Code aus.
+Ein Job führt die Benchmarks ohne sie aus, und ein zweiter Job sendet die Ergebnisse.
+Auf Bare Metal läuft Ihr Code in `docker build` und im Job von Bencher Bare Metal.
 
-[github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
+GitHub gibt einem Workflow, den ein Pull Request aus einem Fork startet, kein Token.
+Daher müssen Sie einen Branch aus _demselben_ Repository verwenden,
+wenn Sie einen der untenstehenden Workflows mit einem Pull Request zu Ihrem Repository hinzufügen.
+
+<span id="api-key"></span>
+
+## API-Schlüssel
+
+Verwenden Sie stattdessen einen [Projekt-API-Schlüssel][project api key], wenn:
+
+- Ihr Bencher Self-Hosted-Server GitHub nicht erreichen kann oder seine [`console.url`][console url] eine lokale Adresse ist
+- ein Job Ihren Code ausführen und die Ergebnisse senden muss, wie bei [`--build-time`][build time option]
+- Ihr Workflow bei `pull_request_target` oder `issue_comment` läuft, deren Token Bencher ablehnt, und nur Personen ihn starten können, denen Sie vertrauen
+- Ihr Repository privat ist und weder die GitHub CLI auf Ihrem Rechner noch die GitHub App von Bencher es Bencher bisher zeigen kann
+
+Verwenden Sie für Forks stattdessen [Pull Requests aus Forks][fork pull requests], ohne Schlüssel.
+
+Legen Sie den Schlüssel als **Repository**-Geheimnis mit dem Namen `BENCHER_API_KEY` fest,
+unter `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
+Fügen Sie dann `--key '${{ secrets.BENCHER_API_KEY }}'` zu jedem `bencher`-Befehl hinzu.
+Ein API-Schlüssel hat immer Vorrang vor dem CI-Zugriff, ein Workflow mit einem API-Schlüssel ändert sich also nicht.
+
+[github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect
 
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
+[bencher init]: /de/docs/reference/cli/init/
 [project api key]: /de/docs/guides/claim/#project-api-key
+[console url]: /de/docs/reference/server-config/#console
+[build time option]: /de/docs/concepts/bencher-run/#--build-time
 
 [base branch]: #basis-branch
 [pull requests]: #pull-requests

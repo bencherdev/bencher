@@ -6,15 +6,33 @@ on:
     branches: main
 
 jobs:
-  benchmark_base_branch:
-    name: Continuous Benchmarking with Bencher
+  run_base_benchmarks:
+    name: Run Base Branch Benchmarks
     permissions:
       contents: read
-      checks: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_base_benchmarks:
+    name: Track Base Branch Benchmarks with Bencher
+    needs: run_base_benchmarks
+    permissions:
+      checks: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
       - uses: bencherdev/bencher@main
+      # Finds a step after the merge. It never fails this job.
       - name: Track base branch benchmarks with Bencher
         run: |
           bencher run \
@@ -22,6 +40,7 @@ jobs:
           --host https://api.bencher.acme.dev \
           --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch main \
+          --hash '${{ github.sha }}' \
           --testbed ubuntu-latest \
           --threshold-measure latency \
           --threshold-metric typical \
@@ -31,7 +50,7 @@ jobs:
           --threshold-significance 0.001 \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          "cargo bench"
+          --file benchmark_results.txt
 
 ##### 2 · .github/workflows/pr_benchmarks.yml
 name: PR Benchmarks with Bencher
@@ -41,17 +60,34 @@ on:
     types: [opened, reopened, edited, synchronize]
 
 jobs:
-  benchmark_pr_branch:
-    name: Continuous Benchmarking PRs with Bencher
+  run_pr_benchmarks:
+    name: Run PR Benchmarks
     # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
     permissions:
       contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_pr_benchmarks:
+    name: Track PR Benchmarks with Bencher
+    needs: run_pr_benchmarks
+    permissions:
       checks: write
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
       - uses: bencherdev/bencher@main
       # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
       - name: Track PR Benchmarks with Bencher
@@ -74,7 +110,7 @@ jobs:
           --error-on-alert \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          "cargo bench"
+          --file benchmark_results.txt
 
 ##### 3 · Pull request
 git switch --create bencher

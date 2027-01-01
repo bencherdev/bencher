@@ -181,12 +181,9 @@ mod tests {
             panic!("a pull request names the commit of its base");
         };
         let workflows = one_line(section(SETUP, "## 7. Write the Workflows"));
-        for (text, commit) in [
-            (&native_pull_request, "\"$BASE_SHA\""),
-            (&workflows, "'${{ github.event.pull_request.base.sha }}'"),
-        ] {
+        for text in [&native_pull_request, &workflows] {
             assert!(text.contains(&format!(
-                "{start_point} \"$GITHUB_BASE_REF\" {hash} {commit} {reset} "
+                "{start_point} \"$GITHUB_BASE_REF\" {hash} '${{{{ github.event.pull_request.base.sha }}}}' {reset} "
             )));
         }
         let [never] = pull_request.never else {
