@@ -2914,6 +2914,33 @@ async fn a_repository_made_again_is_told_from_the_old_one() {
     assert!(message(&json).contains("Change repository"), "{json}");
 }
 
+// Kills advice to link a private repository on a server that has nothing to link it with.
+#[tokio::test]
+async fn an_unreadable_repository_is_linked_only_where_there_is_an_app() {
+    for has_app in [true, false] {
+        let github = GitHubServer::start(vec![key_set(&[Issuer::new("key").jwk()]), private()]);
+        let github = github.await;
+        let server = TestServer::new_with_options(TestServerOptions {
+            console_url: Some(CONSOLE_URL.parse().expect("Invalid console URL")),
+            github_app: has_app.then(|| Arc::new(github::app(github.base()))),
+            github_actions: Some(Arc::new(github::actions(github.base()))),
+            ..TestServerOptions::default()
+        })
+        .await;
+        let leader = server.signup("Leader User", "leader@example.com").await;
+        let org = server.create_org(&leader, "CI Org").await;
+        let project = server.create_project(&leader, &org, "CI Project").await;
+
+        let (status, json) = put_to(&server, &project, &leader, name_alone(NAME)).await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+        assert_eq!(error_code(&json), "ci_repository_unreadable");
+        let message = message(&json);
+        assert_eq!(message.contains("GitHub App"), has_app, "{message}");
+        assert!(message.contains("use an API key in CI."), "{message}");
+    }
+}
+
 // Kills a refusal that says to link a repository that is linked, when GitHub only failed to answer
 // the app, and advice to try again when the app has lost the repository or lacks its permission.
 #[tokio::test]

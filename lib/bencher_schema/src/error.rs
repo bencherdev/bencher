@@ -226,9 +226,11 @@ pub fn with_auth_hint(err: HttpError) -> HttpError {
     with_hint(err, BEARER_AUTH_FORMAT)
 }
 
-/// Add `hint` to a 404's message, before the line that ends it with its code's page.
+/// Add `hint` to a 404's message, before the line that ends it with its code's page. A server with no
+/// GitHub App has none for any credential.
 fn with_hint(mut err: HttpError, hint: &str) -> HttpError {
-    if err.status_code == ClientErrorStatusCode::NOT_FOUND {
+    let has_no_app = err.error_code.as_deref() == Some(&*ErrorCode::GitHubNotConfigured.code());
+    if err.status_code == ClientErrorStatusCode::NOT_FOUND && !has_no_app {
         let (message, docs) = split_docs(&err.external_message);
         err.external_message = match docs {
             Some(docs) => format!("{message}\n{hint}\n{docs}"),
@@ -585,8 +587,8 @@ mod tests {
         }
     }
 
-    // Kills a hint after the line with the code's page, which the console then shows, and a hint
-    // on an error other than a 404.
+    // Kills a hint after the line with the code's page, which the console then shows, a hint on an
+    // error other than a 404, and one on a 404 that no credential causes.
     #[test]
     fn a_hint_goes_before_the_docs_line() {
         type Hinter = fn(HttpError) -> HttpError;
@@ -601,11 +603,12 @@ mod tests {
                 hinted(api_error(code, "message")).external_message,
                 format!("message\n{hint}\n{}", code.docs_line())
             );
-            let other = ErrorCode::PermissionDenied;
-            assert_eq!(
-                hinted(api_error(other, "message")).external_message,
-                format!("message\n{}", other.docs_line())
-            );
+            for other in [ErrorCode::PermissionDenied, ErrorCode::GitHubNotConfigured] {
+                assert_eq!(
+                    hinted(api_error(other, "message")).external_message,
+                    format!("message\n{}", other.docs_line())
+                );
+            }
         }
     }
 

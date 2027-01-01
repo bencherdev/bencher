@@ -777,8 +777,13 @@ describe("the samples a reader copies", () => {
 		const fixes = fixesOf(Language.en) ?? {};
 		for (const code of ["authentication_required", "credential_missing"]) {
 			expect(fixes[code], code).toContain(
-				"In GitHub Actions, you can give the repository [CI access](/docs/guides/github-actions/) instead.",
+				"In GitHub Actions, you can instead give the repository [CI access](/docs/guides/github-actions/) and the job the permission `id-token: write`.",
 			);
+			for (const lang of Object.values(Language)) {
+				expect(fixesOf(lang)?.[code], `${code} in ${lang}`).toContain(
+					"`id-token: write`",
+				);
+			}
 		}
 	});
 
