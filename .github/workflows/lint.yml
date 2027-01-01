@@ -20,6 +20,7 @@ jobs:
   cargo_fmt:
     name: Cargo Format
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +33,7 @@ jobs:
   cargo_clippy:
     name: Cargo Clippy
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +56,7 @@ jobs:
   check_generated:
     name: Check Generated
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +86,7 @@ jobs:
   cargo_deny:
     name: Cargo Deny
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +101,7 @@ jobs:
   cargo_deny_advisories:
     name: Cargo Deny Advisories
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,6 +117,7 @@ jobs:
   zizmor:
     name: Zizmor
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -130,6 +136,7 @@ jobs:
   zizmor_online:
     name: Zizmor Online
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     continue-on-error: true
     permissions:
       contents: read
@@ -149,6 +156,7 @@ jobs:
   biome_format:
     name: Biome Format
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,6 +184,7 @@ jobs:
   biome_lint:
     name: Biome Lint
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

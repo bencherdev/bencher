@@ -24,6 +24,8 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-22.04
+    # The Bencher CLI tries a failed request again for up to 24 minutes.
+    timeout-minutes: 45
     continue-on-error: true
     steps:
       - name: Download Bench Image
@@ -67,6 +69,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     continue-on-error: true
     env:
       TESTBED: ${{ matrix.os }}

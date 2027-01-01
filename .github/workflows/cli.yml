@@ -47,6 +47,8 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
+    # The Bencher CLI tries a failed request again for up to 24 minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +78,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +113,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
     steps:
@@ -126,6 +130,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
     steps:
@@ -151,6 +156,7 @@ jobs:
           {"build": "windows-arm-64", "os": "windows-2022", "target": "aarch64-pc-windows-msvc"}
           ]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,6 +241,7 @@ jobs:
             os: ubuntu-22.04
             arch: arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     env:
       CLI_DEB_DIR: deb
     steps:

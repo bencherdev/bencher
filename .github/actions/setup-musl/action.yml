@@ -1,0 +1,20 @@
+name: "Setup musl"
+description: "Install the musl toolchain, without waiting for an apt mirror that hangs"
+
+runs:
+  using: "composite"
+  steps:
+    # A mirror can hang past apt's own timeout, so each try has a limit.
+    # The image's package lists already name these packages (1 MB), so the lists (32 MB) are fetched again only for the last try.
+    # Only the downloads can be ended: an install that stops halfway leaves a broken package.
+    - name: Install musl-tools
+      shell: bash
+      run: |
+        limited() { sudo timeout --kill-after=10 120 apt-get "$@"; }
+        download() { limited install --yes --download-only musl-tools; }
+        download || download || { limited update || true; download; }
+        sudo apt-get install --yes --no-download musl-tools
+
+    - name: Add the Rust target
+      shell: bash
+      run: rustup target add x86_64-unknown-linux-musl

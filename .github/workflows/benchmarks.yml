@@ -20,6 +20,7 @@ jobs:
     name: Bench Image
     if: ${{ contains(inputs.os, 'ubuntu-22.04') }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     env:
       NOISE_RESULTS: noise_results_${{ matrix.os }}
     steps:

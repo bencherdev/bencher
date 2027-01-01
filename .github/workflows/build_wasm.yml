@@ -17,6 +17,7 @@ jobs:
   build_wasm:
     name: Build `bencher_valid` WASM
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     env:
       WASM_PACK_BUILD: "wasm-pack build --target web --no-default-features --features wasm,plus"
     steps:

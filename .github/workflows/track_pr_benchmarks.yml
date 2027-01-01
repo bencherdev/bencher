@@ -18,6 +18,8 @@ jobs:
       contents: read
       pull-requests: read
     runs-on: ubuntu-22.04
+    # The Bencher CLI tries a failed request again for up to 24 minutes.
+    timeout-minutes: 45
     env:
       PR_EVENT: event.json
     steps:

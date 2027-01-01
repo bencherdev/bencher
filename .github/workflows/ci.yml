@@ -28,6 +28,7 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       console: ${{ steps.filter.outputs.console }}
@@ -46,6 +47,7 @@ jobs:
         with:
           filters: |
             rust:
+              - '.github/actions/setup-musl/**'
               - '.github/workflows/test.yml'
               - '.github/workflows/benchmarks.yml'
               - '.cargo/**'
@@ -156,6 +158,7 @@ jobs:
     needs: [changes, build_wasm]
     if: github.ref == 'refs/heads/devel'
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Start the Other Jobs
         run: echo "The jobs that Deploy waits for are in the queue"
@@ -230,6 +233,7 @@ jobs:
     needs: changes
     if: github.ref == 'refs/heads/cloud'
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -699,6 +703,7 @@ jobs:
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
     needs: [changes, build_wasm, deploy_first, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build_api_action, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Check all jobs passed
         env:

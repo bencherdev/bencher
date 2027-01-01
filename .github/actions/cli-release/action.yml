@@ -27,7 +27,7 @@ runs:
         fi
         # This asks for the release and not for an asset, so a release that lacks an asset fails its install.
         URL="https://api.github.com/repos/bencherdev/bencher/releases/tags/v$VERSION"
-        STATUS="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "$URL")"
+        STATUS="$(curl -sSL --max-time 30 --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "$URL")"
         case "$STATUS" in
           200)
             echo "Bencher CLI v$VERSION is published"
