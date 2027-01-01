@@ -59,13 +59,21 @@ impl ChangepointWatchers {
     /// Every changepoint model on the branch and testbed of each report, where those that several
     /// reports share are read once. The thresholds past [`MAX_THRESHOLDS`] watch no line here.
     pub fn of_reports(conn: &mut DbConnection, reports: &[QueryReport]) -> QueryResult<Self> {
+        Self::of_reports_within(conn, reports, MAX_THRESHOLDS)
+    }
+
+    fn of_reports_within(
+        conn: &mut DbConnection,
+        reports: &[QueryReport],
+        limit: usize,
+    ) -> QueryResult<Self> {
         let mut watchers = Self::default();
         let mut read = HashSet::new();
         for report in reports {
             if read.insert((report.head_id, report.testbed_id)) {
                 let (heads, testbeds) = ([report.head_id].into(), [report.testbed_id].into());
                 let scope = WatchScope::new(conn, &heads, testbeds, None)?;
-                watchers.read(conn, &scope, MAX_THRESHOLDS)?;
+                watchers.read(conn, &scope, limit)?;
             }
         }
         Ok(watchers)
@@ -440,6 +448,10 @@ mod tests {
         }
     }
 
+    /// A limit in place of [`MAX_THRESHOLDS`], so that a test fills it fast. At 32, 2 filters that are
+    /// each just over a quarter of it would leave a second read no room for the larger one.
+    const SMALL: usize = 64;
+
     fn p99() -> MetricName {
         "p99".parse().expect("a metric name")
     }
@@ -612,17 +624,17 @@ mod tests {
             fixture.version_id,
             fixture.line.testbed_id,
         );
-        assert_eq!(held(&mut conn, &[report_id]), 1);
+        assert_eq!(held(&mut conn, &[report_id], None), 1);
         // With the threshold above, the limit.
         for tail in [1, 2] {
             let filter = keyed((MAX_THRESHOLDS >> 1) - usize::from(tail));
             watch(&mut conn, branch, &fixture, Some(filter), None, tail);
         }
-        assert_eq!(held(&mut conn, &[report_id]), 3);
+        assert_eq!(held(&mut conn, &[report_id], None), 3);
         // One past the limit, so whichever is read last is left out.
         let p99 = "p99".parse().expect("a metric name");
         watch(&mut conn, branch, &fixture, None, Some(p99), 3);
-        assert_eq!(held(&mut conn, &[report_id]), 3);
+        assert_eq!(held(&mut conn, &[report_id], None), 3);
     }
 
     // Kills a second read of the thresholds that 2 reports share, which counts them twice.
@@ -652,10 +664,10 @@ mod tests {
         // Together over half of the limit, so a second read has room for some of them and never for
         // all, in whatever order it reads them.
         for tail in [1, 2] {
-            let filter = keyed((MAX_THRESHOLDS >> 2) + usize::from(tail));
+            let filter = keyed((SMALL >> 2) + usize::from(tail));
             watch(&mut conn, branch, &fixture, Some(filter), None, tail);
         }
-        assert_eq!(held(&mut conn, &report_ids), 3);
+        assert_eq!(held(&mut conn, &report_ids, Some(SMALL)), 3);
     }
 
     // Kills a limit that each branch of the reports has to itself.
@@ -675,7 +687,7 @@ mod tests {
                 )
             });
         let fixture = create_changepoint_fixture(&mut conn, base.project_id, main, 0);
-        let filter = keyed(MAX_THRESHOLDS >> 1);
+        let filter = keyed(SMALL >> 1);
         let report_ids = [(main, 1), (feature, 2), (other, 3)].map(|(branch, tail)| {
             watch(
                 &mut conn,
@@ -696,10 +708,10 @@ mod tests {
         });
         // `main` also has the fixture's own.
         assert_eq!(
-            report_ids.map(|report_id| held(&mut conn, &[report_id])),
+            report_ids.map(|report_id| held(&mut conn, &[report_id], Some(SMALL))),
             [2, 1, 1]
         );
-        assert_eq!(held(&mut conn, &report_ids), 2);
+        assert_eq!(held(&mut conn, &report_ids, Some(SMALL)), 2);
     }
 
     /// A filter whose sets have so many keys together. A debug build takes long to sort the keys of
@@ -720,8 +732,9 @@ mod tests {
         ParameterFilter::new(sets)
     }
 
-    /// How many changepoint models the reports have together.
-    fn held(conn: &mut DbConnection, report_ids: &[ReportId]) -> usize {
+    /// How many changepoint models the reports have together, within `limit` or the limit of every
+    /// answer.
+    fn held(conn: &mut DbConnection, report_ids: &[ReportId], limit: Option<usize>) -> usize {
         let reports = report_ids
             .iter()
             .map(|report_id| {
@@ -732,7 +745,11 @@ mod tests {
                     .expect("Failed to read the report")
             })
             .collect::<Vec<QueryReport>>();
-        ChangepointWatchers::of_reports(conn, &reports)
+        let watchers = match limit {
+            Some(limit) => ChangepointWatchers::of_reports_within(conn, &reports, limit),
+            None => ChangepointWatchers::of_reports(conn, &reports),
+        };
+        watchers
             .expect("Failed to read the changepoint models")
             .watchers
             .values()

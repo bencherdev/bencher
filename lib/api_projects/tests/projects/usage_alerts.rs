@@ -205,14 +205,19 @@ impl Cloud {
             .expect("Failed to toggle the trigger");
     }
 
-    /// Start the plan's next billing period.
-    fn start_next_period(&self) {
+    /// Start the plan's next billing period, billed for `items` as [`Self::subscription`].
+    fn start_next_period(&self, status: &str, items: &[Value], cancel_at_period_end: bool) {
         self.clock.advance(2 * DAY);
-        let items = pro_items()
+        let now = self.clock.now().timestamp();
+        let items = items
             .iter()
-            .map(|item| stub::item_in(&item["price"], NOW + DAY, NOW + 3 * DAY))
+            .map(|item| stub::item_in(&item["price"], now - DAY, now + DAY))
             .collect();
-        self.bill(self.subscription("active", items));
+        let mut subscription = self.subscription(status, items);
+        *subscription
+            .get_mut("cancel_at_period_end")
+            .expect("A subscription says if it cancels") = json!(cancel_at_period_end);
+        self.bill(subscription);
     }
 
     /// Check the usage after each of these counts at once: every check has read before the first
@@ -359,7 +364,7 @@ async fn a_new_period_starts_again() {
     let first = [series(200, 250), bare_metal(10_000, 10_000)];
     assert_eq!(cloud.marks(), first);
 
-    cloud.start_next_period();
+    cloud.start_next_period("active", &pro_items(), false);
     cloud.report(199).await;
     assert_eq!(cloud.marks(), first);
     cloud.bare_metal(2_400);
@@ -476,19 +481,20 @@ async fn an_alert_says_what_its_plan_is() {
             { "up_to": null, "unit_amount": null, "unit_amount_decimal": "12.5" },
         ]),
     ));
-    for (status, cancel, item, count, level) in [
+    let cloud = Cloud::new("active", pro_items()).await;
+    for (index, (status, cancel, item, count, level)) in [
         ("trialing", false, pro_tiers_item(), 200, "pro"),
         ("trialing", true, pro_tiers_item(), 200, "pro"),
         ("active", true, open_deal, 11, "enterprise"),
-    ] {
-        let cloud = Cloud::new(status, vec![]).await;
-        let mut subscription = cloud.subscription(status, vec![item, bare_metal_item()]);
-        subscription["cancel_at_period_end"] = json!(cancel);
-        cloud.bill(subscription);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        cloud.start_next_period(status, &[item, bare_metal_item()], cancel);
         cloud.report(count).await;
         let alerts = usage_alerts(&cloud.server);
-        assert_eq!(alerts.len(), 1);
-        let facts = &alerts[0].facts;
+        assert_eq!(alerts.len(), index + 1);
+        let facts = &alerts[index].facts;
         assert_eq!(facts["level"], level);
         assert_eq!(facts["trial"], status == "trialing", "{facts}");
         assert_eq!(facts["cancel_at_period_end"], cancel, "{facts}");
@@ -649,7 +655,7 @@ async fn a_period_has_at_most_20_bare_metal_alerts() {
     marks.extend((1..=20).map(|amount| bare_metal(amount, amount)));
     assert_eq!(cloud.marks(), marks);
 
-    cloud.start_next_period();
+    cloud.start_next_period("active", &pro_items(), false);
     cloud.bare_metal(1);
     cloud
         .set_bare_metal(json!({ "kind": "amount", "amount": 3 }))

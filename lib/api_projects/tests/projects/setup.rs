@@ -47,7 +47,9 @@ use bencher_schema::{
     },
     schema,
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{
+    ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
+};
 use http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -538,11 +540,28 @@ async fn a_list_holds_only_the_setups_that_its_reader_can_manage() {
     let widgets = github_url("acme/widgets");
     let grace = world.server.signup("Grace", "grace@example.com").await;
     let graces = world.server.create_org(&grace, "Grace").await;
-    for i in 0..=MOST {
-        let name = format!("Aa {i}");
-        let project = world.server.create_project(&grace, &graces, &name).await;
-        world.set_up(&project, &widgets);
-    }
+    let project = world.server.create_project(&grace, &graces, "Aa 0").await;
+    world.set_up(&project, &widgets);
+    // One more than the list holds, each a copy of the first and before every one of Ada's.
+    world
+        .server
+        .db_conn()
+        .batch_execute(&format!(
+            "WITH RECURSIVE copies(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM copies WHERE n < {MOST}
+            )
+            INSERT INTO project (uuid, organization_id, name, slug, visibility, bmf_version,
+                created, modified)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), organization_id, 'Aa ' || n,
+                'aa-' || n, visibility, bmf_version, created, modified
+            FROM project, copies;
+            INSERT INTO project_setup (project_id, repository, repository_url, user_id, started,
+                approved, modified)
+            SELECT project.id, repository, repository_url, user_id, started, approved,
+                project_setup.modified
+            FROM project_setup, project WHERE project.id != project_id;"
+        ))
+        .unwrap();
 
     let list = world.list(&world.ada, named(&widgets)).await;
     assert_eq!(list.ok(), json!([]));
@@ -815,112 +834,9 @@ async fn an_id_counts_only_on_the_servers_github() {
     assert_eq!(setup["ci"]["access"], "key");
 }
 
-// Kills each value of `lookup` in the place of another one, for everything that can say which
-// repository a project names.
-#[tokio::test]
-async fn a_lookup_says_how_the_repository_stands_to_the_project() {
-    const WIDGETS: &str = "https://github.com/acme/widgets";
-    const OTHER: &str = "https://github.com/acme/other";
-
-    #[derive(Clone, Copy)]
-    enum Names {
-        Nothing,
-        Link,
-        Access,
-        EndedAccess,
-        AccessElsewhere,
-    }
-
-    let world = World::new(&[]).await;
-    // `widgets` has the ID 1, and `other` has 2. What names `other` is beside a setup of `widgets`.
-    for (i, (case, names, has_repository, widgets, other)) in [
-        ("a setup alone", Names::Nothing, true, "only", "other"),
-        (
-            "one of no repository",
-            Names::Nothing,
-            false,
-            "other",
-            "other",
-        ),
-        ("a link", Names::Link, true, "held", "only"),
-        ("a link alone", Names::Link, false, "held", "only"),
-        ("an access", Names::Access, true, "held", "only"),
-        (
-            "an access that ended",
-            Names::EndedAccess,
-            true,
-            "only",
-            "other",
-        ),
-        (
-            "one that ended alone",
-            Names::EndedAccess,
-            false,
-            "other",
-            "only",
-        ),
-        (
-            "an access of another GitHub",
-            Names::AccessElsewhere,
-            true,
-            "held",
-            "held",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let project = world.project(&format!("Case {i}")).await;
-        if has_repository {
-            world.set_up(&project, WIDGETS);
-        } else {
-            world.write(&world.least(&project));
-        }
-        match names {
-            Names::Nothing => {},
-            Names::Link => world.link(&project, 2, "acme/other"),
-            Names::Access => world.give_access(&project, 2, "acme/other"),
-            Names::EndedAccess => {
-                world.give_access(&project, 2, "acme/other");
-                world.end_access(&project, NOW);
-            },
-            Names::AccessElsewhere => world.give_access_by(
-                "https://github.example.com/_services/token",
-                &project,
-                2,
-                "acme/other",
-            ),
-        }
-        for (caller, expected) in [(known(WIDGETS, "1"), widgets), (known(OTHER, "2"), other)] {
-            let setup = world.setup(&project, caller).await;
-            assert_eq!(setup["lookup"], expected, "{case} {caller:?}");
-            let is_listed = !world.listed(caller).await.is_empty();
-            assert_eq!(is_listed, expected == "only", "{case} {caller:?}");
-        }
-        assert!(world.setup(&project, NOBODY).await.get("lookup").is_none());
-        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
-            .set(schema::project::deleted.eq(Some(at(NOW))))
-            .execute(&mut world.server.db_conn())
-            .unwrap();
-    }
-
-    // Two projects of 1 repository, and then a third one that has no setup
-    let gateway = world.project("Gateway").await;
-    world.set_up(&gateway, WIDGETS);
-    let plain = world.project("Plain").await;
-    world.link(&plain, 1, "acme/widgets");
-    let setup = world.setup(&gateway, known(WIDGETS, "1")).await;
-    assert_eq!(setup["lookup"], "only");
-    let parser = world.project("Parser").await;
-    world.set_up(&parser, WIDGETS);
-    for project in [&gateway, &parser] {
-        let setup = world.setup(project, known(WIDGETS, "1")).await;
-        assert_eq!(setup["lookup"], "several");
-    }
-}
-
 // Kills a repository that waits and is not told from a third one, one that a rename or a missing ID
-// hides, a new repository that took its name, and an answer that has its IDs.
+// hides, a new repository that took its name, an answer that has its IDs, and a lookup for a caller
+// that names no repository.
 #[tokio::test]
 async fn a_repository_that_waits_is_wanted() {
     const ID: u64 = 987_654_321;
@@ -972,7 +888,9 @@ async fn a_repository_that_waits_is_wanted() {
     let setup = world.setup(&project, known(waits, id)).await;
     assert_eq!(setup["lookup"], "other");
     world.write(&holds);
-    assert!(world.setup(&project, NOBODY).await.get("wanted").is_none());
+    let setup = world.setup(&project, NOBODY).await;
+    assert!(setup.get("wanted").is_none(), "{setup}");
+    assert!(setup.get("lookup").is_none(), "{setup}");
 }
 
 // Kills an answer for the project's repository where the caller has another one, for a caller on
@@ -1047,8 +965,8 @@ async fn a_server_without_a_github_app_has_setups() {
     assert!(setup["project"].get("github_link").is_none(), "{setup}");
 }
 
-// Kills a field of the approval that the answer loses, and what an approval said of 1 repository
-// that the answer says of another one.
+// Kills a field of the approval that the answer loses, what an approval said of 1 repository that
+// the answer says of another one, and no lookup for a project that names no repository.
 #[tokio::test]
 async fn an_answer_says_what_the_person_approved() {
     const WIDGETS: &str = "https://github.com/acme/widgets";
@@ -1086,6 +1004,8 @@ async fn an_answer_says_what_the_person_approved() {
     let setup = world.setup(&project, NOBODY).await;
     assert!(setup.get("repository").is_none(), "{setup}");
     assert_eq!(setup["directory"], "services/gateway");
+    let setup = world.setup(&project, known(WIDGETS, "1")).await;
+    assert_eq!(setup["lookup"], "other");
 
     // The same repository by a new name, which only its ID tells
     world.write(&QueryProjectSetup {
@@ -1160,6 +1080,8 @@ async fn what_an_approval_says_is_of_its_own_repository() {
     let widgets = github_url("acme/widgets");
     let list = world.list(&world.ada, known(&widgets, "1")).await.ok();
     assert_eq!(slugs(&list), ["bare", "mirrored"]);
+    let setup = world.setup(&bare, known(&widgets, "1")).await;
+    assert_eq!(setup["lookup"], "several");
     for setup in list.as_array().unwrap() {
         assert!(setup.get("directory").is_none(), "{list}");
     }

@@ -1961,6 +1961,8 @@ pub fn github_url(host: &GitHubHost, name: &GitHubRepositoryName) -> Option<Repo
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use bencher_github_client::GitHubHost;
     use bencher_json::{
         DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, OAuthGrantUuid,
@@ -1968,11 +1970,15 @@ mod tests {
         project::{
             ci::CiAccessEnd,
             github::{LinkedRepositoryReason, LinkedRepositoryStatus},
+            setup::SetupLookup,
         },
     };
     use bencher_rbac::init_rbac;
     use chrono::TimeDelta;
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
+        connection::SimpleConnection as _,
+    };
     use dropshot::{ErrorStatusCode, HttpError};
     use pretty_assertions::assert_eq;
 
@@ -2742,6 +2748,16 @@ mod tests {
             }
         }
 
+        /// A person removed it a day before the approval.
+        fn removed_before() -> Self {
+            Self {
+                created: days(-7),
+                last_used: Some(days(-7)),
+                ended: Some(days(-1)),
+                ..Self::USED
+            }
+        }
+
         fn ran_out() -> Self {
             Self {
                 created: days(-7),
@@ -3089,6 +3105,125 @@ mod tests {
             ("https://github.com/acme/access", 1),
         ] {
             assert_eq!(found(&mut conn, repository, Some(repository_id)), []);
+        }
+    }
+
+    /// How the repository stands to the project, and the setups that the repository has.
+    fn lookup(
+        conn: &mut SqliteConnection,
+        managed: &ManagedProjects,
+        project_id: ProjectId,
+        caller: &ProjectRepository,
+    ) -> (SetupLookup, Vec<ProjectId>) {
+        let (host, issuer) = (GitHubHost::default(), issuer(GITHUB));
+        let setup = QueryProjectSetup::get(conn, project_id).unwrap().unwrap();
+        let lookup = setup
+            .lookup(conn, &host, &issuer, managed, caller, days(2))
+            .unwrap();
+        let setups =
+            QueryProjectSetup::of_repository(conn, &host, &issuer, managed, caller, days(2))
+                .unwrap()
+                .into_iter()
+                .map(|(project, ..)| project.id)
+                .collect();
+        (lookup, setups)
+    }
+
+    // Kills each value of a lookup in the place of another one, for everything that can say which
+    // repository a project names, a list of the repository's setups that disagrees with it, and a
+    // project that counts without a setup.
+    #[test]
+    fn a_lookup_says_how_the_repository_stands_to_the_project() {
+        use SetupLookup::{Held, Only, Other, Several};
+
+        let mut conn = setup_test_db();
+        let user_id = create_user(&mut conn);
+        let entities = create_base_entities(&mut conn);
+        let project_id = entities.project_id;
+        let managed = ManagedProjects {
+            organizations: [entities.organization_id].into(),
+            projects: HashSet::new(),
+        };
+        let by_setup = repository(SETUP, Some(3));
+        let by_access = repository("https://github.com/acme/access", Some(1));
+        let by_link = repository("https://github.com/acme/link", Some(2));
+        let (live, ended) = (Some(Access::USED), Some(Access::removed_before()));
+        let elsewhere = Some(Access {
+            issuer: OTHER_GITHUB,
+            ..Access::USED
+        });
+        // What the repository of the setup is to the project, and then what the other one is.
+        for (case, access, has_link, has_repository, own, other) in [
+            ("a setup alone", None, false, true, Only, Other),
+            ("one of no repository", None, false, false, Other, Other),
+            ("a link", None, true, true, Held, Only),
+            ("a link alone", None, true, false, Held, Only),
+            ("an access", live, false, true, Held, Only),
+            ("an access that ended", ended, false, true, Only, Other),
+            ("one that ended alone", ended, false, false, Other, Only),
+            ("one of another GitHub", elsewhere, false, true, Held, Held),
+        ] {
+            conn.batch_execute(
+                "DELETE FROM project_setup; DELETE FROM linked_repository; DELETE FROM ci_access;",
+            )
+            .unwrap();
+            if let Some(access) = access {
+                access.insert(&mut conn, project_id, user_id);
+            }
+            if has_link {
+                dead_link(project_id, user_id).replace(&mut conn).unwrap();
+            }
+            let setup = if has_repository {
+                approved(project_id, user_id, None)
+            } else {
+                least(project_id, user_id)
+            };
+            setup.replace(&mut conn).unwrap();
+            let by_other = if has_link { &by_link } else { &by_access };
+            for (caller, expected) in [(&by_setup, own), (by_other, other)] {
+                let setups = Vec::from_iter((expected == Only).then_some(project_id));
+                assert_eq!(
+                    lookup(&mut conn, &managed, project_id, caller),
+                    (expected, setups),
+                    "{case} {caller:?}"
+                );
+            }
+        }
+
+        // Another project of the repository counts only once it has a setup
+        conn.batch_execute("DELETE FROM ci_access;").unwrap();
+        diesel::insert_into(schema::project::table)
+            .values((
+                schema::project::uuid.eq("00000000-0000-0000-0000-000000000003"),
+                schema::project::organization_id.eq(entities.organization_id),
+                schema::project::name.eq("Second Project"),
+                schema::project::slug.eq("second-project"),
+                schema::project::visibility.eq(0),
+                schema::project::created.eq(DateTime::TEST),
+                schema::project::modified.eq(DateTime::TEST),
+            ))
+            .execute(&mut conn)
+            .unwrap();
+        let second: ProjectId = diesel::select(last_insert_rowid())
+            .get_result(&mut conn)
+            .unwrap();
+        for project_id in [project_id, second] {
+            dead_link(project_id, user_id).replace(&mut conn).unwrap();
+        }
+        assert_eq!(
+            lookup(&mut conn, &managed, project_id, &by_link),
+            (Only, vec![project_id])
+        );
+        QueryProjectSetup {
+            approved: days(1),
+            ..least(second, user_id)
+        }
+        .replace(&mut conn)
+        .unwrap();
+        for project_id in [project_id, second] {
+            let (lookup, setups) = lookup(&mut conn, &managed, project_id, &by_link);
+            assert_eq!(lookup, Several);
+            assert_eq!(setups, [second, entities.project_id]);
         }
     }
 }

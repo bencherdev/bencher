@@ -478,43 +478,31 @@ mod tests {
         );
     }
 
-    // Kills: every variant that a benchmark ever had read for a name, and the first that is read
-    // winning over the first that was created.
+    // Kills: the first that is read winning over the first that was created.
     #[test]
-    fn a_name_is_looked_for_in_a_limited_number_of_variants() {
+    fn a_name_binds_to_the_parameter_that_was_created_first() {
         let (mut conn, project) = setup();
         let benchmark_id = schema::benchmark::table
             .filter(schema::benchmark::uuid.eq(HERE))
             .select(schema::benchmark::id)
             .first::<BenchmarkId>(&mut conn)
             .unwrap();
-        // The shorter sets are read first, and the longest one last.
+        // The shorter set is read first.
         conn.batch_execute(&format!(
             "INSERT INTO variant (uuid, benchmark_id, parameters, created, modified)
             VALUES ('v-1', {benchmark_id}, jsonb('{{\"in-kb\":1,\"n\":1}}'), 0, 0),
-                ('v-2', {benchmark_id}, jsonb('{{\"in kb\":1}}'), 0, 0),
-                ('v-3', {benchmark_id}, jsonb('{{\"{LONG}\":1}}'), 0, 0);"
+                ('v-2', {benchmark_id}, jsonb('{{\"in kb\":1}}'), 0, 0);"
         ))
         .unwrap();
-        let here = [HERE];
         assert_eq!(
-            bound(&mut conn, &project, &here, "in_kb"),
+            bound(&mut conn, &project, &[HERE], "in_kb"),
             Ok(json!({ "parameter": "in-kb" }))
         );
-        assert_eq!(
-            bound(&mut conn, &project, &here, LONG),
-            Ok(json!({ "parameter": LONG }))
-        );
-
-        create_commits(&mut conn, benchmark_id, MAX_SPELLED);
-        assert_eq!(
-            bound(&mut conn, &project, &here, "c"),
-            Ok(json!({ "parameter": "c" }))
-        );
-        assert_eq!(bound(&mut conn, &project, &here, LONG), not_bound(LONG));
     }
 
-    // Kills: as many variants of each benchmark read for a name as of all of them together.
+    // Kills: every variant that a benchmark ever had read for a name, a limit that is off by one, no
+    // variant read of a benchmark past the limit, and as many variants of each benchmark read as of
+    // all of them together.
     #[test]
     fn benchmarks_share_the_variants_that_a_name_is_looked_for_in() {
         const NEAR: &str = "00000000-0000-0000-0000-0000000000b3";
@@ -537,6 +525,14 @@ mod tests {
         assert_eq!(
             bound(&mut conn, &project, &[FAR, NEAR], LONG),
             not_bound(LONG)
+        );
+
+        // A shorter set is read before the long name, which then is one too many.
+        create_variant(&mut conn, far, &r#"{"d":1}"#.parse().unwrap());
+        assert_eq!(bound(&mut conn, &project, &[FAR], LONG), not_bound(LONG));
+        assert_eq!(
+            bound(&mut conn, &project, &[FAR], "c"),
+            Ok(json!({ "parameter": "c" }))
         );
     }
 

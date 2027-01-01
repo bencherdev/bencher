@@ -1089,6 +1089,24 @@ mod tests {
         assert!(output.error.is_none());
     }
 
+    // Kills a job of 0 iterations that measures none, and a profile that takes the number of a
+    // measured iteration.
+    #[test]
+    fn the_profile_comes_after_the_last_iteration() {
+        for (iter, iterations) in [
+            ("", 1),
+            (r#", "iter": 0"#, 1),
+            (r#", "iter": 1"#, 1),
+            (r#", "iter": 3"#, 3),
+        ] {
+            let config = job_config(iter);
+            assert_eq!(config.iterations(), iterations, "{iter}");
+            assert_eq!(config.profile_iteration(), None, "{iter}");
+            let config = job_config(&format!(r#"{iter}, "profile": true"#));
+            assert_eq!(config.profile_iteration(), Some(iterations), "{iter}");
+        }
+    }
+
     #[test]
     fn backwards_compat_failed_json() {
         let json = r#"{"results":[{"exit_code":1,"stdout":"out","stderr":"err"}],"error":"something broke"}"#;
