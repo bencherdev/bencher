@@ -130,6 +130,8 @@ Notes:
   server cannot reach the Console. In Docker, it reaches it at `INTERNAL_CONSOLE_URL`,
   which `bencher up` and Docker Compose set.
 - Most tools take a `project` argument that accepts a project slug or UUID.
+- When the account has no project, `list_projects` and each tool that needs a project
+  answer with the next step: the setup page, `bencher init`, and a prompt for a coding agent.
 - List tools return `{ "data": [...], "total_count": N }` and accept the same
   pagination arguments as the REST API (`per_page`, `page`).
 - `list_reports` returns counts, without results or alerts, unless `expand` is `true`.

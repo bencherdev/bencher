@@ -1,10 +1,11 @@
+import PROMPT from "../../../../../lib/bencher_json/setup_prompt.txt?raw";
 import { runHost } from "../project";
 
 /** The server that a setup is for. */
 export interface Server {
 	/** The API's URL, unless it is Bencher Cloud's, where the CLI goes by itself. */
 	api: string | undefined;
-	/** The console, which serves the install script and `llms.txt`. */
+	/** The console, which serves the install script and the steps for an agent. */
 	console: string;
 }
 
@@ -43,21 +44,16 @@ export const initCommand = ({ api }: Server, project?: string) =>
 		...(api === undefined ? [] : [`--host ${api}`]),
 	].join(" ");
 
-/** What a person gives their coding agent to set Bencher up. */
+/** What a person gives their coding agent to set Bencher up. The API's MCP server fills in the same text. */
 export const setupPrompt = (server: Server, project?: string) => {
 	const mcp =
 		server.api === undefined
 			? "https://mcp.bencher.dev/mcp"
 			: `${server.api}/mcp`;
-	return `Set up Bencher for this repository.
-1. Install the Bencher plugin. In Claude Code, run:
-     claude plugin marketplace add bencherdev/bencher
-     claude plugin install bencher@bencher
-   If you cannot install plugins, add the Bencher MCP server at ${mcp} and read ${server.console}/llms.txt.
-2. Install the Bencher CLI if it is missing, and run \`${initCommand(server, project)}\`. I approve the setup in the browser.
-3. Make the baseline of the default branch.
-4. Open one pull request with the benchmarks, the Dockerfile, and the CI workflows, and wait for its check.
-Never ask me for a key or a token.`;
+	return PROMPT.trimEnd()
+		.replace("{mcp}", mcp)
+		.replace("{console}", server.console)
+		.replace("{init}", initCommand(server, project));
 };
 
 /** What the agent continues a setup with, once it has gone quiet. */

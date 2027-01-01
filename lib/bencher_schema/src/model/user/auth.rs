@@ -647,6 +647,24 @@ impl AuthUser {
             .collect()
     }
 
+    /// Whether any organization that the user has a role in has a project.
+    #[cfg(feature = "plus")]
+    pub fn has_project(&self, conn: &mut DbConnection) -> Result<bool, HttpError> {
+        diesel::select(diesel::dsl::exists(
+            schema::project::table
+                .filter(schema::project::organization_id.eq_any(&self.organizations))
+                .filter(schema::project::deleted.is_null()),
+        ))
+        .get_result(conn)
+        .map_err(|e| {
+            issue_error(
+                "Failed to look for a project of a user",
+                "Failed to look for a project of a user:",
+                e,
+            )
+        })
+    }
+
     #[cfg(feature = "plus")]
     pub fn rate_limit_invites(&self, context: &ApiContext) -> Result<(), HttpError> {
         context.rate_limiting.user_invite(self.user.uuid)

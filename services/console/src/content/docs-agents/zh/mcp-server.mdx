@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "通过托管的 MCP 服务器将 AI 智能体和助手连接到 Bencher，以查询基准测试数据并提交结果"
 heading: "如何使用 Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-28T14:44:00Z"
+modified: "2026-12-31T04:30:00Z"
 sortOrder: 1
 ---
 
@@ -44,6 +44,8 @@ Claude Code 通过 OAuth 登录；通过 URL 添加 Bencher Self-Hosted 服务�
 <McpClaudeCode />
 
 当某个工具需要您登录时，在 Claude Code 中运行 `/mcp`，并按照浏览器中的步骤操作。
+
+如果您的账户还没有项目，工具会返回下一步操作：用于设置项目的页面，以及一段供您的编程智能体使用的提示词。
 
 如果改用 API 密钥连接，请在 `Authorization` 请求头中发送它：
 

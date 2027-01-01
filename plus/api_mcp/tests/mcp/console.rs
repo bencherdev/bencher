@@ -48,6 +48,7 @@ impl Answer {
 /// Answers each route it is given, and `404` with HTML anywhere else, as the console does.
 pub struct Console {
     url: reqwest::Url,
+    routes: Arc<Mutex<Vec<Route>>>,
     requests: Arc<Mutex<Vec<String>>>,
     /// Stops the server when the test ends.
     _server: JoinSet<()>,
@@ -69,14 +70,15 @@ impl Console {
             .expect("Failed to bind the console");
         let origin = format!("http://{}", listener.local_addr().expect("Missing address"));
         let url = origin.parse().expect("Invalid console URL");
-        let routes = routes(&origin);
+        let routes = Arc::new(Mutex::new(routes(&origin)));
+        let current = Arc::clone(&routes);
         let requests = Arc::new(Mutex::new(Vec::new()));
         let received = Arc::clone(&requests);
         let mut server = JoinSet::new();
         server.spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 let head = read_head(&mut stream).await;
-                let answer = answer(&routes, &head);
+                let answer = answer(&current.lock().expect("Poisoned routes"), &head);
                 received.lock().expect("Poisoned requests").push(head);
                 let Answer {
                     status,
@@ -93,6 +95,7 @@ impl Console {
         });
         Self {
             url,
+            routes,
             requests,
             _server: server,
         }
@@ -100,6 +103,12 @@ impl Console {
 
     pub fn url(&self) -> reqwest::Url {
         self.url.clone()
+    }
+
+    /// Answer `routes` in place of the ones before, as a console does after its deploy.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    pub fn serve(&self, routes: Vec<Route>) {
+        *self.routes.lock().expect("Poisoned routes") = routes;
     }
 
     /// The head of every request so far.

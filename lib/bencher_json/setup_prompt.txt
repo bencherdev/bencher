@@ -1,0 +1,10 @@
+Set up Bencher for this repository.
+1. Install the Bencher plugin. In Claude Code, run:
+     claude plugin marketplace add bencherdev/bencher
+     claude plugin install bencher@bencher
+   If you cannot install plugins, add the Bencher MCP server at {mcp}.
+   Then run `curl -sSfL {console}/.well-known/agent-skills/bencher/setup.md` and follow what it prints, because this session does not load a new plugin.
+2. Install or update the Bencher CLI, and run `{init}`. I approve the setup in the browser.
+3. Make the baseline of the default branch.
+4. Open one pull request with the benchmarks, the Dockerfile, and the CI workflows, and wait for its check.
+Never ask me for a key or a token.

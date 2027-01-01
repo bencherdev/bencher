@@ -23,6 +23,8 @@ const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_MOVES: usize = 2;
 /// The most of a query the console reads.
 const MAX_QUERY_CHARS: usize = 256;
+/// The steps of a setup, for a coding agent, among the files of the Bencher skill.
+const SETUP_STEPS: &str = "/.well-known/agent-skills/bencher/setup.md";
 const MARKDOWN: &str = "text/markdown";
 const JSON: &str = "application/json";
 
@@ -172,6 +174,23 @@ impl<'a> Console<'a> {
             }
         }
         Err(ConsoleError::Redirect)
+    }
+
+    /// Whether this console has the setup of a project: it serves the steps for a coding agent.
+    pub async fn has_setup(&self) -> bool {
+        match self.get(SETUP_STEPS, MARKDOWN).await {
+            Ok(Answer::Found(_)) => true,
+            Ok(Answer::Moved(_) | Answer::Missing) => false,
+            Err(error) => {
+                slog::warn!(
+                    self.log,
+                    "Failed to read the setup's steps";
+                    "console" => &self.internal_origin,
+                    "error" => error_chain(&error),
+                );
+                false
+            },
+        }
     }
 
     /// The tool error for a console that did not answer with its docs.

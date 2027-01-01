@@ -6,6 +6,9 @@ use bencher_json::{OAuthIssuer, OAuthResource, Secret, system::config::JsonOAuth
 use bencher_token::{OAuthSigningKey, OAuthSigningKeyError};
 use http::{HeaderMap, Uri, header::HOST, uri::Authority};
 
+/// What a reverse proxy that ends TLS says the request came in over.
+const FORWARDED_PROTO: &str = "X-Forwarded-Proto";
+
 /// Bencher as an OAuth authorization server for its MCP server,
 /// present only when `plus.oauth` is configured.
 #[derive(Debug)]
@@ -116,13 +119,37 @@ impl OAuthServer {
     }
 }
 
+/// The issuer that a request without a configured one reached.
+///
+/// It is the request's `Host`, or without one the authority of its URI (HTTP/2), over `https` when
+/// the server ended TLS or the proxy the client reached says it did, and else over plain `http` on
+/// any host.
+pub fn request_issuer(headers: &HeaderMap, uri: &Uri, using_tls: bool) -> Option<OAuthIssuer> {
+    let host = headers
+        .get(HOST)
+        .and_then(|host| host.to_str().ok())
+        .or_else(|| uri.authority().map(Authority::as_str))?;
+    // A chain of proxies lists each hop's scheme, the one the client reached first.
+    let forwarded_https = headers
+        .get(FORWARDED_PROTO)
+        .and_then(|proto| proto.to_str().ok())
+        .and_then(|proto| proto.split(',').next())
+        .is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
+    let scheme = if using_tls || forwarded_https {
+        "https"
+    } else {
+        "http"
+    };
+    OAuthIssuer::of_request(&format!("{scheme}://{host}"))
+}
+
 #[cfg(test)]
 mod tests {
     use bencher_json::system::config::JsonOAuthServer;
     use http::{HeaderMap, HeaderValue, Uri, header::HOST};
     use pretty_assertions::assert_eq;
 
-    use super::{OAuthServer, OAuthSigningKeyError};
+    use super::{OAuthServer, OAuthSigningKeyError, request_issuer};
 
     fn server(json: serde_json::Value) -> OAuthServer {
         serde_json::from_value::<JsonOAuthServer>(json)
@@ -212,5 +239,65 @@ mod tests {
         ] {
             assert_eq!(oauth.resource_at(headers, uri).as_ref(), resource, "{uri}");
         }
+    }
+
+    // Kills an issuer that ignores where the request came in, that reads a later proxy's scheme,
+    // or that refuses plain HTTP, which the Bencher CLI's client takes on any host.
+    #[test]
+    fn issuer_follows_the_request() {
+        let issuer = |host: &str, proto: Option<&str>, tls: bool| {
+            let mut headers = HeaderMap::new();
+            headers.insert(HOST, HeaderValue::from_str(host).unwrap());
+            if let Some(proto) = proto {
+                headers.insert("X-Forwarded-Proto", HeaderValue::from_str(proto).unwrap());
+            }
+            request_issuer(&headers, &Uri::from_static("/oauth/authorize"), tls)
+                .map(|issuer| issuer.to_string())
+        };
+        assert_eq!(
+            issuer("127.0.0.1:6610", None, false).as_deref(),
+            Some("http://127.0.0.1:6610")
+        );
+        assert_eq!(
+            issuer("localhost:6610", None, false).as_deref(),
+            Some("http://localhost:6610")
+        );
+        assert_eq!(
+            issuer("api.example.com", Some("https"), false).as_deref(),
+            Some("https://api.example.com")
+        );
+        assert_eq!(
+            issuer("api.example.com", None, true).as_deref(),
+            Some("https://api.example.com")
+        );
+        // The Bencher CLI signs in over plain HTTP too, on any host.
+        assert_eq!(
+            issuer("bencher.lan:6610", None, false).as_deref(),
+            Some("http://bencher.lan:6610")
+        );
+        assert_eq!(
+            issuer("api.example.com", Some("http"), false).as_deref(),
+            Some("http://api.example.com")
+        );
+        // The scheme of the proxy the client reached comes first.
+        assert_eq!(
+            issuer("api.example.com", Some("https, http"), false).as_deref(),
+            Some("https://api.example.com")
+        );
+        assert_eq!(
+            issuer("api.example.com", Some("http, https"), false).as_deref(),
+            Some("http://api.example.com")
+        );
+        assert_eq!(issuer("api.example.com/path", None, false), None);
+        assert_eq!(
+            request_issuer(
+                &HeaderMap::new(),
+                &Uri::from_static("https://api.example.com/oauth/authorize"),
+                true,
+            )
+            .map(|issuer| issuer.to_string())
+            .as_deref(),
+            Some("https://api.example.com")
+        );
     }
 }

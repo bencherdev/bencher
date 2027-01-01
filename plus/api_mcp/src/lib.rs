@@ -36,6 +36,9 @@
 //! `search_docs` and `read_docs` read no project: they answer from the docs that the server's own
 //! console serves, so a self-hosted server answers for the release it runs.
 //!
+//! A signed-in user with no project gets the next step from `list_projects` and with each tool error:
+//! how to set up their first one.
+//!
 //! Also serves `GET /mcp/server-card` and `GET /.well-known/openai-apps-challenge` (`unpublished`).
 
 mod card;
@@ -44,6 +47,7 @@ mod docs;
 mod endpoint;
 mod principal;
 mod server;
+mod setup;
 mod tools;
 mod ui;
 
