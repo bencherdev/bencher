@@ -4,6 +4,7 @@ import {
 	type Setter,
 	createComputed,
 	createContext,
+	createSignal,
 	onCleanup,
 	useContext,
 } from "solid-js";
@@ -25,6 +26,8 @@ export interface Entity {
 	/** What the page shows, such as `Alert`. */
 	kind: string;
 	name: string;
+	/** Whether the page has left. */
+	left: Accessor<boolean>;
 }
 
 // Bencher Cloud's API, which `bencher run` reports to unless told otherwise.
@@ -66,13 +69,14 @@ export const useEntityTitle = (
 	if (!set) {
 		return;
 	}
-	let shown: Entity | undefined;
+	const [left, leave] = createSignal(false);
 	// Before effects, so the announcer never reads the last page's entity.
 	createComputed(() => {
 		const named = name();
-		shown = named === undefined ? undefined : { kind, name: named };
-		set(shown);
+		set(named === undefined ? undefined : { kind, name: named, left });
 	});
-	// The next page may name its entity before this one leaves.
-	onCleanup(() => set((current) => (current === shown ? undefined : current)));
+	// The next page may name its entity before this one leaves. And a move to it
+	// writes what this one named in that move after this one has left, so this one
+	// cannot take its name back.
+	onCleanup(() => leave(true));
 };

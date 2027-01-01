@@ -29,6 +29,7 @@ export const PAGES: Record<PageName, Page> = {
 		return import("./pages/Plots");
 	}),
 	Runs: lazy(runsPage),
+	Setup: lazy(() => import("./pages/Setup")),
 	// Reading only the default export spares the bundler a namespace object.
 	Run: lazy<Component>(() =>
 		import("./pages/Run").then(({ default: page }) => ({ default: page })),
@@ -134,6 +135,7 @@ export const CONSOLE_ROUTES: RouteDefinition[] = [
 	{ path: PROJECTS_ROUTE, children: ROUTES },
 	// Where GitHub sends the reader back from linking a repository, outside any project.
 	{ path: "/github", component: PAGES.GitHub },
+	{ path: "/setup", component: PAGES.Setup },
 	{ path: "/users/:user/settings", component: PAGES.Profile },
 	{ path: "/users/:user/keys", component: PAGES.UserKeys },
 	{ path: "/users/:user?/apps", component: PAGES.ConnectedApps },

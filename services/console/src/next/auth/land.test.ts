@@ -9,7 +9,7 @@ const BACK = "https://bencher.dev/console/projects/hashbrown/alerts";
 
 // Kills a sign-in that lands anywhere but an app's pending consent first, the
 // page the reader asked for next, and the console with the plan they chose
-// last, where the console onboards a new account.
+// last, where the console opens a new account's setup.
 test("lands on a consent, then the page asked for, then the console", () => {
 	const kept = (page: undefined | string) => (authorization: unknown) =>
 		consentPath(authorization) ?? page;

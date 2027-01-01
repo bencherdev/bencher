@@ -421,7 +421,7 @@ test("a project made in New project is in the list at once", async () => {
 	await page.getByRole("button", { name: "Create project" }).click();
 	await expect
 		.poll(() => mounted.history.get())
-		.toBe("/console/projects/hash-brown/");
+		.toBe("/console/projects/hash-brown/setup");
 
 	mounted.history.set({ value: "/organizations/pompeii-llc/projects" });
 	await expect.element(table()).toBeVisible();

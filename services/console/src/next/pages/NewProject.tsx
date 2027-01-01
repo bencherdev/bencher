@@ -25,7 +25,7 @@ import { useSlugRule } from "../account/slug";
 import { nameProblem } from "../account/organizations";
 import { failureOf } from "./Profile";
 
-/** A project for one of the reader's organizations, landing on its root. */
+/** A project for one of the reader's organizations, landing on its setup. */
 const NewProject = () => {
 	const { api, reader } = useAccount();
 	const client = useQueryClient();
@@ -103,7 +103,7 @@ const NewProject = () => {
 		);
 		// Leaving the app first would keep the bootstrap without it.
 		await flush();
-		navigate(projectPath(slug), { resolve: false });
+		navigate(`${projectPath(slug)}setup`, { resolve: false });
 	};
 
 	const visibilityOption = (option: `${Visibility}`, label: string) => (

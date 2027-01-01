@@ -83,7 +83,7 @@ test.describe("Organizations", () => {
 
 		await page.getByRole("textbox", { name: "Name" }).fill(unique("Rosti"));
 		await page.getByRole("button", { name: "Create project" }).click();
-		await expect(page).toHaveURL(/\/console\/projects\/[a-z0-9-]+\/$/);
+		await expect(page).toHaveURL(/\/console\/projects\/[a-z0-9-]+\/setup$/);
 
 		// The bootstrap never answers, so the row can come only from the cache.
 		await page.route(`${RELAY}/v0/console/users/**`, () => {});

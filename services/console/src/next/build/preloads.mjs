@@ -15,8 +15,10 @@ const DOCS_PLACEHOLDER =
 	'<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@">';
 
 // A lazy import that carries no preload list, so every page that can open it
-// spares the names of chunks it seldom needs; they load when it opens.
-const LATE = /\/src\/next\/fresh\/dialog\.tsx$/;
+// spares the names of chunks it seldom needs; they load when it opens. No link
+// of the app leads to the return from GitHub, and its document names them, as
+// that of the setup page does.
+const LATE = /\/src\/next\/(fresh\/dialog|pages\/(GitHub|Setup))\.tsx$/;
 
 /**
  * Write the new console's client module graph into the server bundle, so its

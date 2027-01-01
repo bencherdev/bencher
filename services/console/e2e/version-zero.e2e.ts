@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import type {
 	JsonPlot,
 	JsonProject,
@@ -215,37 +215,31 @@ test("a classic pin draws every metric and opens in Explore", async ({
 	await expect(heading(page)).toHaveText(title);
 });
 
-/** A code block's own text, without its Copy button's. */
-const codeText = (code: Locator) =>
-	code.evaluate((element) =>
-		[...element.childNodes]
-			.filter((node) => node.nodeType === Node.TEXT_NODE)
-			.map((node) => node.textContent)
-			.join(""),
-	);
-
-// Kills a setup card that teaches a version 0 project the version 1 sample or
-// threshold flags, which it refuses, and any flag of the card the CLI or the
-// API does not take: the card's own run lands its first report and threshold.
-test("an empty version 0 project's setup card teaches a run that lands", async ({
+// Kills a setup page that teaches a version 0 project the version 1 sample or
+// threshold flags, which it refuses, and any flag of the page the CLI or the
+// API does not take: the page's own run lands its first report and threshold.
+test("an empty version 0 project's setup page teaches a run that lands", async ({
 	page,
 	request,
 }) => {
 	const project = await createProject(request, { version: 0 });
 	await page.goto(consolePath(project.slug, "runs"));
-	await expect(heading(page)).toHaveText("Send the first report");
-	await expect(
-		page.getByText(`${project.name} · BMF v0 · no reports yet`),
-	).toBeVisible();
+	await expect(heading(page)).toHaveText("Set up Bencher");
+	await page.getByRole("tab", { name: "By hand" }).click();
 	await page.getByRole("button", { name: "Create key" }).click();
 	const key = await page
 		.getByRole("status", { name: "Your new project key" })
 		.locator("span")
 		.first()
 		.textContent();
-	const blocks = page.locator("pre.code");
-	const sample = await codeText(blocks.nth(1));
-	const command = await codeText(blocks.nth(2));
+	const block = async (title: string) =>
+		(await page
+			.locator(".su-block")
+			.filter({ hasText: title })
+			.locator("pre")
+			.textContent()) ?? "";
+	const sample = await block("3 · results.json");
+	const command = await block("4 · First run");
 	expect(sample).not.toContain("parameters");
 	expect(command).not.toContain("--threshold-metric");
 

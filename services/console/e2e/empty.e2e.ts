@@ -13,17 +13,17 @@ import {
 const { empty, hashbrown } = seed.projects;
 const DAY = 24 * 60 * 60 * 1000;
 
-const card = (page: import("@playwright/test").Page) =>
-	page.getByRole("region", { name: "Send the first report" });
+const setup = (page: import("@playwright/test").Page) =>
+	page.getByRole("region", { name: "Set up Bencher" });
 
 test.describe("a project's Maintainer", () => {
 	test.use({ storageState: signedIn(seed.member) });
 
 	// Kills a project with no reports opened at its root on an empty Runs
-	// list, or on "No runs" drawn before the card replaces it, a key shown
-	// again or never, and a card that never notices the first report or does
-	// not give way to the Runs list with that run first.
-	test("an empty project's root opens on the setup card, a key shows once, and the first report gives way to Runs", async ({
+	// list, or on "No runs" drawn before the setup replaces it, and a page that
+	// never notices the first report or does not give way to the Runs list with
+	// that run first.
+	test("an empty project's root opens on its setup, and the first report gives way to Runs", async ({
 		page,
 		request,
 	}) => {
@@ -41,7 +41,7 @@ test.describe("a project's Maintainer", () => {
 			}).observe(document, { childList: true, subtree: true });
 		});
 		await page.goto(consolePath(project.slug));
-		await expect(card(page)).toBeVisible();
+		await expect(setup(page)).toBeVisible();
 		await expect(
 			tabRow(page).getByRole("link", { name: "Runs" }),
 		).toHaveAttribute("aria-current", "page");
@@ -50,29 +50,12 @@ test.describe("a project's Maintainer", () => {
 				() => (window as Window & { __noRuns?: boolean }).__noRuns,
 			),
 		).toBeFalsy();
-		await expect(
-			card(page).getByText(`--project ${project.slug}`),
-		).toBeVisible();
 		// The suite's API is not Bencher Cloud, as on a self-hosted server.
-		await expect(card(page).getByText(`--host ${seed.api_url}`)).toBeVisible();
-
-		await card(page).getByRole("button", { name: "Create key" }).click();
-		const secret = card(page).getByRole("status", {
-			name: "Your new project key",
-		});
-		// The key is the rendered first line, which only innerText breaks off from the copy button after it.
-		const key = (await secret.innerText()).split("\n")[0]?.trim() ?? "";
-		expect(key).toMatch(/^bencher_run_/);
 		await expect(
-			card(page).getByText(`export BENCHER_API_KEY=${key}`),
+			setup(page).getByText(
+				`bencher init --project ${project.slug} --host ${seed.api_url}`,
+			),
 		).toBeVisible();
-		await expect(
-			card(page).getByRole("button", { name: "Create key" }),
-		).toHaveCount(0);
-
-		await page.reload();
-		await expect(card(page)).toBeVisible();
-		await expect(card(page).getByText(key)).toHaveCount(0);
 
 		await postReport(request, project.slug, {
 			start: "2026-09-10T00:00:00Z",
@@ -82,7 +65,7 @@ test.describe("a project's Maintainer", () => {
 				],
 			},
 		});
-		await expect(card(page)).toHaveCount(0, { timeout: 15_000 });
+		await expect(setup(page)).toHaveCount(0, { timeout: 15_000 });
 		const rows = page
 			.getByRole("table", { name: "Runs, newest first" })
 			.getByRole("row")
@@ -163,34 +146,18 @@ test.describe("a project's Maintainer", () => {
 	});
 });
 
-test.describe("a reader who is not a Maintainer", () => {
-	test.use({ storageState: signedIn(seed.outsider) });
-
-	// Kills Create key offered to a reader the API refuses it to.
-	test("sees the setup card without Create key", async ({ page }) => {
-		await page.goto(consolePath(empty.slug));
-		await expect(card(page)).toBeVisible();
-		await expect(
-			card(page).getByText("Read only", { exact: true }),
-		).toBeVisible();
-		await expect(
-			card(page).getByRole("button", { name: "Create key" }),
-		).toHaveCount(0);
-	});
-});
-
 test.describe("narrow", () => {
 	test.use({
 		storageState: signedIn(seed.member),
 		viewport: { width: 390, height: 844 },
 	});
 
-	// Kills a card wider than a phone, and a Create key under 44 px.
-	test("the setup card fits a phone", async ({ page }) => {
+	// Kills a page wider than a phone, and a Copy under 44 px.
+	test("the setup fits a phone", async ({ page }) => {
 		await page.goto(consolePath(empty.slug));
-		const create = card(page).getByRole("button", { name: "Create key" });
-		await expect(create).toBeVisible();
-		expect((await create.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+		const copy = setup(page).getByRole("button", { name: "Copy Prompt" });
+		await expect(copy).toBeVisible();
+		expect((await copy.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 		expect(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth <= window.innerWidth,

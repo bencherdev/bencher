@@ -19,6 +19,7 @@ import {
 	RELAY,
 } from "./fixtures";
 import { GITHUB_FINISH, finishGitHub, startGitHub } from "./github";
+import { CHALLENGE, CODE_PAGE, cliUrl, redeem, setUp } from "./init";
 import { mailMark, mailedSignIn } from "./mail";
 import { sentry } from "./sentry";
 import { fromConsole, inSession, sessionOf, signUp } from "./session";
@@ -29,7 +30,6 @@ const CLIENT_ID = "https://client.example/oauth/client.json";
 const CALLBACK = "https://client.example/callback";
 // Loopback redirects match on any port.
 const LOOPBACK = "http://127.0.0.1:61017/callback";
-const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const CONSENT = "/auth/authorize";
 
 const PROJECT_SCOPES = "projects:read projects:write";
@@ -620,8 +620,8 @@ test.describe("signed out", () => {
 			)
 			.toBe(true);
 		await signIn.click();
-		// A new account with no project lands on onboarding, where a sign in with no request goes.
-		await fresh.waitForURL("/console/onboard/project");
+		// A new account with no project lands on its setup, where a sign in with no request goes.
+		await fresh.waitForURL("/console/setup");
 		expect(await hint(fresh)).toBe(hintOf({ user }));
 		const secret = link.hash.slice(1);
 		expect(secret).not.toBe("");
@@ -745,18 +745,6 @@ test.describe("accessibility", () => {
 test.describe("Bencher CLI", () => {
 	test.use({ storageState: signedIn(seed.member) });
 
-	const CODE_PAGE = "/auth/cli";
-	const cliUrl = () =>
-		`${seed.api_url}/oauth/authorize?${new URLSearchParams({
-			response_type: "code",
-			client_id: "bencher_cli",
-			redirect_uri: `${seed.console_url}${CODE_PAGE}`,
-			code_challenge: CHALLENGE,
-			code_challenge_method: "S256",
-			state: randomUUID(),
-			device: "ada-macbook",
-		})}`;
-
 	// Kills the CLI drawn as an outside app or without its device, a code page
 	// that keeps the code in its address, and a Copy that copies anything but
 	// the code.
@@ -787,8 +775,6 @@ test.describe("Bencher CLI", () => {
 		);
 	});
 
-	/** The verifier of `CHALLENGE`, which the CLI keeps. */
-	const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 	/** A page of a reader of the test's own, whose setup leaves the others' accounts alone. */
 	const ownPage = async (
 		newContext: (options: {
@@ -798,32 +784,6 @@ test.describe("Bencher CLI", () => {
 		(
 			await newContext({ storageState: signedIn(await createReader()) })
 		).newPage();
-
-	/** Open the page of a setup, as `bencher init` asks for one, and choose a public project. */
-	const setUp = async (page: Page, redirectUri: string) => {
-		const setup = {
-			repositories: [
-				{
-					repository: "https://gitlab.com/acme/widgets",
-					remotes: ["origin"],
-				},
-			],
-			name: `widgets-${randomUUID().slice(0, 8)}`,
-			workflow_projects: [],
-		};
-		await page.goto(
-			`${cliUrl()}&${new URLSearchParams({ setup: JSON.stringify(setup) })}`.replace(
-				encodeURIComponent(`${seed.console_url}${CODE_PAGE}`),
-				encodeURIComponent(redirectUri),
-			),
-		);
-		await expect(heading(page)).toHaveText("Set up Bencher");
-		await expect(main(page)).toContainText("gitlab.com/acme/widgets");
-		// The server reads no visibility of a repository on another host.
-		await expect(main(page)).toContainText("visibility unknown");
-		await page.getByRole("radio", { name: "Public", exact: true }).check();
-		return new URL(page.url()).searchParams.get("request") ?? "";
-	};
 
 	// A fresh sign-in gives the session a new cookie. Kills an approval that has to
 	// be pressed again after it, one that goes out with the old cookie, and
@@ -889,13 +849,10 @@ test.describe("Bencher CLI", () => {
 	// leaves with no way to another one, whose command names no server, or that
 	// waits on after the CLI used the code.
 	test("a setup's code page has the whole command, also after a reload", async ({
-		allowErrors,
 		newContext,
 		request,
 	}) => {
 		const page = await ownPage(newContext);
-		// The setup page, which a later change adds.
-		allowErrors(/^404 GET \/console\/setup\?request=/);
 		const codePage = `${seed.console_url}${CODE_PAGE}`;
 		const uuid = await setUp(page, codePage);
 		await approve(page).click();
@@ -925,17 +882,9 @@ test.describe("Bencher CLI", () => {
 		const second = (await command.textContent()) ?? "";
 		expect(second).not.toBe(first);
 
-		const token = await request.post(`${seed.api_url}/oauth/token`, {
-			form: {
-				grant_type: "authorization_code",
-				client_id: "bencher_cli",
-				redirect_uri: codePage,
-				code: second.split(" ").at(-1) ?? "",
-				code_verifier: VERIFIER,
-			},
-		});
-		expect(token.status()).toBe(200);
-		await expect(page).toHaveURL(`/console/setup?request=${uuid}`);
+		await redeem(request, second.split(" ").at(-1) ?? "");
+		// The setup page goes on to the project by itself.
+		await expect(page).toHaveURL(/\/console\/projects\/[^/]+\/setup$/);
 	});
 
 	// Kills a code page whose error reports carry the code of its address, one that

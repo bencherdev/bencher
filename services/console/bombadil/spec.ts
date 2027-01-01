@@ -87,7 +87,7 @@ const VISITED_FIRST: Layout[] = pass === "cover" ? SCANNED : ["tablet"];
 
 /** The pages of the console, its public plots, and Explore's directory, drawn on the design system: not the classic onboarding or help. */
 const DESIGNED =
-	/^\/(console\/(projects|organizations|server|github)(\/|$)|console\/users\/[^/]+\/(settings|keys|tokens|apps|organizations(\/add)?)$|perf\/|auth\/|explore\/$)/;
+	/^\/(console\/(projects|organizations|server|github|setup)(\/|$)|console\/users\/[^/]+\/(settings|keys|tokens|apps|organizations(\/add)?)$|perf\/|auth\/|explore\/$)/;
 /** The docs pages and learn posts a route names, the only ones the harness lets Bombadil reach. */
 const DOCS = new Set(
 	routes

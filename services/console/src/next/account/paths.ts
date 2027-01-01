@@ -16,6 +16,8 @@ const ACCOUNT_PAGES = {
 	"server/users": { page: "Users", title: "Users" },
 	// GitHub's return from linking a repository, under the reader's account bar.
 	github: { page: "GitHub", title: "GitHub" },
+	// The setup of an account that has no project yet.
+	setup: { page: "Setup", title: "Setup" },
 } as const satisfies Record<string, { page: PageName; title: string }>;
 
 const SHORTCUT = "users/apps";

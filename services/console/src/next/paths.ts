@@ -43,7 +43,8 @@ export type Tab =
 export const TABS: readonly { tab: Tab; label: string; segments: string[] }[] =
 	[
 		{ tab: "explore", label: "Explore", segments: ["explore"] },
-		{ tab: "runs", label: "Runs", segments: ["runs"] },
+		// The setup, which the root shows until the first run.
+		{ tab: "runs", label: "Runs", segments: ["runs", "setup"] },
 		{ tab: "alerts", label: "Alerts", segments: ["alerts"] },
 		{ tab: "thresholds", label: "Thresholds", segments: ["thresholds"] },
 		{ tab: "plots", label: "Plots", segments: ["plots"] },
@@ -84,6 +85,7 @@ const TAB_PAGES = {
 export type PageName =
 	| (typeof TAB_PAGES)[Tab]
 	| "Run"
+	| "Setup"
 	| "Report"
 	| "Alert"
 	| "Changepoints"
@@ -109,6 +111,9 @@ export type PageName =
 export const pageName = (rest: string[]): PageName => {
 	if (rest.length === 2 && rest[0] === "runs") {
 		return "Run";
+	}
+	if (rest[0] === "setup") {
+		return "Setup";
 	}
 	if (isReport(rest)) {
 		return "Report";

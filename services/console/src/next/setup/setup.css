@@ -1,0 +1,303 @@
+/* A project's page has a tab row. The page before it keeps the room, so no step moves when the project arrives. */
+.su-room {
+	margin-top: 44px;
+}
+
+/* The steps on the left, and what the current state needs on the right. */
+.pu-setup.su-page {
+	max-width: 1280px;
+}
+
+.su-cols {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.su-alone {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+/* A row has its name over its facts. No state moves another row. */
+.su-steps {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	border-block: var(--border-width) solid var(--color-border);
+	list-style: none;
+}
+
+.su-step {
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	align-content: center;
+	align-items: center;
+	gap: 2px 12px;
+	height: 64px;
+}
+
+.su-step + .su-step {
+	border-top: var(--border-width) solid var(--color-border);
+}
+
+.su-name {
+	grid-area: 1 / 2;
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.su-step[data-state="todo"] .su-name {
+	color: var(--color-text-muted);
+	font-weight: var(--font-weight-medium);
+}
+
+.su-meta {
+	display: flex;
+	grid-area: 2 / 2;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	min-height: 24px;
+}
+
+/* A long name is cut before the state beside it gives any room, and its title has it whole. */
+.su-data {
+	flex: 0 9999 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--color-text-secondary);
+	font: 12.5px var(--font-family-code);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.su-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The state leaves room for 8 characters of the name beside it, and wraps instead. */
+.su-data + .su-state {
+	max-width: calc(100% - 68px);
+}
+
+/* A step's mark, which differs by its shape as well as by its color. */
+.su-mark {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: var(--radius-full);
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+
+.su-step > .su-mark {
+	grid-area: 1 / 1 / 3 / 2;
+}
+
+.su-mark[data-state="todo"] {
+	border-style: dashed;
+}
+
+.su-mark[data-state="done"] {
+	border-color: var(--color-border-green);
+	background: var(--color-background-green);
+	color: var(--color-text-green);
+}
+
+.su-mark[data-state="now"] {
+	border-color: var(--color-border-teal);
+	background: var(--color-background-teal);
+	color: var(--color-text-teal);
+}
+
+.su-mark[data-state="ask"] {
+	border-color: var(--color-stroke-accent);
+	background: var(--color-accent-muted);
+	color: var(--color-text-accent);
+}
+
+.su-mark[data-state="hold"] {
+	border-color: var(--color-border-yellow);
+	background: var(--color-background-yellow);
+	color: var(--color-text-yellow);
+}
+
+.su-mark[data-state="failed"] {
+	border-color: var(--color-border-red);
+	background: var(--color-background-red);
+	color: var(--color-text-red);
+}
+
+.su-square {
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background: currentColor;
+}
+
+/* What the current state needs room for. It follows the steps on a phone, so it grows without moving one. */
+.su-now {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	min-height: 42px;
+}
+
+@media (min-width: 1024px) {
+	.su-cols {
+		display: grid;
+		grid-template-columns: 420px minmax(0, 1fr);
+		gap: 32px;
+	}
+
+	/* By hand is long, so the steps stay in view beside it. */
+	.su-cols > :first-child {
+		position: sticky;
+		top: 16px;
+		align-self: start;
+	}
+
+	.su-now {
+		padding-left: 32px;
+		border-left: var(--border-width) solid var(--color-border);
+	}
+}
+
+.su-wait .rn-pulse {
+	color: var(--color-text-teal);
+}
+
+/* A block of commands or a prompt, its copy control in its head. */
+.su-block,
+.su-keybox {
+	min-width: 0;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: 10px;
+	background: var(--color-syntax-background);
+	overflow: hidden;
+}
+
+.su-block-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 46px;
+	padding: 0 8px 0 14px;
+	border-bottom: var(--border-width) solid var(--color-border);
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+}
+
+.su-block-head > :first-child {
+	flex: 1;
+	min-width: 0;
+}
+
+.su-keybox .secret {
+	min-height: 58px;
+	border: 0;
+	border-radius: 0;
+	overflow-wrap: anywhere;
+}
+
+.su-keybox .fwarn {
+	flex: none;
+	margin: 0 6px 0 0;
+}
+
+.su-block pre {
+	margin: 0;
+	padding: 14px;
+	color: var(--color-text-primary);
+	font: 12.5px / 1.65 var(--font-family-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* Tabs inside a card, in the recipe of the console's tab row. */
+.su-tabs {
+	display: flex;
+	gap: 4px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.su-tab {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	height: 44px;
+	margin-bottom: -1px;
+	padding: 0 12px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: var(--color-text-muted);
+	font: var(--font-weight-medium) 13.5px var(--font-family-body);
+	cursor: pointer;
+}
+
+.su-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.su-tab[aria-selected="true"] {
+	border-bottom-color: var(--color-stroke-accent);
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+
+.su-hosts {
+	margin: 0;
+}
+
+.su-hosts .kv dd {
+	overflow-wrap: anywhere;
+}
+
+.su-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 14px;
+	min-height: 36px;
+	font-size: 13px;
+}
+
+@media (max-width: 767px) {
+	.su-data {
+		font-size: 12px;
+	}
+
+	.su-block-head {
+		min-height: 60px;
+	}
+
+	.su-keybox .secret {
+		flex-wrap: wrap;
+		min-height: 128px;
+	}
+
+	.su-keybox .secret > span {
+		flex: 1 1 100%;
+	}
+
+	.su-keybox .secret > .ui-button {
+		width: 100%;
+	}
+}

@@ -189,9 +189,9 @@ test.describe("signed out", () => {
 	});
 
 	// Kills a sign up that never lands, lands a new account anywhere but
-	// onboarding, keeps the session where a script can read it, or sets a cookie
+	// on its setup, keeps the session where a script can read it, or sets a cookie
 	// a script can read.
-	test("a sign up by code lands a new account on onboarding, with the session in an HttpOnly cookie alone", async ({
+	test("a sign up by code lands a new account on its setup, with the session in an HttpOnly cookie alone", async ({
 		page,
 		context,
 	}) => {
@@ -200,7 +200,7 @@ test.describe("signed out", () => {
 		const { code } = await continueWithEmail(page, email);
 		await pasteCode(page, code);
 
-		await expect(page).toHaveURL(/\/console\/onboard\//);
+		await expect(page).toHaveURL("/console/setup");
 		const cookie = (await context.cookies()).find(
 			({ name }) => name === SESSION_COOKIE,
 		);
@@ -269,7 +269,7 @@ test.describe("signed out", () => {
 		});
 		await pasteCode(page, code);
 
-		await expect(page).toHaveURL(/\/console\/onboard\//);
+		await expect(page).toHaveURL("/console/setup");
 		const [{ user }] = answers as [JsonSignedIn];
 		// Chromium names this zone by its older link, Asia/Calcutta.
 		const zone = await page.evaluate(
@@ -372,7 +372,7 @@ test.describe("signed out", () => {
 		await page.goto("/auth/login");
 		const { link } = await continueWithEmail(page, newEmail());
 		await page.goto(link.href);
-		await expect(page).toHaveURL(/\/console\/onboard\//);
+		await expect(page).toHaveURL("/console/setup");
 	});
 
 	// Kills a link sent before this release read as anything but a way back

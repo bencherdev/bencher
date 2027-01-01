@@ -241,6 +241,15 @@ page's own chunks hold (`api.ts`, `apiMessage.ts`, `consent.ts`, `Token`,
 `Selector`): a shared module would leave those chunks for a file of its own, and
 the speed ceilings fail.
 
+The setup page (`src/next/pages/Setup.tsx`) is drawn by `src/next/setup/` at 3
+places: a project's `/setup`, the root of a project with no runs, which `Runs`
+loads it for, and `/console/setup` for an account with no project or for a
+request of `bencher init` that is approved. Its stylesheet is
+text that it adopts (`setup.css?inline`), and it reads the API's enums as the
+words they are (`Plain` in `setup/query.ts`), so no other page loads any of it.
+A server without Bencher Plus sends no `setup_open` with a project, and
+gets By hand alone.
+
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,
 `src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with

@@ -81,6 +81,24 @@ test("a restored opened run reads its reports and loads its rows' code without w
 	await expect.poll(() => fetched("/runs/RunChildren.tsx")).toBeDefined();
 });
 
+// Kills a project whose runs are all older than the window that loads the code
+// of the setup page, which it never draws.
+test("a project with no recent run loads none of the setup's code", async () => {
+	const { api, requests } = fakeApi((url) => ({
+		data: {
+			runs: [],
+			total: url.searchParams.has("start_time") ? 0 : 3,
+		},
+	}));
+	mount(api);
+	await expect
+		.element(page.getByRole("heading", { level: 2, name: "No runs" }))
+		.toBeVisible();
+	expect(requests).toHaveLength(2);
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(fetched("/pages/Setup.tsx")).toBeUndefined();
+});
+
 /** Whether the page has fetched the code that draws a run's alerts. */
 const alertsCodeLoaded = () => fetched("/runs/RunAlerts.tsx") !== undefined;
 

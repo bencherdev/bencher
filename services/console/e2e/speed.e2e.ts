@@ -1000,6 +1000,36 @@ test("a cold load of Keys holds the speed ceilings", async ({ page }) => {
 	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
 });
 
+// Kills a setup page that asks for the steps in more than the round after the
+// shell's, which says whether the reader has any, that names no code in its
+// document, or that shifts as the steps arrive.
+test("a cold load of a project's setup holds the speed ceilings", async ({
+	page,
+}) => {
+	const cost = await coldLoad(page, consolePath(hashbrown.slug, "setup"), () =>
+		expect(page.getByRole("button", { name: "Copy Prompt" })).toBeVisible(),
+	);
+	report("setup cold load", cost);
+	holds(cost, ceilings.setupColdLoad);
+	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+});
+
+// Kills an account's setup that waits for the API to paint, or that asks for
+// more than the reader's projects.
+test("a cold load of an account's setup holds the speed ceilings", async ({
+	page,
+}) => {
+	const cost = await accountColdLoad(
+		page,
+		"/console/setup",
+		[`${RELAY}/v0/console/users/${seed.member.user.uuid}`],
+		() =>
+			expect(page.getByRole("button", { name: "Copy Prompt" })).toBeVisible(),
+	);
+	report("account setup cold load", cost);
+	holds(cost, ceilings.accountSetupColdLoad);
+});
+
 const NO_APP = "This server has no GitHub App";
 
 // Kills a GitHub link that waits on the shell's request, section code the

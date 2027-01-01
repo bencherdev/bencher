@@ -580,7 +580,7 @@ test("on a tablet and a small laptop the Runs list folds, never scrolling sidewa
 	}
 });
 
-const card = () => page.getByRole("region", { name: "Send the first report" });
+const card = () => page.getByRole("region", { name: "Set up Bencher" });
 const BOOTSTRAP = "/v0/console/projects/hashbrown";
 
 /** Watch for the zero state or a zero count; the returned call says whether either was ever drawn. */
@@ -603,10 +603,10 @@ const watchNoRuns = () => {
 };
 
 // Kills a project that never ran drawn as an empty list, or as "No runs" while
-// Runs asks whether it ever ran, a card that never notices the first run, and
-// a card that gives way to anything but the list with that run on top, or that
+// Runs asks whether it ever ran, a setup page that never notices the first run, and
+// one that gives way to anything but the list with that run on top, or that
 // waits for the run's results or draws it without its status.
-test("a project that never ran draws the setup card at the root, which gives way to the list once a runner job's run is queued", async () => {
+test("a project that never ran draws the setup page at the root, which gives way to the list once a runner job's run is queued", async () => {
 	vi.useFakeTimers({
 		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
 		shouldAdvanceTime: true,
@@ -641,7 +641,7 @@ test("a project that never ran draws the setup card at the root, which gives way
 	expect(noRuns()).toBe(false);
 });
 
-// Kills the setup card drawn for a project whose runs all predate the
+// Kills the setup page drawn for a project whose runs all predate the
 // window, and a Show all time that asks again for what the check already read.
 test("a project whose runs predate the window says No runs, and Show all time lists them from the check", async () => {
 	const { api, requests } = fakeApi((url) =>
@@ -676,7 +676,7 @@ test("a failed check for whether the project ever ran says No runs", async () =>
 	expect(card().query()).toBeNull();
 });
 
-// Kills a filtered search that matches nothing drawn as the setup card.
+// Kills a filtered search that matches nothing drawn as the setup page.
 test("a search that matches nothing in a project that never ran says No runs", async () => {
 	const { api, requests } = fakeApi(() => answered([], 0));
 	mount(api, client(), "/hashbrown?alerts=active");
