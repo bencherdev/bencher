@@ -636,9 +636,11 @@ async fn a_profile_goes_before_the_queue_of_its_tier() {
     }
 }
 
-/// A claim that waited for the database while the job's wait ended sends no profile.
+/// A claim that waited for the database while the job's wait ended sends no profile, and completes the
+/// job instead.
 ///
-/// Kills: a claim that reads its clock before it has the lock.
+/// Kills: a claim that ignores the end of the wait, and one that reads its clock before it has the
+/// lock.
 #[tokio::test]
 async fn a_claim_held_past_the_wait_sends_no_profile() {
     let lab = Lab::with_poll_tick("profile-held-claim", std::time::Duration::from_millis(20)).await;
@@ -984,22 +986,6 @@ async fn a_long_queue_leaves_less_time_for_the_profile() {
                 .await;
         }
     }
-}
-
-/// A runner that takes profiles and claims only once the wait ended completes the job instead.
-///
-/// Kills: a claim that ignores the end of the wait.
-#[tokio::test]
-async fn a_claim_after_the_wait_completes_the_job() {
-    let lab = Lab::new("profile-late-claim").await;
-    let job = lab.job(Job::plus().profile(true));
-    let mut runner = profiler(&lab, "Runner").await;
-    runner.measure(&[1.0]).await;
-    lab.advance(LONGEST_WAIT);
-
-    assert!(runner.poll().await.is_none(), "too late for a profile");
-    lab.assert_measured(job, &[1.0], Some(MissingProfileReason::NoRunner.into()))
-        .await;
 }
 
 /// The server's own task completes a job no runner asks about, and stops at the shutdown.

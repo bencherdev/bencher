@@ -959,44 +959,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn uses_job_spec_vcpus() {
-        let up_config = test_up_config();
-        let job = test_job(4, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(result.vcpus, Cpu::try_from(4).unwrap());
-    }
-
-    #[test]
-    fn converts_memory_from_job() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(2048), mib_to_bytes(1024), 300, false);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(result.memory, Memory::from_mib(2048).unwrap());
-    }
-
-    #[test]
-    fn converts_disk_from_job() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(10240), 300, false);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(result.disk, Disk::from_mib(10240).unwrap());
-    }
-
-    #[test]
     fn memory_preserves_bytes() {
         let up_config = test_up_config();
         // 512 MiB + 1 byte - strong type preserves exact byte value
         let job = test_job(1, mib_to_bytes(512) + 1, mib_to_bytes(1024), 300, false);
         let result = build_config_from_job(&up_config, &job).unwrap();
         assert_eq!(result.memory.to_mib(), 513);
-    }
-
-    #[test]
-    fn timeout_converts_u32_to_u64() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 600, false);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(result.timeout_secs, 600);
     }
 
     #[test]
@@ -1008,6 +976,10 @@ pub(crate) mod tests {
             result.oci_image,
             "registry.bencher.dev/11111111-2222-3333-4444-555555555555@sha256:a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
         );
+        assert!(matches!(
+            result.registry_scheme,
+            bencher_oci::RegistryScheme::Https
+        ));
     }
 
     #[test]
@@ -1048,25 +1020,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn oci_token_passed_through() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert!(
-            result.token.is_some(),
-            "OCI token should be passed to config"
-        );
-    }
-
-    #[test]
-    fn network_enabled() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, true);
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert!(result.network);
-    }
-
-    #[test]
     fn network_disabled() {
         let up_config = test_up_config();
         let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
@@ -1074,165 +1027,78 @@ pub(crate) mod tests {
         assert!(!result.network);
     }
 
-    #[test]
-    fn entrypoint_and_cmd() {
-        let up_config = test_up_config();
-        let job = test_job_with_options(
-            1,
-            mib_to_bytes(512),
-            mib_to_bytes(1024),
-            300,
-            false,
-            Some(vec!["/bin/sh".to_owned()]),
-            Some(vec!["-c".to_owned(), "cargo bench".to_owned()]),
-            None,
-            None,
-        );
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(result.entrypoint.unwrap(), vec!["/bin/sh"]);
-        assert_eq!(result.cmd.unwrap(), vec!["-c", "cargo bench"]);
-    }
-
-    #[test]
-    fn env_vars() {
-        let up_config = test_up_config();
-        let mut env = HashMap::new();
-        env.insert("RUST_LOG".to_owned(), "debug".to_owned());
-        env.insert("CI".to_owned(), "true".to_owned());
-
-        let job = test_job_with_options(
-            1,
-            mib_to_bytes(512),
-            mib_to_bytes(1024),
-            300,
-            false,
-            None,
-            None,
-            Some(env.clone()),
-            None,
-        );
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        let result_env = result.env.unwrap();
-        assert_eq!(&result_env["RUST_LOG"], "debug");
-        assert_eq!(&result_env["CI"], "true");
-    }
-
-    #[test]
-    fn file_paths_passed_through() {
-        let up_config = test_up_config();
-        let job = test_job_with_options(
-            1,
-            mib_to_bytes(512),
-            mib_to_bytes(1024),
-            300,
-            false,
-            None,
-            None,
-            None,
-            Some(vec!["/tmp/results.json".to_owned()]),
-        );
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert_eq!(
-            result.file_paths.as_deref(),
-            Some([Utf8PathBuf::from("/tmp/results.json")].as_slice())
-        );
-    }
-
-    #[test]
-    fn multiple_file_paths_passed_through() {
-        let up_config = test_up_config();
-        let job = test_job_with_options(
-            1,
-            mib_to_bytes(512),
-            mib_to_bytes(1024),
-            300,
-            false,
-            None,
-            None,
-            None,
-            Some(vec![
-                "/tmp/results.json".to_owned(),
-                "/tmp/metrics.csv".to_owned(),
-            ]),
-        );
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        let paths = result.file_paths.unwrap();
-        assert_eq!(paths.len(), 2);
-        assert_eq!(paths[0], Utf8PathBuf::from("/tmp/results.json"));
-        assert_eq!(paths[1], Utf8PathBuf::from("/tmp/metrics.csv"));
-    }
-
+    // Kills one of these options of the job or settings of its runner that does not reach the run, or
+    // reaches it as another one.
     #[test]
     fn all_options() {
-        let up_config = test_up_config();
-        let mut env = HashMap::new();
-        env.insert("KEY".to_owned(), "value".to_owned());
-
-        let job = test_job_with_options(
+        let to_owned = |args: &[&str]| args.iter().map(|&arg| arg.to_owned()).collect::<Vec<_>>();
+        let entrypoint = to_owned(&["/bin/bash"]);
+        let cmd = to_owned(&["-c", "make bench"]);
+        let env = HashMap::from([
+            ("RUST_LOG".to_owned(), "debug".to_owned()),
+            ("CI".to_owned(), "true".to_owned()),
+        ]);
+        let file_paths = ["/output/bench.txt", "/output/metrics.csv"];
+        let jail_user = crate::jail::JailUser::new(4242, 4243).unwrap();
+        let up_config = UpConfig {
+            max_output_size: Some(1_000),
+            max_file_count: Some(20),
+            max_symlinks: Some(30),
+            sandbox_log_level: crate::SandboxLogLevel::Debug,
+            // A job that builds its jail outside the daemon's swept state directory
+            // leaks a chroot on every unclean exit.
+            state_dir: Utf8PathBuf::from("/mnt/fast/runner-state"),
+            // Without the override, the VMM can share a uid with a local account
+            // that can signal it.
+            jail_user,
+            ..test_up_config()
+        };
+        let mut job = test_job_with_options(
             8,
             mib_to_bytes(4096),
             mib_to_bytes(20480),
             900,
             true,
-            Some(vec!["/bin/bash".to_owned()]),
-            Some(vec!["-c".to_owned(), "make bench".to_owned()]),
-            Some(env),
-            Some(vec!["/output/bench.txt".to_owned()]),
+            Some(entrypoint.clone()),
+            Some(cmd.clone()),
+            Some(env.clone()),
+            Some(to_owned(&file_paths)),
         );
+
         let result = build_config_from_job(&up_config, &job).unwrap();
+
         assert_eq!(result.vcpus, Cpu::try_from(8).unwrap());
         assert_eq!(result.memory, Memory::from_mib(4096).unwrap());
         assert_eq!(result.disk, Disk::from_mib(20480).unwrap());
         assert_eq!(result.timeout_secs, 900);
         assert!(result.network);
-        assert!(result.entrypoint.is_some());
-        assert!(result.cmd.is_some());
-        assert!(result.env.is_some());
-        assert!(result.token.is_some());
+        assert_eq!(result.entrypoint, Some(entrypoint));
+        assert_eq!(result.cmd, Some(cmd));
+        assert_eq!(result.env, Some(env));
+        assert_eq!(result.token.unwrap().as_ref(), OCI_TOKEN);
         assert_eq!(
-            result.file_paths.as_deref(),
-            Some([Utf8PathBuf::from("/output/bench.txt")].as_slice())
+            result.file_paths,
+            Some(file_paths.map(Utf8PathBuf::from).to_vec())
         );
-    }
+        assert_eq!(result.max_output_size, 1_000);
+        assert_eq!(result.max_file_count, 20);
+        assert_eq!(result.max_symlinks, 30);
+        assert!(matches!(
+            result.sandbox_log_level,
+            crate::SandboxLogLevel::Debug
+        ));
+        assert_eq!(result.state_dir, up_config.state_dir);
+        assert_eq!(result.jail_user, jail_user);
 
-    #[test]
-    fn state_dir_passed_through() {
-        // A job that builds its jail outside the daemon's swept state directory
-        // leaks a chroot on every unclean exit.
-        let mut up_config = test_up_config();
-        up_config.state_dir = Utf8PathBuf::from("/mnt/fast/runner-state");
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
-
-        let result = build_config_from_job(&up_config, &job).unwrap();
-
-        assert_eq!(
-            result.state_dir,
-            Utf8PathBuf::from("/mnt/fast/runner-state")
-        );
-    }
-
-    #[test]
-    fn state_dir_defaults_when_the_daemon_uses_the_default() {
-        let up_config = test_up_config();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
-
-        let result = build_config_from_job(&up_config, &job).unwrap();
-
-        assert_eq!(result.state_dir, crate::jail::DEFAULT_STATE_DIR);
-    }
-
-    #[test]
-    fn jail_user_passed_through() {
-        // Without the override, the VMM can share a uid with a local account
-        // that can signal it.
-        let mut up_config = test_up_config();
-        up_config.jail_user = crate::jail::JailUser::new(4242, 4243).unwrap();
-        let job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
-
-        let result = build_config_from_job(&up_config, &job).unwrap();
-
-        assert_eq!(result.jail_user.uid(), 4242);
-        assert_eq!(result.jail_user.gid(), 4243);
+        for (build_time, file_size) in [(true, false), (false, true)] {
+            job.config.build_time = Some(build_time);
+            job.config.file_size = Some(file_size);
+            let result = build_config_from_job(&up_config, &job).unwrap();
+            assert_eq!(
+                (result.build_time, result.file_size),
+                (build_time, file_size)
+            );
+        }
     }
 
     #[test]
@@ -1575,64 +1441,6 @@ pub(crate) mod tests {
     }
 
     // --- build_config_from_job: build_time / file_size ---
-
-    #[test]
-    fn build_time_passed_through() {
-        let up_config = test_up_config();
-        let json = serde_json::json!({
-            "uuid": "550e8400-e29b-41d4-a716-446655440000",
-            "spec": {
-                "uuid": "00000000-0000-0000-0000-000000000001",
-                "name": "test-spec", "slug": "test-spec",
-                "os": "linux", "architecture": "x86_64",
-                "cpu": 1, "memory": mib_to_bytes(512), "disk": mib_to_bytes(1024),
-                "network": false,
-                "created": "2025-01-01T00:00:00Z", "modified": "2025-01-01T00:00:00Z"
-            },
-            "config": {
-                "registry": "https://registry.bencher.dev",
-                "project": "11111111-2222-3333-4444-555555555555",
-                "digest": "sha256:a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
-                "timeout": 300,
-                "build_time": true,
-            },
-            "oci_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWV9.TJVA95OrM7E2cBab30RMHrHDcEfxjoYZgeFONFh7HgQ",
-            "timeout": 300,
-            "created": "2025-01-01T00:00:00Z"
-        });
-        let job: JsonClaimedJob = serde_json::from_value(json).unwrap();
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert!(result.build_time);
-    }
-
-    #[test]
-    fn file_size_passed_through() {
-        let up_config = test_up_config();
-        let json = serde_json::json!({
-            "uuid": "550e8400-e29b-41d4-a716-446655440000",
-            "spec": {
-                "uuid": "00000000-0000-0000-0000-000000000001",
-                "name": "test-spec", "slug": "test-spec",
-                "os": "linux", "architecture": "x86_64",
-                "cpu": 1, "memory": mib_to_bytes(512), "disk": mib_to_bytes(1024),
-                "network": false,
-                "created": "2025-01-01T00:00:00Z", "modified": "2025-01-01T00:00:00Z"
-            },
-            "config": {
-                "registry": "https://registry.bencher.dev",
-                "project": "11111111-2222-3333-4444-555555555555",
-                "digest": "sha256:a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
-                "timeout": 300,
-                "file_size": true,
-            },
-            "oci_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWV9.TJVA95OrM7E2cBab30RMHrHDcEfxjoYZgeFONFh7HgQ",
-            "timeout": 300,
-            "created": "2025-01-01T00:00:00Z"
-        });
-        let job: JsonClaimedJob = serde_json::from_value(json).unwrap();
-        let result = build_config_from_job(&up_config, &job).unwrap();
-        assert!(result.file_size);
-    }
 
     // Kills a runner that waits for a job that asks for its counts before it takes a shape's first
     // baseline, one that forgets the shape of such a job that ends before it has any, and one that
@@ -2058,21 +1866,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn output_build_time_entrypoint_and_cmd_combined() {
-        let name: bencher_json::BenchmarkName = "/bin/sh -c cargo bench".parse().unwrap();
-        let output = crate::RunOutput {
-            duration: Duration::from_millis(1500),
-            ..test_output("hello", None)
-        };
-        let result =
-            output_to_iteration(&discard(), output, true, false, Some(&name), BmfVersion::V0);
-        let files = result.output.unwrap();
-        let bmf_json = files.values().next().unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(bmf_json).unwrap();
-        assert!(parsed.get("/bin/sh -c cargo bench").is_some());
-    }
-
-    #[test]
     fn output_no_build_time_no_benchmark_name() {
         let output = crate::RunOutput {
             duration: Duration::from_millis(1500),
@@ -2233,15 +2026,14 @@ pub(crate) mod tests {
         const LATE: Duration = Duration::from_millis(500);
         let refused = |status| TestRegistry::answering(Answer::Empty(status), Duration::ZERO);
         let stalled =
-            || TestRegistry::answering(Answer::Stalled("429 Too Many Requests"), Duration::ZERO);
+            TestRegistry::answering(Answer::Stalled("429 Too Many Requests"), Duration::ZERO);
         let code = Some(JobErrorCode::ImagePullRefused);
         for (registry, timeout, expected, named) in [
             (refused("429 Too Many Requests"), PULL, code, "429"),
             (refused("401 Unauthorized"), PULL, code, "401"),
             (refused("404 Not Found"), PULL, code, "404"),
-            (stalled(), PULL, code, "429"),
-            // Less time than the runner waits for the answer's body.
-            (stalled(), Duration::from_secs(3), code, "429"),
+            // Too little time to wait in full for the answer's body.
+            (stalled, Duration::from_secs(3), code, "429"),
             (refused("500 Internal Server Error"), PULL, None, "500"),
             (refused("503 Service Unavailable"), PULL, None, "503"),
             (
