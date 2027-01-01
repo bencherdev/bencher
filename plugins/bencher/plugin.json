@@ -81,7 +81,7 @@
         }
       },
       "publication": {
-        "release_notes": "Set a repository up with `bencher init`, with no API key in GitHub Actions."
+        "release_notes": "New since the last version: Ask \"Set up Bencher for this repository.\" in Codex. It runs `bencher init`, you approve in your browser, and it opens a pull request with the benchmark image and the CI workflows. GitHub Actions signs in with no API key, and there are steps for GitLab CI/CD, other CI systems, and forks. New tools search and read the Bencher docs, list, view, and update changepoints, and create and update plots. `query_perf` now draws its result as an interactive plot in the chat, so `perf_image` is gone, and reports hold what `view_metric` returned. `submit_run` now always needs a sign-in."
       }
     }
   }
