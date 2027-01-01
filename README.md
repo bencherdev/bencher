@@ -459,7 +459,7 @@ Otherwise, it will default to using the latest CLI version.
 ```yaml
 - uses: bencherdev/bencher@main
   with:
-    version: 0.6.24
+    version: 0.6.25
 ```
 
 Specify an exact version if using [Bencher _Self-Hosted_](https://bencher.dev/docs/concepts/bencher-self-hosted/).
