@@ -247,16 +247,14 @@ const write = async (client, file, body) => {
 	await writeFile(join(client, file), body);
 };
 
+const SKILLS = ".well-known/agent-skills/";
 /** The Agent Skills index, at its path and at its first version's. */
-const SKILLS_INDEXES = [
-	".well-known/agent-skills/index.json",
-	".well-known/skills/index.json",
-];
+const SKILLS_INDEXES = [`${SKILLS}index.json`, ".well-known/skills/index.json"];
 const FEED = "/changelog.atom";
 
 /**
- * Write the discovery files: the Bencher plugin's skills as archives and
- * their index, the changelog's Atom feed, and on Bencher Cloud the AI Catalog
+ * Write the discovery files: the Bencher plugin's skills as archives, each of
+ * their files, and their index, the changelog's Atom feed, and on Bencher Cloud the AI Catalog
  * with the MCP server card and the headers. Each one's line in `/llms.txt` is
  * returned, with the API catalog's, which a server route answers.
  *
@@ -293,8 +291,12 @@ const writeDiscovery = async ({ client, root, site, origin, pages, metas }) => {
 		const skill = files.find((file) => file.name === "SKILL.md");
 		const { name, description } = skillFrontmatter(String(skill?.data ?? ""));
 		const archive = skillArchive(files);
-		const served = `.well-known/agent-skills/${name}.tar.gz`;
+		const served = `${SKILLS}${name}.tar.gz`;
 		await write(client, served, archive);
+		// Beside each other, so the links between them work for an agent that reads one.
+		for (const file of files) {
+			await write(client, `${SKILLS}${name}/${file.name}`, file.data);
+		}
 		skills.push({ name, description, url: `/${served}`, archive });
 	}
 	const index = `${JSON.stringify(skillsIndex(skills), null, "\t")}\n`;
@@ -306,6 +308,11 @@ const writeDiscovery = async ({ client, root, site, origin, pages, metas }) => {
 			label: "Skills",
 			path: `/${SKILLS_INDEXES[0]}`,
 			about: "the Bencher plugin's skills",
+		},
+		{
+			label: "Set up a repository",
+			path: `/${SKILLS}bencher/setup.md`,
+			about: "each step, for an agent with a shell",
 		},
 		{
 			label: "API catalog",

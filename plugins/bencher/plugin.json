@@ -21,9 +21,9 @@
         "privacyPolicyURL": "https://bencher.dev/legal/privacy/",
         "termsOfServiceURL": "https://bencher.dev/legal/terms-of-use/",
         "defaultPrompt": [
+          "Set up Bencher for this repository.",
           "Run my benchmarks on Bencher bare metal and show me the results.",
-          "Compare my branch to main on Bencher bare metal and flag regressions.",
-          "Run my benchmarks on Bencher bare metal in GitHub Actions on every pull request."
+          "Compare my branch to main on Bencher bare metal and flag regressions."
         ],
         "brandColor": "#ed6704",
         "brandColorDark": "#ed6704",
@@ -81,7 +81,7 @@
         }
       },
       "publication": {
-        "release_notes": "Initial release with the Bencher MCP tools and the Bencher skill."
+        "release_notes": "Set a repository up with `bencher init`, with no API key in GitHub Actions."
       }
     }
   }

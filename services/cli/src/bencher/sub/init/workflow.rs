@@ -405,6 +405,16 @@ mod tests {
     #[cfg(unix)]
     use crate::bencher::sub::init::test_checkout::{beside, stand_ins};
 
+    macro_rules! skill_file {
+        ($file:literal) => {
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../plugins/bencher/skills/bencher/",
+                $file
+            ))
+        };
+    }
+
     const SETUP_URL: &str = "https://bencher.dev/console/projects/widgets/setup?from=cli#key";
     const SKILL: &str = "https://bencher.dev/.well-known/agent-skills/bencher/";
     const RUN: &str = "0b6f3f0e-6d0f-4a7e-8d3e-0a2b4c6d8e01";
@@ -540,6 +550,124 @@ mod tests {
                 is_needed || docs(facts, true) == docs(facts, false),
                 "{facts:?}"
             );
+        }
+    }
+
+    /// The files of the skill that a setup follows.
+    const FILES: [(&str, &str); 5] = [
+        ("setup.md", skill_file!("setup.md")),
+        ("setup-ci-runner.md", skill_file!("setup-ci-runner.md")),
+        ("setup-fork.md", skill_file!("setup-fork.md")),
+        ("setup-gitlab.md", skill_file!("setup-gitlab.md")),
+        ("setup-other-ci.md", skill_file!("setup-other-ci.md")),
+    ];
+
+    /// The numbers behind each `step` or `steps` of a text, such as `steps 7 and 8` or `steps 1 to 6`,
+    /// with the word before them, and the 2 words after them.
+    fn numbers(text: &str) -> Vec<(&str, Vec<u32>, [&str; 2])> {
+        let words = text.split_whitespace().collect::<Vec<_>>();
+        let word = |at: usize| words.get(at).copied().unwrap_or_default();
+        let number =
+            |at: usize| -> Option<u32> { word(at).trim_end_matches(['.', ',']).parse().ok() };
+        (0..words.len())
+            .filter(|at| ["step", "steps"].contains(&word(*at)))
+            .filter_map(|at| {
+                let first = number(at + 1)?;
+                let (steps, last) = match (word(at + 2), number(at + 3)) {
+                    ("and", Some(second)) => (vec![first, second], at + 3),
+                    ("to", Some(end)) => ((first..=end).collect(), at + 3),
+                    _ => (vec![first], at + 1),
+                };
+                let before = at.checked_sub(1).map_or("", word);
+                Some((before, steps, [word(last + 1), word(last + 2)]))
+            })
+            .collect()
+    }
+
+    /// Whether the file has the step: as a heading of its own, or because it says to do the one of
+    /// `setup.md`.
+    fn has_step(file: &str, number: u32) -> bool {
+        let text = |name: &str| FILES.iter().find(|(file, _)| *file == name).unwrap().1;
+        let is_heading = |text: &str| text.contains(&format!("\n## {number}. "));
+        let is_done_there = numbers(text(file)).iter().any(|(before, steps, after)| {
+            before.eq_ignore_ascii_case("do")
+                && steps.contains(&number)
+                && after.join(" ").starts_with("of setup.md")
+        });
+        is_heading(text(file)) || (is_done_there && is_heading(text("setup.md")))
+    }
+
+    // Kills an agent that is sent to a file that nobody serves, or to a step that it does not have.
+    #[test]
+    fn each_file_has_the_steps_that_an_action_names() {
+        assert_eq!(
+            numbers("Do steps 1 to 3 of setup.md, and its steps 7 and 8."),
+            [
+                ("Do", vec![1, 2, 3], ["of", "setup.md,"]),
+                ("its", vec![7, 8], ["", ""])
+            ]
+        );
+        assert!(!has_step("setup.md", 10));
+        let answers = [
+            None,
+            Some(progress(&[
+                (
+                    "baseline",
+                    json!({ "state": "failed", "error": "job_failed" }),
+                ),
+                (
+                    "pull_request",
+                    json!({ "state": "failed", "reason": "no_results" }),
+                ),
+            ])),
+            Some(progress(&[
+                ("baseline", done("20", &run(Some(6)))),
+                ("pull_request", done("10", &run(Some(7)))),
+                (
+                    "checked",
+                    json!({ "state": "todo", "reason": "not_compared" }),
+                ),
+            ])),
+        ];
+        let mut seen = Vec::new();
+        for facts in each_setup() {
+            for has_docker in [true, false] {
+                for answer in &answers {
+                    let url = SETUP_URL.parse().unwrap();
+                    let workflow = Workflow::new(facts, has_docker, url, answer.as_ref());
+                    let docs = workflow.docs().to_string();
+                    let own = docs.strip_prefix(SKILL).unwrap();
+                    assert!(FILES.iter().any(|(file, _)| *file == own), "{docs}");
+                    for action in [
+                        workflow.baseline(),
+                        workflow.pull_request(),
+                        workflow.checked(),
+                    ] {
+                        // The one that names another file goes on with its steps
+                        let (first, other) = action
+                            .split_once("If GitHub refuses the push")
+                            .unwrap_or((&action, ""));
+                        for (file, words) in [(own, first), ("setup-fork.md", other)] {
+                            assert_eq!(words.matches(SKILL).count(), words.matches(file).count());
+                            for (_, steps, _) in numbers(words) {
+                                for step in steps {
+                                    assert!(has_step(file, step), "{file} {step}: {action}");
+                                    seen.push((file.to_owned(), step));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (file, step) in [
+            ("setup.md", 6),
+            ("setup-ci-runner.md", 6),
+            ("setup-fork.md", 7),
+            ("setup-gitlab.md", 8),
+            ("setup-other-ci.md", 3),
+        ] {
+            assert!(seen.contains(&(file.to_owned(), step)), "{file} {step}");
         }
     }
 

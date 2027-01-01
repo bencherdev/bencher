@@ -88,6 +88,78 @@ const jsonModels = (code: string): Model[] =>
 				: [];
 		});
 
+/** Each job of each CI sample, and whether GitHub gives it an OIDC token: by the job's own permissions, or else by the workflow's. */
+const ciJobs = samples
+	.filter(({ language }) => /^ya?ml$/.test(language))
+	.flatMap(({ file, code }) => {
+		const asks = (text: string) =>
+			/^ *id-token: *write\b|^ *permissions: *write-all\b/m.test(text);
+		const [head = "", jobs] = code.split(/^jobs:\n/m);
+		return (
+			jobs?.split(/^(?= {2}[\w-]+:\s*$)/m) ?? code.split(/^(?=[.\w-]+:\s*$)/m)
+		).map((job) => ({
+			file,
+			job,
+			signsIn:
+				asks(job) ||
+				(jobs !== undefined && !/^ {4}permissions:/m.test(job) && asks(head)),
+		}));
+	});
+
+/** The commands that a job's steps run, each as its words. */
+const commandsOf = (job: string) =>
+	[
+		...job.matchAll(
+			/^( *)(?:- )?run: *(?:[|>][-+]?\n((?:(?:\1 +.*)?\n)+)|(.+)$)/gm,
+		),
+	]
+		.map(([, , block, line]) => block ?? line ?? "")
+		.join("\n")
+		.replaceAll(/\\\n\s*/g, "")
+		.split(/\n|&&|\|\|?|;/)
+		.map((command) => command.trim())
+		.filter((command) => command !== "" && !command.startsWith("#"))
+		.map((command) => command.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? []);
+
+/** The options of `bencher run` that take no value, in the samples of a job with a token of GitHub's. */
+const SWITCHES = new Set([
+	"--detach",
+	"--error-on-alert",
+	"--quiet",
+	"--start-point-reset",
+]);
+/** Whether a command runs a program of the repository. A run with `--image` takes its command to Bare Metal. */
+const runsCode = ([program = "", ...words]: readonly string[]) => {
+	if (program !== "bencher") {
+		return !/^(?:docker|gh|jq)$/.test(program);
+	}
+	const [sub, ...options] = words;
+	return (
+		sub === "run" &&
+		!options.includes("--image") &&
+		options.some(
+			(word, at) =>
+				word === "--build-time" ||
+				(!word.startsWith("--") &&
+					(at === 0 ||
+						SWITCHES.has(options[at - 1] ?? "") ||
+						!options[at - 1]?.startsWith("--"))),
+		)
+	);
+};
+
+/** What a job's steps run of the repository's code: each command, and each action other than GitHub's own and Bencher's. */
+const codeOf = (job: string) => [
+	...commandsOf(job)
+		.filter(runsCode)
+		.map((words) => words.join(" ")),
+	...[...job.matchAll(/^ *(?:- )?uses: *(.+)$/gm)]
+		.map(([, action = ""]) => action)
+		.filter(
+			(action) => !/^(?:actions\/[\w-]+|bencherdev\/bencher)@/.test(action),
+		),
+];
+
 /** The sample that checks a fall of the throughput with a threshold on latency. */
 const LATENCY_FOR_THROUGHPUT = "plot-formulas/latency-threshold-code.mdx";
 
@@ -421,14 +493,22 @@ describe("the samples a reader copies", () => {
 				conditions.every((condition) => SAME_REPOSITORY.test(condition))
 			);
 		};
+		/** A job that needs a guarded one: GitHub skips it with the job that it waits for. */
+		const waitsForGuarded = (job: string, jobs: string[]) => {
+			const [, needed] = /^ {4}needs: ([\w-]+)$/m.exec(job) ?? [];
+			return jobs.some(
+				(other) => other.startsWith(`  ${needed}:\n`) && guarded(other),
+			);
+		};
 		const uses = samples
 			.filter(({ language }) => /^ya?ml$/.test(language))
 			.flatMap(({ file, code }) =>
-				jobsOf(code).flatMap((job) =>
+				jobsOf(code).flatMap((job, _, jobs) =>
 					[...job.matchAll(NAME)].map(({ 0: name, index }) => ({
 						file,
 						apart:
 							guarded(job) ||
+							waitsForGuarded(job, jobs) ||
 							PREFIX.test(job.slice(0, index)) ||
 							// CircleCI itself names a fork's branch `pull/<number>`.
 							name.includes("CIRCLE_BRANCH"),
@@ -475,23 +555,61 @@ describe("the samples a reader copies", () => {
 		).toEqual([]);
 	});
 
-	// Kills a CI job that sends results with no credential named, so its reader guesses the flag.
+	// Kills a CI job that sends results with no credential, so its reader guesses the flag: a key,
+	// or in GitHub Actions the job's own OIDC token.
 	// A skill names the key in its text, not in its samples.
-	test("name the API key in each CI job that runs `bencher run`", () => {
+	test("give each CI job that runs `bencher run` a key or `id-token: write`", () => {
+		const sends = ciJobs.filter(({ job }) => /\bbencher run\b/.test(job));
+		expect(sends.length).toBeGreaterThan(20);
 		expect(
-			samples
+			sends
 				.filter(
-					({ file, language, code }) =>
-						/^ya?ml$/.test(language) &&
-						/\bbencher run\b/.test(code) &&
+					({ file, job, signsIn }) =>
+						!signsIn &&
 						!/--key\b|BENCHER_API_KEY/.test(
 							file.startsWith("plugins/")
 								? readFileSync(new URL(file, REPO), "utf8")
-								: code,
+								: job,
 						),
 				)
 				.map(({ file }) => file),
 		).toEqual([]);
+	});
+
+	// Kills a job that lets the repository's own code ask GitHub for a token: one that has the
+	// permission and runs anything outside of `docker build` and of Bare Metal, or an action that
+	// is neither GitHub's own nor Bencher's.
+	test("run none of the repository's code in a job with `id-token: write`", () => {
+		const signedIn = ciJobs.filter(({ signsIn }) => signsIn);
+		expect(signedIn.length).toBeGreaterThan(3);
+		expect(
+			signedIn.flatMap(({ file, job }) =>
+				codeOf(job).map((code) => `${file}: ${code}`),
+			),
+		).toEqual([]);
+		// The rule sees each kind of step that it is there for, also with another step after it.
+		const last =
+			"      - uses: actions/checkout@v6\n      - run: docker build .\n";
+		expect(codeOf(last)).toEqual([]);
+		for (const [step, code] of [
+			["run: cargo bench > out.txt", "cargo bench > out.txt"],
+			["run: docker build . && npm run bench", "npm run bench"],
+			[
+				'run: bencher run --project widgets --error-on-alert "cargo bench"',
+				'bencher run --project widgets --error-on-alert "cargo bench"',
+			],
+			[
+				"run: bencher run --project widgets --build-time make",
+				"bencher run --project widgets --build-time make",
+			],
+			["run: gh pr view 1 | python3 read.py", "python3 read.py"],
+			["run: |\n          npm ci\n          docker push widgets", "npm ci"],
+			["name: Build\n        run: |\n          npm ci", "npm ci"],
+			["uses: ./.github/actions/setup", "./.github/actions/setup"],
+			["uses: widgets/setup@v1", "widgets/setup@v1"],
+		]) {
+			expect(codeOf(`      - ${step}\n${last}`), step).toEqual([code]);
+		}
 	});
 
 	// Kills a command behind `--image` that the image's own entrypoint takes as its arguments.
@@ -503,5 +621,331 @@ describe("the samples a reader copies", () => {
 				)
 				.map(({ file }) => file),
 		).toEqual([]);
+	});
+});
+
+const SKILL = "plugins/bencher/skills/bencher/";
+/** The words that an agent may read before its first command, as `wc -w` counts them. */
+const STEPS: Record<string, number> = {
+	"setup.md": 1800,
+	"setup-ci-runner.md": 900,
+	"setup-fork.md": 900,
+	"setup-gitlab.md": 900,
+	"setup-other-ci.md": 900,
+};
+const skillFiles = new Map(
+	pages
+		.filter(({ file }) => file.startsWith(SKILL))
+		.map(({ file, text }) => [file.slice(SKILL.length), text]),
+);
+const skillText = (file: string) => {
+	const text = skillFiles.get(file);
+	if (text === undefined) {
+		throw new Error(`The skill has no ${file}`);
+	}
+	return text;
+};
+/** The code blocks of a skill's file. */
+const blocks = (file: string) =>
+	samples.filter((sample) => sample.file === `${SKILL}${file}`);
+/** The address of each heading of a Markdown file. */
+const anchorsOf = (text: string) =>
+	new Set(
+		[...text.replaceAll(/^```[\s\S]*?^```/gm, "").matchAll(/^#+ (.+)$/gm)].map(
+			([, heading = ""]) =>
+				heading
+					.toLowerCase()
+					.replaceAll(/[^\w\s-]/g, "")
+					.replaceAll(/\s/g, "-"),
+		),
+	);
+
+describe("the steps of a setup", () => {
+	// Kills an image that holds a secret of the checkout, which a push would then publish.
+	test("keep the files that can hold a secret out of the image", () => {
+		for (const file of ["setup.md", "bare-metal.md"]) {
+			expect(skillText(file), file).toMatch(
+				/dockerignore`[^\n]*(?:\n[^\n]+)?`\*\*\/\.env\*`,? and `\*\*\/\.npmrc`/,
+			);
+		}
+	});
+
+	// Kills a job with the key that a fork's pull request can change and start.
+	test("run no job with a key for a pull request from a fork", () => {
+		expect(skillText("setup-other-ci.md")).toContain(
+			"It never runs for a fork, whose code could read the key.",
+		);
+	});
+
+	// Kills a file that grows until an agent loses its place in it.
+	test("stay short", () => {
+		for (const [file, limit] of Object.entries(STEPS)) {
+			const words = skillText(file).split(/\s+/).filter(Boolean).length;
+			expect(words, file).toBeLessThanOrEqual(limit);
+			expect(words, file).toBeGreaterThan(400);
+		}
+	});
+
+	// Kills a link of the skill to a file or a heading that is not there.
+	test("link to files and headings that exist", () => {
+		let links = 0;
+		for (const [file, text] of skillFiles) {
+			for (const [, target = "", anchor] of text.matchAll(
+				/\]\((?:\.\/([\w-]+\.md))?(?:#([\w-]+))?\)/g,
+			)) {
+				links += 1;
+				const linked = skillText(target || file);
+				if (anchor) {
+					expect([...anchorsOf(linked)], `${file}: ${target}`).toContain(
+						anchor,
+					);
+				}
+			}
+		}
+		expect(links).toBeGreaterThan(30);
+	});
+
+	/** The flags of the `bencher run` in a block, without those that `but` names, whose values are the run's own. */
+	const flagsOf = (code: string, but: readonly string[]) => {
+		const [, run = ""] =
+			/\bbencher run\b((?:.*\\\n)*.*)/.exec(code.replace(/^#.*\n/gm, "")) ?? [];
+		const words = run
+			.replaceAll(/\\\n\s*/g, "")
+			.trim()
+			.split(/ (?=--)/)
+			.map((flag) => flag.trim())
+			.filter((flag) => !but.includes(flag.split(" ")[0] ?? ""));
+		expect(words.length).toBeGreaterThan(8);
+		return words;
+	};
+	const block = (file: string, holds: string) => {
+		const found = blocks(file).filter(({ code }) => code.includes(holds));
+		expect(found, `${file}: ${holds}`).toHaveLength(1);
+		return found[0]?.code ?? "";
+	};
+	const OWN = ["--hash", "--testbed", "--github-actions", "--image"];
+
+	// Kills a baseline that the base branch's later runs, or a pull request, are not compared
+	// with, and a baseline job that stays and stores a pull request's code as the base branch.
+	test("make a baseline as the base branch's own job does", () => {
+		const base = flagsOf(block("setup.md", "submit_base_benchmarks:"), OWN);
+		expect(base).toContain("--branch main");
+		const [bareMetal = "", runner = ""] = blocks("setup-ci-runner.md")
+			.map(({ code }) => code)
+			.filter((code) => code.startsWith("name: Bencher Baseline\n"));
+		expect(flagsOf(bareMetal, OWN)).toEqual(base);
+		expect(flagsOf(block("setup.md", 'BASE="$(git merge-base'), OWN)).toEqual(
+			base,
+		);
+		expect(flagsOf(runner, [...OWN, "--file"])).toEqual(base);
+		for (const workflow of [bareMetal, runner]) {
+			const [, first = ""] = workflow.split(/^jobs:\n/m);
+			expect(first.match(/^ {4}if: .*$/m)?.[0]).toBe(
+				"    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'bencher'",
+			);
+			// Each other job waits for the first one, and is skipped with it.
+			expect(first.match(/^ {2}[\w-]+:$/gm)).toHaveLength(
+				1 + (first.match(/^ {4}needs: run_bencher_baseline$/gm) ?? []).length,
+			);
+		}
+	});
+
+	// Kills a rerun that sends the old numbers again, a log that `gh` asks a person to pick, and a
+	// first push that Git refuses.
+	test("run commands that work as they stand", () => {
+		for (const file of Object.keys(STEPS)) {
+			const text = skillText(file);
+			expect(text, file).not.toContain("gh run rerun");
+			for (const [view] of text.matchAll(/gh run view[^`\n]*/g)) {
+				expect(view, file).toMatch(/^gh run view <id>/);
+			}
+			const pushes = blocks(file)
+				.filter(({ language }) => language === "bash")
+				.flatMap(({ code }) => code.match(/^git push\b.*$/gm) ?? []);
+			expect(pushes[0], file).toMatch(
+				/^git push --set-upstream (?:origin|fork) bencher$/,
+			);
+		}
+	});
+
+	// Kills a run of another image than the one that the job built, and a push that the registry
+	// refuses because nobody has signed in. Where a person or an agent pastes the commands, also
+	// one of a push or a run that goes on after that refusal, and makes a project that nobody owns.
+	test("sign in, and run the image that they build and push", () => {
+		const scripts = Object.keys(STEPS).flatMap((file) => {
+			const codeIn = (language: string) =>
+				blocks(file)
+					.filter((sample) => sample.language === language)
+					.map(({ code }) => code);
+			// The shell blocks of a file go on from each other, and a CI's file stands alone.
+			return [codeIn("bash").join(""), ...codeIn("yaml")]
+				.filter((code) => /\bdocker push\b/.test(code))
+				.map((code) => ({
+					file,
+					code,
+					// A job of GitHub Actions or GitLab stops at the command that fails.
+					stops: !code.includes("\nbencher run "),
+				}));
+		});
+		expect(scripts).toHaveLength(6);
+		expect(scripts.filter(({ stops }) => !stops)).toHaveLength(2);
+		for (const { file, code, stops } of scripts) {
+			const values = new Map(
+				[...code.matchAll(/^[ -]*(?:export )?([A-Z_]+)(?:=|: )(.+)$/gm)].map(
+					([, name, value = ""]) => [name, value],
+				),
+			);
+			const filled = (word: string): string =>
+				word
+					.replace(/^(["'])(.*)\1$/, "$2")
+					.replaceAll(/\$([A-Z_]+)/g, (unknown, name) =>
+						filled(values.get(name) ?? unknown.replace("$", "?")),
+					);
+			/** The images that a command names after what is given here. */
+			const images = (command: string) =>
+				[
+					...code.matchAll(
+						new RegExp(`${command} ((?:"[^"]*"|'[^']*'|\\S)+)`, "g"),
+					),
+				].map(([, image = ""]) => filled(image));
+			const [pushed = "", ...others] = new Set(images("docker push"));
+			expect(others, file).toEqual([]);
+			expect(pushed, file).toMatch(/^registry\.bencher\.dev\/my-project:./);
+			const built = images("docker build .*--tag");
+			const ran = images(" --image").map(
+				(image) => `registry.bencher.dev/${image}`,
+			);
+			expect(built, file).not.toEqual([]);
+			expect(ran, file).not.toEqual([]);
+			expect(
+				[...built, ...ran, ...images("docker run .*")].filter(
+					(image) => image !== pushed,
+				),
+				file,
+			).toEqual([]);
+			if (stops) {
+				for (const before of code.split(/\bdocker push\b/).slice(0, -1)) {
+					expect(before, file).toMatch(
+						/\bbencher auth docker --project my-project$/m,
+					);
+				}
+			} else {
+				expect(
+					code.match(
+						/^bencher auth docker --project my-project &&\ndocker push \S+ &&\nbencher run /gm,
+					),
+					file,
+				).toHaveLength(code.match(/\bdocker push\b/g)?.length ?? 0);
+			}
+		}
+	});
+
+	// Kills a push to the public project that it makes where Docker is not signed in, and an
+	// older CLI whose reader learns of no other way in.
+	test("sign in before the push in the page of Bare Metal", () => {
+		expect(block("bare-metal.md", "bencher auth docker")).toMatch(
+			/^bencher auth docker --project my-project &&\ndocker push /m,
+		);
+		expect(skillText("bare-metal.md")).toContain(
+			"`docker login registry.bencher.dev -u my-project --password-stdin",
+		);
+	});
+
+	// Kills an agent that goes on with a CLI that has no setup.
+	test("stop where the CLI does not have `bencher init`", () => {
+		const [install = ""] = blocks("setup.md").map(({ code }) => code);
+		expect(install.trimEnd().split("\n").at(-1)).toBe(
+			"bencher init --help > /dev/null",
+		);
+		expect(skillText("setup.md")).toMatch(
+			/```\n\nIf the last line fails after the install, [^\n]* and stop\./,
+		);
+	});
+
+	// Kills an image whose log of pytest stands before its results, so Bencher reads neither.
+	test("print the results of pytest alone", () => {
+		const pytest = "pytest --benchmark-json";
+		expect(block("bare-metal.md", pytest)).toContain(block("setup.md", pytest));
+	});
+
+	// Kills a build that takes the product's own `Dockerfile`, or a guide that asks for a file
+	// that its reader has not written.
+	test("build the image from a file of its own", () => {
+		const builds = (from: typeof samples) =>
+			from.flatMap(({ code }) => code.match(/^.*\bdocker build\b.*$/gm) ?? []);
+		const own = builds(Object.keys(STEPS).flatMap(blocks));
+		expect(own.length).toBeGreaterThan(6);
+		expect(
+			own.filter((build) => !build.includes("--file bencher.Dockerfile")),
+		).toEqual([]);
+		const guides = builds(
+			samples.filter(({ file }) => file.includes("/docs-how-to/")),
+		);
+		expect(guides.length).toBeGreaterThan(1);
+		expect(guides.filter((build) => build.includes("--file"))).toEqual([]);
+	});
+
+	// Kills a code line that reads or forwards a credential, which puts a plugin on hold.
+	test("read no secret in a code block of the skill", () => {
+		expect(
+			samples
+				.filter(
+					({ file, code }) =>
+						file.startsWith(SKILL) &&
+						/secrets\.|github\.token|\$\{?(?:BENCHER_API_KEY|GITLAB_ACCESS_TOKEN)\b/.test(
+							code,
+						),
+				)
+				.map(({ file }) => file),
+		).toEqual([]);
+	});
+
+	// Kills a heading that a file sends the agent to and a guide no longer has, and a sample there
+	// with another name than the one that the file says to replace.
+	test("lead to samples of the guides that name the example project alone", () => {
+		const HEADINGS = {
+			"github-actions": [],
+			"gitlab-ci-cd": ["Target Branch", "Merge Requests"],
+			circleci: ["Base Branch", "Pull Requests"],
+			buildkite: ["Base Branch", "Pull Requests"],
+		};
+		const linked = Object.keys(STEPS).map(skillText).join("\n");
+		const guideText = (guide: string) =>
+			pages
+				.filter(
+					({ file }) =>
+						file.includes(`/docs-how-to/${guide}/en/`) ||
+						file.endsWith(`/docs-guides/en/${guide}.mdx`),
+				)
+				.map(({ text }) => text)
+				.join("\n");
+		for (const [guide, headings] of Object.entries(HEADINGS)) {
+			expect(linked).toContain(`https://bencher.dev/docs/guides/${guide}/`);
+			for (const heading of headings) {
+				expect(guideText(guide), guide).toMatch(
+					new RegExp(`^##+ ${heading}$`, "m"),
+				);
+			}
+			const projects = samples
+				.filter(({ file }) => file.includes(`/docs-how-to/${guide}/`))
+				.flatMap(({ code }) =>
+					[...code.matchAll(/--project (\S+)/g)].map(([, name]) => name),
+				);
+			expect(new Set(projects), guide).toEqual(new Set([SAMPLE_PROJECT]));
+		}
+		const missing = [
+			...linked.matchAll(
+				/https:\/\/bencher\.dev\/docs\/guides\/([\w-]+)\/#([\w-]+)/g,
+			),
+		]
+			.filter(
+				([, guide = "", anchor = ""]) =>
+					!anchorsOf(guideText(guide)).has(anchor),
+			)
+			.map(([link]) => link);
+		// The guide has no section for these forks yet.
+		expect(missing).toEqual([
+			"https://bencher.dev/docs/guides/github-actions/#forks-on-bare-metal",
+		]);
 	});
 });

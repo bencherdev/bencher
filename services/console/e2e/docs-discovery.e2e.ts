@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "./fixtures";
 
 // A link in a discovery file, as a path on this server: a Bencher Cloud
@@ -55,6 +56,42 @@ test("the skills index lists each skill, and each skill's archive holds its file
 		expect(linked.length).toBeGreaterThan(0);
 		expect(files).toEqual(expect.arrayContaining(linked));
 	}
+});
+
+// Kills a skill's file that an agent cannot read at an address of its own, the
+// steps of a setup served as anything but Markdown, which the MCP server then
+// takes for a console with no setup, and a canonical link to a page that is not there.
+test("each file of the skill is served beside the others, and llms.txt names the setup's steps", async ({
+	request,
+}) => {
+	const dir = new URL(
+		"../../../plugins/bencher/skills/bencher/",
+		import.meta.url,
+	);
+	const files = readdirSync(dir);
+	expect(files.filter((file) => file.startsWith("setup")).sort()).toEqual([
+		"setup-ci-runner.md",
+		"setup-fork.md",
+		"setup-gitlab.md",
+		"setup-other-ci.md",
+		"setup.md",
+	]);
+	for (const file of files) {
+		const response = await request.get(
+			`/.well-known/agent-skills/bencher/${file}`,
+		);
+		expect(response.status(), file).toBe(200);
+		expect(await response.text(), file).toBe(
+			readFileSync(new URL(file, dir), "utf8"),
+		);
+		const { "content-type": type, link } = response.headers();
+		expect(type, file).toMatch(/^text\/markdown\b/);
+		expect(link, file).toBeUndefined();
+	}
+	const index = await (await request.get("/llms.txt")).text();
+	expect(index).toMatch(
+		/^- \[Set up a repository\]\(\S*\/\.well-known\/agent-skills\/bencher\/setup\.md\): each step, for an agent with a shell$/m,
+	);
 });
 
 // Kills an API catalog that is not an RFC 9727 linkset, or whose OpenAPI

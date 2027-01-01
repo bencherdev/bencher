@@ -2,9 +2,8 @@
 
 ## Basic Usage
 
-First, the user signs the CLI in with `bencher auth login` in their own terminal, or
-sets `BENCHER_API_KEY` to an API key in their own shell
-(see [Authentication](./SKILL.md#authentication)). Every example below assumes one of them.
+Every example here assumes that the CLI is signed in
+(see [Authentication](./SKILL.md#authentication)).
 
 Run a benchmark command and submit results:
 ```bash

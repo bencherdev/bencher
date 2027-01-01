@@ -64,6 +64,7 @@ jobs:
               - 'packages/**'
               - 'lib/bencher_json/setup_prompt.txt'
               - 'lib/bencher_valid/**'
+              - 'plugins/bencher/skills/**'
             action:
               - 'services/action/**'
               - 'services/api/openapi.json'

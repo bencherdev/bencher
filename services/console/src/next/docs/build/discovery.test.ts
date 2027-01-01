@@ -333,6 +333,10 @@ describe("content signals", () => {
 		expect(rules).toContain(
 			"/.well-known/ai-catalog.json\n  Content-Type: application/ai-catalog+json",
 		);
+		// The MCP server speaks of the setup only once it reads the steps as Markdown.
+		expect(rules).toContain(
+			"/.well-known/agent-skills/*.md\n  ! Link\n  Content-Type: text/markdown; charset=utf-8",
+		);
 		expect(headers).not.toMatch(/console|perf|auth/);
 	});
 
@@ -408,12 +412,18 @@ describe("a twin's canonical link", () => {
 		},
 	);
 
-	// Kills a link sent on a page's HTML, or on an index, which has no page.
+	// Kills a link sent on a page's HTML, or on an index or a skill's file, which have no page.
 	test("is on the twins alone", () => {
-		for (const path of ["/docs/", "/docs/llms.txt", "/llms-full.txt", "/.md"]) {
+		const others = [
+			"/docs/",
+			"/docs/llms.txt",
+			"/llms-full.txt",
+			"/.well-known/agent-skills/bencher/setup.md",
+		];
+		for (const path of [...others, "/.md"]) {
 			expect(canonicalLink(path, SITE), path).toBeUndefined();
 		}
-		for (const path of ["/docs/", "/docs/llms.txt", "/llms-full.txt"]) {
+		for (const path of others) {
 			expect(linkOf(path), path).toBeUndefined();
 		}
 	});

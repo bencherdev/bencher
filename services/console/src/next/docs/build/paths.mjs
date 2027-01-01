@@ -27,12 +27,12 @@ export const twinFiles = (path) => [
 /**
  * The canonical link of a twin, from either path it is served at: its page on
  * the site, which a search engine ranks in the twin's place. Undefined for
- * any other path.
+ * any other path, such as a skill's file under `/.well-known/`.
  *
  * @param {string} path
  * @param {string} site
  */
 export const canonicalLink = (path, site) => {
-	const [, page] = /^(\/.+?)(?:\/index)?\.md$/.exec(path) ?? [];
+	const [, page] = /^(\/[^.].*?)(?:\/index)?\.md$/.exec(path) ?? [];
 	return page ? `<${site}${page}/>; rel="canonical"` : undefined;
 };

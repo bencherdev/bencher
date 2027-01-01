@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { links, local, sectionIndexes, twins } from "../e2e/docs";
 import { fileOf, isRedirectPage, read, sitemapPages } from "./site";
@@ -81,4 +82,23 @@ test("every English twin is in an index or in a list it links, in each language 
 		}
 	}
 	expect(missing).toEqual([]);
+});
+
+// Kills a build without the steps that the setup's prompt sends an agent to, or with a file of the
+// skill that one of them links left out.
+test("each file of the Bencher skill is beside the others, and llms.txt names the setup's steps", () => {
+	const dir = new URL(
+		"../../../plugins/bencher/skills/bencher/",
+		import.meta.url,
+	);
+	const files = readdirSync(dir);
+	expect(files).toContain("setup.md");
+	for (const file of files) {
+		expect(get(`/.well-known/agent-skills/bencher/${file}`), file).toBe(
+			readFileSync(new URL(file, dir), "utf8"),
+		);
+	}
+	expect(links(get("/llms.txt")).map(local)).toContain(
+		"/.well-known/agent-skills/bencher/setup.md",
+	);
 });

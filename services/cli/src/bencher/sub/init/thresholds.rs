@@ -87,6 +87,10 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../plugins/bencher/skills/bencher/ci.md"
     ));
+    const SETUP: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/bencher/skills/bencher/setup.md"
+    ));
     const THRESHOLDS: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../plugins/bencher/skills/bencher/thresholds.md"
@@ -176,16 +180,28 @@ mod tests {
         let [hash] = pull_request.required else {
             panic!("a pull request names the commit of its base");
         };
-        assert!(native_pull_request.contains(&format!(
-            "{start_point} \"$GITHUB_BASE_REF\" {hash} \"$BASE_SHA\" {reset} "
-        )));
+        let workflows = one_line(section(SETUP, "## 7. Write the Workflows"));
+        for (text, commit) in [
+            (&native_pull_request, "\"$BASE_SHA\""),
+            (&workflows, "'${{ github.event.pull_request.base.sha }}'"),
+        ] {
+            assert!(text.contains(&format!(
+                "{start_point} \"$GITHUB_BASE_REF\" {hash} {commit} {reset} "
+            )));
+        }
         let [never] = pull_request.never else {
             panic!("a pull request has one flag that it never has");
         };
         assert!(one_line(CI).contains(&format!("Do not add `{never}` to it")));
 
-        let detached = one_line(CI);
-        assert!(detached.contains(&format!("{named} {bare_metal} ")));
+        let baseline = one_line(section(SETUP, "## 6. Make the Baseline"));
+        for (text, flags) in [
+            (&baseline, &base),
+            (&workflows, &base),
+            (&workflows, &bare_metal),
+        ] {
+            assert!(text.contains(&format!("{named} {flags} ")), "{flags}");
+        }
         let docker = one_line(BARE_METAL);
         assert!(docker.contains(&format!("`{base}`")));
         assert!(docker.contains(&format!("`{measure}` and `{metric}`")));

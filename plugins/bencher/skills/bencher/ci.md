@@ -1,5 +1,7 @@
 # CI Integration
 
+To set a repository up from the start, follow [setup.md](./setup.md).
+
 In CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`) for least
 privilege. Create one in the Console, store it as a CI secret, and have the job set
 `BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
@@ -218,6 +220,13 @@ Give each detached job of one PR its own `--ci-id`, so each keeps its own Report
 Anyone with the project's API key can make Bencher post a check or comment to the linked
 repository, so keep the key secret.
 
+### With an API Key
+
+The workflows of [setup.md](./setup.md#7-write-the-workflows) sign in with the project's CI access. To use a
+key there, remove `id-token: write`. If nothing is left below `permissions:`, write `permissions: {}`. In each
+step that runs `bencher`, set `BENCHER_API_KEY` in its `env:` from the repository secret of the same name.
+`bencher auth docker` and `bencher run` read it there.
+
 ### On-the-Fly Project Creation
 
 For repos that want benchmarks without pre-creating the Bencher project:
@@ -232,6 +241,7 @@ user's personal organization. A project API key cannot create a project.
 
 GitLab uses `--format html` to capture a report, then posts it as an MR note.
 See https://bencher.dev/docs/guides/gitlab-ci-cd/ for the full benchmark jobs.
+To set a repository up, follow [setup-gitlab.md](./setup-gitlab.md): the jobs here show the flags alone.
 
 ### Target Branch Job
 
@@ -314,6 +324,8 @@ adapter's threshold first metric in [local-runs.md](./local-runs.md#adapters)
 (`typical` for criterion's terminal output).
 
 ## Generic CI (Any Platform)
+
+To set a repository up, follow [setup-other-ci.md](./setup-other-ci.md): the steps here show the flags alone.
 
 The pattern works on any CI platform:
 
