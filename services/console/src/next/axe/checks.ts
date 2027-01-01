@@ -1,8 +1,10 @@
 import type { RunOptions } from "axe-core";
 
-/** Off by default in axe; a control's name starts with its visible label. */
 export const AXE_OPTIONS: RunOptions = {
+	/** Off by default in axe; a control's name starts with its visible label. */
 	rules: { "label-content-name-mismatch": { enabled: true } },
+	/** What the scans read: axe names 1 node at most for each rule of any other result. */
+	resultTypes: ["violations"],
 };
 
 /**
