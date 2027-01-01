@@ -21,6 +21,8 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
    (ej: `label: "Track pull request benchmarks with Bencher"`)
 3. Ejecute el paso `if` el build es para un pull request.
    La segunda condición excluye un pull request de un fork, porque su rama puede llamarse como una de las suyas, por ejemplo `main`.
+   La tercera omite la rama predeterminada, cuya ejecución volvería a empezar esa Rama.
+   Si sigue una segunda rama de larga duración, como `release`, omítala aquí también.
    Vea la [documentación de condicionales de Buildkite][buildkite conditionals] para una visión completa.
    (ej: `if: ...`)
 4. Instale la CLI de Bencher usando [el script de conveniencia][install bencher cli] y agréguela al `PATH`.

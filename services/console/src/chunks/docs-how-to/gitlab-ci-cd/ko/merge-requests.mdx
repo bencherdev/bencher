@@ -21,6 +21,8 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
    (예: `benchmark_mr_branch`)
 3. 파이프라인이 `merge_request_event`에 의해 트리거될 경우(`if`) 실행.
    두 번째 조건은 포크에서 온 MR을 제외합니다. 포크의 브랜치가 `main`처럼 자신의 브랜치와 같은 이름일 수 있기 때문입니다.
+   세 번째 조건은 기본 브랜치를 제외합니다. 그 실행이 해당 브랜치를 처음부터 다시 시작하게 하기 때문입니다.
+   `release`처럼 오래 유지하는 두 번째 브랜치도 추적한다면 여기에서 함께 제외하세요.
    전체 개요는 [GitLab CI/CD `rules` 문서][gitlab ci cd rules]와 [GitLab CI/CD 사전 정의 변수 문서][gitlab ci cd redefined variables]를 참조하세요.
    (예: `rules: if: ...`)
 4. 작업이 실행될 `image` 설정.

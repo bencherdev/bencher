@@ -53,7 +53,7 @@ benchmark_target_branch:
 
 benchmark_mr_branch:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID && $CI_COMMIT_REF_NAME != $CI_DEFAULT_BRANCH
       when: always
   extends: .bencher
   script:
@@ -74,6 +74,8 @@ benchmark_mr_branch:
       --adapter rust_criterion \
       --image "$IMAGE"
 ```
+
+If the repository tracks a second long-lived branch, such as `release`, leave its merge requests out in the `if:` of `benchmark_mr_branch` too, as the default branch's are.
 
 If `git grep 'bencher run'` finds older jobs of this project, ask the person whether to remove them, because each push would be measured twice.
 

@@ -687,22 +687,34 @@ describe("the samples a reader copies", () => {
 	// Kills a job for pull requests that measures the default branch as one, which starts its
 	// history again, or that archives it.
 	test("take the default branch for no pull request", () => {
-		const conditions = samples.flatMap(({ file, code }) =>
+		/** What a condition has where it leaves out a fork, and what leaves out the default branch. */
+		const RULES: [same: RegExp, others: RegExp][] = [
 			[
-				...code.matchAll(
-					/^ {4}if: (.*head\.repo\.full_name == github\.repository.*)$/gm,
-				),
-			].map(([, condition = ""]) => ({ file, condition })),
+				/head\.repo\.full_name == github\.repository/,
+				/ && github\.head_ref (?:!= github\.event\.repository\.default_branch|== 'bencher')$/,
+			],
+			[
+				/SOURCE_PROJECT_ID == \$CI_MERGE_REQUEST_PROJECT_ID/,
+				/ && \$CI_COMMIT_REF_NAME != \$CI_DEFAULT_BRANCH$/,
+			],
+			[
+				/pull_request\.repository\.fork == false/,
+				/ && build\.branch != pipeline\.default_branch$/,
+			],
+		];
+		const conditions = samples.flatMap(({ file, code }) =>
+			[...code.matchAll(/^[ -]*if: (.*)$/gm)].map(([, condition = ""]) => ({
+				file,
+				condition,
+			})),
 		);
-		expect(conditions.length).toBeGreaterThan(5);
-		expect(
-			conditions.filter(
-				({ condition }) =>
-					!/github\.head_ref (?:!= github\.event\.repository\.default_branch|== 'bencher')$/.test(
-						condition,
-					),
-			),
-		).toEqual([]);
+		for (const [same, others] of RULES) {
+			const own = conditions.filter(({ condition }) => same.test(condition));
+			expect(own.length, String(same)).toBeGreaterThan(0);
+			expect(own.filter(({ condition }) => !others.test(condition))).toEqual(
+				[],
+			);
+		}
 	});
 
 	// Kills a self-hosted sample with a made-up project beside the other pages' example project.

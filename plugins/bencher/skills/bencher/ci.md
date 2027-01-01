@@ -271,8 +271,9 @@ Add `report` after `benchmark` in your `stages:`.
 benchmark_mr:
   stage: benchmark
   rules:
-    # Leaves out an MR from a fork, whose branch can have the name of one of yours.
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+    # Leaves out an MR from a fork, whose branch can have the name of one of yours, and one from
+    # the default branch, whose run would start its history again.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID && $CI_COMMIT_REF_NAME != $CI_DEFAULT_BRANCH
   script:
     - |
       bencher run \

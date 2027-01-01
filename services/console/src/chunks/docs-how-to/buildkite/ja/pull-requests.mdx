@@ -21,6 +21,8 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    (例: `label: "Track pull request benchmarks with Bencher"`)
 3. ビルドがプルリクエストの場合に`if`でステップを実行します。
    2つ目の条件は、フォークからのプルリクエストを除外します。フォークのブランチは、`main`のように、自分のブランチと同じ名前のことがあるためです。
+   3つ目の条件は、デフォルトブランチを除外します。その実行は、そのブランチを最初からやり直してしまうためです。
+   `release`など、長期間使う2つ目のブランチも追跡している場合は、ここで同じように除外してください。
    詳細については、[Buildkiteの条件ドキュメンテーション][buildkite conditionals]をご覧ください。
    (例: `if: ...`)
 4. [利便性のためのスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
