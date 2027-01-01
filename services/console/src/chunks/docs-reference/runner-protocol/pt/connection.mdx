@@ -6,6 +6,6 @@ e permanece aberta entre muitos Jobs, evitando uma reconexão e handshake para c
 
 - **Endpoint:** `/v0/runners/{runner}/channel`
 - **Autenticação:** a chave do Runner é enviada como um cabeçalho `Authorization: Bearer bencher_runner_<key>` quando a conexão é estabelecida.
-- **Tamanho da mensagem:** cada mensagem é limitada pelo limite `request_body_max_bytes` do servidor (aplicado tanto ao tamanho máximo da mensagem quanto ao do frame). Uma mensagem que excede esse limite, como um payload `completed` carregando grandes `stdout`, `stderr` ou arquivos de saída, é rejeitada no nível do protocolo WebSocket.
+- **Tamanho da mensagem:** cada mensagem é limitada pelo limite `request_body_max_bytes` do servidor (aplicado tanto ao tamanho máximo da mensagem quanto ao do frame). Uma mensagem que excede esse limite, como um payload `completed` carregando grandes `stdout`, `stderr` ou arquivos de saída, é rejeitada no nível do protocolo WebSocket. Se for o resultado de uma iteração, seu Job falha com um erro que informa o limite.
 
 Toda mensagem é um objeto JSON com um campo `event` que identifica seu tipo.

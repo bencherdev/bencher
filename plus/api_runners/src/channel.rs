@@ -59,6 +59,7 @@ use serde::Deserialize;
 use tokio::time::error::Elapsed;
 use tokio_tungstenite::tungstenite::{
     Message,
+    error::CapacityError,
     protocol::{CloseFrame, Role, WebSocketConfig, frame::coding::CloseCode},
 };
 
@@ -1001,6 +1002,44 @@ async fn handle_result(
         },
         Recorded::Ended => settle_job(log, context, job.id).await?,
     }
+    Ok(())
+}
+
+/// The most bytes that a message may have, if the error is that a runner's message had more, which
+/// only one with a result can. Its channel is not read again: the refused message is still on it.
+fn refused_by_size(error: &tokio_tungstenite::tungstenite::Error) -> Option<usize> {
+    if let tokio_tungstenite::tungstenite::Error::Capacity(CapacityError::MessageTooLong {
+        max_size,
+        ..
+    }) = error
+    {
+        Some(*max_size)
+    } else {
+        None
+    }
+}
+
+/// Handle the result of an execution that was refused by its size as a `Failed` that says so. The
+/// runner gets no answer, and what it sends again is a result for an execution that has ended.
+async fn fail_refused(
+    log: &slog::Logger,
+    context: &ApiContext,
+    execution: &QueryJobExecution,
+    max_size: usize,
+    billing_state: &mut BillingState,
+) -> Result<(), ChannelError> {
+    context
+        .handouts
+        .reports(execution.runner_id, execution.uuid);
+    let result = RunResult::Failed {
+        results: Vec::new(),
+        error: format!(
+            "The result of the run is too large: the server takes at most {max_size} bytes in 1 message"
+        ),
+        error_code: None,
+    };
+    handle_result(log, context, execution, result).await?;
+    bill_final_minutes(log, context, execution, billing_state).await;
     Ok(())
 }
 
@@ -2297,7 +2336,15 @@ where
             },
         };
 
-        let msg = msg?;
+        let msg = match msg {
+            Ok(msg) => msg,
+            Err(e) => {
+                if let Some(max_size) = refused_by_size(&e) {
+                    Box::pin(handle_idle_refusal(log, context, channel, max_size)).await?;
+                }
+                return Err(e.into());
+            },
+        };
 
         match msg {
             Message::Text(text) => {
@@ -2493,6 +2540,30 @@ where
         job: Some(execution_uuid),
     })?;
     tx.send(Message::Text(ack.into())).await?;
+    Ok(())
+}
+
+/// Handle a result that is refused by its size during Idle, as the one of a job during which the
+/// server restarted. A runner that owes a result asks for no job, so it is the result of the newest
+/// execution that it was sent, if it was not sent one on a newer channel since.
+async fn handle_idle_refusal(
+    log: &slog::Logger,
+    context: &ApiContext,
+    channel: RunnerChannel,
+    max_size: usize,
+) -> Result<(), ChannelError> {
+    let newest = schema::job_execution::table
+        .filter(schema::job_execution::runner_id.eq(channel.runner_id()))
+        .order(schema::job_execution::id.desc())
+        .first::<QueryJobExecution>(auth_conn!(context))
+        .optional()?;
+    // Looked at after the read, so no execution that goes out in between is taken for the newest.
+    if let Some(execution) = newest
+        && context.handouts.is_heard(channel)
+    {
+        slog::info!(log, "Refused a result by its size during Idle"; "execution" => %execution.uuid);
+        fail_refused(log, context, &execution, max_size, &mut BillingState::new()).await?;
+    }
     Ok(())
 }
 
@@ -2993,7 +3064,11 @@ where
             Ok(msg) => msg,
             Err(e) => {
                 slog::warn!(log, "WebSocket error during execution"; "error" => %e);
-                bill_final_minutes(log, context, execution, &mut billing_state).await;
+                if let Some(max_size) = refused_by_size(&e) {
+                    fail_refused(log, context, execution, max_size, &mut billing_state).await?;
+                } else {
+                    bill_final_minutes(log, context, execution, &mut billing_state).await;
+                }
                 return Ok(ExecuteResult::Disconnected);
             },
         };

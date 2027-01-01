@@ -454,6 +454,31 @@ async fn a_profile_past_the_output_limit_ends_only_itself() {
     lab.assert_measured(job, &[1.0], Some(missing)).await;
 }
 
+/// Kills: a job that fails, with all its iterations measured, since the server refuses the result of
+/// its profile's run by its size.
+#[tokio::test]
+async fn a_profile_over_the_message_limit_ends_only_itself() {
+    let lab = Lab::without_heartbeat_timeout("profile-message-limit").await;
+    for reconnects in [false, true] {
+        let job = lab.job(Job::plus().profile(true));
+        let mut runner = profiler(&lab, &format!("Runner {reconnects}")).await;
+        runner.measure(&[1.0]).await;
+        let profile = runner.claim().await;
+        assert_eq!(profile.take_profile, Some(true));
+        runner.running().await;
+        if reconnects {
+            runner = runner.back(&lab).await;
+        }
+        runner.send_too_large(profile.uuid).await;
+
+        let missing = JsonMissingProfile {
+            reason: MissingProfileReason::ExecutionFailed,
+            error: Some(TOO_LARGE.to_owned()),
+        };
+        lab.assert_measured(job, &[1.0], Some(missing)).await;
+    }
+}
+
 /// Wherever the runner is lost, the job is processed before `bencher run`, which waits for twice
 /// the job's timeout and asks every 5 seconds, gives up on it, and within 5 minutes of the loss.
 ///
