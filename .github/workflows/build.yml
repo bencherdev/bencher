@@ -168,7 +168,7 @@ jobs:
         working-directory: ./services/console
         run: npm run built
       # The deploy jobs download this instead of rebuilding the console.
-      # `wrangler deploy` finds the built config through `.wrangler/deploy/config.json`,
+      # Wrangler finds the built config through `.wrangler/deploy/config.json`,
       # and `upload-artifact` omits hidden files unless told otherwise, so without
       # `include-hidden-files` the deploy would fall back to `wrangler.jsonc`.
       - name: Upload Artifact

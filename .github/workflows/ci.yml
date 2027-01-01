@@ -344,7 +344,7 @@ jobs:
         working-directory: ./services/console
         run: npm run deploy-target console
       # Without `include-hidden-files` the upload drops `.wrangler/deploy/config.json`,
-      # and `wrangler deploy` then falls back to `wrangler.jsonc`.
+      # and Wrangler then falls back to `wrangler.jsonc`.
       - name: Upload Console UI Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -636,7 +636,8 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       FLY_PROD_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_DEV_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
+      CLOUDFLARE_PROD_API_TOKEN: ${{ secrets.CLOUDFLARE_PROD_API_TOKEN }}
       BENCHER_USER_AGENT: ${{ secrets.BENCHER_USER_AGENT }}
       BENCHER_DEV_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
 

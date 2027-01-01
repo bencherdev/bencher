@@ -22,8 +22,10 @@ on:
         required: false
       CLOUDFLARE_ACCOUNT_ID:
         required: true
-      CLOUDFLARE_API_TOKEN:
+      CLOUDFLARE_DEV_API_TOKEN:
         required: true
+      CLOUDFLARE_PROD_API_TOKEN:
+        required: false
       BENCHER_USER_AGENT:
         required: true
       BENCHER_DEV_RELAY_SECRET:
@@ -160,7 +162,7 @@ jobs:
         working-directory: ./services/console
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
         run: |
           npx wrangler secret list --name dev-console --format json \
             | jq --null-input --exit-status 'any(inputs[]; .name == "BENCHER_RELAY_SECRET")' \
@@ -169,8 +171,8 @@ jobs:
         working-directory: ./services/console
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy --env dev
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
+        run: ./deploy_version.sh --env dev
       - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         with:
           mold-version: ${{ inputs.mold-version }}
@@ -260,8 +262,15 @@ jobs:
     name: Deploy Console UI to Cloudflare Prod
     if: ${{ inputs.deploy-prod }}
     needs: deploy_api_fly_prod
+    environment: Production
     runs-on: ubuntu-22.04
     steps:
+      - name: Verify Cloudflare Token
+        env:
+          CLOUDFLARE_PROD_API_TOKEN: ${{ secrets.CLOUDFLARE_PROD_API_TOKEN }}
+        run: |
+          [ -n "$CLOUDFLARE_PROD_API_TOKEN" ] \
+            || { echo "::error::Found no CLOUDFLARE_PROD_API_TOKEN among the secrets of the environment Production"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -287,7 +296,7 @@ jobs:
         working-directory: ./services/console
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PROD_API_TOKEN }}
         run: |
           npx wrangler secret list --name console --format json \
             | jq --null-input --exit-status 'any(inputs[]; .name == "BENCHER_RELAY_SECRET")' \
@@ -296,8 +305,8 @@ jobs:
         working-directory: ./services/console
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy --env ""
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PROD_API_TOKEN }}
+        run: ./deploy_version.sh --env ""
 
   # `main` holds the GitHub Action and the agent plugin, which lead to the pages and install scripts of the console.
   # So it moves only once the console is out. It does not wait for the test.

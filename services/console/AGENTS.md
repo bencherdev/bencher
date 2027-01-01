@@ -431,9 +431,11 @@ turned off for `.astro` files to keep that noise out of the report.
 The Cloudflare adapter resolves `wrangler.jsonc` **at build time** and writes the
 deployable config to `dist/server/wrangler.json`, pointed at by
 `.wrangler/deploy/config.json`. So the Wrangler environment is chosen by
-`CLOUDFLARE_ENV` during the build, and `--env` on `wrangler deploy` is ignored.
+`CLOUDFLARE_ENV` during the build, and `--env` on the deploy selects nothing.
 Building without `CLOUDFLARE_ENV` and deploying with `--env dev` deploys the
 **production** config.
+
+To deploy by hand:
 
 ```bash
 CLOUDFLARE_ENV=dev npm run cloudflare && npm run deploy-target dev-console && npx wrangler deploy --env dev
@@ -444,10 +446,16 @@ CLOUDFLARE_ENV=dev npm run cloudflare && npm run deploy-target dev-console && np
 `.wrangler/deploy/config.json` still exists and points at it. The redirect is
 checked because it is hidden, so it is the piece most easily lost in transit:
 artifact uploads skip hidden files unless told otherwise, and without it
-`wrangler deploy` falls back to the source `wrangler.jsonc` and says nothing.
+Wrangler falls back to the source `wrangler.jsonc`, whose entry point it does
+not find.
 The build job and both deploy jobs run it, and so should any manual deploy: it
 is the only thing standing between a forgotten `CLOUDFLARE_ENV` and a
 production overwrite.
+
+The deploy jobs run `deploy_version.sh` in place of `wrangler deploy`, since the
+token of each can change only its own Worker, and no domain. So a changed route
+or custom domain does not come with a deploy: a person applies it, with the
+command that `wrangler.jsonc` names.
 
 Both deploy jobs also stop before the deploy when the Worker has no
 `BENCHER_RELAY_SECRET`, by its name in `npx wrangler secret list`: the API

@@ -3,9 +3,9 @@
 	// The Astro adapter resolves this file at build time and writes the deployable
 	// config to `dist/server/wrangler.json`, so the environment is chosen by the
 	// build, not by the deploy.
-	// The top level builds with `npm run cloudflare` and deploys with `npx wrangler deploy`.
+	// The top level builds with `npm run cloudflare` and deploys by hand with `npx wrangler deploy`.
 	// The `dev` environment builds with `CLOUDFLARE_ENV=dev npm run cloudflare`
-	// and deploys with `npx wrangler deploy --env dev`.
+	// and deploys by hand with `npx wrangler deploy --env dev`.
 	// https://developers.cloudflare.com/workers/wrangler/configuration/
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "console",
@@ -19,9 +19,12 @@
 	// A custom domain is the only front door for any environment that has one,
 	// so neither the `workers.dev` subdomain nor preview URLs are served.
 	// https://developers.cloudflare.com/workers/configuration/previews/
+	// CI does not apply a change to `workers_dev`, `preview_urls`, or `routes`, here or in `dev`:
+	// it deploys a version of the Worker, and these are not part of one. Apply it by hand, from a
+	// build of the environment: `npx wrangler triggers deploy --env dev`, or `--env ""` for production.
 	"workers_dev": false,
 	"preview_urls": false,
-	// Wrangler creates the DNS record for a custom domain when it deploys.
+	// Wrangler creates the DNS record for a custom domain when it applies the route.
 	// https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
 	"routes": [
 		{
@@ -65,7 +68,7 @@
 			"name": "dev-console",
 			"workers_dev": false,
 			"preview_urls": false,
-			// Wrangler creates the DNS record for a custom domain when it deploys.
+			// Wrangler creates the DNS record for a custom domain when it applies the route.
 			// https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
 			"routes": [
 				{
