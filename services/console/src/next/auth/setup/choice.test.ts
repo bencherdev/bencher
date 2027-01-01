@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
 	PlanLevel,
 	RepositoryVisibility,
-	SetupCiJob,
 	SetupMatch,
 	SetupPrivate,
 	Visibility,
@@ -427,72 +426,53 @@ describe("the project's row", () => {
 		);
 	});
 
-	// Kills a line about CI for a project that another repository holds, whose
-	// approval gives the chosen one nothing.
-	test("a held project gives the repository no CI access", () => {
-		const held = projectOf({
-			repository: "https://github.com/acme/old",
-			ci: { ...projectOf().ci, reason: "other_repository" as never },
-		});
+	// Kills a line about CI that the page guesses for an existing project, from what
+	// the server says of the repository or of the first one alone.
+	test("the server says which repositories an existing project gives CI access", () => {
 		const options = optionsOf({
-			projects: [held],
-			selected: { ...nothing, project: WIDGETS },
-		});
-		expect(isGivenCi(options, selectionOf(options), undefined)).toBe(false);
-	});
-
-	// Kills an approval that gives CI access with no word of it, since the server knows the repository
-	// by the project's link alone, and that word for a repository or a project without the link.
-	test("a project's own link gives its repository CI access", () => {
-		const unread = { ci: false, visibility: RepositoryVisibility.Unknown };
-		const isGiven = (job: SetupCiJob, repository: string, own = true) => {
-			const options = optionsOf({
-				repositories: [
-					repositoryOf(unread),
-					repositoryOf({ ...unread, repository: FORK }),
-				],
-				projects: [projectOf({ ci: { ...projectOf().ci, job } })],
-				selected: own ? { ...nothing, project: WIDGETS } : nothing,
-			});
-			const selection = pickRepository(
-				options,
-				selectionOf(options),
-				repository,
-			);
-			return isGivenCi(options, selection, undefined);
-		};
-		expect(isGiven(SetupCiJob.Detach, REPOSITORY)).toBe(true);
-		expect(isGiven(SetupCiJob.Wait, REPOSITORY)).toBe(false);
-		expect(isGiven(SetupCiJob.Detach, FORK)).toBe(false);
-		expect(isGiven(SetupCiJob.Detach, REPOSITORY, false)).toBe(false);
-	});
-
-	// Kills a judgment of the first repository that counts for another one.
-	test("whoever holds the project keeps it, whichever repository is chosen", () => {
-		const options = optionsOf({
-			repositories: [repositoryOf(), repositoryOf({ repository: FORK })],
+			repositories: [
+				repositoryOf(),
+				repositoryOf({ repository: FORK, ci: false }),
+			],
 			projects: [
-				projectOf({ ci: { ...projectOf().ci, repository: "acme/widgets" } }),
-				projectOf({ uuid: SITE, name: "site" }),
+				projectOf({ ci_repositories: [FORK] }),
+				projectOf({ uuid: GATEWAY, ci_repositories: [REPOSITORY] }),
+				projectOf({ uuid: PARSER, ci_repositories: [] }),
+				// A server that does not say
+				projectOf({ uuid: SITE, ci_repositories: undefined }),
 			],
 			selected: { ...nothing, project: WIDGETS },
 		});
-		const selection = selectionOf(options);
-		expect(isGivenCi(options, selection, undefined)).toBe(true);
-		const fork = pickRepository(options, selection, FORK);
-		expect(isGivenCi(options, fork, undefined)).toBe(false);
-		const free = pickProject(options, fork, { kind: "project", uuid: SITE });
-		expect(isGivenCi(options, free, undefined)).toBe(true);
+		const given = (uuid: string) =>
+			[REPOSITORY, FORK].filter((repository) => {
+				const selection = pickProject(options, selectionOf(options), {
+					kind: "project",
+					uuid,
+				});
+				return isGivenCi(
+					options,
+					pickRepository(options, selection, repository),
+					undefined,
+				);
+			});
+		expect(given(WIDGETS)).toEqual([FORK]);
+		expect(given(GATEWAY)).toEqual([REPOSITORY]);
+		expect(given(PARSER)).toEqual([]);
+		expect(given(SITE)).toEqual([REPOSITORY]);
 	});
 
 	// Kills a line about CI for a project that nobody has read, or that another
 	// repository holds, and a holder that the row does not name.
 	test("another project of the person's says who holds it, once it is read", () => {
-		const options = optionsOf();
-		const site = pickProject(options, selectionOf(options), {
-			kind: "project",
-			uuid: SITE,
-		});
+		const of = (ci: boolean) => {
+			const options = optionsOf({ repositories: [repositoryOf({ ci })] });
+			const site = pickProject(options, selectionOf(options), {
+				kind: "project",
+				uuid: SITE,
+			});
+			return [options, site] as const;
+		};
+		const [options, site] = of(true);
 		const facts = (holder?: string, repository = holder) => ({
 			visibility: Visibility.Public,
 			holder,
@@ -517,6 +497,8 @@ describe("the project's row", () => {
 			true,
 			"In Acme · acme/site",
 		]);
+		// Nobody holds it, and the server gives the repository no CI access.
+		expect(isGivenCi(...of(false), facts())).toBe(false);
 	});
 
 	// Kills 2 organizations that nobody can tell apart, and a slug beside a name

@@ -313,55 +313,29 @@ export const projectOf = (
 		: undefined;
 
 /**
- * Whether an approval lets the repository's jobs send runs without a key. Nobody
- * knows of a project that exists before its facts are read.
+ * Whether an approval lets the repository's jobs send runs without a key, as the
+ * server says. Nobody knows of a project that the checkout does not lead to
+ * before its facts are read, and no such project is linked to the repository.
  */
 export const isGivenCi = (
 	options: JsonSetupOptions,
 	selection: Selection,
 	facts: Facts | undefined,
 ) => {
-	const repository = repositoryAt(options, selection.repository);
-	return (
-		repository !== undefined &&
-		(repository.ci || isLinked(options, selection, repository)) &&
-		(selection.project.kind !== "project" ||
-			isFree(options, selection, repository, facts))
-	);
-};
-
-/**
- * Whether the chosen project's own link is to the repository, which gives it CI
- * access also when the server cannot read it for the reader. The options judge the
- * first repository alone.
- */
-const isLinked = (
-	options: JsonSetupOptions,
-	selection: Selection,
-	repository: JsonSetupRepository,
-) =>
-	repository === options.repositories[0] &&
-	(projectOf(options, selection)?.ci.job as string | undefined) === "detach";
-
-/** Whether no other repository holds the chosen project. */
-const isFree = (
-	options: JsonSetupOptions,
-	selection: Selection,
-	repository: JsonSetupRepository,
-	facts: Facts | undefined,
-) => {
-	const project = projectOf(options, selection);
-	if (!project) {
-		return (
-			facts !== undefined &&
-			(facts.holder === undefined || isSame(facts.holder, selection.repository))
-		);
+	const listed = repositoryAt(options, selection.repository);
+	if (!listed) {
+		return false;
 	}
-	const { reason, repository: holder } = project.ci;
-	// The options judge the first repository alone.
-	return repository === options.repositories[0]
-		? (reason as string | undefined) !== "other_repository"
-		: holder === undefined || isSame(holder, repositoryName(repository));
+	const { repository, ci } = listed;
+	if (selection.project.kind !== "project") {
+		return ci;
+	}
+	const project = projectOf(options, selection);
+	return project
+		? (project.ci_repositories?.includes(repository) ?? ci)
+		: ci &&
+				facts !== undefined &&
+				(facts.holder === undefined || isSame(facts.holder, repository));
 };
 
 /** A repository as its row names it: on the server's GitHub by its name alone. */

@@ -96,20 +96,23 @@ async fn github(repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
 /// GitHub as the GitHub App sees it, which can read 1 private repository of `acme`, whose ID is 3 and
 /// which has this `name` now.
 async fn github_of_app(name: &str) -> GitHubByPath {
+    GitHubByPath::start(app_answers(name)).await
+}
+
+fn app_answers(name: &str) -> HashMap<String, (u16, String)> {
     let (status, keys) = key_set(&[Issuer::new("key").jwk()]);
     let token = json!({
         "token": "read_token",
         "expires_at": "2099-01-01T00:00:00Z",
         "repositories": [{ "id": 3, "name": name, "owner": { "login": "acme", "id": OWNER } }],
     });
-    GitHubByPath::start(HashMap::from([
+    HashMap::from([
         ("/.well-known/jwks".to_owned(), (status, keys)),
         (
             format!("/app/installations/{INSTALLATION}/access_tokens"),
             (201, token.to_string()),
         ),
-    ]))
-    .await
+    ])
 }
 
 /// The choice of a new project.
@@ -2599,6 +2602,149 @@ async fn an_approval_has_the_name_that_the_app_gave_the_link() {
         assert_eq!(row.repository_url, Some(expected), "{status:?}");
         assert_eq!(row.repository_id, Some(4.try_into().unwrap()));
         assert_eq!(row.wanted, None, "{status:?}");
+    }
+}
+
+// The link has the name that its repository had when the server last asked the GitHub App. Kills a page
+// that says nothing of the CI access that an approval gives to a repository which was renamed since.
+#[tokio::test]
+async fn the_options_say_that_a_renamed_repository_gets_ci_access() {
+    for (linked, newest, is_given) in [
+        ("acme/old", "secret", true),
+        // The checkout has an old name, which looks the same to a server that does not ask the app
+        ("acme/renamed", "renamed", false),
+    ] {
+        let github = github_of_app(newest).await;
+        let options = TestServerOptions {
+            github_app: Some(Arc::new(app(github.base()))),
+            ..TestServerOptions::default()
+        };
+        let world = World::with_github(github, options).await;
+        let org = world.org("Ada Org").await;
+        let project = world.project(&org, "Widgets").await;
+        link(&world, &project, 3, linked);
+
+        let proposal = full(SECRET, 3);
+        let options = world.options(&proposal).await;
+        let said = &options["projects"][0]["ci_repositories"];
+        assert_eq!(*said, json!([SECRET]), "{linked}");
+        let project = set_up(&world, &proposal, &existing(SECRET, &project)).await;
+        let access = is_given.then(|| (3, "acme/secret".to_owned()));
+        assert_eq!(access_of(&world, project.id), access, "{linked}");
+    }
+}
+
+/// What a project has before an approval.
+#[derive(Debug, Clone, Copy)]
+enum Before {
+    New,
+    Nothing,
+    /// A link to the private repository.
+    Linked,
+    LinkedToOther,
+    /// A link to the private repository, which the app has lost.
+    Lost,
+    OtherAccess,
+}
+
+// Kills a page that says of an approval that it gives CI access and is wrong, in either direction: on a
+// server that gives none, for a repository that another one keeps out, and for the second repository of
+// a checkout that only the project's own link knows.
+#[tokio::test]
+async fn the_options_say_what_each_approval_gives() {
+    const WIDGETS_ID: u64 = 1;
+    const SECRET_ID: u64 = 3;
+    let everything = async |has_keys: bool| {
+        let (status, body) = shown(WIDGETS_ID, "acme/widgets");
+        let mut answers = app_answers("secret");
+        answers.insert("/repos/acme/widgets".to_owned(), (status, body.to_string()));
+        if !has_keys {
+            answers.remove("/.well-known/jwks");
+        }
+        GitHubByPath::start(answers).await
+    };
+    for (server, has_keys, has_app, console) in [
+        ("whole", true, true, CONSOLE_URL),
+        ("no app", true, false, CONSOLE_URL),
+        ("no keys", false, true, CONSOLE_URL),
+        ("local", true, true, "http://localhost:3000"),
+    ] {
+        let github = everything(has_keys).await;
+        let options = TestServerOptions {
+            github_app: has_app.then(|| Arc::new(app(github.base()))),
+            console_url: Some(console.parse().unwrap()),
+            ..TestServerOptions::default()
+        };
+        let world = World::with_github(github, options).await;
+        let org = world.org("Ada Org").await;
+        let gives = has_keys && console == CONSOLE_URL;
+        for (before, widgets, secret) in [
+            (Before::New, true, false),
+            (Before::Nothing, true, false),
+            (Before::Linked, false, has_app),
+            (Before::LinkedToOther, false, false),
+            (Before::Lost, false, false),
+            (Before::OtherAccess, false, false),
+        ] {
+            for (chosen, id, expected) in
+                [(WIDGETS, WIDGETS_ID, widgets), (SECRET, SECRET_ID, secret)]
+            {
+                let case = format!("{server} {before:?} {chosen}");
+                let proposal = proposal(&[origin(WIDGETS), origin(SECRET)]);
+                let (proposal, project, choice) = if matches!(before, Before::New) {
+                    (
+                        proposal,
+                        None,
+                        new(chosen, &org, &format!("New {id}"), "public"),
+                    )
+                } else {
+                    let project = world.project(&org, &format!("{before:?} {id}")).await;
+                    match before {
+                        Before::New | Before::Nothing => {},
+                        Before::Linked | Before::Lost => {
+                            link(&world, &project, SECRET_ID, "acme/secret");
+                        },
+                        Before::LinkedToOther => link(&world, &project, 8, "acme/other"),
+                        Before::OtherAccess => world.give_access(&project, 8, "acme/other"),
+                    }
+                    if matches!(before, Before::Lost) {
+                        diesel::update(schema::linked_repository::table.filter(
+                            schema::linked_repository::project_id.eq(world.project_id(&project)),
+                        ))
+                        .set(
+                            schema::linked_repository::status
+                                .eq(LinkedRepositoryStatus::Disconnected),
+                        )
+                        .execute(&mut world.harness.server.db_conn())
+                        .unwrap();
+                    }
+                    let slug = json!(project.slug.to_string());
+                    let choice = existing(chosen, &project);
+                    (with(proposal, "project", slug), Some(project), choice)
+                };
+
+                let options = world.options(&proposal).await;
+                let is_said = if let Some(project) = &project {
+                    let projects = options["projects"].as_array().unwrap();
+                    let listed = projects
+                        .iter()
+                        .find(|listed| listed["uuid"] == json!(project.uuid));
+                    let repositories = listed.unwrap()["ci_repositories"].as_array().unwrap();
+                    repositories.contains(&json!(chosen))
+                } else {
+                    let repositories = options["repositories"].as_array().unwrap();
+                    let listed = repositories
+                        .iter()
+                        .find(|listed| listed["repository"] == chosen);
+                    listed.unwrap()["ci"] == true
+                };
+                let project = set_up(&world, &proposal, &choice).await;
+                let access = access_of(&world, project.id);
+                let is_given = access.is_some_and(|(repository_id, _)| repository_id == id);
+                assert_eq!(is_said, is_given, "{case}");
+                assert_eq!(is_given, expected && gives, "{case}");
+            }
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 #[cfg(feature = "plus")]
 use bencher_github_client::{
     GitHubActionsClaims, GitHubActionsError, GitHubApiError, GitHubAppError, GitHubHost,
-    GitHubReadToken,
+    GitHubReadToken, GitHubRepositoryRead,
 };
 use bencher_json::JsonPubCiAccess;
 #[cfg(feature = "plus")]
@@ -230,23 +230,18 @@ impl QueryCiAccess {
         other: OtherRepository,
         now: DateTime,
     ) -> QueryResult<Result<Self, OtherRepositoryHeld>> {
-        let mut link = QueryLinkedRepository::get(conn, project_id)?;
-        if let Some(other_link) = link.take_if(|link| link.repository_id != grant.repository_id) {
-            match other {
-                OtherRepository::Keep => {
-                    return Ok(Err(OtherRepositoryHeld {
-                        by: HeldBy::Link,
-                        full_name: other_link.full_name,
-                    }));
-                },
-                OtherRepository::Replace => {
-                    QueryLinkedRepository::delete(conn, project_id)?;
-                },
-            }
-        }
-        let held = Self::held_by_other(conn, project_id, &grant.issuer, grant.repository_id, now)?;
-        if let (OtherRepository::Keep, Some(held)) = (other, held) {
+        let mut holds = CiHolds::read(conn, project_id)?;
+        if other == OtherRepository::Keep
+            && let Some(held) = holds.by_other(&grant.issuer, grant.repository_id, now)
+        {
             return Ok(Err(held));
+        }
+        let link = &mut holds.link;
+        if link
+            .take_if(|link| link.repository_id != grant.repository_id)
+            .is_some()
+        {
+            QueryLinkedRepository::delete(conn, project_id)?;
         }
 
         if let Some(access) = Self::unended(conn, project_id)? {
@@ -264,7 +259,8 @@ impl QueryCiAccess {
         }
 
         let proved = link
-            .is_some_and(|link| proves(&link, grant.repository_id, &grant.full_name, None))
+            .as_ref()
+            .is_some_and(|link| proves(link, grant.repository_id, &grant.full_name, None))
             .then_some(now);
         InsertCiAccess::new(project_id, grant.clone(), proved, now)
             .insert(conn)
@@ -279,12 +275,11 @@ impl QueryCiAccess {
         repository_id: GitHubRepositoryId,
         now: DateTime,
     ) -> QueryResult<Option<OtherRepositoryHeld>> {
-        let access = Self::unended(conn, project_id)?
-            .filter(|access| access.is_live(now) && !access.is_of(issuer, repository_id));
-        Ok(access.map(|access| OtherRepositoryHeld {
-            by: HeldBy::Access,
-            full_name: access.full_name,
-        }))
+        let holds = CiHolds {
+            link: None,
+            access: Self::unended(conn, project_id)?,
+        };
+        Ok(holds.by_other(issuer, repository_id, now))
     }
 
     /// The project's live access, if it is the repository's own.
@@ -688,6 +683,67 @@ pub enum HeldBy {
     Access,
 }
 
+/// The rows that tie a project to a repository.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone)]
+pub struct CiHolds {
+    link: Option<QueryLinkedRepository>,
+    /// The access that has not ended, which may have run out unused.
+    access: Option<QueryCiAccess>,
+}
+
+#[cfg(feature = "plus")]
+impl CiHolds {
+    pub fn read(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<Self> {
+        Ok(Self {
+            link: QueryLinkedRepository::get(conn, project_id)?,
+            access: QueryCiAccess::unended(conn, project_id)?,
+        })
+    }
+
+    /// What holds the project for another repository, if anything does: its link, or else its access.
+    fn by_other(
+        &self,
+        issuer: &GitHubActionsIssuer,
+        repository_id: GitHubRepositoryId,
+        now: DateTime,
+    ) -> Option<OtherRepositoryHeld> {
+        let Self { link, access } = self;
+        let held = |by, full_name: &GitHubRepositoryName| OtherRepositoryHeld {
+            by,
+            full_name: full_name.clone(),
+        };
+        if let Some(link) = link
+            && link.repository_id != repository_id
+        {
+            return Some(held(HeldBy::Link, &link.full_name));
+        }
+        access
+            .as_ref()
+            .filter(|access| access.is_live(now) && !access.is_of(issuer, repository_id))
+            .map(|access| held(HeldBy::Access, &access.full_name))
+    }
+
+    /// Whether an approval of the repository gives it access to the project, beside what `read` says
+    /// that GitHub shows to anyone. It asks the GitHub App nothing, so the link counts by the name
+    /// that it has in the database.
+    pub fn allow(
+        &self,
+        context: &ApiContext,
+        issuer: &GitHubActionsIssuer,
+        approved: &JsonNewCiAccess,
+        read: Option<&GitHubRepositoryRead>,
+        now: DateTime,
+    ) -> bool {
+        let link = self
+            .link
+            .as_ref()
+            .filter(|link| context.github_app.is_some() && link.is_connected());
+        CiGrant::repository(approved, link, read)
+            .is_some_and(|repository_id| self.by_other(issuer, repository_id, now).is_none())
+    }
+}
+
 /// A repository on the server's one GitHub that a project is set up for.
 #[cfg(feature = "plus")]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -798,6 +854,42 @@ impl CiGrant {
         })
     }
 
+    /// The same, or why the server could check no job's token now, so that an access could never work.
+    pub async fn usable_issuer(
+        context: &ApiContext,
+        now: DateTime,
+    ) -> Result<Result<GitHubActionsIssuer, NoCiGrant>, HttpError> {
+        let issuer = Self::issuer(context).await?;
+        Ok(
+            if issuer.is_ok() && context.github_actions.read_keys(now).await.is_err() {
+                Err(NoCiGrant::GitHubUnreachable)
+            } else {
+                issuer
+            },
+        )
+    }
+
+    /// The repository that an approval gives access, if it gives one, by the project's connected link
+    /// as it is stored and by what GitHub shows to anyone. This is [`Self::read`] with no request, so a
+    /// link that is stored with another name counts too when it has the claimed ID: its repository may
+    /// have the approved name now. With no claimed ID, only [`Self::read`] can tell.
+    pub fn repository(
+        approved: &JsonNewCiAccess,
+        link: Option<&QueryLinkedRepository>,
+        read: Option<&GitHubRepositoryRead>,
+    ) -> Option<GitHubRepositoryId> {
+        let named = link.map(|link| (link, &link.full_name));
+        match ApprovedBy::judge(approved, named, read) {
+            ApprovedBy::Link | ApprovedBy::OtherName => link.map(|link| link.repository_id),
+            ApprovedBy::Read(read) => read
+                .full_name
+                .has_owner_of(&approved.repository)
+                .then_some(read.id),
+            ApprovedBy::Claims(repository_id, _) => Some(repository_id),
+            ApprovedBy::Nothing => None,
+        }
+    }
+
     /// What the server knows about the approved repository, once it has asked GitHub, so no
     /// transaction may hold this. There is no project yet for one that the caller will make.
     pub async fn read(
@@ -806,16 +898,11 @@ impl CiGrant {
         query_user: &QueryUser,
         approved: &JsonNewCiAccess,
     ) -> Result<Result<CiGrantRead, NoCiGrant>, HttpError> {
-        let issuer = match Self::issuer(context).await? {
+        let now = context.clock.now();
+        let issuer = match Self::usable_issuer(context, now).await? {
             Ok(issuer) => issuer,
             Err(reason) => return Ok(Err(reason)),
         };
-        let now = context.clock.now();
-        let actions = &context.github_actions;
-        // An access could never work on a server that cannot check a job's token.
-        if actions.read_keys(now).await.is_err() {
-            return Ok(Err(NoCiGrant::GitHubUnreachable));
-        }
         let grant = |repository_id, owner_id, full_name, is_answered| CiGrantRead {
             grant: Self {
                 user_id: query_user.id,
@@ -843,70 +930,118 @@ impl CiGrant {
             Some(project_id) => read_link(context, project_id, now).await?,
             None => LinkRead::Nothing,
         };
-        if let LinkRead::Repository(linked) = &link
-            && linked.full_name.names_same(&approved.repository)
-        {
-            linked.write_full_name(context).await?;
-            return Ok(Ok(grant(
-                linked.link.repository_id,
-                linked.owner_id,
-                linked.full_name.clone(),
-                true,
-            )));
-        }
-        let Ok(read) = actions
-            .read_repository(now, query_user.uuid.into(), &approved.repository)
-            .await
-        else {
-            return Ok(Err(NoCiGrant::GitHubUnreachable));
+        let linked = if let LinkRead::Repository(linked) = &link {
+            Some(linked)
+        } else {
+            None
+        };
+        let has_name =
+            linked.is_some_and(|linked| linked.full_name.names_same(&approved.repository));
+        let read = if has_name {
+            None
+        } else {
+            let actions = &context.github_actions;
+            let asker = query_user.uuid.into();
+            let Ok(read) = actions
+                .read_repository(now, asker, &approved.repository)
+                .await
+            else {
+                return Ok(Err(NoCiGrant::GitHubUnreachable));
+            };
+            read
         };
         // Not before GitHub's answer: the person tries again after none, and the link must then
         // still have the name that they approved.
-        if let LinkRead::Repository(linked) = &link {
+        if let Some(linked) = linked {
             linked.write_full_name(context).await?;
         }
-        if let Some(read) = read {
-            return Ok(grant_as_now(read.id, read.owner_id, read.full_name));
+
+        let named = linked.map(|linked| (&linked.link, &linked.full_name));
+        let of_link = |linked: &LinkedNow| {
+            let full_name = linked.full_name.clone();
+            grant_as_now(linked.link.repository_id, linked.owner_id, full_name)
+        };
+        Ok(
+            match (ApprovedBy::judge(approved, named, read.as_ref()), linked) {
+                (ApprovedBy::Link, Some(linked)) => of_link(linked),
+                (ApprovedBy::Read(read), _) => {
+                    grant_as_now(read.id, read.owner_id, read.full_name.clone())
+                },
+                // The name of a new owner is told all the same.
+                (ApprovedBy::OtherName, Some(linked)) => {
+                    of_link(linked).and(Err(NoCiGrant::LinkedByAnotherName))
+                },
+                (ApprovedBy::Claims(repository_id, owner_id), _) => {
+                    if let LinkRead::Unanswered(link) = &link
+                        && link.repository_id == repository_id
+                        && !link.full_name.names_same(&approved.repository)
+                    {
+                        // Only the app knows whether the repository has the approved name again.
+                        Err(NoCiGrant::GitHubUnreachable)
+                    } else {
+                        let full_name = approved.repository.clone();
+                        Ok(grant(repository_id, owner_id, full_name, false))
+                    }
+                },
+                (ApprovedBy::Link | ApprovedBy::OtherName | ApprovedBy::Nothing, _) => {
+                    Err(match link {
+                        LinkRead::Repository(_) => NoCiGrant::LinkedByAnotherName,
+                        LinkRead::Nothing => NoCiGrant::RepositoryUnreadable,
+                        LinkRead::Unanswered(_) => NoCiGrant::GitHubUnreachable,
+                    })
+                },
+            },
+        )
+    }
+}
+
+/// What tells which repository a person approved.
+#[cfg(feature = "plus")]
+enum ApprovedBy<'r> {
+    /// The project's link, whose repository has the approved name, or had it until this read.
+    Link,
+    /// What GitHub shows to anyone, which can have the name of another owner.
+    Read(&'r GitHubRepositoryRead),
+    /// The IDs of the request, which nobody checked.
+    Claims(GitHubRepositoryId, GitHubOwnerId),
+    /// The claimed ID alone: the link is to that repository, and has another name than the approved
+    /// one. If that is its name of today, the approved one is old or wrong, and no job shows it.
+    OtherName,
+    Nothing,
+}
+
+#[cfg(feature = "plus")]
+impl<'r> ApprovedBy<'r> {
+    /// `link` is the project's connected link, with the name that its repository has now. `read` is
+    /// none for a repository that is private or that is not there, and only then do the claimed IDs
+    /// count.
+    fn judge(
+        approved: &JsonNewCiAccess,
+        link: Option<(&QueryLinkedRepository, &GitHubRepositoryName)>,
+        read: Option<&'r GitHubRepositoryRead>,
+    ) -> Self {
+        let name = &approved.repository;
+        if link.is_some_and(|(_, full_name)| full_name.names_same(name)) {
+            return Self::Link;
         }
-        // GitHub says that the repository is private or that there is none, and only then do the
-        // IDs that nobody checked count.
+        if let Some(read) = read {
+            return Self::Read(read);
+        }
         let claims = approved.repository_id.zip(approved.owner_id);
-        if let LinkRead::Repository(LinkedNow {
-            link,
-            owner_id,
-            full_name,
-        }) = &link
+        if let Some((link, _)) = link
+            && claims.is_none_or(|(repository_id, _)| repository_id == link.repository_id)
         {
-            let is_claimed =
-                claims.is_none_or(|(repository_id, _)| repository_id == link.repository_id);
-            let grant = grant_as_now(link.repository_id, *owner_id, full_name.clone());
-            if is_claimed && link.full_name.names_same(&approved.repository) {
+            if link.full_name.names_same(name) {
                 // GitHub gave the link the approved name with this ID, so the repository was
                 // renamed.
-                return Ok(grant);
+                return Self::Link;
             }
-            if is_claimed && claims.is_some() {
-                // The approved name is an old one or a wrong one, and no job of the repository shows
-                // it. The name of a new owner is told all the same.
-                return Ok(grant.and(Err(NoCiGrant::LinkedByAnotherName)));
+            if claims.is_some() {
+                return Self::OtherName;
             }
         }
-        if let LinkRead::Unanswered(link) = &link
-            && claims.is_some_and(|(repository_id, _)| repository_id == link.repository_id)
-            && !link.full_name.names_same(&approved.repository)
-        {
-            // Only the app knows whether the repository has the approved name again.
-            return Ok(Err(NoCiGrant::GitHubUnreachable));
-        }
-        Ok(if let Some((repository_id, owner_id)) = claims {
-            let full_name = approved.repository.clone();
-            Ok(grant(repository_id, owner_id, full_name, false))
-        } else {
-            Err(match link {
-                LinkRead::Repository(_) => NoCiGrant::LinkedByAnotherName,
-                LinkRead::Nothing => NoCiGrant::RepositoryUnreadable,
-                LinkRead::Unanswered(_) => NoCiGrant::GitHubUnreachable,
-            })
+        claims.map_or(Self::Nothing, |(repository_id, owner_id)| {
+            Self::Claims(repository_id, owner_id)
         })
     }
 }

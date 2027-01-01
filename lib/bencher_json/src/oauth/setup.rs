@@ -224,6 +224,10 @@ pub struct JsonSetupProject {
     pub matched: SetupMatch,
     /// How CI of the proposed repository reaches the project.
     pub ci: JsonSetupCi,
+    /// The repositories of the options whose CI gets access to the project without a key, if an
+    /// approval is for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ci_repositories: Option<Vec<RepositoryUrl>>,
 }
 
 /// Why a project matches a proposed setup.

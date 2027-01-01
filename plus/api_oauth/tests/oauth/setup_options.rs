@@ -20,7 +20,7 @@ use std::{
 
 use bencher_api_tests::{
     TestOrg, TestProject, TestServerOptions, TestUser,
-    github::{self, GitHubByPath},
+    github::{self, GitHubByPath, Issuer, key_set},
     helpers::{
         create_test_report, get_project_id, grant_organization_role, grant_project_role,
         insert_licensed_plan, insert_metered_plan, insert_sso, set_visibility,
@@ -67,6 +67,8 @@ pub(super) const WIDGETS: &str = "https://github.com/acme/widgets";
 const GITHUB: &str = "https://token.actions.githubusercontent.com";
 /// The organization that each subscription in Stripe names, which no option depends on.
 const ORGANIZATION: &str = "00000000-0000-4000-8000-000000000001";
+/// Where GitHub has its signing keys, and below `_services/token` a GitHub Enterprise Server.
+const KEYS: &str = "/.well-known/jwks";
 /// The owner's ID in every answer of GitHub, and in every claim.
 pub(super) const OWNER: u64 = 9;
 
@@ -289,9 +291,14 @@ impl World {
 
 /// A GitHub that answers for each name of `repositories`, with its API at `api`.
 pub(super) async fn by_name(api: &str, repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
+    let keys = key_set(&[Issuer::new("key").jwk()]);
     let answers = repositories
         .iter()
         .map(|(name, (status, body))| (format!("{api}/repos/{name}"), (*status, body.to_string())))
+        .chain([
+            (KEYS.to_owned(), keys.clone()),
+            (format!("/_services/token{KEYS}"), keys),
+        ])
         .collect::<HashMap<_, _>>();
     GitHubByPath::start(answers).await
 }
@@ -739,6 +746,8 @@ async fn a_person_can_make_the_server_read_only_so_many_repositories() {
     /// The reads that 1 person can make in a minute.
     const READS: usize = 16;
     const EACH: usize = 8;
+    /// The signing keys, which the server reads once and for nobody.
+    const KEYS: usize = 1;
     let options = TestServerOptions {
         rate_limiting: Some(RateLimiting::default()),
         ..TestServerOptions::default()
@@ -757,7 +766,7 @@ async fn a_person_can_make_the_server_read_only_so_many_repositories() {
     for first in (0..READS).step_by(EACH) {
         world.options(&unknown(first)).await;
     }
-    assert_eq!(world.github.requests(), READS);
+    assert_eq!(world.github.requests(), KEYS + READS);
     let refused = world.propose(&widgets).await;
     assert_error(
         world.view(refused, &world.ada).await,
@@ -766,19 +775,19 @@ async fn a_person_can_make_the_server_read_only_so_many_repositories() {
     )
     .await;
     world.options(&unknown(0)).await;
-    assert_eq!(world.github.requests(), READS);
+    assert_eq!(world.github.requests(), KEYS + READS);
 
     let options = world.options_of(&grace, &widgets).await;
     assert_eq!(
         each(&options["repositories"], "visibility"),
         [&json!("public")]
     );
-    assert_eq!(world.github.requests(), READS + 1);
+    assert_eq!(world.github.requests(), KEYS + READS + 1);
     // That a repository is public is no secret
     world.options(&widgets).await;
-    assert_eq!(world.github.requests(), READS + 1);
+    assert_eq!(world.github.requests(), KEYS + READS + 1);
     world.options_of(&grace, &unknown(0)).await;
-    assert_eq!(world.github.requests(), READS + 1 + EACH);
+    assert_eq!(world.github.requests(), KEYS + READS + 1 + EACH);
 }
 
 // Kills a checkout that a person left, and whose choice comes back although they have finished
@@ -1161,6 +1170,13 @@ async fn ci_says_whether_an_approval_can_give_access() {
             "unknown",
             false,
         ),
+        // GitHub can answer again by the exchange, which then takes these IDs
+        (
+            claimed("https://github.com/acme/broken", 4),
+            true,
+            "unknown",
+            true,
+        ),
         // Nobody but GitHub gives an ID that counts
         (
             claimed("https://git.example.com/acme/widgets", 3),
@@ -1198,6 +1214,26 @@ async fn ci_says_whether_an_approval_can_give_access() {
                 "{console}"
             );
         }
+    }
+}
+
+// Kills a page that waits for a GitHub which the server cannot reach, and which has none of the
+// checkout's repositories.
+#[tokio::test]
+async fn github_is_asked_for_its_keys_only_for_a_repository_of_its_own() {
+    for (repositories, asks) in [
+        (&[][..], false),
+        (&["https://gitlab.com/acme/widgets"], false),
+        (&["https://gitlab.com/acme/widgets", WIDGETS], true),
+    ] {
+        let options = TestServerOptions::default();
+        let github = GitHubByPath::start(HashMap::new()).await;
+        let world = Box::pin(World::with_github(github, options)).await;
+        let remotes = repositories.iter().map(|url| origin(url));
+        let options = world.options(&proposal(&remotes.collect::<Vec<_>>())).await;
+        let ci = each(&options["repositories"], "ci");
+        assert_eq!(ci, vec![false; repositories.len()]);
+        assert_eq!(world.github.requests() > 0, asks, "{repositories:?}");
     }
 }
 

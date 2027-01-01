@@ -4580,6 +4580,11 @@ export interface JsonSetupProject {
 	matched: SetupMatch;
 	/** How CI of the proposed repository reaches the project. */
 	ci: JsonSetupCi;
+	/**
+	 * The repositories of the options whose CI gets access to the project without a key, if an
+	 * approval is for both.
+	 */
+	ci_repositories?: RepositoryUrl[];
 }
 
 /** What the reader of a proposed setup can choose from. */

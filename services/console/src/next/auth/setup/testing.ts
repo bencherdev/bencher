@@ -140,6 +140,7 @@ export const projectOf = (
 			proven: false,
 			job: SetupCiJob.Detach,
 		},
+		ci_repositories: [REPOSITORY],
 		...project,
 	}) as JsonSetupProject;
 
