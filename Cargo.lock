@@ -1203,6 +1203,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "tempfile",
+ "thiserror 2.0.21",
  "typeshare",
  "uuid",
  "windows",

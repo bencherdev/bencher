@@ -3,6 +3,9 @@ use crate::{CliError, parser::CliSub};
 #[cfg(feature = "plus")]
 mod auth;
 mod compose;
+// Only its tests use it so far, since there is no command `bencher init` yet.
+#[cfg(all(test, feature = "plus"))]
+mod init;
 mod mock;
 mod noise;
 mod organization;

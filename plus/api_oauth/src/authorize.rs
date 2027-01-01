@@ -40,8 +40,6 @@ const DEVICE: &str = "device";
 /// The Bencher CLI's alone, so it is not one of [`PARAMETERS`]: an outside app may repeat it, as any
 /// parameter that this server does not know.
 const SETUP: &str = "setup";
-/// The most bytes of a setup.
-const MAX_SETUP: usize = 4096;
 /// The console page that shows the Bencher CLI its code, when it cannot listen on loopback.
 const CODE_PAGE_PATH: &str = "/auth/cli";
 const PARAMETERS: [&str; 12] = [
@@ -295,7 +293,7 @@ fn setup(query: &str) -> Result<Option<JsonSetupProposal>, AuthorizeError> {
     params
         .get(SETUP)
         .map(|setup| {
-            (setup.len() <= MAX_SETUP)
+            (setup.len() <= JsonSetupProposal::MAX_LEN)
                 .then(|| serde_json::from_str(setup).ok())
                 .flatten()
                 .ok_or(AuthorizeError::Setup)

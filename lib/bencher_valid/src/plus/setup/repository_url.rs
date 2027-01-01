@@ -62,6 +62,12 @@ impl RepositoryUrl {
         .url()
     }
 
+    /// The repository's own name, which is the last part of its path, not percent-encoded.
+    pub fn name(&self) -> String {
+        let name = self.0.rsplit('/').next().unwrap_or_default();
+        percent_decode_str(name).decode_utf8_lossy().into_owned()
+    }
+
     pub fn key(&self) -> RepositoryKey {
         RepositoryKey(self.0.to_ascii_lowercase())
     }
@@ -362,6 +368,21 @@ mod tests {
                 "https://github.com/acme/widgets",
             ),
         ]);
+    }
+
+    #[test]
+    fn name_is_the_last_part_of_the_path() {
+        for (remote, name) in [
+            ("https://github.com/acme/Widgets.git", "Widgets"),
+            ("https://gitlab.com/acme/platform/parser", "parser"),
+            (
+                "https://host.example/a/caf%C3%A9%20100%25",
+                "caf\u{e9} 100%",
+            ),
+        ] {
+            let repository = RepositoryUrl::from_remote(remote).unwrap();
+            assert_eq!(repository.name(), name);
+        }
     }
 
     #[test]

@@ -8,15 +8,17 @@ publish = false
 
 [features]
 default = []
-client = ["dep:gix", "dep:uuid", "dep:windows", "bencher_valid/client"]
+client = ["dep:gix", "dep:thiserror", "dep:uuid", "dep:windows", "bencher_valid/client"]
 server = ["bencher_valid/server"]
 schema = ["dep:schemars"]
+plus = ["bencher_valid?/plus"]
 
 [dependencies]
 bencher_valid = { workspace = true, optional = true }
 gix = { workspace = true, optional = true, features = ["revision"] }
 schemars = { workspace = true, optional = true }
 serde.workspace = true
+thiserror = { workspace = true, optional = true }
 typeshare.workspace = true
 uuid = { workspace = true, optional = true, features = ["serde"] }
 

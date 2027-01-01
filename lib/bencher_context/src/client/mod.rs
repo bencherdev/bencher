@@ -6,6 +6,8 @@ use crate::{ContextPath, RunContext};
 
 mod fingerprint;
 mod operating_system;
+#[cfg(feature = "plus")]
+pub mod remote;
 
 use fingerprint::Fingerprint;
 use operating_system::OperatingSystem;
@@ -129,13 +131,11 @@ fn branch_hash(repo: &Repository) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+mod test_git {
     use std::{path::Path, process::Command};
 
-    use super::git_context;
-    use crate::{ContextPath, RunContext};
-
-    fn git(directory: &Path, args: &[&str]) -> String {
+    /// What git prints for `args`, with no configuration but the repository's own.
+    pub fn git(directory: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -160,6 +160,12 @@ mod tests {
         );
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{git_context, test_git::git};
+    use crate::{ContextPath, RunContext};
 
     #[test]
     fn git_context_from_a_repository() {
