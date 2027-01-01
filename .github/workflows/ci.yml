@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       emergency:
-        description: On `cloud` only, deploy without a good devel run, and say why
+        description: On `cloud` only, deploy without a good devel run, and say why. The reason is public, so name no detail that is not.
         type: string
         required: false
   push:
@@ -170,7 +170,7 @@ jobs:
       zizmor-version: "v1.25.2"
 
   # Deploy ships no CLI, so it needs neither this job nor the macOS one. Release and CI Success need both.
-  # A deploy to Bencher Cloud does not wait for this job either, but Fetch Devel Builds refuses a commit where it is red.
+  # A deploy to Bencher Cloud does not wait for this job either, but Fetch Devel Builds refuses a commit where a build or a package of it is red.
   cli:
     name: CLI
     needs: [changes, deploy_first]
@@ -289,7 +289,8 @@ jobs:
           fi
           CONCLUSION="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion // empty')"
           # Some jobs may be red. A macOS job often gets no machine, and news from outside turns the 2 online checks red.
-          # CI Success only sums up the other jobs, so a red macOS job turns it red too.
+          # CI Success only sums up the other jobs, so a red job of this list turns it red too.
+          # The CLI and Track Benchmarks jobs here call Bencher Cloud, so while it is down they are red, and they must not hold the deploy that repairs it.
           # GitHub sometimes answers a page of 100 jobs with a 502, so a page has 50.
           PROBLEMS="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=50" | jq -r '
             [
@@ -297,7 +298,20 @@ jobs:
               "Deploy / Deploy Console UI to Cloudflare Dev",
               "Deploy / Smoke Test API on Fly.io Dev"
             ] as $required
-            | ["CI Success", "Lint / Cargo Deny Advisories", "Lint / Zizmor Online"] as $may_be_red
+            | [
+                "CI Success",
+                "CLI / Action `devel` (ubuntu-22.04)",
+                "CLI / Action `devel` (windows-2022)",
+                "CLI / Cargo `devel` (ubuntu-22.04)",
+                "CLI / Cargo `devel` (windows-2022)",
+                "CLI / Script Gen (ubuntu-22.04)",
+                "CLI / Script Gen (windows-2022)",
+                "Lint / Cargo Deny Advisories",
+                "Lint / Zizmor Online",
+                "Track Benchmarks / Track Benchmarks with Bencher",
+                "Track Benchmarks / Track Noise with Bencher (ubuntu-22.04)",
+                "Track Benchmarks / Track Noise with Bencher (windows-2022)"
+              ] as $may_be_red
             | [.[].jobs[]] as $jobs
             | [
                 ($required - [$jobs[].name] | .[] | "\(.) (not started)"),
