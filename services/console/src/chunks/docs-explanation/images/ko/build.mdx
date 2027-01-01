@@ -1,4 +1,5 @@
 import Dockerfile from "../dockerfile.mdx";
+import Dockerignore from "./dockerignore.mdx";
 
 ## 이미지 빌드하기
 
@@ -10,6 +11,8 @@ import Dockerfile from "../dockerfile.mdx";
 다른 [벤치마크 하네스][harnesses]를 사용하려면 `FROM`의 툴체인, `RUN`의 빌드, `ENTRYPOINT`의 명령을 바꿉니다.
 
 <Dockerfile />
+
+<Dockerignore />
 
 Bencher Cloud의 Runner는 x86_64이므로, Apple silicon Mac과 같은 ARM 머신에서는 `docker build --platform linux/amd64`로 이미지를 빌드합니다.
 

@@ -1,4 +1,5 @@
 import Dockerfile from "../dockerfile.mdx";
+import Dockerignore from "./dockerignore.mdx";
 
 ## イメージをビルドする
 
@@ -10,6 +11,8 @@ import Dockerfile from "../dockerfile.mdx";
 別の[ベンチマークハーネス][harnesses]では、`FROM`のツールチェーン、`RUN`のビルド、`ENTRYPOINT`のコマンドを変更します。
 
 <Dockerfile />
+
+<Dockerignore />
 
 Bencher CloudのRunnerはx86_64です。そのため、Apple siliconのMacなどのARMマシンでは、`docker build --platform linux/amd64`でイメージをビルドします。
 
