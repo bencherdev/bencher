@@ -5,6 +5,10 @@
 - [来自 fork 的拉取请求][fork pull requests]
 - [裸机上的 Pull Requests][pull requests on bare metal]
 
+<span id="ci-access"></span>
+
+## CI 访问权限
+
 在继续之前，请确保您的仓库对某个项目拥有 CI 访问权限！
 在 GitHub Actions 中，Bencher CLI 使用 [GitHub 的 OIDC 令牌][github oidc]登录，因此您无需创建 API 密钥，也无需存储任何机密。
 [`bencher init`][bencher init] 会创建项目，并为您的仓库授予 CI 访问权限。
