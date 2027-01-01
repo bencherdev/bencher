@@ -5,6 +5,10 @@
 - [フォークからのプルリクエスト][fork pull requests]
 - [ベアメタル上のプルリクエスト][pull requests on bare metal]
 
+<span id="ci-access"></span>
+
+## CIアクセス
+
 続行する前に、リポジトリにプロジェクトへのCIアクセスがあることを確認してください。
 GitHub Actionsでは、Bencher CLIは[GitHubのOIDCトークン][github oidc]でサインインするため、APIキーの作成もシークレットの保存も不要です。
 [`bencher init`][bencher init]は、プロジェクトを作成し、リポジトリにCIアクセスを付与します。

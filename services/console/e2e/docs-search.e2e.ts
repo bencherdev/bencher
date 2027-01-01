@@ -169,6 +169,39 @@ test("a harness's command finds the harness in every locale", async ({
 	}
 });
 
+// Kills a search for CI access that leads to the harnesses, whose pages each only name it.
+test("a search for CI access finds the guide to it first in every locale", async ({
+	request,
+}) => {
+	const queries: Record<Language, string> = {
+		en: "CI access",
+		de: "CI-Zugriff",
+		es: "acceso de CI",
+		fr: "accès CI",
+		ja: "CIアクセス",
+		ko: "CI 액세스",
+		pt: "acesso de CI",
+		ru: "доступ CI",
+		zh: "CI 访问权限",
+	};
+	const found = Object.fromEntries(
+		await Promise.all(
+			Object.entries(queries).map(async ([lang, query]) => [
+				lang,
+				(await ranked(request, query, lang))[0]?.split("#")[0],
+			]),
+		),
+	);
+	expect(found).toEqual(
+		Object.fromEntries(
+			Object.keys(queries).map((lang) => [
+				lang,
+				`${lang === Language.en ? "" : `/${lang}`}/docs/guides/github-actions/`,
+			]),
+		),
+	);
+});
+
 // Kills a ranking that sends an agent with a job to the wrong page: the first
 // hit is the one it reads.
 test("an agent's query for a job finds the job's page first", async ({
