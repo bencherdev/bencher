@@ -200,6 +200,8 @@ struct Scene {
     report_failures: Vec<&'static str>,
     /// A report whose fetches succeed this many times, then fail.
     report_ok_then_fail: Option<(&'static str, usize)>,
+    /// Whether a rate limit refuses the first read of the run's own report.
+    report_rate_limited: bool,
     /// The name GitHub answers a check completion with, as if it normalized the request's.
     completed_name: Option<&'static str>,
     /// What the report that answers the run says about its organization's license.
@@ -254,6 +256,7 @@ impl Default for Scene {
             reports: Vec::new(),
             report_failures: Vec::new(),
             report_ok_then_fail: None,
+            report_rate_limited: false,
             completed_name: None,
             signed_in: false,
             run_license: None,
@@ -765,6 +768,9 @@ fn respond(request: &Request, stand_in: StandIn, scene: &mut Scene) -> (&'static
                 (OK, serde_json::json!({ "version": version }).to_string())
             },
             VersionRead::ServerError => error(SERVER_ERROR, "Internal Server Error"),
+        },
+        ("GET", REPORT_PATH) if std::mem::take(&mut scene.report_rate_limited) => {
+            error("429 Too Many Requests", "Too many requests")
         },
         ("GET", REPORT_PATH) => (OK, json_report().to_string()),
         ("GET", CONSOLE_PATH) => (
@@ -2354,6 +2360,35 @@ fn only_the_attach_reads_the_payload() {
         [("POST", CHECK_RUNS), ("PATCH", check.as_str())]
     );
     assert_eq!(run.body("POST", CHECK_RUNS)["head_sha"], GITHUB_SHA);
+}
+
+/// The wait has a budget of 1 second, so the second read comes at its end.
+///
+/// Kills: a run that loses the results of a job that it waited for, since a rate limit refused its
+/// first read of the report.
+#[test]
+fn a_rate_limited_read_of_the_report_does_not_end_the_run() {
+    let run = bencher_run_in_scene(
+        StandIn {
+            job_read: JobRead::Status("processed"),
+            version: VersionRead::Current,
+            check_runs: CheckRuns::Create,
+        },
+        Scene {
+            report_rate_limited: true,
+            ..Scene::default()
+        },
+        None,
+        &[],
+        &[
+            &ATTEMPTS[..],
+            &PROJECT,
+            &["--job", JOB, "--job-timeout", "1"],
+        ]
+        .concat(),
+    );
+    run.assert_success();
+    assert_eq!(run.requests_to("GET", REPORT_PATH).len(), 2);
 }
 
 /// Kills: a run that reports a failed job as an unknown error when the job records why it failed.
