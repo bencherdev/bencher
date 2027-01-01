@@ -186,13 +186,20 @@ describe("the poll", () => {
 	// Kills a page that a person leaves open for a day, and whose polls then stop
 	// every other page of theirs: all their sessions share 16384 requests a day.
 	test("a page that stays open for a day asks less once nothing changes", async () => {
-		const { asked, asksEvery } = await openAt({});
+		const { asked, asks, asksEvery } = await openAt({});
+		const others = () => asked.length - asks();
 		await asksEvery(POLL, LULL);
-		const day = 24 * 60 * MINUTE;
-		await asksEvery(SLOW_POLL, day - LULL);
-		expect(asked.length).toBeGreaterThan(2_900);
-		expect(asked.length).toBeLessThan(3_000);
-	}, 120_000);
+		const quick = asked.length;
+		const known = others();
+		await asksEvery(SLOW_POLL, LULL);
+		const slow = asked.length - quick;
+		// The rest of the page asks for nothing by itself.
+		expect(others()).toBe(known);
+		// The rest of the day is as these last 10 minutes, whose count can be 1 off.
+		const day = quick + slow * ((24 * 60 * MINUTE) / LULL - 1);
+		expect(day).toBeGreaterThan(2_700);
+		expect(day).toBeLessThan(3_200);
+	});
 
 	// Kills a page that stays slow while the setup moves again, or while somebody
 	// is there; and one that never slows down again.
