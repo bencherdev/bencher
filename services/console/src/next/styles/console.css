@@ -457,9 +457,15 @@
 }
 .fvalue {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 12px;
 	min-height: 36px;
+}
+.formacts {
+	display: flex;
+	gap: 8px;
+	margin-left: auto;
 }
 .mono {
 	font-family: var(--font-family-code);
@@ -516,6 +522,12 @@
 }
 .repolist {
 	padding: 0;
+}
+.repolist > li {
+	flex-wrap: wrap;
+}
+.repolist .spacer {
+	flex-basis: 160px;
 }
 .muted {
 	color: var(--color-text-muted);

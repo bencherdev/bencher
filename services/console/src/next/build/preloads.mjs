@@ -17,10 +17,11 @@ const DOCS_PLACEHOLDER =
 // A lazy import that carries no preload list, so every page that can open it
 // spares the names of chunks it seldom needs; they load when it opens. No link
 // of the app leads to the return from GitHub, and its document names them, as
-// that of the setup page does. By hand opens on a press, and the steps above the
-// runs are of a project that is new.
+// that of the setup page does. By hand opens on a press, the steps above the
+// runs are of a project that is new, and the card of Connections waits for what
+// it draws.
 const LATE =
-	/\/src\/next\/(fresh\/dialog|pages\/(GitHub|Setup)|setup\/(Hand|Strip))\.tsx$/;
+	/\/src\/next\/(fresh\/dialog|pages\/(GitHub|Setup)|settings\/GitHubCard|setup\/(Hand|Strip))\.tsx$/;
 
 /**
  * Write the new console's client module graph into the server bundle, so its

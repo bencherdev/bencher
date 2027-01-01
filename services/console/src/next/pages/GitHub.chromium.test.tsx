@@ -27,11 +27,7 @@ import { RETURN_KEY } from "../astro/githubReturn";
 import { type CacheStore, persistCache } from "../cache";
 import { CONSOLE_PATH, PROJECTS_PATH } from "../paths";
 import { ProjectContext } from "../project";
-import Connections, {
-	githubQuery,
-	hold,
-	recheck,
-} from "../settings/Connections";
+import Connections, { hold, recheck } from "../settings/Connections";
 import { type Sent, bootstrapOf, fakeApi } from "../settings/testing";
 import { answerFor, keepAnswer } from "../setup/answer";
 import { LEFT_KEY, away } from "../setup/left";
@@ -87,13 +83,10 @@ const open = (
 		answer,
 		read = async () => answered({}),
 		persisted = false,
-		cached = [],
 	}: {
 		answer: (sent: Sent) => Promise<unknown>;
 		read?: (path: string) => Promise<never>;
 		persisted?: boolean;
-		/** What the cache already holds from before the reader left for GitHub, by query key. */
-		cached?: [unknown[], unknown][];
 	},
 ) => {
 	const { api, sent } = fakeApi(answer, read);
@@ -103,9 +96,6 @@ const open = (
 		},
 	});
 	client.setQueryData(["console", "project", "hashbrown"], bootstrapOf());
-	for (const [key, data] of cached) {
-		client.setQueryData(key, data);
-	}
 	const saved: string[] = [];
 	const persister = persisted
 		? persistCache(client, recording(saved), READER.uuid, "build", {
@@ -290,10 +280,8 @@ test("a return opens Connections with the repositories, and no grant is stored",
 
 	await persister?.flush();
 	const stored = saved.join("");
-	// The cache saved what the page read, so its store is no empty check.
-	expect(stored).toContain(
-		JSON.stringify(githubQuery(fakeApi().api, "hashbrown").queryKey),
-	);
+	// The cache saved the project, so its store is no empty check.
+	expect(stored).toContain(JSON.stringify(["console", "project", "hashbrown"]));
 	expect(stored).not.toContain(GRANT);
 	expect(JSON.stringify({ ...localStorage })).not.toContain(GRANT);
 	expect(JSON.stringify({ ...sessionStorage })).not.toContain(GRANT);
@@ -319,27 +307,6 @@ const CONNECTED: JsonProjectGitHub = {
 	},
 };
 const card = () => page.getByRole("region", { name: "GitHub" });
-
-// Kills a return that shows the link the cache held from before the reader
-// left for GitHub, where an install reconnected it in the meantime.
-test("a return reads the link again rather than the one cached before it", async () => {
-	open(
-		{ code: CODE, state: STATE },
-		{
-			answer: async () => EXCHANGED,
-			read: async (path) =>
-				answered(path === LINK ? CONNECTED : { authorize: "" }),
-			cached: [
-				[githubQuery(fakeApi().api, "hashbrown").queryKey, DISCONNECTED],
-			],
-		},
-	);
-	await expect
-		.element(page.getByRole("button", { name: "Link pompeii-llc/hashbrown" }))
-		.toBeVisible();
-	await expect.element(card()).toHaveTextContent("Connected");
-	await expect.element(card()).not.toHaveTextContent("Disconnected");
-});
 
 // Kills a return that reads the link only before GitHub tells the API about
 // the installation, which can land seconds after the reader is back, and a

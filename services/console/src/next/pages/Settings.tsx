@@ -35,9 +35,13 @@ const Settings = () => {
 	);
 	// A section paints once the shell's answer says what the reader may do.
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));
+	// The shell's answer changes again as it goes stale, which is no reason to read more.
+	const isRefused = createMemo(
+		() => bootstrap().data?.permissions.manage === false,
+	);
 	// The key lists and the GitHub link start beside the shell's request, not a round after it.
 	createComputed(() => {
-		if (bootstrap().data?.permissions.manage === false) {
+		if (isRefused()) {
 			return;
 		}
 		if (section() === "keys") {
@@ -76,7 +80,7 @@ export default Settings;
 
 // The account's key pages, the GitHub return page, and Connections load this chunk rather than split it.
 export { keysKey, revokeKey } from "../settings/data";
-export { failureOf } from "../settings/failure";
+export { apiMessage, failureOf } from "../settings/failure";
 export {
 	KeyTable,
 	default as KeyList,

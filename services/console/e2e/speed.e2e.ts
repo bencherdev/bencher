@@ -1076,10 +1076,9 @@ test("a cold load of an account's setup holds the speed ceilings", async ({
 	holds(cost, ceilings.accountSetupColdLoad);
 });
 
-const NO_APP = "This server has no GitHub App";
-
-// Kills a GitHub link that waits on the shell's request, section code the
-// document does not name, and a card that shifts as the link arrives.
+// Kills a read of the card that waits on the shell's request or on another one,
+// section code the document does not name, and a card that shifts as its reads
+// arrive. The API here has no GitHub App, so it refuses the link's.
 test("a cold load of Connections holds the speed ceilings", async ({
 	allowErrors,
 	page,
@@ -1090,7 +1089,7 @@ test("a cold load of Connections holds the speed ceilings", async ({
 		consolePath(hashbrown.slug, "connections"),
 		() =>
 			expect(page.getByRole("region", { name: "GitHub" })).toContainText(
-				NO_APP,
+				"CI access",
 			),
 	);
 	report("connections cold load", cost);

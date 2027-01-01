@@ -94,6 +94,8 @@ const NO_HASH_REPORT: i64 = SPLIT_RUN + 24 * 60 * 60;
 const ALERTING_LINE: &str = "Expand blake3 input_bytes=65536 simd=avx2 threads=1 Latency";
 /// A pinned plot's tile, drawn before its plot, which draws only on screen.
 const PINNED: &str = "main section.plots-tile";
+/// The card of Connections, drawn after its heading, once its reads are there.
+const GITHUB_CARD: &str = "main section[aria-labelledby=\"sec-github\"] dl";
 /// How each project's run list is named.
 const RUNS: &str = "Runs, newest first";
 /// The running run's second report, as its link is named.
@@ -378,7 +380,7 @@ impl Seed {
             ("benchmarks/blake3", Marker::table("Active variants")),
             ("measures", Marker::table("Active measures")),
             ("keys", Marker::table("Active keys")),
-            ("connections", Marker::heading("GitHub")),
+            ("connections", Marker::element(GITHUB_CARD)),
         ]
         .into_iter()
         .map(|(rest, marker)| Route::new(project(hashbrown, rest), marker))

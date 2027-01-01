@@ -276,6 +276,16 @@ can see, such as "No runs", stays in `Runs`. The Alerts page's lazy
 `alerts/explore.ts` imports no value of `reports/search.ts`, which then shares a
 file with the filters that need it.
 
+Connections (`src/next/settings/Connections.tsx`) reads the link, the CI access,
+and the setup's steps once for each visit, each on its own, and the browser stores
+none of them.
+`settings/connections.ts` turns them into the card's rows and buttons, so a state
+is a test of a function, and a new one goes into `settings/cardStates.ts`, which
+the look tests draw at 3 widths in both themes. The card itself
+(`settings/GitHubCard.tsx`) loads once the reads are there, since the page is near
+its speed ceilings. It has its own copy of the setup page's words for the same
+reason, and a test compares the two.
+
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,
 `src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with

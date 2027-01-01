@@ -17,6 +17,7 @@ import {
 } from "../../types/bencher";
 import { AccountContext } from "../account/context";
 import type { Api, Method } from "../api";
+import { parseConsolePath } from "../paths";
 import { ProjectContext } from "../project";
 
 /** The signed in reader every Settings part reads. */
@@ -112,18 +113,21 @@ export const mount = (
 		bootstrap = bootstrapOf(),
 		cached = [],
 		path = "/hashbrown/settings",
+		staleTime = Number.POSITIVE_INFINITY,
 	}: {
 		api: Api;
 		bootstrap?: JsonConsoleProject;
 		/** More answers the cache already holds, by query key. */
 		cached?: [unknown[], unknown][];
-		/** Where the router starts, under the project. */
+		/** Where the router starts: a path under the project, or the console's own. */
 		path?: string;
+		/** How long the cache calls an answer new, by default for good. */
+		staleTime?: number;
 	},
 ) => {
 	const client = new QueryClient({
 		defaultOptions: {
-			queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+			queries: { retry: false, staleTime },
 		},
 	});
 	client.setQueryData(["console", "project", "hashbrown"], bootstrap);
@@ -153,7 +157,10 @@ export const mount = (
 							component={() => {
 								// The slug follows the path, as the console's layout reads it.
 								const location = useLocation();
-								const slug = () => location.pathname.split("/")[1] ?? "";
+								const slug = () =>
+									parseConsolePath(location.pathname)?.slug ??
+									location.pathname.split("/")[1] ??
+									"";
 								return (
 									<ProjectContext.Provider value={{ api, slug }}>
 										{/* As the console's layout holds every page. */}
