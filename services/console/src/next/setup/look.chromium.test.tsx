@@ -110,7 +110,11 @@ const cut = () => {
 			continue;
 		}
 		const { left, right } = box(element);
-		const { overflow } = getComputedStyle(element);
+		const { overflow, overflowX } = getComputedStyle(element);
+		// A file scrolls inside its block, with the keyboard too.
+		if (overflowX === "auto" && element.tabIndex === 0) {
+			continue;
+		}
 		const clips =
 			overflow !== "visible" &&
 			(element.scrollWidth > element.clientWidth ||

@@ -345,6 +345,13 @@ describe("the runs", () => {
 			"main · 3f1c2ab",
 			"In the pull request",
 		]);
+		expect(
+			at("baseline", { base: "after the merge", check: "not compared" }),
+		).toEqual(["hold", "main", "After the merge"]);
+		// Another run of the pull request makes it, with no merge.
+		expect(
+			at("baseline", { base: "in the pull request", check: "not compared" }),
+		).toEqual(["now", "main · 3f1c2ab", "In the pull request"]);
 		expect(base("failed")).toEqual([
 			"failed",
 			"main · 3f1c2ab",
@@ -559,11 +566,17 @@ describe("the page", () => {
 		);
 	});
 
-	test("only a run that is on its way is waited for", () => {
+	// Kills a page that waits for a runner on a server that has none, where the
+	// jobs of CI send their results themselves.
+	test("only a run that a runner has is waited for", () => {
 		const running = (facts: Facts) => isRunning(setupOf(facts));
 		expect(running({ base: "queued" })).toBe(true);
 		expect(running({ base: "in the pull request" })).toBe(true);
 		expect(running({ base: "done", pull: "running" })).toBe(true);
+		expect(running({ base: "done", pull: "arriving" })).toBe(false);
+		expect(running({ base: "after the merge", check: "not compared" })).toBe(
+			false,
+		);
 		expect(running({})).toBe(false);
 		expect(running({ base: "failed" })).toBe(false);
 		expect(running({ base: "done", check: "not compared" })).toBe(false);
@@ -594,6 +607,13 @@ describe("the page", () => {
 			"now",
 			"main",
 			"waiting 1h",
+		]);
+		// Kills an age below 0, when the clock of a runner is ahead of the server's.
+		const earlier = { now: Date.parse(NOW) - 60 * 60_000 };
+		expect(read(row("baseline", {}, earlier))).toEqual([
+			"now",
+			"main",
+			"waiting 0s",
 		]);
 	});
 });

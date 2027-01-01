@@ -67,7 +67,7 @@ export const ALLOWED =
 
 /** Open the setup page of widgets in one of its states, with an API that answers what that state asks. */
 export const openCase = async (
-	{ facts, answer, byHand, made, manage, noRunner }: Case,
+	{ facts, answer, byHand, made, manage, host, noRunner }: Case,
 	{
 		project = manage === false ? viewed(true) : WIDGETS,
 		reads = {},
@@ -90,7 +90,8 @@ export const openCase = async (
 			[STEPS]: () =>
 				stepsOf(setupOf(isMade ? facts : { ...facts, key: "not created" })),
 			[report]: () => BASELINE,
-			[SETUP]: () => (noRunner ? {} : { bare_metal: metalOf() }),
+			[SETUP]: () =>
+				noRunner ? {} : { bare_metal: metalOf(host && new URL(host).host) },
 			[`${ALLOWED}/create_role`]: () => ({ allowed: true }),
 			...reads,
 		},
@@ -102,7 +103,7 @@ export const openCase = async (
 			...changes,
 		},
 	});
-	const mounted = mountSetup(part, { api: fake.api });
+	const mounted = mountSetup(part, { api: fake.api, host });
 	await expect
 		.element(page.getByRole("heading", { level: 1 }))
 		.toHaveTextContent("Set up Bencher");
@@ -144,6 +145,15 @@ export const openCase = async (
 	}
 	if (byHand) {
 		await userEvent.click(page.getByRole("tab", { name: "By hand" }));
+	}
+	const isByHand = document.querySelector("[aria-selected=true][id$=-hand]");
+	if (isByHand && !reads[SETUP] && project.project.bmf_version !== 0) {
+		await expect
+			.poll(() => [
+				fake.asked.includes(SETUP),
+				document.querySelector("[role=tabpanel] .ui-skeleton"),
+			])
+			.toEqual([true, null]);
 	}
 	if (made) {
 		await userEvent.click(page.getByRole("button", { name: "Create key" }));

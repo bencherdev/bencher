@@ -97,6 +97,13 @@ export interface View {
 }
 
 export const KEY_NAME = "BENCHER_API_KEY";
+/** What stores the key for CI. Each asks for it at a prompt, so it is on no command line and in no shell history. */
+export const STORE_KEY = {
+	github: `gh secret set ${KEY_NAME}`,
+	gitlab: `printf 'Key: ' && read -rs KEY && printf %s "$KEY" | glab variable set ${KEY_NAME} --masked`,
+	other: undefined,
+} as const satisfies Record<SetupSteps["provider"], string | undefined>;
+
 /** How long something has waited or run, coarsely, as the list of runs says it. */
 const elapsed = (ms: number) => {
 	const seconds = Math.max(0, Math.floor(ms / 1_000));
@@ -128,6 +135,7 @@ const token = (text: string, tone: "yellow" | "red" = "yellow"): State => ({
 const age = (time: string | undefined, now: number) =>
 	text(time === undefined ? "" : relativeTime(Date.parse(time), now));
 const NOT_STARTED = text("Not started");
+const AFTER_MERGE = text("After the merge");
 
 /** Every step of a setup as the page draws it. */
 export const rowsOf = (setup: SetupSteps, view: View): Row[] =>
@@ -424,7 +432,7 @@ const drawChecked: Draw = (setup, step, view) => {
 		};
 	}
 	if (step.reason === "after_merge") {
-		return { state: text("After the merge") };
+		return { state: AFTER_MERGE };
 	}
 	if (run === undefined) {
 		return {};
@@ -500,7 +508,12 @@ const progress = (
 		return undefined;
 	}
 	if (step.reason === "in_pull_request") {
-		return { state: text("In the pull request") };
+		const isPullDone = setup.steps.some(
+			({ step, state }) => step === "pull_request" && state === "done",
+		);
+		return step.run === undefined && isPullDone
+			? { mark: "hold", state: AFTER_MERGE }
+			: { state: text("In the pull request") };
 	}
 	if (step.run) {
 		const isQueued = job?.status === "queued";
@@ -539,12 +552,9 @@ const quiet = (
 			}
 		: undefined;
 
-/** Whether a run is on its way, which the page waits for in place of the agent. */
+/** Whether a runner has a job of the setup, which the page waits for in place of the agent. */
 export const isRunning = ({ steps }: SetupSteps) =>
-	steps.some(
-		({ state, run, reason }) =>
-			state === "active" && (run !== undefined || reason === "in_pull_request"),
-	);
+	steps.some(({ state, run }) => state === "active" && run?.job !== undefined);
 
 /** The step that the page's one primary action is for: the pull request once it is checked, and else the first that needs the reader. */
 export const primaryOf = (

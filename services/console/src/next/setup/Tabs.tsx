@@ -11,6 +11,8 @@ const WAYS: readonly { way: Way; label: string }[] = [
 /** With your agent and By hand, with the panel of the one that the reader chose. */
 const Tabs = (props: {
 	way: Way;
+	/** The one way that is left, if the other has nothing to offer. */
+	only?: Way | undefined;
 	onWay: (way: Way) => void;
 	children: JSX.Element;
 }) => {
@@ -27,7 +29,7 @@ const Tabs = (props: {
 	return (
 		<>
 			<div class="su-tabs" role="tablist" aria-label="Setup">
-				<For each={WAYS}>
+				<For each={WAYS.filter(({ way }) => (props.only ?? way) === way)}>
 					{({ way, label }) => (
 						<button
 							type="button"

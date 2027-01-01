@@ -1356,22 +1356,6 @@ describe("beside the steps", () => {
 			dispose?.();
 		}
 	});
-
-	// Kills a way on in the prompt that leaves a person with another host behind.
-	test("By hand links the guide of the repository's host", async () => {
-		for (const [provider, guide] of [
-			["github", "/docs/guides/github-actions/"],
-			["gitlab", "/docs/guides/gitlab-ci-cd/"],
-			["other", "/docs/guides/track-benchmarks/"],
-		] as const) {
-			await open({ provider });
-			await userEvent.click(page.getByRole("tab", { name: "By hand" }));
-			await expect
-				.poll(() => document.querySelector(".pu-docs a")?.getAttribute("href"))
-				.toBe(guide);
-			dispose?.();
-		}
-	});
 });
 
 describe("Invite", () => {

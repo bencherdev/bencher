@@ -1,0 +1,109 @@
+##### 1 · Dockerfile
+FROM rust:1-bookworm AS build
+WORKDIR /app
+COPY . .
+RUN cargo bench --bench '*' --no-run
+RUN mkdir /benches && cargo bench --bench '*' --no-run --message-format=json \
+  | sed -n 's/.*"kind":\["bench"\].*"executable":"\([^"]*\)".*/\1/p' \
+  | xargs cp -t /benches
+
+FROM debian:bookworm-slim
+WORKDIR /app
+COPY . .
+COPY --from=build /benches /benches
+ENTRYPOINT ["sh", "-c", "for bench in /benches/*; do $bench --bench || exit 1; done"]
+
+##### 2 · .dockerignore
+.git
+target
+**/.env*
+**/.npmrc
+
+##### 3 · Baseline
+git switch main
+git pull --ff-only
+export IMAGE="widgets:$(git rev-parse HEAD)"
+docker build --platform linux/amd64 --tag "registry.bencher.dev/$IMAGE" .
+bencher auth docker --project widgets &&
+docker push "registry.bencher.dev/$IMAGE" &&
+bencher run \
+  --project widgets \
+  --branch main \
+  --hash "$(git rev-parse HEAD)" \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test changepoint \
+  --threshold-max-sample-size 64 \
+  --threshold-upper-boundary 0.05 \
+  --threshold-significance 0.001 \
+  --adapter rust_criterion \
+  --image "$IMAGE"
+
+##### 4 · .gitlab-ci.yml
+.bencher:
+  image: debian:bookworm-slim
+  services: ["docker:28-dind"]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+  before_script:
+    - apt-get update && apt-get install --yes ca-certificates curl docker.io
+    - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+    - export PATH="$HOME/.cargo/bin:$PATH"
+    - export IMAGE="widgets:$CI_COMMIT_SHA"
+    - bencher auth docker --project widgets --key "$BENCHER_API_KEY"
+    - docker build --tag "registry.bencher.dev/$IMAGE" .
+    - docker push "registry.bencher.dev/$IMAGE"
+
+benchmark_target_branch:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+      when: always
+  extends: .bencher
+  script:
+    - |
+      bencher run \
+      --project widgets \
+      --key "$BENCHER_API_KEY" \
+      --branch main \
+      --threshold-measure latency \
+      --threshold-metric typical \
+      --threshold-test changepoint \
+      --threshold-max-sample-size 64 \
+      --threshold-upper-boundary 0.05 \
+      --threshold-significance 0.001 \
+      --adapter rust_criterion \
+      --image "$IMAGE"
+
+benchmark_mr_branch:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+      when: always
+  extends: .bencher
+  script:
+    - |
+      bencher run \
+      --project widgets \
+      --key "$BENCHER_API_KEY" \
+      --branch "$CI_COMMIT_REF_NAME" \
+      --start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
+      --start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
+      --start-point-reset \
+      --start-point-idempotency-key "$CI_PIPELINE_ID" \
+      --threshold-measure latency \
+      --threshold-metric typical \
+      --threshold-test percentage \
+      --threshold-max-sample-size 1 \
+      --threshold-upper-boundary 0.05 \
+      --error-on-alert \
+      --adapter rust_criterion \
+      --image "$IMAGE"
+
+##### 5 · Merge request
+git switch --create bencher
+git add Dockerfile .dockerignore .gitlab-ci.yml
+git commit --message "Set up Bencher"
+git push --set-upstream origin bencher
+glab mr create --fill --yes

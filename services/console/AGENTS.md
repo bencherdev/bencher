@@ -257,6 +257,13 @@ and for the list of runs at the root: every 5 seconds, and every 30 once nothing
 has changed for 10 minutes, since all sessions of a person share 1 limit on
 requests.
 
+By hand (`setup/Hand.tsx`) loads once a reader opens it. `setup/commands.ts` fills
+the docs' own files in, so a change to one of the samples that it imports with
+`?raw` can fail its test: each kind of setup has all that a person copies in
+`setup/hand/`. After a change that is meant, run
+`npx vitest run --project unit src/next/setup/commands -u`, read the difference,
+and run what it shows.
+
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,
 `src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with
