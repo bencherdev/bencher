@@ -1379,6 +1379,8 @@ const REPLACED_CHANGEPOINT = {
 // Kills a changepoint model left off the page, its fields drawn as a metric model's, or its
 // history mixed into the model's.
 test("the changepoint model and its history sit beside the model's", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(READ_AT);
 	const { api: answered } = api(
 		{},
 		{
