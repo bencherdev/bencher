@@ -191,7 +191,8 @@ Defined in `.cargo/config.toml`:
 ## Git Flow
 
 - PRs are opened against the `devel` branch
-- Deploy to Bencher Cloud: once devel CI has uploaded the commit's builds, reset `cloud` to `devel` and push
+- Deploy to Bencher Cloud: once the commit's devel run has deployed to dev and passed the smoke test there, with no red job, reset `cloud` to `devel` and push
+  - `Fetch Devel Builds` (`ci.yml`) refuses every other commit and says what is missing. It lists the jobs that may be red. In an emergency, `gh workflow run ci.yml --ref cloud -f emergency="<reason>"` deploys without that check, once the devel run has uploaded its builds. The run then shows who did it and why. The reason is public, so name no detail that is not.
   - Each deploy target has its own concurrency group (`deploy.yml`), so a deploy to dev does not cancel one to production, but a newer run on `cloud` does (`ci.yml`). Never rerun a deploy of `devel` during a deploy to Bencher Cloud: they share the Test server.
 - After successful deploy: CI resets `main` to `cloud`
 - Release tags (e.g., `v0.5.10`) are created off `devel`

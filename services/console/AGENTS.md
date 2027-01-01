@@ -173,8 +173,9 @@ as an editor, leads nowhere, since Chrome's own question about it would take
 every later click. When 25 clicks and scrolls in a row reach no page all the
 same, the run warns and names the click before them, but passes: its routes are
 covered, and the fault is in no page. CI runs it in a job of its
-own, Console Bombadil, which CI Success needs and Deploy does not. A reader's
-traces land in `bombadil/results/<reader>` and
+own, Console Bombadil, which CI Success needs and the deploy to dev does not. A
+commit where it is red does not deploy to Bencher Cloud. A reader's traces land
+in `bombadil/results/<reader>` and
 `bombadil/results/<reader>-wander`; open one with
 `npx bombadil browser inspect bombadil/results/member`. A browser that dies gets
 one more try, and the trace of the try that failed stays beside them, its name

@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      emergency:
+        description: On `cloud` only, deploy without a good devel run, and say why. The reason is public, so name no detail that is not.
+        type: string
+        required: false
   push:
     branches: [devel, cloud]
     tags: [v**]
@@ -165,6 +170,7 @@ jobs:
       zizmor-version: "v1.25.2"
 
   # Deploy ships no CLI, so it needs neither this job nor the macOS one. Release and CI Success need both.
+  # A deploy to Bencher Cloud does not wait for this job either, but Fetch Devel Builds refuses a commit where a build or a package of it is red.
   cli:
     name: CLI
     needs: [changes, deploy_first]
@@ -268,6 +274,64 @@ jobs:
           fi
           echo "Reusing the builds of devel run $RUN_URL"
           echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
+      # Devel uploads its builds before it has tested them, so the run has to be good too.
+      - name: Check Devel Run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ steps.devel.outputs.run-id }}
+          EMERGENCY: ${{ inputs.emergency }}
+        run: |
+          set -euo pipefail
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          if [[ "$EMERGENCY" =~ [^[:space:]] ]]; then
+            echo "::warning::$GITHUB_TRIGGERING_ACTOR deploys commit $GITHUB_SHA without a check of devel run $RUN_URL. The reason: $EMERGENCY"
+            exit 0
+          fi
+          CONCLUSION="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion // empty')"
+          # Some jobs may be red. A macOS job often gets no machine, and news from outside turns the 2 online checks red.
+          # CI Success only sums up the other jobs, so a red job of this list turns it red too.
+          # The CLI and Track Benchmarks jobs here call Bencher Cloud, so while it is down they are red, and they must not hold the deploy that repairs it.
+          # GitHub sometimes answers a page of 100 jobs with a 502, so a page has 50.
+          PROBLEMS="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=50" | jq -r '
+            [
+              "Deploy / Deploy API to Fly.io Dev",
+              "Deploy / Deploy Console UI to Cloudflare Dev",
+              "Deploy / Smoke Test API on Fly.io Dev"
+            ] as $required
+            | [
+                "CI Success",
+                "CLI / Action `devel` (ubuntu-22.04)",
+                "CLI / Action `devel` (windows-2022)",
+                "CLI / Cargo `devel` (ubuntu-22.04)",
+                "CLI / Cargo `devel` (windows-2022)",
+                "CLI / Script Gen (ubuntu-22.04)",
+                "CLI / Script Gen (windows-2022)",
+                "Lint / Cargo Deny Advisories",
+                "Lint / Zizmor Online",
+                "Track Benchmarks / Track Benchmarks with Bencher",
+                "Track Benchmarks / Track Noise with Bencher (ubuntu-22.04)",
+                "Track Benchmarks / Track Noise with Bencher (windows-2022)"
+              ] as $may_be_red
+            | [.[].jobs[]] as $jobs
+            | [
+                ($required - [$jobs[].name] | .[] | "\(.) (not started)"),
+                ($jobs[]
+                  | if .name | IN($required[]) then select(.conclusion != "success")
+                    else select(
+                      (.conclusion | IN(null, "success", "skipped", "neutral") | not)
+                      and (.name | IN($may_be_red[]) or test("macos"; "i") | not)
+                    ) end
+                  | "\(.name) (\(.conclusion // .status))")
+              ]
+            | join("; ")')"
+          if [[ "$CONCLUSION" == "cancelled" ]]; then
+            PROBLEMS="the run was cancelled${PROBLEMS:+; $PROBLEMS}"
+          fi
+          if [[ -n "$PROBLEMS" ]]; then
+            echo "::error::Devel run $RUN_URL for commit $GITHUB_SHA is not good enough to deploy: $PROBLEMS. If that run is still under way, wait for its 2 deploys to dev and their smoke test: no other job that still runs or waits holds this deploy. If a job is red or the run was cancelled, repeat its failed jobs once it has ended: 'gh run rerun $RUN_ID --failed', which cancels a newer devel run under way. Then re-run this workflow."
+            exit 1
+          fi
+          echo "Devel run $RUN_URL is good: it deployed to dev, passed the smoke test there, and has no red job that counts. Jobs of it that still run or wait do not hold this deploy."
       - name: Download Console UI Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -453,7 +517,8 @@ jobs:
       mold-version: "2.34.1"
       wasm-pack-version: "0.12.1"
 
-  # Gates pull requests and CI Success, but not Deploy: a browser that dies need not hold a deploy.
+  # Gates pull requests and CI Success, but not the deploy to dev: a browser that dies need not hold that one.
+  # A deploy to Bencher Cloud does not wait for it either, but Fetch Devel Builds refuses a commit where it is red.
   console_bombadil:
     name: Console Bombadil
     needs: [changes, deploy_first]
@@ -585,7 +650,8 @@ jobs:
     secrets:
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
-  # The release smoke never runs on a pull request; on devel it is informational, and on a tag it gates the release.
+  # The release smoke never runs on a pull request, and on a tag it gates the release.
+  # On devel a red one fails no run, but on Ubuntu or Windows it holds a deploy to Bencher Cloud (Fetch Devel Builds).
   release_smoke:
     name: Release Smoke
     needs: deploy_first
