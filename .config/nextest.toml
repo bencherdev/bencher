@@ -5,3 +5,16 @@ retries = 0
 fail-fast = false
 retries = 2
 slow-timeout = { period = "60s", terminate-after = 2 }
+
+# For the 4 cores of Cargo Test. The tests of `bencher init` and `bencher auth` mostly sleep through
+# the waits of the CLI, so they start beside the 6 others, which compute.
+[profile.ci-four-cores]
+inherits = "ci"
+test-threads = 10
+
+[[profile.ci-four-cores.overrides]]
+filter = "not (binary_id(bencher_cli::cli) & test(/^(init|auth)::/))"
+test-group = "computes"
+
+[test-groups]
+computes = { max-threads = 6 }
