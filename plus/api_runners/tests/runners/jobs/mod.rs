@@ -30,13 +30,13 @@ use bencher_json::{
     project::report::{
         Adapter, JsonReportWarning, ParseOutcome, ReportWarningAction, ReportWarningResource,
     },
-    runner::JsonReady,
+    runner::{JobErrorCode, JsonReady},
 };
 use bencher_schema::{
     context::HeartbeatTasks,
     model::runner::{
-        ExecutionStatus, JobTimeout, in_flight_executions, mark_orphaned_sent_executions_unknown,
-        reprocess_completed_jobs,
+        ExecutionStatus, JobTimeout, QueryJob, in_flight_executions,
+        mark_orphaned_sent_executions_unknown, reprocess_completed_jobs,
     },
     schema,
 };
@@ -2327,6 +2327,8 @@ async fn spawn_heartbeat_timeout_cancels_unknown_job_at_deadline_from_started() 
     tokio::task::yield_now().await;
     assert_eq!(get_status(&server, job_uuid), JobStatus::Unknown);
 
+    // Its runner was there until its time was up.
+    set_job_last_heartbeat(&server, job_uuid, at_offset(10));
     // Marked at base + 6s, so the deadline check is due 65s later.
     mock_time.store(at_offset(71).timestamp(), Ordering::Relaxed);
     tokio::time::advance(std::time::Duration::from_mins(1)).await;
@@ -2336,7 +2338,10 @@ async fn spawn_heartbeat_timeout_cancels_unknown_job_at_deadline_from_started() 
     tokio::time::advance(std::time::Duration::from_secs(6)).await;
     tokio::task::yield_now().await;
     tokio::time::resume();
-    assert_eq!(get_status(&server, job_uuid), JobStatus::Canceled);
+    assert_eq!(
+        ended(&server, job_uuid),
+        (JobStatus::Canceled, Some(JobErrorCode::JobTimeout))
+    );
 }
 
 /// An Unknown job that was claimed but never started has its deadline counted from
@@ -2391,7 +2396,7 @@ async fn spawn_heartbeat_timeout_cancels_unknown_job_at_deadline_from_claimed() 
     tokio::time::advance(std::time::Duration::from_secs(6)).await;
     tokio::task::yield_now().await;
     tokio::time::resume();
-    assert_eq!(get_status(&server, job_uuid), JobStatus::Canceled);
+    assert_eq!(ended(&server, job_uuid), (JobStatus::Canceled, None));
 }
 
 /// A timeout task that panics between the 2 writes that end its job rolls the first back.
@@ -3421,6 +3426,21 @@ fn get_status(server: &TestServer, job_uuid: bencher_json::JobUuid) -> JobStatus
         .select(schema::job::status)
         .first(&mut server.db_conn())
         .expect("Failed to get job status")
+}
+
+/// How the job ended, and the code that it has for that.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn ended(
+    server: &TestServer,
+    job_uuid: bencher_json::JobUuid,
+) -> (JobStatus, Option<JobErrorCode>) {
+    let QueryJob {
+        status, error_code, ..
+    } = schema::job::table
+        .filter(schema::job::uuid.eq(job_uuid))
+        .first(&mut server.db_conn())
+        .expect("Failed to read the job");
+    (status, error_code)
 }
 
 /// The leaf adapter and the parse outcome a job's report recorded.

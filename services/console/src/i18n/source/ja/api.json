@@ -354,7 +354,7 @@
 	"The measures to keep from the results": "結果から残すメジャー",
 	"Project UUID for OCI authentication scoping": "OCI認証のスコープに使用するプロジェクトのUUID",
 	"Registry URL for pulling the OCI image (e.g., `https://registry.bencher.dev`)": "OCIイメージをプルするレジストリのURL (例: `https://registry.bencher.dev`)",
-	"Why the job failed, present only when its runner gave a code. The error itself is in the output": "ジョブが失敗した理由。ランナーがコードを示した場合にのみ存在します。エラー自体は出力にあります",
+	"Why the job failed or was canceled, present only when there is a code for it. The error itself is in the output": "ジョブが失敗した、またはキャンセルされた理由。対応するコードがある場合にのみ存在します。エラー自体は出力にあります",
 	"Present only for a job submitted with its GitHub Actions context": "GitHub Actionsのコンテキストとともに送信されたジョブにのみ存在します",
 	"Where the owner of the GitHub App's installation approves its permissions, when the post failed for want of that approval": "GitHub Appのインストールの所有者がその権限を承認する場所 (その承認がないために投稿が失敗した場合)",
 	"Why the post failed": "投稿が失敗した理由",

@@ -380,6 +380,14 @@ impl JobExecutions {
             .sum()
     }
 
+    /// The code of a job that ends because this execution of it is overrun and its runner silent.
+    ///
+    /// There is none if the runner was silent before the job's time was up: it was lost, and nobody
+    /// knows whether the job had enough time.
+    pub fn silent_error_code(&self, execution: &QueryJobExecution) -> Option<JobErrorCode> {
+        (self.budget_secs(execution.last_heartbeat) <= 0).then_some(JobErrorCode::JobTimeout)
+    }
+
     /// The budget of the job's next execution, in seconds: what is left of the job's timeout, and
     /// for its profile no more than ends by [`results_due`](Self::results_due).
     pub fn next_budget_secs(&self, now: DateTime) -> i64 {
@@ -598,12 +606,13 @@ pub async fn end_job_failed_now(
     context: &ApiContext,
     job_id: JobId,
     error: String,
+    error_code: Option<JobErrorCode>,
 ) -> QueryResult<bool> {
     write_transaction!(context, |conn| end_job_failed(
         conn,
         job_id,
         error,
-        None,
+        error_code,
         context.clock.now()
     ))
 }
@@ -622,6 +631,8 @@ pub enum Canceled {
 /// End an execution that will give no result, as one past its deadline or canceled by its runner,
 /// as `Canceled`, and its job with it, unless the execution takes the job's profile.
 ///
+/// The job then has `error_code` for why it ended, if there is one.
+///
 /// A profile's execution ends at its last sign of life, so the job, whose results are processed, is
 /// never billed for a lost runner's silence.
 ///
@@ -629,6 +640,7 @@ pub enum Canceled {
 pub fn cancel_execution(
     conn: &mut DbConnection,
     execution_id: JobExecutionId,
+    error_code: Option<JobErrorCode>,
     now: DateTime,
 ) -> QueryResult<Canceled> {
     let execution = QueryJobExecution::get(conn, execution_id)?;
@@ -636,7 +648,7 @@ pub fn cancel_execution(
         .filter(schema::job::id.eq(execution.job_id))
         .first(conn)?;
     if !execution.is_profile(&job) {
-        let ended = end_job(conn, job.id, JobStatus::Canceled, now)?;
+        let ended = end_job_canceled(conn, job.id, error_code, now)?;
         return Ok(if ended {
             Canceled::Job
         } else {
@@ -658,10 +670,13 @@ pub fn cancel_execution(
 pub async fn cancel_execution_now(
     context: &ApiContext,
     execution: JobUuid,
+    error_code: Option<JobErrorCode>,
 ) -> QueryResult<Canceled> {
     write_transaction!(context, |conn| {
         match QueryJobExecution::from_uuid(conn, execution)? {
-            Some(execution) => cancel_execution(conn, execution.id, context.clock.now()),
+            Some(execution) => {
+                cancel_execution(conn, execution.id, error_code, context.clock.now())
+            },
             None => Ok(Canceled::Nothing),
         }
     })
@@ -754,21 +769,26 @@ pub fn start_unanswered(
     sync_job_status(conn, execution.job_id, now)
 }
 
-/// Give a job its outcome, if it has none yet, and end its executions in flight, whose results
-/// are then discarded as late. Returns whether this call ended the job.
+/// Give a job `Canceled` as its outcome, if it has none yet, with the code for why, and end its
+/// executions in flight, whose results are then discarded as late. Returns whether this call ended
+/// the job.
 ///
 /// The caller holds a write transaction, so the 2 writes commit together.
-pub fn end_job(
+pub fn end_job_canceled(
     conn: &mut DbConnection,
     job_id: JobId,
-    status: JobStatus,
+    error_code: Option<JobErrorCode>,
     now: DateTime,
 ) -> QueryResult<bool> {
-    end_job_with(conn, job_id, &UpdateJob::terminate(status, now), now)
+    let update = UpdateJob {
+        error_code: Some(error_code),
+        ..UpdateJob::terminate(JobStatus::Canceled, now)
+    };
+    end_job_with(conn, job_id, &update, now)
 }
 
-/// [`end_job`] with `Failed`, which records `error`, and the code that the job's runner gave for it,
-/// in the same transaction, so a restart never finds the job `Failed` without them.
+/// [`end_job_canceled`], but with `Failed`, which records `error` too, in the same transaction, so a
+/// restart never finds the job `Failed` without it and its code.
 pub fn end_job_failed(
     conn: &mut DbConnection,
     job_id: JobId,
@@ -880,7 +900,7 @@ pub async fn cancel_overdue_profile_now(
                 context.job_timeout_grace_period,
             )
         {
-            cancel_execution(conn, execution_id, now)
+            cancel_execution(conn, execution_id, None, now)
         } else {
             Ok(Canceled::Nothing)
         }

@@ -143,6 +143,8 @@ enum JobRead {
     Failed(&'static str),
     /// A failed job with the given error code, whose output, if the run sees it, records the error.
     Coded(&'static str, Option<&'static str>),
+    /// A canceled job with the given error code, which has no output.
+    CanceledWith(&'static str),
     /// A processed job without the profile it asked for, since its project is not claimed.
     ProfileUnclaimed,
     NotFound,
@@ -824,6 +826,14 @@ fn respond_job(job_read: JobRead) -> Option<(&'static str, String)> {
                 );
             }
             (OK, json_job.to_string())
+        },
+        JobRead::CanceledWith(error_code) => {
+            let mut json_job = json_job(None);
+            if let Some(json_job) = json_job.as_object_mut() {
+                json_job.insert("status".to_owned(), serde_json::json!("canceled"));
+                json_job.insert("error_code".to_owned(), serde_json::json!(error_code));
+            }
+            ("200 OK", json_job.to_string())
         },
         JobRead::Coded(error_code, error) => {
             let mut json_job = json_job(None);
@@ -2389,12 +2399,14 @@ fn a_failed_benchmark_keeps_its_own_output() {
     }
 }
 
-/// A failed job says why, with a code of its own for a refused pull of its image. A run with no
-/// credential, which the server shows no output, says how to see it.
+/// A failed job says why, with a code of its own for a refused pull of its image and for a job that
+/// ran out of time, also when the server canceled it. A run with no credential, which the server
+/// shows no output, says how to see it.
 ///
 /// Kills: an unknown error for a reader who only has to sign in, that hint for a run with a key, a
-/// token, or a stored sign-in, which it does not help, a refused pull under the code of any failed
-/// job, and a code of a later server that hides the failure.
+/// token, or a stored sign-in, which it does not help, or for a canceled job, which has no output, a
+/// refused pull or a job out of time under the code of any other, and a code of a later server that
+/// hides the failure.
 #[test]
 fn a_failed_job_says_why_or_how_to_see_why() {
     const KEY: &[&str] = &["--key", "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"];
@@ -2402,11 +2414,15 @@ fn a_failed_job_says_why_or_how_to_see_why() {
         run `bencher auth login`, or open the report in Bencher.";
     const REFUSED: JobRead = JobRead::Coded("image_pull_refused", None);
     const REFUSAL: &str = "OCI error: The registry refused the request: 404 Not Found";
+    const LATE: &str = "Execution error: Benchmark timeout: late";
     let hidden = format!("Remote job failed. {SIGN_IN}");
     let unknown = "Remote job failed: Unknown error".to_owned();
     let pull = "Remote job failed: the registry refused the pull of its image".to_owned();
+    let late = "Remote job failed: it did not end within its time limit".to_owned();
+    let canceled = "Remote job was canceled: Job was canceled".to_owned();
     let any = "job_failed";
     let refused = "image_pull_refused";
+    let timeout = "job_timeout";
     for (job_read, args, signed_in, message, code) in [
         (JobRead::Status("failed"), &[][..], false, &hidden, any),
         (JobRead::Status("failed"), KEY, false, &unknown, any),
@@ -2426,6 +2442,30 @@ fn a_failed_job_says_why_or_how_to_see_why() {
             false,
             &format!("Remote job failed: {REFUSAL}"),
             refused,
+        ),
+        (
+            JobRead::Coded(timeout, None),
+            &[],
+            false,
+            &format!("{late}. {SIGN_IN}"),
+            timeout,
+        ),
+        (JobRead::Coded(timeout, None), KEY, false, &late, timeout),
+        (
+            JobRead::Coded(timeout, Some(LATE)),
+            KEY,
+            false,
+            &format!("Remote job failed: {LATE}"),
+            timeout,
+        ),
+        (JobRead::CanceledWith(timeout), &[], false, &late, timeout),
+        (JobRead::CanceledWith(timeout), KEY, false, &late, timeout),
+        (
+            JobRead::CanceledWith("a_later_code"),
+            &[],
+            false,
+            &canceled,
+            "job_canceled",
         ),
         (
             JobRead::Coded("a_later_code", Some(REFUSAL)),
@@ -2457,7 +2497,9 @@ fn a_failed_job_says_why_or_how_to_see_why() {
             &[&ATTEMPTS[..], &PROJECT, &["--job", JOB], args].concat(),
         );
         assert_eq!(run.output.status.code(), Some(1), "{}", run.stderr());
-        let printed = format!("\n{message}\nError Code: {code}\n");
+        let printed = format!(
+            "\n{message}\nError Code: {code}\nDocs: https://bencher.dev/docs/reference/errors/{code}/"
+        );
         assert!(
             run.stderr().contains(&printed),
             "{printed}\nin\n{}",

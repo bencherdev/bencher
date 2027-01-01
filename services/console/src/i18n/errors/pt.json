@@ -216,7 +216,7 @@
 	"job_failed": "Leia a saída do job na mensagem ou com [`bencher job view`](/pt/docs/reference/cli/job/view/), corrija a imagem e execute novamente.",
 	"image_pull_refused": "Se o erro do job indicar `429`, espere até o dia seguinte, ou mude para um plano maior. Veja [preços](/pricing/). Caso contrário, verifique a imagem em [`--image`](/pt/docs/reference/cli/run/#--image), envie a tag para o repositório do projeto da execução e execute novamente. Veja [imagens](/pt/docs/concepts/images/).",
 	"job_canceled": "Execute o job novamente com [`--image`](/pt/docs/reference/cli/run/#--image).",
-	"job_timeout": "Aumente [`--job-timeout`](/pt/docs/reference/cli/run/#--job-timeout), ou espere pelo job novamente com [`--job`](/pt/docs/reference/cli/run/#--job).",
+	"job_timeout": "Se o tempo do job acabou, encurte a execução, ou aumente [`--job-timeout`](/pt/docs/reference/cli/run/#--job-timeout) até o limite do seu plano. Veja [preços](/pricing/). Se apenas o `bencher run` parou de esperar, espere pelo job novamente com [`--job`](/pt/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Remova [`--artifact`](/pt/docs/reference/cli/run/#--artifact) da execução que se anexa com `--job`, e declare os artefatos ao enviar o job com `--image`.",
 	"artifact_path_invalid": "Defina cada [`--artifact`](/pt/docs/reference/cli/run/#--artifact) como um caminho de arquivo com um nome de arquivo, de no máximo 1024 bytes e sem caracteres de controle.",
 	"artifacts_not_stored": "Verifique se a CLI pode gravar no seu diretório de trabalho, depois execute novamente.",

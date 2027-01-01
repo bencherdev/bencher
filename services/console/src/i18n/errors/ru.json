@@ -216,7 +216,7 @@
 	"job_failed": "Прочитайте вывод Job в сообщении или с помощью [`bencher job view`](/ru/docs/reference/cli/job/view/), исправьте образ и запустите снова.",
 	"image_pull_refused": "Если в ошибке Job указано `429`, подождите до следующего дня или перейдите на более крупный план. См. [цены](/pricing/). Иначе проверьте образ в [`--image`](/ru/docs/reference/cli/run/#--image), отправьте его тег в репозиторий проекта, для которого идет запуск, и запустите снова. См. [образы](/ru/docs/concepts/images/).",
 	"job_canceled": "Запустите Job снова с помощью [`--image`](/ru/docs/reference/cli/run/#--image).",
-	"job_timeout": "Увеличьте [`--job-timeout`](/ru/docs/reference/cli/run/#--job-timeout) или снова дождитесь Job с помощью [`--job`](/ru/docs/reference/cli/run/#--job).",
+	"job_timeout": "Если время Job истекло, сократите запуск или увеличьте [`--job-timeout`](/ru/docs/reference/cli/run/#--job-timeout) до лимита вашего плана. См. [цены](/pricing/). Если только `bencher run` перестал ждать, снова дождитесь Job с помощью [`--job`](/ru/docs/reference/cli/run/#--job).",
 	"attach_artifacts": "Уберите [`--artifact`](/ru/docs/reference/cli/run/#--artifact) из запуска, который подключается с `--job`, и объявляйте артефакты при отправке Job с `--image`.",
 	"artifact_path_invalid": "Задайте в каждом [`--artifact`](/ru/docs/reference/cli/run/#--artifact) путь к файлу с именем файла, не длиннее 1024 байтов и без управляющих символов.",
 	"artifacts_not_stored": "Проверьте, что CLI может записывать в свой рабочий каталог, затем запустите снова.",

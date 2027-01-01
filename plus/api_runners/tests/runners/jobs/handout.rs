@@ -2,7 +2,7 @@
 //! have started never does.
 
 use bencher_json::{ArtifactUuid, JsonArtifactUpload, ReportUuid};
-use bencher_schema::model::runner::{end_job, return_execution};
+use bencher_schema::model::runner::{end_job_canceled, return_execution};
 use http::StatusCode;
 
 use super::{
@@ -1289,10 +1289,10 @@ impl Lab {
     /// End the job and its executions in flight as `Canceled`.
     #[expect(clippy::expect_used, reason = "test helper")]
     fn cancel(&self, job: JobUuid) {
-        end_job(
+        end_job_canceled(
             &mut self.server.db_conn(),
             self.job_id(job),
-            JobStatus::Canceled,
+            None,
             DateTime::TEST,
         )
         .expect("Failed to cancel the job");

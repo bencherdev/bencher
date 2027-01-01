@@ -1159,7 +1159,7 @@ impl SetupSubject<'_> {
     }
 
     /// Whether the report is of a run of the setup's own repository.
-    fn sent(
+    pub(super) fn sent(
         &self,
         conn: &mut DbConnection,
         github: &GitHubActions,

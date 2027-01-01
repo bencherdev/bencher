@@ -90,7 +90,7 @@ pub struct QueryJob {
     /// Why the job failed, recorded with its `Failed` status. A job failed before it was
     /// recorded here has its error in its stored output.
     pub error: Option<String>,
-    /// The code that the job's runner gave for the failure, for everyone who can see the job.
+    /// The code for why the job failed or was canceled, for everyone who can see the job.
     #[diesel(deserialize_as = StoredErrorCode)]
     pub error_code: Option<JobErrorCode>,
     pub runner_id: Option<RunnerId>,
@@ -1826,8 +1826,9 @@ impl JobTimeout {
                 if job_executions.is_overdue(&execution, now, grace_period) {
                     let job_id = execution.job_id;
                     slog::warn!(log, "Job timeout exceeded, marking as canceled"; "job_id" => ?job_id, "execution_id" => ?execution_id);
+                    let error_code = job_executions.silent_error_code(&execution);
                     match immediate_transaction(&mut conn, |conn| {
-                        cancel_execution(conn, execution_id, now)
+                        cancel_execution(conn, execution_id, error_code, now)
                     }) {
                         Ok(Canceled::Job) => {
                             callbacks.fire(&log, job_id);

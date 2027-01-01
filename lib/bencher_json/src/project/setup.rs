@@ -179,6 +179,10 @@ pub struct JsonSetupSteps {
     /// The project key that the setup made, while it works, for a user who can manage the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<JsonSetupKey>,
+    /// The newest run whose bare metal job ran out of its time, for a user who can manage the
+    /// project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<JsonSetupLimit>,
     /// What the workflows of the repository still have to change, for a user who can manage the
     /// project.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -337,6 +341,16 @@ pub struct JsonSetupKey {
     /// When a report last came with the key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_report: Option<DateTime>,
+}
+
+/// A run of a setup's own repository whose bare metal job ran out of its time.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonSetupLimit {
+    pub version: VersionUuid,
+    /// How long the job could take, in seconds.
+    pub timeout: Timeout,
 }
 
 /// What the workflows of a setup's repository still have to change.

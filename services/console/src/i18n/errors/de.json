@@ -216,7 +216,7 @@
 	"job_failed": "Lesen Sie die Ausgabe des Jobs in der Nachricht oder mit [`bencher job view`](/de/docs/reference/cli/job/view/), korrigieren Sie das Image, und führen Sie den Lauf erneut aus.",
 	"image_pull_refused": "Wenn der Fehler des Jobs `429` nennt, warten Sie bis zum nächsten Tag, oder wechseln Sie zu einem größeren Plan. Siehe [Preise](/pricing/). Prüfen Sie andernfalls das Image in [`--image`](/de/docs/reference/cli/run/#--image), pushen Sie seinen Tag in das Repository des Projekts, zu dem der Lauf gehört, und führen Sie den Lauf erneut aus. Siehe [Images](/de/docs/concepts/images/).",
 	"job_canceled": "Führen Sie den Job mit [`--image`](/de/docs/reference/cli/run/#--image) erneut aus.",
-	"job_timeout": "Erhöhen Sie [`--job-timeout`](/de/docs/reference/cli/run/#--job-timeout), oder warten Sie mit [`--job`](/de/docs/reference/cli/run/#--job) erneut auf den Job.",
+	"job_timeout": "Wenn die Zeit des Jobs abgelaufen ist, verkürzen Sie den Lauf, oder erhöhen Sie [`--job-timeout`](/de/docs/reference/cli/run/#--job-timeout) bis zum Limit Ihres Plans. Siehe [Preise](/pricing/). Wenn nur `bencher run` nicht mehr gewartet hat, warten Sie mit [`--job`](/de/docs/reference/cli/run/#--job) erneut auf den Job.",
 	"attach_artifacts": "Lassen Sie [`--artifact`](/de/docs/reference/cli/run/#--artifact) bei dem Lauf weg, der sich mit `--job` anhängt, und deklarieren Sie Artefakte, wenn Sie den Job mit `--image` einreichen.",
 	"artifact_path_invalid": "Setzen Sie jedes [`--artifact`](/de/docs/reference/cli/run/#--artifact) auf einen Dateipfad mit Dateinamen, mit höchstens 1024 Bytes und ohne Steuerzeichen.",
 	"artifacts_not_stored": "Prüfen Sie, ob die CLI in ihr Arbeitsverzeichnis schreiben kann, und führen Sie den Lauf dann erneut aus.",
