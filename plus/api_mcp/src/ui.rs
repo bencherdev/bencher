@@ -29,20 +29,34 @@ pub fn list(oauth: Option<&OAuthServer>) -> ListResourcesResult {
     ])
 }
 
+/// The page, under the URI of any release, since a host goes on with the one it read last.
 pub fn read(uri: &str, oauth: Option<&OAuthServer>) -> Option<ReadResourceResult> {
-    (uri == PERF_URI).then(|| {
+    is_perf_uri(uri).then(|| {
         ReadResourceResult::new(vec![
-            ResourceContents::text(PERF_HTML, PERF_URI)
+            ResourceContents::text(PERF_HTML, uri)
                 .with_mime_type(MCP_APP_MIME_TYPE)
                 .with_meta(resource_meta(oauth)),
         ])
     })
 }
 
-/// The host draws the border, and `ChatGPT` serves the page from the origin of the server's public MCP endpoint.
+fn is_perf_uri(uri: &str) -> bool {
+    uri.strip_prefix("ui://bencher/perf-v")
+        .and_then(|version| version.strip_suffix(".html"))
+        .is_some()
+}
+
+/// The page is one file that loads nothing, so its CSP names no domain. The host draws the border,
+/// and `ChatGPT` serves the page from the origin of the server's public MCP endpoint.
 fn resource_meta(oauth: Option<&OAuthServer>) -> MetaObject {
     let mut meta = JsonObject::from_iter([
-        ("ui".to_owned(), json!({"prefersBorder": true})),
+        (
+            "ui".to_owned(),
+            json!({
+                "csp": {"connectDomains": [], "resourceDomains": []},
+                "prefersBorder": true,
+            }),
+        ),
         ("openai/widgetPrefersBorder".to_owned(), json!(true)),
     ]);
     if let Some(oauth) = oauth {
