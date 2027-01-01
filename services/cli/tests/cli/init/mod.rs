@@ -19,10 +19,11 @@ use std::{
 
 use bencher_api_tests::{
     TestProject, TestServerOptions, TestUser,
+    helpers::{seed_token, set_visibility},
     license::stripe_cloud,
     stripe_stub::{StripeStub, StubObjects},
 };
-use bencher_json::DateTime;
+use bencher_json::{DateTime, project::Visibility};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use futures_concurrency::future::Join as _;
@@ -36,7 +37,8 @@ use tokio::{
 use url::Url;
 
 use crate::auth::{
-    BIN, NO_ANSWER, NOW, SilentBus, all, finish, land, spawn, stdout, string, warnings,
+    BIN, NO_ANSWER, NOW, SilentBus, UNKNOWN_KEY, UNKNOWN_TOKEN, all, finish, land, spawn, stdout,
+    string, warnings,
 };
 
 mod world;
@@ -49,6 +51,8 @@ use world::{
 const NAME: &str = "widgets";
 const ELSEWHERE: &str = "https://git.example.com/acme/widgets";
 const ORIGIN: [(&str, &str); 1] = [("origin", WIDGETS)];
+const KEY: &str = "BENCHER_API_KEY";
+const TOKEN: &str = "BENCHER_API_TOKEN";
 const EXIT_WAITS: Option<i32> = Some(3);
 
 // The whole loop: the page opens, the person approves, the CLI signs in, and it prints the setup.
@@ -2125,6 +2129,113 @@ async fn the_sign_in_of_a_setup_takes_the_place_of_another() {
     assert_eq!(waiting.status.code(), EXIT_WAITS, "{}", all(&waiting));
 }
 
+// Every other command sends the key or the token of the environment in place of the sign-in. Kills a
+// setup that is ready and has commands that all fail, one that names nothing to do about it, and an
+// output that holds the key.
+#[tokio::test]
+async fn the_credential_of_the_environment_has_to_send_runs() {
+    let world = World::new().await;
+    let project = world.project(NAME).await;
+    let other = world.project("other").await;
+    let grace = world.server.signup("Grace", "grace@example.com").await;
+    let own_key = world.server.create_project_key(&world.ada, &project, "CI");
+    let own_key = own_key.await.key.as_ref().to_owned();
+    let other_key = world.server.create_project_key(&world.ada, &other, "CI");
+    let other_key = other_key.await.key.as_ref().to_owned();
+    let ada_key = world.server.create_user_key(&world.ada, "laptop").await;
+    let grace_key = world.server.create_user_key(&grace, "laptop").await;
+    let ada_token = seed_token(&world.server, &world.ada, "laptop").token;
+    let grace_token = seed_token(&world.server, &grace, "laptop").token;
+    let machine = Machine::new(&ORIGIN);
+    let choice = existing(Some(WIDGETS), &project);
+    let ready = said(&machine.set_up(&world, &[], &choice).await, "ready");
+    let command = string(&ready, "command");
+
+    for (variable, value, kind) in [
+        (KEY, own_key.as_str(), "project_key"),
+        (KEY, ada_key.as_ref(), "user_key"),
+        (TOKEN, ada_token.as_ref(), "token"),
+    ] {
+        let output = init_with(&world, &machine, &[(variable, value)]).await;
+        let mut same = ready.clone();
+        same["credential"] = json!({ "kind": kind, "variable": variable });
+        assert_eq!(said(&output, "ready"), same);
+        assert!(!all(&output).contains(value));
+    }
+    for (variable, what, value) in [
+        // The project is public, so anyone can read it
+        (KEY, "key", other_key.as_str()),
+        (KEY, "key", grace_key.as_ref()),
+        (TOKEN, "token", grace_token.as_ref()),
+        (KEY, "key", UNKNOWN_KEY),
+        (TOKEN, "token", UNKNOWN_TOKEN),
+        // Every other command refuses these before it asks a server
+        (KEY, "key", ada_token.as_ref()),
+        (TOKEN, "token", ada_key.as_ref()),
+        (KEY, "key", "not-a-key"),
+        (KEY, "key", ""),
+    ] {
+        let output = init_with(&world, &machine, &[(variable, value)]).await;
+        assert_fails(&output, "credential_cannot_run");
+        let why = format!(
+            "{variable} holds a {what} that cannot send runs to the project widgets. Unset {variable}, and run `{command}` again."
+        );
+        assert!(all(&output).contains(&why), "{}", all(&output));
+        assert!(value.is_empty() || !all(&output).contains(value));
+    }
+    let both = [(KEY, own_key.as_str()), (TOKEN, ada_token.as_ref())];
+    let output = init_with(&world, &machine, &both).await;
+    assert_fails(&output, "credential_cannot_run");
+    let why = format!("Unset {TOKEN}, and run `{command}` again.");
+    assert!(all(&output).contains(&why), "{}", all(&output));
+
+    // A server that says nothing of the credential does not refuse it
+    world.front.break_down("/allowed/create", Trouble::Dropped);
+    let output = init_with(&world, &machine, &[(KEY, ada_key.as_ref())]).await;
+    assert_fails(&output, "api_unreachable");
+    world.front.mend();
+    let again = said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+    assert_eq!(again, ready);
+    assert_eq!(machine.opened(), 1);
+
+    // The API answers a key of another project as if a private one were not there
+    set_visibility(&world.server, &project, Visibility::Private);
+    let output = init_with(&world, &machine, &[(KEY, &other_key)]).await;
+    assert_fails(&output, "credential_cannot_run");
+}
+
+// Kills an approval that a wrong key of the environment costs, and an error that says that the setup
+// cannot be read.
+#[tokio::test]
+async fn a_wrong_key_costs_no_approval() {
+    let world = World::new().await;
+    let other = world.project("other").await;
+    let other_key = world.server.create_project_key(&world.ada, &other, "CI");
+    let other_key = other_key.await.key;
+    // Nothing but the request in the file names the project of a checkout with no remote
+    let machine = Machine::new(&[]);
+    let mut command = machine.command(&world, &["--wait", "60"]);
+    command.env(KEY, other_key.as_ref());
+    let run = spawn(command);
+    let page = machine.page(&world, 0).await;
+    page.leave(&page.press(&world.new_project(None, NAME)).await)
+        .await;
+    let output = finish(run).await;
+    assert_fails(&output, "credential_cannot_run");
+    let stderr = all(&output);
+    assert!(!stderr.contains("failed to read it"), "{stderr}");
+    let again = format!("bencher init --host {} --project widgets", world.front.url);
+    assert!(stderr.contains(&format!("run `{again}` again")), "{stderr}");
+    assert!(machine.is_signed_in(&world));
+    assert!(!machine.has_no_request());
+
+    let ready = said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+    assert_eq!(ready["project"]["slug"], NAME);
+    assert_eq!(ready["command"], again);
+    assert_eq!(machine.opened(), 1);
+    assert!(machine.has_no_request());
+}
+
 // Kills flags that compare a pull request with nothing, with its own first push, or only with a
 // commit that Bencher knows.
 #[tokio::test]
@@ -2260,6 +2371,13 @@ async fn the_help_does_not_name_the_command() {
     let help = stdout(&help);
     assert!(help.contains("  auth"), "{help}");
     assert!(!help.contains("  init"), "{help}");
+}
+
+/// What a run says that does not wait, with these variables in its environment.
+async fn init_with(world: &World, machine: &Machine, variables: &[(&str, &str)]) -> Output {
+    let mut command = machine.command(world, &["--wait", "0"]);
+    command.envs(variables.iter().copied());
+    finish(spawn(command)).await
 }
 
 /// The checkout has a workflow that sends its runs to the project.
@@ -2404,10 +2522,6 @@ async fn private_project_of_grace(world: &World) -> TestProject {
     let grace: TestUser = world.server.signup("Grace", "grace@example.com").await;
     let org = world.server.create_org(&grace, "Grace Org").await;
     let project = world.server.create_project(&grace, &org, "Secret").await;
-    bencher_api_tests::helpers::set_visibility(
-        &world.server,
-        &project,
-        bencher_json::project::Visibility::Private,
-    );
+    set_visibility(&world.server, &project, Visibility::Private);
     project
 }

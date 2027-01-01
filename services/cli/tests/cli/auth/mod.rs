@@ -40,7 +40,7 @@ pub const NOW: i64 = 4_000_000_000;
 const EXPIRED: i64 = 3601;
 const CONSOLE_URL: &str = "http://localhost:3000";
 /// A user key in the right format that no server issued.
-const UNKNOWN_KEY: &str = "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
+pub const UNKNOWN_KEY: &str = "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 /// How long a test waits for the CLI at most.
 pub const WAIT: Duration = Duration::from_secs(60);
 
@@ -78,7 +78,7 @@ const NO_BROWSER_HINT: &str = "bencher auth login --no-browser";
 const OPENED: &str = "Opened";
 const NOT_OPENED: &str = "The browser did not open.";
 /// A well-formed JWT the test server never issued.
-const UNKNOWN_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
+pub const UNKNOWN_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
 const PASTE_PROMPT: &str = "paste the code";
 /// The file a run locks to change a sign-in.
 const LOCK_FILE: &str = "auth.lock";

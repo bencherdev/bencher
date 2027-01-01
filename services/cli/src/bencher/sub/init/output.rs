@@ -17,7 +17,7 @@ use bencher_json::{
 use serde::Serialize;
 use url::Url;
 
-use super::{Checkout, thresholds::Thresholds};
+use super::{Checkout, credential::Credential, thresholds::Thresholds};
 
 /// The docs of the whole setup.
 const DOCS: &str = "https://bencher.dev/docs/agents/";
@@ -115,12 +115,6 @@ pub struct Ready {
     /// The request that this setup finishes, which stays in the file until the setup is printed.
     #[serde(skip)]
     request: Option<OAuthAuthorizationUuid>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Credential {
-    SignIn,
 }
 
 #[derive(Debug, Serialize)]
@@ -422,6 +416,11 @@ impl Ready {
             steps,
             request: None,
         }
+    }
+
+    /// The setup, whose other commands sign in with this credential.
+    pub fn with(self, credential: Credential) -> Self {
+        Self { credential, ..self }
     }
 }
 

@@ -649,9 +649,15 @@ impl<'i> Flow<'i> {
         let said = before(end, self.set_up_now(project))
             .await
             .unwrap_or_else(|| Err(self.oauth.no_answer().into()))
-            .map_err(|err| InitError::Unread {
-                err: Box::new(err),
-                command: self.commands.init(Some(&project.to_string())),
+            .map_err(|err| {
+                // The setup was read, and the error says itself what to do
+                if matches!(err, InitError::CannotRun { .. }) {
+                    return err;
+                }
+                InitError::Unread {
+                    err: Box::new(err),
+                    command: self.commands.init(Some(&project.to_string())),
+                }
             })?
             .ok_or_else(|| InitError::NoProject {
                 host: host.to_owned(),

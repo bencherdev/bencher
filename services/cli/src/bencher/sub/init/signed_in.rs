@@ -1,6 +1,6 @@
 //! What the stored sign-in reads of the checkout's setups.
 
-use bencher_client::{BencherClient, ClientError, types::ProjectPermission};
+use bencher_client::{BencherClient, types::ProjectPermission};
 use bencher_json::{
     JsonAllowed, JsonProjectSetup, JsonSetups, JsonUser, ProjectResourceId, ProjectUuid,
     UserResourceId, UserUuid,
@@ -11,13 +11,14 @@ use bencher_json::{
 };
 
 use super::{
-    Checkout,
+    Checkout, credential,
     error::InitError,
     output::{Access, Choose, Commands, Ready, Said},
 };
 use crate::{
     auth::{AuthError, HostSignIn, OAuth},
     bencher::{BackendError, backend::Backend},
+    code,
 };
 
 const NOT_FOUND: u16 = 404;
@@ -25,6 +26,7 @@ const FORBIDDEN: u16 = 403;
 
 /// The stored sign-in, in use for a checkout.
 pub struct SignedIn<'c> {
+    client: &'c BencherClient,
     backend: Backend,
     user: UserUuid,
     checkout: &'c Checkout,
@@ -40,7 +42,7 @@ struct Found {
 impl<'c> SignedIn<'c> {
     /// None if the CLI is not signed in to the host.
     pub async fn load(
-        client: &BencherClient,
+        client: &'c BencherClient,
         oauth: &OAuth,
         checkout: &'c Checkout,
         commands: &'c Commands,
@@ -49,6 +51,7 @@ impl<'c> SignedIn<'c> {
             return Ok(None);
         };
         Ok(Some(Self {
+            client,
             user: sign_in.current().await.user,
             backend: Backend::with_sign_in(client.clone(), sign_in),
             checkout,
@@ -219,6 +222,11 @@ impl<'c> SignedIn<'c> {
     async fn ready(&self, found: Found) -> Result<Said, InitError> {
         let is_found = self.is_found(&found).await?;
         let Found { setup, repository } = found;
+        let project = &setup.project;
+        let command = self
+            .commands
+            .init((!is_found).then_some(project.slug.as_ref()));
+        let credential = credential::check(self.client, project, command).await?;
         let user = UserResourceId::Uuid(self.user);
         let user: JsonUser = self
             .backend
@@ -232,7 +240,7 @@ impl<'c> SignedIn<'c> {
         } else {
             Vec::new()
         };
-        Ok(Said::Ready(Box::new(Ready::new(
+        let ready = Ready::new(
             self.commands,
             self.checkout,
             repository,
@@ -240,7 +248,8 @@ impl<'c> SignedIn<'c> {
             setup,
             projects.into_iter().map(|setup| setup.slug).collect(),
             is_found,
-        ))))
+        );
+        Ok(Said::Ready(Box::new(ready.with(credential))))
     }
 }
 
@@ -264,11 +273,7 @@ fn refusal(err: &BackendError) -> Option<u16> {
     let (BackendError::Client(err) | BackendError::ClientMismatch { err, .. }) = err else {
         return None;
     };
-    if let ClientError::ErrorResponse(response) = err {
-        Some(response.status.as_u16())
-    } else {
-        None
-    }
+    code::refusal(err)
 }
 
 #[cfg(test)]

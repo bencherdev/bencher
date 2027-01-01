@@ -618,6 +618,7 @@ cli_error_codes! {
     SetupRequestMissing = "setup_request_missing", "`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.";
     SetupRequestEnded = "setup_request_ended", "The setup was not approved in time.";
     SetupCodeRefused = "setup_code_refused", "The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.";
+    CredentialCannotRun = "credential_cannot_run", "The API key or the token of the environment, in `BENCHER_API_KEY` or `BENCHER_API_TOKEN`, cannot send runs to the project that `bencher init` sets up.";
 }
 
 impl CliErrorCode {

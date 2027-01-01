@@ -249,7 +249,7 @@ pub struct Shared {
     faults: Mutex<VecDeque<Fault>>,
     /// How long the server takes to hear that a run listens.
     hearing: Mutex<Duration>,
-    /// The start of the paths that are in trouble.
+    /// The part of the paths that are in trouble.
     trouble: Mutex<Option<(&'static str, Trouble)>>,
     /// What the server says of a request in place of the truth.
     lie: Mutex<Option<fn(&mut Value)>>,
@@ -308,9 +308,9 @@ impl Front {
         *self.shared.hearing.lock().unwrap() = hearing;
     }
 
-    /// Every request to a path that starts with `path` is in trouble, until [`Self::mend`].
-    pub fn break_down(&self, path: &'static str, trouble: Trouble) {
-        *self.shared.trouble.lock().unwrap() = Some((path, trouble));
+    /// Every request to a path with this part is in trouble, until [`Self::mend`].
+    pub fn break_down(&self, part: &'static str, trouble: Trouble) {
+        *self.shared.trouble.lock().unwrap() = Some((part, trouble));
     }
 
     pub fn mend(&self) {
@@ -407,8 +407,8 @@ impl Shared {
             .then(|| self.faults.lock().unwrap().pop_front())
             .flatten();
         let trouble = || {
-            let (path, trouble) = (*self.trouble.lock().unwrap())?;
-            url.path().starts_with(path).then_some(trouble)
+            let (part, trouble) = (*self.trouble.lock().unwrap())?;
+            url.path().contains(part).then_some(trouble)
         };
         while trouble() == Some(Trouble::Hangs) {
             sleep(LOOK).await;

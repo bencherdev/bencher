@@ -266,5 +266,6 @@
 	"The server is too old to set up a repository with `bencher init`.": "서버가 너무 오래되어 `bencher init`으로 저장소를 설정할 수 없습니다.",
 	"`bencher init --code` has a code, and this machine has no setup of the repository that waits for one.": "`bencher init --code`에 코드가 있지만, 이 컴퓨터에는 코드를 기다리는 이 저장소의 설정이 없습니다.",
 	"The setup was not approved in time.": "설정이 제시간에 승인되지 않았습니다.",
-	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "승인 페이지의 코드가 잘못 입력되었거나, 만료되었거나, 새 코드로 바뀌었거나, 이미 사용되었습니다. 설정은 아직 열려 있습니다."
+	"The code of the approval page is mistyped, expired, replaced by a newer one, or used. The setup is still open.": "승인 페이지의 코드가 잘못 입력되었거나, 만료되었거나, 새 코드로 바뀌었거나, 이미 사용되었습니다. 설정은 아직 열려 있습니다.",
+	"The API key or the token of the environment, in `BENCHER_API_KEY` or `BENCHER_API_TOKEN`, cannot send runs to the project that `bencher init` sets up.": "환경의 `BENCHER_API_KEY` 또는 `BENCHER_API_TOKEN`에 있는 API 키나 토큰으로는 `bencher init`이 설정하는 프로젝트에 실행을 보낼 수 없습니다."
 }
