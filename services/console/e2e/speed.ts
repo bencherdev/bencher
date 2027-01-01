@@ -109,9 +109,10 @@ export const observeLayoutShift = (page: Page) =>
 /**
  * Keep the page's load event ahead of what a load leaves for later, as it is on
  * a fast machine: the API answers each request `delay` ms after it, and later
- * by as much as the event came after the first, and no idle moment comes before
- * the event. So no answer comes before the first paint, and code that waits for
- * an answer or for idle never counts as what the page needs to run.
+ * by as much as the event came after the first, and no idle moment, no timer,
+ * and no answer the browser stored comes before the event. So no answer of the
+ * API comes before the first paint, and code that waits for an answer, a stored
+ * one too, or for idle never counts as what the page needs to run.
  */
 export const loadFirst = async (
 	page: Page,
@@ -130,6 +131,39 @@ export const loadFirst = async (
 					});
 				}
 			}, options);
+		// The app draws once its stored answers are read, or a timer gives them up,
+		// so a timer set before the event also runs a second late.
+		const wait = window.setTimeout.bind(window);
+		window.setTimeout = ((work: () => void, ms = 0) => {
+			if (document.readyState === "complete") {
+				return wait(work, ms);
+			}
+			const late = ms + 1000;
+			return wait(() => {
+				if (document.readyState === "complete") {
+					work();
+				} else {
+					window.addEventListener("load", () => wait(work, late), {
+						once: true,
+					});
+				}
+			}, late);
+		}) as typeof window.setTimeout;
+		const open = indexedDB.open.bind(indexedDB);
+		indexedDB.open = (name, version) => {
+			const request = open(name, version);
+			request.addEventListener("success", (event) => {
+				if (document.readyState !== "complete") {
+					event.stopImmediatePropagation();
+					window.addEventListener(
+						"load",
+						() => request.dispatchEvent(new Event("success")),
+						{ once: true },
+					);
+				}
+			});
+			return request;
+		};
 	});
 	let late: Promise<number> | undefined;
 	await page.route(`${RELAY}/**`, async (route) => {
