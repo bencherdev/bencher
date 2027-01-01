@@ -290,10 +290,12 @@ describe("a file pprof-format wrote", () => {
 		]);
 	});
 
-	test("reads how many samples were lost, when a comment says", () => {
-		expect(
-			read(written({ comments: ["built by hand", "lost_samples: 12"] })).lost,
-		).toBe(12);
+	// Kills a count past what a JavaScript number holds exactly, which would be read as another one.
+	test.each([
+		[["built by hand", "lost_samples: 12"], 12],
+		[["lost_samples: 9007199254740993"], undefined],
+	])("reads the lost samples of %j as %s", (comments, expected) => {
+		expect(read(written({ comments })).lost).toBe(expected);
 	});
 
 	// Kills a file whose failed command goes unread, and one said to have failed

@@ -8,6 +8,8 @@ test.each([
 	["a direction isolate", "a\u2066b", "a\\u{2066}b"],
 	["a right-to-left mark", "a\u200fb", "a\\u{200f}b"],
 	["a line separator", "a\u2028b", "a\\u{2028}b"],
+	["a paragraph separator", "a\u2029b", "a\\u{2029}b"],
+	["a character of private use", "a\ue000b", "a\\u{e000}b"],
 	["a space of no width", "a\u200bb", "a\\u{200b}b"],
 	["a letter that draws nothing", "a\u3164b", "a\\u{3164}b"],
 	["a tag past the first plane", "a\u{e0041}b", "a\\u{e0041}b"],

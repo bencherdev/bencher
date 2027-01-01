@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { allLanguages } from "../../i18n/ui";
+import { allLanguages, defaultLang } from "../../i18n/ui";
 import * as labels from "./labels";
 
 const DOCS = fileURLToPath(new URL(".", import.meta.url));
@@ -18,6 +18,22 @@ test("every docs label has a translation in each locale", () => {
 		}),
 	);
 	expect(missing).toEqual([]);
+});
+
+const placeholders = (text: string): string =>
+	(text.match(/\{[^}]*\}/g) ?? []).sort().join(" ");
+
+// Kills a placeholder that a translation drops, spells its own way, or repeats, since most are filled in once.
+test("every docs label has the placeholders of the English one in each locale", () => {
+	const wrong = Object.entries(labels).flatMap(([name, label]) =>
+		allLanguages
+			.filter(
+				(lang) =>
+					placeholders(label(lang)) !== placeholders(label(defaultLang)),
+			)
+			.map((lang) => `${name} ${lang}: ${label(lang)}`),
+	);
+	expect(wrong).toEqual([]);
 });
 
 const chrome = (dir: string): string[] =>

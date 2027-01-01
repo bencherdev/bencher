@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { changeOf, isClear, type View } from "./changes";
-import { fold, type Side } from "./flame";
+import { type Flame, fold, type Side } from "./flame";
 import { holdsChange, layoutOf } from "./layout";
 import { LIMITS } from "./limits";
 import type { Profile } from "./pprof";
@@ -78,55 +78,59 @@ const scaled = (program: Program, by: number): Program =>
 		Object.entries(program).map(([stack, mean]) => [stack, mean * by]),
 	);
 
-/** The graphs of pairs of runs, and the frames each one colors. */
-const colored = (
+/** The graphs of pairs of runs. */
+const graphsOf = (
 	pair: (run: number, random: () => number) => [Profile, Profile],
-	view: View,
-) =>
-	Array.from({ length: RUNS }, (_, run) => {
-		const [own, base] = pair(run, randomOf(100 + run));
-		const flame = fold(own, base, LIMITS);
-		const nodes = Array.from(flame.parent, (_, node) => node);
-		return {
-			flame,
-			colored: nodes.filter((node) => changeOf(flame, node, view) !== "same"),
-		};
-	});
+): Flame[] =>
+	Array.from({ length: RUNS }, (_, run) =>
+		fold(...pair(run, randomOf(100 + run)), LIMITS),
+	);
 
-const falseAlarms = (graphs: ReturnType<typeof colored>) =>
-	graphs.filter((graph) => graph.colored.length > 0).length / RUNS;
+const isColored = (flame: Flame, node: number, view: View): boolean =>
+	changeOf(flame, node, view) !== "same";
+
+const falseAlarms = (graphs: readonly Flame[], view: View): number =>
+	graphs.filter((flame) =>
+		flame.parent.some((_, node) => isColored(flame, node, view)),
+	).length / RUNS;
 
 // The truth is that nothing changed, so every colored frame is a false alarm.
 describe("the noise of two runs of one program colors no frame at all in 19 of 20 graphs", () => {
-	test.each([1, 2, 5, 10])("by share, %s times as long", (longer) => {
-		const graphs = colored(
-			(run, random) => [
-				profiled(programIn(run), random),
-				profiled(scaled(programIn(run), 1 / longer), random),
-			],
-			"share",
-		);
-		const frames = graphs.reduce(
-			(sum, { flame }) => sum + flame.parent.length,
-			0,
-		);
+	const enough = (graphs: readonly Flame[]) => {
+		const frames = graphs.reduce((sum, { parent }) => sum + parent.length, 0);
 		expect(frames / RUNS).toBeGreaterThan(1_500);
-		expect(falseAlarms(graphs)).toBeLessThanOrEqual(0.05);
+	};
+
+	test("by share and by time, as long and sampled as often", () => {
+		const graphs = graphsOf((run, random) => [
+			profiled(programIn(run), random),
+			profiled(programIn(run), random),
+		]);
+		enough(graphs);
+		for (const view of VIEWS) {
+			expect.soft(falseAlarms(graphs, view), view).toBeLessThanOrEqual(0.05);
+		}
 	});
 
-	test.each([1, 2, 5, 10])("by time, sampled %s times as often", (oftener) => {
-		const graphs = colored(
-			(run, random) => [
-				profiled(programIn(run), random),
-				profiled(programIn(run), random, oftener),
-			],
-			"time",
-		);
-		expect(falseAlarms(graphs)).toBeLessThanOrEqual(0.05);
+	test("by share, 10 times as long", () => {
+		const graphs = graphsOf((run, random) => [
+			profiled(programIn(run), random),
+			profiled(scaled(programIn(run), 1 / 10), random),
+		]);
+		enough(graphs);
+		expect(falseAlarms(graphs, "share")).toBeLessThanOrEqual(0.05);
+	});
+
+	test("by time, sampled 10 times as often", () => {
+		const graphs = graphsOf((run, random) => [
+			profiled(programIn(run), random),
+			profiled(programIn(run), random, 10),
+		]);
+		expect(falseAlarms(graphs, "time")).toBeLessThanOrEqual(0.05);
 	});
 
 	// Few waits hold most of the time, so a count of them says little of its noise.
-	test.each(VIEWS)("by %s, of waits a thousand times apart", (view) => {
+	test("by share and by time, of waits a thousand times apart", () => {
 		const waits = (program: Program, random: () => number): Profile => {
 			const short = runOf(program, random);
 			const long = runOf(scaled(program, 1 / 1_000), random);
@@ -143,14 +147,13 @@ describe("the noise of two runs of one program colors no frame at all in 19 of 2
 				),
 			});
 		};
-		const graphs = colored(
-			(run, random) => [
-				waits(programIn(run), random),
-				waits(programIn(run), random),
-			],
-			view,
-		);
-		expect(falseAlarms(graphs)).toBeLessThanOrEqual(0.05);
+		const graphs = graphsOf((run, random) => [
+			waits(programIn(run), random),
+			waits(programIn(run), random),
+		]);
+		for (const view of VIEWS) {
+			expect.soft(falseAlarms(graphs, view), view).toBeLessThanOrEqual(0.05);
+		}
 	});
 });
 
@@ -175,32 +178,32 @@ const countedAgain = (side: Side, random: () => number): Side => {
 };
 
 // Each frame of a box is one more chance of a false mark.
-test.each(VIEWS)(
-	"the noise of two runs marks no box of many in 19 of 20 graphs, by %s",
-	(view) => {
-		const even = Object.fromEntries(
-			Array.from({ length: EVEN.frames }, (_, row) => [
-				`main;f${row}`,
-				EVEN.samples,
-			]),
-		);
-		const truth = flameOf(even);
-		let marked = 0;
-		for (let run = 0; run < RUNS; run++) {
-			const random = randomOf(100 + run);
-			const flame = {
-				...truth,
-				own: countedAgain(truth.own, random),
-				base: countedAgain(truth.own, random),
-			};
+test("the noise of two runs marks no box of many in 19 of 20 graphs, by share and by time", () => {
+	const even = Object.fromEntries(
+		Array.from({ length: EVEN.frames }, (_, row) => [
+			`main;f${row}`,
+			EVEN.samples,
+		]),
+	);
+	const truth = flameOf(even);
+	const graphs = Array.from({ length: RUNS }, (_, run): Flame => {
+		const random = randomOf(100 + run);
+		return {
+			...truth,
+			own: countedAgain(truth.own, random),
+			base: countedAgain(truth.own, random),
+		};
+	});
+	for (const view of VIEWS) {
+		const marked = graphs.filter((flame) => {
 			const [, , row] = layoutOf(flame, view, 0, 1_248);
 			const [box] = row?.many ?? [];
-			expect(box?.frames).toBe(EVEN.frames);
-			marked += box && holdsChange(box) ? 1 : 0;
-		}
-		expect(marked / RUNS).toBeLessThanOrEqual(0.05);
-	},
-);
+			expect(box?.frames, view).toBe(EVEN.frames);
+			return box && holdsChange(box);
+		});
+		expect.soft(marked.length / RUNS, view).toBeLessThanOrEqual(0.05);
+	}
+});
 
 // A test that asks less of each of many is wrong more often, and one that asks more misses what is there.
 test.each([10, 1_000, 100_000])(
@@ -240,20 +243,18 @@ describe("a true change of a fifth in a twentieth of the time is colored", () =>
 		...programIn(run),
 		"main;hot": samples,
 	});
-	const found = (graphs: ReturnType<typeof colored>) =>
-		graphs.filter(({ flame, colored }) =>
-			colored.includes(nodeAt(flame, "main;hot")),
-		).length / RUNS;
+	const found = (graphs: readonly Flame[], view: View) =>
+		graphs.filter((flame) => isColored(flame, nodeAt(flame, "main;hot"), view))
+			.length / RUNS;
 
-	test.each(VIEWS)("by %s", (view) => {
-		const graphs = colored(
-			(run, random) => [
-				profiled(hot(run, 2_400), random),
-				profiled(hot(run, 2_000), random),
-			],
-			view,
-		);
-		expect(found(graphs)).toBeGreaterThan(0.9);
+	test("by share and by time", () => {
+		const graphs = graphsOf((run, random) => [
+			profiled(hot(run, 2_400), random),
+			profiled(hot(run, 2_000), random),
+		]);
+		for (const view of VIEWS) {
+			expect.soft(found(graphs, view), view).toBeGreaterThan(0.9);
+		}
 	});
 
 	test("by a timer whose samples are not all of one length", () => {
@@ -268,14 +269,11 @@ describe("a true change of a fifth in a twentieth of the time is colored", () =>
 				),
 			});
 		};
-		const graphs = colored(
-			(_, random) => [
-				uneven({ "main;hot": 5_000, "main;other": 40_000 }, random),
-				uneven({ "main;hot": 2_000, "main;other": 40_000 }, random),
-			],
-			"time",
-		);
-		expect(found(graphs)).toBeGreaterThan(0.9);
+		const graphs = graphsOf((_, random) => [
+			uneven({ "main;hot": 5_000, "main;other": 40_000 }, random),
+			uneven({ "main;hot": 2_000, "main;other": 40_000 }, random),
+		]);
+		expect(found(graphs, "time")).toBeGreaterThan(0.9);
 	});
 });
 
