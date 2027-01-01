@@ -50,7 +50,7 @@ pub use error::RunError;
 use format::Format;
 #[cfg(feature = "plus")]
 use job::{
-    AttachJob, CALLBACK_SKIPPED, FinishedJob, Job, JobOutcome, JobWait, SubmitJob,
+    AttachJob, CALLBACK_SKIPPED, FinishedJob, Job, JobOutcome, JobWait, StartedWait, SubmitJob,
     callback_skipped, client_callback, client_github, post_notice,
 };
 use project::resolve_project;
@@ -924,6 +924,7 @@ impl Run {
             "Note: If you interrupt (Ctrl+C), the remote job will continue running."
         );
 
+        let mut wait = wait.start();
         let FinishedJob {
             report,
             outcome,
@@ -949,7 +950,7 @@ impl Run {
         let (err, failure) = match outcome {
             JobOutcome::Processed => {
                 let (report, unread_warnings) = self
-                    .fetch_report(project, report)
+                    .fetch_report(&wait, project, report)
                     .await
                     .map_err(RunError::FetchReport)?;
                 // A job attached with `--job` was not submitted here, so only its profile, or why it has
@@ -1005,7 +1006,7 @@ impl Run {
                 JobFailure::Canceled,
             ),
         };
-        self.best_effort_display_report(project, report, failure, ci_check)
+        self.best_effort_display_report(&wait, project, report, failure, ci_check)
             .await;
         Err(err)
     }
@@ -1107,11 +1108,12 @@ impl Run {
     #[cfg(feature = "plus")]
     async fn fetch_report(
         &self,
+        wait: &StartedWait,
         project: &ProjectResourceId,
         report_uuid: ReportUuid,
     ) -> Result<(JsonReport, u32), crate::BackendError> {
-        self.backend
-            .send_with_unread(|client| {
+        wait.until_not_limited(|| {
+            self.backend.send_with_unread(|client| {
                 let project = project.clone();
                 async move {
                     client
@@ -1122,18 +1124,20 @@ impl Run {
                         .await
                 }
             })
-            .await
+        })
+        .await
     }
 
     #[cfg(feature = "plus")]
     async fn best_effort_display_report(
         &self,
+        wait: &StartedWait,
         project: &ProjectResourceId,
         report_uuid: ReportUuid,
         failure: JobFailure,
         ci_check: &mut Option<CiCheck>,
     ) {
-        match self.fetch_report(project, report_uuid).await {
+        match self.fetch_report(wait, project, report_uuid).await {
             Ok((report, unread_warnings)) => {
                 if let Err(err) = self
                     .post_results(report, unread_warnings, Some(failure), ci_check)

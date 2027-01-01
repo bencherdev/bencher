@@ -12,7 +12,7 @@ mod post;
 
 use callback::new_callback;
 pub use callback::{CALLBACK_SKIPPED, callback_skipped, client_callback};
-pub use job_wait::{FinishedJob, JobOutcome, JobWait};
+pub use job_wait::{FinishedJob, JobOutcome, JobWait, StartedWait};
 pub use post::{client_github, post_notice};
 
 #[expect(
