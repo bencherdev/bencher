@@ -21,6 +21,8 @@ Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait é
    (ex : `label: "Track pull request benchmarks with Bencher"`)
 3. Exécutez le step `if` le build concerne une pull request.
    La seconde condition exclut une pull request venant d'un fork, car sa branche peut porter le nom de l'une des vôtres, par exemple `main`.
+   La troisième écarte la branche par défaut, dont l'exécution recommencerait cette Branche.
+   Si vous suivez une deuxième branche durable, comme `release`, écartez-la ici aussi.
    Consultez la [documentation des conditions Buildkite][buildkite conditionals] pour un aperçu complet.
    (ex : `if: ...`)
 4. Installez le Bencher CLI à l'aide du [script pratique][install bencher cli], et ajoutez-le au `PATH`.

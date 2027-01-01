@@ -21,6 +21,8 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    （例: `benchmark_mr_branch`）
 3. パイプラインが `merge_request_event` によってトリガーされた場合（`if`）に実行します。
    2つ目の条件は、フォークからのMRを除外します。フォークのブランチは、`main`のように、自分のブランチと同じ名前のことがあるためです。
+   3つ目の条件は、デフォルトブランチを除外します。その実行は、そのブランチを最初からやり直してしまうためです。
+   `release`など、長期間使う2つ目のブランチも追跡している場合は、ここで同じように除外してください。
    [GitLab CI/CD `rules` ドキュメント][gitlab ci cd rules] と [GitLab CI/CD 定義済み変数ドキュメント][gitlab ci cd redefined variables] を参照して、全体像を確認してください。
    （例: `rules: if: ...`）
 4. ジョブが実行される `image` を設定します。

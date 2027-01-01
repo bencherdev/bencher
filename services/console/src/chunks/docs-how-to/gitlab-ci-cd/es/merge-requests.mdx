@@ -20,6 +20,8 @@ Sin un resultado anterior allí, el trabajo pasa sin haber comparado nada.
    (ej: `benchmark_mr_branch`)
 3. Ejecuta `if` el pipeline fue activado por un `merge_request_event`.
    La segunda condición excluye un MR de un fork, porque su rama puede llamarse como una de las tuyas, por ejemplo `main`.
+   La tercera omite la rama predeterminada, cuya ejecución volvería a empezar esa Rama.
+   Si sigues una segunda rama de larga duración, como `release`, omítela aquí también.
    Consulta la [documentación de `rules` de GitLab CI/CD][gitlab ci cd rules]
    y la documentación de [variables predefinidas de GitLab CI/CD][gitlab ci cd redefined variables] para una visión completa.
    (ej: `rules: if: ...`)

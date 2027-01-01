@@ -21,6 +21,8 @@ Without an earlier result there, the job passes with nothing compared.
    (ex: `label: "Track pull request benchmarks with Bencher"`)
 3. Run the step `if` the build is for a pull request.
    The second condition leaves out a pull request from a fork, because its branch can have the name of one of yours, such as `main`.
+   The third one leaves out the default branch, whose run would start that Branch again.
+   If you track a second long-lived branch, such as `release`, leave it out here too.
    See the [Buildkite conditionals documentation][buildkite conditionals] for a full overview.
    (ex: `if: ...`)
 4. Install the Bencher CLI using [the convenience script][install bencher cli],

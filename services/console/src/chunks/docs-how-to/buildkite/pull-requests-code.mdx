@@ -1,7 +1,7 @@
 ```yaml title=".buildkite/pipeline.yml"
 steps:
   - label: "Track pull request benchmarks with Bencher"
-    if: build.pull_request.id != null && build.pull_request.repository.fork == false
+    if: build.pull_request.id != null && build.pull_request.repository.fork == false && build.branch != pipeline.default_branch
     # Alerts at 0.20: a hosted agent is shared. On Bare Metal, use 0.05.
     command: |
       curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
