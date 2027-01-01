@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import built from "../../../../../plus/api_mcp/ui/perf.html?raw";
 import { fakeHost, perf, success } from "./testing";
 
-// What a host that renders MCP Apps must apply to a page that declares no CSP.
+// What a host that renders MCP Apps applies to a page whose CSP names no domain.
 const DEFAULT_CSP =
 	"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none'";
 
@@ -42,7 +42,8 @@ afterEach(() => {
 
 // Kills a page that asks for Inter from a URL, a `data:` one included, which
 // the default CSP blocks, and a plot that draws before Inter is ready, whose
-// text is then laid out in the next font of the stack.
+// text is then laid out in the next font of the stack. Kills a page that loads
+// anything else from a domain, which its CSP does not name.
 test("the built page draws in Inter under the default CSP, and not before Inter is ready", async () => {
 	expect(built).not.toMatch(/@font-face/);
 	const frame = document.createElement("iframe");
@@ -71,7 +72,8 @@ test("the built page draws in Inter under the default CSP, and not before Inter 
 		.toBe("2 lines");
 	expect(view()?.interAtFirstDraw).toBe(true);
 	expect(view()?.interReady()).toBe(true);
+	// Zod tries once whether it may evaluate code, and does without.
 	expect(
-		view()?.blocked.filter((entry) => entry.startsWith("font-src")),
+		view()?.blocked.filter((entry) => entry !== "script-src eval"),
 	).toEqual([]);
 });

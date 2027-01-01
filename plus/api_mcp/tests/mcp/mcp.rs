@@ -312,7 +312,8 @@ async fn mcp_method_not_found() {
 
 // `query_perf` names the perf plot's MCP App, which the server lists and serves exactly as
 // committed, as an MCP App under a URI that each release renames; a `2026-07-28` client discovers
-// the resources capability and reads the page without an `initialize` handshake
+// the resources capability and reads the page without an `initialize` handshake. Kills a page whose
+// address from another release a host can no longer read, and one that declares no CSP
 #[tokio::test]
 async fn mcp_perf_app() {
     let server = TestServer::new().await;
@@ -327,7 +328,13 @@ async fn mcp_perf_app() {
         perf_app_tool_meta()
     );
 
-    let meta = json!({"ui": {"prefersBorder": true}, "openai/widgetPrefersBorder": true});
+    let meta = json!({
+        "ui": {
+            "csp": {"connectDomains": [], "resourceDomains": []},
+            "prefersBorder": true
+        },
+        "openai/widgetPrefersBorder": true
+    });
     let listed = mcp_result(
         &server,
         None,
@@ -344,21 +351,23 @@ async fn mcp_perf_app() {
             "_meta": meta
         }])
     );
-    let read = mcp_result(
-        &server,
-        None,
-        &resources_request("resources/read", &json!({"uri": PERF_APP_URI})),
-    )
-    .await;
-    assert_eq!(
-        read["contents"],
-        json!([{
-            "uri": PERF_APP_URI,
-            "mimeType": "text/html;profile=mcp-app",
-            "text": include_str!("../../ui/perf.html"),
-            "_meta": meta
-        }])
-    );
+    for uri in [PERF_APP_URI, "ui://bencher/perf-v0.0.0.html"] {
+        let read = mcp_result(
+            &server,
+            None,
+            &resources_request("resources/read", &json!({"uri": uri})),
+        )
+        .await;
+        assert_eq!(
+            read["contents"],
+            json!([{
+                "uri": uri,
+                "mimeType": "text/html;profile=mcp-app",
+                "text": include_str!("../../ui/perf.html"),
+                "_meta": meta
+            }])
+        );
+    }
 
     let templates = mcp_result(
         &server,
@@ -451,7 +460,7 @@ async fn mcp_perf_app_with_sign_in() {
     }
 }
 
-const UNKNOWN_URI: &str = "ui://bencher/perf-v0.0.0.html";
+const UNKNOWN_URI: &str = "ui://bencher/perf.html";
 
 /// An unknown resource is the error `code` its protocol version names, with its URI.
 #[expect(
