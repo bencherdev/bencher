@@ -1,4 +1,5 @@
 import Dockerfile from "../dockerfile.mdx";
+import Dockerignore from "./dockerignore.mdx";
 
 ## 构建镜像
 
@@ -10,6 +11,8 @@ import Dockerfile from "../dockerfile.mdx";
 若使用其他[基准测试工具][harnesses]，请更改 `FROM` 中的工具链、`RUN` 中的构建和 `ENTRYPOINT` 中的命令。
 
 <Dockerfile />
+
+<Dockerignore />
 
 Bencher Cloud 的 Runner 是 x86_64，因此在 ARM 机器（例如 Apple silicon Mac）上，请使用 `docker build --platform linux/amd64` 构建镜像。
 

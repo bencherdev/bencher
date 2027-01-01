@@ -1,4 +1,5 @@
 import SmallDockerfile from "../../../docs-explanation/images/small-dockerfile.mdx";
+import Dockerignore from "../../../docs-explanation/images/pt/dockerignore.mdx";
 import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
@@ -60,6 +61,8 @@ e adicione `--file bencher.Dockerfile` a cada `docker build`.
 Os Runners Bare Metal compartilhados não têm acesso à rede, então o `Dockerfile` baixa as dependências e compila os benchmarks quando você constrói a Imagem.
 
 <SmallDockerfile />
+
+<Dockerignore />
 
 <BaseBranchOnBareMetalCode />
 

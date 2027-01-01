@@ -8,6 +8,7 @@ import forkTrackFile from "../../chunks/docs-how-to/github-actions/pull-requests
 import pullImageFile from "../../chunks/docs-how-to/github-actions/pull-requests-on-bare-metal-submit-code.mdx?raw";
 import mergeFile from "../../chunks/docs-how-to/gitlab-ci-cd/merge-requests-code.mdx?raw";
 import targetFile from "../../chunks/docs-how-to/gitlab-ci-cd/target-branch-code.mdx?raw";
+import ignoreFile from "../../chunks/docs-explanation/images/dockerignore.mdx?raw";
 import dockerFile from "../../chunks/docs-explanation/images/small-dockerfile.mdx?raw";
 import type { JsonSetupBareMetal } from "../../types/bencher";
 import type { SetupSteps } from "./query";
@@ -89,11 +90,8 @@ const FORK_IMAGE = sampleOf(forkImageFile);
 const TARGET = sampleOf(targetFile);
 const MERGE = sampleOf(mergeFile);
 const DOCKERFILE = sampleOf(dockerFile);
-/** No file that can hold a secret goes into the image. */
-const DOCKERIGNORE = {
-	path: ".dockerignore",
-	text: [".git", "target", "**/.env*", "**/.npmrc"].join("\n"),
-};
+/** It leaves out `.git`, `target`, `.env` files, and `.npmrc`, and no other file that holds a secret. */
+const DOCKERIGNORE = sampleOf(ignoreFile);
 
 /** The project and the registry of the docs' samples. */
 const SLUG = "project-abc4567-wxyz123456789";

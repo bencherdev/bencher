@@ -1,4 +1,5 @@
 import Dockerfile from "../dockerfile.mdx";
+import Dockerignore from "./dockerignore.mdx";
 
 ## Build an Image
 
@@ -10,6 +11,8 @@ It downloads the dependencies and builds the benchmarks into the Image, because 
 For another [benchmark harness][harnesses], change the toolchain in `FROM`, the build in `RUN`, and the command in `ENTRYPOINT`.
 
 <Dockerfile />
+
+<Dockerignore />
 
 The Bencher Cloud Runners are x86_64, so on an ARM machine, such as an Apple silicon Mac, build the Image with `docker build --platform linux/amd64`.
 

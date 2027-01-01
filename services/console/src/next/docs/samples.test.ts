@@ -204,6 +204,7 @@ const TRANSLATED = [
 	...["key", "token", "project"].map(
 		(name) => `chunks/docs-explanation/bencher-run/*/${name}`,
 	),
+	"chunks/docs-explanation/images/*/dockerignore",
 	"chunks/docs-how-to/claim/*/sign-in",
 	"chunks/docs-how-to/claim/*/create-a-project-api-key",
 	...["intro", "target-branch", "merge-requests"].map(
@@ -871,6 +872,38 @@ describe("the samples a reader copies", () => {
 			["uses: widgets/setup@v1", "widgets/setup@v1"],
 		]) {
 			expect(codeOf(`      - ${step}\n${last}`), step).toEqual([code]);
+		}
+	});
+
+	// Kills an image that holds the Git history or a secret of the checkout, for a reader of the
+	// guide or of the Images page, which both copy the whole repository into it.
+	test("show the ignore file of an image beside its `Dockerfile`", () => {
+		const ignored = samples.filter(({ file }) =>
+			file.endsWith("docs-explanation/images/dockerignore.mdx"),
+		);
+		expect(ignored.map(({ code }) => code)).toEqual([
+			".git\ntarget\n**/.env*\n**/.npmrc\n",
+		]);
+		const drawn = pages.filter(({ text }) =>
+			/<(?:Small)?Dockerfile \/>\n\n<Dockerignore \/>\n/.test(text),
+		);
+		for (const lang of Object.values(Language)) {
+			for (const page of [
+				`docs-explanation/images/${lang}/build.mdx`,
+				`docs-how-to/github-actions/${lang}/pull-requests-on-bare-metal.mdx`,
+			]) {
+				expect(
+					drawn.some(({ file }) => file.endsWith(page)),
+					page,
+				).toBe(true);
+			}
+			const own = `docs-explanation/images/${lang}/dockerignore.mdx`;
+			const text = pages.find(({ file }) => file.endsWith(own))?.text;
+			expect(text, own).toMatch(/\n\n<Dockerignore \/>\n$/);
+			// Kills a sentence that promises more than the file does
+			expect(
+				[...(text ?? "").matchAll(/`([^`]+)`/g)].map(([, name]) => name),
+			).toEqual([".dockerignore", ".git", "target", ".env", ".npmrc"]);
 		}
 	});
 

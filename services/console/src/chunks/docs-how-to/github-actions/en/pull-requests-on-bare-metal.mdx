@@ -1,4 +1,5 @@
 import SmallDockerfile from "../../../docs-explanation/images/small-dockerfile.mdx";
+import Dockerignore from "../../../docs-explanation/images/en/dockerignore.mdx";
 import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
@@ -49,17 +50,19 @@ To see which functions got slower, add [the `--profile` flag][profile benchmarks
 
 The pull request's percentage Threshold compares it with the results of its base Branch on the same [Testbed][testbed].
 Without the `--testbed` option, a Bare Metal run uses the name of its Spec as the Testbed, so the `ubuntu-latest` runs of [the Base Branch][base branch] above do not count here.
-Run the base Branch on Bare Metal too, before the first pull request, with a changepoint model in place of the pull request's percentage Threshold.
-Without an earlier Bare Metal result on that Branch, the GitHub Check passes with nothing compared.
+Run the base Branch on Bare Metal too, before the first pull request, with a changepoint model in place of the percentage Threshold.
+Without an earlier result there, the GitHub Check passes with nothing compared.
 
 Each workflow builds its own Image from a `Dockerfile` at the root of the repository.
-Commit this one, which is for [Criterion][criterion]. Without it, both workflows stop before `bencher run`.
-If your repository has a `Dockerfile` or a `.dockerignore` of its own at its root, keep both.
-Commit this one as `bencher.Dockerfile`, write its ignore file as `bencher.Dockerfile.dockerignore`,
+Commit this one, for [Criterion][criterion]. Without it, both workflows stop before `bencher run`.
+If a `Dockerfile` or a `.dockerignore` is there already, keep it.
+Commit these 2 as `bencher.Dockerfile` and `bencher.Dockerfile.dockerignore`,
 and add `--file bencher.Dockerfile` to each `docker build`.
-Shared Bare Metal Runners have no network access, so the `Dockerfile` downloads the dependencies and builds the benchmarks when you build the Image.
+Shared Bare Metal Runners have no network access, so the `Dockerfile` downloads the dependencies and builds the benchmarks.
 
 <SmallDockerfile />
+
+<Dockerignore />
 
 <BaseBranchOnBareMetalCode />
 
