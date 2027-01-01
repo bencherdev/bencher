@@ -103,35 +103,23 @@ async fn minutes_with_no_active_plan_are_recorded_and_not_posted() {
     }
 }
 
-/// A runner that disconnects partway through a minute has that minute recorded and posted, though
-/// it sent no message to bill it on.
-#[tokio::test]
-async fn a_disconnect_bills_the_partial_minute() {
-    let (lab, stub) = cloud_lab("minutes-disconnect", Some("active")).await;
-    lab.job(Job::plus());
-    let mut runner = lab.runner("Runner").await;
-    runner.claim().await;
-    runner.running().await;
-    lab.advance(30);
-    runner.send(RunnerMessage::Heartbeat).await;
-    let mut billed = vec![(1, lab.now())];
-    assert_eq!(posted(&stub), billed);
-
-    lab.advance(40);
-    runner.disconnect().await;
-    billed.push((1, lab.now()));
-    until("the partial minute is posted", || posted(&stub).len() > 1).await;
-    assert_eq!(posted(&stub), billed);
-    assert_eq!(lab.recorded(), billed);
+/// How a server loses a runner.
+#[derive(Debug, Clone, Copy)]
+enum Loss {
+    /// The runner closes its channel.
+    Close,
+    /// The connection breaks.
+    Reset,
+    /// The runner says nothing more.
+    Silence,
 }
 
-/// A runner that is lost partway through a minute, whether its connection breaks or it says nothing
-/// more, has that minute recorded and posted too.
+/// A runner that is lost partway through a minute has that minute recorded and posted, though it sent
+/// no message to bill it on.
 #[tokio::test]
 async fn a_lost_runner_bills_the_partial_minute() {
-    for silent in [false, true] {
-        let label = format!("minutes-lost-{silent}");
-        let (lab, stub) = cloud_lab(&label, Some("active")).await;
+    for loss in [Loss::Close, Loss::Reset, Loss::Silence] {
+        let (lab, stub) = cloud_lab(&format!("minutes-lost-{loss:?}"), Some("active")).await;
         lab.job(Job::plus());
         let mut runner = lab.runner("Runner").await;
         runner.claim().await;
@@ -139,18 +127,22 @@ async fn a_lost_runner_bills_the_partial_minute() {
         lab.advance(30);
         runner.send(RunnerMessage::Heartbeat).await;
         let mut billed = vec![(1, lab.now())];
-        assert_eq!(posted(&stub), billed, "silent: {silent}");
+        assert_eq!(posted(&stub), billed, "{loss:?}");
 
         lab.advance(40);
         billed.push((1, lab.now()));
-        if silent {
-            runner.go_silent().await;
-        } else {
-            runner.reset();
-            until("the partial minute is posted", || posted(&stub).len() > 1).await;
+        let is_posted = || posted(&stub).len() > 1;
+        match loss {
+            Loss::Close => runner.disconnect().await,
+            Loss::Reset => runner.reset(),
+            Loss::Silence => {
+                runner.go_silent().await;
+                assert!(is_posted(), "before the server closes the channel");
+            },
         }
-        assert_eq!(posted(&stub), billed, "silent: {silent}");
-        assert_eq!(lab.recorded(), billed, "silent: {silent}");
+        until(&format!("{loss:?} posts the partial minute"), is_posted).await;
+        assert_eq!(posted(&stub), billed, "{loss:?}");
+        assert_eq!(lab.recorded(), billed, "{loss:?}");
     }
 }
 

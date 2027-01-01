@@ -991,20 +991,22 @@ async fn a_job_with_its_outcome_is_counted_no_longer() {
 #[tokio::test]
 async fn an_execution_that_went_back_is_no_longer_waited_for() {
     let (lab, capture) = Lab::captured("handout-wait").await;
+    // Each wait holds the writer connection until it is over.
+    let connection = &lab.server.context().database.connection;
+    let holders = Arc::strong_count(connection);
     let job = lab.job(Job::plus());
     let mut runner = lab.runner("Runner").await;
     runner.claim().await;
     let runner = runner.drop_connection();
     until_logged(&capture, WAITS).await;
-    runner.reconnect(&lab).await.pause().await;
-    assert_eq!(lab.executions(job), Vec::new());
+    assert_eq!(Arc::strong_count(connection), holders + 1, "it waits");
 
-    tokio::time::pause();
-    tokio::time::advance(HEARTBEAT_TIMEOUT).await;
+    runner.reconnect(&lab).await.pause().await;
+
+    assert_eq!(lab.executions(job), Vec::new());
+    // The runtime drops a task that was ended once it comes to it.
     tokio::task::yield_now().await;
-    tokio::time::resume();
-    let failed = |line: &String| line.contains("Failed to read execution");
-    assert!(!capture.lines().iter().any(failed), "{:?}", capture.lines());
+    assert_eq!(Arc::strong_count(connection), holders, "the wait is over");
 }
 
 /// A long job keeps its tries: each answer starts the count over, also a result whose `Running` was

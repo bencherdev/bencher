@@ -678,7 +678,26 @@ mod tests {
     where
         O: FnMut(&MapEvent<'_>, SystemTime) -> Option<HeldFile>,
     {
-        let mut folder = Folder::new(INIT, execve, |time| Some(at(time)), open);
+        fold(ring, Folder::new(INIT, execve, |time| Some(at(time)), open))
+    }
+
+    /// Folded in `room` bytes, in place of the 8 MiB that a folder has at most.
+    fn folded_in(ring: &Ring, room: usize) -> Stacks {
+        let mut folder = Folder::new(
+            INIT,
+            vec![EXECVE],
+            |time| Some(at(time)),
+            |_event, _time| None,
+        );
+        assert!(folder.room <= 8 * 1024 * 1024, "{}", folder.room);
+        folder.room = room;
+        fold(ring, folder)
+    }
+
+    fn fold<O>(ring: &Ring, mut folder: Folder<O>) -> Stacks
+    where
+        O: FnMut(&MapEvent<'_>, SystemTime) -> Option<HeldFile>,
+    {
         let mut bytes = ring.0.as_slice();
         while let Some(length) = records::length(bytes) {
             let (record, rest) = bytes.split_at(length);
@@ -1422,7 +1441,9 @@ mod tests {
     // sample that it drops in silence.
     #[test]
     fn a_full_table_counts_what_it_has_no_room_for() {
-        const SAMPLES: u64 = 100_000;
+        const ROOM: usize = 64 * 1024;
+        // Few enough that they fit if the frames of a stack cost nothing.
+        const SAMPLES: u64 = 780;
         let mut ring = started();
         for sample in 0..SAMPLES {
             let deep: Vec<u64> = (0..20)
@@ -1432,18 +1453,20 @@ mod tests {
         }
         ring.sample(2, COMMAND, &user(&[4097]), None, &[]);
 
-        let stacks = folded(&ring);
+        let stacks = folded_in(&ring, ROOM);
 
         let kept: u64 = stacks.stacks.iter().map(|stack| stack.samples).sum();
         assert!(stacks.counts.overflowed > 0, "the table never filled");
         assert_eq!(kept + stacks.counts.overflowed, SAMPLES + 1);
         assert!(
-            serde_json::to_vec(&stacks).unwrap().len() < 4 * TABLE_BYTES,
+            serde_json::to_vec(&stacks).unwrap().len() < 4 * ROOM,
             "the table passed its limit"
         );
     }
 
-    // Kills a fold that panics or loses a sample on records in an order the kernel never writes.
+    // Kills a fold that panics or loses a sample on records in an order the kernel never writes, or once
+    // a table has no room for a frame, a mapped file, a program, or a runtime, and a map of a file that
+    // is not there.
     #[hegel::test]
     fn property_every_sample_is_kept_cut_or_counted(tc: TestCase) {
         let mut ring = Ring::default();
@@ -1468,7 +1491,9 @@ mod tests {
             }
         }
 
-        let stacks = folded(&ring);
+        // So little that about half of the cases fill it.
+        let room = tc.draw(gs::integers::<usize>().max_value(4096));
+        let stacks = folded_in(&ring, room);
 
         let kept: u64 = stacks.stacks.iter().map(|stack| stack.samples).sum();
         assert_eq!(kept + stacks.counts.overflowed, samples);
@@ -1476,6 +1501,9 @@ mod tests {
             for frame in &stack.frames {
                 frame_name(&stacks, *frame);
             }
+        }
+        for map in &stacks.maps {
+            assert!(stacks.files.get(map.file as usize).is_some(), "{map:?}");
         }
     }
 }

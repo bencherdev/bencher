@@ -2028,28 +2028,12 @@ async fn a_reserved_key_fails_the_job_on_arrival() {
 // =============================================================================
 
 /// A server that stops after 2 of a job's 3 iterations are written processes the job whole at
-/// its next start: the report holds each iteration once, and holds what a first try writes.
+/// its next start: the report holds what a first try writes, with each iteration once, 1 boundary
+/// per metric, each from the history a first try sees, and the same alerts.
 ///
-/// Kills: a reprocess that writes iteration 0 again on top of the earlier try's, and a clear of
-/// the report's results that also removes what its submit stored.
-#[tokio::test]
-async fn a_restart_mid_results_processes_the_job_whole() {
-    let first = Lab::first_try("mid-results-first", None).await;
-    let (lab, job) = Lab::stopped_mid_results("mid-results", None).await;
-
-    let lab = lab.reboot().await;
-
-    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
-    let results = lab.results(job);
-    assert_eq!(results.values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
-    assert_eq!(results, first);
-}
-
-/// With a threshold, a job processed again after such a stop holds 1 boundary per metric, each
-/// from the history a first try sees, and the same alerts.
-///
-/// Kills: a reprocess that keeps the earlier try's metrics, boundaries, or alerts, so a metric
-/// has 2 boundaries, or a later iteration's baseline counts a value twice.
+/// Kills: a reprocess that keeps the earlier try's metrics, boundaries, or alerts, so an iteration
+/// is there twice, a metric has 2 boundaries, or a later iteration's baseline counts a value twice,
+/// and a clear of the report's results that also removes what its submit stored.
 #[tokio::test]
 async fn a_restart_mid_results_detects_as_a_first_try() {
     let first = Lab::first_try("mid-threshold-first", Some(Model::PERCENTAGE)).await;
