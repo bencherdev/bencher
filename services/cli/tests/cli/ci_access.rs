@@ -8,9 +8,10 @@
 )]
 //! The sign-in of a GitHub Actions job with GitHub's OIDC token, against the API served in this
 //! process. A front between the two stands in for GitHub, names the API's version, and gets wrong
-//! what a test asks of it.
+//! what a test asks of it. A script on the `PATH` stands in for Docker.
 
 use std::{
+    os::unix::fs::{PermissionsExt as _, symlink},
     process::Output,
     sync::{Arc, Mutex},
     time::Duration,
@@ -68,6 +69,21 @@ const RUN: [&str; 9] = [
     "results.json",
 ];
 const LIST: [&str; 3] = ["branch", "list", GRANTED];
+/// How the path ends that Docker's password comes from.
+const CREDENTIALS_PATH: &str = "/registry/credentials";
+/// The registry of the test server, whose port is its own.
+const REGISTRY: &str = "localhost:6610";
+/// A script that keeps what Docker gets: its arguments, a line for each, and its standard input.
+const DOCKER_KEEPS: &str = r#"printf '%s\n' "$@" > "$HOME/docker.args"
+/bin/cat > "$HOME/docker.stdin""#;
+/// A script that prints what Docker does when it signs in.
+const DOCKER_SIGNS_IN: &str = "echo 'Login Succeeded'
+echo 'WARNING! Your credentials are stored unencrypted.' >&2";
+const DOCKER_REFUSAL: &str =
+    "Error response from daemon: Get \"http://localhost:6610/v2/\": denied";
+/// Docker's config in the home, and one in another directory.
+const DOCKER_CONFIG: &str = ".docker/config.json";
+const OTHER_DOCKER_CONFIG: &str = "other/config.json";
 /// How every credential that no output may hold starts.
 const SECRETS: [&str; 5] = [
     REQUEST_TOKEN,
@@ -82,6 +98,7 @@ struct Ci {
     server: TestServer,
     front: Front,
     owner: TestUser,
+    granted: TestProject,
     home: tempfile::TempDir,
 }
 
@@ -119,6 +136,7 @@ impl Ci {
             server,
             front,
             owner,
+            granted,
             home: tempfile::tempdir().expect("Failed to make a home"),
         };
         ci.write("results.json", RESULTS);
@@ -223,6 +241,59 @@ impl Ci {
             .client
             .get(self.server.api_url(&format!("/v0/projects/{project}")))
             .headers(bencher_api_tests::bearer(self.owner.token.as_ref()))
+            .send()
+            .await
+            .expect("Request failed")
+            .status()
+            .as_u16()
+    }
+
+    /// Put a Docker that runs `script` on the `PATH` of [`Self::auth_docker`], or none.
+    fn docker(&self, script: Option<&str>) {
+        for name in ["bin/docker", "docker.args", "docker.stdin"] {
+            let _missing = std::fs::remove_file(self.home.path().join(name));
+        }
+        if let Some(script) = script {
+            self.write("bin/docker", &format!("#!/bin/sh\n{script}\n"));
+            let docker = self.home.path().join("bin/docker");
+            std::fs::set_permissions(docker, std::fs::Permissions::from_mode(0o755))
+                .expect("Failed to make the script executable");
+        }
+    }
+
+    /// What Docker got, if it ran.
+    fn docker_got(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.home.path().join(name)).ok()
+    }
+
+    /// `bencher auth docker` in a GitHub Actions job, or outside of one.
+    async fn auth_docker(&self, flags: &[&str], in_actions: bool, project: &str) -> Done {
+        let flags = [&["--project", project], flags].concat();
+        self.finish(self.docker_command(&flags, in_actions, "1"))
+            .await
+    }
+
+    /// `bencher auth docker`, for the granted project unless a flag names another.
+    fn docker_command(&self, flags: &[&str], in_actions: bool, attempts: &str) -> Command {
+        let args = [&["auth", "docker"], flags].concat();
+        let mut command = self.command_of(&args, GRANTED, attempts);
+        command.env("PATH", self.home.path().join("bin"));
+        if !in_actions {
+            command.env_remove("GITHUB_ACTIONS");
+        }
+        command
+    }
+
+    /// The status of Docker's own request for a token to push to the project with.
+    async fn registry_status(&self, username: &str, password: &str) -> u16 {
+        self.server
+            .client
+            .get(self.server.api_url("/v0/auth/oci/token"))
+            .query(&[
+                ("service", REGISTRY),
+                ("scope", &format!("repository:{username}:pull,push")),
+            ])
+            .basic_auth(username, Some(password))
             .send()
             .await
             .expect("Request failed")
@@ -404,6 +475,8 @@ struct Script {
     refused_tokens: usize,
     /// Whether it answers for every job as one that failed, and shows none of its output.
     failed_job: bool,
+    /// The status and the body for a request for Docker's password, in place of the API's.
+    credential: Option<(u16, String)>,
 }
 
 impl Default for Script {
@@ -418,6 +491,7 @@ impl Default for Script {
             session_only: false,
             refused_tokens: 0,
             failed_job: false,
+            credential: None,
         }
     }
 }
@@ -573,6 +647,7 @@ impl Behind {
                 });
                 Some((403, body.to_string()))
             },
+            path if path.ends_with(CREDENTIALS_PATH) => script.credential.clone(),
             _ if request.credential() == Credential::Ci && script.refused_tokens > 0 => {
                 script.refused_tokens -= 1;
                 Some(refusal(401, Some("invalid_credential")))
@@ -1526,5 +1601,440 @@ async fn an_insecure_host_is_not_an_insecure_github() {
     let done = ci.finish(command).await;
     done.assert_stopped("github_oidc_failed");
     assert!(read.lock().expect("Poisoned").is_empty(), "{done}");
+    ci.server.close().await;
+}
+
+/// The lines that can say when a credential ends that was made between the two times.
+fn signed_in_lines(before: DateTime, after: DateTime) -> Vec<String> {
+    let minute = chrono::Duration::minutes(1);
+    std::iter::successors(Some(before), |time| Some(*time + minute))
+        .take_while(|time| time.timestamp() < after.timestamp())
+        .chain([after])
+        .map(|made| {
+            let end = (made + chrono::Duration::minutes(30)).into_inner();
+            format!(
+                "Docker is signed in to {REGISTRY} for {GRANTED} until {} UTC.\n",
+                end.format("%H:%M")
+            )
+        })
+        .collect()
+}
+
+// Kills a password among the arguments, in the output, or cut on its way, a key or a sign-in handed
+// to Docker in its place, a second line on stderr, such as Docker's own, a project that is named as
+// it was typed, and one from the environment that is not read.
+#[tokio::test]
+async fn docker_gets_the_password_on_its_standard_input() {
+    let ci = Ci::new().await;
+    ci.docker(Some(&format!("{DOCKER_KEEPS}\n{DOCKER_SIGNS_IN}")));
+    let key = ci.owner.token.clone();
+    let uuid = ci.granted.uuid.to_string();
+    let with_key = ["--project", GRANTED, "--key", key.as_str()];
+    let by_slug = ["--project", GRANTED];
+    let by_uuid = ["--project", uuid.as_str()];
+    for (flags, in_actions, signed_in, credential) in [
+        (&with_key[..], true, true, Credential::Key),
+        (&by_slug, true, true, Credential::Ci),
+        (&by_uuid, true, false, Credential::Ci),
+        // `BENCHER_PROJECT` names the project.
+        (&[], false, true, Credential::SignIn),
+    ] {
+        if signed_in {
+            ci.sign_in();
+        } else {
+            ci.sign_out();
+        }
+        let before = DateTime::now();
+        let done = ci.finish(ci.docker_command(flags, in_actions, "1")).await;
+        let lines = signed_in_lines(before, DateTime::now());
+        done.assert_sent_as(credential);
+        assert!(done.output.stdout.is_empty(), "{done}");
+        let stderr = String::from_utf8_lossy(&done.output.stderr).into_owned();
+        assert!(lines.contains(&stderr), "{lines:?}: {done}");
+
+        assert_eq!(
+            ci.docker_got("docker.args").as_deref(),
+            Some(&*format!(
+                "login\n--username\n{GRANTED}\n--password-stdin\n--\n{REGISTRY}\n"
+            ))
+        );
+        let password = ci.docker_got("docker.stdin").expect("Docker got nothing");
+        assert_eq!(ci.registry_status(GRANTED, &password).await, 200);
+    }
+    ci.server.close().await;
+}
+
+// Kills a failure of Docker that reads as a sign-in, has no code, or hides what Docker said.
+#[tokio::test]
+async fn a_docker_that_does_not_sign_in_says_why() {
+    let ci = Ci::new().await;
+    let refusal = format!("echo '{DOCKER_REFUSAL}' >&2\nexit 1");
+    for (script, says) in [
+        (None, "on your `PATH`"),
+        (Some(format!("{DOCKER_KEEPS}\n{refusal}")), DOCKER_REFUSAL),
+        // Something ended it before it could say why.
+        (Some("kill -9 $$".to_owned()), "signal: 9"),
+    ] {
+        ci.docker(script.as_deref());
+        let done = ci.auth_docker(&[], true, GRANTED).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = all(&done.output);
+        assert!(
+            printed.contains("Error Code: docker_login_failed\n") && printed.contains(says),
+            "{script:?}: {done}"
+        );
+        assert!(!printed.contains("is signed in"), "{done}");
+    }
+    ci.server.close().await;
+}
+
+// Kills the password in an error of Docker's, in any form that a credential helper printed it, on
+// its standard output, which Docker quotes, or on its standard error. Kills an error that hides why
+// the helper failed.
+#[tokio::test]
+async fn a_docker_that_prints_the_password_shows_none() {
+    let ci = Ci::new().await;
+    let helper = "Docker could not store the credential";
+    for (prints, says) in [
+        // The helper's marker stands for a password in another form.
+        (
+            r#"echo "helper-marker" >&2
+echo "error storing credentials - err: exit status 1, out: \`helper-marker $password
+helper-marker\`" >&2"#,
+            [helper, "credential: exit status 1."],
+        ),
+        (
+            r#"echo "Error saving credentials: error storing credentials - err: exec: \"docker-credential-pass\": executable file not found in \$PATH, out: \`helper-marker\`" >&2"#,
+            [helper, "executable file not found in $PATH"],
+        ),
+        // Docker reads from the helper too.
+        (
+            r#"echo "error getting credentials - err: exit status 1, out: \`helper-marker\`" >&2"#,
+            [helper, "credential: exit status 1."],
+        ),
+        // Nothing says where Docker's own part ends.
+        (
+            r#"echo "error storing credentials - err: exit status 1 helper-marker" >&2"#,
+            [helper, "credential. Check"],
+        ),
+        (
+            r#"echo "Error saving credentials: helper-marker" >&2"#,
+            [helper, "credHelpers"],
+        ),
+        (
+            r#"echo "denied for $password and $password" >&2"#,
+            [
+                "denied for <password> and <password>",
+                "`docker login` failed",
+            ],
+        ),
+    ] {
+        ci.docker(Some(&format!(
+            "[ \"$1\" = login ] || exit 0\npassword=\"$(/bin/cat)\"\n{prints}\nexit 1"
+        )));
+        // The front checks that no output holds a password.
+        let done = ci.auth_docker(&[], true, GRANTED).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = done.printed();
+        assert!(
+            printed.contains("Error Code: docker_login_failed\n"),
+            "{done}"
+        );
+        for says in says {
+            assert!(printed.contains(says), "{says}: {done}");
+        }
+        assert!(!printed.contains("helper-marker"), "{done}");
+    }
+    ci.server.close().await;
+}
+
+/// A Docker that signs in, prints `warning` each time that it reads its config, and writes a new one
+/// with nothing else in it, as Docker does after one that it cannot read.
+fn docker_that_warns(warning: &str) -> String {
+    format!(
+        r#"echo "{warning}" >&2
+[ "$1" = login ] || exit 0
+echo '{{}}' > "${{DOCKER_CONFIG:-$HOME/.docker}}/config.json"
+{DOCKER_KEEPS}
+{DOCKER_SIGNS_IN}"#
+    )
+}
+
+// Kills a sign-in over a config that Docker cannot parse, which loses every other sign-in in it. The
+// warnings are those of Docker 29.1.3 and 25.0.5, and the second config is valid JSON.
+#[tokio::test]
+async fn a_config_that_docker_cannot_parse_is_left_alone() {
+    let ci = Ci::new().await;
+    for (config, warning) in [
+        (
+            r#"{"auths":{"ghcr.io":{"auth":"dTpw"}},}"#,
+            "Error parsing config file (config.json): invalid character '}' looking for beginning of object key string",
+        ),
+        (
+            r#"{"auths":{"ghcr.io":{"auth":"dTpw"}},"experimental":true}"#,
+            "Error loading config file: config.json: json: cannot unmarshal bool into Go struct field ConfigFile.experimental of type string",
+        ),
+    ] {
+        ci.write(DOCKER_CONFIG, config);
+        ci.docker(Some(&docker_that_warns(&format!("WARNING: {warning}"))));
+        let done = ci.auth_docker(&[], true, GRANTED).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = done.printed();
+        assert!(
+            printed.contains("Error Code: docker_login_failed\n") && printed.contains(warning),
+            "{done}"
+        );
+        assert_eq!(ci.docker_got(DOCKER_CONFIG).as_deref(), Some(config));
+        assert_eq!(ci.docker_got("docker.stdin"), None, "{done}");
+    }
+    ci.server.close().await;
+}
+
+// Kills a sign-in over a config that cannot be read, about which Docker 25.0.5 says nothing, and a
+// look at another config than Docker's. A link to itself is one that root cannot read either.
+#[tokio::test]
+async fn a_config_that_cannot_be_read_is_left_alone() {
+    let ci = Ci::new().await;
+    ci.docker(Some(&format!("{DOCKER_KEEPS}\n{DOCKER_SIGNS_IN}")));
+    for (unreadable, other) in [
+        (DOCKER_CONFIG, OTHER_DOCKER_CONFIG),
+        (OTHER_DOCKER_CONFIG, DOCKER_CONFIG),
+    ] {
+        for name in [DOCKER_CONFIG, OTHER_DOCKER_CONFIG] {
+            let _missing = std::fs::remove_file(ci.home.path().join(name));
+        }
+        ci.write(other, "{}");
+        let config = ci.home.path().join(unreadable);
+        let dir = config.parent().expect("No directory");
+        std::fs::create_dir_all(dir).expect("Failed to make a directory");
+        symlink(&config, &config).expect("Failed to make a link");
+        // Docker reads an empty name as none.
+        for named in [None, Some(""), Some("other")] {
+            let names_other = named == Some("other");
+            let _missing = std::fs::remove_file(ci.home.path().join("docker.stdin"));
+            let mut command = ci.docker_command(&[], true, "1");
+            if let Some(name) = named {
+                let dir = names_other.then(|| ci.home.path().join(name));
+                command.env("DOCKER_CONFIG", dir.unwrap_or_default());
+            }
+            let done = ci.finish(command).await;
+            if names_other == (unreadable == OTHER_DOCKER_CONFIG) {
+                assert!(!done.output.status.success(), "{done}");
+                let printed = done.printed();
+                assert!(
+                    printed.contains("Error Code: docker_login_failed\n")
+                        && printed.contains(&*config.to_string_lossy()),
+                    "{done}"
+                );
+                assert_eq!(ci.docker_got("docker.stdin"), None, "{done}");
+            } else {
+                assert!(done.output.status.success(), "{done}");
+                assert!(ci.docker_got("docker.stdin").is_some(), "{done}");
+            }
+        }
+    }
+    ci.server.close().await;
+}
+
+// Kills a Docker that is refused for the question about its config: Docker 20.10 has no such command,
+// and answers with a usage that names a "kubeconfig file". Kills one that is refused for a warning
+// about anything else, or for one about its config that is no error.
+#[tokio::test]
+async fn a_docker_that_cannot_say_how_its_config_is_signs_in() {
+    let ci = Ci::new().await;
+    ci.docker(Some(&format!(
+        r#"echo 'WARNING: Error loading a plugin: docker-buildx' >&2
+echo 'WARNING: The config file of Docker is readable by others' >&2
+if [ "$1" != login ]; then
+echo 'export      Export a context to a tar or kubeconfig file' >&2
+exit 1
+fi
+{DOCKER_KEEPS}
+{DOCKER_SIGNS_IN}"#
+    )));
+    let done = ci.auth_docker(&[], true, GRANTED).await;
+    done.assert_sent_as(Credential::Ci);
+    assert!(ci.docker_got("docker.stdin").is_some(), "{done}");
+    ci.server.close().await;
+}
+
+// Kills a password in the error about an answer that the CLI cannot read, which quotes it.
+#[tokio::test]
+async fn an_answer_that_cannot_be_read_shows_no_password() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    let password = json!("eyJhIjoxfQ.eyJhIjoxfQ.c2ln").to_string();
+    for (flags, status, body) in [
+        (&[][..], 201, &password),
+        (&["--strict"], 201, &password),
+        // A proxy answers for a server that is away.
+        (&[], 502, &"<html>eyJ</html>".to_owned()),
+    ] {
+        ci.front.set(Script {
+            credential: Some((status, body.clone())),
+            ..Script::default()
+        });
+        // The front checks that no output holds a password.
+        let done = ci.auth_docker(flags, true, GRANTED).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = done.printed();
+        assert!(
+            printed.contains("Error Code: api_response_invalid\n")
+                && printed.contains(GRANTED)
+                && printed.contains(&format!("({status}")),
+            "{done}"
+        );
+        assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    }
+    ci.server.close().await;
+}
+
+// Kills a request that fails without a word before it is sent again, as a server restarts.
+#[tokio::test]
+async fn a_server_that_restarts_is_asked_again_aloud() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    ci.front.set(Script {
+        credential: Some(refusal(503, None)),
+        ..Script::default()
+    });
+    let done = ci.finish(ci.docker_command(&[], true, "2")).await;
+    assert!(!done.output.status.success(), "{done}");
+    let printed = done.printed();
+    for attempt in ["Send attempt #1/2: 503", "Send attempt #2/2: 503"] {
+        assert!(printed.contains(attempt), "{attempt}: {done}");
+    }
+    assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    ci.server.close().await;
+}
+
+// Kills a password that Docker never read and whose broken pipe hides what Docker said, or that a
+// Docker which signs in to nothing takes as read. A pipe holds less than this password.
+#[tokio::test]
+async fn a_docker_that_reads_no_password_does_not_sign_in() {
+    let ci = Ci::new().await;
+    ci.front.set(Script {
+        credential: Some((
+            201,
+            json!({
+                "registry": REGISTRY,
+                "username": GRANTED,
+                "password": format!("eyJhIjoxfQ.{}.c2ln", "YWFh".repeat(1 << 16)),
+                "creation": DateTime::now(),
+                "expiration": DateTime::now(),
+            })
+            .to_string(),
+        )),
+        ..Script::default()
+    });
+    for (script, says) in [
+        (
+            format!("echo '{DOCKER_REFUSAL}' >&2\nexit 1"),
+            DOCKER_REFUSAL,
+        ),
+        (DOCKER_SIGNS_IN.to_owned(), "the password"),
+    ] {
+        ci.docker(Some(&script));
+        let done = ci.auth_docker(&[], true, GRANTED).await;
+        assert!(!done.output.status.success(), "{done}");
+        let printed = all(&done.output);
+        assert!(
+            printed.contains("Error Code: docker_login_failed\n") && printed.contains(says),
+            "{done}"
+        );
+    }
+    ci.server.close().await;
+}
+
+// Kills a project that is not there, or any refusal with no code, that reads as an older server.
+#[tokio::test]
+async fn a_refused_password_keeps_the_code_of_the_api() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    let key = ci.owner.token.clone();
+    let done = ci
+        .auth_docker(&["--key", key.as_str()], false, NO_PROJECT)
+        .await;
+    assert!(!done.output.status.success(), "{done}");
+    assert!(
+        done.printed().contains("Error Code: project_not_found\n"),
+        "{done}"
+    );
+    ci.front.set(Script {
+        credential: Some(refusal(400, None)),
+        ..Script::default()
+    });
+    let done = ci.auth_docker(&[], true, GRANTED).await;
+    assert!(!done.output.status.success(), "{done}");
+    assert!(
+        done.printed().contains("Error Code: api_refused\n"),
+        "{done}"
+    );
+    assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    ci.server.close().await;
+}
+
+// Kills an older server that is asked for a credential, or that reads as a missing key, and a server
+// without Bencher Plus that reads as a missing project or key, or as one to upgrade.
+#[tokio::test]
+async fn an_older_server_says_so() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    let key = ci.owner.token.clone();
+    let key = ["--key", key.as_str()];
+    let old = Script {
+        version: OLD,
+        ..Script::default()
+    };
+    let without_plus = Script {
+        credential: Some(refusal(404, None)),
+        ..without_plus()
+    };
+    for (script, has_plus) in [(old, true), (without_plus, false)] {
+        for (flags, in_actions, signed_in) in [
+            (&key[..], false, false),
+            (&[], false, true),
+            (&[], true, true),
+            (&[], true, false),
+        ] {
+            if signed_in {
+                ci.sign_in();
+            } else {
+                ci.sign_out();
+            }
+            ci.front.set(script.clone());
+            let done = ci.auth_docker(flags, in_actions, GRANTED).await;
+            assert!(!done.output.status.success(), "{done}");
+            let printed = all(&done.output);
+            assert!(
+                printed.contains("Error Code: registry_login_needs_newer_server\n")
+                    && printed.contains(&format!("v{}", script.version))
+                    && printed.contains("Upgrade the server") == has_plus
+                    && printed.contains("has no Bencher Plus") != has_plus,
+                "{done}"
+            );
+            // Without a credential there is nothing to ask with.
+            let asks = usize::from(!has_plus && (signed_in || !flags.is_empty()));
+            let asked = done
+                .seen
+                .iter()
+                .filter(|request| request.path().ends_with(CREDENTIALS_PATH));
+            assert_eq!(asked.count(), asks, "{done}");
+            assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+        }
+    }
+    ci.server.close().await;
+}
+
+// Kills a request with no credential, and a Docker that runs with no password.
+#[tokio::test]
+async fn no_credential_signs_docker_in_to_nothing() {
+    let ci = Ci::new().await;
+    ci.docker(Some(DOCKER_KEEPS));
+    for in_actions in [false, true] {
+        let done = ci.auth_docker(&[], in_actions, UNCLAIMED).await;
+        done.assert_stopped("credential_missing");
+        assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    }
     ci.server.close().await;
 }

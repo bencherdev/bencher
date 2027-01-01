@@ -2,6 +2,7 @@ use bencher_json::JsonUser;
 
 use crate::{CliError, auth::SignIn, bencher::sub::SubCmd, parser::auth::CliAuth};
 
+mod docker;
 mod login;
 mod logout;
 mod status;
@@ -11,6 +12,7 @@ pub enum Auth {
     Login(login::Login),
     Logout(logout::Logout),
     Status(status::Status),
+    Docker(docker::Docker),
 }
 
 impl TryFrom<CliAuth> for Auth {
@@ -21,6 +23,7 @@ impl TryFrom<CliAuth> for Auth {
             CliAuth::Login(login) => Self::Login(login.try_into()?),
             CliAuth::Logout(logout) => Self::Logout(logout.try_into()?),
             CliAuth::Status(status) => Self::Status(status.try_into()?),
+            CliAuth::Docker(docker) => Self::Docker(docker.try_into()?),
         })
     }
 }
@@ -31,6 +34,7 @@ impl SubCmd for Auth {
             Self::Login(login) => login.exec().await,
             Self::Logout(logout) => logout.exec().await,
             Self::Status(status) => status.exec().await,
+            Self::Docker(docker) => docker.exec().await,
         }
     }
 }

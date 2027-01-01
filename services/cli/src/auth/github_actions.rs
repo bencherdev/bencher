@@ -59,6 +59,8 @@ enum State {
     Held(Held),
     /// The first exchange gave no token, and the command goes on with what it has.
     Without,
+    /// As [`Self::Without`], on a server that has no exchange.
+    NoExchange,
     /// The command stops, also when it passes over the request that met the error.
     Stopped(Arc<CiExchangeError>),
 }
@@ -97,7 +99,9 @@ pub enum CiExchangeError {
 /// What an exchange that gave no token means for a command that has none yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
-    /// There is no exchange, or the project needs no credential.
+    /// The server has no exchange.
+    NoExchange,
+    /// The project needs no credential.
     NotNeeded,
     /// Nothing speaks against the job, so a stored sign-in stands in.
     SignIn,
@@ -150,7 +154,7 @@ impl CiExchangeError {
                 // have is refused without a code.
                 let Some(code) = &response.error_code else {
                     return if response.status == StatusCode::NOT_FOUND {
-                        Verdict::NotNeeded
+                        Verdict::NoExchange
                     } else {
                         Verdict::Stops
                     };
@@ -227,7 +231,7 @@ impl State {
     fn token(&self) -> Result<Option<CiToken>, Arc<CiExchangeError>> {
         match self {
             Self::Held(held) => Ok(Some(held.token.clone())),
-            Self::New | Self::Without => Ok(None),
+            Self::New | Self::Without | Self::NoExchange => Ok(None),
             Self::Stopped(err) => Err(Arc::clone(err)),
         }
     }
@@ -287,7 +291,7 @@ impl CiExchange {
                     *state = State::Held(renewed);
                 }
             },
-            State::Without | State::Stopped(..) => {},
+            State::Without | State::NoExchange | State::Stopped(..) => {},
         }
         state.token()
     }
@@ -315,6 +319,11 @@ impl CiExchange {
             *state = renewed.into();
         }
         state.token()
+    }
+
+    /// Whether the first exchange has found that the server has none, as one without Bencher Plus.
+    pub async fn has_no_exchange(&self) -> bool {
+        matches!(*self.state.lock().await, State::NoExchange)
     }
 
     /// The server's Bencher Console, read once and with no credential.
@@ -352,6 +361,7 @@ impl CiExchange {
             Err(err) => err,
         };
         match err.verdict() {
+            Verdict::NoExchange => State::NoExchange,
             Verdict::NotNeeded => State::Without,
             Verdict::SignIn if has_sign_in => {
                 self.warn(&err, "the stored sign-in");
@@ -394,7 +404,11 @@ impl CiExchange {
             if asks && err.had_no_token() {
                 match self.send(client, None).await {
                     Ok(held) => return Ok(held),
-                    Err(answer) if answer.verdict() == Verdict::NotNeeded => return Err(answer),
+                    Err(answer)
+                        if matches!(answer.verdict(), Verdict::NoExchange | Verdict::NotNeeded) =>
+                    {
+                        return Err(answer);
+                    },
                     Err(answer) if answer.can_pass() => can_pass = true,
                     Err(_) => asks = false,
                 }

@@ -1,6 +1,7 @@
+use bencher_json::ProjectResourceId;
 use clap::{Parser, Subcommand};
 
-use crate::parser::CliHost;
+use crate::parser::{CliBackend, CliHost};
 
 #[derive(Subcommand, Debug)]
 pub enum CliAuth {
@@ -24,6 +25,13 @@ pub enum CliAuth {
     ///
     /// Names the user, the server, and whether it is an admin sign-in. It never prints a token.
     Status(CliAuthStatus),
+    /// Sign Docker in to a project's image registry
+    ///
+    /// Runs `docker login` with a password that pushes images to this project alone and lasts 30 minutes, so Docker never stores an API key or the CLI's sign-in.
+    ///
+    /// The password is made with `--key`, or else with the CI access that the project gives a GitHub Actions job, or else with the stored sign-in.
+    #[clap(hide = true)]
+    Docker(CliAuthDocker),
 }
 
 #[derive(Parser, Debug)]
@@ -55,4 +63,14 @@ pub struct CliAuthLogout {
 pub struct CliAuthStatus {
     #[clap(flatten)]
     pub host: CliHost,
+}
+
+#[derive(Parser, Debug)]
+pub struct CliAuthDocker {
+    /// Project slug or UUID
+    #[clap(long, env = "BENCHER_PROJECT")]
+    pub project: ProjectResourceId,
+
+    #[clap(flatten)]
+    pub backend: CliBackend,
 }

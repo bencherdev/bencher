@@ -294,6 +294,13 @@ impl AuthBackend {
         self.inner.client.log = log;
         self
     }
+
+    /// Prints the failed attempts of a request whose response is not logged.
+    #[cfg(feature = "plus")]
+    pub fn log_attempts(mut self, log_attempts: bool) -> Self {
+        self.inner.client.log_attempts = log_attempts;
+        self
+    }
 }
 
 impl Backend {
@@ -473,6 +480,16 @@ impl Backend {
             return Ok(self.with_access_token(access_token));
         }
         Ok(self.client.clone())
+    }
+
+    /// Whether a GitHub Actions job has found that the server has no exchange, as one without Bencher
+    /// Plus.
+    #[cfg(feature = "plus")]
+    pub async fn has_no_exchange(&self) -> bool {
+        match &self.exchange {
+            Some(exchange) => exchange.has_no_exchange().await,
+            None => false,
+        }
     }
 
     /// The client to send with once more, when the server has refused the credential of `used` and

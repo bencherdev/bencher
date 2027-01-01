@@ -281,6 +281,7 @@ try_from_client!(
     JsonCiTokenCreated,
     JsonOAuth,
     JsonPlan,
+    JsonRegistryCredential,
     JsonSsos,
     JsonSso,
     JsonUsage,
