@@ -11,7 +11,8 @@ use bencher_json::{
     JsonSetupOptions, JsonSetupOrganization, JsonSetupProject, JsonSetupProposal, JsonSetupRemote,
     JsonSetupRepository, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel, ProjectResourceId,
     ProjectUuid, RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId, ResourceName,
-    SetupMatch, SetupPrivate, UserUuid, project::Visibility,
+    SetupMatch, SetupPrivate, UserUuid,
+    project::{Visibility, ci::JsonNewCiAccess},
 };
 use bencher_rbac::organization;
 use bencher_schema::{
@@ -25,8 +26,8 @@ use bencher_schema::{
             plan::{QueryPlan, billing_unavailable, in_time},
         },
         project::{
-            QueryProject,
-            ci_access::{CiGrant, QueryCiAccess},
+            ProjectId, QueryProject,
+            ci_access::{CiGrant, CiHolds, QueryCiAccess},
             project_setup::{
                 ManagedProjects, ProjectRepository, github_name, github_url, read_repository,
             },
@@ -129,7 +130,17 @@ async fn get_inner(
 
     let issuer = CiGrant::issuer(context).await?.ok();
     let remotes = proposal.repositories.clone();
-    let repositories = Repository::list(context, auth_user.uuid, remotes, now).await?;
+    let (repositories, is_given) = (
+        Repository::list(context, auth_user.uuid, remotes, now),
+        ServerAccess::is_given(context, &proposal.repositories, now),
+    )
+        .join()
+        .await;
+    let repositories = repositories?;
+    let access = ServerAccess {
+        issuer: issuer.as_ref(),
+        is_given: is_given?,
+    };
     let Rows {
         matches,
         projects,
@@ -142,7 +153,7 @@ async fn get_inner(
         auth_user,
         &query_setup,
         &repositories,
-        issuer.as_ref(),
+        access,
         now,
     ))?;
     let (organizations, sessions) = in_time(
@@ -178,7 +189,7 @@ async fn get_inner(
     Ok(JsonSetupOptions {
         repositories: repositories
             .into_iter()
-            .map(|repository| repository.into_json(issuer.is_some()))
+            .map(|repository| repository.into_json(access))
             .collect(),
         organizations,
         projects,
@@ -557,18 +568,33 @@ impl Repository {
         }
     }
 
-    /// `gives_access` says whether this server gives any repository CI access.
-    fn into_json(self, gives_access: bool) -> JsonSetupRepository {
-        // The approval of an old name gives no access to the repository of another owner.
-        let is_known = if self.read.is_some() {
-            self.moved().is_none()
-        } else {
-            self.remote.github.is_some()
-        };
+    /// What the approval of this repository says of it to [`CiGrant::read`], if it can have CI access.
+    /// While GitHub does not answer, the claims count as they do for a private repository: it can
+    /// answer again by the exchange.
+    fn to_approval(&self) -> Option<JsonNewCiAccess> {
+        let (repository_id, owner_id) = self
+            .remote
+            .github
+            .as_ref()
+            .map(|github| (github.id, github.owner_id))
+            .unzip();
+        Some(JsonNewCiAccess {
+            repository: self.name.clone()?,
+            repository_id,
+            owner_id,
+            replace: false,
+        })
+    }
+
+    fn into_json(self, access: ServerAccess<'_>) -> JsonSetupRepository {
+        let is_given = access.is_given
+            && self.to_approval().is_some_and(|approved| {
+                CiGrant::repository(&approved, None, self.read.as_ref()).is_some()
+            });
         JsonSetupRepository {
             github: self.name.is_some(),
             visibility: self.visibility(),
-            ci: gives_access && self.name.is_some() && is_known,
+            ci: is_given,
             repository: self.remote.repository,
             remotes: self.remote.remotes,
         }
@@ -621,6 +647,31 @@ fn place(
     }
 }
 
+/// The CI access that this server gives.
+#[derive(Clone, Copy)]
+struct ServerAccess<'i> {
+    /// Whose tokens the server takes, if it gives any repository access.
+    issuer: Option<&'i GitHubActionsIssuer>,
+    /// Whether an approval gives access now, for which the server has to reach GitHub too.
+    is_given: bool,
+}
+
+impl ServerAccess<'_> {
+    /// Whether an approval of one of `remotes` can give access now. GitHub is asked for its keys only
+    /// for a repository that it can have.
+    async fn is_given(
+        context: &ApiContext,
+        remotes: &[JsonSetupRemote],
+        now: DateTime,
+    ) -> Result<bool, HttpError> {
+        let host = context.github_actions.host();
+        let is_on_github = remotes
+            .iter()
+            .any(|remote| github_name(host, &remote.repository).is_some());
+        Ok(is_on_github && CiGrant::usable_issuer(context, now).await?.is_ok())
+    }
+}
+
 /// What the server stores that a setup can be for.
 struct Rows {
     matches: Matches,
@@ -639,7 +690,7 @@ impl Rows {
         auth_user: &AuthUser,
         query_setup: &QueryOAuthSetup,
         repositories: &[Repository],
-        issuer: Option<&GitHubActionsIssuer>,
+        access: ServerAccess<'_>,
         now: DateTime,
     ) -> Result<Self, HttpError> {
         // The sign-in of the Bencher CLI that the setup makes has no server admin.
@@ -658,20 +709,11 @@ impl Rows {
         } else {
             recorded
         };
-        let repository = repository.map(Repository::to_project_repository);
         let projects = matches
             .projects
             .iter()
             .map(|(project, matched)| {
-                project_json(
-                    conn,
-                    context,
-                    project,
-                    *matched,
-                    repository.clone(),
-                    issuer,
-                    now,
-                )
+                project_json(conn, context, project, *matched, repositories, access, now)
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -789,21 +831,55 @@ impl Matches {
     }
 }
 
+/// The repositories whose CI gets access to the project, if an approval is for both. This is a
+/// forecast: the exchange judges again.
+fn ci_repositories(
+    conn: &mut DbConnection,
+    context: &ApiContext,
+    project_id: ProjectId,
+    repositories: &[Repository],
+    access: ServerAccess<'_>,
+    now: DateTime,
+) -> Result<Vec<RepositoryUrl>, HttpError> {
+    let Some(issuer) = access.issuer.filter(|_| access.is_given) else {
+        return Ok(Vec::new());
+    };
+    let holds = CiHolds::read(conn, project_id).map_err(failed(
+        "Failed to view what holds the CI access of a project",
+    ))?;
+    Ok(repositories
+        .iter()
+        .filter(|repository| {
+            repository.to_approval().is_some_and(|approved| {
+                holds.allow(context, issuer, &approved, repository.read.as_ref(), now)
+            })
+        })
+        .map(|repository| repository.remote.repository.clone())
+        .collect())
+}
+
 fn project_json(
     conn: &mut DbConnection,
     context: &ApiContext,
     query_project: &QueryProject,
     matched: SetupMatch,
-    repository: Option<ProjectRepository>,
-    issuer: Option<&GitHubActionsIssuer>,
+    repositories: &[Repository],
+    access: ServerAccess<'_>,
     now: DateTime,
 ) -> Result<JsonSetupProject, HttpError> {
     let github = &context.github_actions;
     let linking = context.github_linking(conn)?;
     let project_id = query_project.id;
-    let own = repository
+    let own = repositories
+        .first()
         .map(|repository| {
-            repository.known_to(conn, github.host(), github.issuer(), project_id, now)
+            repository.to_project_repository().known_to(
+                conn,
+                github.host(),
+                github.issuer(),
+                project_id,
+                now,
+            )
         })
         .transpose()
         .map_err(failed("Failed to view the repository of a project"))?
@@ -818,7 +894,15 @@ fn project_json(
             .map_err(failed("Failed to view the repository of a project"))?
             .map(|repository| repository.url),
         matched,
-        ci: QueryCiAccess::setup(conn, project_id, own.as_ref(), issuer, linking, now)?,
+        ci: QueryCiAccess::setup(conn, project_id, own.as_ref(), access.issuer, linking, now)?,
+        ci_repositories: Some(ci_repositories(
+            conn,
+            context,
+            project_id,
+            repositories,
+            access,
+            now,
+        )?),
     })
 }
 
