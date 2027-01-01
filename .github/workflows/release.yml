@@ -9,8 +9,8 @@ on:
     secrets:
       DOCKER_HUB_USERNAME:
         required: true
-      DOCKER_HUB_TOKEN:
-        required: true
+      DOCKER_HUB_RELEASE_TOKEN:
+        required: false
 
 env:
   GITHUB_REGISTRY: ghcr.io
@@ -25,6 +25,7 @@ jobs:
   release:
     name: Release Bencher
     if: startsWith(github.ref, 'refs/tags/')
+    environment: Release
     runs-on: ubuntu-22.04
     env:
       BUILD_LINUX_X86_64: linux-x86-64
@@ -34,6 +35,12 @@ jobs:
       BUILD_WINDOWS_X86_64: windows-x86-64
       BUILD_WINDOWS_ARM_64: windows-arm-64
     steps:
+      - name: Verify Docker Hub Token
+        env:
+          DOCKER_HUB_RELEASE_TOKEN: ${{ secrets.DOCKER_HUB_RELEASE_TOKEN }}
+        run: |
+          [ -n "$DOCKER_HUB_RELEASE_TOKEN" ] \
+            || { echo "::error::Found no DOCKER_HUB_RELEASE_TOKEN among the secrets of the environment Release"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -111,7 +118,7 @@ jobs:
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+          password: ${{ secrets.DOCKER_HUB_RELEASE_TOKEN }}
 
       - name: Tag & Push API Image to GHCR & Docker Hub
         run: |
