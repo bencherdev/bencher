@@ -36,7 +36,7 @@ jobs:
     name: Cargo Test
     if: ${{ !inputs.is-fork }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 80
+    timeout-minutes: 110
     env:
       TEST_BILLING_KEY: ${{ secrets.TEST_BILLING_KEY }}
     steps:
@@ -58,6 +58,27 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           NEXTEST_PROFILE: ci-four-cores
         run: ./scripts/test.sh
+      # The suite is built, and the run above does not count. A retry shows as FLAKY.
+      - name: Measure the Old and the New Setting
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -o pipefail
+          failed=0
+          for setting in old new new old; do
+            if [ "$setting" = old ]; then
+              export NEXTEST_PROFILE=ci NEXTEST_TEST_THREADS=6
+            else
+              export NEXTEST_PROFILE=ci-four-cores
+              unset NEXTEST_TEST_THREADS
+            fi
+            ./scripts/test.sh 2>&1 | tee "$RUNNER_TEMP/run.log" || failed=1
+            summary="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/run.log" | grep -E '^ *(Summary|FLAKY|TRY [0-9]+ [A-Z]+|TIMEOUT|FAIL) ' | sort -u || true)"
+            printf 'MEASURE %s\n%s\n' "$setting" "$summary" | tee -a "$RUNNER_TEMP/measured.log"
+          done
+          echo "All runs:"
+          cat "$RUNNER_TEMP/measured.log"
+          exit "$failed"
 
   cargo_test_fork:
     name: Cargo Test
