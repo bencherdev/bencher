@@ -26,7 +26,8 @@ const chips = [
 		.map(([category, count]) => ({ category, label: category, count }))
 		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
 ];
-// Runs after the cards and before the first paint, so no date moves.
+// Runs right after the cards. `page.css` hides each date until then, as a
+// browser can paint the cards first.
 // Without its indentation: a server drawing the page has no minifier.
 const painter = `(${paintAgo})(document,Date.now())`.replace(/\n\s+/g, "\n");
 ---

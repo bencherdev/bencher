@@ -17,5 +17,6 @@ export const paintAgo = (doc: Document, now: number): void => {
 			days < 14
 				? ago.format(-days, "day")
 				: ago.format(-Math.floor(days / 7), "week");
+		time.dataset.ago = "";
 	}
 };

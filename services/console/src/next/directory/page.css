@@ -170,6 +170,12 @@
 	color: var(--color-text-secondary);
 	font-weight: var(--font-weight-medium);
 }
+/* Until `paintAgo` has run, so no date shows first and then moves. */
+@media (scripting: enabled) {
+	.dir-foot time:not([data-ago]) {
+		visibility: hidden;
+	}
+}
 
 .dir-picture {
 	position: relative;

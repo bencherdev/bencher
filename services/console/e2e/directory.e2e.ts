@@ -121,7 +121,28 @@ test.describe("at the real time", () => {
 		for (const said of await page.locator(".dir-card time").allTextContents()) {
 			expect(said).toMatch(/^(today|yesterday|\d+ (days|weeks) ago)$/);
 		}
+		await expect(page.locator(".dir-card time").first()).toBeVisible();
 	});
+});
+
+// Kills a date that shows before it turns into how long ago it was, and so moves.
+test("no last run shows as a date first", async ({ page }) => {
+	await page.route(`**${EXPLORE}`, async (route) => {
+		const response = await route.fetch();
+		const html = await response.text();
+		const painter = html.indexOf("RelativeTimeFormat");
+		expect(painter).toBeGreaterThan(0);
+		await route.fulfill({
+			response,
+			body: html.slice(0, html.lastIndexOf("<script", painter)),
+		});
+	});
+	await page.goto(EXPLORE);
+	await expect(cards(page).first()).toBeVisible();
+	await expect(page.locator(".dir-card time").first()).toHaveCSS(
+		"visibility",
+		"hidden",
+	);
 });
 
 // Kills a visit that tells GitHub or a font's host about its reader, and a
@@ -183,6 +204,7 @@ test.describe("with no script", () => {
 			await expect(page.locator(".dir-card time").first()).toHaveText(
 				/^[A-Z][a-z]{2} \d{1,2}, 20\d\d$/,
 			);
+			await expect(page.locator(".dir-card time").first()).toBeVisible();
 		});
 	}
 });
