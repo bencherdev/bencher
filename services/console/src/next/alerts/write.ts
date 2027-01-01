@@ -116,7 +116,7 @@ export const sendChange = async (
 	uuid: string,
 	status: Settable,
 ) => {
-	const changed = await updateAlerts(api, slug, {
+	const changed = await updateAlerts(api, client, slug, {
 		status: status as JsonUpdateAlerts["status"],
 		alerts: [uuid],
 	});

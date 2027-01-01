@@ -7,12 +7,15 @@ import {
 	expect,
 	consolePath,
 	logInTo,
+	persistedData,
 	seed,
 	signedIn,
 	signedOut,
+	storedActive,
 	tabRow,
 	test,
 	RELAY,
+	withholdAlertChanges,
 } from "./fixtures";
 
 const { hashbrown } = seed.projects;
@@ -66,36 +69,16 @@ const alertOf = async (
 	return alert;
 };
 
-/** Resolves once the console's own write of the alert's status is in the browser's store. */
-const storedStatus = (page: Page, slug: string, alert: string) =>
-	page.evaluate(
-		([reader, slug, alert]) =>
-			new Promise<string | undefined>((resolve) => {
-				const open = indexedDB.open("bencher-console");
-				open.onerror = () => resolve(undefined);
-				open.onsuccess = () => {
-					const read = open.result
-						.transaction("cache")
-						.objectStore("cache")
-						.get(reader);
-					read.onerror = () => resolve(undefined);
-					read.onsuccess = () => {
-						const queries: {
-							queryKey: unknown[];
-							state: { data?: { status?: string } };
-						}[] = read.result?.state?.queries ?? [];
-						resolve(
-							queries.find(
-								({ queryKey }) =>
-									JSON.stringify(queryKey) ===
-									JSON.stringify(["console", "alert", slug, alert]),
-							)?.state.data?.status,
-						);
-					};
-				};
-			}),
-		[seed.member.user.uuid, slug, alert] as const,
-	);
+/** The alert's status as the browser's store holds it. */
+const storedStatus = async (page: Page, slug: string, alert: string) =>
+	(
+		await persistedData<{ status: string }>(page, [
+			"console",
+			"alert",
+			slug,
+			alert,
+		])
+	)?.status;
 
 const patched = (page: Page) =>
 	page.waitForResponse(
@@ -289,6 +272,30 @@ test.describe("signed in", () => {
 			for (const release of held) {
 				release();
 			}
+		});
+
+		// Kills a store that keeps the alert from before a change as fresh while
+		// the change is unanswered, so a reload shows its old status for as long.
+		test("a reload while a Dismiss or a Reactivate is unanswered reads the alert again", async ({
+			page,
+			request,
+		}) => {
+			const { project } = await createAlerts(request);
+			const alert = await alertOf(request, project.slug, "bench-02");
+			const name = line("bench-02");
+			await page.goto(alertPage(project.slug, alert.uuid));
+			const taken = await withholdAlertChanges(page, project.slug);
+			await dismiss(page, name).click();
+			await expect.poll(taken).toBe(1);
+			await expect.poll(() => storedActive(page, project.slug)).toBe(2);
+			await page.reload();
+			await expect(reactivate(page, name)).toBeVisible();
+
+			await reactivate(page, name).click();
+			await expect.poll(taken).toBe(2);
+			await expect.poll(() => storedActive(page, project.slug)).toBe(3);
+			await page.reload();
+			await expect(dismiss(page, name)).toBeVisible();
 		});
 
 		// Kills a readout on an alert with no Dismiss, a Dismiss that leaves the

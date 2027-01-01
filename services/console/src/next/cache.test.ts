@@ -265,6 +265,44 @@ describe("the persisted cache", () => {
 		expect(reloaded.getQueryState(KEY)?.isInvalidated).toBe(true);
 	});
 
+	// Kills an answer from before a mutation kept as fresh while the mutation is
+	// unanswered, which a reload then draws without reading it again, and one
+	// still read again once the mutation is answered.
+	test("what is saved while a mutation is unanswered is read again after a reload", async () => {
+		const { store } = memoryStore();
+		const client = createQueryClient();
+		const { flush, stop } = persistCache(client, store, "reader-a", "v1");
+		const reloaded = async () => {
+			await flush();
+			const next = createQueryClient();
+			await restoreCache(next, store, "reader-a", "v1", Date.now());
+			return next.getQueryState(KEY);
+		};
+		let answer = () => {};
+		const mutation = client
+			.getMutationCache()
+			.build(client, {
+				mutationFn: () =>
+					new Promise<void>((resolve) => {
+						answer = resolve;
+					}),
+			})
+			.execute(undefined);
+
+		client.setQueryData(KEY, ["alert"]);
+		expect(await reloaded()).toMatchObject({
+			data: ["alert"],
+			isInvalidated: true,
+		});
+		expect(client.getQueryState(KEY)?.isInvalidated).toBe(false);
+
+		answer();
+		await mutation;
+		client.setQueryData(KEY, []);
+		expect(await reloaded()).toMatchObject({ data: [], isInvalidated: false });
+		stop();
+	});
+
 	// Kills a write left to the delayed save a reload cancels, or to the one an
 	// answer has pending, which restores the lists from before a revoke as
 	// fresh, and a save for each list it moves.

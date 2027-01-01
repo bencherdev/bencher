@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/solid-query";
 import type {
 	AlertStatus,
 	JsonConsoleAlertLine,
@@ -176,19 +177,31 @@ export const withPending = (
 	};
 };
 
-/** Change the alerts `body` selects; resolves to how many changed. */
-export const updateAlerts = async (
+/**
+ * Change the alerts `body` selects; resolves to how many changed. A mutation of
+ * the client's, so what the browser saves meanwhile is read again after a reload.
+ */
+export const updateAlerts = (
 	api: Api,
+	client: QueryClient,
 	slug: string,
 	body: JsonUpdateAlerts,
 ) =>
-	(
-		await api.send<JsonUpdatedAlerts>(
-			"PATCH",
-			`/v0/console/projects/${encodeURIComponent(slug)}/alerts`,
-			body,
-		)
-	).data.changed;
+	client
+		.getMutationCache()
+		.build(client, {
+			mutationFn: async () =>
+				(
+					await api.send<JsonUpdatedAlerts>(
+						"PATCH",
+						`/v0/console/projects/${encodeURIComponent(slug)}/alerts`,
+						body,
+					)
+				).data.changed,
+			// Offline, it fails at once, and never waits to be sent later.
+			networkMode: "always",
+		})
+		.execute(undefined);
 
 /** A batch with each alert in `statuses` changed to its status at `modified`; the rest keep their objects. */
 export const withStatuses = (

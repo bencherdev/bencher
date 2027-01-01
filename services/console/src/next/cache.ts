@@ -61,7 +61,10 @@ export const restoreCache = async (
 	hydrate(client, persisted.state);
 };
 
-/** Save what the reader has seen, a moment after it changes. */
+/**
+ * Save what the reader has seen, a moment after it changes. What is saved while
+ * a mutation is unanswered may be older than it, so a reload reads it again.
+ */
 export const persistCache = (
 	client: QueryClient,
 	store: CacheStore,
@@ -94,7 +97,11 @@ export const persistCache = (
 				// A query's meta holds code (see `live`), which the store cannot clone.
 				state: {
 					...state,
-					queries: state.queries.map(({ meta, ...query }) => query),
+					queries: state.queries.map(({ meta, ...query }) =>
+						client.isMutating()
+							? { ...query, state: { ...query.state, isInvalidated: true } }
+							: query,
+					),
 				},
 			})
 			.catch(() => {});

@@ -682,29 +682,71 @@ export const restingScroll = async (page: Page) => {
 	return at;
 };
 
-/** How many queries the signed in reader, the member unless named, has persisted. */
-export const persistedQueries = (page: Page, uuid = seed.member.user.uuid) =>
+/** A query as the browser's store holds it. */
+interface Persisted {
+	queryKey: unknown[];
+	state: { data: unknown };
+}
+
+/** The queries the signed in reader, the member unless named, has persisted. */
+const persisted = (page: Page, uuid = seed.member.user.uuid) =>
 	page.evaluate(
 		(uuid) =>
-			new Promise<number>((resolve) => {
+			new Promise<Persisted[]>((resolve) => {
 				const open = indexedDB.open("bencher-console");
-				open.onerror = () => resolve(0);
+				open.onerror = () => resolve([]);
 				open.onsuccess = () => {
 					const db = open.result;
 					if (!db.objectStoreNames.contains("cache")) {
 						db.close();
-						return resolve(0);
+						return resolve([]);
 					}
 					const get = db.transaction("cache").objectStore("cache").get(uuid);
 					get.onsuccess = () => {
 						db.close();
-						resolve(get.result?.state?.queries?.length ?? 0);
+						resolve(get.result?.state?.queries ?? []);
 					};
 					get.onerror = () => {
 						db.close();
-						resolve(0);
+						resolve([]);
 					};
 				};
 			}),
 		uuid,
 	);
+
+/** How many queries the signed in reader, the member unless named, has persisted. */
+export const persistedQueries = async (page: Page, uuid?: string) =>
+	(await persisted(page, uuid)).length;
+
+/** What the browser's store holds of the member's answer at `key`. */
+export const persistedData = async <T>(page: Page, key: readonly unknown[]) =>
+	(await persisted(page)).find(
+		({ queryKey }) => JSON.stringify(queryKey) === JSON.stringify(key),
+	)?.state.data as T | undefined;
+
+/** The project's count of active alerts as the browser's store holds it. */
+export const storedActive = async (page: Page, slug: string) =>
+	(
+		await persistedData<{ active_alerts: number }>(page, [
+			"console",
+			"project",
+			slug,
+		])
+	)?.active_alerts;
+
+/**
+ * From now on the API takes each change of the project's alerts, but its answer
+ * never comes. Resolves to a count of the changes it took.
+ */
+export const withholdAlertChanges = async (page: Page, slug: string) => {
+	let taken = 0;
+	await page.route(
+		`${RELAY}/v0/console/projects/${slug}/alerts`,
+		async (route) => {
+			await route.fetch();
+			taken += 1;
+		},
+	);
+	return () => taken;
+};

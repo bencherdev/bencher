@@ -12,9 +12,11 @@ import {
 	seed,
 	settle,
 	signedIn,
+	storedActive,
 	tabRow,
 	test,
 	RELAY,
+	withholdAlertChanges,
 } from "./fixtures";
 
 const { hashbrown } = seed.projects;
@@ -527,6 +529,26 @@ test.describe("returning to the list", () => {
 		await expect.poll(lists.asked).toBe(1);
 		await lists.release();
 		await settle(page);
+		expect(await rowNames(page)).not.toContain(line("bench-02"));
+	});
+
+	// Kills a store that keeps the list from before a change as fresh while the
+	// change is unanswered, so a reload counts the alert active for as long.
+	test("a reload while a Dismiss is unanswered reads the list again", async ({
+		page,
+		request,
+	}) => {
+		const { project } = await createAlerts(request);
+		await page.goto(alerts(project.slug));
+		await expect(heading(page)).toHaveText("3 active");
+		const taken = await withholdAlertChanges(page, project.slug);
+		await dismiss(row(page, line("bench-02")), line("bench-02")).click();
+		await expect.poll(taken).toBe(1);
+		await expect.poll(() => storedActive(page, project.slug)).toBe(2);
+
+		await page.reload();
+		await expect(heading(page)).toHaveText("2 active");
+		await expect(badge(page, 2)).toBeVisible();
 		expect(await rowNames(page)).not.toContain(line("bench-02"));
 	});
 });
