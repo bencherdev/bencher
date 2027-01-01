@@ -37,9 +37,7 @@ use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use futures::{SinkExt as _, StreamExt as _};
 use http::StatusCode;
 use tokio_tungstenite::tungstenite::{
-    Message,
-    client::IntoClientRequest as _,
-    protocol::{WebSocketConfig, frame::coding::CloseCode},
+    Message, client::IntoClientRequest as _, protocol::frame::coding::CloseCode,
 };
 
 /// Full setup: create user, org, project, runner, job, then connect channel,
@@ -927,62 +925,6 @@ async fn channel_lifecycle_with_full_spec() {
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Processed);
 
     ws.close(None).await.expect("Failed to close WebSocket");
-}
-
-// =============================================================================
-// Large Message Test
-// =============================================================================
-
-/// Send a message that exceeds the server's WebSocket `max_message_size`.
-/// Uses a server with a 1 MiB body limit so the 2 MiB payload is rejected
-/// at the protocol level and the connection is closed immediately.
-#[tokio::test]
-async fn channel_large_message() {
-    // 1 MiB body limit so the WebSocket max_message_size < our 2 MiB payload
-    let server = TestServer::new_with_limits(30, 1024 * 1024).await;
-    let (mut ws, runner_uuid, runner_key, _job_uuid) = setup_claimed_job(&server, "largemsg").await;
-    // Close the setup connection; we need a custom config for large frames
-    ws.close(None).await.expect("Failed to close setup WS");
-
-    // Reconnect with a custom config that allows 3 MiB client-side
-    let url = ws_url(&server, &format!("/v0/runners/{runner_uuid}/channel"));
-    let mut request = url.into_client_request().expect("Failed to build request");
-    request.headers_mut().insert(
-        bencher_json::AUTHORIZATION,
-        bencher_json::bearer_header(&runner_key)
-            .parse()
-            .expect("Invalid header"),
-    );
-
-    let mut config = WebSocketConfig::default();
-    config.max_message_size = Some(3 * 1024 * 1024);
-    config.max_frame_size = Some(3 * 1024 * 1024);
-
-    let (mut ws, _) = tokio_tungstenite::connect_async_with_config(request, Some(config), false)
-        .await
-        .expect("Failed to connect WebSocket");
-
-    // Build a 2 MiB text payload (exceeds the server's 1 MiB limit)
-    let payload = "x".repeat(2 * 1024 * 1024);
-    let result = ws.send(Message::Text(payload.into())).await;
-
-    // The send may succeed from the client's perspective (buffered),
-    // but the server will reject it and close the connection.
-    if result.is_ok() {
-        // Wait for the server to close the connection
-        match tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await {
-            Ok(None | Some(Ok(Message::Close(_)) | Err(_))) => {
-                // Connection closed as expected
-            },
-            Ok(Some(Ok(other))) => {
-                panic!("Expected connection to close after oversized message, got: {other:?}");
-            },
-            Err(elapsed) => {
-                panic!("Timed out waiting for server to close connection: {elapsed}");
-            },
-        }
-    }
-    // If send itself failed, that's also acceptable (connection already closing)
 }
 
 // =============================================================================

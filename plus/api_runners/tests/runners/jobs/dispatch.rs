@@ -5,6 +5,8 @@
 // Beside this file, and children of it, so their tests share the lab.
 #[path = "handout.rs"]
 mod handout;
+#[path = "message_limit.rs"]
+mod message_limit;
 #[path = "minutes.rs"]
 mod minutes;
 #[path = "profile.rs"]
@@ -3883,6 +3885,13 @@ pub(super) const END_OF_EXECUTIONS: &str = "`ended` = ? WHERE ((`job_execution`.
 /// The server's heartbeat timeout, plus a margin.
 const HEARTBEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7);
 
+/// The most bytes that a runner's message to a lab's server may have.
+const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+
+/// Why a run failed whose result had more than [`MAX_MESSAGE_BYTES`].
+const TOO_LARGE: &str =
+    "The result of the run is too large: the server takes at most 1048576 bytes in 1 message";
+
 /// The stored execution statuses, as the integers the table holds.
 struct ExecutionState;
 
@@ -5659,7 +5668,7 @@ fn server_options(
     }));
     TestServerOptions {
         upload_timeout: Some(3600),
-        max_body_size: Some(1024 * 1024),
+        max_body_size: Some(MAX_MESSAGE_BYTES as u64),
         clock: Some(clock),
         heartbeat_timeout,
         grace_period,
@@ -5751,6 +5760,30 @@ impl FakeRunner {
         assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
     }
 
+    /// Send a result with the value 1 as a message of exactly `bytes` bytes.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn send_result_of(&mut self, bytes: usize, execution: JobUuid) {
+        let message = |padding: usize| {
+            let mut run = bmf(1.0);
+            run.stderr = Some(" ".repeat(padding));
+            serde_json::to_string(&RunnerMessage::Completed {
+                job: execution,
+                results: vec![run],
+            })
+            .expect("Failed to serialize")
+        };
+        let message = message(bytes - message(0).len());
+        assert_eq!(message.len(), bytes, "the message has another size");
+        // The server can close the channel before it has read the whole message.
+        drop(self.ws.send(Message::Text(message.into())).await);
+    }
+
+    /// Send a result with 1 byte more than the server takes, which ends the channel with no answer.
+    async fn send_too_large(&mut self, execution: JobUuid) {
+        self.send_result_of(MAX_MESSAGE_BYTES + 1, execution).await;
+        self.closed().await;
+    }
+
     /// Claim and run every job there is, and return the job of each execution in turn.
     async fn run_all(&mut self, lab: &Lab) -> Vec<JobUuid> {
         let mut jobs = Vec::new();
@@ -5807,6 +5840,11 @@ impl FakeRunner {
         stream
             .set_zero_linger()
             .expect("Failed to set the linger time");
+    }
+
+    /// The same runner on a new channel, once the connection of this one broke.
+    async fn back(self, lab: &Lab) -> Self {
+        self.reconnect(lab).await
     }
 
     /// A new channel for the same runner.

@@ -14,6 +14,7 @@
 - The [GitHub Actions guide](/docs/guides/github-actions/#ci-access) now has a heading for how a repository signs in without an API key, which the docs search finds first
 - An MCP Apps host, such as ChatGPT or Claude, that still names the plot page of an earlier Bencher version now gets the page of this one, where before the page was not found. The page also says now that it loads nothing from another address
 - Fix the Alerts page and an Alert's own page after a reload that came before a Dismiss or a Reactivate was answered: they now read the Alerts again, where before they could show the old status for up to 30 seconds
+- Fix a Bare Metal Job whose result is larger than the API server takes in 1 message: the Job now fails at once, with an error that names the limit, [`server.request_body_max_bytes`](/docs/reference/server-config/#server). Before, it stayed `running` or `unknown` until after its timeout, and was then canceled with no reason
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs
