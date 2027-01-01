@@ -378,7 +378,7 @@ async fn a_new_link_and_a_reconnect_fill_their_project_at_once() {
 
     let state = server
         .token_key()
-        .new_github_state(at(NOW), 10 * 60, user.uuid, project.uuid)
+        .new_github_state(at(NOW), 10 * 60, user.uuid, project.uuid, false)
         .expect("Failed to create a state");
     let state = server
         .token_key()

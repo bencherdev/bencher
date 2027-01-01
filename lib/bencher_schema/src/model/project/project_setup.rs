@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     ProjectId, QueryProject,
     ci_access::{CiGrant, OtherRepositoryHeld, QueryCiAccess, SetupRepository},
-    linked_repository::QueryLinkedRepository,
+    linked_repository::{QueryLinkedRepository, REPOSITORY_BATCH},
 };
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
@@ -54,7 +54,7 @@ pub struct QueryProjectSetup {
     pub wanted: Option<StoredJson<SetupWanted>>,
     /// When GitHub said that an administrator must approve the GitHub App.
     pub install_requested: Option<DateTime>,
-    /// When GitHub said, after that, that the GitHub App can read the repository.
+    /// When GitHub said that the GitHub App can read the repository, while the project has no link.
     pub installed: Option<DateTime>,
     pub approved: DateTime,
     pub modified: DateTime,
@@ -191,6 +191,122 @@ impl QueryProjectSetup {
             installed,
             ..self
         }
+    }
+
+    /// Record that GitHub asked an administrator to approve the GitHub App, on a trip that `started`
+    /// then. What a delivery said before the trip ends, and what one said since stays: the
+    /// administrator can be faster than the user's return, and a return can come twice. The caller
+    /// wraps this in a transaction.
+    pub fn request_install(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        started: DateTime,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let setup = Self::get(conn, project_id)?.ok_or(diesel::result::Error::NotFound)?;
+        Self {
+            install_requested: Some(now),
+            installed: setup
+                .installed
+                .filter(|installed| installed.timestamp() >= started.timestamp()),
+            modified: now,
+            ..setup
+        }
+        .replace(conn)
+        .map(drop)
+    }
+
+    /// Record that the project has a link, which ends the wait for the GitHub App. So an unlink
+    /// starts again with the link.
+    pub fn link(conn: &mut DbConnection, project_id: ProjectId, now: DateTime) -> QueryResult<()> {
+        diesel::update(
+            schema::project_setup::table
+                .filter(schema::project_setup::project_id.eq(project_id))
+                .filter(
+                    schema::project_setup::install_requested
+                        .is_not_null()
+                        .or(schema::project_setup::installed.is_not_null()),
+                ),
+        )
+        .set((
+            schema::project_setup::install_requested.eq(None::<DateTime>),
+            schema::project_setup::installed.eq(None::<DateTime>),
+            schema::project_setup::modified.eq(now),
+        ))
+        .execute(conn)
+        .map(drop)
+    }
+
+    /// Record that an installation holds the repositories, for the setup of each of them whose
+    /// project has no link. A user can wait for an administrator with no request on the setup yet.
+    ///
+    /// It links nothing: only a person can.
+    pub(super) fn install(
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        repositories: &[GitHubRepositoryId],
+        now: DateTime,
+    ) -> QueryResult<()> {
+        for setup in Self::own_repositories(conn, issuer, repositories, now)? {
+            if setup.installed.is_none()
+                && QueryLinkedRepository::get(conn, setup.project_id)?.is_none()
+            {
+                Self {
+                    installed: Some(now),
+                    modified: now,
+                    ..setup
+                }
+                .replace(conn)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Record that no installation holds the repositories any more. A setup that waits for an
+    /// administrator goes on waiting.
+    pub(super) fn uninstall(
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        repositories: &[GitHubRepositoryId],
+        now: DateTime,
+    ) -> QueryResult<()> {
+        for setup in Self::own_repositories(conn, issuer, repositories, now)? {
+            if setup.installed.is_some() {
+                Self {
+                    installed: None,
+                    modified: now,
+                    ..setup
+                }
+                .replace(conn)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The setups whose own repository is one of these.
+    ///
+    /// Only the CI access of a project knows its repository's ID, so a setup with no access is not
+    /// one of them.
+    fn own_repositories(
+        conn: &mut DbConnection,
+        issuer: &GitHubActionsIssuer,
+        repositories: &[GitHubRepositoryId],
+        now: DateTime,
+    ) -> QueryResult<Vec<Self>> {
+        let mut setups = Vec::new();
+        for batch in repositories.chunks(REPOSITORY_BATCH) {
+            for access in QueryCiAccess::of_repositories(conn, issuer, batch)? {
+                let Some(setup) = Self::get(conn, access.project_id)? else {
+                    continue;
+                };
+                // An access from before the approval can be of another repository
+                let own = setup.own_repository(conn, issuer, now)?;
+                if own.is_some_and(|own| own.id == Some(access.repository_id)) {
+                    setups.push(setup);
+                }
+            }
+        }
+        Ok(setups)
     }
 
     /// The repository of the setup, with the ID that the project's access knows it by. Every grant

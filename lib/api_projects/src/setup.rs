@@ -1,17 +1,25 @@
 #![cfg(feature = "plus")]
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
+use bencher_endpoint::{
+    CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
+};
 use bencher_json::{
     Architecture, DateTime, GitHubRepositoryId, OperatingSystem, PlanLevel, ProjectResourceId,
     ProjectSlug, RepositoryUrl, Timeout, UserUuid,
-    project::setup::{
-        JsonProjectSetup, JsonSetupBareMetal, JsonSetupPlan, JsonSetupSummary, JsonSetups,
+    project::{
+        github::JsonNewInstallRequest,
+        setup::{
+            JsonProjectSetup, JsonSetupBareMetal, JsonSetupPlan, JsonSetupSummary, JsonSetups,
+        },
     },
 };
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, issue_error, resource_not_found_error, with_token_hint},
+    error::{
+        BencherResource, ErrorCode, api_error, issue_error, resource_not_found_error,
+        with_token_hint,
+    },
     model::{
         organization::plan::{QueryPlan, billing_unavailable, in_time},
         project::{
@@ -24,6 +32,7 @@ use bencher_schema::{
         stored_json::StoredJson,
         user::auth::{AuthUser, BearerToken},
     },
+    write_transaction,
 };
 use dropshot::{
     ApiDescription, ApiDescriptionRegisterError, HttpError, Path, Query, RequestContext, endpoint,
@@ -32,7 +41,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use url::Url;
 
-use crate::github::is_allowed;
+use crate::github::{is_allowed, link_state};
 
 /// The most setups in a list.
 const MAX_SETUPS: usize = 64;
@@ -41,6 +50,7 @@ const FREE_JOBS: u32 = 1;
 /// The platform of an `x86_64` Linux image, as Docker names it.
 const LINUX_AMD64: &str = "linux/amd64";
 const SETUP: &str = "Failed to view the setup of a project";
+const INSTALL_REQUEST: &str = "Failed to record a request for the GitHub App";
 
 pub(super) fn register(
     api_description: &mut ApiDescription<ApiContext>,
@@ -48,9 +58,11 @@ pub(super) fn register(
 ) -> Result<(), ApiDescriptionRegisterError> {
     if http_options {
         api_description.register(proj_setup_options)?;
+        api_description.register(proj_setup_install_request_options)?;
         api_description.register(setups_options)?;
     }
     api_description.register(proj_setup_get)?;
+    api_description.register(proj_setup_install_request_post)?;
     api_description.register(setups_get)?;
     Ok(())
 }
@@ -133,13 +145,7 @@ async fn get_one_inner(
     let query_project = is_allowed(context, &project, auth_user).await?;
     let query_setup = QueryProjectSetup::get(auth_conn!(context), query_project.id)
         .map_err(failed)?
-        .ok_or_else(|| {
-            resource_not_found_error(
-                BencherResource::ProjectSetup,
-                &project,
-                "nobody has set the project up from a repository",
-            )
-        })?;
+        .ok_or_else(|| no_setup(&project))?;
 
     let now = context.clock.now();
     let caller = if let Some(repository) = repository {
@@ -212,6 +218,89 @@ async fn get_one_inner(
     Ok(JsonProjectSetup {
         plan: plan(context, query_plan.as_ref()).await?,
         ..json
+    })
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/projects/{project}/setup/install-request",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_install_request_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<ProjSetupParams>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Post.into()]))
+}
+
+/// Record that an administrator must approve the GitHub App
+///
+/// Record on the project's setup that GitHub sent the user back with a request to an administrator
+/// in place of an installation.
+/// The state must be from this user and for this project, and it lasts ten minutes.
+/// Requires `manage` permission on the project and a user session:
+/// neither a user API key nor a deprecated user API token can record it.
+#[endpoint {
+    method = POST,
+    path =  "/v0/projects/{project}/setup/install-request",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_install_request_post(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<ProjSetupParams>,
+    body: SecretBody<JsonNewInstallRequest>,
+) -> Result<ResponseAccepted<()>, HttpError> {
+    let body = body.read(&rqctx).await?;
+    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
+    if !auth_user.is_session() {
+        return Err(api_error(
+            ErrorCode::SessionRequired,
+            "Only a user session can record a request for the GitHub App.",
+        ));
+    }
+    install_request_inner(
+        rqctx.context(),
+        path_params.into_inner(),
+        body.into_inner(),
+        &auth_user,
+    )
+    .await
+    .map_err(with_token_hint)?;
+    Ok(Post::auth_response_accepted(()))
+}
+
+async fn install_request_inner(
+    context: &ApiContext,
+    ProjSetupParams { project }: ProjSetupParams,
+    JsonNewInstallRequest { state }: JsonNewInstallRequest,
+    auth_user: &AuthUser,
+) -> Result<(), HttpError> {
+    let query_project = is_allowed(context, &project, auth_user).await?;
+    let now = context.clock.now();
+    let state = link_state(context, &state, auth_user, now)?;
+    if state.project != query_project.uuid {
+        return Err(api_error(
+            ErrorCode::GitHubGrantMismatch,
+            "This GitHub link was started for another project.",
+        ));
+    }
+    let started = state
+        .iat
+        .try_into()
+        .map_err(|error| issue_error(INSTALL_REQUEST, INSTALL_REQUEST, error))?;
+    write_transaction!(context, |conn| QueryProjectSetup::request_install(
+        conn,
+        query_project.id,
+        started,
+        now
+    ))
+    .map_err(|error| {
+        if error == diesel::result::Error::NotFound {
+            no_setup(&project)
+        } else {
+            issue_error(INSTALL_REQUEST, INSTALL_REQUEST, error)
+        }
     })
 }
 
@@ -391,6 +480,14 @@ fn setup_url(context: &ApiContext, project: &ProjectSlug) -> Result<Url, HttpErr
             e,
         )
     })
+}
+
+fn no_setup(project: &ProjectResourceId) -> HttpError {
+    resource_not_found_error(
+        BencherResource::ProjectSetup,
+        project,
+        "nobody has set the project up from a repository",
+    )
 }
 
 fn failed(error: diesel::result::Error) -> HttpError {

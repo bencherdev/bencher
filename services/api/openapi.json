@@ -5811,6 +5811,15 @@
             "schema": {
               "$ref": "#/components/schemas/ResourceId"
             }
+          },
+          {
+            "in": "query",
+            "name": "setup",
+            "description": "If set to `true`, the link starts from the project's setup page, and the code exchange says so.",
+            "schema": {
+              "nullable": true,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8860,6 +8869,96 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JsonProjectSetup"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v0/projects/{project}/setup/install-request": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Record that an administrator must approve the GitHub App",
+        "description": "Record on the project's setup that GitHub sent the user back with a request to an administrator in place of an installation. The state must be from this user and for this project, and it lasts ten minutes. Requires `manage` permission on the project and a user session: neither a user API key nor a deprecated user API token can record it.",
+        "operationId": "proj_setup_install_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonNewInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "successfully enqueued operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Null",
+                  "type": "string",
+                  "enum": [
+                    null
+                  ]
                 }
               }
             }
@@ -15116,6 +15215,11 @@
             "items": {
               "$ref": "#/components/schemas/JsonGitHubRepository"
             }
+          },
+          "setup": {
+            "description": "Whether the link was started from the project's setup page.",
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -16772,6 +16876,23 @@
           "expression"
         ],
         "additionalProperties": false
+      },
+      "JsonNewInstallRequest": {
+        "description": "A request for the GitHub App that an administrator must approve.",
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "The state that GitHub sent back with the user.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Jwt"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
       },
       "JsonNewJobGitHub": {
         "description": "The GitHub Actions context of a detached run on the project's linked repository.\n\nBencher creates the run's GitHub check, completes it once the job finishes, and writes the pull request comment, with a token from the server's GitHub App.",

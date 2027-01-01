@@ -224,7 +224,8 @@ impl TokenKey {
         })
     }
 
-    /// A trip to GitHub that `user` starts to link a repository to `project`.
+    /// A trip to GitHub that `user` starts to link a repository to `project`, with `setup` from its
+    /// setup page.
     #[cfg(feature = "plus")]
     pub fn new_github_state(
         &self,
@@ -232,6 +233,7 @@ impl TokenKey {
         ttl: u32,
         user: UserUuid,
         project: ProjectUuid,
+        setup: bool,
     ) -> Result<Jwt, TokenError> {
         let (iat, exp) = issued_and_expires(now, ttl);
         self.encode_claims(&GitHubStateClaims {
@@ -241,6 +243,7 @@ impl TokenKey {
             iss: self.issuer.clone(),
             sub: user,
             project,
+            setup,
         })
     }
 
@@ -720,6 +723,8 @@ mod tests {
         #[cfg(feature = "plus")]
         execution: JobUuid,
         #[cfg(feature = "plus")]
+        setup: bool,
+        #[cfg(feature = "plus")]
         parent: RegistryParent,
     }
 
@@ -756,6 +761,8 @@ mod tests {
             #[cfg(feature = "plus")]
             execution: JobUuid::new(),
             #[cfg(feature = "plus")]
+            setup: true,
+            #[cfg(feature = "plus")]
             parent: RegistryParent::CliGrant(OAuthGrantUuid::new()),
         }
     }
@@ -777,6 +784,7 @@ mod tests {
                 iss: ISSUER.to_owned(),
                 sub: self.user,
                 project: self.project,
+                setup: self.setup,
             }
         }
 
@@ -835,7 +843,7 @@ mod tests {
                 #[cfg(feature = "plus")]
                 Kind::GitHubState => Read {
                     audience,
-                    subject: Some(format!("{} {}", self.user, self.project)),
+                    subject: Some(format!("{} {} {}", self.user, self.project, self.setup)),
                     lifetime,
                     scope: None,
                 },
@@ -932,7 +940,9 @@ mod tests {
                 key.new_registry_credential(at(now), ttl, subject.project, subject.parent)
             },
             #[cfg(feature = "plus")]
-            Kind::GitHubState => key.new_github_state(at(now), ttl, subject.user, subject.project),
+            Kind::GitHubState => {
+                key.new_github_state(at(now), ttl, subject.user, subject.project, subject.setup)
+            },
             #[cfg(feature = "plus")]
             Kind::GitHubGrant => {
                 let (installation, repository, full_name) = grant();
@@ -1158,7 +1168,10 @@ mod tests {
                 let claims = key.validate_github_state(token, at(now))?;
                 Read {
                     audience: Some(claims.aud),
-                    subject: Some(format!("{} {}", claims.sub, claims.project)),
+                    subject: Some(format!(
+                        "{} {} {}",
+                        claims.sub, claims.project, claims.setup
+                    )),
                     lifetime: Some(claims.exp - claims.iat),
                     scope: None,
                 }
@@ -1238,6 +1251,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    // Kills a trip that was on its way during an update and that the new server refuses, or takes for
+    // one from the setup page.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_github_state_with_no_setup_claim_is_not_from_the_setup_page() {
+        #[derive(Serialize)]
+        struct OldGitHubStateClaims {
+            aud: String,
+            exp: i64,
+            iat: i64,
+            iss: String,
+            sub: UserUuid,
+            project: ProjectUuid,
+        }
+
+        let key = key();
+        let issued = now();
+        let (user, project) = (UserUuid::new(), ProjectUuid::new());
+        let old = encode(
+            &key,
+            &OldGitHubStateClaims {
+                aud: Audience::GitHubState.to_string(),
+                exp: issued + 600,
+                iat: issued,
+                iss: ISSUER.to_owned(),
+                sub: user,
+                project,
+            },
+        );
+        let claims = key.validate_github_state(&old, at(issued)).unwrap();
+        assert_eq!(
+            (claims.sub, claims.project, claims.setup),
+            (user, project, false)
+        );
     }
 
     // A registry credential reads back the credential that it was made with, of the same kind and

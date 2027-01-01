@@ -151,7 +151,7 @@ async fn refuses_every_bad_token_alike_and_names_nobody() {
     )
     .expect("Invalid secret key");
     let state = token_key
-        .new_github_state(now, YEAR, ada.uuid, ProjectUuid::new())
+        .new_github_state(now, YEAR, ada.uuid, ProjectUuid::new(), false)
         .expect("Failed to make a GitHub state");
     let [expired_digest, expired_usage_alert] =
         [UnsubscribeScope::Digest, UnsubscribeScope::UsageAlert].map(|scope| {

@@ -322,6 +322,7 @@ dependencies = [
  "bencher_otel",
  "bencher_rbac",
  "bencher_schema",
+ "bencher_token",
  "diesel",
  "diesel_migrations",
  "dropshot",

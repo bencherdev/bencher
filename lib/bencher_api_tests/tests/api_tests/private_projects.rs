@@ -488,6 +488,7 @@ impl Hidden {
             "filter": {},
             // A JSON Web Token that grants nothing.
             "grant": self.server.oci_public_token("nothing", &[]),
+            "state": self.server.oci_public_token("nothing", &[]),
             "branch": "main",
             "testbed": "localhost",
             "measure": "latency",
