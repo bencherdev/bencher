@@ -11,6 +11,7 @@ import { dimensions } from "./explore";
 import { consolePath, expect, seed, signedIn, test } from "./fixtures";
 
 const { hashbrown } = seed.projects;
+const NOW = Date.parse(seed.now);
 
 test.use({ storageState: signedIn(seed.member), timezoneId: "UTC" });
 
@@ -70,7 +71,7 @@ test("a selection past the perf API's cut says how many of its lines it drew", a
 				measures: [measures[1] ?? ""],
 				window,
 			},
-			Date.now(),
+			NOW,
 		),
 	);
 	const first = await read(
@@ -84,7 +85,7 @@ test("a selection past the perf API's cut says how many of its lines it drew", a
 				measures: [measures[0] ?? ""],
 				window,
 			},
-			Date.now(),
+			NOW,
 		),
 	);
 	const tail = linesOf(last).at(-1);
@@ -95,7 +96,7 @@ test("a selection past the perf API's cut says how many of its lines it drew", a
 	const kept = keptLines(chosen);
 	const search = exploreSearch(chosen, { window });
 	const query = decodeQuery(search);
-	const answer = await read(request, perfSearch(query, Date.now()));
+	const answer = await read(request, perfSearch(query, NOW));
 	const returned = new Set(linesOf(answer).map(id));
 	const missing = kept.filter((line) => !returned.has(id(line)));
 	await page.goto(`${consolePath(hashbrown.slug, "explore")}${search}`);
@@ -125,7 +126,7 @@ test("a selection the perf API draws whole says nothing of its lines", async ({
 				measures: [ids.measure("Latency")],
 				window,
 			},
-			Date.now(),
+			NOW,
 		),
 	);
 	const chosen = linesOf(first).slice(0, 3);

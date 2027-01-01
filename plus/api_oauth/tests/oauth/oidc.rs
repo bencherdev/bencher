@@ -215,6 +215,8 @@ async fn id_token_verifies_against_the_advertised_key_set() {
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_audience(&[CLIENT_ID]);
     validation.set_issuer(&[OAUTH_ISSUER]);
+    // The `exp` below is asserted against the test's own clock instead.
+    validation.validate_exp = false;
     let claims = jsonwebtoken::decode::<Value>(
         &id_token,
         &DecodingKey::from_jwk(jwk).expect("Invalid key"),
