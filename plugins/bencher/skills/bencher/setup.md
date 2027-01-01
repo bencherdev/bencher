@@ -209,13 +209,13 @@ jobs:
 ```
 
 - **If `ci.job` is `detach`,** Bencher posts the check itself. Remove `checks: write`, `pull-requests: write`, and `--error-on-alert` from the files. Add the line `--detach \` after each `--image` line.
-- **If `ci.access` is `key`,** change both files as [With an API Key](./ci.md#with-an-api-key) says.
+- **If `ci.access` is `key`, or if it is `none` and the step `key` is there,** change both files as [With an API Key](./ci.md#with-an-api-key) says.
 - **If the repository tracks a second long-lived branch, such as `release`,** leave its pull requests out in the `if:` too, as the default branch's are.
 - **If `git grep 'bencher run'` finds older jobs of this project,** ask the person whether to remove them, because each push would be measured twice.
 
 ## 8. Open the Pull Request
 
-If the step `ci_access` or `key` is open, wait until the person says that it is done. Without it, the job cannot sign in to Bencher.
+If the step `ci_access` or `key` is open, wait until the person says that it is done. Without it, the job cannot sign in to Bencher. One of the 2 is enough. If the person made a key in place of the CI access, first change both files for a key, as step 7 says.
 
 Add your benchmarks to the first line:
 

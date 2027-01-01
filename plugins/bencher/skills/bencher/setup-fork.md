@@ -4,7 +4,7 @@ Use this file when the person cannot push to the GitHub repository. Read [setup.
 
 GitHub gives the job of a pull request from a fork no access. So Bencher checks nothing in this pull request. A maintainer merges it, and Bencher checks the next one, also from a fork.
 
-If `ci.access` is `key`, stop. Somebody who can push to the repository has to store the key, so they have to do the setup. Tell the person.
+If `ci.access` is `key`, or if it is `none` and the step `key` is there, stop. Somebody who can push to the repository has to store the key, so they have to do the setup. Tell the person.
 
 Do steps 1 to 6 of setup.md, and never go to `setup-ci-runner.md`. In these steps, `origin` is the remote of the repository, and not the one of the person's fork. If the step `baseline` says that the merge makes the baseline, or if the image takes more than 15 minutes to build, write the image files of step 5 and leave step 6 out.
 
