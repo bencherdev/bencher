@@ -96,7 +96,9 @@ impl World {
                 DateTime::try_from(clock_now.load(Ordering::SeqCst)).unwrap()
             }))),
             console_url: Some(CONSOLE_URL.parse().unwrap()),
-            github_actions: Some(Arc::new(github::actions(github.base()))),
+            github_actions: options
+                .github_actions
+                .or_else(|| Some(Arc::new(github::actions(github.base())))),
             ..options
         }))
         .await;
@@ -170,12 +172,13 @@ impl World {
         choice
     }
 
-    /// Where a job of [`WIDGETS`] asks GitHub for the token that signs it in to this server.
-    pub async fn github_of_a_job(&self) -> GitHubByPath {
+    /// Where a job of [`WIDGETS`], which has this name on GitHub now, asks GitHub for the token that
+    /// signs it in to this server.
+    pub async fn github_of_a_job(&self, name: &str) -> GitHubByPath {
         let issuer = self.server.context().github_actions.issuer();
         let mut claims = job_claims(issuer, CONSOLE_URL, DateTime::try_from(NOW).unwrap());
         for (claim, value) in [
-            ("repository", "acme/widgets".to_owned()),
+            ("repository", name.to_owned()),
             ("repository_id", WIDGETS_ID.to_string()),
             ("repository_owner", "acme".to_owned()),
             ("repository_owner_id", OWNER.to_string()),
@@ -253,6 +256,9 @@ pub struct Shared {
     trouble: Mutex<Option<(&'static str, Trouble)>>,
     /// What the server says of a request in place of the truth.
     lie: Mutex<Option<fn(&mut Value)>>,
+    /// What the server refuses: every path with this part, with the status, and the code if there is
+    /// one.
+    refused: Mutex<Option<(&'static str, u16, Option<&'static str>)>>,
     /// Whether the server says that it takes a setup.
     is_old: AtomicBool,
     /// Whether the server says that its answers name it.
@@ -280,6 +286,7 @@ impl Front {
             hearing: Mutex::default(),
             trouble: Mutex::default(),
             lie: Mutex::default(),
+            refused: Mutex::default(),
             is_old: AtomicBool::new(false),
             is_named: AtomicBool::new(false),
             is_new: AtomicBool::new(false),
@@ -320,6 +327,11 @@ impl Front {
     /// Change what the server says of each request.
     pub fn lie(&self, lie: fn(&mut Value)) {
         *self.shared.lie.lock().unwrap() = Some(lie);
+    }
+
+    /// Refuse every path with this part, with this status and this code.
+    pub fn refuse(&self, part: &'static str, status: u16, code: Option<&'static str>) {
+        *self.shared.refused.lock().unwrap() = Some((part, status, code));
     }
 
     /// Take away what a server from before setups does not have.
@@ -376,18 +388,28 @@ impl Front {
 }
 
 impl Shared {
-    /// What the front says of the server itself, in its place.
-    fn said_in_its_place(&self, path: &str) -> Option<Value> {
+    /// What the front says of the server itself, or of a path that it refuses, in its place.
+    fn said_in_its_place(&self, path: &str) -> Option<(u16, Value)> {
         match path {
             "/v0/server/version" => {
                 let is_new = self.is_new.load(Ordering::SeqCst);
-                is_new.then(|| json!({ "version": NEW }))
+                is_new.then(|| (200, json!({ "version": NEW })))
             },
             "/v0/server/config/console" => {
                 let console = self.console.lock().unwrap().clone();
-                console.map(|console| json!({ "url": console }))
+                console.map(|console| (200, json!({ "url": console })))
             },
-            _ => None,
+            path => {
+                let (part, status, code) = (*self.refused.lock().unwrap())?;
+                if !path.contains(part) {
+                    return None;
+                }
+                let mut body = json!({ "request_id": "x", "message": "Refused" });
+                if let Some(code) = code {
+                    body["error_code"] = json!(code);
+                }
+                Some((status, body))
+            },
         }
     }
 
@@ -433,8 +455,8 @@ impl Shared {
             respond(&mut stream, 503, None, body.as_bytes()).await;
             return;
         }
-        if let Some(body) = self.said_in_its_place(url.path()) {
-            respond(&mut stream, 200, None, body.to_string().as_bytes()).await;
+        if let Some((status, body)) = self.said_in_its_place(url.path()) {
+            respond(&mut stream, status, None, body.to_string().as_bytes()).await;
             return;
         }
         if let Some(Fault::Late(late)) = fault {

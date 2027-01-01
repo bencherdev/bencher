@@ -140,7 +140,11 @@ pub enum CiAccessEnd {
 pub struct JsonSetupCi {
     pub access: SetupCiAccess,
     /// Why no job gets a token, if a person must act first.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runner::job::known"
+    )]
     pub reason: Option<SetupCiReason>,
     /// The new name of the repository, if a person must approve it. Else the repository of the
     /// project's CI access, or else its linked repository.

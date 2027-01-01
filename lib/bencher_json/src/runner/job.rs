@@ -49,7 +49,7 @@ pub struct JsonJob {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "known_error_code"
+        deserialize_with = "known"
     )]
     pub error_code: Option<JobErrorCode>,
     pub runner: Option<RunnerUuid>,
@@ -89,13 +89,14 @@ pub enum JobErrorCode {
     JobTimeout,
 }
 
-/// Reads a code that this version does not know as none, so the failure beside it still reads.
-pub(super) fn known_error_code<'de, D>(deserializer: D) -> Result<Option<JobErrorCode>, D::Error>
+/// Reads a value that this version does not know as none, so what is beside it still reads.
+pub(crate) fn known<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
 {
-    let error_code = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(error_code).ok())
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[cfg(feature = "db")]

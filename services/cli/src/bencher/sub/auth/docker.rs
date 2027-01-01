@@ -5,7 +5,6 @@ use std::{
     process::{ExitStatus, Stdio},
 };
 
-use bencher_client::ClientError;
 use bencher_json::{CliErrorCode, JsonRegistryCredential, ProjectResourceId};
 use reqwest::StatusCode;
 use tokio::{io::AsyncWriteExt as _, process::Command};
@@ -21,7 +20,7 @@ use crate::{
         sub::{CI_ACCESS_VERSION, SubCmd, is_at_least},
     },
     cli_eprintln,
-    code::{CliCode, client_code},
+    code::{CliCode, client_code, has_no_endpoint},
     parser::auth::CliAuthDocker,
 };
 
@@ -126,13 +125,6 @@ fn credential_error(
     }
 }
 
-/// Whether the server has no such endpoint, as one without Bencher Plus: a path that a server does
-/// not have is refused without a code.
-fn has_no_endpoint(err: &ClientError) -> bool {
-    matches!(err, ClientError::ErrorResponse(response)
-        if response.status == StatusCode::NOT_FOUND && response.error_code.is_none())
-}
-
 /// Refuses a config that Docker cannot read: `docker login` signs in all the same, and writes a new
 /// one over it, without its other sign-ins.
 async fn check_config() -> Result<(), AuthError> {
@@ -220,7 +212,7 @@ fn login_error(status: ExitStatus, stderr: &str, credential: &JsonRegistryCreden
 
 #[cfg(test)]
 mod tests {
-    use bencher_client::ErrorResponse;
+    use bencher_client::{ClientError, ErrorResponse};
 
     use super::*;
     use crate::bencher::backend::VersionMismatch;

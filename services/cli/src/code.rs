@@ -87,6 +87,14 @@ pub fn refusal(err: &ClientError) -> Option<u16> {
     }
 }
 
+/// Whether the server has no such endpoint, as an older one or one without Bencher Plus: a path that
+/// a server does not have is refused without a code.
+#[cfg(feature = "plus")]
+pub fn has_no_endpoint(err: &ClientError) -> bool {
+    matches!(err, ClientError::ErrorResponse(response)
+        if response.status == reqwest::StatusCode::NOT_FOUND && response.error_code.is_none())
+}
+
 /// The code of a failed noise measurement.
 pub fn noise_code(err: &bencher_noise::NoiseError) -> CliCode {
     use bencher_noise::NoiseError;

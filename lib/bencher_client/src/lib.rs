@@ -284,6 +284,7 @@ try_from_client!(
     JsonOAuth,
     JsonPlan,
     JsonProjectSetup,
+    JsonProjectSteps,
     JsonRegistryCredential,
     JsonSetups,
     JsonSsos,
