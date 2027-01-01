@@ -5,6 +5,7 @@ import { ApiError, createApi } from "../api";
 import { type Persisted, persistCache } from "../cache";
 import Settings from "../pages/Settings";
 import { GITLAB, NOW, setupOf } from "../setup/fixtures";
+import { moment } from "../ui/testing";
 import {
 	GRANTED,
 	HELD,
@@ -197,6 +198,7 @@ test("each read is asked for once, by the prefetch, also when all are refused", 
 		draw(true);
 		await expect.element(card()).toHaveTextContent("CI access");
 		await prefetch(mounted.client, api, "hashbrown");
+		await moment();
 		expect(reads).toEqual(READS);
 		mounted.dispose();
 	}

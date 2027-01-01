@@ -31,6 +31,7 @@ import Connections, { hold, recheck } from "../settings/Connections";
 import { type Sent, bootstrapOf, fakeApi } from "../settings/testing";
 import { answerFor, keepAnswer } from "../setup/answer";
 import { LEFT_KEY, away } from "../setup/left";
+import { moment } from "../ui/testing";
 import GitHub from "./GitHub";
 
 let dispose: (() => void) | undefined;
@@ -188,8 +189,9 @@ test("the exchange sends the code and the state the first script kept", async ()
 	}
 });
 
-// Kills a refusal swallowed or shown without the API's message, and a page
-// that strands the reader with no way back to the project the state names.
+// Kills a refusal swallowed, shown without the API's message, or gone a moment
+// later, and a page that strands the reader with no way back to the project
+// the state names.
 test("a refused exchange shows the API's message and the way back", async () => {
 	open(
 		{ code: CODE, state: STATE },
@@ -213,6 +215,10 @@ test("a refused exchange shows the API's message and the way back", async () => 
 	await expect
 		.element(page.getByRole("link", { name: "Back to the project" }))
 		.toHaveAttribute("href", `${PROJECTS_PATH}/p/connections`);
+	await moment();
+	expect(page.getByRole("alert").element().textContent).toContain(
+		"The GitHub link state is not valid: ExpiredSignature",
+	);
 });
 
 // Kills a return with no code sent to the API as if it had one.

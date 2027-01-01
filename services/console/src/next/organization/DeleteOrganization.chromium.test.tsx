@@ -11,6 +11,7 @@ import {
 } from "../memory";
 import { consoleUserQuery } from "../queries";
 import { fakeApi } from "../settings/testing";
+import { moment } from "../ui/testing";
 import { organizationQuery } from "./data";
 import DeleteOrganization from "./DeleteOrganization";
 import { BOOTSTRAP, ORGANIZATION, mount } from "./testing";
@@ -209,7 +210,8 @@ test("a delete goes on when the organization's own list cannot be read", async (
 });
 
 // Kills a delete that forgets only the projects a stale list of the
-// organization's held, not the newer answer its own read is waiting on.
+// organization's held, not the newer answer its own read is waiting on, and
+// one that leaves twice.
 test("a delete waits for a stale list's newer answer before it forgets its projects", async () => {
 	localStorage.setItem(VERSION_KEY, JSON.stringify({ gizmo: 1, windmill: 1 }));
 	const row = (uuid: string, name: string, slug: string) => ({
@@ -250,6 +252,8 @@ test("a delete waits for a stale list's newer answer before it forgets its proje
 	answer();
 
 	await expect.poll(() => left.length).toBe(1);
+	await moment();
+	expect(left).toHaveLength(1);
 	expect(rememberedVersion(localStorage, "windmill")).toBeUndefined();
 	expect(rememberedVersion(localStorage, "gizmo")).toBeUndefined();
 });
@@ -292,7 +296,8 @@ test("a delete reads no projects and keeps its names while it leaves", async () 
 });
 
 // Kills a delete, for an organization no cached list holds, that forgets
-// none of its projects when their list has not answered yet.
+// none of its projects when their list has not answered yet, and one that
+// leaves twice.
 test("a delete waits for the organization's own list before it forgets its projects", async () => {
 	localStorage.setItem(VERSION_KEY, JSON.stringify({ gizmo: 1, cathode: 1 }));
 	let answer: () => void = () => {};
@@ -318,6 +323,8 @@ test("a delete waits for the organization's own list before it forgets its proje
 	answer();
 
 	await expect.poll(() => left.length).toBe(1);
+	await moment();
+	expect(left).toHaveLength(1);
 	expect(client.getQueryData(["console", "project", "gizmo"])).toBeUndefined();
 	expect(rememberedVersion(localStorage, "gizmo")).toBeUndefined();
 	expect(rememberedVersion(localStorage, "cathode")).toBe(1);
