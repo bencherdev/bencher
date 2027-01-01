@@ -4,22 +4,27 @@ import {
 	createReader,
 	createProject,
 	postReport,
+	send,
 } from "./api";
 import { axeInBothThemes } from "./axe";
 import {
 	RELAY,
 	consolePath,
 	expect,
+	persistedQueries,
 	seed,
 	settle,
 	signedIn,
 	test,
 } from "./fixtures";
+import { CODE_PAGE, codeOn, redeem, setUp } from "./init";
 
 const { empty, hashbrown } = seed.projects;
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const steps = (page: Page) => page.getByRole("list").getByRole("listitem");
+const step = (page: Page, name: string) =>
+	steps(page).filter({ has: page.getByText(name, { exact: true }) });
 const button = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true });
 /** The API paths that the page asks for from now on. */
@@ -32,6 +37,84 @@ const asked = (page: Page) => {
 	});
 	return paths;
 };
+
+test.describe("a setup from the Bencher CLI", () => {
+	// Kills a page that does not follow the CLI from its approval to its first
+	// baseline: one that waits for good, that shows a key again, that keeps it in
+	// the browser, or that never sees the first report.
+	test("the page follows it from the approval to the baseline", async ({
+		newContext,
+		request,
+	}) => {
+		const reader = await createReader();
+		const page = await (
+			await newContext({ storageState: signedIn(reader) })
+		).newPage();
+		const uuid = await setUp(page, `${seed.console_url}${CODE_PAGE}`);
+		await button(page, "Approve").click();
+		const code = await codeOn(page);
+
+		await page.goto(`/console/setup?request=${uuid}`);
+		await expect(page.getByText("Waiting for ada-macbook")).toBeVisible();
+		await expect(step(page, "Approved")).toContainText("Waiting for the code");
+		await redeem(request, code);
+		await expect(page).toHaveURL(/\/console\/projects\/[^/]+\/setup$/);
+		await expect(step(page, "Approved")).toContainText("ada-macbook");
+		await expect(steps(page)).toHaveCount(5);
+		await expect(
+			page.getByText("gitlab.com/acme/widgets", { exact: true }),
+		).toBeVisible();
+
+		await button(page, "Create key").click();
+		const secret = page
+			.getByRole("status", { name: "Your new project key" })
+			.getByText(/^bencher_run_/);
+		await expect(secret).toBeVisible();
+		await expect(page.getByText(/glab variable set/)).toBeVisible();
+		const key = (await secret.textContent()) ?? "";
+		await settle(page);
+		expect(
+			JSON.stringify(await persistedQueries(page, reader.user.uuid)),
+		).not.toContain(key);
+		await page.reload();
+		await expect(button(page, "New key")).toBeVisible();
+		await expect(page.getByText(key)).toHaveCount(0);
+
+		const project = new URL(page.url()).pathname.split("/")[3] ?? "";
+		await send(request, "POST", `/v0/projects/${project}/reports`, key, {
+			branch: "main",
+			testbed: "ubuntu-latest",
+			hash: "3f1c2ab".padEnd(40, "0"),
+			start_time: seed.now,
+			end_time: seed.now,
+			results: [
+				JSON.stringify({
+					"parse/large": [{ measures: { latency: { value: 1_840_000 } } }],
+				}),
+			],
+			settings: { adapter: "json" },
+		});
+		await expect(step(page, "Baseline")).toContainText("Done", {
+			timeout: 15_000,
+		});
+		await expect(step(page, "Key")).toContainText("Done");
+		await expect(
+			step(page, "Baseline").getByRole("link", { name: "3f1c2ab" }),
+		).toBeVisible();
+		await expect(page.getByRole("table", { name: "First result" })).toHaveText(
+			/parse\/large\s*1\.84 ms/,
+		);
+		await expect(
+			page.getByRole("link", { name: "1 benchmark in this run" }),
+		).toBeVisible();
+
+		// The scan waits until nothing moves, and the pulse of a step never ends.
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await axeInBothThemes(page, page.url(), () =>
+			expect(page.getByRole("table", { name: "First result" })).toBeVisible(),
+		);
+	});
+});
 
 test.describe("an account with no project", () => {
 	// Kills a new account sent to a page of an organization, one with no prompt,

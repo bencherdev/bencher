@@ -1,8 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
+	detachPrompt,
+	dropKeyPrompt,
 	hostsOf,
 	initCommand,
 	installCommand,
+	resumePrompt,
 	serverOf,
 	setupPrompt,
 } from "./prompt";
@@ -84,5 +87,40 @@ describe("before an approval", () => {
 		for (const prompt of [cloud, own]) {
 			expect(prompt).toMatch(/\nNever ask me for a key or a token\.$/);
 		}
+	});
+});
+
+describe("after an approval", () => {
+	// Kills an agent sent on with no word of what went wrong last.
+	test("the prompt to go on names the newest error", () => {
+		const command = "Run `bencher init --project widgets` and do";
+		const plain = resumePrompt(CLOUD, "widgets", undefined);
+		expect(plain).toContain(command);
+		expect(plain).not.toContain("newest");
+		expect(resumePrompt(CLOUD, "widgets", { code: "job_failed" })).toContain(
+			"Its newest error is `job_failed`.\nRun `bencher init",
+		);
+		expect(resumePrompt(CLOUD, "widgets", { code: undefined })).toContain(
+			"Its newest run has no results.\nRun `bencher init",
+		);
+	});
+
+	// Kills a change that starts from a branch the repository does not have, and
+	// one that leaves the key, or half of the move to detached runs, behind.
+	test("each late change says where it starts and all that it changes", () => {
+		const detached = detachPrompt(OWN, "widgets", "trunk");
+		const dropped = dropKeyPrompt(OWN, "widgets", "trunk");
+		for (const prompt of [detached, dropped]) {
+			expect(prompt).toContain(`Run \`${initCommand(OWN, "widgets")}\`.`);
+			expect(prompt).toContain("from the updated `trunk` and");
+			expect(prompt).toContain("add `--detach` to `bencher run`");
+			expect(prompt).toContain("remove `--error-on-alert`");
+		}
+		expect(detached).not.toContain("BENCHER_API_KEY");
+		expect(dropped).toContain("add the permission `id-token: write`");
+		expect(dropped).toContain("run `gh secret delete BENCHER_API_KEY`.");
+		expect(detachPrompt(CLOUD, "widgets", undefined)).toContain(
+			"from the updated default branch and",
+		);
 	});
 });

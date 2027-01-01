@@ -6,10 +6,30 @@ import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { type JSX, type Setter, Show, Suspense } from "solid-js";
 import { render } from "solid-js/web";
+import { vi } from "vitest";
 import { AccountContext } from "../account/context";
 import type { Api } from "../api";
 import { type Entity, ProjectContext } from "../project";
 import { READER } from "./fixtures";
+import { POLL } from "./query";
+
+/** Let `ms` of the test's clock pass over a page that asks at whole steps of `POLL`, far quicker than each timer by itself. */
+export const pass = async (ms: number) => {
+	const { port1, port2 } = new MessageChannel();
+	const turn = () =>
+		new Promise((resolve) => {
+			port1.onmessage = resolve;
+			port2.postMessage(undefined);
+		});
+	for (let at = 0; at < ms; at += POLL) {
+		vi.advanceTimersByTime(POLL);
+		// The answer, and then what the page makes of it.
+		await turn();
+		vi.advanceTimersByTime(0);
+		await turn();
+	}
+	port1.close();
+};
 
 /** Draw `part` at a path of the console, in a project's pages or in an account's. */
 export const mountSetup = (

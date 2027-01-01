@@ -3,15 +3,19 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { page } from "vitest/browser";
 import { axeInBothThemes } from "../axe/testing";
 import Setup from "../pages/Setup";
+import { keepAnswer } from "./answer";
 import { PROJECT, READER, STEPS, WIDGETS, apiOf, stepsOf } from "./fixtures";
+import { openCase } from "./open";
+import { HOLDER, LONG, STATES } from "./states";
 import { mountSetup } from "./testing";
 
 const WIDTHS = [360, 390, 1440];
-const LONG = "acme-robotics/warehouse-routing-simulation";
+const LONGEST = `${"a".repeat(39)}/${"b".repeat(100)}`;
 
 afterEach(() => {
 	document.body.replaceChildren();
 	document.documentElement.removeAttribute(THEME_ATTRIBUTE);
+	keepAnswer("widgets", undefined);
 });
 
 const REQUEST = "6f0c1c1e-3f0a-4a53-9d0c-0d7a3f1f2b10";
@@ -78,9 +82,16 @@ const openBefore = async ({
 	}
 	return mounted.dispose;
 };
-const EVERY = Object.entries(BEFORE).map(
-	([name, state]) => [name, () => openBefore(state)] as const,
-);
+const EVERY: [string, () => Promise<() => void>][] = [
+	...Object.entries(BEFORE).map(([name, state]): (typeof EVERY)[number] => [
+		name,
+		() => openBefore(state),
+	]),
+	...Object.entries(STATES).map(([name, state]): (typeof EVERY)[number] => [
+		name,
+		async () => (await openCase(state)).dispose,
+	]),
+];
 
 const box = (element: Element) => element.getBoundingClientRect();
 const isDrawn = (element: Element) => box(element).width > 0;
@@ -180,10 +191,14 @@ describe("the look", () => {
 			}
 		});
 
-		// Kills a state that moves a row under the reader's finger.
+		// Kills a state that moves a row under the reader's finger. A new name
+		// alone, which the reader approves, makes its row grow.
 		test(`no state moves a row at ${width}`, async () => {
 			await page.viewport(width, 900);
 			for (const [name, open] of EVERY) {
+				if (name === "the repository was renamed") {
+					continue;
+				}
 				const dispose = await open();
 				expect(places(), name).toEqual(places().map((_, index) => index * 64));
 				dispose();
@@ -191,11 +206,80 @@ describe("the look", () => {
 		});
 	}
 
+	// Kills a new name that the person cannot read before they approve it.
+	test("a new name is there in full, however long", async () => {
+		const renamed = STATES["the repository was renamed"];
+		if (!renamed) {
+			throw new Error("No such state");
+		}
+		for (const width of WIDTHS) {
+			await page.viewport(width, 900);
+			for (const repository of [HOLDER, LONGEST]) {
+				const { dispose } = await openCase({
+					...renamed,
+					facts: { ...renamed.facts, ci: { repository } },
+				});
+				await expect.element(page.getByText(repository)).toBeVisible();
+				expect(cut()).toEqual([]);
+				expect(covered()).toEqual([]);
+				dispose();
+			}
+		}
+	});
+
+	// Kills a name that is cut with nowhere to read it whole.
+	test("a cut name has its title", async () => {
+		await page.viewport(360, 900);
+		for (const [state, title] of [
+			["a long device name", STATES["a long device name"]?.facts.device],
+			["a long repository name", LONG],
+			["a long repository name holds the CI access", HOLDER],
+		] as const) {
+			const { dispose } = await openCase(STATES[state] as never);
+			await expect.element(page.getByTitle(title ?? "")).toBeVisible();
+			dispose();
+		}
+	});
+
+	// Kills a branch that pushes its commit, or how its run goes, off the row.
+	test("a branch of any length leaves the commit and the state whole", async () => {
+		const branch = `release/${"a".repeat(150)}`;
+		for (const width of [320, ...WIDTHS]) {
+			await page.viewport(width, 900);
+			for (const base of [
+				"queued",
+				"running",
+				"in the pull request",
+				"failed",
+				"done",
+			] as const) {
+				const { dispose } = await openCase({
+					facts: { default_branch: branch, base },
+					primary: undefined,
+				});
+				const name = `${base} at ${width}`;
+				expect(cut(), name).toEqual([]);
+				expect(covered(), name).toEqual([]);
+				const shown = page.getByTitle(branch).element();
+				const commit = page.getByRole("link", { name: "3f1c2ab" }).element();
+				const state = commit
+					.closest("li")
+					?.querySelector(".su-state") as Element;
+				expect(box(shown).width, name).toBeGreaterThan(20);
+				// On a phone the link's box is a finger wide, and its text stays inside.
+				expect(box(shown).right, name).toBeLessThan(box(commit).left + 7);
+				expect(box(commit).right, name).toBeLessThan(box(state).left);
+				expect(box(state).height, name).toBeLessThanOrEqual(24);
+				dispose();
+			}
+		}
+	});
+
 	// Kills a wide page with 1 column, and a phone whose steps are not first.
 	test("the steps are on the left, and first on a phone", async () => {
 		for (const width of WIDTHS) {
 			await page.viewport(width, 900);
-			const dispose = await openBefore({});
+			const { dispose } = await openCase(STATES["agent at work"] as never);
 			const steps = box(page.getByRole("list").element());
 			const tabs = box(page.getByRole("tablist").element());
 			if (width === 1440) {

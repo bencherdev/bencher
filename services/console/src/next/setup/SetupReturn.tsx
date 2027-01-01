@@ -8,18 +8,24 @@ import { Show, createSignal, onMount } from "solid-js";
 import type {
 	JsonGitHubRepositories,
 	JsonNewInstallRequest,
-	JsonProjectSetup,
 } from "../../types/bencher";
 import { useAccount } from "../account/context";
 import { ApiError } from "../api";
-import { failureOf } from "../pages/Settings";
-import { PROJECTS_PATH, connectionsPath } from "../paths";
-import { away, githubQuery } from "../settings/Connections";
-import { startTrip, takeLeft } from "./left";
-import { type Granted, giveAccess, grantedOf, linkRepository } from "./link";
+import { failureOf as refusalOf } from "../pages/Settings";
+import { connectionsPath, projectPath } from "../paths";
+import { githubQuery } from "../settings/Connections";
+import { keepAnswer } from "./answer";
+import { NO_ANSWER, isAnswered } from "./failure";
+import { away, startTrip, takeLeft } from "./left";
+import { type Granted, giveAccess, linkRepository, ownOf } from "./link";
+import { setupPath } from "./query";
 import type { Trip } from "./trip";
 
 const LINK = "Link repository";
+
+/** A project's setup page. Its name here can be from a state that nobody has verified. */
+const setupPage = (project: string) =>
+	`${projectPath(encodeURIComponent(project))}setup`;
 
 /** What did not happen, and the press that goes on from there. */
 interface Failure {
@@ -27,11 +33,6 @@ interface Failure {
 	label: string;
 	press: () => Promise<void>;
 }
-
-const projectPath = (project: string) =>
-	`/v0/projects/${encodeURIComponent(project)}`;
-const setupPath = (project: string) =>
-	`${PROJECTS_PATH}/${encodeURIComponent(project)}/setup`;
 
 /**
  * The return of a trip that a project's setup page started. The press that
@@ -68,7 +69,7 @@ const SetupReturn = (props: {
 		setBusy(false);
 	};
 	const goBack = (project: string) =>
-		navigate(setupPath(project), { replace: true, resolve: false });
+		navigate(setupPage(project), { replace: true, resolve: false });
 
 	/** GitHub sends a person who has the app straight back, so the link can start over. */
 	const restart = (project: string) => async () => {
@@ -118,34 +119,28 @@ const SetupReturn = (props: {
 		client.invalidateQueries({ queryKey: githubQuery(api, project).queryKey });
 	};
 
-	const linkApproved = (returned: JsonGitHubRepositories) => async () => {
+	/** Link the setup's own repository, and no other one. The setup page says why it did not. */
+	const linkOwn = async (returned: JsonGitHubRepositories) => {
 		const { project } = returned;
-		let approved: string | undefined;
-		try {
-			const { data } = await api.get<JsonProjectSetup>(
-				`${projectPath(project)}/setup`,
-			);
-			approved = data.repository;
-		} catch (error) {
-			setFailure({
-				text: failureOf(error, "The setup did not load"),
-				label: "Try again",
-				press: linkApproved(returned),
-			});
+		const own = ownOf(returned);
+		if (own?.grant) {
+			const { full_name, grant } = own;
+			await link(project, { full_name, grant })();
 			return;
 		}
-		const granted = grantedOf(returned, approved);
-		await (granted ? link(project, granted)() : goBack(project));
+		keepAnswer(
+			project,
+			own
+				? { kind: "approval", href: own.installation_url }
+				: { kind: "missing" },
+		);
+		goBack(project);
 	};
 
 	const request = (project: string, state: string) => async () => {
 		const body: JsonNewInstallRequest = { state };
 		try {
-			await api.send(
-				"POST",
-				`${projectPath(project)}/setup/install-request`,
-				body,
-			);
+			await api.send("POST", `${setupPath(project)}/install-request`, body);
 			goBack(project);
 		} catch (error) {
 			setFailure({
@@ -173,7 +168,7 @@ const SetupReturn = (props: {
 				{ code, state },
 			);
 			setProject(data.project);
-			await linkApproved(data)();
+			await linkOwn(data);
 		} catch (error) {
 			unread(failureOf(error, failed));
 		}
@@ -219,7 +214,7 @@ const SetupReturn = (props: {
 						</Button>
 						<Show when={project()}>
 							{(project) => (
-								<ButtonLink size="sm" href={setupPath(project())}>
+								<ButtonLink size="sm" href={setupPage(project())}>
 									Back to the setup
 								</ButtonLink>
 							)}
@@ -232,6 +227,14 @@ const SetupReturn = (props: {
 };
 
 export default SetupReturn;
+
+/**
+ * What did not happen, or that nobody knows. The words are those of Settings,
+ * whose file loads with this part anyway: a build in which only its other pages
+ * import it gives that file no name, and Settings then finds its code late.
+ */
+const failureOf = (error: unknown, failed: string) =>
+	isAnswered(error) ? refusalOf(error, failed) : NO_ANSWER;
 
 /** Whether the API refused a grant for good, as after its ten minutes. */
 const isSpent = (error: unknown) => {

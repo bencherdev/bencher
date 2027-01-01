@@ -244,11 +244,18 @@ the speed ceilings fail.
 The setup page (`src/next/pages/Setup.tsx`) is drawn by `src/next/setup/` at 3
 places: a project's `/setup`, the root of a project with no runs, which `Runs`
 loads it for, and `/console/setup` for an account with no project or for a
-request of `bencher init` that is approved. Its stylesheet is
-text that it adopts (`setup.css?inline`), and it reads the API's enums as the
-words they are (`Plain` in `setup/query.ts`), so no other page loads any of it.
-A server without Bencher Plus sends no `setup_open` with a project, and
-gets By hand alone.
+request of `bencher init` that is approved. `setup/steps.ts` turns the API's
+answer into the rows, so a state is a test of a function. Its stylesheet is text
+that it adopts (`setup.css?inline`), and it reads the API's enums as the words
+they are (`Plain` in `setup/query.ts`), so no other page loads any of it. A new
+state goes into `setup/states.ts`, which the look tests draw at 3 widths in both
+themes. Each project gets a page of its own, since a key that was just made is in
+the page's memory alone, and `Runs` leaves the root to a page that shows one. A
+server without Bencher Plus sends no `setup_open` with a project, and gets By
+hand alone. `useSteps` in `setup/query.ts` reads the steps, for the page
+and for the list of runs at the root: every 5 seconds, and every 30 once nothing
+has changed for 10 minutes, since all sessions of a person share 1 limit on
+requests.
 
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,

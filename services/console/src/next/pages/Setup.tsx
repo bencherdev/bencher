@@ -9,13 +9,15 @@ import { adoptStyles } from "../setup/styles";
 const Setup = (props: {
 	/** The list of runs of a project's root, which draws this until it has one. */
 	poll?: () => ReturnType<typeof batchQuery>;
+	/** Hears there whether the page shows a key that nothing else has. */
+	onHold?: (holds: boolean) => void;
 }) => {
 	adoptStyles();
 	const project = useContext(ProjectContext);
 	return project ? (
 		// The router keeps this page from one project to the next, and nothing of the last one may stay.
 		<Show when={project.slug()} keyed>
-			<ProjectSetup poll={props.poll} />
+			<ProjectSetup poll={props.poll} onHold={props.onHold} />
 		</Show>
 	) : (
 		<AccountSetup />
