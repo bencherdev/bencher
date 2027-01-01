@@ -1058,7 +1058,7 @@ test("a dimension list holds 16 characters of name, or folds", async () => {
 test("a dimension list folds at its own width, and its count gives way to the name", async () => {
 	await page.viewport(1440, 720);
 	const branches = await showRows("branches", rows("branches"));
-	expectFoldAt(branches, "Branch", 874);
+	expectFoldAt(branches, "Branch", 931);
 	// 317 is the widest box where Chromium's two lines leave the name short; the band holds for WebKit's wider ch.
 	for (const width of [317, 322]) {
 		sizeTo(branches, width);
@@ -1071,7 +1071,7 @@ test("a dimension list folds at its own width, and its count gives way to the na
 	dispose?.();
 	document.body.replaceChildren();
 	const benchmarks = await showRows("benchmarks", rows("benchmarks"));
-	expectFoldAt(benchmarks, "Benchmark", 667);
+	expectFoldAt(benchmarks, "Benchmark", 711);
 	sizeTo(benchmarks, 474);
 	expect(nameFloor(benchmarks, "")).toEqual({
 		name: "folded",
@@ -1119,11 +1119,77 @@ test("rows not drawn follow a dimension list that folds", async () => {
 		.toBe(100 * 60);
 });
 
-/** A dimension's rows in their table alone, `arming` one's impact line open. */
+// Kills an actions column too narrow for a date of another year, whose ellipsis
+// takes Unarchive's place, a date column that cuts such a date, and one that
+// makes its row taller to hold it.
+test("a row archived in another year shows its dates and Unarchive whole", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(READ_AT);
+	for (const dimension of ["branches", "benchmarks"] as const) {
+		await page.viewport(1280, 720);
+		const [first] = rows(dimension);
+		const months = Array.from({ length: 12 }, (_, month) => {
+			const at = new Date(2025, month, 10, 12).getTime();
+			const uuid = `uuid-${month}`;
+			return {
+				...(first as Row),
+				uuid,
+				created: at,
+				last_report: at,
+				archived: at,
+			};
+		});
+		const table = await showRows(dimension, months, undefined, true);
+		const scroll = table.closest(".ui-table-scroll") as HTMLElement;
+		const fold = Number.parseFloat(
+			scroll.style.getPropertyValue("--ui-table-fold"),
+		);
+		for (const width of [scroll.clientWidth, fold + 1]) {
+			sizeTo(table, width);
+			const drawn = [...table.querySelectorAll("tr[data-uuid]")];
+			expect(drawn.length).toBe(12);
+			for (const row of drawn) {
+				const at = `${dimension} at ${width}: ${row.textContent}`;
+				expect(row.textContent, at).toMatch(/Archived \w+ 10, 2025·Unarchive$/);
+				expect(row.getBoundingClientRect().height, at).toBe(40);
+				for (const date of row.querySelectorAll('[data-fold="hide"]')) {
+					const text = document.createRange();
+					text.selectNodeContents(date);
+					expect(text.getBoundingClientRect().right, at).toBeLessThan(
+						innerRight(date) + 0.5,
+					);
+				}
+				const button = row.querySelector(".dm-act button") as HTMLElement;
+				const box = button.getBoundingClientRect();
+				expect(box.right, at).toBeLessThan(
+					innerRight(button.parentElement as HTMLElement) + 0.5,
+				);
+				// `elementFromPoint` still finds a button that an ellipsis hides.
+				const [hit] = document.elementsFromPoint(
+					box.x + box.width / 2,
+					box.y + box.height / 2,
+				);
+				expect(hit, at).toBe(button);
+			}
+		}
+		document.body.style.width = "";
+		dispose?.();
+		dispose = undefined;
+		document.body.replaceChildren();
+	}
+});
+
+/** The right edge of what `cell` holds, inside its padding. */
+const innerRight = (cell: Element) =>
+	cell.getBoundingClientRect().right -
+	Number.parseFloat(getComputedStyle(cell).paddingRight);
+
+/** A dimension's rows in their table alone, active or `archived`, `arming` one's impact line open. */
 const showRows = async (
 	dimension: "branches" | "benchmarks",
 	shown: Row[],
 	arming?: string,
+	archived = false,
 ) => {
 	const root = document.body.appendChild(document.createElement("div"));
 	dispose = render(
@@ -1131,7 +1197,7 @@ const showRows = async (
 			<RowTable
 				slug="hashbrown"
 				dimension={dimension}
-				archived={false}
+				archived={archived}
 				rows={shown}
 				total={shown.length}
 				edit={true}
@@ -1146,7 +1212,7 @@ const showRows = async (
 		),
 		root,
 	);
-	const table = page.getByRole("table", { name: /^Active / });
+	const table = page.getByRole("table", { name: /^(Active|Archived) / });
 	await expect.element(table).toBeVisible();
 	await expect
 		.poll(() => table.element().querySelectorAll("tr[aria-rowindex]").length)

@@ -29,7 +29,7 @@ import { shortDate, shortDay } from "./time";
 /** Rows drawn above and below the screen, so a quick scroll never shows a gap. */
 const OVERSCAN = 8;
 /** The widths below which the name column holds under 16 characters, with the Thresholds column and without. */
-const FOLD = { counts: 874, plain: 667 } as const;
+const FOLD = { counts: 931, plain: 711 } as const;
 
 /**
  * A dimension's rows, drawing only those on screen: rows above and below them
@@ -134,7 +134,7 @@ const RowTable = (props: {
 		>
 			<thead>
 				<tr aria-rowindex={1}>
-					{/* Every width but the name's is set, so the columns never follow the rows drawn; the actions hold their widest state. */}
+					{/* Every width but the name's is set, so the columns never follow the rows drawn; the actions hold their widest state, a date of another year beside Unarchive. */}
 					<th scope="col">{kind().title}</th>
 					<th scope="col" style="width:16%">
 						{kind().column}
@@ -150,7 +150,7 @@ const RowTable = (props: {
 							Thresholds
 						</th>
 					</Show>
-					<th scope="col" style="width:216px">
+					<th scope="col" style="width:240px">
 						<span class="sr-only">Actions</span>
 					</th>
 				</tr>

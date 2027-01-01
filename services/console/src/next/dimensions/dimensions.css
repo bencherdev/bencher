@@ -54,6 +54,11 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* A date wider than its column takes 2 lines, which the row's height holds. */
+	.dm-table tbody tr.dm-row > td[data-fold="hide"] {
+		line-height: 16px;
+		white-space: normal;
+	}
 }
 .dm-table tbody tr.dm-spacer td {
 	padding: 0;
