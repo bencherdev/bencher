@@ -426,9 +426,9 @@ export const STATES: Record<string, Case> = {
 			change: "drop_key",
 		},
 		noRunner: true,
-		primary: undefined,
+		primary: "Copy Prompt · no key",
 	},
-	"no runner · a late change with no commands": {
+	"no runner · the app arrived after the check": {
 		facts: { ...DONE, key: "used", link: "just linked", change: "drop_key" },
 		noRunner: true,
 		primary: OPEN,

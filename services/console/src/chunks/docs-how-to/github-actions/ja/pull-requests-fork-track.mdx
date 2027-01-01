@@ -14,19 +14,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して検証します。
    (例: `if: github.event.workflow_run.conclusion == 'success'`)
 6. `GITHUB_TOKEN` の[権限を設定][github token permissions]します。プライベートリポジトリでアーティファクトをダウンロードするために `actions` を `read` に、
-   `checks` と `pull-requests` を `write` に設定します。
-   GitHub の設定によっては、これが必要ない場合もあります。
-   しかし、[2023年2月2日以降に作成された][github token read only]すべての組織と個人リポジトリでは、
-   これはデフォルトの動作です。
-   完全な概要については、[GitHub のドキュメント][github token permissions security]を参照してください。
-   (例: `permissions: actions: read checks: write pull-requests: write`)
+   Bencher CLI のサインインに使われる `id-token` と、`checks`、`pull-requests` を `write` に設定します。
+   (例: `permissions: actions: read checks: write id-token: write pull-requests: write`)
 7. ジョブが実行されるマシンのタイプを設定します。
    完全な概要については、[GitHub Actions `runs-on` ドキュメント][github actions runs-on]を参照してください。
    (例: `runs-on: ubuntu-latest`)
 8. ベンチマーク結果および `pull_request` イベントのオブジェクトファイル名を環境変数として設定します。
    (例: `env: ...`)
-9. [GitHub Action `action-download-artifact`][action download artifact]を使用して、キャッシュされたベンチマーク結果と `pull_request` イベントをダウンロードします。
-   (例: `uses: dawidd6/action-download-artifact@v6`)
+9. [GitHub Action `download-artifact`][action download artifact]を使用して、キャッシュされたベンチマーク結果と `pull_request` イベントをダウンロードします。
+   (例: `uses: actions/download-artifact@v4`)
 10. 必要なデータを[中間環境変数][github intermediate environment variable]としてエクスポートします。
     ヘッドブランチは [GitHub Actions の `workflow_run` イベント][github actions workflow_run]から取得します。
     プルリクエスト番号は、最初のワークフローが渡した `pull_request` イベントから取得します。
@@ -36,7 +32,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     プルリクエストにより新しいコミットがある場合、ジョブはここで停止し、そのコミットの実行が自身の結果を投稿します。
     (例: `core.exportVariable(...)`)
 11. [GitHub Action][bencher cli github action]を使用して Bencher CLI をインストールします。
-   (例: `uses: bencherdev/bencher@main`)
+    (例: `uses: bencherdev/bencher@main`)
 12. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLI サブコマンドを使用して、
     プルフォークブランチのベンチマークをトラックします。
     完全な概要については、[`bencher run` CLI サブコマンド][bencher run]を参照してください。
@@ -44,16 +40,13 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 13. `--project` オプションをプロジェクトスラッグに設定します。
     詳細は、[`--project` ドキュメント][project option]をご覧ください。
     (例: `--project project-abc4567-wxyz123456789`)
-14. `--key` オプションを `BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
-    詳細は、[`--key` ドキュメント][key option]をご覧ください。
-    (例: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. [中間環境変数][github intermediate environment variable]を使用して、`fork/` を前に付けたフォーク PR ブランチ名に `--branch` オプションを設定します。
+14. [中間環境変数][github intermediate environment variable]を使用して、`fork/` を前に付けたフォーク PR ブランチ名に `--branch` オプションを設定します。
     完全な概要については、[`--branch` ドキュメント][branch option]を参照してください。
     (例: `--branch "$PR_HEAD"`)
-16. [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して、フォーク PR ブランチの `git` ハッシュに `--hash` オプションを設定します。
+15. [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して、フォーク PR ブランチの `git` ハッシュに `--hash` オプションを設定します。
     完全な概要については、[`--hash` ドキュメント][hash option]を参照してください。
     (例: `--hash '${{ github.event.workflow_run.head_sha }}'`)
-17. フォーク PR ブランチの開始地点を設定します：
+16. フォーク PR ブランチの開始地点を設定します：
     1. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチの開始地点に `--start-point` オプションを設定します。
     完全な概要については、[`--start-point` ドキュメント][start point]を参照してください。
     (例: `--start-point "$PR_BASE"`)
@@ -64,42 +57,39 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     このフラグがないと、2回目のプッシュは同じプルリクエストの最初のプッシュと比較されます。
     完全な概要については、[`--start-point-reset` ドキュメント][start point reset]を参照してください。
     (例: `--start-point-reset`)
-18. `--testbed` オプションをテストベッド名に設定します。
+17. `--testbed` オプションをテストベッド名に設定します。
     これは `runs-on` で選択したマシンに一致する必要があります。
     詳細は、[`--testbed` ドキュメント][testbed option]をご覧ください。
     (例: `--testbed ubuntu-latest`)
-19. 上記の[プルリクエスト][pull requests]と同じように、フォーク PR ブランチのしきい値を設定します。
+18. 上記の[プルリクエスト][pull requests]と同じように、フォーク PR ブランチのしきい値を設定します。
     (例: `--threshold-measure latency` から `--threshold-upper-boundary 0.20` まで)
-20. アラートが生成された場合にコマンドを失敗させる `--error-on-alert` フラグを設定します。
-   完全な概要については、[`--error-on-alert` ドキュメント][alert err]を参照してください。
-   (例: `--error-on-alert`)
-21. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
-   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
-   (例: `--adapter rust_criterion`)
-22. [GitHub Actions `GITHUB_TOKEN` 環境変数][github token]を使用して GitHub チェックおよびプルリクエストへのコメントとして結果を投稿するために、GitHub API 認証トークンに `--github-actions` オプションを設定します。
+19. アラートが生成された場合にコマンドを失敗させる `--error-on-alert` フラグを設定します。
+    完全な概要については、[`--error-on-alert` ドキュメント][alert err]を参照してください。
+    (例: `--error-on-alert`)
+20. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+    (例: `--adapter rust_criterion`)
+21. [GitHub Actions `GITHUB_TOKEN` 環境変数][github token]を使用して GitHub チェックおよびプルリクエストへのコメントとして結果を投稿するために、GitHub API 認証トークンに `--github-actions` オプションを設定します。
     詳細は、[`--github-actions` ドキュメント][github actions option]をご覧ください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-23. [中間環境変数][github intermediate environment variable]を使用して、プルリクエスト番号に `--ci-number` オプションを設定します。
+22. [中間環境変数][github intermediate environment variable]を使用して、プルリクエスト番号に `--ci-number` オプションを設定します。
     詳細は、[`--ci-number` ドキュメント][ci number option]をご覧ください。
     (例: `--ci-number "$PR_NUMBER"`)
-24. ベンチマーク結果のファイルパスに `--file` オプションを設定します。
+23. ベンチマーク結果のファイルパスに `--file` オプションを設定します。
     完全な概要については、[ベンチマークコマンド][command argument]を参照してください。
     (例: `--file "$BENCHMARK_RESULTS"`)
 
 [github actions workflow_run]: https://docs.github.com/ja/actions/using-workflows/events-that-trigger-workflows#workflow_run
 [github token permissions]: https://docs.github.com/ja/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ja/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github intermediate environment variable]: https://docs.github.com/ja/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-[action download artifact]: https://github.com/dawidd6/action-download-artifact
+[action download artifact]: https://github.com/actions/download-artifact
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github action pull_request]: https://docs.github.com/ja/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
-[key option]: /ja/docs/concepts/bencher-run/#--key-key
 [branch option]: /ja/docs/concepts/branches/#--branch-branch
 [hash option]: /ja/docs/concepts/branches/#--hash-hash
 [start point]: /ja/docs/concepts/branches/#--start-point-branch

@@ -7,7 +7,7 @@ is having a historical baseline for your base branch.
 This historical baseline can then be used to detect performance regressions in Pull Requests.
 
 This workflow benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the base Branch workflow on [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the first job from the base Branch workflow on [its harness page][harnesses].
 
 It also puts a [changepoint model][changepoint detection] on the base Branch, which finds the steps that no pull request check saw.
 A changepoint model needs [BMF version 1][bmf versions].
@@ -26,37 +26,48 @@ If your pull requests clone the Thresholds of your base Branch today, see [how t
    See the [GitHub Actions `on` documentation][github actions on]
    and [GitHub Actions `push` documentation][github actions push] for a full overview.
    (ex: `on: push: branches: main`)
-4. Create a GitHub Actions `job`.
-   (ex: `jobs: benchmark_base_branch`)
+4. Create a GitHub Actions `job` that runs the benchmarks.
+   (ex: `jobs: run_base_benchmarks`)
 5. Set [the permissions for the `GITHUB_TOKEN`][github token permissions]
-   to `read` for `contents` and to `write` for `checks`.
-   (ex: `permissions: contents: read checks: write`)
+   to `read` for `contents`.
+   (ex: `permissions: contents: read`)
 6. Set the type of machine the job will run on.
    See the [GitHub Actions `runs-on` documentation][github actions runs-on]
    for a full overview.
    (ex: `runs-on: ubuntu-latest`)
 7. Checkout your base branch source code.
    (ex: `uses: actions/checkout@v6`)
-8. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
-   (ex: `uses: bencherdev/bencher@main`)
-9. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
-   to run your `main` branch benchmarks.
-   See [the `bencher run` CLI subcommand][bencher run] for a full overview.
-   (ex: `bencher run`)
-10. Set the `--project` option to the Project slug.
+8. Run your benchmarks and save the results to a file.
+   (ex: `cargo bench > benchmark_results.txt`)
+9. Upload the file as an artifact.
+   (ex: `uses: actions/upload-artifact@v4`)
+10. Create a second `job` that sends the results, once the first one is done.
+    (ex: `needs: run_base_benchmarks`)
+11. Set its permissions to `write` for `id-token`, which signs the Bencher CLI in, and for `checks`.
+    This job must not run your code.
+    (ex: `permissions: checks: write id-token: write`)
+12. Download the artifact.
+    (ex: `uses: actions/download-artifact@v4`)
+13. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
+    (ex: `uses: bencherdev/bencher@main`)
+14. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
+    to track your `main` branch benchmarks.
+    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
+    (ex: `bencher run`)
+15. Set the `--project` option to the Project slug.
     See [the `--project` docs][project option] for more details.
     (ex: `--project project-abc4567-wxyz123456789`)
-11. Set the `--key` option to the `BENCHER_API_KEY` **Repository** secret.
-   See [the `--key` docs][key option] for more details.
-   (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Set the `--branch` option to the base Branch name.
-   See [the `--branch` docs][branch option] for a full overview.
-   (ex: `--branch main`)
-13. Set the `--testbed` option to the Testbed name.
+16. Set the `--branch` option to the base Branch name.
+    See [the `--branch` docs][branch option] for a full overview.
+    (ex: `--branch main`)
+17. Set the `--hash` option to the pushed commit, since this job has no checkout.
+    See [the `--hash` docs][hash option] for a full overview.
+    (ex: `--hash '${{ github.sha }}'`)
+18. Set the `--testbed` option to the Testbed name.
     This should likely match the machine selected in `runs-on`.
     See [the `--testbed` docs][testbed option] for more details.
     (ex: `--testbed ubuntu-latest`)
-14. Set the changepoint model for the `main` Branch, `ubuntu-latest` Testbed, `latency` Measure, and `typical` Metric:
+19. Set the changepoint model for the `main` Branch, `ubuntu-latest` Testbed, `latency` Measure, and `typical` Metric:
     1. Set the `--threshold-measure` option to the built-in `latency` Measure, which Criterion measures.
     See [the `--threshold-measure` docs][threshold measure option] for more details.
     (ex: `--threshold-measure latency`)
@@ -77,16 +88,16 @@ If your pull requests clone the Thresholds of your base Branch today, see [how t
     6. Set the `--threshold-significance` option to the largest p value of a step.
     See [the `--threshold-significance` docs][threshold significance] for more details.
     (ex: `--threshold-significance 0.001`)
-15. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
-   See [your harness page][harnesses] for the adapter of another benchmark harness.
-   (ex: `--adapter rust_criterion`)
-16. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Checks comment using
+20. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+    See [your harness page][harnesses] for the adapter of another benchmark harness.
+    (ex: `--adapter rust_criterion`)
+21. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Checks comment using
     [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
     See [the `--github-actions` docs][github actions option] for more details.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-17. Specify the benchmark command arguments.
-   See [benchmark command][command argument] for a full overview.
-   (ex: `"cargo bench"`)
+22. Set the `--file` option to the file with the benchmark results.
+    See [benchmark command][command argument] for a full overview.
+    (ex: `--file benchmark_results.txt`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#push
@@ -98,8 +109,8 @@ If your pull requests clone the Thresholds of your base Branch today, see [how t
 [statistical continuous benchmarking]: /docs/guides/track-benchmarks/#statistical-continuous-benchmarking
 [bencher run]: /docs/concepts/bencher-run/
 [project option]: /docs/concepts/bencher-run/#--project-project
-[key option]: /docs/concepts/bencher-run/#--key-key
 [branch option]: /docs/concepts/branches/#--branch-branch
+[hash option]: /docs/concepts/branches/#--hash-hash
 [testbed option]: /docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric

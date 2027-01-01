@@ -19,24 +19,22 @@ Para limpiar la rama de PR después de que su PR esté cerrado, puedes crear un 
 5. Ejecutar en eventos `pull_request` si y solo si la solicitud de extracción es del mismo repositorio.
    ⚠️ ¡NO ELIMINES ESTA LÍNEA!
    Para manejar PRs de Forks, consulta [Solicitudes de Extracción desde Forks][pull requests from forks] a continuación.
-   (ej: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. Establecer el tipo de máquina en la que el trabajo se ejecutará.
+   También omite la rama predeterminada, porque esa Rama debe conservarse.
+   (ej: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. Establece los permisos a `write` para `id-token`, con el que la CLI de Bencher inicia sesión.
+   (ej: `permissions: id-token: write`)
+7. Establecer el tipo de máquina en la que el trabajo se ejecutará.
    Consulta la [documentación de GitHub Actions `runs-on`][github actions runs-on]
    para una visión completa.
    (ej: `runs-on: ubuntu-latest`)
-7. Haz checkout del código fuente del repositorio.
-   (ej: `uses: actions/checkout@v6`)
 8. Instala el CLI de Bencher usando [la Acción de GitHub][bencher cli github action].
    (ej: `uses: bencherdev/bencher@main`)
-9.  Utiliza el subcomando `bencher archive` del CLI para archivar la rama PR.
+9. Utiliza el subcomando `bencher archive` del CLI para archivar la rama PR.
    (ej: `bencher archive`)
 10. Configura la opción `--project` al identificador del Proyecto.
     Consulta [la documentación de `--project`][project option] para más detalles.
     (ej: `--project project-abc4567-wxyz123456789`)
-11. Configura la opción `--key` al secreto de **Repository** `BENCHER_API_KEY`.
-    Consulta [la documentación de `--key`][key option] para más detalles.
-    (ej: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Configura la opción `--branch` al nombre de la rama PR
+11. Configura la opción `--branch` al nombre de la rama PR
     usando [la variable de entorno predeterminada `GITHUB_HEAD_REF` de GitHub Actions][github default environment variables].
     (ej: `--branch "$GITHUB_HEAD_REF"`)
 
@@ -48,6 +46,5 @@ Para limpiar la rama de PR después de que su PR esté cerrado, puedes crear un 
 [github default environment variables]: https://docs.github.com/es/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 
 [project option]: /es/docs/concepts/bencher-run/#--project-project
-[key option]: /es/docs/concepts/bencher-run/#--key-key
 
 [pull requests from forks]: #pull-requests-desde-forks

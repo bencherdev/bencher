@@ -16,7 +16,6 @@ import { CRITERION, HARNESSES } from "./harnesses";
 import { type Server, installCommand, serverOf } from "./prompt";
 import type { SetupSteps } from "./query";
 import { STATES } from "./states";
-import { STORE_KEY } from "./steps";
 
 const handServer = (server: Server) => ({
 	api: server.api,
@@ -67,6 +66,14 @@ const OTHER: Facts = {
 };
 const WITH_KEY: Facts = { link: "not linked", key: "created" };
 const SELF_HOSTED: Given = { server: OWN, bareMetal: OWN_METAL };
+const NO_RUNNER: Given = { server: OWN, bareMetal: undefined };
+const LATE: Facts = {
+	base: "done",
+	check: "done",
+	key: "used",
+	link: "just linked",
+	change: "drop_key",
+};
 
 /** Each kind of setup, whose commands and files have a file of their own in `hand/`. */
 const KINDS: Record<string, { facts: Facts; given?: Given }> = {
@@ -74,10 +81,15 @@ const KINDS: Record<string, { facts: Facts; given?: Given }> = {
 	"github-not-linked": { facts: { link: "not linked" } },
 	"github-key": { facts: WITH_KEY },
 	"github-fork": { facts: { link: "needs push", push: false } },
+	"github-fork-key": {
+		facts: { ...WITH_KEY, link: undefined, push: false },
+	},
 	"github-unknown-branch": { facts: { default_branch: undefined } },
-	"github-no-runner": {
-		facts: WITH_KEY,
-		given: { server: OWN, bareMetal: undefined },
+	"github-no-runner": { facts: {}, given: NO_RUNNER },
+	"github-key-no-runner": { facts: WITH_KEY, given: NO_RUNNER },
+	"github-fork-no-runner": {
+		facts: { link: undefined, push: false },
+		given: NO_RUNNER,
 	},
 	"self-hosted": { facts: { link: undefined }, given: SELF_HOSTED },
 	"self-hosted-key": {
@@ -91,25 +103,15 @@ const KINDS: Record<string, { facts: Facts; given?: Given }> = {
 	},
 	"gitlab-no-runner": {
 		facts: { ...GITLAB, key: "created" },
-		given: { server: OWN, bareMetal: undefined },
+		given: NO_RUNNER,
 	},
 	other: { facts: OTHER },
-	"other-no-runner": {
-		facts: OTHER,
-		given: { server: OWN, bareMetal: undefined },
-	},
+	"other-no-runner": { facts: OTHER, given: NO_RUNNER },
 	"late-detach": {
 		facts: { base: "done", check: "done", change: "detach" },
 	},
-	"late-drop-key": {
-		facts: {
-			base: "done",
-			check: "done",
-			key: "used",
-			link: "just linked",
-			change: "drop_key",
-		},
-	},
+	"late-drop-key": { facts: LATE },
+	"late-drop-key-no-runner": { facts: LATE, given: NO_RUNNER },
 };
 
 describe("each kind of setup", () => {
@@ -331,19 +333,99 @@ test("nothing is pushed or run after a sign-in that failed", () => {
 	expect(count).toBeGreaterThan(10);
 });
 
-// Kills a file that gives the repository's own code a token of GitHub's.
-test("a workflow with a token of GitHub's runs the repository's code in Docker alone", () => {
+/** The jobs of a workflow. */
+const jobsIn = (text: string) =>
+	text.split(/^jobs:\n/m)[1]?.split(/^(?= {2}[\w-]+:$)/m) ?? [];
+
+// Kills a file that gives the repository's own code a token of GitHub's, and one whose job has
+// 2 credentials or none.
+test("a job with a token of GitHub's runs none of the repository's code outside of Docker", () => {
 	let count = 0;
-	for (const { facts, given } of Object.values(KINDS)) {
+	for (const [name, { facts, given }] of Object.entries(KINDS)) {
 		for (const { title, text } of handOf(facts, given)) {
-			if (title.endsWith(".yml") && text.includes("id-token: write")) {
-				count += 1;
-				expect(text).not.toMatch(/cargo|secrets\.BENCHER_API_KEY/);
-				expect(text).toMatch(/--image '\S+ [^']+'/);
+			for (const job of title.startsWith(".github/") ? jobsIn(text) : []) {
+				const signsIn = job.includes("id-token: write");
+				expect(
+					[signsIn, job.includes("secrets.BENCHER_API_KEY")].filter(Boolean),
+					`${name}: ${title}`,
+				).toHaveLength(/\bbencher run\b/.test(job) ? 1 : 0);
+				if (signsIn) {
+					count += 1;
+					expect(job, name).not.toMatch(
+						/cargo|npm|uses: (?!actions\/|bencher)/,
+					);
+				}
 			}
 		}
 	}
-	expect(count).toBeGreaterThan(4);
+	expect(count).toBeGreaterThan(12);
+});
+
+describe("the Bencher skill's files", () => {
+	/** The files that an agent writes for a setup, as the skill has them. */
+	const inSkill = (file: string) => {
+		const text = readFileSync(
+			new URL(
+				`../../../../../plugins/bencher/skills/bencher/${file}.md`,
+				import.meta.url,
+			),
+			"utf8",
+		);
+		return new Map(
+			[...text.matchAll(/^```yaml title="([^"]+)"\n([\s\S]*?)^```$/gm)].map(
+				([, title = "", code = ""]) => [title, code],
+			),
+		);
+	};
+	/** The same files by hand, for the example project of the skill, with its own Dockerfile, and with no comment. */
+	const byHand = (facts: Facts) => {
+		const setup = setupOf(facts);
+		const kind = kindOf(setup, {
+			server: CLOUD,
+			project: "my-project",
+			bareMetal: CLOUD_METAL,
+		});
+		return filesOf(kind).map(({ path, text }) => ({
+			path,
+			text: `${text}\n`
+				.replaceAll("docker build ", "docker build --file bencher.Dockerfile ")
+				.replaceAll(`'\${{ secrets.GITHUB_TOKEN }}'`, "<token>")
+				.replace(/^ *# (?!DO NOT REMOVE).*\n/gm, ""),
+		}));
+	};
+
+	// Kills a workflow of an agent that differs from that of a person who does the same setup.
+	test("the 2 workflows of setup.md are those of By hand", () => {
+		const files = inSkill("setup");
+		const waits: Facts = { link: "not linked" };
+		const hand = byHand(waits);
+		expect(hand.map(({ path }) => path)).toEqual([BASE, PULL]);
+		for (const { path, text } of hand) {
+			expect(files.get(path), path).toBe(text);
+		}
+		// What the step says for a setup whose jobs detach.
+		for (const { path, text } of byHand({})) {
+			const detached = files
+				.get(path)
+				?.replace(/^ +(?:checks|pull-requests): write\n/gm, "")
+				.replace(/^ +--error-on-alert \\\n/gm, "")
+				.replace(
+					/^( +)--image .*\n/gm,
+					(line, indent) => `${line}${indent}--detach \\\n`,
+				);
+			expect(detached, path).toBe(text);
+		}
+	});
+
+	test("the file of setup-gitlab.md is that of By hand, with the key in its variable", () => {
+		const [file, ...others] = byHand({ ...GITLAB, key: "created" });
+		expect(others).toEqual([]);
+		expect(inSkill("setup-gitlab").get(file?.path ?? "")).toBe(
+			file?.text
+				.replace(/^ +--key "\$BENCHER_API_KEY" \\\n/gm, "")
+				.replace(' --key "$BENCHER_API_KEY"', ""),
+		);
+	});
 });
 
 describe("how CI signs in", () => {
@@ -487,39 +569,33 @@ describe("the blocks of each state", () => {
 		expect(titles({ ...facts, base: "running" })).toEqual([]);
 	});
 
-	// Kills an image for a server that runs none, and a command that deletes the
-	// key of the only workflows there are.
-	test("with no runner there is no image, no baseline, and no change to drop the key", () => {
-		const given: Given = { server: OWN, bareMetal: undefined };
+	// Kills an image for a server that runs none, a key for a CI that signs in without one, and
+	// a repository on a CI runner that keeps the key after its CI access came.
+	test("with no runner there is no image and no baseline, and the change drops the key", () => {
 		const files = [
 			".github/workflows/base_benchmarks.yml",
 			".github/workflows/pr_benchmarks.yml",
 		];
-		expect(titles(WITH_KEY, given)).toEqual([...files, "Pull request"]);
-		// The files need a key, and a setup whose CI has access has no step for one.
-		expect(titles({}, given)).toEqual(["Secret", ...files, "Pull request"]);
-		expect(textOf(handOf({}, given), "Secret")).toBe(STORE_KEY.github);
-		// Kills a second key for a setup whose own is live, and a secret asked for
-		// again once CI has used it.
-		const needs = (facts: Facts) =>
-			handOf(facts, given)
-				.filter(({ title }) => title === "Secret")
-				.map(({ needsKey }) => needsKey);
-		expect(needs({})).toEqual([true]);
-		expect(needs({ key: "replaced" })).toEqual([false]);
-		expect(needs({ key: "used" })).toEqual([]);
-		expect(needs({ key: "replaced", push: false })).toEqual([false]);
-		const late: Facts = {
-			base: "done",
-			check: "done",
-			key: "used",
-			link: "just linked",
-		};
-		for (const change of ["drop_key", "detach", undefined] as const) {
-			expect(titles({ ...late, change }, given)).toEqual([]);
-			const before: Facts = { ...late, check: "todo", pull: "waiting", change };
-			expect(titles(before, given)).toEqual(["Next pull request"]);
+		for (const facts of [WITH_KEY, {}, { key: "replaced" }] satisfies Facts[]) {
+			expect(titles(facts, NO_RUNNER).slice(0, 3)).toEqual([
+				...files,
+				"Pull request",
+			]);
 		}
+		expect(titles(LATE, NO_RUNNER)).toEqual([
+			"After #42 is merged",
+			...files,
+			"Pull request",
+			"After this one is merged",
+		]);
+		for (const file of files) {
+			const text = textOf(handOf(LATE, NO_RUNNER), file);
+			expect(text).not.toContain("BENCHER_API_KEY");
+			expect(jobsIn(text)).toHaveLength(2);
+		}
+		expect(titles({ ...LATE, change: undefined }, NO_RUNNER)).toEqual([
+			"After the merge",
+		]);
 	});
 
 	// Kills a way on for a setup that is over: a merge, or 1 more pull request.
@@ -528,9 +604,12 @@ describe("the blocks of each state", () => {
 		for (const base of ["just done", "after the merge"] as const) {
 			const facts: Facts = { ...WITH_KEY, base, check: "done" };
 			expect(titles(facts, given), base).toEqual([]);
-			expect(titles({ ...facts, key: "used", link: "linked" }), base).toEqual([
-				"After the merge",
-			]);
+			for (const each of [given, {}]) {
+				expect(
+					titles({ ...facts, key: "used", link: "linked" }, each),
+					base,
+				).toEqual(["After the merge"]);
+			}
 		}
 	});
 
@@ -722,13 +801,15 @@ ${open}`;
 		}
 	});
 
-	// Kills a person who works from a fork and is sent in a circle: the jobs of a
-	// fork's pull request never run, and GitHub refuses what needs push access.
+	// Kills a person who works from a fork and is sent in a circle, whose next pull request
+	// has no workflow that runs for a fork, and what GitHub refuses without push access.
 	test("without push access, what needs it is somebody else's, and the rest comes from the fork", () => {
-		const given: Given = { server: OWN, bareMetal: undefined };
+		const given = NO_RUNNER;
 		const files = [
 			".github/workflows/base_benchmarks.yml",
 			".github/workflows/pr_benchmarks.yml",
+			".github/workflows/fork_pr_benchmarks_run.yml",
+			".github/workflows/fork_pr_benchmarks_track.yml",
 		];
 		const fork: Facts = {
 			link: undefined,
@@ -742,24 +823,50 @@ ${open}`;
 			needsPush: true,
 		});
 		const start = handOf(fork, given);
-		expect(start[0]).toEqual({
-			...theirs("Secret", "BENCHER_API_KEY"),
-			needsKey: true,
-		});
-		// The jobs of its pull request do not run, so the next one is checked.
-		const NEXT = { ...theirs("Next pull request"), isForAll: true };
-		expect(start.at(-1)).toEqual(NEXT);
-		expect(start.slice(1, -1).map(({ title }) => title)).toEqual([
+		expect(start.slice(0, -1).map(({ title }) => title)).toEqual([
 			...files,
 			"Pull request",
 		]);
+		expect(textOf(start, "Pull request")).toContain(
+			`\ngit add ${files.join(" ")}\n`,
+		);
+		// The workflows for a fork run once they are merged, so the next pull request is checked.
+		const NOTE = {
+			title: "Next pull request",
+			text: "The next pull request from your fork is checked.",
+			isNote: true,
+			isForAll: true,
+		};
+		expect(start.at(-1)).toEqual(NOTE);
 		expect(titles({ ...fork, key: "created" }, given)).toEqual([
 			...files,
 			"Pull request",
 			"Next pull request",
 		]);
 		// With a runner, the page does not learn of the merge.
-		expect(handOf({ ...fork, base: "done" }).at(-1)).toEqual(NEXT);
+		const onMetal = handOf({ ...fork, base: "done" });
+		expect(onMetal.at(-1)).toEqual(NOTE);
+		expect(
+			onMetal.filter(({ isFile }) => isFile).map(({ title }) => title),
+		).toEqual([
+			...IMAGE,
+			BASE,
+			PULL,
+			".github/workflows/fork_pr_bare_metal_build.yml",
+			".github/workflows/fork_pr_bare_metal_track.yml",
+		]);
+		// Kills a workflow for forks that somebody who can push does not need.
+		for (const push of [true, undefined]) {
+			for (const each of [given, {}]) {
+				expect(titles({ ...fork, push }, each).join()).not.toContain("fork_");
+			}
+		}
+		// Kills a pull request of the repository's own that is measured 2 times.
+		expect(
+			textOf(start, ".github/workflows/fork_pr_benchmarks_run.yml"),
+		).toContain(
+			"    name: Run Fork PR Benchmarks\n    if: github.event.pull_request.head.repo.full_name != github.repository\n",
+		);
 		// Another person's has failed, whose next commit is checked.
 		expect(titles({ ...fork, base: "done", pull: "failed" })).not.toContain(
 			"Next pull request",
@@ -767,7 +874,17 @@ ${open}`;
 		// Its merge made the baseline, and a link changes nothing for the fork.
 		for (const link of [undefined, "needs push", "linked"] as const) {
 			expect(handOf({ ...fork, link, base: "just done" }, given)).toEqual([
-				NEXT,
+				{
+					title: "Next pull request",
+					text: `git switch main
+git pull --ff-only
+git switch --create bencher-check-3f1c2ab
+git commit --allow-empty --message "Check the benchmarks"
+gh repo fork --remote
+git push --set-upstream origin bencher-check-3f1c2ab
+gh pr create --fill`,
+					isForAll: true,
+				},
 			]);
 		}
 		// The job of the base branch failed, and a fix can come from the fork.
@@ -802,6 +919,12 @@ ${open}`;
 				isForAll: true,
 			},
 		]);
+		// The jobs of the docs on GitLab leave a fork out.
+		const lab: Facts = { ...GITLAB, key: "created", push: false };
+		expect(handOf(lab).at(-1)).toEqual({
+			...theirs("Next merge request"),
+			isForAll: true,
+		});
 		// Nobody knows whether this person can push, as on GitLab.
 		expect(titles({ link: undefined, base: "just done" }, given)).toEqual([
 			"Next pull request",

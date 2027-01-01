@@ -1,6 +1,10 @@
 import baseFile from "../../chunks/docs-how-to/github-actions/base-branch-code.mdx?raw";
 import baseImageFile from "../../chunks/docs-how-to/github-actions/base-branch-on-bare-metal-code.mdx?raw";
 import pullFile from "../../chunks/docs-how-to/github-actions/pull-requests-code.mdx?raw";
+import forkBuildFile from "../../chunks/docs-how-to/github-actions/pull-requests-fork-bare-metal-build-code.mdx?raw";
+import forkImageFile from "../../chunks/docs-how-to/github-actions/pull-requests-fork-bare-metal-track-code.mdx?raw";
+import forkRunFile from "../../chunks/docs-how-to/github-actions/pull-requests-fork-run-code.mdx?raw";
+import forkTrackFile from "../../chunks/docs-how-to/github-actions/pull-requests-fork-track-code.mdx?raw";
 import pullImageFile from "../../chunks/docs-how-to/github-actions/pull-requests-on-bare-metal-submit-code.mdx?raw";
 import mergeFile from "../../chunks/docs-how-to/gitlab-ci-cd/merge-requests-code.mdx?raw";
 import targetFile from "../../chunks/docs-how-to/gitlab-ci-cd/target-branch-code.mdx?raw";
@@ -8,9 +12,8 @@ import dockerFile from "../../chunks/docs-explanation/images/small-dockerfile.md
 import type { JsonSetupBareMetal } from "../../types/bencher";
 import type { SetupSteps } from "./query";
 
-// The page has these too, in a module that would leave its file if this one shared it.
+// The page has this too, in a module that would leave its file if this one shared it.
 const KEY_NAME = "BENCHER_API_KEY";
-const STORE_KEY = `gh secret set ${KEY_NAME}`;
 
 /** What a person copies: commands for their terminal, or a file whose title is its path. */
 export interface HandBlock {
@@ -23,8 +26,6 @@ export interface HandBlock {
 	needsPush?: boolean;
 	/** Whether its text only says something, and is nothing to copy. */
 	isNote?: boolean;
-	/** Whether it stores a key that the person makes in Settings first. */
-	needsKey?: boolean;
 }
 
 export interface HandServer {
@@ -81,6 +82,10 @@ const BASE = sampleOf(baseFile);
 const PULL = sampleOf(pullFile);
 const BASE_IMAGE = sampleOf(baseImageFile);
 const PULL_IMAGE = sampleOf(pullImageFile);
+const FORK_RUN = sampleOf(forkRunFile);
+const FORK_TRACK = sampleOf(forkTrackFile);
+const FORK_BUILD = sampleOf(forkBuildFile);
+const FORK_IMAGE = sampleOf(forkImageFile);
 const TARGET = sampleOf(targetFile);
 const MERGE = sampleOf(mergeFile);
 const DOCKERFILE = sampleOf(dockerFile);
@@ -118,72 +123,38 @@ const dockerLogin = (kind: Kind, key: string | undefined) =>
 		...hostFlag(kind),
 		...(key === undefined ? [] : [`--key ${key}`]),
 	].join(" ");
-/** The project and the server, after the run's own indent. */
-const projectChange = (kind: Kind, indent: string): Change => [
+/** The project, the server, and a key if there is one, after the run's own indent. */
+const projectChange = (kind: Kind, indent: string, key?: string): Change => [
 	`${indent}--project ${SLUG} \\\n`,
-	[`--project ${kind.project}`, ...hostFlag(kind)]
+	[
+		`--project ${kind.project}`,
+		...hostFlag(kind),
+		...(key === undefined ? [] : [`--key ${key}`]),
+	]
 		.map((flag) => `${indent}${flag} \\\n`)
 		.join(""),
 ];
 
-/** A workflow of GitHub Actions that runs the image of each commit on bare metal. */
-const imageWorkflow = (
-	sample: Sample,
-	kind: Kind & { bareMetal: JsonSetupBareMetal },
-): Sample => {
-	const { bareMetal, detaches, project, usesKey } = kind;
-	const isPull = sample === PULL_IMAGE;
-	const permissions = [
-		"contents: read",
-		...(usesKey ? [] : ["id-token: write"]),
-		...(detaches ? [] : ["checks: write"]),
-		...(detaches || !isPull ? [] : ["pull-requests: write"]),
-	];
-	const changes: Change[] = [
-		[
-			`echo ${KEY} | docker login ${REGISTRY} \\\n${RUN}--username ${SLUG} \\\n${RUN}--password-stdin`,
-			dockerLogin(kind, usesKey ? KEY : undefined),
-		],
-		[
-			"      contents: read\n",
-			permissions.map((permission) => `      ${permission}\n`).join(""),
-		],
-		projectChange(kind, RUN),
-	];
-	if (isPull) {
-		changes.push([
-			"      # Use your own Project's slug in all 4 places, whatever its form, such as `my-project`.\n",
-			"",
-		]);
-	} else {
-		changes.push(...baseChanges(kind));
-	}
-	if (!usesKey) {
-		changes.push([`${RUN}--key ${KEY} \\\n`, ""]);
-	}
-	if (!detaches) {
-		changes.push([
-			`${RUN}--detach \\\n`,
-			isPull ? `${RUN}--error-on-alert \\\n` : "",
-		]);
-	}
-	if (isPull && !detaches) {
-		changes.push([
-			"      # A detached run still needs `--github-actions`: without it, Bencher posts\n      # no GitHub Check and no comment.\n",
-			"",
-		]);
-	}
-	return {
-		path: sample.path,
-		text: edit(sample.text, [
-			...changes,
-			[`${REGISTRY}/`, `${bareMetal.registry}/`],
-			[SLUG, project],
-		]),
-	};
-};
 /** The indent of a command in a workflow. */
 const RUN = " ".repeat(10);
+
+/** What a job that waits for its results posts itself, and Bencher posts for one that does not. */
+const waitChanges = (sample: Sample): Change[] => {
+	const token = "      id-token: write\n";
+	const checks = `${token}      checks: write\n`;
+	const waits: Change = [`${RUN}--detach \\\n`, ""];
+	return sample === PULL_IMAGE
+		? [
+				waits,
+				[token, `${checks}      pull-requests: write\n`],
+				[`${RUN}--adapter `, `${RUN}--error-on-alert \\\n${RUN}--adapter `],
+				[
+					"      # A detached run still needs `--github-actions`: without it, Bencher posts\n      # no GitHub Check and no comment.\n",
+					"",
+				],
+			]
+		: [waits, [token, checks]];
+};
 
 /** The branch of a workflow for each push to it. */
 const baseChanges = (kind: Kind): Change[] => [
@@ -192,23 +163,70 @@ const baseChanges = (kind: Kind): Change[] => [
 ];
 
 /**
- * The docs' 2 jobs of a workflow, of which one runs the benchmarks and the other
- * sends the results. Here that one signs in with a key, and not with GitHub's token.
+ * A workflow of the docs for this setup. In the docs, the job that sends the
+ * results signs in with GitHub's own token. One with the setup's key gets that
+ * in its place.
  */
-const jobWorkflow = (sample: Sample, kind: Kind): Sample => {
-	const [project, own] = projectChange(kind, RUN);
-	return {
-		path: sample.path,
-		text: edit(sample.text, [
-			[project, `${own}${RUN}--key ${KEY} \\\n`],
-			["      id-token: write\n", ""],
+const workflowOf = (sample: Sample, kind: Kind): Sample => {
+	const { bareMetal, detaches, project, usesKey } = kind;
+	const key = usesKey ? KEY : undefined;
+	const changes = [projectChange(kind, RUN, key)];
+	if (sample === BASE || sample === BASE_IMAGE) {
+		changes.push(...baseChanges(kind));
+	}
+	if (!detaches && (sample === BASE_IMAGE || sample === PULL_IMAGE)) {
+		changes.push(...waitChanges(sample));
+	}
+	if (usesKey) {
+		changes.push(["      id-token: write\n", ""]);
+		if (sample === BASE || sample === PULL) {
+			changes.push([SIGNS_IN, ""]);
+		}
+	}
+	if (sample === PULL_IMAGE) {
+		changes.push([OWN_SLUG, ""]);
+	}
+	if (bareMetal) {
+		changes.push(
 			[
-				"    # `id-token: write` signs this job in to Bencher, so it runs none of your code.\n",
-				"",
+				`${RUN}bencher auth docker --project ${SLUG}\n`,
+				`${RUN}${dockerLogin(kind, key)}\n`,
 			],
-			...(sample === BASE ? baseChanges(kind) : []),
-		]),
-	};
+			[`${REGISTRY}/`, `${bareMetal.registry}/`],
+			[SLUG, project],
+		);
+	}
+	return { path: sample.path, text: edit(sample.text, changes) };
+};
+const OWN_SLUG =
+	"      # Use your own Project's slug in all 4 places, whatever its form, such as `my-project`.\n";
+const SIGNS_IN =
+	"    # `id-token: write` signs this job in to Bencher, so it runs none of your code.\n";
+
+/**
+ * The 2 workflows for the pull requests from forks. The first one runs in the
+ * fork's own pull request with nothing of the setup, and only for a fork: the
+ * repository's own pull requests have a workflow.
+ */
+const forkFiles = (kind: Kind): Sample[] => {
+	const [run, track] = kind.bareMetal
+		? [FORK_BUILD, FORK_IMAGE]
+		: [FORK_RUN, FORK_TRACK];
+	const name = "    name: Run Fork PR Benchmarks\n";
+	return [
+		run === FORK_RUN
+			? {
+					...run,
+					text: edit(run.text, [
+						[
+							name,
+							`${name}    if: github.event.pull_request.head.repo.full_name != github.repository\n`,
+						],
+					]),
+				}
+			: run,
+		workflowOf(track, kind),
+	];
 };
 
 /** How the docs' jobs of GitLab install the CLI. */
@@ -277,14 +295,15 @@ ${edit(MERGE.text, [
 };
 /** The files of the repository's CI. Nobody knows those of a host that is neither GitHub nor GitLab. */
 export const filesOf = (kind: Kind): Sample[] => {
-	const { bareMetal } = kind;
+	const { bareMetal, pushes } = kind;
 	switch (kind.provider) {
 		case "github":
-			return bareMetal
-				? [BASE_IMAGE, PULL_IMAGE].map((sample) =>
-						imageWorkflow(sample, { ...kind, bareMetal }),
-					)
-				: [BASE, PULL].map((sample) => jobWorkflow(sample, kind));
+			return [
+				...(bareMetal ? [BASE_IMAGE, PULL_IMAGE] : [BASE, PULL]).map((sample) =>
+					workflowOf(sample, kind),
+				),
+				...(pushes ? [] : forkFiles(kind)),
+			];
 		case "gitlab":
 			return [gitlabFile(kind)];
 		case "other":
@@ -447,24 +466,6 @@ export const kindOf = (
 	detaches: setup.ci.job === "detach",
 });
 
-/** Whether the files need a key that the setup has no step for, since its CI could sign in without one. */
-const needsOwnKey = ({ bareMetal, provider, usesKey }: Kind) =>
-	bareMetal === undefined && provider === "github" && !usesKey;
-/** What stores that key. The setup's own takes its place while it is live, and nobody needs to store one that CI has used. */
-const secretOf = ({ key, steps }: SetupSteps, { pushes }: Kind): HandBlock[] =>
-	key !== undefined &&
-	steps.some(({ step, reason }) => step === "key" && reason === undefined)
-		? []
-		: [
-				{
-					title: "Secret",
-					...(pushes
-						? { text: STORE_KEY }
-						: { text: KEY_NAME, needsPush: true }),
-					needsKey: key === undefined,
-				},
-			];
-
 type Step = SetupSteps["steps"][number];
 const isAfter = (step: Step | undefined, other: Step | undefined) =>
 	step?.time !== undefined &&
@@ -556,9 +557,6 @@ export const blocksOf = (setup: SetupSteps, kind: Kind): HandBlock[] => {
 	}
 	if (left.setup) {
 		const added = paths([...image, ...files]);
-		if (needsOwnKey(kind)) {
-			blocks.push(...secretOf(setup, kind));
-		}
 		blocks.push(...jobs, {
 			title: request,
 			text: left.isPushed
@@ -575,8 +573,7 @@ export const blocksOf = (setup: SetupSteps, kind: Kind): HandBlock[] => {
 			isForAll: true,
 		});
 	}
-	// A server with no runner has only workflows that need the key.
-	const change = isPullDone && bareMetal ? setup.change : undefined;
+	const change = isPullDone ? setup.change : undefined;
 	const later = change ? LATE[change] : left.fix ? FIX : undefined;
 	if (later) {
 		// A fix is of the commit whose job failed, also when nobody saw the pull request that brought it.
@@ -596,25 +593,34 @@ export const blocksOf = (setup: SetupSteps, kind: Kind): HandBlock[] => {
 			},
 		);
 	}
-	// The jobs of a fork's pull request do not run, so the next one is checked.
+	// On GitHub, the workflows for a fork's pull request run once they are on the base branch.
+	const checksForks = pushes || provider === "github";
 	const isFromFork = !pushes && left.setup && !left.isPushed;
-	if ((left.next && !later) || isFromFork) {
+	const next = `Next ${request.toLowerCase()}`;
+	if (left.next && !later && checksForks) {
 		const branch = branchAfter(NEXT.branch, number ?? base);
 		blocks.push({
-			title: `Next ${request.toLowerCase()}`,
-			...(pushes
-				? {
-						text: `${switchTo(kind)}
+			title: next,
+			text: `${switchTo(kind)}
 git switch --create ${branch}
 git commit --allow-empty --message "${NEXT.message}"
 ${push(kind, branch)}`,
+			isForAll: true,
+		});
+	} else if ((left.next && !later) || isFromFork) {
+		blocks.push({
+			title: next,
+			...(checksForks
+				? {
+						text: "The next pull request from your fork is checked.",
+						isNote: true,
 					}
 				: { text: "", needsPush: true }),
 			isForAll: true,
 		});
 	}
 	// A pull request that runs still has the workflows with the key.
-	if (bareMetal && isKeyLeft(setup) && !isPullRunning) {
+	if (isKeyLeft(setup) && !isPullRunning) {
 		// The pull request that removed the key can be a later one than the setup's.
 		const it = later
 			? "this one is merged"

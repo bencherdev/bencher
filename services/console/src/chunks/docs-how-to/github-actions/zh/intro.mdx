@@ -28,13 +28,14 @@
 
 - 您的 Bencher Self-Hosted 服务器无法访问 GitHub，或者其 [`console.url`][console url] 是本地地址
 - 同一个作业必须既运行您的代码又发送结果，例如使用 [`--build-time`][build time option] 时
-- 您的工作流在 `pull_request_target` 或 `issue_comment` 上运行（Bencher 会拒绝其令牌），并且只有您信任的人才能启动它
+- 您的工作流在 `pull_request_target` 或 `issue_comment` 上运行（Bencher 会拒绝其令牌），只有您信任的人才能启动它，并且它从不运行来自 fork 的代码
 - 您的仓库是私有的，并且您机器上的 GitHub CLI 和 Bencher 的 GitHub App 目前都还无法让 Bencher 看到该仓库
 
 对于 fork，请改用[来自 fork 的拉取请求][fork pull requests]，无需密钥。
 
 将该密钥设置为名为 `BENCHER_API_KEY` 的**仓库**密钥，位置在 `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`。
 然后将 `--key '${{ secrets.BENCHER_API_KEY }}'` 添加到每个 `bencher` 命令。
+`bencher auth docker` 需要 CLI `v0.6.25` 或更高版本。使用更旧的 CLI 时，请改用 `echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev --username project-abc4567-wxyz123456789 --password-stdin`。
 API 密钥始终优先于 CI 访问权限，因此已有 API 密钥的工作流不会改变。
 
 [github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect

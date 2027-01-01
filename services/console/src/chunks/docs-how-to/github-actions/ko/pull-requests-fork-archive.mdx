@@ -20,8 +20,8 @@ PR이 종료된 후 포크 PR 브랜치를 정리하려면,
    (예: `on: schedule: - cron: "17 4 * * *"`)
 4. GitHub Actions `job`을 생성합니다.
    (예: `jobs: archive_fork_pr_branches`)
-5. 열린 풀 리퀘스트를 나열할 수 있도록 `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `pull-requests`에 `read`를 부여합니다.
-   (예: `permissions: pull-requests: read`)
+5. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여, 열린 풀 리퀘스트를 나열할 수 있도록 `pull-requests`에 `read`를, Bencher CLI가 로그인하는 데 쓰는 `id-token`에 `write`를 부여합니다.
+   (예: `permissions: id-token: write pull-requests: read`)
 6. 작업이 실행될 머신 유형을 설정하십시오.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하십시오.
    (예: `runs-on: ubuntu-latest`)
@@ -40,10 +40,7 @@ PR이 종료된 후 포크 PR 브랜치를 정리하려면,
 12. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
     자세한 사항은 [ `--project` 문서][project option]를 참조하십시오.
     (예: `--project project-abc4567-wxyz123456789`)
-13. `--key` 옵션을 `BENCHER_API_KEY` **저장소** 시크릿으로 설정합니다.
-    자세한 사항은 [ `--key` 문서][key option]를 참조하십시오.
-    (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-14. `--branch` 옵션을 브랜치 이름으로 설정합니다.
+13. `--branch` 옵션을 브랜치 이름으로 설정합니다.
     (예: `--branch "$branch"`)
 
 [github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
@@ -53,4 +50,3 @@ PR이 종료된 후 포크 PR 브랜치를 정리하려면,
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
-[key option]: /ko/docs/concepts/bencher-run/#--key-key

@@ -18,8 +18,9 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
    （例如：`on: schedule: - cron: "17 4 * * *"`）
 4. 创建一个 GitHub Actions `job`。
    （例如：`jobs: archive_fork_pr_branches`）
-5. 将 [`GITHUB_TOKEN` 的权限][github token permissions] 设置为 `read` 以用于 `pull-requests`，以便列出打开的拉取请求。
-   （例如：`permissions: pull-requests: read`）
+5. 将 [`GITHUB_TOKEN` 的权限][github token permissions] 设置为 `read` 以用于 `pull-requests`，以便列出打开的拉取请求，
+   并设置为 `write` 以用于 `id-token`，它让 Bencher CLI 登录。
+   （例如：`permissions: id-token: write pull-requests: read`）
 6. 设置作业运行的机器类型。
    查看 [GitHub Actions `runs-on` 文档][github actions runs-on] 以获取完整概览。
    （例如：`runs-on: ubuntu-latest`）
@@ -38,10 +39,7 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
 12. 设置 `--project` 选项为项目简码。
     查看[`--project` 文档][project option] 以获取更多详情。
     （例如：`--project project-abc4567-wxyz123456789`）
-13. 设置 `--key` 选项为 `BENCHER_API_KEY` **Repository** 密钥。
-    查看[`--key` 文档][key option] 以获取更多详情。
-    （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
-14. 将 `--branch` 选项设置为该分支的名称。
+13. 将 `--branch` 选项设置为该分支的名称。
     （例如：`--branch "$branch"`）
 
 [github actions on]: https://docs.github.com/zh/actions/using-workflows/workflow-syntax-for-github-actions#on
@@ -51,4 +49,3 @@ import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx"
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
-[key option]: /zh/docs/concepts/bencher-run/#--key-key

@@ -1,0 +1,229 @@
+##### 1 · .github/workflows/base_benchmarks.yml
+name: Base Branch Benchmarks with Bencher
+
+on:
+  push:
+    branches: main
+
+jobs:
+  run_base_benchmarks:
+    name: Run Base Branch Benchmarks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_base_benchmarks:
+    name: Track Base Branch Benchmarks with Bencher
+    needs: run_base_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Finds a step after the merge. It never fails this job.
+      - name: Track base branch benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --host https://api.bencher.acme.dev \
+          --branch main \
+          --hash '${{ github.sha }}' \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
+          --threshold-upper-boundary 0.05 \
+          --threshold-significance 0.001 \
+          --adapter rust_criterion \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --file benchmark_results.txt
+
+##### 2 · .github/workflows/pr_benchmarks.yml
+name: PR Benchmarks with Bencher
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  run_pr_benchmarks:
+    name: Run PR Benchmarks
+    # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the benchmarks
+        run: cargo bench > benchmark_results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark_results.txt
+          if-no-files-found: error
+
+  track_pr_benchmarks:
+    name: Track PR Benchmarks with Bencher
+    needs: run_pr_benchmarks
+    # `id-token: write` signs this job in to Bencher, so it runs none of your code.
+    permissions:
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-results
+      - uses: bencherdev/bencher@main
+      # Alerts at 0.20: this runner is shared. On Bare Metal, use 0.05.
+      - name: Track PR Benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --host https://api.bencher.acme.dev \
+          --branch "$GITHUB_HEAD_REF" \
+          --hash '${{ github.event.pull_request.head.sha }}' \
+          --start-point "$GITHUB_BASE_REF" \
+          --start-point-hash '${{ github.event.pull_request.base.sha }}' \
+          --start-point-reset \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.20 \
+          --error-on-alert \
+          --adapter rust_criterion \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --file benchmark_results.txt
+
+##### 3 · .github/workflows/fork_pr_benchmarks_run.yml
+name: Run Benchmarks
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  benchmark_fork_pr_branch:
+    name: Run Fork PR Benchmarks
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run benchmarks
+        run: cargo bench > benchmark_results.txt
+      - name: Upload Benchmark Results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark_results.txt
+          path: ./benchmark_results.txt
+      - name: Upload GitHub Pull Request Event
+        uses: actions/upload-artifact@v4
+        with:
+          name: event.json
+          path: ${{ github.event_path }}
+
+##### 4 · .github/workflows/fork_pr_benchmarks_track.yml
+name: Track Benchmarks with Bencher
+
+on:
+  workflow_run:
+    workflows: [Run Benchmarks]
+    types: [completed]
+
+jobs:
+  track_fork_pr_branch:
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    env:
+      BENCHMARK_RESULTS: benchmark_results.txt
+      PR_EVENT: event.json
+    steps:
+      - name: Download Benchmark Results
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.BENCHMARK_RESULTS }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download PR Event
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PR_EVENT }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Export PR Event Data
+        uses: actions/github-script@v9
+        with:
+          script: |
+            let fs = require('fs');
+            let prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, {encoding: 'utf8'}));
+            let run = context.payload.workflow_run;
+            // The number is from the fork's run, so ask GitHub for the pull request's branches and commits.
+            let { data: { number, head, base } } = await github.rest.pulls.get({ ...context.repo, pull_number: prEvent.number });
+            if (head.repo?.full_name !== run.head_repository.full_name || head.ref !== run.head_branch || head.sha !== run.head_sha) {
+              core.setFailed(`Pull request #${number} is not at commit ${run.head_sha} of this run`);
+              return;
+            }
+            core.exportVariable("PR_HEAD", `fork/${run.head_branch}`);
+            core.exportVariable("PR_BASE", base.ref);
+            core.exportVariable("PR_BASE_SHA", base.sha);
+            core.exportVariable("PR_NUMBER", number);
+      - uses: bencherdev/bencher@main
+      # Alerts at 0.20: the benchmarks ran on a shared runner. On Bare Metal, use 0.05.
+      - name: Track Benchmarks with Bencher
+        run: |
+          bencher run \
+          --project widgets \
+          --host https://api.bencher.acme.dev \
+          --branch "$PR_HEAD" \
+          --hash '${{ github.event.workflow_run.head_sha }}' \
+          --start-point "$PR_BASE" \
+          --start-point-hash "$PR_BASE_SHA" \
+          --start-point-reset \
+          --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.20 \
+          --error-on-alert \
+          --adapter rust_criterion \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --ci-number "$PR_NUMBER" \
+          --file "$BENCHMARK_RESULTS"
+
+##### 5 · Pull request
+git switch --create bencher
+git add .github/workflows/base_benchmarks.yml .github/workflows/pr_benchmarks.yml .github/workflows/fork_pr_benchmarks_run.yml .github/workflows/fork_pr_benchmarks_track.yml
+git commit --message "Set up Bencher"
+gh repo fork --remote
+git push --set-upstream origin bencher
+gh pr create --fill
+
+##### 6 · Next pull request
+The next pull request from your fork is checked.

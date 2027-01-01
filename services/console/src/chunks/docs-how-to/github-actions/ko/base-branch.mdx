@@ -6,7 +6,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
 이 역사적 기준선은 풀 리퀘스트에서 성능 저하를 감지하는 데 사용될 수 있습니다.
 
 이 워크플로는 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 기본 브랜치 워크플로에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 첫 번째 작업을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 기본 브랜치 워크플로에서 가져오세요.
 
 이 실행은 기본 브랜치에 [changepoint model][changepoint detection]도 설정합니다. 이것은 어떤 풀 리퀘스트 검사도 보지 못한 단계 변화를 찾습니다.
 changepoint model에는 [BMF 버전 1][bmf versions]이 필요합니다.
@@ -24,35 +24,46 @@ changepoint를 보려면 [Changepoints 탭][changepoints tab]을 열거나 매�
 3. `main` 브랜치에 대한 `push` 이벤트에서 실행하세요.
    전체 개요는 [GitHub Actions `on` 문서][github actions on] 및 [GitHub Actions `push` 문서][github actions push]를 참조하세요.
    (예: `on: push: branches: main`)
-4. GitHub Actions `job`을 생성하세요.
-   (예: `jobs: benchmark_base_branch`)
+4. 벤치마크를 실행하는 GitHub Actions `job`을 만드세요.
+   (예: `jobs: run_base_benchmarks`)
 5. [`GITHUB_TOKEN`의 권한을 설정하십시오][github token permissions]
-   `contents`에 대해 `read`, `checks`에 대해 `write`로 설정합니다.
-   (예: `permissions: contents: read checks: write`)
+   `contents`에 대해 `read`로 설정합니다.
+   (예: `permissions: contents: read`)
 6. 작업이 실행될 머신의 유형을 설정하세요.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
 7. 기본 브랜치 소스 코드를 체크아웃하세요.
    (예: `uses: actions/checkout@v6`)
-8. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치하세요.
-   (예: `uses: bencherdev/bencher@main`)
-9. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용하여 `main` 브랜치 벤치마크를 실행하세요.
-   전체 개요는 [`bencher run` CLI 서브 커맨드][bencher run]를 참조하세요.
-   (예: `bencher run`)
-10. `--project` 옵션을 프로젝트 슬러그로 설정하세요.
+8. 벤치마크를 실행하고 결과를 파일에 저장합니다.
+   (예: `cargo bench > benchmark_results.txt`)
+9. 파일을 아티팩트로 업로드합니다.
+   (예: `uses: actions/upload-artifact@v4`)
+10. 첫 번째 작업이 끝나면 결과를 전송하는 두 번째 `job`을 만듭니다.
+    (예: `needs: run_base_benchmarks`)
+11. 권한을 Bencher CLI가 로그인하는 데 쓰는 `id-token`과 `checks`에 대해 `write`로 설정합니다.
+    이 작업은 여러분의 코드를 실행하면 안 됩니다.
+    (예: `permissions: checks: write id-token: write`)
+12. 아티팩트를 다운로드합니다.
+    (예: `uses: actions/download-artifact@v4`)
+13. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치하세요.
+    (예: `uses: bencherdev/bencher@main`)
+14. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용하여 `main` 브랜치 벤치마크를 추적하세요.
+    전체 개요는 [`bencher run` CLI 서브 커맨드][bencher run]를 참조하세요.
+    (예: `bencher run`)
+15. `--project` 옵션을 프로젝트 슬러그로 설정하세요.
     자세한 내용은 [`--project` 문서][project option]를 참조하세요.
     (예: `--project project-abc4567-wxyz123456789`)
-11. `--key` 옵션을 `BENCHER_API_KEY` **레포지토리** 비밀로 설정하세요.
-   자세한 내용은 [`--key` 문서][key option]를 참조하세요.
-   (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. `--branch` 옵션을 기본 브랜치 이름으로 설정하세요.
-   전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
-   (예: `--branch main`)
-13. `--testbed` 옵션을 테스트베드 이름으로 설정하세요.
+16. `--branch` 옵션을 기본 브랜치 이름으로 설정하세요.
+    전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
+    (예: `--branch main`)
+17. 이 작업에는 체크아웃이 없으므로 `--hash` 옵션을 푸시된 커밋으로 설정하세요.
+    전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
+    (예: `--hash '${{ github.sha }}'`)
+18. `--testbed` 옵션을 테스트베드 이름으로 설정하세요.
     이는 아마도 `runs-on`에 선택된 머신과 일치해야 합니다.
     자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
     (예: `--testbed ubuntu-latest`)
-14. `main` 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 changepoint model을 설정하세요:
+19. `main` 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 changepoint model을 설정하세요:
     1. `--threshold-measure` 옵션을 Criterion이 측정하는 기본 `latency` 측정으로 설정하세요.
     자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
     (예: `--threshold-measure latency`)
@@ -73,15 +84,15 @@ changepoint를 보려면 [Changepoints 탭][changepoints tab]을 열거나 매�
     6. `--threshold-significance` 옵션을 단계 변화의 가장 큰 p값으로 설정하세요.
     전체 개요는 [`--threshold-significance` 문서][threshold significance]를 참조하세요.
     (예: `--threshold-significance 0.001`)
-15. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정하세요.
-   다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
-   (예: `--adapter rust_criterion`)
-16. GitHub Checks 댓글로 결과를 게시하기 위해 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여 GitHub API 인증 토큰을 `--github-actions` 옵션에 설정하세요.
+20. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정하세요.
+    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+    (예: `--adapter rust_criterion`)
+21. GitHub Checks 댓글로 결과를 게시하기 위해 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여 GitHub API 인증 토큰을 `--github-actions` 옵션에 설정하세요.
     자세한 내용은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-17. 벤치마크 명령 인수를 지정하세요.
-   전체 개요는 [벤치마크 명령][command argument]를 참조하세요.
-   (예: `"cargo bench"`)
+22. `--file` 옵션을 벤치마크 결과가 있는 파일로 설정하세요.
+    전체 개요는 [벤치마크 명령][command argument]를 참조하세요.
+    (예: `--file benchmark_results.txt`)
 
 [github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/ko/webhooks/webhook-events-and-payloads#push
@@ -91,23 +102,23 @@ changepoint를 보려면 [Changepoints 탭][changepoints tab]을 열거나 매�
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /ko/docs/guides/track-benchmarks/#통계적-지속적-벤치마킹
-[changepoint test]: /ko/docs/concepts/thresholds/#changepoint
-[threshold significance]: /ko/docs/concepts/thresholds/#--threshold-significance-significance
-[changepoint detection]: /ko/docs/concepts/changepoints/
-[changepoints tab]: /ko/docs/concepts/changepoints/#changepoints-탭
-[alert digest]: /ko/docs/concepts/alert-digest/
-[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
-[move from cloned thresholds]: /ko/docs/guides/detect-changepoints/#복제한-임계값에서-옮기기
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
-[key option]: /ko/docs/concepts/bencher-run/#--key-key
 [branch option]: /ko/docs/concepts/branches/#--branch-branch
+[hash option]: /ko/docs/concepts/branches/#--hash-hash
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ko/docs/harnesses/
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[threshold significance]: /ko/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint test]: /ko/docs/concepts/thresholds/#changepoint
+[changepoint detection]: /ko/docs/concepts/changepoints/
+[changepoints tab]: /ko/docs/concepts/changepoints/#changepoints-탭
+[alert digest]: /ko/docs/concepts/alert-digest/
+[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ko/docs/guides/detect-changepoints/#복제한-임계값에서-옮기기
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

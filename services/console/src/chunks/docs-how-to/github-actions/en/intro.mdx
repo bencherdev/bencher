@@ -29,7 +29,7 @@ Use a [project API key][project api key] instead if:
 
 - your Bencher Self-Hosted server cannot reach GitHub, or its [`console.url`][console url] is a local address
 - one job has to run your code and send the results, as with [`--build-time`][build time option]
-- your workflow runs on `pull_request_target` or `issue_comment`, whose token Bencher refuses, and only people you trust can start it
+- your workflow runs on `pull_request_target` or `issue_comment`, whose token Bencher refuses, only people you trust can start it, and it never runs code from a fork
 - your repository is private, and neither the GitHub CLI on your machine nor the Bencher GitHub App can show it to Bencher yet
 
 For forks, use [Pull Requests from Forks][fork pull requests] instead, with no key.
@@ -37,6 +37,7 @@ For forks, use [Pull Requests from Forks][fork pull requests] instead, with no k
 Set the key as a **Repository** secret named `BENCHER_API_KEY`,
 under `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
 Then add `--key '${{ secrets.BENCHER_API_KEY }}'` to each `bencher` command.
+`bencher auth docker` needs the CLI `v0.6.25` or later. With an older one, use `echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev --username project-abc4567-wxyz123456789 --password-stdin` in its place.
 An API key always goes before CI access, so a workflow that has one does not change.
 
 [github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect

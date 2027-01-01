@@ -22,21 +22,24 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    (예: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
 4. GitHub Actions `job`을 생성합니다.
    (예: `jobs: benchmark_fork_pr_branch`)
-5. 잡을 실행할 머신의 유형을 설정합니다.
+5. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `contents`에 `read`를 부여합니다.
+   (예: `permissions: contents: read`)
+6. 잡을 실행할 머신의 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]
    를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
-6. Pull request의 소스 코드를 체크아웃합니다.
+7. Pull request의 소스 코드를 체크아웃합니다.
    `pull_request` 이벤트에서 이것은 PR 브랜치의 헤드 커밋이 아니라, GitHub가 PR 브랜치와 그 기본 분기를 병합한 커밋입니다.
    벤치마크는 그 병합 커밋을 측정합니다.
    (예: `uses: actions/checkout@v6`)
-7. 벤치마크를 실행하고 결과를 파일에 저장합니다.
+8. 벤치마크를 실행하고 결과를 파일에 저장합니다.
    (예: `cargo bench > benchmark_results.txt`)
-8. 벤치마크 결과 파일을 아티팩트로 업로드합니다.
+9. 벤치마크 결과 파일을 아티팩트로 업로드합니다.
    (예: `uses: actions/upload-artifact@v4`)
-9. `pull_request` 이벤트 객체를 아티팩트로 업로드합니다.
+10. `pull_request` 이벤트 객체를 아티팩트로 업로드합니다.
   (예: `uses: actions/upload-artifact@v4`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+[github token permissions]: https://docs.github.com/ko/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on

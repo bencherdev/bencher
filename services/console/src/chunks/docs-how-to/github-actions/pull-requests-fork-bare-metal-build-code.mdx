@@ -1,0 +1,30 @@
+```yaml title=".github/workflows/fork_pr_bare_metal_build.yml"
+name: Build Fork Benchmarks
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  build_fork_pr_benchmarks:
+    name: Build Fork PR Benchmarks
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the benchmark Image
+        run: |
+          docker build --tag fork-benchmarks .
+          docker save --output image.tar fork-benchmarks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: event
+          path: ${{ github.event_path }}
+```

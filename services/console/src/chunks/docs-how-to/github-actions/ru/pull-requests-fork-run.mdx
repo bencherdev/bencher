@@ -22,21 +22,25 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
    (например: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
 4. Создайте `job` в GitHub Actions.
    (например: `jobs: benchmark_fork_pr_branch`)
-5. Установите тип машины, на которой будет выполняться job.
+5. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
+   на `read` для `contents`.
+   (например: `permissions: contents: read`)
+6. Установите тип машины, на которой будет выполняться job.
    См. [документацию по `runs-on` в GitHub Actions][github actions runs-on]
    для полного обзора.
    (например: `runs-on: ubuntu-latest`)
-6. Получите исходный код pull request.
+7. Получите исходный код pull request.
    При событии `pull_request` это merge-коммит GitHub из ветки PR и ее базовой ветки, а не head-коммит ветки PR.
    Бенчмарки измеряют этот merge-коммит.
    (например: `uses: actions/checkout@v6`)
-7. Запустите тесты производительности и сохраните результаты в файл.
+8. Запустите тесты производительности и сохраните результаты в файл.
    (например: `cargo bench > benchmark_results.txt`)
-8. Загрузите файл с результатами тестов производительности как артефакт.
+9. Загрузите файл с результатами тестов производительности как артефакт.
    (например: `uses: actions/upload-artifact@v4`)
-9. Загрузите объект события `pull_request` как артефакт.
+10. Загрузите объект события `pull_request` как артефакт.
   (например: `uses: actions/upload-artifact@v4`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+[github token permissions]: https://docs.github.com/ru/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on

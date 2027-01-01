@@ -7,7 +7,7 @@ ist, eine historische Basislinie für Ihren Basis-Branch zu haben.
 Diese historische Basislinie kann dann verwendet werden, um Leistungsregressionen in Pull Requests zu erkennen.
 
 Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
-Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, die Schwellenwert-Optionen und den Benchmark-Befehl aus dem Workflow für den Basis-Branch auf [der Seite des Harness][harnesses].
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, die Schwellenwert-Optionen und den ersten Job aus dem Workflow für den Basis-Branch auf [der Seite des Harness][harnesses].
 
 Der Lauf setzt außerdem ein [Changepoint-Modell][changepoint detection] auf den Basis-Branch, das die Sprünge findet, die keine Pull-Request-Prüfung gesehen hat.
 Ein Changepoint-Modell braucht [BMF Version 1][bmf versions].
@@ -26,37 +26,48 @@ Wenn Ihre Pull Requests heute die Schwellenwerte Ihres Basis-Branches klonen, le
    Siehe die [GitHub Actions `on` Dokumentation][github actions on]
    und die [GitHub Actions `push` Dokumentation][github actions push] für einen vollständigen Überblick.
    (z.B.: `on: push: branches: main`)
-4. Erstellen Sie einen `job` für GitHub Actions.
-   (z.B.: `jobs: benchmark_base_branch`)
+4. Erstellen Sie einen `job` für GitHub Actions, der die Benchmarks ausführt.
+   (z.B.: `jobs: run_base_benchmarks`)
 5. Setzen Sie [die Berechtigungen für das `GITHUB_TOKEN`][github token permissions]
-   auf `read` für `contents` und auf `write` für `checks`.
-   (z.B.: `permissions: contents: read checks: write`)
+   auf `read` für `contents`.
+   (z.B.: `permissions: contents: read`)
 6. Legen Sie den Maschinentyp fest, auf dem der Job ausgeführt wird.
    Siehe die [GitHub Actions `runs-on` Dokumentation][github actions runs-on]
    für einen vollständigen Überblick.
    (z.B.: `runs-on: ubuntu-latest`)
 7. Checken Sie Ihren Basis-Branch Quellcode aus.
    (z.B.: `uses: actions/checkout@v6`)
-8. Installieren Sie die Bencher CLI mithilfe der [GitHub Action][bencher cli github action].
-   (z.B.: `uses: bencherdev/bencher@main`)
-9. Verwenden Sie das <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterkommando,
-   um Ihre `main`-Branch Benchmarks auszuführen.
-   Siehe [das `bencher run` CLI-Unterkommando][bencher run] für einen vollständigen Überblick.
-   (z.B.: `bencher run`)
-10. Setzen Sie die `--project` Option auf den Project-Slug.
+8. Führen Sie Ihre Benchmarks aus und speichern Sie die Ergebnisse in einer Datei.
+   (z.B.: `cargo bench > benchmark_results.txt`)
+9. Laden Sie die Datei als Artefakt hoch.
+   (z.B.: `uses: actions/upload-artifact@v4`)
+10. Erstellen Sie einen zweiten `job`, der die Ergebnisse sendet, sobald der erste fertig ist.
+    (z.B.: `needs: run_base_benchmarks`)
+11. Setzen Sie seine Berechtigungen auf `write` für `id-token`, womit sich die Bencher CLI anmeldet, und für `checks`.
+    Dieser Job darf Ihren Code nicht ausführen.
+    (z.B.: `permissions: checks: write id-token: write`)
+12. Laden Sie das Artefakt herunter.
+    (z.B.: `uses: actions/download-artifact@v4`)
+13. Installieren Sie die Bencher CLI mithilfe der [GitHub Action][bencher cli github action].
+    (z.B.: `uses: bencherdev/bencher@main`)
+14. Verwenden Sie das <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterkommando,
+    um Ihre `main`-Branch Benchmarks zu verfolgen.
+    Siehe [das `bencher run` CLI-Unterkommando][bencher run] für einen vollständigen Überblick.
+    (z.B.: `bencher run`)
+15. Setzen Sie die `--project` Option auf den Project-Slug.
     Siehe [die `--project` Doku][project option] für weitere Details.
     (z.B.: `--project project-abc4567-wxyz123456789`)
-11. Setzen Sie die `--key` Option auf das **Repository**-Geheimnis `BENCHER_API_KEY`.
-   Siehe [die `--key` Doku][key option] für weitere Details.
-   (z.B.: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. Setzen Sie die `--branch` Option auf den Basis-Branch Namen.
+16. Setzen Sie die `--branch` Option auf den Basis-Branch Namen.
     Siehe [die `--branch` Doku][branch option] für einen vollständigen Überblick.
     (z.B.: `--branch main`)
-13. Setzen Sie die `--testbed` Option auf den Testbed-Namen.
+17. Setzen Sie die `--hash` Option auf den gepushten Commit, da dieser Job keinen Checkout hat.
+    Siehe [die `--hash` Doku][hash option] für einen vollständigen Überblick.
+    (z.B.: `--hash '${{ github.sha }}'`)
+18. Setzen Sie die `--testbed` Option auf den Testbed-Namen.
     Dies sollte wahrscheinlich mit der in `runs-on` ausgewählten Maschine übereinstimmen.
     Siehe [die `--testbed` Doku][testbed option] für weitere Details.
     (z.B.: `--testbed ubuntu-latest`)
-14. Setzen Sie das Changepoint-Modell für den `main`-Branch, `ubuntu-latest` Testbed, die `latency` Measure und die `typical` Metrik:
+19. Setzen Sie das Changepoint-Modell für den `main`-Branch, `ubuntu-latest` Testbed, die `latency` Measure und die `typical` Metrik:
     1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die Criterion misst.
     Siehe [die `--threshold-measure`-Dokumentation][threshold measure option] für weitere Details.
     (z.B.: `--threshold-measure latency`)
@@ -77,16 +88,16 @@ Wenn Ihre Pull Requests heute die Schwellenwerte Ihres Basis-Branches klonen, le
     6. Setzen Sie die `--threshold-significance`-Option auf den größten p-Wert eines Sprungs.
     Siehe [die `--threshold-significance`-Dokumentation][threshold significance] für einen vollständigen Überblick.
     (z.B.: `--threshold-significance 0.001`)
-15. Setzen Sie die `--adapter` Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+20. Setzen Sie die `--adapter` Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
     Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
     (z.B.: `--adapter rust_criterion`)
-16. Setzen Sie die `--github-actions` Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub Checks Kommentar zu posten, mithilfe
+21. Setzen Sie die `--github-actions` Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub Checks Kommentar zu posten, mithilfe
     der [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
     Siehe [die `--github-actions` Doku][github actions option] für weitere Details.
     (z.B.: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-17. Geben Sie die Argumente des Benchmark-Befehls an.
+22. Setzen Sie die `--file` Option auf die Datei mit den Benchmark-Ergebnissen.
     Siehe [Benchmark-Befehl][command argument] für einen vollständigen Überblick.
-    (z.B.: `"cargo bench"`)
+    (z.B.: `--file benchmark_results.txt`)
 
 [github actions on]: https://docs.github.com/de/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/de/webhooks/webhook-events-and-payloads#push
@@ -96,23 +107,23 @@ Wenn Ihre Pull Requests heute die Schwellenwerte Ihres Basis-Branches klonen, le
 [github token]: https://docs.github.com/de/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /de/docs/guides/track-benchmarks/#statistisches-kontinuierliches-benchmarking
-[changepoint test]: /de/docs/concepts/thresholds/#changepoint
-[threshold significance]: /de/docs/concepts/thresholds/#--threshold-significance-significance
-[changepoint detection]: /de/docs/concepts/changepoints/
-[changepoints tab]: /de/docs/concepts/changepoints/#changepoints-tab
-[alert digest]: /de/docs/concepts/alert-digest/
-[bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
-[move from cloned thresholds]: /de/docs/guides/detect-changepoints/#von-geklonten-schwellenwerten-umsteigen
 [bencher run]: /de/docs/concepts/bencher-run/
 [project option]: /de/docs/concepts/bencher-run/#--project-project
-[key option]: /de/docs/concepts/bencher-run/#--key-key
 [branch option]: /de/docs/concepts/branches/#--branch-branch
+[hash option]: /de/docs/concepts/branches/#--hash-hash
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /de/docs/harnesses/
 [threshold max sample size]: /de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
+[threshold significance]: /de/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint test]: /de/docs/concepts/thresholds/#changepoint
+[changepoint detection]: /de/docs/concepts/changepoints/
+[changepoints tab]: /de/docs/concepts/changepoints/#changepoints-tab
+[alert digest]: /de/docs/concepts/alert-digest/
+[bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /de/docs/guides/detect-changepoints/#von-geklonten-schwellenwerten-umsteigen
 [criterion]: /de/docs/harnesses/rust/criterion/
 [github actions option]: /de/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command

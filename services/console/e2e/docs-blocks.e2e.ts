@@ -331,7 +331,7 @@ test.describe("signed in", () => {
 	});
 
 	// Kills a signed in reader shown the placeholder, a copy that copies the
-	// placeholder, and a sample that shows a key instead of naming the secret.
+	// placeholder, and a sample that shows a key.
 	test("a signed in reader's samples name their main project, never a key", async ({
 		page,
 		context,
@@ -346,7 +346,7 @@ test.describe("signed in", () => {
 		}
 		await expect(prose(page)).not.toContainText(SAMPLE);
 		await expect(prose(page)).not.toContainText(/bencher_(?:run|user)_/);
-		await expect(prose(page)).toContainText("secrets.BENCHER_API_KEY");
+		await expect(prose(page)).toContainText("id-token: write");
 		const block: Locator = prose(page)
 			.locator(".dz-code", { hasText: hashbrown.slug })
 			.first();

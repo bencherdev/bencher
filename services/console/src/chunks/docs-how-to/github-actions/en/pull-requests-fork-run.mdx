@@ -22,21 +22,25 @@ In that case, add `if: github.event.pull_request.head.repo.full_name != github.r
    (ex: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
 4. Create a GitHub Actions `job`.
    (ex: `jobs: benchmark_fork_pr_branch`)
-5. Set the type of machine the job will run on.
+5. Set [the permissions for the `GITHUB_TOKEN`][github token permissions]
+   to `read` for `contents`.
+   (ex: `permissions: contents: read`)
+6. Set the type of machine the job will run on.
    See the [GitHub Actions `runs-on` documentation][github actions runs-on]
    for a full overview.
    (ex: `runs-on: ubuntu-latest`)
-6. Checkout the source code of the pull request.
+7. Checkout the source code of the pull request.
    On a `pull_request` event, that is GitHub's merge commit of the PR branch and its base branch, not the head commit of the PR branch.
    The benchmarks measure that merge commit.
    (ex: `uses: actions/checkout@v6`)
-7. Run your benchmarks and save the results to a file.
+8. Run your benchmarks and save the results to a file.
    (ex: `cargo bench > benchmark_results.txt`)
-8. Upload the benchmark results file as an artifact.
+9. Upload the benchmark results file as an artifact.
    (ex: `uses: actions/upload-artifact@v4`)
-9. Upload the `pull_request` event object as an artifact.
+10. Upload the `pull_request` event object as an artifact.
   (ex: `uses: actions/upload-artifact@v4`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+[github token permissions]: https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on

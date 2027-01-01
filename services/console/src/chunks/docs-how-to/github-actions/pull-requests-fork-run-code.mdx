@@ -8,6 +8,8 @@ on:
 jobs:
   benchmark_fork_pr_branch:
     name: Run Fork PR Benchmarks
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

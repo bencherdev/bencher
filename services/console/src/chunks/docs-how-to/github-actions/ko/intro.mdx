@@ -30,7 +30,7 @@ GitHub는 포크로부터의 풀 리퀘스트가 시작한 워크플로에 토�
 
 - Bencher Self-Hosted 서버가 GitHub에 연결할 수 없거나, 서버의 [`console.url`][console url]이 로컬 주소인 경우
 - [`--build-time`][build time option]처럼 한 작업이 코드를 실행하고 결과도 전송해야 하는 경우
-- 워크플로가 `pull_request_target` 또는 `issue_comment`에서 실행되고 (Bencher는 그 토큰을 거부합니다), 신뢰하는 사람만 워크플로를 시작할 수 있는 경우
+- 워크플로가 `pull_request_target` 또는 `issue_comment`에서 실행되고 (Bencher는 그 토큰을 거부합니다), 신뢰하는 사람만 워크플로를 시작할 수 있으며, 워크플로가 포크의 코드를 절대 실행하지 않는 경우
 - 저장소가 비공개이고, 사용자 컴퓨터의 GitHub CLI도 Bencher의 GitHub 앱도 아직 Bencher에 저장소를 보여 줄 수 없는 경우
 
 포크에는 대신 키 없이 [포크로부터의 풀 리퀘스트][fork pull requests]를 사용하세요.
@@ -38,6 +38,7 @@ GitHub는 포크로부터의 풀 리퀘스트가 시작한 워크플로에 토�
 키를 `BENCHER_API_KEY`라는 이름의 **저장소** 비밀로 설정하세요.
 위치는 `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`입니다.
 그런 다음 각 `bencher` 명령에 `--key '${{ secrets.BENCHER_API_KEY }}'`를 추가하세요.
+`bencher auth docker`에는 CLI `v0.6.25` 이상이 필요합니다. 더 오래된 CLI에서는 대신 `echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev --username project-abc4567-wxyz123456789 --password-stdin`을 사용하세요.
 API 키는 항상 CI 액세스보다 우선하므로, API 키가 있는 워크플로는 바뀌지 않습니다.
 
 [github oidc]: https://docs.github.com/en/actions/concepts/security/openid-connect

@@ -651,143 +651,41 @@ describe("the key", () => {
 		}
 	});
 
-	/** CI access that came before anything used the key, and that no job has used yet. */
-	const REPLACED: Facts = {
-		link: "not linked",
-		key: "replaced",
-		ci: { access: "granted" },
-		change: "drop_key",
-	};
-
-	// Kills a key that is lost once CI access comes, although the workflows of a
-	// server with no runner need it, and a row with no way to another one.
-	test("with no runner, a key that CI access came in place of stays until it is used", async () => {
-		timers();
-		const ended: Facts = { access: "removed", link: "not linked" };
-		const { become } = await open(
-			{ ...ended, key: "created" },
-			{
-				noRunner: true,
-				changes: {
-					[MAKE]: () => CREATED,
-					[`PUT ${CI}`]: () => {
-						become(REPLACED);
-						return {};
-					},
-				},
-			},
-		);
-		await userEvent.click(button("New key"));
-		await expect.element(secret()).toBeVisible();
-		await userEvent.click(button("Grant CI access"));
-		await expect.poll(() => step("CI access")).toBeUndefined();
-		await vi.advanceTimersByTimeAsync(POLL);
-		expect(secret().query()).not.toBeNull();
-		expect(said("Key")).toBe("Waiting 3m");
-		become({ link: "not linked", key: "used" });
-		await vi.advanceTimersByTimeAsync(POLL);
-		await expect.poll(() => secret().query()).toBeNull();
-		dispose?.();
-
-		// The page that loads again has no key to show, and makes another one.
-		for (const facts of [REPLACED, { ...ended, key: "replaced" }] as const) {
-			await open(facts, { noRunner: true });
-			await expect.element(button("New key")).toBeVisible();
-			expect(said("Key")).toBe("Created 3m ago");
-			dispose?.();
-		}
-	});
-
-	// Kills a key that waits for good, although CI works with the access that took its place.
-	test("with no runner, a key goes once CI has signed in without it, and at Checked", async () => {
-		timers();
-		const checked: Facts = { base: "done", check: "done" };
-		for (const over of [
-			{ ...REPLACED, change: undefined, base: "running" },
-			{ ...REPLACED, change: undefined, ...checked },
-			// What was compared came with a credential of a person.
-			{ ...REPLACED, ...checked },
-		] satisfies Facts[]) {
+	// Kills a key that stays for good beside the access that took its place, also
+	// where the server has no runner.
+	test.each([
+		["a runner", false],
+		["no runner", true],
+	])(
+		"with %s, a key goes once CI access came in place of it",
+		async (_, noRunner) => {
+			timers();
 			const { become } = await open(
 				{ access: "removed", link: "not linked", key: "created" },
-				{ noRunner: true, changes: { [MAKE]: () => CREATED } },
+				{ noRunner, changes: { [MAKE]: () => CREATED } },
 			);
 			await userEvent.click(button("New key"));
-			become(REPLACED);
-			await vi.advanceTimersByTimeAsync(POLL);
-			await expect.poll(() => step("CI access")).toBeUndefined();
 			await expect.element(secret()).toBeVisible();
-			expect(primary()).toEqual(["Copy Terminal"]);
-
+			const replaced: Facts = {
+				link: "not linked",
+				key: "replaced",
+				ci: { access: "granted" },
+				change: "drop_key",
+			};
+			become(replaced);
 			const isOver = async () => {
-				await expect.poll(() => said("Key")).toBe("Created 3m ago");
+				await expect.poll(() => secret().query()).toBeNull();
+				await expect.element(button("Revoke")).toBeVisible();
 				expect(step("Key")?.textContent).toContain("Done");
-				expect(secret().query()).toBeNull();
-				expect(blocks()).toEqual([]);
 				expect(button("New key").query()).toBeNull();
 			};
-			become(over);
 			await vi.advanceTimersByTimeAsync(POLL);
 			await isOver();
 			dispose?.();
-			await open(over, { noRunner: true });
+			await open(replaced, { noRunner });
 			await isOver();
-			dispose?.();
-		}
-	});
-
-	// Kills a key that is lost for good because the page does not know yet if the
-	// server has a runner.
-	test("a key that CI access came in place of stays until the page knows of a runner", async () => {
-		timers();
-		let land = (_: unknown) => {};
-		let isDown = true;
-		const { become, asked } = await open(
-			{ access: "removed", link: "not linked", key: "created" },
-			{
-				changes: { [MAKE]: () => CREATED },
-				reads: {
-					[SETUP]: () =>
-						new Promise((resolve, reject) => {
-							land = isDown ? () => reject(refusal(503, "x")) : resolve;
-						}),
-				},
-			},
-		);
-		await userEvent.click(button("New key"));
-		await expect.element(secret()).toBeVisible();
-		become(REPLACED);
-		await vi.advanceTimersByTimeAsync(POLL);
-		await expect.poll(() => asked.includes(SETUP)).toBe(true);
-		await expect.poll(() => step("CI access")).toBeUndefined();
-		expect(secret().query()).not.toBeNull();
-		// Nobody is asked to store it before the page knows.
-		expect(said("Key")).toBe("Created 3m ago");
-		land(undefined);
-		await expect.element(alert()).toHaveTextContent("The setup did not load");
-		expect(secret().query()).not.toBeNull();
-		isDown = false;
-		await userEvent.click(button("Retry"));
-		expect(secret().query()).not.toBeNull();
-		land({ bare_metal: metalOf() });
-		await expect.poll(() => secret().query()).toBeNull();
-		await expect.element(button("Revoke")).toBeVisible();
-	});
-
-	// Kills a key that stays for good beside the access that took its place.
-	test("with a runner, a key goes once CI access came in place of it", async () => {
-		timers();
-		const { become } = await open(
-			{ access: "removed", link: "not linked", key: "created" },
-			{ changes: { [MAKE]: () => CREATED } },
-		);
-		await userEvent.click(button("New key"));
-		await expect.element(secret()).toBeVisible();
-		become(REPLACED);
-		await vi.advanceTimersByTimeAsync(POLL);
-		await expect.poll(() => secret().query()).toBeNull();
-		await expect.element(button("Revoke")).toBeVisible();
-	});
+		},
+	);
 
 	// Kills a key that is lost because the read after it failed.
 	test("the key shows also when the steps do not load after it", async () => {
@@ -1201,79 +1099,56 @@ describe("beside the steps", () => {
 	test("each late change has its prompt, which goes with it", async () => {
 		timers();
 		const done: Facts = { base: "done", pull: "done", check: "not compared" };
-		for (const [change, prompt] of [
-			["detach", detachPrompt(SERVER, "widgets", "main")],
-			["drop_key", dropKeyPrompt(SERVER, "widgets", "main")],
+		for (const [link, change, prompt] of [
+			["linked", "detach", detachPrompt(SERVER, "widgets", "main")],
+			[
+				"linked",
+				"drop_key",
+				dropKeyPrompt(SERVER, "widgets", "main", "detach"),
+			],
+			// The server refuses a detached run of a repository with no link.
+			[
+				"not linked",
+				"drop_key",
+				dropKeyPrompt(SERVER, "widgets", "main", "wait"),
+			],
 		] as const) {
-			const { become } = await open({ ...done, change });
+			const { become } = await open({ ...done, link, change });
 			expect(blocks()).toEqual([prompt]);
-			become(done);
+			become({ ...done, link });
 			await vi.advanceTimersByTimeAsync(POLL);
 			await expect.poll(blocks).toEqual([]);
 			dispose?.();
 		}
 	});
 
-	// Kills a prompt that breaks the only workflows of a server with no runner,
-	// and tabs with nothing in them.
-	test("with no runner nothing asks for a late change, or for the end of the key", async () => {
+	// Kills a repository on a CI runner that keeps its key once it has CI access, and a page
+	// that waits for the runner of a server which has none.
+	test("with no runner the late change drops the key too", async () => {
 		const late: Facts = { key: "used", link: "just linked", base: "done" };
-		for (const change of ["drop_key", "detach", undefined] as const) {
-			for (const [facts, tabs] of [
-				[{ ...late, pull: "waiting", change }, 2],
-				[{ ...late, check: "done", change }, 0],
-			] as const) {
-				await openCase({ facts, noRunner: true, primary: undefined }).then(
-					(opened) => {
-						dispose = opened.dispose;
-					},
-				);
-				expect(blocks()).toEqual([]);
-				expect(button("Revoke").query()).toBeNull();
-				expect(page.getByRole("tab").elements()).toHaveLength(tabs);
-				expect(document.body.textContent).not.toMatch(
-					/id-token|--detach|secret delete/,
-				);
-				dispose?.();
-			}
-		}
-	});
-
-	// Kills the same prompt before the page knows of a runner, and a page that
-	// never says that it could not read it.
-	test("a late change waits until the page knows of a runner", async () => {
-		const late: Facts = { ...LINK, link: "linked", change: "detach" };
-		for (const facts of [late, { ...late, check: "done", pull: undefined }]) {
-			let land = (_: unknown) => {};
-			let isDown = true;
-			await open(facts as Facts, {
-				reads: {
-					[SETUP]: () =>
-						new Promise((resolve, reject) => {
-							land = isDown ? () => reject(refusal(503, "x")) : resolve;
-						}),
-				},
+		for (const facts of [
+			{ ...late, pull: "waiting", change: "drop_key" },
+			{ ...late, check: "done", change: "drop_key" },
+		] satisfies Facts[]) {
+			const opened = await openCase({
+				facts,
+				noRunner: true,
+				primary: undefined,
 			});
-			expect(blocks()).toEqual([]);
-			expect(alert().query()).toBeNull();
-			land(undefined);
-			await expect.element(alert()).toHaveTextContent("The setup did not load");
-			expect(blocks()).toEqual([]);
-			isDown = false;
-			await userEvent.click(button("Retry"));
-			land({ bare_metal: metalOf() });
-			await expect
-				.poll(blocks)
-				.toEqual([detachPrompt(SERVER, "widgets", "main")]);
-			expect(alert().query()).toBeNull();
+			dispose = opened.dispose;
+			expect(blocks()).toEqual([
+				dropKeyPrompt(SERVER, "widgets", "main", "detach"),
+			]);
+			await expect.element(button("Revoke")).toBeVisible();
 			dispose?.();
 		}
 	});
 
 	// Kills a page that asks Stripe for a setup that is over.
-	test("a setup with nothing late does not ask what the project can run on", async () => {
+	test("only By hand asks what the project can run on", async () => {
 		for (const facts of [
 			{},
+			{ base: "done", check: "done", change: "detach" },
 			{ base: "done", check: "done" },
 			{ base: "done", check: "done", key: "used", link: "not linked" },
 			// Nobody can change the workflows of a setup that is closed from here.

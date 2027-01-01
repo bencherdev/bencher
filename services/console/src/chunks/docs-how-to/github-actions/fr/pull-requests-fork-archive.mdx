@@ -21,8 +21,9 @@ Ce flux de travail utilise la commande `bencher archive` pour archiver chaque br
 4. Créez un `job` GitHub Actions.
    (ex : `jobs: archive_fork_pr_branches`)
 5. Définissez [les permissions pour le `GITHUB_TOKEN`][github token permissions]
-   sur `read` pour `pull-requests`, afin de lister les pull requests ouvertes.
-   (ex : `permissions: pull-requests: read`)
+   sur `read` pour `pull-requests`, afin de lister les pull requests ouvertes,
+   et sur `write` pour `id-token`, qui connecte la CLI Bencher.
+   (ex : `permissions: id-token: write pull-requests: read`)
 6. Définissez le type de machine sur laquelle le job s'exécutera.
    Consultez la [documentation `runs-on` de GitHub Actions][github actions runs-on]
    pour un aperçu complet.
@@ -42,10 +43,7 @@ Ce flux de travail utilise la commande `bencher archive` pour archiver chaque br
 12. Définissez l'option `--project` avec le slug du projet.
     Consultez [la documentation de l'option `--project`][project option] pour plus de détails.
     (ex : `--project project-abc4567-wxyz123456789`)
-13. Définissez l'option `--key` avec le secret de **Repository** `BENCHER_API_KEY`.
-    Consultez [la documentation de l'option `--key`][key option] pour plus de détails.
-    (ex : `--key '${{ secrets.BENCHER_API_KEY }}'`)
-14. Définissez l'option `--branch` avec le nom de la branche.
+13. Définissez l'option `--branch` avec le nom de la branche.
     (ex : `--branch "$branch"`)
 
 [github actions on]: https://docs.github.com/fr/actions/using-workflows/workflow-syntax-for-github-actions#on
@@ -55,4 +53,3 @@ Ce flux de travail utilise la commande `bencher archive` pour archiver chaque br
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
-[key option]: /fr/docs/concepts/bencher-run/#--key-key

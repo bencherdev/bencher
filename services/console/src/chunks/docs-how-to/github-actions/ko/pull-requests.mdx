@@ -3,13 +3,13 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 
 ## Pull Requests
 
-풀 리퀘스트에서 성능 회귀를 감지하려면 PR에서 벤치마크를 실행해야 합니다. 만약 PR들이 **동일한** 저장소에서만 있다고 가정한다면, 단순히 같은 저장소에서 `pull_request` 이벤트를 트리거하도록 하는 또 다른 워크플로우를 생성할 수 있습니다.
+풀 리퀘스트에서 성능 회귀를 감지하려면 PR에서 벤치마크를 실행해야 합니다. 만약 PR들이 **동일한** 저장소에서만 있다고 가정한다면, 단순히 같은 저장소에서 `pull_request` 이벤트에서(`on`) 실행되는 또 다른 워크플로우를 생성할 수 있습니다.
 
 > ⚠️ 이 솔루션은 모든 PR이 **동일한** 저장소에서 온 경우에만 작동합니다!
 > 아래의 [포크에서의 Pull Requests][pull requests from forks]를 참조하십시오.
 
 이 워크플로는 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 풀 리퀘스트 워크플로에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 첫 번째 작업을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 풀 리퀘스트 워크플로에서 가져오세요.
 
 먼저 [기본 브랜치][base branch] 워크플로를 실행하세요.
 각 풀 리퀘스트는 같은 테스트베드에서 나온 기본 브랜치의 결과와 비교됩니다.
@@ -29,17 +29,16 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 
    전체 개요는 [GitHub Actions `on` 문서][github actions on] 및 [GitHub Actions `pull_request` 문서][github action pull_request]를 참조하세요.
    (예: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
-4. GitHub Actions `job`을 생성합니다.
-   (예: `jobs: benchmark_pr_branch`)
+4. 벤치마크를 실행하는 GitHub Actions `job`을 생성합니다.
+   (예: `jobs: run_pr_benchmarks`)
 5. pull request가 동일한 저장소에서 온 경우에만 `pull_request` 이벤트에서 실행합니다.
    ⚠️ 이 라인을 제거하지 마십시오!
    포크 PR 처리에 관해서는 아래의 [포크에서의 Pull Requests][pull requests from forks]를 참조하세요.
-   (예: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `contents`에 `read`를, `checks` 및 `pull-requests`에 `write`를 부여합니다.
-   GitHub 설정에 따라 이 작업이 필요하지 않을 수 있습니다.
-   그러나 [2023년 2월 2일 이후][github token read only]에 생성된 모든 조직 및 개인 저장소의 경우 기본 동작입니다.
-   전체 개요는 [GitHub 문서][github token permissions security]를 참조하세요.
-   (예: `permissions: contents: read checks: write pull-requests: write`)
+   이 줄은 기본 브랜치도 제외합니다. 그 실행이 해당 브랜치를 처음부터 다시 시작하게 하기 때문입니다.
+   `release`처럼 오래 유지하는 두 번째 브랜치도 추적한다면 여기에서 함께 제외하세요.
+   (예: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
+6. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `contents`에 `read`를 부여합니다.
+   (예: `permissions: contents: read`)
 7. 작업을 실행할 머신의 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
@@ -47,25 +46,32 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    `pull_request` 이벤트에서 이것은 PR 브랜치의 헤드 커밋이 아니라, GitHub가 PR 브랜치와 그 기본 브랜치를 병합한 커밋입니다.
    벤치마크는 그 병합 커밋을 측정합니다.
    (예: `uses: actions/checkout@v6`)
-9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
-   (예: `uses: bencherdev/bencher@main`)
-10. PR 브랜치 벤치마크를 실행하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
+9. 벤치마크를 실행하고 결과를 파일에 저장합니다.
+   (예: `cargo bench > benchmark_results.txt`)
+10. 파일을 아티팩트로 업로드합니다.
+    (예: `uses: actions/upload-artifact@v4`)
+11. 첫 번째 작업이 끝나면 결과를 전송하는 두 번째 `job`을 만듭니다.
+    (예: `needs: run_pr_benchmarks`)
+12. 권한을 Bencher CLI가 로그인하는 데 쓰는 `id-token`과 `checks` 및 `pull-requests`에 대해 `write`로 설정합니다.
+    이 작업은 여러분의 코드를 실행하면 안 됩니다.
+    (예: `permissions: checks: write id-token: write pull-requests: write`)
+13. 아티팩트를 다운로드합니다.
+    (예: `uses: actions/download-artifact@v4`)
+14. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
+    (예: `uses: bencherdev/bencher@main`)
+15. PR 브랜치 벤치마크를 추적하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
     전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하세요.
     (예: `bencher run`)
-11. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
+16. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
     더 많은 세부 사항은 [`--project` 문서][project option]를 참조하세요.
     (예: `--project project-abc4567-wxyz123456789`)
-12. `--key` 옵션을 `BENCHER_API_KEY` **레포지토리** 시크릿으로 설정합니다.
-    더 많은 세부 사항은 [`--key` 문서][key option]를 참조하세요.
-    (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름을 `--branch` 옵션으로 설정합니다.
+17. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름을 `--branch` 옵션으로 설정합니다.
     전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
     (예: `--branch "$GITHUB_HEAD_REF"`)
-14. [GitHub Actions `pull_request` 이벤트][github action pull_request]를 사용하여 `--hash` 옵션을 PR 브랜치의 `git` 해시로 설정합니다.
-    `pull_request` 이벤트에서 `actions/checkout`은 PR의 커밋이 아닌 병합 커밋을 체크아웃합니다.
+18. [GitHub Actions `pull_request` 이벤트][github action pull_request]를 사용하여 `--hash` 옵션을 PR 브랜치의 `git` 해시로 설정합니다.
     전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
     (예: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. PR 브랜치의 시작점을 설정합니다:
+19. PR 브랜치의 시작점을 설정합니다:
     1. [GitHub Actions `GITHUB_BASE_REF` 기본 환경 변수][github default environment variables]을 사용하여 PR 브랜치 시작점으로 `--start-point` 옵션을 설정합니다.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
     (예: `--start-point "$GITHUB_BASE_REF"`)
@@ -77,11 +83,11 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     이 플래그가 없으면 두 번째 푸시는 같은 pull request의 첫 번째 푸시와 비교됩니다.
     전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
     (예: `--start-point-reset`)
-16. `--testbed` 옵션을 테스트베드 이름으로 설정합니다.
+20. `--testbed` 옵션을 테스트베드 이름으로 설정합니다.
     이는 `runs-on`에서 선택한 머신과 일치해야 합니다.
     더 많은 세부 사항은 [`--testbed` 문서][testbed option]를 참조하세요.
     (예: `--testbed ubuntu-latest`)
-17. PR 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 임계값을 설정하세요:
+21. PR 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 임계값을 설정하세요:
     1. `--threshold-measure` 옵션을 Criterion이 측정하는 기본 `latency` 측정으로 설정하세요.
     자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
     (예: `--threshold-measure latency`)
@@ -101,32 +107,38 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     [베어 메탈][bare metal]에서는 `0.05`를 사용하세요.
     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
     (예: `--threshold-upper-boundary 0.20`)
-18. 알림이 생성되면 명령어를 실패시키도록 `--error-on-alert` 플래그를 설정합니다.
-   실패한 작업은 저장소가 [그 검사를 필수로 요구하는][github required status checks] 경우에만 병합을 막습니다.
-   전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
-   (예: `--error-on-alert`)
-19. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
-   다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
-   (예: `--adapter rust_criterion`)
-20. [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]을 사용하여 결과를 GitHub Check 및 Pull Request 댓글로 게시하는 GitHub API 인증 토큰에 `--github-actions` 옵션을 설정합니다.
+22. 알림이 생성되면 명령어를 실패시키도록 `--error-on-alert` 플래그를 설정합니다.
+    실패한 작업은 저장소가 [그 검사를 필수로 요구하는][github required status checks] 경우에만 병합을 막습니다.
+    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
+    (예: `--error-on-alert`)
+23. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+    (예: `--adapter rust_criterion`)
+24. [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]을 사용하여 결과를 GitHub Check 및 Pull Request 댓글로 게시하는 GitHub API 인증 토큰에 `--github-actions` 옵션을 설정합니다.
     더 많은 세부 사항은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. 벤치마크 명령어 인수를 지정합니다.
+25. `--file` 옵션을 벤치마크 결과가 있는 파일로 설정합니다.
     전체 개요는 [벤치마크 명령어][command argument]를 참조하세요.
-    (예: `"cargo bench"`)
+    (예: `--file benchmark_results.txt`)
 
 <PullRequestsClosed />
 
 [github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/ko/webhooks/webhook-events-and-payloads#pull_request
 [github token permissions]: https://docs.github.com/ko/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
-[github token read only]: https://github.blog/changelog/2023-02-02-github-actions-updating-the-default-github_token-permissions-to-read-only/
-[github token permissions security]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
 [github actions runs-on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
 [github required status checks]: https://docs.github.com/ko/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github default environment variables]: https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[hash option]: /ko/docs/concepts/branches/#--hash-hash
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 
 [threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
@@ -134,15 +146,6 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ko/docs/start/bare-metal/
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
-[bencher run]: /ko/docs/concepts/bencher-run/
-[project option]: /ko/docs/concepts/bencher-run/#--project-project
-[key option]: /ko/docs/concepts/bencher-run/#--key-key
-[branch option]: /ko/docs/concepts/branches/#--branch-branch
-[hash option]: /ko/docs/concepts/branches/#--hash-hash
-[start point]: /ko/docs/concepts/branches/#--start-point-branch
-[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
-[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
-[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [harnesses]: /ko/docs/harnesses/

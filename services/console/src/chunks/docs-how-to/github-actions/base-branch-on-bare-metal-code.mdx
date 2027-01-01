@@ -10,6 +10,7 @@ jobs:
     name: Submit Base Branch Benchmarks to Bencher Bare Metal
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -18,17 +19,13 @@ jobs:
         env:
           IMAGE: registry.bencher.dev/project-abc4567-wxyz123456789:${{ github.sha }}
         run: |
-          echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev \
-          --username project-abc4567-wxyz123456789 \
-          --password-stdin
-          # Needs a `Dockerfile` committed at the root of the repository
           docker build --tag "$IMAGE" .
+          bencher auth docker --project project-abc4567-wxyz123456789
           docker push "$IMAGE"
       - name: Submit base branch benchmarks with Bencher
         run: |
           bencher run \
           --project project-abc4567-wxyz123456789 \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
           --branch main \
           --hash '${{ github.sha }}' \
           --threshold-measure latency \

@@ -22,21 +22,25 @@ Nesse caso, adicione `if: github.event.pull_request.head.repo.full_name != githu
    (ex: `on: pull_request: types: [opened, reopened, edited, synchronize]`)
 4. Crie um `job` do GitHub Actions.
    (ex: `jobs: benchmark_fork_pr_branch`)
-5. Defina o tipo de máquina em que o job será executado.
+5. Defina [as permissões para o `GITHUB_TOKEN`][github token permissions]
+   como `read` para `contents`.
+   (ex: `permissions: contents: read`)
+6. Defina o tipo de máquina em que o job será executado.
    Consulte a [documentação de `runs-on` do GitHub Actions][github actions runs-on]
    para uma visão completa.
    (ex: `runs-on: ubuntu-latest`)
-6. Faça o checkout do código-fonte do pull request.
+7. Faça o checkout do código-fonte do pull request.
    Em um evento `pull_request`, esse é o commit de merge do GitHub entre o branch do PR e o seu branch base, e não o commit head do branch do PR.
    Os benchmarks medem esse commit de merge.
    (ex: `uses: actions/checkout@v6`)
-7. Execute seus benchmarks e salve os resultados em um arquivo.
+8. Execute seus benchmarks e salve os resultados em um arquivo.
    (ex: `cargo bench > benchmark_results.txt`)
-8. Envie o arquivo de resultados de benchmark como um artefato.
+9. Envie o arquivo de resultados de benchmark como um artefato.
    (ex: `uses: actions/upload-artifact@v4`)
-9. Envie o objeto de evento `pull_request` como um artefato.
+10. Envie o objeto de evento `pull_request` como um artefato.
   (ex: `uses: actions/upload-artifact@v4`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+[github token permissions]: https://docs.github.com/pt/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on

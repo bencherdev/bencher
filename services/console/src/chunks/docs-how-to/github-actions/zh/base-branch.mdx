@@ -6,7 +6,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
 这个历史基线可以用于检测 Pull Request 中的性能回归。
 
 此工作流使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的基础分支工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的基础分支工作流中获取 `--adapter`、阈值选项和第一个作业；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
 
 这次运行还会在基础分支上设置一个[变点模型][changepoint detection]，它会找到任何拉取请求检查都没有看到的阶跃。
 变点模型需要 [BMF 版本 1][bmf versions]。
@@ -24,35 +24,46 @@ import BaseBranchCode from "../base-branch-code.mdx";
 3. 在 `main` 分支的 `push` 事件上运行。
    请参阅 [GitHub Actions `on` 文档][github actions on] 和 [GitHub Actions `push` 文档][github actions push] 以获得完整概述。
    (例如：`on: push: branches: main`)
-4. 创建一个 GitHub Actions `job`。
-   (例如：`jobs: benchmark_base_branch`)
-5. 将[`GITHUB_TOKEN` 的权限][github token permissions]设置为对`contents`具有`read`权限，对`checks`具有`write`权限。
-   （例如：`permissions: contents: read checks: write`）
+4. 创建一个运行基准测试的 GitHub Actions `job`。
+   (例如：`jobs: run_base_benchmarks`)
+5. 将[`GITHUB_TOKEN` 的权限][github token permissions]设置为对`contents`具有`read`权限。
+   (例如：`permissions: contents: read`)
 6. 设置运行该作业的机器类型。
    请参阅 [GitHub Actions `runs-on` 文档][github actions runs-on] 以获取完整概述。
    (例如：`runs-on: ubuntu-latest`)
 7. 检出您的基础分支源代码。
    (例如：`uses: actions/checkout@v6`)
-8. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
-   (例如：`uses: bencherdev/bencher@main`)
-9. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
-   来运行您的 `main` 分支基准测试。
-   请参阅 [ `bencher run` CLI 子命令][bencher run] 以获取完整概述。
-   (例如：`bencher run`)
-10. 将 `--project` 选项设置为项目标识符。
+8. 运行基准测试并将结果保存到文件。
+   (例如：`cargo bench > benchmark_results.txt`)
+9. 将该文件作为工件上传。
+   (例如：`uses: actions/upload-artifact@v4`)
+10. 创建第二个 `job`，在第一个作业完成后发送结果。
+    (例如：`needs: run_base_benchmarks`)
+11. 将其权限设置为：`id-token`（让 Bencher CLI 登录）和 `checks` 使用 `write`。
+    此作业不得运行您的代码。
+    (例如：`permissions: checks: write id-token: write`)
+12. 下载该工件。
+    (例如：`uses: actions/download-artifact@v4`)
+13. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
+    (例如：`uses: bencherdev/bencher@main`)
+14. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
+    来跟踪您的 `main` 分支基准测试。
+    请参阅 [ `bencher run` CLI 子命令][bencher run] 以获取完整概述。
+    (例如：`bencher run`)
+15. 将 `--project` 选项设置为项目标识符。
     请参阅 [ `--project` 文档][project option] 了解更多详情。
     (例如：`--project project-abc4567-wxyz123456789`)
-11. 将 `--key` 选项设置为 `BENCHER_API_KEY` **存储库**密钥。
-   请参阅 [ `--key` 文档][key option] 了解更多详情。
-   (例如：`--key '${{ secrets.BENCHER_API_KEY }}'`)
-12. 将 `--branch` 选项设置为基础分支名称。
-   请参阅 [ `--branch` 文档][branch option] 了解完整概述。
-   (例如：`--branch main`)
-13. 将 `--testbed` 选项设置为测试平台名称。
+16. 将 `--branch` 选项设置为基础分支名称。
+    请参阅 [ `--branch` 文档][branch option] 了解完整概述。
+    (例如：`--branch main`)
+17. 由于此作业没有检出代码，请将 `--hash` 选项设置为所推送的提交。
+    请参阅 [`--hash` 文档][hash option] 以获取完整概述。
+    (例如：`--hash '${{ github.sha }}'`)
+18. 将 `--testbed` 选项设置为测试平台名称。
     这应与在 `runs-on` 中选择的机器相匹配。
     请参阅 [ `--testbed` 文档][testbed option] 了解更多详情。
     (例如：`--testbed ubuntu-latest`)
-14. 为 `main` 分支、`ubuntu-latest` 测试平台、`latency` 度量和 `typical` 指标设置变点模型：
+19. 为 `main` 分支、`ubuntu-latest` 测试平台、`latency` 度量和 `typical` 指标设置变点模型：
     1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
     请参阅 [ `--threshold-measure` 文档][threshold measure option] 了解更多详情。
     (例如：`--threshold-measure latency`)
@@ -73,15 +84,15 @@ import BaseBranchCode from "../base-branch-code.mdx";
     6. 将 `--threshold-significance` 选项设置为阶跃的最大 p 值。
     请参阅 [ `--threshold-significance` 文档][threshold significance] 了解完整概述。
     (例如：`--threshold-significance 0.001`)
-15. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
-   有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
-   (例如：`--adapter rust_criterion`)
-16. 设置 `--github-actions` 选项为 GitHub API 身份验证令牌，以使用 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 作为 GitHub Checks 评论发布结果。
+20. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    (例如：`--adapter rust_criterion`)
+21. 设置 `--github-actions` 选项为 GitHub API 身份验证令牌，以使用 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 作为 GitHub Checks 评论发布结果。
     请参阅 [ `--github-actions` 文档][github actions option] 了解更多详情。
     (例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-17. 指定基准测试命令参数。
-   请参阅 [基准测试命令][command argument] 了解完整概述。
-   (例如：`"cargo bench"`)
+22. 将 `--file` 选项设置为包含基准测试结果的文件。
+    请参阅 [基准测试命令][command argument] 了解完整概述。
+    (例如：`--file benchmark_results.txt`)
 
 [github actions on]: https://docs.github.com/zh/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/zh/webhooks/webhook-events-and-payloads#push
@@ -91,23 +102,23 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [github token]: https://docs.github.com/zh/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /zh/docs/guides/track-benchmarks/#统计连续基准测试
-[changepoint test]: /zh/docs/concepts/thresholds/#changepoint
-[threshold significance]: /zh/docs/concepts/thresholds/#--threshold-significance-significance
-[changepoint detection]: /zh/docs/concepts/changepoints/
-[changepoints tab]: /zh/docs/concepts/changepoints/#changepoints-标签页
-[alert digest]: /zh/docs/concepts/alert-digest/
-[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
-[move from cloned thresholds]: /zh/docs/guides/detect-changepoints/#从克隆的阈值迁移
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
-[key option]: /zh/docs/concepts/bencher-run/#--key-key
 [branch option]: /zh/docs/concepts/branches/#--branch-branch
+[hash option]: /zh/docs/concepts/branches/#--hash-hash
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /zh/docs/harnesses/
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
+[threshold significance]: /zh/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint test]: /zh/docs/concepts/thresholds/#changepoint
+[changepoint detection]: /zh/docs/concepts/changepoints/
+[changepoints tab]: /zh/docs/concepts/changepoints/#changepoints-标签页
+[alert digest]: /zh/docs/concepts/alert-digest/
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /zh/docs/guides/detect-changepoints/#从克隆的阈值迁移
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

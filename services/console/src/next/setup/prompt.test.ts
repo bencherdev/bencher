@@ -110,20 +110,31 @@ describe("after an approval", () => {
 		);
 	});
 
-	// Kills a change that starts from a branch the repository does not have, and
-	// one that leaves the key, or half of the move to detached runs, behind.
+	const WHERE =
+		"If the setup's pull request is merged, start a new branch from the updated `trunk` and open another pull request. If it is not, make the change on the setup's branch.";
+	const DETACHED =
+		"In each job whose `bencher run` has `--image`, add `--detach`, remove `--error-on-alert`, and remove the write permissions for checks and pull requests.";
+	const DROPPED =
+		"In each Bencher workflow, remove `BENCHER_API_KEY`, and add the permission `id-token: write` to the job that runs `bencher`. A job with this permission must not run the repository's code outside of `docker build`. If one job runs the benchmarks and sends the results, first split it in 2, as the page of your harness at https://bencher.acme.dev/docs/harnesses/llms.txt shows. A job with `--build-time`, and a job of another CI than GitHub Actions, keeps its key.";
+	const DELETE =
+		"After the merge, if no job needs the key, run `gh secret delete BENCHER_API_KEY`.";
+
+	// Kills a change that starts from a branch the repository does not have, that
+	// gives the repository's own code a token, that detaches a run of no image or of a
+	// repository with no link, and one that deletes a key which a job still needs.
 	test("each late change says where it starts and all that it changes", () => {
-		const detached = detachPrompt(OWN, "widgets", "trunk");
-		const dropped = dropKeyPrompt(OWN, "widgets", "trunk");
-		for (const prompt of [detached, dropped]) {
-			expect(prompt).toContain(`Run \`${initCommand(OWN, "widgets")}\`.`);
-			expect(prompt).toContain("from the updated `trunk` and");
-			expect(prompt).toContain("add `--detach` to `bencher run`");
-			expect(prompt).toContain("remove `--error-on-alert`");
-		}
-		expect(detached).not.toContain("BENCHER_API_KEY");
-		expect(dropped).toContain("add the permission `id-token: write`");
-		expect(dropped).toContain("run `gh secret delete BENCHER_API_KEY`.");
+		const run = `Run \`${initCommand(OWN, "widgets")}\`. ${WHERE}`;
+		expect(detachPrompt(OWN, "widgets", "trunk")).toBe(
+			`Move the Bencher jobs of this repository to detached runs.\n${run}\n${DETACHED}`,
+		);
+		const title =
+			"Move the Bencher jobs of this repository from the API key to GitHub's OIDC token.";
+		expect(dropKeyPrompt(OWN, "widgets", "trunk", "detach")).toBe(
+			[title, run, DROPPED, DETACHED, DELETE].join("\n"),
+		);
+		expect(dropKeyPrompt(OWN, "widgets", "trunk", "wait")).toBe(
+			[title, run, DROPPED, DELETE].join("\n"),
+		);
 		expect(detachPrompt(CLOUD, "widgets", undefined)).toContain(
 			"from the updated default branch and",
 		);

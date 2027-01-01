@@ -1,0 +1,70 @@
+```yaml title=".github/workflows/fork_pr_bare_metal_track.yml"
+name: Track Fork Benchmarks with Bencher
+
+on:
+  workflow_run:
+    workflows: [Build Fork Benchmarks]
+    types: [completed]
+
+jobs:
+  track_fork_pr_benchmarks:
+    name: Track Fork PR Benchmarks on Bencher Bare Metal
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      checks: write
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    env:
+      PR_EVENT: fork/event/event.json
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: fork
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Export PR Event Data
+        uses: actions/github-script@v9
+        with:
+          script: |
+            let fs = require('fs');
+            let prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, {encoding: 'utf8'}));
+            let run = context.payload.workflow_run;
+            // The number is from the fork's run, so ask GitHub for the pull request's branches and commits.
+            let { data: { number, head, base } } = await github.rest.pulls.get({ ...context.repo, pull_number: prEvent.number });
+            if (head.repo?.full_name !== run.head_repository.full_name || head.ref !== run.head_branch || head.sha !== run.head_sha) {
+              core.setFailed(`Pull request #${number} is not at commit ${run.head_sha} of this run`);
+              return;
+            }
+            core.exportVariable("PR_HEAD", `fork/${run.head_branch}`);
+            core.exportVariable("PR_BASE", base.ref);
+            core.exportVariable("PR_BASE_SHA", base.sha);
+            core.exportVariable("PR_NUMBER", number);
+      - uses: bencherdev/bencher@main
+      - name: Track Fork PR Benchmarks with Bencher
+        env:
+          IMAGE: project-abc4567-wxyz123456789:fork-${{ github.event.workflow_run.head_sha }}
+        run: |
+          docker load --input fork/image/image.tar
+          docker tag fork-benchmarks "registry.bencher.dev/$IMAGE"
+          bencher auth docker --project project-abc4567-wxyz123456789
+          docker push "registry.bencher.dev/$IMAGE"
+          bencher run \
+          --project project-abc4567-wxyz123456789 \
+          --branch "$PR_HEAD" \
+          --hash '${{ github.event.workflow_run.head_sha }}' \
+          --start-point "$PR_BASE" \
+          --start-point-hash "$PR_BASE_SHA" \
+          --start-point-reset \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 1 \
+          --threshold-upper-boundary 0.05 \
+          --error-on-alert \
+          --adapter rust_criterion \
+          --image "$IMAGE" \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --ci-number "$PR_NUMBER"
+```

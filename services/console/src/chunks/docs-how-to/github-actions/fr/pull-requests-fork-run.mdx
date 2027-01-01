@@ -22,21 +22,25 @@ Dans ce cas, ajoutez `if: github.event.pull_request.head.repo.full_name != githu
    (ex : `on: pull_request: types: [opened, reopened, edited, synchronize]`)
 4. Créez un `job` GitHub Actions.
    (ex : `jobs: benchmark_fork_pr_branch`)
-5. Définissez le type de machine sur lequel le job s'exécutera.
+5. Définissez [les permissions pour le `GITHUB_TOKEN`][github token permissions]
+   sur `read` pour `contents`.
+   (ex : `permissions: contents: read`)
+6. Définissez le type de machine sur lequel le job s'exécutera.
    Voir la [documentation GitHub Actions `runs-on`][github actions runs-on]
    pour un aperçu complet.
    (ex : `runs-on: ubuntu-latest`)
-6. Récupérez le code source de la pull request.
+7. Récupérez le code source de la pull request.
    Lors d'un événement `pull_request`, il s'agit du commit de fusion de GitHub entre la branche PR et sa branche de base, et non du commit de tête de la branche PR.
    Les benchmarks mesurent ce commit de fusion.
    (ex : `uses: actions/checkout@v6`)
-7. Exécutez vos benchmarks et enregistrez les résultats dans un fichier.
+8. Exécutez vos benchmarks et enregistrez les résultats dans un fichier.
    (ex : `cargo bench > benchmark_results.txt`)
-8. Téléchargez le fichier de résultats des benchmarks en tant qu'artifact.
+9. Téléchargez le fichier de résultats des benchmarks en tant qu'artifact.
    (ex : `uses: actions/upload-artifact@v4`)
-9. Téléchargez l'objet d'événement `pull_request` en tant qu'artifact.
+10. Téléchargez l'objet d'événement `pull_request` en tant qu'artifact.
   (ex : `uses: actions/upload-artifact@v4`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request
+[github token permissions]: https://docs.github.com/fr/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on

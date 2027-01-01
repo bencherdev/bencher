@@ -10,7 +10,6 @@ import {
 	createUniqueId,
 } from "solid-js";
 import type { Api } from "../api";
-import { projectPath } from "../paths";
 import { useQueryResult } from "../query";
 import type Block from "./Block";
 import {
@@ -100,13 +99,6 @@ const Hand = (props: {
 											</For>
 										</select>
 									</span>
-								</div>
-							</Show>
-							<Show when={shown().some(({ needsKey }) => needsKey)}>
-								<div class="su-line">
-									<span>Key</span>
-									<span class="spacer" />
-									<a href={`${projectPath(props.slug)}keys`}>Create key</a>
 								</div>
 							</Show>
 							{/* By place, so an answer that changes no command leaves what the reader selected. */}

@@ -1,4 +1,4 @@
-import BareMetalDockerfile from "../../../docs-how-to/github-actions/bare-metal-dockerfile.mdx";
+import Dockerfile from "../dockerfile.mdx";
 
 ## Construire une Image
 
@@ -9,7 +9,7 @@ Ce `Dockerfile` est pour [Criterion][criterion].
 Il télécharge les dépendances et compile les benchmarks dans l'Image, car les [Runners Bare Metal partagés][runner] n'ont pas accès au réseau.
 Pour un autre [harnais de benchmark][harnesses], changez la toolchain dans `FROM`, la compilation dans `RUN` et la commande dans `ENTRYPOINT`.
 
-<BareMetalDockerfile />
+<Dockerfile />
 
 Les Runners de Bencher Cloud sont en x86_64 : sur une machine ARM, comme un Mac Apple silicon, construisez donc l'Image avec `docker build --platform linux/amd64`.
 

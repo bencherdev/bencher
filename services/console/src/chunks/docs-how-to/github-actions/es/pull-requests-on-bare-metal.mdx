@@ -1,26 +1,19 @@
-import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import SmallDockerfile from "../../../docs-explanation/images/small-dockerfile.mdx";
 import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## Pull Requests en Bare Metal
 
-GitHub Actions tiene runners Self-Hosted, pero requieren que uses
-su ruidoso binario [GitHub Actions Runner][github actions runner].
 [Bencher Bare Metal][bare metal] ejecuta benchmarks en una flota dedicada de hardware bare metal
 usando un runner de benchmarks de bajo ruido diseñado específicamente para ello.
-Además, Bencher Bare Metal admite PRs desde forks,
-mientras que el GitHub Actions Runner no.
 
-Una vez que te hayas pasado a Bencher Bare Metal,
-no querrás tener un trabajo de GitHub Actions en ejecución mientras espera a Bencher.
+No querrás tener un trabajo de GitHub Actions en ejecución mientras espera a Bencher.
 Para resolverlo, el workflow envía el Job de Bencher Bare Metal y termina.
 Cuando el Job termina, Bencher mismo completa la Verificación de GitHub
 y publica los resultados como un comentario en la Pull Request.
 
 El siguiente ejemplo sirve para ramas dentro del **mismo** repositorio.
-Usa este patrón junto con
-el workflow de [Pull Requests desde Forks][pull requests from forks] más arriba
-para obtener benchmarks en hardware dedicado para las PRs desde forks.
+Para las pull requests desde forks, consulta [Forks en Bare Metal][forks on bare metal].
 
 Primero, vincula el repositorio al Proyecto, una sola vez.
 Sin este vínculo, `bencher run` falla en los dos workflows de abajo: Bencher rechaza la ejecución, así que no se ejecuta ningún Job y no se mide nada.
@@ -33,6 +26,8 @@ Sin este vínculo, `bencher run` falla en los dos workflows de abajo: Bencher re
    Si muestra `Approval required`, haz clic en `Approve on GitHub`, aprueba los nuevos permisos de la aplicación
    y luego vuelve a abrir `Connections` y haz clic en `Link repository`.
 
+El vínculo también da acceso de CI al repositorio, si todavía no lo tiene.
+
 Para vincularlo necesitas el rol Maintainer en el Proyecto, que tienen los Leaders de la Organización y los administradores del servidor, y acceso de push al repositorio.
 La aplicación de GitHub de Bencher necesita acceso de lectura y escritura a los checks y las pull requests del repositorio,
 y acceso de lectura a su contenido, así que no puede hacer push al repositorio.
@@ -43,12 +38,8 @@ o reactiva su instalación suspendida, y el vínculo se restablece.
 Para Bencher Self-Hosted, el servidor necesita [su propia aplicación de GitHub][github app] y la versión `v0.6.18` o posterior.
 Con una licencia de Bencher Plus Enterprise, un servidor de Bencher Self-Hosted puede usar [GitHub Enterprise Server][github enterprise server] en lugar de github.com.
 
-> 🐰 Cualquiera que tenga la clave de API del Proyecto puede hacer que Bencher publique una Verificación de GitHub o un comentario en una Pull Request
+> 🐰 Cualquier job del repositorio vinculado, y cualquiera que tenga una clave de API del Proyecto, puede hacer que Bencher publique una Verificación de GitHub o un comentario en una Pull Request
 > del repositorio vinculado, en cualquier commit o Pull Request de él.
-> Mantén el `BENCHER_API_KEY` en secreto como cualquier otro secreto.
-
-Una ejecución desacoplada sigue necesitando la opción `--github-actions`. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
-La opción le dice a Bencher en qué commit y en qué Pull Request publicar.
 
 Si el push o la descarga de tu Imagen es lenta, o alcanzas un límite de transferencia, [reduce la Imagen][make the image smaller].
 
@@ -58,16 +49,17 @@ Para ver qué funciones se han vuelto más lentas, añade [la bandera `--profile
 
 El Umbral de porcentaje del pull request lo compara con los resultados de su Rama base en el mismo [Testbed][testbed].
 Sin la opción `--testbed`, una ejecución en Bare Metal usa el nombre de su Spec como Testbed, así que las ejecuciones en `ubuntu-latest` de [la Rama Base][base branch] de más arriba no cuentan aquí.
-Ejecuta también la Rama base en Bare Metal, antes del primer pull request, con un modelo de changepoint en lugar del Umbral de porcentaje del pull request:
-`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
-Ambas ejecuciones necesitan `--threshold-measure` y `--threshold-metric`.
+Ejecuta también la Rama base en Bare Metal, antes del primer pull request, con un modelo de changepoint en lugar del Umbral de porcentaje del pull request.
 Sin un resultado anterior de Bare Metal en esa Rama, el GitHub Check pasa sin haber comparado nada.
 
 Cada workflow construye su propia Imagen a partir de un `Dockerfile` en la raíz del repositorio.
 Haz commit de este, que es para [Criterion][criterion]. Sin él, ambos workflows se detienen antes de `bencher run`.
+Si tu repositorio ya tiene un `Dockerfile` o un `.dockerignore` propio en su raíz, conserva los dos.
+Haz commit de este como `bencher.Dockerfile`, escribe su archivo de exclusiones como `bencher.Dockerfile.dockerignore`
+y agrega `--file bencher.Dockerfile` a cada `docker build`.
 Los Runners de Bare Metal compartidos no tienen acceso a la red, así que el `Dockerfile` descarga las dependencias y compila los benchmarks cuando construyes la Imagen.
 
-<BareMetalDockerfile />
+<SmallDockerfile />
 
 <BaseBranchOnBareMetalCode />
 
@@ -75,12 +67,10 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que el `Do
    (ej: `.github/workflows/base_bare_metal_benchmarks.yml`)
 2. Ejecuta en eventos de `push` a la rama `main`.
    (ej: `on: push: branches: main`)
-3. Construye la Imagen del commit enviado a partir del `Dockerfile` y súbela al [registro de Bencher][registry].
-   Omite este paso solo si otra cosa sube una Imagen para cada commit.
-   Con una etiqueta fija, como `latest`, ambos workflows pueden medir el mismo código.
+3. Construye la Imagen del commit enviado a partir del `Dockerfile`, inicia la sesión de Docker con [`bencher auth docker`][auth docker]
+   y sube la Imagen al [registro de Bencher][registry].
    (ej: `docker build --tag "$IMAGE" .`)
 4. Establece la opción `--branch` a la Rama base, y la opción `--hash` al commit enviado.
-   La Pull Request parte de esta Rama en su propio commit base.
    (ej: `--branch main`)
 5. Establece el modelo de changepoint, con las mismas opciones que en [la Rama Base][base branch] más arriba.
    (ej: `--threshold-test changepoint`)
@@ -88,7 +78,6 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que el `Do
    Omite la opción `--testbed` en ambos workflows, para que ambos usen el nombre de la Spec.
    (ej: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
 7. Establece la bandera `--detach` y la opción `--github-actions`.
-   Un evento de `push` no tiene Pull Request, así que Bencher publica una Verificación de GitHub en el commit y ningún comentario.
    (ej: `--detach`)
 
 ### Pull Request en Bare Metal
@@ -109,11 +98,12 @@ Sin los resultados de ese workflow, el GitHub Check pasa sin haber comparado nad
 5. Ejecuta en eventos de `pull_request` si y solo si la pull request es del mismo repositorio.
    ⚠️ ¡NO ELIMINES ESTA LÍNEA!
    Para manejar PRs de Forks, consulta [Pull Requests desde Forks][pull requests from forks] más arriba.
-   (ej: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
+   También omite la rama predeterminada, cuya ejecución volvería a empezar esa Rama.
+   (ej: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch`)
 6. Establece [los permisos para el `GITHUB_TOKEN`][github token permissions]
-   en `read` para `contents`.
-   Bencher publica la Verificación de GitHub y el comentario, así que el workflow no necesita acceso de escritura.
-   (ej: `permissions: contents: read`)
+   en `read` para `contents` y en `write` para `id-token`, con el que la CLI de Bencher inicia sesión.
+   Bencher publica la Verificación de GitHub y el comentario, así que el workflow no necesita ningún otro acceso de escritura.
+   (ej: `permissions: contents: read id-token: write`)
 7. Establece el tipo de máquina en la que se ejecutará el trabajo.
    Solo envía el Job, así que basta con una máquina pequeña.
    (ej: `runs-on: ubuntu-latest`)
@@ -125,9 +115,8 @@ Sin los resultados de ese workflow, el GitHub Check pasa sin haber comparado nad
    (ej: `uses: bencherdev/bencher@main`)
 10. Construye la imagen de benchmarks de la pull request a partir del `Dockerfile` de [Rama base en Bare Metal][bare metal base branch]
     y súbela al [registro de Bencher][registry].
-    Omite este paso solo si otra cosa construye y sube una imagen para cada commit, e indica la imagen de este commit en `--image`.
     Con una etiqueta fija, como `latest`, esta ejecución y la de la Rama base pueden medir el mismo código, y entonces no aparece ninguna regresión.
-    Inicia sesión con el slug del Proyecto como nombre de usuario y la clave de API del Proyecto como contraseña.
+    Inicia la sesión de Docker con [`bencher auth docker`][auth docker], cuya contraseña dura 30 minutos.
     La etiqueta es el hash `git` de la rama PR, así que cada commit obtiene su propia imagen. El código que contiene es el commit de merge del paso de checkout.
     Consulta [Imágenes de Bare Metal][images] para saber qué necesita una imagen.
     (ej: `docker build --tag "$IMAGE" .`)
@@ -138,39 +127,36 @@ Sin los resultados de ese workflow, el GitHub Check pasa sin haber comparado nad
 12. Establece la opción `--project` al slug del Proyecto.
     Consulta [los documentos de `--project`][project option] para más detalles.
     (ej: `--project project-abc4567-wxyz123456789`)
-13. Establece la opción `--key` al secreto **Repository** `BENCHER_API_KEY`.
-    Consulta [los documentos de `--key`][key option] para más detalles.
-    (ej: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-14. Establece la opción `--branch` al nombre de la rama PR
+13. Establece la opción `--branch` al nombre de la rama PR
     usando [la variable de entorno predeterminada `GITHUB_HEAD_REF` de GitHub Actions][github default environment variables].
     Consulta [los documentos de `--branch`][branch option] para una visión completa.
     (ej: `--branch "$GITHUB_HEAD_REF"`)
-15. Establece la opción `--hash` al hash `git` de la rama PR, como en [Pull Requests][pull requests] más arriba.
+14. Establece la opción `--hash` al hash `git` de la rama PR, como en [Pull Requests][pull requests] más arriba.
     Consulta [los documentos de `--hash`][hash option] para una visión completa.
     (ej: `--hash '${{ github.event.pull_request.head.sha }}'`)
-16. Establece el Punto de Inicio para la Rama PR, como en [Pull Requests][pull requests] más arriba.
+15. Establece el Punto de Inicio para la Rama PR, como en [Pull Requests][pull requests] más arriba.
     Consulta [los documentos de `--start-point`][start point] para una visión completa.
     (ej: `--start-point "$GITHUB_BASE_REF"`)
-17. Establece el Umbral para la Rama PR, como en [Pull Requests][pull requests] más arriba, pero con un Límite Superior de `0.05`.
+16. Establece el Umbral para la Rama PR, como en [Pull Requests][pull requests] más arriba, pero con un Límite Superior de `0.05`.
     Los resultados en Bare Metal varían poco entre ejecuciones, así que una Alerta puede empezar en un 5% peor que el resultado de la Rama base.
     Consulta [cómo elegir un Límite][choose a boundary].
     (ej: `--threshold-upper-boundary 0.05`)
-18. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+17. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
     Consulta [la página de tu arnés][harnesses] para el adaptador de otro arnés de benchmark.
     (ej: `--adapter rust_criterion`)
-19. Establece la opción `--image` a la imagen de este commit.
+18. Establece la opción `--image` a la imagen de este commit.
     Consulta [los documentos de `--image`][image option] para una visión completa.
     (ej: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
-20. Establece la bandera `--detach` para terminar en cuanto se envíe el Job.
+19. Establece la bandera `--detach` para terminar en cuanto se envíe el Job.
     Una ejecución desacoplada sigue necesitando la opción `--github-actions`. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
     Consulta [los documentos de `--detach`][detach option] para más detalles.
     (ej: `--detach`)
-21. Establece la opción `--github-actions` a [la variable de entorno `GITHUB_TOKEN` de GitHub Actions][github token].
+20. Establece la opción `--github-actions` a [la variable de entorno `GITHUB_TOKEN` de GitHub Actions][github token].
     Con `--detach`, `bencher run` envía el repositorio, el commit head y el número de la Pull Request
     del evento de GitHub Actions con el Job, y no hace ninguna petición a GitHub con el token.
     Consulta [los documentos de `--github-actions`][github actions option] para más detalles.
     (ej: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-22. Omite el comando de benchmark, porque el entrypoint de la imagen ejecuta los benchmarks.
+21. Omite el comando de benchmark, porque el entrypoint de la imagen ejecuta los benchmarks.
     Un comando después de las opciones va al entrypoint como sus argumentos,
     así que añade uno solo si tu imagen lo necesita (consulta [la opción `--entrypoint`][entrypoint option]).
     Consulta [comando de benchmark][command argument] para una visión completa.
@@ -183,26 +169,16 @@ Cuando el Job termina, Bencher completa la Verificación de GitHub y luego escri
 como describe [la opción `--github-actions`][github actions option].
 La Verificación de GitHub concluye como fallida si el Informe tiene una Alerta o el Job falla,
 así que [la bandera `--error-on-alert`][alert err] no es necesaria, y entra en conflicto con `--detach`.
-Las opciones que deciden cómo se publican los resultados, como `--ci-only-on-alert` y `--ci-id`, van en el mismo comando,
-y Bencher las guarda con el Job.
 
 La Verificación de GitHub pertenece a la aplicación de GitHub de Bencher, no a GitHub Actions.
 Si una regla de protección de rama o un conjunto de reglas [requiere la Verificación de GitHub][github required status checks],
 establece la aplicación de GitHub de Bencher como su origen.
 De lo contrario, GitHub espera una Verificación de GitHub de GitHub Actions que nunca llega.
 
-Si la instalación de la aplicación de GitHub de Bencher no ha aprobado sus nuevos permisos, Bencher no puede publicar los resultados.
-El Job registra el fallo con un enlace para aprobarlos,
-y `bencher run` imprime el enlace si ve el fallo antes de terminar.
-Una vez aprobados los permisos, la siguiente ejecución publica sus resultados.
-
 Un Job sin Pull Request, como uno de un evento `push`, obtiene una Verificación de GitHub y ningún comentario.
 Lo mismo ocurre con un Job cuyo commit ya no es el head de la Pull Request.
 Si la Pull Request también tiene ejecuciones del Proyecto sin `--detach`,
 obtiene un segundo comentario para ellas, del bot de GitHub Actions.
-
-[github actions runner]: https://github.com/actions/runner
-[github self-hosted runners]: https://docs.github.com/es/actions/reference/runners/self-hosted-runners
 
 [github token permissions]: https://docs.github.com/es/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 [github required status checks]: https://docs.github.com/es/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
@@ -214,12 +190,12 @@ obtiene un segundo comentario para ellas, del bot de GitHub Actions.
 [testbed]: /es/docs/concepts/testbeds/
 [images]: /es/docs/concepts/images/
 [registry]: /es/docs/api/registry/#autenticación
+[auth docker]: /es/docs/reference/cli/auth/docker/
 [github app]: /es/docs/guides/github-app/
 [github enterprise server]: /es/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
 [bencher run]: /es/docs/concepts/bencher-run/
 [project option]: /es/docs/concepts/bencher-run/#--project-project
-[key option]: /es/docs/concepts/bencher-run/#--key-key
 [branch option]: /es/docs/concepts/branches/#--branch-branch
 [hash option]: /es/docs/concepts/branches/#--hash-hash
 [start point]: /es/docs/concepts/branches/#--start-point-branch
@@ -239,3 +215,4 @@ obtiene un segundo comentario para ellas, del bot de GitHub Actions.
 [bare metal base branch]: #rama-base-en-bare-metal
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-desde-forks
+[forks on bare metal]: #forks-en-bare-metal
