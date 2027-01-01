@@ -59,7 +59,9 @@ use sub_adapter::SubAdapter;
 
 use crate::bencher::SubCmd;
 
-use super::project::report::{DeclaredBmfVersion, Thresholds, measure_filter, project_bmf_version};
+use super::project::report::{
+    DeclaredBmfVersion, Thresholds, is_project_missing, measure_filter, project_bmf_version,
+};
 
 #[derive(Debug)]
 #[expect(
@@ -790,18 +792,41 @@ impl Run {
     }
 
     /// The version an explicit JSON adapter declares, else the project's, read before the
-    /// benchmarks run. A run without a project declares version 1.
+    /// benchmarks run. A run without a project declares version 1. A run that may not create its
+    /// project stops here when the project does not exist.
     async fn bmf_version(&self) -> Result<DeclaredBmfVersion, RunError> {
-        if let Some(declared) = DeclaredBmfVersion::from_adapter(Some(self.adapter)) {
+        let declared = DeclaredBmfVersion::from_adapter(Some(self.adapter));
+        let Some(project) = &self.project else {
+            // The server takes the project from the image then.
+            #[cfg(feature = "plus")]
+            if let Some(project) = self.job.as_ref().and_then(Job::image_project)
+                && self.project_must_exist().await
+                && is_project_missing(&self.backend, &project).await
+            {
+                return Err(RunError::CiProjectMissing(project));
+            }
+            return Ok(declared.unwrap_or(DeclaredBmfVersion::of_project(None)));
+        };
+        let must_exist = self.project_must_exist().await;
+        if let Some(declared) = declared {
+            if must_exist && is_project_missing(&self.backend, project).await {
+                return Err(RunError::CiProjectMissing(project.clone()));
+            }
             return Ok(declared);
         }
-        let Some(project) = &self.project else {
-            return Ok(DeclaredBmfVersion::Project(BmfVersion::V1));
-        };
-        project_bmf_version(&self.backend, project)
+        let bmf_version = project_bmf_version(&self.backend, project)
             .await
-            .map(DeclaredBmfVersion::Project)
-            .map_err(RunError::BmfVersion)
+            .map_err(RunError::BmfVersion)?;
+        if must_exist && bmf_version.is_none() {
+            return Err(RunError::CiProjectMissing(project.clone()));
+        }
+        Ok(DeclaredBmfVersion::of_project(bmf_version))
+    }
+
+    /// Whether the run may not create its project: in a GitHub Actions job of a private repository,
+    /// with no credential.
+    async fn project_must_exist(&self) -> bool {
+        !self.dry_run && !self.backend.has_credential().await && ci::is_private_repository()
     }
 
     /// The new report as printed, with the callback, which can hold secrets, through `sanitize_json`.

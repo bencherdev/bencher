@@ -7,6 +7,7 @@ may be set to the slug or UUID for a Project.
 A [project API key](#--key-key) and a repository's CI access cannot be used to create a new Project or claim an existing Project, so each requires `--project`/`BENCHER_PROJECT` to be set to an existing Project.
 If the value specified is a slug and the Project does not already exist, it will be created for you when a user API key ([the `--key` option](#--key-key)), [the deprecated `--token` option](#--token-token), the CLI's sign-in, or no credentials at all are used.
 However, if the value specified is a UUID then the Project must already exist.
+In a GitHub Actions job of a private repository, the Project must also already exist when no credentials are used, or the run fails with [`ci_project_missing`](/docs/reference/errors/ci_project_missing/).
 If both are specified, the `--project` option takes precedence over the `BENCHER_PROJECT` environment variable.
 If neither are specified then a Project slug will be generated for you based on:
 

@@ -17,8 +17,11 @@ Bencher 允许你即时创建 `claimed` 和 `unclaimed` 项目。
 > 🐰 重要：如果 `CI` 环境变量被设置为 `true`，
 > 则你需要使用 [`--project` option][project option] 来指定项目，
 > 或设置 [`--ci-on-the-fly` flag][ci on the fly]。
+>
+> 在私有仓库的 GitHub Actions 作业中，没有凭证的运行要求[`--project` 或 `--image` 指定的项目已经存在][ci project missing]。
 
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
 [quickstart]: /zh/docs/start/bencher-cloud/
 [self-hosted quickstart]: /zh/docs/start/bencher-self-hosted/
 [ci on the fly]: /zh/docs/concepts/bencher-run/#--ci-on-the-fly
+[ci project missing]: /zh/docs/reference/errors/ci_project_missing/

@@ -6,6 +6,7 @@ Optional: Entweder die Option `--project` oder die Umgebungsvariable `BENCHER_PR
 Ein [Projekt-API-Schlüssel](#--key-key) und der CI-Zugriff eines Repositorys können nicht verwendet werden, um ein neues Project zu erstellen oder ein bestehendes Project zu beanspruchen, daher muss bei beiden `--project`/`BENCHER_PROJECT` auf ein bestehendes Project gesetzt sein.
 Wenn der angegebene Wert ein Slug ist und das Project noch nicht existiert, wird es für Sie erstellt, sofern ein Benutzer-API-Schlüssel ([die Option `--key`](#--key-key)), [die veraltete Option `--token`](#--token-token), die Anmeldung der CLI oder gar keine Anmeldedaten verwendet werden.
 Wenn der angegebene Wert jedoch eine UUID ist, muss das Project bereits existieren.
+In einem GitHub Actions Job eines privaten Repositorys muss das Project auch dann bereits existieren, wenn keine Anmeldedaten verwendet werden, sonst schlägt der Lauf mit [`ci_project_missing`](/de/docs/reference/errors/ci_project_missing/) fehl.
 Wenn beide angegeben sind, hat die Option `--project` Vorrang vor der Umgebungsvariable `BENCHER_PROJECT`.
 Wenn keiner angegeben ist, wird ein Projekt-Slug für Sie generiert, basierend auf:
 

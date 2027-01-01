@@ -6,8 +6,8 @@ mod list;
 mod view;
 
 pub use create::{
-    BmfVersionError, DeclaredBmfVersion, Thresholds, ThresholdsError, measure_filter,
-    project_bmf_version,
+    BmfVersionError, DeclaredBmfVersion, Thresholds, ThresholdsError, is_project_missing,
+    measure_filter, project_bmf_version,
 };
 
 #[derive(Debug)]

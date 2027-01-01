@@ -198,6 +198,7 @@
 	"The endpoint needs a credential, and the CLI found none.": "Конечной точке нужны учетные данные, а CLI их не нашел.",
 	"The server's Console URL is not valid.": "URL Console сервера недействителен.",
 	"In CI, a run names no project, so it would create one on the fly.": "В CI запуск не называет проект, поэтому он создал бы его на лету.",
+	"A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.": "У задания GitHub Actions приватного репозитория нет учетных данных, а проект, который называет его запуск, не существует.",
 	"A project API key reaches one project, so the run must name it.": "API-ключ проекта дает доступ к одному проекту, поэтому запуск должен назвать его.",
 	"Attaching to a job with `--job` needs its project.": "Подключению к Job с `--job` нужен его проект.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "Обратный вызов отсоединенного запуска недействителен: его URL, заголовок или тело.",

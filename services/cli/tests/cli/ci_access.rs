@@ -50,6 +50,7 @@ const CLAIMED: &str = "claimed";
 /// A public project that nobody has claimed.
 const UNCLAIMED: &str = "unclaimed";
 const NO_PROJECT: &str = "no-such-project";
+const NO_PROJECT_UUID: &str = "5f1c1b9a-3f0e-4f43-9d3b-0c6f5f6a7e21";
 /// The credential of the request to GitHub for a token.
 const REQUEST_TOKEN: &str = "request-token-marker";
 const GITHUB_PATH: &str = "/github/token";
@@ -68,6 +69,21 @@ const RUN: [&str; 9] = [
     "--file",
     "results.json",
 ];
+/// A run whose adapter names the version of its results, so that it reads no project for it.
+const RUN_V1: [&str; 9] = [
+    "run",
+    "--branch",
+    "main",
+    "--testbed",
+    "localhost",
+    "--adapter",
+    "json_v1",
+    "--file",
+    "results.json",
+];
+/// The file with the event of a job, and the one that its benchmark leaves.
+const EVENT: &str = "event.json";
+const BENCHMARK_RAN: &str = "ran";
 const LIST: [&str; 3] = ["branch", "list", GRANTED];
 /// How the path ends that Docker's password comes from.
 const CREDENTIALS_PATH: &str = "/registry/credentials";
@@ -219,6 +235,33 @@ impl Ci {
         self.finish(self.command(args, project)).await
     }
 
+    /// A run in a job whose GitHub gives it no token, with a file that holds its event, if any. Its
+    /// benchmark leaves a file, and each of its requests may have a second attempt.
+    fn job_with_event(&self, args: &[&str], project: &str, event: Option<&str>) -> Command {
+        let _missing = std::fs::remove_file(self.home.path().join(BENCHMARK_RAN));
+        let _missing = std::fs::remove_file(self.home.path().join(EVENT));
+        if let Some(event) = event {
+            self.write(EVENT, event);
+        }
+        let mut command = self.command_of(args, project, "2");
+        command
+            .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
+            .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+            .env("CI", "true")
+            .env("GITHUB_EVENT_PATH", self.home.path().join(EVENT))
+            .env("BENCHER_CMD", format!("echo ran > {BENCHMARK_RAN}"));
+        command
+    }
+
+    /// [`Self::job_with_event`] in a private repository.
+    fn private_job(&self, args: &[&str], project: &str) -> Command {
+        self.job_with_event(args, project, Some(&private_event()))
+    }
+
+    fn benchmark_ran(&self) -> bool {
+        self.home.path().join(BENCHMARK_RAN).exists()
+    }
+
     /// What the command printed and sent, which holds no credential of the job.
     async fn finish(&self, mut command: Command) -> Done {
         self.front.forget();
@@ -357,6 +400,14 @@ impl Done {
         self.requests_to(GITHUB_PATH).len()
     }
 
+    /// How many times the command read a project.
+    fn project_reads(&self) -> usize {
+        let reads = self.seen.iter();
+        reads
+            .filter(|request| request.method == "GET" && is_project(request.path()))
+            .count()
+    }
+
     /// The exchanges with a token of GitHub's, and those with none.
     fn exchanges(&self) -> (usize, usize) {
         let exchanges = self
@@ -479,6 +530,8 @@ struct Script {
     credential: Option<(u16, String)>,
     /// The statuses that a proxy answers such a request with in turn, before the API gets one.
     registry_outages: Vec<u16>,
+    /// The status and the body for a read of a project, in place of the API's.
+    project: Option<(u16, String)>,
 }
 
 impl Default for Script {
@@ -495,6 +548,7 @@ impl Default for Script {
             failed_job: false,
             credential: None,
             registry_outages: Vec::new(),
+            project: None,
         }
     }
 }
@@ -657,6 +711,7 @@ impl Behind {
                 ))
             },
             path if path.ends_with(CREDENTIALS_PATH) => script.credential.clone(),
+            path if request.method == "GET" && is_project(path) => script.project.clone(),
             _ if request.credential() == Credential::Ci && script.refused_tokens > 0 => {
                 script.refused_tokens -= 1;
                 Some(refusal(401, Some("invalid_credential")))
@@ -708,6 +763,12 @@ impl Behind {
         let status = response.status().as_u16();
         (status, response.text().await.expect("Invalid answer"))
     }
+}
+
+/// Whether the path is of a project itself, and not of what it holds.
+fn is_project(path: &str) -> bool {
+    path.strip_prefix("/v0/projects/")
+        .is_some_and(|project| !project.contains('/'))
 }
 
 /// A job that failed, as a reader sees it who is shown none of its output.
@@ -2181,6 +2242,232 @@ async fn no_credential_signs_docker_in_to_nothing() {
         let done = ci.auth_docker(&[], in_actions, UNCLAIMED).await;
         done.assert_stopped("credential_missing");
         assert_eq!(ci.docker_got("docker.args"), None, "{done}");
+    }
+    ci.server.close().await;
+}
+
+/// What GitHub says of a private repository in the event of its job.
+fn private_event() -> String {
+    json!({
+        "ref": "refs/heads/main",
+        "repository": { "full_name": REPOSITORY, "private": true, "visibility": "private" },
+    })
+    .to_string()
+}
+
+// Kills a run that makes its project here, one that stops only once its benchmark has run, a second
+// read of the project, and an error without its page or what to do.
+#[tokio::test]
+async fn a_private_repository_with_no_credential_makes_no_project() {
+    let ci = Ci::new().await;
+    let image = format!("localhost:6610/{NO_PROJECT}/bench:v1");
+    for args in [
+        &RUN[..],
+        &RUN_V1,
+        &[&RUN_V1[..], &["--ci-on-the-fly"]].concat(),
+        &["run", "--image", &image, "--detach"],
+    ] {
+        // A server answers for a private project as for one that is not there.
+        for project in [NO_PROJECT, NO_PROJECT_UUID, GRANTED] {
+            let done = ci.finish(ci.private_job(args, project)).await;
+            assert_project_missing(&ci, &done, project);
+        }
+    }
+    assert_eq!(ci.status_of(NO_PROJECT).await, 404);
+
+    // Nor does a job whose image alone names the project, which the server takes from there.
+    for flags in [&[][..], &["--ci-on-the-fly"]] {
+        let args = [&["run", "--image", &image, "--detach"], flags].concat();
+        let mut command = ci.private_job(&args, NO_PROJECT);
+        command.env_remove("BENCHER_PROJECT");
+        let done = ci.finish(command).await;
+        assert_project_missing(&ci, &done, NO_PROJECT);
+    }
+    assert_eq!(ci.status_of(NO_PROJECT).await, 404);
+
+    // Nor does a job that may ask GitHub for a token, on a server that takes none.
+    for script in [
+        without_plus(),
+        Script {
+            version: OLD,
+            ..Script::default()
+        },
+    ] {
+        ci.front.set(script);
+        let mut command = ci.private_job(&RUN_V1, NO_PROJECT);
+        command
+            .env(
+                "ACTIONS_ID_TOKEN_REQUEST_URL",
+                format!("{}{GITHUB_PATH}?api-version=2.0", ci.front.url),
+            )
+            .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", REQUEST_TOKEN);
+        let done = ci.finish(command).await;
+        assert_project_missing(&ci, &done, NO_PROJECT);
+    }
+    assert_eq!(ci.status_of(NO_PROJECT).await, 404);
+    ci.server.close().await;
+}
+
+#[track_caller]
+fn assert_project_missing(ci: &Ci, done: &Done, project: &str) {
+    assert!(!done.output.status.success(), "{done}");
+    for words in [
+        "Error Code: ci_project_missing\n",
+        "https://bencher.dev/docs/reference/errors/ci_project_missing/",
+        project,
+        "`bencher init`",
+        "`id-token: write`",
+        "Run none of your code in that job: run the benchmarks in another one.",
+        "`BENCHER_API_KEY`",
+    ] {
+        assert!(done.printed().contains(words), "{words}: {done}");
+    }
+    assert!(!ci.benchmark_ran(), "{done}");
+    assert_eq!(done.project_reads(), 1, "{done}");
+    assert!(done.requests_to("/v0/run").is_empty(), "{done}");
+}
+
+// Kills an event that says nothing of a private repository, or that the CLI cannot read, and that
+// stops a run or costs it a request.
+#[tokio::test]
+async fn a_job_whose_event_names_no_private_repository_works_as_before() {
+    let ci = Ci::new().await;
+    for (project, event) in [
+        (
+            "public",
+            Some(r#"{"repository": {"private": false, "visibility": "public"}}"#),
+        ),
+        (
+            "private-head",
+            Some(
+                r#"{"repository": {"private": false}, "pull_request": {"head": {"repo": {"private": true}}}}"#,
+            ),
+        ),
+        ("no-field", Some(r#"{"repository": {}}"#)),
+        ("other-type", Some(r#"{"repository": {"private": "true"}}"#)),
+        ("no-repository", Some("{}")),
+        ("no-json", Some("{")),
+        ("no-file", None),
+    ] {
+        let done = ci.finish(ci.job_with_event(&RUN_V1, project, event)).await;
+        assert_made(&ci, &done, project, Credential::None).await;
+    }
+
+    let mut command = ci.private_job(&RUN_V1, "no-variable");
+    command.env_remove("GITHUB_EVENT_PATH");
+    let done = ci.finish(command).await;
+    assert_made(&ci, &done, "no-variable", Credential::None).await;
+
+    // On a person's machine, and in another CI.
+    for (project, other_ci) in [("machine", None), ("gitlab", Some("GITLAB_CI"))] {
+        let mut command = ci.private_job(&RUN_V1, project);
+        command.env_remove("GITHUB_ACTIONS");
+        if let Some(other_ci) = other_ci {
+            command.env(other_ci, "true");
+        } else {
+            command.env_remove("CI");
+        }
+        let done = ci.finish(command).await;
+        assert_made(&ci, &done, project, Credential::None).await;
+    }
+    ci.server.close().await;
+}
+
+/// The run made the project, and read none.
+async fn assert_made(ci: &Ci, done: &Done, project: &str, credential: Credential) {
+    done.assert_sent_as(credential);
+    assert!(ci.benchmark_ran(), "{done}");
+    assert_eq!(done.project_reads(), 0, "{done}");
+    assert_eq!(ci.status_of(project).await, 200, "{project}");
+}
+
+// Kills a run with a credential that stops, or that costs a request more.
+#[tokio::test]
+async fn a_private_repository_with_a_credential_works_as_before() {
+    let ci = Ci::new().await;
+    let key = ci.owner.token.clone();
+    let jwt = bencher_api_tests::helpers::seed_token(&ci.server, &ci.owner, "ci").token;
+    for (flags, project, credential) in [
+        (&["--key", key.as_str()][..], "with-key", Credential::Key),
+        (&["--token", jwt.as_ref()], "with-token", Credential::Token),
+    ] {
+        let args = [&RUN_V1[..], flags].concat();
+        let done = ci.finish(ci.private_job(&args, project)).await;
+        assert_made(&ci, &done, project, credential).await;
+    }
+
+    ci.sign_in();
+    let done = ci.finish(ci.private_job(&RUN_V1, "signed-in")).await;
+    assert_made(&ci, &done, "signed-in", Credential::SignIn).await;
+    ci.sign_out();
+
+    let mut command = ci.private_job(&RUN_V1, GRANTED);
+    command
+        .env(
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            format!("{}{GITHUB_PATH}?api-version=2.0", ci.front.url),
+        )
+        .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", REQUEST_TOKEN);
+    let done = ci.finish(command).await;
+    assert_made(&ci, &done, GRANTED, Credential::Ci).await;
+    ci.server.close().await;
+}
+
+// Kills a private repository whose run stops for a project that is there, for one that the person
+// asks for by a flag alone, or for a dry run, which makes none.
+#[tokio::test]
+async fn a_private_repository_runs_where_no_named_project_is_missing() {
+    let ci = Ci::new().await;
+    for args in [&RUN[..], &RUN_V1] {
+        let done = ci.finish(ci.private_job(args, UNCLAIMED)).await;
+        done.assert_sent_as(Credential::None);
+        assert!(ci.benchmark_ran(), "{done}");
+        assert_eq!(done.project_reads(), 1, "{done}");
+    }
+
+    // The server refuses this run later, since it has no machine for it.
+    let image = format!("localhost:6610/{UNCLAIMED}/bench:v1");
+    let mut command = ci.private_job(&["run", "--image", &image, "--detach"], UNCLAIMED);
+    command.env_remove("BENCHER_PROJECT");
+    let done = ci.finish(command).await;
+    assert_eq!(done.project_reads(), 1, "{done}");
+    assert_eq!(done.requests_to("/v0/run").len(), 1, "{done}");
+
+    let args = [&RUN_V1[..], &["--ci-on-the-fly"]].concat();
+    let mut command = ci.private_job(&args, NO_PROJECT);
+    command.env_remove("BENCHER_PROJECT");
+    let done = ci.finish(command).await;
+    done.assert_sent_as(Credential::None);
+    assert_eq!(done.project_reads(), 0, "{done}");
+
+    let args = [&RUN_V1[..], &["--dry-run"]].concat();
+    let done = ci.finish(ci.private_job(&args, NO_PROJECT)).await;
+    assert!(done.output.status.success(), "{done}");
+    assert!(ci.benchmark_ran(), "{done}");
+    assert_eq!(done.project_reads(), 0, "{done}");
+    assert_eq!(ci.status_of(NO_PROJECT).await, 404);
+    ci.server.close().await;
+}
+
+// Kills a server's trouble that reads as a project that is not there, or that a run waits out for an
+// answer that it does not need.
+#[tokio::test]
+async fn a_private_repository_runs_when_the_server_does_not_say_whether_the_project_is_there() {
+    let ci = Ci::new().await;
+    for (name, answer) in [
+        ("down", refusal(500, Some("internal_error"))),
+        ("limited", refusal(429, Some("rate_limited"))),
+        ("proxy", (404, "<html></html>".to_owned())),
+    ] {
+        ci.front.set(Script {
+            project: Some(answer),
+            ..Script::default()
+        });
+        let done = ci.finish(ci.private_job(&RUN_V1, name)).await;
+        done.assert_sent_as(Credential::None);
+        assert!(ci.benchmark_ran(), "{done}");
+        assert_eq!(done.project_reads(), 1, "{done}");
+        assert_eq!(ci.status_of(name).await, 200, "{name}");
     }
     ci.server.close().await;
 }

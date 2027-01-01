@@ -22,8 +22,11 @@ Bencher는 벤치마크 결과를 위한 새로운 온더플라이 프로젝트�
 > 🐰 중요: `CI` 환경 변수가 `true`로 설정된 경우,
 > [`--project` 옵션][project option]을 사용하여 프로젝트를 지정하거나
 > [`--ci-on-the-fly` 플래그][ci on the fly]를 설정해야 합니다.
+>
+> 비공개 저장소의 GitHub Actions 작업에서는 자격 증명이 없는 실행의 경우 [`--project` 또는 `--image`로 지정한 프로젝트가 이미 존재][ci project missing]해야 합니다.
 
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
 [quickstart]: /ko/docs/start/bencher-cloud/
 [self-hosted quickstart]: /ko/docs/start/bencher-self-hosted/
 [ci on the fly]: /ko/docs/concepts/bencher-run/#--ci-on-the-fly
+[ci project missing]: /ko/docs/reference/errors/ci_project_missing/

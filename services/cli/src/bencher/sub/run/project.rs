@@ -31,8 +31,8 @@ fn map_project(
     if let Some(project_id) = run_project.project {
         Ok(Some(project_id))
     } else if has_image_project {
-        // The server derives the project from the job image repository,
-        // so there is no risk of on-the-fly project creation in CI
+        // The server derives the project from the job image repository, and creates it if there is
+        // none. Before it starts, the run checks for that in a job of a private repository.
         Ok(None)
     } else if is_ci && !run_project.ci_on_the_fly {
         Err(RunError::CiOnTheFly)

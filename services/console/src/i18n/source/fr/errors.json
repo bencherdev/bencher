@@ -198,6 +198,7 @@
 	"The endpoint needs a credential, and the CLI found none.": "L'endpoint nécessite un identifiant, et le CLI n'en a trouvé aucun.",
 	"The server's Console URL is not valid.": "L'URL de la Console du serveur n'est pas valide.",
 	"In CI, a run names no project, so it would create one on the fly.": "En CI, une exécution ne nomme aucun projet, elle en créerait donc un à la volée.",
+	"A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.": "Un job GitHub Actions d'un dépôt privé n'a aucun identifiant, et le projet que nomme son exécution n'existe pas.",
 	"A project API key reaches one project, so the run must name it.": "Une clé API de projet donne accès à un seul projet, l'exécution doit donc le nommer.",
 	"Attaching to a job with `--job` needs its project.": "S'attacher à un job avec `--job` nécessite son projet.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "Le callback de l'exécution détachée n'est pas valide : son URL, un en-tête, ou son corps.",

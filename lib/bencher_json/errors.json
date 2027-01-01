@@ -1596,6 +1596,14 @@
       "cause": "In CI, a run names no project, so it would create one on the fly."
     },
     {
+      "code": "ci_project_missing",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist."
+    },
+    {
       "code": "project_key_requires_project",
       "raised_by": [
         "cli"

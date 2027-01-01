@@ -19,8 +19,11 @@ Sinon, un nouveau Projet à la volée pourra être créé pour chaque machine di
 > 🐰 IMPORTANT : Si la variable d'environnement `CI` est définie sur `true`,
 > vous devez soit utiliser [l'option `--project`][project option] pour spécifier le Projet
 > soit définir [le flag `--ci-on-the-fly`][ci on the fly].
+>
+> Dans un job GitHub Actions d'un dépôt privé, pour une exécution sans identifiants, [le Projet indiqué par `--project` ou `--image` doit déjà exister][ci project missing].
 
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
 [quickstart]: /fr/docs/start/bencher-cloud/
 [self-hosted quickstart]: /fr/docs/start/bencher-self-hosted/
 [ci on the fly]: /fr/docs/concepts/bencher-run/#--ci-on-the-fly
+[ci project missing]: /fr/docs/reference/errors/ci_project_missing/

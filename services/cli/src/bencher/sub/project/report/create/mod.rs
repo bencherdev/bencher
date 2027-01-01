@@ -20,7 +20,9 @@ mod fold;
 mod measures;
 mod thresholds;
 
-pub use bmf_version::{BmfVersionError, DeclaredBmfVersion, project_bmf_version};
+pub use bmf_version::{
+    BmfVersionError, DeclaredBmfVersion, is_project_missing, project_bmf_version,
+};
 pub use measures::measure_filter;
 pub use thresholds::{Thresholds, ThresholdsError};
 
@@ -114,7 +116,7 @@ impl Create {
         }
         project_bmf_version(&self.backend.clone().log(false), &self.project)
             .await
-            .map(DeclaredBmfVersion::Project)
+            .map(DeclaredBmfVersion::of_project)
     }
 
     fn new_report(&self, declared: DeclaredBmfVersion) -> Result<JsonNewReport, ThresholdsError> {

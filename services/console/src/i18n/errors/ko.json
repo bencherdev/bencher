@@ -198,6 +198,7 @@
 	"credential_missing": "[`--key`](/ko/docs/reference/cli/run/#--key) 또는 `BENCHER_API_KEY`를 API 키로 설정하거나, [`bencher auth login`](/ko/docs/reference/cli/auth/login/)으로 로그인하세요. GitHub Actions에서는 대신 저장소에 [CI 액세스](/ko/docs/guides/github-actions/)를, 작업에 `id-token: write` 권한을 부여할 수 있습니다.",
 	"console_url_invalid": "Bencher Self-Hosted에서는 서버 구성의 [`console`](/ko/docs/reference/server-config/#console) 섹션에 있는 `console.url`을 유효한 URL로 설정하세요.",
 	"ci_on_the_fly": "[`--project`](/ko/docs/reference/cli/run/#--project) 또는 `BENCHER_PROJECT`를 프로젝트 슬러그나 UUID로 설정하거나, 즉석에서 프로젝트를 생성하려면 [`--ci-on-the-fly`](/ko/docs/reference/cli/run/#--ci-on-the-fly)를 추가하세요.",
+	"ci_project_missing": "먼저 [`bencher init`](/ko/docs/reference/cli/init/) 등으로 프로젝트를 생성하거나, [`--key`](/ko/docs/reference/cli/run/#--key) 또는 `BENCHER_API_KEY`를 API 키로 설정하세요. 프로젝트가 존재하고 저장소에 [CI 액세스](/ko/docs/guides/github-actions/)를 부여한 경우에는 작업에 `id-token: write` 권한을 부여하세요.",
 	"project_key_requires_project": "[`--project`](/ko/docs/reference/cli/run/#--project) 또는 `BENCHER_PROJECT`를 키의 프로젝트로 설정하거나, `--image`에 프로젝트를 지정하세요. 즉석에서 프로젝트를 생성하려면 사용자 API 키를 사용하세요.",
 	"job_requires_project": "[`--project`](/ko/docs/reference/cli/run/#--project) 또는 `BENCHER_PROJECT`를 작업의 프로젝트로 설정하세요.",
 	"callback_invalid": "[`--callback-url`](/ko/docs/reference/cli/run/#--callback-url)을 `https` URL로 설정하고, 각 `--callback-header`를 `NAME: VALUE` 형식으로 쓰고, `--callback-body`에는 알려진 값만 지정하세요.",

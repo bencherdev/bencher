@@ -408,6 +408,12 @@ impl Backend {
         }
     }
 
+    /// Whether its requests carry a credential: a key or a token.
+    #[cfg(not(feature = "plus"))]
+    pub fn has_credential(&self) -> std::future::Ready<bool> {
+        std::future::ready(self.client.key.is_some() || self.client.token.is_some())
+    }
+
     /// Gets the CI token of a GitHub Actions job now, if a request of the command would.
     #[cfg(feature = "plus")]
     pub async fn exchange(&self) -> Result<(), BackendError> {

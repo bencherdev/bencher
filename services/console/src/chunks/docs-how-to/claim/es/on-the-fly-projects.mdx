@@ -18,8 +18,11 @@ De lo contrario, puede crearse un nuevo Proyecto sobre la marcha por cada máqui
 > 🐰 IMPORTANTE: Si la variable de entorno `CI` está establecida en `true`,
 > entonces necesitas usar [la opción `--project`][project option] para especificar el Proyecto
 > o establecer [la bandera `--ci-on-the-fly`][ci on the fly].
+>
+> En un job de GitHub Actions de un repositorio privado, una ejecución sin credenciales necesita que [el Proyecto indicado con `--project` o `--image` ya exista][ci project missing].
 
 [project option]: /es/docs/concepts/bencher-run/#--project-project
 [quickstart]: /es/docs/start/bencher-cloud/
 [self-hosted quickstart]: /es/docs/start/bencher-self-hosted/
 [ci on the fly]: /es/docs/concepts/bencher-run/#--ci-on-the-fly
+[ci project missing]: /es/docs/reference/errors/ci_project_missing/

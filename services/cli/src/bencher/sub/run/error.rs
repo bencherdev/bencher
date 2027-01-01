@@ -24,6 +24,10 @@ pub enum RunError {
         "Attempting to create an on-the-fly project when the `CI` environment variable is set. Use the `--project` option to specify the project slug or UUID. Otherwise, set the `--ci-on-the-fly` flag."
     )]
     CiOnTheFly,
+    #[error(
+        "There is no project ({0}) for this GitHub Actions job, which runs in a private repository and has no credential. Create the project first, for example with `bencher init`, or use an API key with `--key` or `BENCHER_API_KEY`. If the project exists and gives the repository CI access, set the permission `id-token: write` for the job. Run none of your code in that job: run the benchmarks in another one."
+    )]
+    CiProjectMissing(bencher_json::ProjectResourceId),
 
     #[error(
         "A project-scoped API key (`bencher_run_*`) requires `--project`/`BENCHER_PROJECT` or an `--image` named after the project (`[{{registry}}/]{{project}}:{{tag}}`). The key is scoped to a single existing project and cannot auto-create one. Use a user-scoped API key (`bencher_user_*`) or a user JWT token to create projects on the fly."
@@ -259,6 +263,7 @@ impl RunError {
         match self {
             Self::ApiVersion(err) => err.code(),
             Self::CiOnTheFly => CliCode::Cli(CliErrorCode::CiOnTheFly),
+            Self::CiProjectMissing(..) => CliCode::Cli(CliErrorCode::CiProjectMissing),
             Self::ProjectKeyRequiresProject => {
                 CliCode::Cli(CliErrorCode::ProjectKeyRequiresProject)
             },
