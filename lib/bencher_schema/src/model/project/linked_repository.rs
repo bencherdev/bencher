@@ -1,4 +1,4 @@
-use bencher_github_client::GitHubInstallationChange;
+use bencher_github_client::{GitHubHost, GitHubInstallationChange};
 use bencher_json::{
     DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName,
     project::{
@@ -7,8 +7,8 @@ use bencher_json::{
     },
 };
 use diesel::{
-    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
-    SelectableHelper as _, dsl::Eq, result::QueryResult,
+    Connection as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _, SelectableHelper as _, dsl::Eq, result::QueryResult,
 };
 use dropshot::HttpError;
 
@@ -130,22 +130,27 @@ impl QueryLinkedRepository {
         .execute(conn)
     }
 
-    /// Keep the repository's current full name, which a mint for this link returned. A link
-    /// replaced since is left alone.
+    /// Keep the repository's current full name, which a mint for this link returned, also for the
+    /// project's setup. A link replaced since is left alone. Both writes are 1 transaction, so another
+    /// process with the database is waited for once.
     pub fn write_full_name(
         &self,
         conn: &mut DbConnection,
+        host: &GitHubHost,
         full_name: &GitHubRepositoryName,
     ) -> QueryResult<bool> {
-        diesel::update(
-            schema::linked_repository::table
-                .filter(schema::linked_repository::project_id.eq(self.project_id))
-                .filter(schema::linked_repository::installation_id.eq(self.installation_id))
-                .filter(schema::linked_repository::repository_id.eq(self.repository_id)),
-        )
-        .set(schema::linked_repository::full_name.eq(full_name))
-        .execute(conn)
-        .map(|updated| updated > 0)
+        conn.transaction(|conn| {
+            let updated = diesel::update(
+                schema::linked_repository::table
+                    .filter(schema::linked_repository::project_id.eq(self.project_id))
+                    .filter(schema::linked_repository::installation_id.eq(self.installation_id))
+                    .filter(schema::linked_repository::repository_id.eq(self.repository_id)),
+            )
+            .set(schema::linked_repository::full_name.eq(full_name))
+            .execute(conn)?;
+            QueryProjectSetup::name(conn, host, self.project_id, self.repository_id, full_name);
+            Ok(updated > 0)
+        })
     }
 
     /// Disconnect this link for a mint that GitHub refused, and end the CI access of its

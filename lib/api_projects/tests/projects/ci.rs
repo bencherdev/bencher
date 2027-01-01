@@ -7,7 +7,10 @@
 )]
 //! Integration tests for the CI access of a project's GitHub repository.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use bencher_api_tests::{
     LogCapture, TestClock, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
@@ -40,7 +43,8 @@ use bencher_schema::{
         project::{
             ProjectId,
             ci_access::{
-                CiGrant, CiGrantRead, InsertCiAccess, NoCiGrant, QueryCiAccess, QueryCiToken,
+                CiGrant, CiGrantRead, GitHubRepositoryNow, InsertCiAccess, NoCiGrant,
+                QueryCiAccess, QueryCiToken,
             },
             linked_repository::QueryLinkedRepository,
             project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
@@ -67,10 +71,15 @@ const REPOSITORY: u64 = 4096;
 const OTHER_REPOSITORY: u64 = 4097;
 const OWNER: u64 = 1024;
 const OTHER_OWNER: u64 = 1025;
+const OTHER_OWNER_ID: &str = "1025";
 const NAME: &str = "octo-cat/repo";
 const OTHER_NAME: &str = "octo-cat/other";
 const RENAMED: &str = "octo-cat/renamed";
 const TRANSFERRED: &str = "hubot/repo";
+/// A repository of the same owner that no row of a project has.
+const THIRD: u64 = 4098;
+const THIRD_NAME: &str = "octo-cat/third";
+const ELSEWHERE: &str = "https://gitlab.com/octo-cat/repo";
 const MINT: &str = "POST /github/app/installations/2048/access_tokens HTTP/1.1";
 const KEYS: &str = "GET /github/.well-known/jwks HTTP/1.1";
 const READ: &str = "GET /github/repos/octo-cat/repo HTTP/1.1";
@@ -282,6 +291,53 @@ impl Setup {
             repository,
             full_name,
         );
+    }
+
+    fn write(&self, setup: &QueryProjectSetup) {
+        setup
+            .replace(&mut self.server.db_conn())
+            .expect("Failed to write the setup");
+    }
+
+    /// The setup of the project as the endpoint answers it.
+    async fn view(&self) -> serde_json::Value {
+        let path = format!("/v0/projects/{}/setup", self.project.slug);
+        let request = bearer_request(&self.server, Method::GET, &path, &self.leader.token);
+        let (status, json) = answer(request).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        json
+    }
+
+    /// Whether the leader finds the project by this name of a repository alone.
+    async fn is_found_by(&self, full_name: &str) -> bool {
+        let request = bearer_request(&self.server, Method::GET, "/v0/setups", &self.leader.token)
+            .query(&[("repository", on_github(full_name).as_ref())]);
+        let (status, json) = answer(request).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        json.as_array().is_some_and(|setups| !setups.is_empty())
+    }
+
+    /// A link through the API that is not refused, by the leader's API key.
+    async fn put_link_ok(&self, repository: u64, full_name: &str) {
+        let (status, body) = self
+            .put_link(&self.leader.token, repository, full_name)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    /// A PUT that GitHub answers with a repository of another owner.
+    async fn put_moved(&self, body: serde_json::Value, full_name: &str) {
+        let (status, json) = self.put(body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+        assert_eq!(error_code(&json), "ci_repository_moved", "{json}");
+        assert!(message(&json).contains(full_name), "{json}");
+    }
+
+    /// A job of the repository that a new owner has, which the project's access refuses.
+    async fn transfer(&self) {
+        let (status, json) = self.exchange(&transferred()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+        assert_eq!(error_code(&json), "ci_access_owner_changed", "{json}");
     }
 
     /// A link through the API, which a CLI sign-in may make.
@@ -671,6 +727,14 @@ fn repositories_event(action: &str, installation: u64, ids: &[u64]) -> serde_jso
         "requester": null,
         "sender": { "login": "octo-cat" },
     })
+}
+
+/// What a job of the repository claims since [`OTHER_OWNER`] has it.
+fn transferred() -> [(&'static str, &'static str); 2] {
+    [
+        ("repository", TRANSFERRED),
+        ("repository_owner_id", OTHER_OWNER_ID),
+    ]
 }
 
 fn on_github(full_name: &str) -> RepositoryUrl {
@@ -1263,9 +1327,7 @@ async fn a_setup_follows_the_repository_that_gets_the_access() {
         repository_url: None,
         ..first.approve(None)
     };
-    before
-        .replace(&mut first.server.db_conn())
-        .expect("Failed to write the setup");
+    first.write(&before);
     first.clock.advance(1);
     first.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
     let expected = QueryProjectSetup {
@@ -1330,7 +1392,6 @@ async fn a_rename_keeps_what_the_setup_says_of_the_repository() {
         let bare = bare(&before, id, name, now);
         let expected = if keeps {
             QueryProjectSetup {
-                repository: bare.repository,
                 repository_url: bare.repository_url,
                 repository_id: bare.repository_id,
                 progress: went_on(&before),
@@ -1342,14 +1403,866 @@ async fn a_rename_keeps_what_the_setup_says_of_the_repository() {
         };
         assert_eq!(setup.approved(), Some(expected), "{earlier:?} {name}");
     }
+}
 
-    // A link after the approval is of whichever repository the person linked
+/// What a project had before a person linked another repository to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Had {
+    /// Nothing, since its CI uses a key.
+    Key,
+    Removed,
+    Unused,
+}
+
+// Kills a link that leaves the setup with the repository of before, a grant after it that starts the
+// setup again, an access that ended before the link and still says which repository the setup is of,
+// and a link that is refused and still moves the setup.
+#[tokio::test]
+async fn a_link_to_another_repository_starts_the_setup_again() {
+    for had in [Had::Key, Had::Removed, Had::Unused] {
+        for has_grant in [true, false] {
+            let case = format!("{had:?} {has_grant}");
+            let keys = (had == Had::Unused).then(signing_keys);
+            let answers = (had != Had::Key)
+                .then(|| public(REPOSITORY, OWNER, NAME))
+                .into_iter()
+                .chain(keys)
+                .chain([minted(OTHER_REPOSITORY, OWNER, OTHER_NAME)])
+                .collect();
+            let setup = setup(answers).await;
+            if had != Had::Key {
+                setup.put_ok(name_alone(NAME)).await;
+            }
+            let before = setup.approve(None);
+            if had != Had::Key {
+                let (status, body) = setup
+                    .put_link(&setup.leader.token, OTHER_REPOSITORY, OTHER_NAME)
+                    .await;
+                assert_eq!(status, StatusCode::CONFLICT, "{case}: {body}");
+                assert_eq!(setup.approved().as_ref(), Some(&before), "{case}");
+            }
+            match had {
+                Had::Key => {},
+                Had::Removed => setup.remove().await,
+                Had::Unused => setup.clock.advance(7 * DAY),
+            }
+
+            setup.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await;
+
+            let linked = bare(&before, OTHER_REPOSITORY, OTHER_NAME, setup.clock.now());
+            assert_eq!(setup.approved().as_ref(), Some(&linked), "{case}");
+            setup.clock.advance(1);
+            if has_grant {
+                setup.put_ok(name_alone(OTHER_NAME)).await;
+                let granted = QueryProjectSetup {
+                    modified: setup.clock.now(),
+                    ..linked.clone()
+                };
+                assert_eq!(setup.approved(), Some(granted), "{case}");
+            }
+
+            // Without the link too, the project is that of the repository that a person linked last
+            setup.unlink(&setup.leader.token).await;
+            let view = setup.view().await;
+            assert_eq!(view["repository"], on_github(OTHER_NAME).as_ref(), "{case}");
+            setup.clock.advance(1);
+            setup.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await;
+            let again = QueryProjectSetup {
+                modified: setup.clock.now(),
+                ..linked
+            };
+            assert_eq!(setup.approved(), Some(again), "{case}");
+        }
+    }
+}
+
+// Kills a link to the setup's own repository, by its key or by its ID, that starts the setup again,
+// that leaves the refusal or what GitHub said of the app, or that forgets what the approval said, its
+// name of the repository among it.
+#[tokio::test]
+async fn a_link_to_the_setups_own_repository_goes_on_with_it() {
+    for (has_access, full_name) in [(false, NAME), (false, "Octo-Cat/Repo"), (true, RENAMED)] {
+        let setup = setup(vec![public(REPOSITORY, OWNER, NAME)]).await;
+        if has_access {
+            setup.put_ok(name_alone(NAME)).await;
+        }
+        let before = setup.approve(None);
+        setup.clock.advance(1);
+
+        setup.put_link_ok(REPOSITORY, full_name).await;
+
+        let expected = QueryProjectSetup {
+            repository_url: Some(on_github(full_name)),
+            repository_id: Some(repository_id(REPOSITORY)),
+            install_requested: None,
+            installed: None,
+            progress: went_on(&before),
+            modified: setup.clock.now(),
+            ..before
+        };
+        assert_eq!(setup.approved(), Some(expected), "{full_name}");
+    }
+
+    // A checkout with no remote, which got one later
+    for has_link in [false, true] {
+        let setup = setup(Vec::new()).await;
+        let before = QueryProjectSetup {
+            repository: None,
+            repository_url: None,
+            ..setup.approve(None)
+        };
+        setup.write(&before);
+        if has_link {
+            setup.link(REPOSITORY, NAME);
+        }
+        setup.clock.advance(1);
+        setup.put_link_ok(REPOSITORY, NAME).await;
+        let expected = QueryProjectSetup {
+            progress: went_on(&before),
+            ..bare(&before, REPOSITORY, NAME, setup.clock.now())
+        };
+        assert_eq!(setup.approved(), Some(expected), "{has_link}");
+    }
+}
+
+// Another repository holds the project by its link or by its access. Kills a link that ends the wait
+// for the repository that holds the project already, also under its new name, one that goes on
+// waiting once the waiting repository or a third one is linked, and one that starts the setup of the
+// waiting one again.
+#[tokio::test]
+async fn a_link_while_a_repository_waits() {
+    for has_ids in [true, false] {
+        let wanted = waiting(on_github(OTHER_NAME), has_ids);
+
+        for by_access in [true, false] {
+            for full_name in [NAME, RENAMED] {
+                let setup = setup(vec![public(REPOSITORY, OWNER, NAME)]).await;
+                if by_access {
+                    setup.put_ok(name_alone(NAME)).await;
+                } else {
+                    setup.link(REPOSITORY, NAME);
+                }
+                let before = setup.approve(Some(wanted.clone()));
+                setup.clock.advance(1);
+                setup.put_link_ok(REPOSITORY, full_name).await;
+                assert_eq!(setup.approved(), Some(before), "{by_access} {full_name}");
+            }
+        }
+
+        let ends = setup(Vec::new()).await;
+        ends.link(REPOSITORY, NAME);
+        let before = ends.approve(Some(wanted.clone()));
+        ends.clock.advance(1);
+        ends.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await;
+        let expected = QueryProjectSetup {
+            default_branch: wanted.default_branch.clone(),
+            directory: wanted.directory.clone(),
+            push: wanted.push,
+            progress: went_on(&before),
+            ..bare(&before, OTHER_REPOSITORY, OTHER_NAME, ends.clock.now())
+        };
+        assert_eq!(ends.approved(), Some(expected), "{has_ids}");
+
+        let third = setup(Vec::new()).await;
+        third.link(REPOSITORY, NAME);
+        let before = third.approve(Some(wanted));
+        third.clock.advance(1);
+        third.put_link_ok(THIRD, THIRD_NAME).await;
+        let expected = bare(&before, THIRD, THIRD_NAME, third.clock.now());
+        assert_eq!(third.approved(), Some(expected), "{has_ids}");
+    }
+}
+
+/// How the access of the repository that held the project stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stopped {
+    Removed,
+    RanOut,
+}
+
+/// What a person does after a link has ended the wait, and is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Then {
+    LinkAgain,
+    Grant,
+    /// A link of the repository that held the project.
+    LinkHolder,
+}
+
+// The repository that held the project lost its access after the other one was approved. Kills an ID
+// of that access which stands for the repository that was linked since, also once the link is gone: a
+// project that names the holder again, a setup that starts again for its own repository, one that
+// gives the holder the baseline of the other, and a link that moves the time of the approval.
+#[tokio::test]
+async fn a_link_that_ends_the_wait_has_the_id_of_the_setups_repository() {
+    for stopped in [Stopped::Removed, Stopped::RanOut] {
+        for then in [Then::LinkAgain, Then::Grant, Then::LinkHolder] {
+            let case = format!("{stopped:?} {then:?}");
+            let setup = setup(vec![public(OTHER_REPOSITORY, OWNER, OTHER_NAME)]).await;
+            insert_access(&setup);
+            let wanted = waiting(on_github(OTHER_NAME), true);
+            let before = setup.approve(Some(wanted.clone()));
+            match stopped {
+                Stopped::Removed => setup.remove().await,
+                Stopped::RanOut => setup.clock.advance(7 * DAY),
+            }
+
+            setup.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await;
+
+            let now = setup.clock.now();
+            let linked = QueryProjectSetup {
+                default_branch: wanted.default_branch,
+                directory: wanted.directory,
+                push: wanted.push,
+                progress: went_on(&before),
+                ..bare(&before, OTHER_REPOSITORY, OTHER_NAME, now)
+            };
+            assert_eq!(setup.approved().as_ref(), Some(&linked), "{case}");
+
+            setup.clock.advance(1);
+            setup.unlink(&setup.leader.token).await;
+            let view = setup.view().await;
+            assert_eq!(view["repository"], on_github(OTHER_NAME).as_ref(), "{case}");
+            assert_eq!(view["directory"], "other", "{case}");
+            setup.clock.advance(1);
+            match then {
+                Then::LinkAgain => setup.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await,
+                Then::Grant => {
+                    setup.put_ok(name_alone(OTHER_NAME)).await;
+                },
+                Then::LinkHolder => setup.put_link_ok(REPOSITORY, NAME).await,
+            }
+
+            let now = setup.clock.now();
+            let expected = match then {
+                Then::LinkAgain => QueryProjectSetup {
+                    modified: now,
+                    ..linked
+                },
+                // The app still holds the repository
+                Then::Grant => QueryProjectSetup {
+                    installed: Some(at(now.timestamp() - 1)),
+                    modified: now,
+                    ..linked
+                },
+                Then::LinkHolder => bare(&linked, REPOSITORY, NAME, now),
+            };
+            assert_eq!(setup.approved(), Some(expected), "{case}");
+        }
+    }
+
+    // The grant that follows the link in the same second
     let setup = setup(vec![minted(OTHER_REPOSITORY, OWNER, OTHER_NAME)]).await;
-    let before = setup.approve(None);
-    setup.link(OTHER_REPOSITORY, OTHER_NAME);
+    insert_access(&setup);
+    let before = setup.approve(Some(waiting(on_github(OTHER_NAME), true)));
+    setup.clock.advance(1);
+    setup.remove().await;
+    setup.put_link_ok(OTHER_REPOSITORY, OTHER_NAME).await;
+    let linked = setup.approved();
+    assert_eq!(
+        linked.as_ref().map(|setup| &setup.progress),
+        Some(&went_on(&before))
+    );
     setup.put_ok(name_alone(OTHER_NAME)).await;
-    let expected = bare(&before, OTHER_REPOSITORY, OTHER_NAME, setup.clock.now());
+    assert_eq!(setup.approved(), linked);
+}
+
+// Kills a grant to the repository that holds the project which leaves another one waiting, as a link
+// to it does, or that gives it the baseline of the one that waited.
+#[tokio::test]
+async fn a_grant_to_the_holder_ends_the_wait() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
+    setup.link(REPOSITORY, NAME);
+    let before = setup.approve(Some(waiting(on_github(OTHER_NAME), true)));
+    setup.clock.advance(1);
+    setup.put_ok(name_alone(NAME)).await;
+    let expected = bare(&before, REPOSITORY, NAME, setup.clock.now());
     assert_eq!(setup.approved(), Some(expected));
+}
+
+// Kills a link to a mirror that takes the setup from a repository on another host, by the name or by
+// the ID of the mirror, a grant to the mirror that does not, and what the approval said of the one
+// that is shown for the other.
+#[tokio::test]
+async fn a_repository_on_another_host_keeps_its_setup_beside_a_mirror() {
+    let elsewhere: RepositoryUrl = ELSEWHERE.parse().expect("Invalid repository");
+    let setup = setup(vec![minted(REPOSITORY, OWNER, RENAMED), private()]).await;
+    let before = QueryProjectSetup {
+        repository: Some(elsewhere.key()),
+        repository_url: Some(elsewhere),
+        ..setup.approve(None)
+    };
+    setup.write(&before);
+    setup.clock.advance(1);
+    for full_name in [NAME, RENAMED] {
+        setup.put_link_ok(REPOSITORY, full_name).await;
+        assert_eq!(setup.approved().as_ref(), Some(&before), "{full_name}");
+        let view = setup.view().await;
+        assert!(view.get("default_branch").is_none(), "{view}");
+    }
+    setup.unlink(&setup.leader.token).await;
+    assert_eq!(setup.approved().as_ref(), Some(&before));
+    assert_eq!(setup.view().await["repository"], ELSEWHERE);
+
+    setup.put_link_ok(REPOSITORY, NAME).await;
+    setup.put_ok(name_alone(RENAMED)).await;
+    let expected = bare(&before, REPOSITORY, RENAMED, setup.clock.now());
+    assert_eq!(setup.approved(), Some(expected));
+
+    // One that waits on another host goes on waiting, whichever repository is linked
+    let waits = self::setup(Vec::new()).await;
+    waits.link(REPOSITORY, NAME);
+    let wanted = waiting(ELSEWHERE.parse().expect("Invalid repository"), false);
+    let before = waits.approve(Some(wanted));
+    waits.clock.advance(1);
+    for (repository, full_name) in [(REPOSITORY, NAME), (THIRD, THIRD_NAME)] {
+        waits.put_link_ok(repository, full_name).await;
+        assert_eq!(waits.approved().as_ref(), Some(&before), "{full_name}");
+    }
+}
+
+// GitHub answers the approved name with the repository's new one, and no row has its ID. Kills a
+// grant that takes it for another repository, and one that forgets the name of the git remotes.
+#[tokio::test]
+async fn a_grant_by_the_old_name_goes_on_with_the_setup() {
+    let own = setup(vec![public(REPOSITORY, OWNER, RENAMED)]).await;
+    let before = own.approve(None);
+    own.clock.advance(1);
+    own.put_ok(name_alone("Octo-Cat/Repo")).await;
+    let expected = QueryProjectSetup {
+        repository_url: Some(on_github(RENAMED)),
+        repository_id: Some(repository_id(REPOSITORY)),
+        progress: went_on(&before),
+        modified: own.clock.now(),
+        ..before
+    };
+    assert_eq!(own.approved(), Some(expected));
+
+    let waits = setup(vec![
+        minted(REPOSITORY, OWNER, NAME),
+        public(OTHER_REPOSITORY, OWNER, RENAMED),
+    ])
+    .await;
+    waits.link(REPOSITORY, NAME);
+    let wanted = waiting(on_github(OTHER_NAME), false);
+    let before = waits.approve(Some(wanted.clone()));
+    waits.clock.advance(1);
+    waits.put_ok(replacing(name_alone(OTHER_NAME))).await;
+    let expected = QueryProjectSetup {
+        repository: Some(on_github(OTHER_NAME).key()),
+        default_branch: wanted.default_branch,
+        directory: wanted.directory,
+        push: wanted.push,
+        progress: went_on(&before),
+        ..bare(&before, OTHER_REPOSITORY, RENAMED, waits.clock.now())
+    };
+    assert_eq!(waits.approved(), Some(expected));
+}
+
+// Kills a renamed repository that starts its setup again, and a grant or a link by the new name that
+// takes the old one from the setup, which the git remotes still have.
+#[tokio::test]
+async fn a_linked_repository_keeps_its_setup_after_a_rename() {
+    let setup = setup(vec![minted(REPOSITORY, OWNER, RENAMED)]).await;
+    setup.link(REPOSITORY, NAME);
+    let before = setup.approve(None);
+    setup.clock.advance(1);
+    setup.put_ok(name_alone(RENAMED)).await;
+    let granted = QueryProjectSetup {
+        repository_url: Some(on_github(RENAMED)),
+        progress: went_on(&before),
+        modified: setup.clock.now(),
+        ..before
+    };
+    assert_eq!(setup.approved().as_ref(), Some(&granted));
+    setup.put_link_ok(REPOSITORY, RENAMED).await;
+    let linked = QueryProjectSetup {
+        install_requested: None,
+        installed: None,
+        ..granted
+    };
+    assert_eq!(setup.approved(), Some(linked));
+    for (name, is_found) in [(NAME, true), (RENAMED, true), (OTHER_NAME, false)] {
+        assert_eq!(setup.is_found_by(name).await, is_found, "{name}");
+    }
+}
+
+// Kills an unlink that forgets that the app holds the repository, one that says so of a link that
+// the app had lost, and one that speaks of another repository than the setup's own.
+#[tokio::test]
+async fn an_unlink_says_whether_the_app_is_there() {
+    let setup = setup(Vec::new()).await;
+    let token = &setup.leader.token;
+    let before = setup.approve(None);
+    let app = |setup: &Setup| {
+        let QueryProjectSetup {
+            install_requested,
+            installed,
+            ..
+        } = setup.approved().expect("No setup");
+        (install_requested, installed)
+    };
+    setup.clock.advance(1);
+    setup.put_link_ok(REPOSITORY, NAME).await;
+    assert_eq!(app(&setup), (None, None));
+    let linked = setup.approved().expect("No setup");
+
+    setup.clock.advance(1);
+    setup.unlink(token).await;
+    let now = setup.clock.now();
+    let unlinked = QueryProjectSetup {
+        installed: Some(now),
+        modified: now,
+        ..linked
+    };
+    assert_eq!(setup.approved().as_ref(), Some(&unlinked));
+    // There is nothing to unlink any more
+    setup.clock.advance(1);
+    setup.unlink(token).await;
+    assert_eq!(setup.approved(), Some(unlinked));
+
+    setup.put_link_ok(REPOSITORY, NAME).await;
+    assert_eq!(app(&setup), (None, None));
+
+    for action in ["deleted", "suspend"] {
+        setup.link(REPOSITORY, NAME);
+        setup.write(&before);
+        setup
+            .deliver("installation", installation_event(action))
+            .await;
+        assert_eq!(
+            setup.linked().expect("No link").status,
+            LinkedRepositoryStatus::Disconnected
+        );
+        setup.unlink(token).await;
+        assert_eq!(app(&setup), (None, None), "{action}");
+        let after = setup.approved().expect("No setup");
+        assert_eq!(after.progress, before.progress, "{action}");
+    }
+
+    // The link is the one of the repository that holds the project, and another one waits
+    let waits = QueryProjectSetup {
+        wanted: Some(StoredJson(waiting(on_github(OTHER_NAME), true))),
+        ..before
+    };
+    for action in [None, Some("deleted")] {
+        setup.link(REPOSITORY, NAME);
+        setup.write(&waits);
+        if let Some(action) = action {
+            setup
+                .deliver("installation", installation_event(action))
+                .await;
+        }
+        setup.unlink(token).await;
+        assert_eq!(setup.approved().as_ref(), Some(&waits), "{action:?}");
+    }
+
+    // It is the one of the repository that waits, and the row's own one keeps its name
+    setup.write(&waits);
+    setup.link(OTHER_REPOSITORY, OTHER_NAME);
+    setup.unlink(token).await;
+    let now = setup.clock.now();
+    let unlinked = QueryProjectSetup {
+        install_requested: None,
+        installed: Some(now),
+        modified: now,
+        ..waits
+    };
+    assert_eq!(setup.approved(), Some(unlinked));
+
+    diesel::delete(schema::project_setup::table)
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to delete the setup");
+    setup.link(REPOSITORY, NAME);
+    setup.unlink(token).await;
+    assert_eq!(setup.approved(), None);
+}
+
+// Kills a mint whose new name the setup does not get, or that hides the runs which came under the old
+// one, an unlink that gives the setup an older name than it has or after which one of its 2 names finds
+// no project, also while another repository waits, and a setup that starts again at the next link.
+#[tokio::test]
+async fn an_unlink_keeps_the_newest_name() {
+    for (case, approved, linked, is_minted) in [
+        ("the app gave the link its new name", NAME, NAME, true),
+        ("a person approved the new name", RENAMED, NAME, false),
+    ] {
+        let setup = setup(Vec::new()).await;
+        setup.link(REPOSITORY, linked);
+        let before = QueryProjectSetup {
+            repository: Some(on_github(approved).key()),
+            repository_url: Some(on_github(approved)),
+            ..setup.approve(None)
+        };
+        setup.write(&before);
+        if is_minted {
+            let link = setup.linked().expect("No link");
+            link.write_full_name(
+                &mut setup.server.db_conn(),
+                setup.server.context().github_actions.host(),
+                &RENAMED.parse().expect("Invalid name"),
+            )
+            .expect("Failed to write the name");
+        } else {
+            setup.uninstall().await;
+        }
+        let stored = setup.approved().expect("No setup");
+        assert_eq!(stored.repository, before.repository, "{case}");
+        assert_eq!(stored.repository_url, Some(on_github(RENAMED)), "{case}");
+        let view = setup.view().await;
+        assert_eq!(view["repository"], on_github(RENAMED).as_ref(), "{case}");
+
+        setup.clock.advance(1);
+        setup.unlink(&setup.leader.token).await;
+        let now = setup.clock.now();
+        let unlinked = QueryProjectSetup {
+            repository_url: Some(on_github(RENAMED)),
+            install_requested: None,
+            installed: is_minted.then_some(now),
+            modified: now,
+            ..before
+        };
+        assert_eq!(setup.approved().as_ref(), Some(&unlinked), "{case}");
+        for name in [approved, RENAMED] {
+            assert!(setup.is_found_by(name).await, "{case}: {name}");
+        }
+
+        setup.put_link_ok(REPOSITORY, RENAMED).await;
+        let relinked = QueryProjectSetup {
+            installed: None,
+            progress: went_on(&unlinked),
+            ..unlinked
+        };
+        assert_eq!(setup.approved(), Some(relinked), "{case}");
+    }
+
+    // The link of the repository that holds the project has the new name, and another one waits
+    let setup = setup(Vec::new()).await;
+    setup.link(REPOSITORY, NAME);
+    setup.approve(Some(waiting(on_github(OTHER_NAME), true)));
+    let link = setup.linked().expect("No link");
+    link.write_full_name(
+        &mut setup.server.db_conn(),
+        setup.server.context().github_actions.host(),
+        &RENAMED.parse().expect("Invalid name"),
+    )
+    .expect("Failed to write the name");
+    setup.unlink(&setup.leader.token).await;
+    for name in [NAME, RENAMED] {
+        assert!(setup.is_found_by(name).await, "{name}");
+    }
+}
+
+// Kills a new name that waits for another process with the database once for the link and again for the
+// setup, with the API's writer in its hands.
+#[tokio::test]
+async fn a_new_name_waits_once_for_a_locked_database() {
+    const WAIT: Duration = Duration::from_secs(2);
+    let setup = setup_with(Vec::new(), |_| TestServerOptions {
+        busy_timeout: Some(WAIT),
+        ..TestServerOptions::default()
+    })
+    .await;
+    setup.link(REPOSITORY, NAME);
+    let before = setup.approve(None);
+    let link = setup.linked().expect("No link");
+    let context = setup.server.context();
+    let renamed = RENAMED.parse().expect("Invalid name");
+    let write = async || {
+        let conn = &mut *context.database.connection.lock().await;
+        link.write_full_name(conn, context.github_actions.host(), &renamed)
+    };
+
+    let lock = setup.server.hold_the_write_lock();
+    let started = Instant::now();
+    let error = write().await.expect_err("The database was not locked");
+    let waited = started.elapsed();
+    assert!(waited < WAIT + WAIT / 2, "{waited:?}");
+    assert!(error.to_string().contains("locked"), "{error}");
+    drop(lock);
+    assert_eq!(setup.approved(), Some(before));
+
+    assert!(write().await.expect("Failed to write the name"));
+    assert_eq!(setup.linked().expect("No link").full_name, renamed);
+    let stored = setup.approved().expect("No setup");
+    assert_eq!(stored.repository_url, Some(on_github(RENAMED)));
+}
+
+/// The setup once a refused press or a job has shown the name of its new owner. The runs under the
+/// approved name stay the setup's own.
+fn shown_moved(before: QueryProjectSetup, now: DateTime) -> QueryProjectSetup {
+    QueryProjectSetup {
+        repository_url: Some(on_github(TRANSFERRED)),
+        modified: now,
+        ..before
+    }
+}
+
+/// The setup once its repository has the access under the name of its new owner.
+fn moved(before: QueryProjectSetup, now: DateTime) -> QueryProjectSetup {
+    QueryProjectSetup {
+        repository_url: Some(on_github(TRANSFERRED)),
+        repository_id: Some(repository_id(REPOSITORY)),
+        progress: went_on(&before),
+        modified: now,
+        ..before
+    }
+}
+
+// Kills an owner's old name that the project keeps for ever: every press by it is refused, and no
+// row has another one. Kills a job that gives the new owner access, a setup that loses its baseline,
+// and one that forgets the name of the approval, which its runs have.
+#[tokio::test]
+async fn a_new_owner_gets_access_by_the_name_that_github_signed() {
+    for is_used in [true, false] {
+        let setup = setup(vec![
+            public(REPOSITORY, OWNER, NAME),
+            public(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+        ])
+        .await;
+        setup.put_ok(name_alone(NAME)).await;
+        if is_used {
+            setup.use_access();
+        }
+        let before = setup.approve(None);
+        setup.clock.advance(1);
+
+        setup.transfer().await;
+
+        let shown = setup.shown().await.expect("No access");
+        assert_eq!(shown.repository.to_string(), TRANSFERRED, "{is_used}");
+        assert_eq!(shown.end_reason, Some(CiAccessEnd::OwnerChanged));
+        assert_eq!(setup.accesses().len(), 1, "{is_used}");
+        let shown = shown_moved(before.clone(), setup.clock.now());
+        assert_eq!(setup.approved(), Some(shown), "{is_used}");
+        setup
+            .assert_refused(&transferred(), StatusCode::NOT_FOUND, "ci_access_not_found")
+            .await;
+
+        setup.put_ok(name_alone(TRANSFERRED)).await;
+        let expected = moved(before, setup.clock.now());
+        assert_eq!(setup.approved(), Some(expected), "{is_used}");
+        setup.exchange_ok(&transferred()).await;
+    }
+}
+
+// No job has shown the transfer. Kills a press that is refused for ever by the old name, a refusal
+// that opens the project, one that names the new owner in a row of another repository, and one that
+// starts the setup again.
+#[tokio::test]
+async fn a_refused_press_brings_the_name_of_the_new_owner() {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Has {
+        Access,
+        Link,
+        /// The setup alone knows it.
+        Id,
+        Nothing,
+    }
+    for has in [Has::Access, Has::Link, Has::Id, Has::Nothing] {
+        let setup = setup(vec![
+            public(THIRD, OTHER_OWNER, "hubot/third"),
+            public(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+            public(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+        ])
+        .await;
+        match has {
+            Has::Access => insert_access(&setup),
+            Has::Link => setup.link(REPOSITORY, NAME),
+            Has::Id | Has::Nothing => {},
+        }
+        let before = QueryProjectSetup {
+            repository_id: (has != Has::Nothing).then(|| repository_id(REPOSITORY)),
+            ..setup.approve(None)
+        };
+        setup.write(&before);
+        match has {
+            Has::Access => setup.remove().await,
+            Has::Link => setup.uninstall().await,
+            Has::Id | Has::Nothing => {},
+        }
+        setup.clock.advance(1);
+        let name = |setup: &Setup| match has {
+            Has::Access => setup.newest().full_name.to_string(),
+            Has::Link => setup.linked().expect("No link").full_name.to_string(),
+            Has::Id | Has::Nothing => NAME.to_owned(),
+        };
+
+        // The transfer of a repository that is none of the project's
+        setup.put_moved(name_alone(THIRD_NAME), "hubot/third").await;
+        assert_eq!(name(&setup), NAME, "{has:?}");
+        assert_eq!(setup.approved().as_ref(), Some(&before), "{has:?}");
+
+        setup.put_moved(name_alone(NAME), TRANSFERRED).await;
+        let renamed = if matches!(has, Has::Access | Has::Link) {
+            assert_eq!(name(&setup), TRANSFERRED, "{has:?}");
+            shown_moved(before.clone(), setup.clock.now())
+        } else {
+            QueryProjectSetup {
+                progress: before.progress.clone(),
+                ..moved(before.clone(), setup.clock.now())
+            }
+        };
+        assert_eq!(setup.approved(), Some(renamed), "{has:?}");
+        assert!(
+            setup
+                .accesses()
+                .iter()
+                .all(|access| !access.is_live(setup.clock.now())),
+            "{has:?}"
+        );
+
+        setup.put_ok(name_alone(TRANSFERRED)).await;
+        let expected = moved(before, setup.clock.now());
+        assert_eq!(setup.approved(), Some(expected), "{has:?}");
+        setup.exchange_ok(&transferred()).await;
+    }
+}
+
+// Kills a Change repository that sends the old name each time, a new name that is stored for a
+// repository that a person did not press for, one that ends the wait or changes the repository that
+// holds the project, and an owner that stays the old one.
+#[tokio::test]
+async fn the_repository_that_waits_can_have_a_new_owner() {
+    const MOVED: &str = "hubot/other";
+    for has_ids in [true, false] {
+        for pressed in ["Octo-Cat/Other", THIRD_NAME] {
+            let case = format!("{has_ids} {pressed}");
+            // By its ID, the press can have any name that leads to the repository
+            let is_told = has_ids || pressed != THIRD_NAME;
+            let setup = setup(vec![
+                minted(REPOSITORY, OWNER, NAME),
+                public(OTHER_REPOSITORY, OTHER_OWNER, MOVED),
+                minted(REPOSITORY, OWNER, NAME),
+                public(OTHER_REPOSITORY, OTHER_OWNER, MOVED),
+            ])
+            .await;
+            setup.link(REPOSITORY, NAME);
+            let wanted = waiting(on_github(OTHER_NAME), has_ids);
+            let before = setup.approve(Some(wanted.clone()));
+            setup.clock.advance(1);
+
+            setup.put_moved(replacing(name_alone(pressed)), MOVED).await;
+
+            let link = setup.linked().expect("No link");
+            assert_eq!(link.full_name.to_string(), NAME, "{case}");
+            assert_eq!(setup.accesses(), [], "{case}");
+            let expected = if is_told {
+                QueryProjectSetup {
+                    wanted: Some(StoredJson(SetupWanted {
+                        repository: on_github(MOVED),
+                        repository_id: Some(OTHER_REPOSITORY.try_into().expect("Invalid ID")),
+                        owner_id: Some(OTHER_OWNER.try_into().expect("Invalid ID")),
+                        ..wanted.clone()
+                    })),
+                    modified: setup.clock.now(),
+                    ..before.clone()
+                }
+            } else {
+                before.clone()
+            };
+            assert_eq!(setup.approved(), Some(expected), "{case}");
+            if !is_told {
+                continue;
+            }
+
+            setup.put_ok(replacing(name_alone(MOVED))).await;
+            let expected = QueryProjectSetup {
+                default_branch: wanted.default_branch,
+                directory: wanted.directory,
+                push: wanted.push,
+                progress: went_on(&before),
+                ..bare(&before, OTHER_REPOSITORY, MOVED, setup.clock.now())
+            };
+            assert_eq!(setup.approved(), Some(expected), "{case}");
+        }
+    }
+
+    // The row has the repository that held the project, which is not the one that the person means
+    let setup = setup(vec![public(REPOSITORY, OTHER_OWNER, TRANSFERRED)]).await;
+    let before = setup.approve(Some(waiting(on_github(OTHER_NAME), true)));
+    setup.clock.advance(1);
+    setup.put_moved(name_alone(NAME), TRANSFERRED).await;
+    assert_eq!(setup.approved(), Some(before));
+
+    // The IDs of a repository on another host are not GitHub's
+    let elsewhere = waiting(ELSEWHERE.parse().expect("Invalid repository"), true);
+    let setup = self::setup(vec![public(OTHER_REPOSITORY, OTHER_OWNER, MOVED)]).await;
+    let before = setup.approve(Some(elsewhere));
+    setup.put_moved(name_alone(OTHER_NAME), MOVED).await;
+    assert_eq!(setup.approved(), Some(before));
+}
+
+// Only a job shows the transfer of a private repository, and the server cannot read it. Kills an
+// access by the IDs of the old owner, by the new name, or by the old one that an older row has, and
+// a link through the app at the new owner that costs the setup its baseline.
+#[tokio::test]
+async fn a_private_repository_of_a_new_owner_needs_the_app() {
+    let setup = setup(vec![
+        private(),
+        private(),
+        minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
+    ])
+    .await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    setup.remove().await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    setup.use_access();
+    let before = setup.approve(None);
+    setup.clock.advance(1);
+    setup.transfer().await;
+    let accesses = setup.accesses();
+
+    for full_name in [TRANSFERRED, NAME] {
+        let (status, json) = setup.put(name_alone(full_name)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{full_name}: {json}");
+        assert_eq!(error_code(&json), "ci_repository_unreadable", "{full_name}");
+        assert_eq!(setup.accesses(), accesses, "{full_name}");
+    }
+
+    setup.put_link_ok(REPOSITORY, TRANSFERRED).await;
+    let linked = QueryProjectSetup {
+        install_requested: None,
+        installed: None,
+        ..moved(before, setup.clock.now())
+    };
+    assert_eq!(setup.approved().as_ref(), Some(&linked));
+    setup.clock.advance(1);
+    setup.put_ok(name_alone(TRANSFERRED)).await;
+    let granted = QueryProjectSetup {
+        modified: setup.clock.now(),
+        ..linked
+    };
+    assert_eq!(setup.approved(), Some(granted));
+    setup.exchange_ok(&transferred()).await;
+}
+
+// Kills a refused press that gives a live access another name, whose first job must show the name that
+// a person approved, and one after which the new name finds no project.
+#[tokio::test]
+async fn a_live_access_takes_no_name_from_a_refused_press() {
+    let setup = setup(vec![public(REPOSITORY, OTHER_OWNER, TRANSFERRED)]).await;
+    insert_access(&setup);
+    let before = setup.approve(None);
+    let access = setup.newest();
+    setup.clock.advance(1);
+
+    setup.put_moved(name_alone(NAME), TRANSFERRED).await;
+
+    assert_eq!(setup.accesses(), [access]);
+    let shown = shown_moved(before, setup.clock.now());
+    assert_eq!(setup.approved(), Some(shown));
+    for name in [NAME, TRANSFERRED] {
+        assert!(setup.is_found_by(name).await, "{name}");
+    }
+    setup
+        .assert_refused(
+            &[("repository", RENAMED)],
+            StatusCode::FORBIDDEN,
+            "ci_access_name_mismatch",
+        )
+        .await;
+    setup.exchange_ok(&[]).await;
 }
 
 /// What the server knows about the repository after it asked its GitHub.
@@ -1378,16 +2291,21 @@ async fn read(
         })
 }
 
+/// The refusal of the approved repository since [`OTHER_OWNER`] has it.
+fn repository_moved() -> NoCiGrant {
+    NoCiGrant::RepositoryMoved(GitHubRepositoryNow {
+        id: REPOSITORY.try_into().expect("An ID"),
+        owner_id: OTHER_OWNER.try_into().expect("An ID"),
+        full_name: TRANSFERRED.parse().expect("A name"),
+    })
+}
+
 // Kills IDs from the request that win over the ones GitHub answers, that count without a real 404,
 // or of which one counts alone, a rename that is refused, and a repository of another owner that is
 // not, however the person approved its name.
 #[tokio::test]
 async fn github_says_which_repository_a_name_is() {
-    let moved = || {
-        Err(NoCiGrant::RepositoryMoved(
-            TRANSFERRED.parse().expect("A name"),
-        ))
-    };
+    let moved = || Err(repository_moved());
     let found = |id: u64, owner: u64, full_name: &str| Ok((id, owner, full_name.to_owned()));
     for (what, approved, answer, expected) in [
         (
@@ -1566,9 +2484,7 @@ async fn a_link_shows_a_private_repository() {
             NAME,
             NAME,
             vec![minted(REPOSITORY, OTHER_OWNER, TRANSFERRED), private()],
-            Err(NoCiGrant::RepositoryMoved(
-                TRANSFERRED.parse().expect("A name"),
-            )),
+            Err(repository_moved()),
             TRANSFERRED,
             vec![KEYS, MINT, READ],
         ),
@@ -1647,9 +2563,7 @@ async fn a_link_names_the_claimed_repository_as_it_is_now() {
             NAME,
             minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
             private(),
-            Err(NoCiGrant::RepositoryMoved(
-                TRANSFERRED.parse().expect("A name"),
-            )),
+            Err(repository_moved()),
         ),
         (
             "linked by another name",
@@ -1665,9 +2579,7 @@ async fn a_link_names_the_claimed_repository_as_it_is_now() {
             TRANSFERRED,
             minted(REPOSITORY, OTHER_OWNER, TRANSFERRED),
             private(),
-            Err(NoCiGrant::RepositoryMoved(
-                TRANSFERRED.parse().expect("A name"),
-            )),
+            Err(repository_moved()),
         ),
         (
             "another repository's link",
@@ -1755,7 +2667,12 @@ async fn a_second_grant_follows_the_linked_repository() {
             assert_eq!(status, StatusCode::CONFLICT, "{json}");
             assert_eq!(error_code(&json), "ci_repository_moved");
             assert!(message(&json).contains(TRANSFERRED), "{json}");
-            assert_eq!(setup.accesses(), before);
+            // The access that ended takes the name, so the next press by it is of its repository
+            let expected = before.into_iter().map(|access| QueryCiAccess {
+                full_name: TRANSFERRED.parse().expect("A name"),
+                ..access
+            });
+            assert_eq!(setup.accesses(), expected.collect::<Vec<_>>());
         }
     }
 }
@@ -2166,7 +3083,8 @@ async fn a_second_grant_takes_the_ids_of_the_first() {
 }
 
 // Kills IDs of the project's rows that count for a name it never had, after the owner changed, from
-// another GitHub, or without a real 404, and that win over the ones GitHub answers.
+// another GitHub, or without a real 404, that win over the ones GitHub answers, and that count no more
+// once another repository has a new owner.
 #[tokio::test]
 async fn the_ids_of_an_old_access_are_claims() {
     let unreadable = (StatusCode::BAD_REQUEST, "ci_repository_unreadable");
@@ -2215,7 +3133,30 @@ async fn the_ids_of_an_old_access_are_claims() {
         assert_eq!((status, error_code(&json)), expected, "{what}: {json}");
     }
 
-    let setup = setup(vec![
+    // The newest access ended because another repository has a new owner
+    let setup = setup(vec![private(), private(), private()]).await;
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    setup
+        .put_ok(replacing(with_ids(OTHER_NAME, OTHER_REPOSITORY, OWNER)))
+        .await;
+    let (status, json) = setup
+        .exchange(&[
+            ("repository", "hubot/other"),
+            ("repository_id", &OTHER_REPOSITORY.to_string()),
+            ("repository_owner_id", OTHER_OWNER_ID),
+        ])
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+    setup.put_ok(name_alone(NAME)).await;
+    assert_eq!(
+        repository_of(&setup.newest()),
+        (REPOSITORY, OWNER, NAME.to_owned())
+    );
+    // That one keeps the old owner's ID beside its new name, also once it is not the newest
+    let (status, json) = setup.put(replacing(name_alone("hubot/other"))).await;
+    assert_eq!((status, error_code(&json)), unreadable, "{json}");
+
+    let setup = self::setup(vec![
         private(),
         signing_keys(),
         public(OTHER_REPOSITORY, OTHER_OWNER, NAME),
@@ -2766,6 +3707,8 @@ async fn only_a_job_of_the_repository_gets_a_token() {
             QueryCiAccess {
                 ended: Some(setup.clock.now()),
                 end_reason: Some(CiAccessEnd::OwnerChanged),
+                // GitHub signed the new name with the repository's ID
+                full_name: TRANSFERRED.parse().expect("Invalid name"),
                 ..before
             }
         );
@@ -2893,17 +3836,45 @@ async fn the_first_job_shows_the_approved_name() {
     );
 }
 
-// Kills a proof that the first job does not count.
+// Kills a proof that the first job does not count, a setup that keeps the old name once GitHub has signed
+// the new one, or that takes the name of another repository, and a job that a failed setup refuses.
 #[tokio::test]
 async fn a_proven_access_takes_the_first_job_of_a_renamed_repository() {
     let setup = setup(vec![minted(REPOSITORY, OWNER, NAME)]).await;
     setup.link(REPOSITORY, NAME);
     setup.put_ok(name_alone(NAME)).await;
     assert_eq!(setup.newest().proved, Some(at(NOW)));
+    let before = setup.approve(None);
 
     setup.exchange_ok(&[("repository", RENAMED)]).await;
 
     assert_eq!(repository_of(&setup.newest()).2, RENAMED);
+    let renamed = QueryProjectSetup {
+        repository_url: Some(on_github(RENAMED)),
+        ..before.clone()
+    };
+    assert_eq!(setup.approved(), Some(renamed));
+    let other = QueryProjectSetup {
+        repository_id: Some(repository_id(OTHER_REPOSITORY)),
+        ..before
+    };
+    setup.write(&other);
+    setup.exchange_ok(&[("repository", RENAMED)]).await;
+    assert_eq!(setup.approved().as_ref(), Some(&other));
+
+    // The job gets its token whatever becomes of the setup
+    let own = QueryProjectSetup {
+        repository_id: Some(repository_id(REPOSITORY)),
+        ..other
+    };
+    setup.write(&own);
+    diesel::sql_query(
+        "CREATE TRIGGER fail BEFORE UPDATE ON project_setup BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    .execute(&mut setup.server.db_conn())
+    .expect("Failed to break the setup");
+    setup.exchange_ok(&[("repository", RENAMED)]).await;
+    assert_eq!(setup.approved(), Some(own));
 }
 
 // Kills a dead link that stops an access given after it, a suspended app that stops nothing, one

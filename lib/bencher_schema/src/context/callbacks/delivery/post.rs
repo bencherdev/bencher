@@ -730,8 +730,11 @@ impl Poster<'_> {
                     started.elapsed(),
                     pause,
                 );
-                let written =
-                    link.write_full_name(&mut *self.0.connection.lock().await, &token.full_name);
+                let written = link.write_full_name(
+                    &mut *self.0.connection.lock().await,
+                    app.host(),
+                    &token.full_name,
+                );
                 if let Err(e) = written {
                     slog::error!(log, "Failed to write a linked repository's full name"; "job" => %post.claim.job_uuid, "error" => %e);
                 }
