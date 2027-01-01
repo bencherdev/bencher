@@ -14,6 +14,7 @@ import {
 	expectFoldAt,
 	expectNameStartsWithText,
 	expectRowOpens,
+	moment,
 	nameFloor,
 	sizeTo,
 } from "../ui/testing";
@@ -547,7 +548,7 @@ test("the next batch waits for a change on its way, then starts after the rows s
 });
 
 // Kills a next batch cancelled by a change and never asked for again, which
-// left the list without its later rows.
+// left the list without its later rows, and one asked for twice.
 test("a change while the next batch loads asks for that batch again, after the change", async () => {
 	await page.viewport(1280, 720);
 	let release = () => {};
@@ -565,6 +566,7 @@ test("a change while the next batch loads asks for that batch again, after the c
 	await expect.poll(() => fake.archived.size).toBe(1);
 	release();
 	await scrollUntilDrawn(26, "branch-026");
+	await moment();
 	expect(offsets(fake.reads)).toEqual(["0", "26", "25"]);
 });
 

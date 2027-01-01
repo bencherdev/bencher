@@ -1,6 +1,14 @@
 import "../page.css";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	type Mock,
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
 import { page, userEvent } from "vitest/browser";
 import {
 	type JsonSetupCheckout,
@@ -14,6 +22,7 @@ import {
 	Visibility,
 } from "../../../types/bencher";
 import { scopeText } from "../../../components/auth/authorize/scope";
+import { moment } from "../../ui/testing";
 import type { Reply, SetupEffects } from "./effects";
 import { PROMISE_KEY } from "./promise";
 import { AS_YOU } from "./rows";
@@ -108,6 +117,12 @@ const forked = (more: Parameters<typeof optionsOf>[0] = {}) =>
 	});
 const repository = () => page.getByRole("combobox", { name: "Repository" });
 const SETUP_PAGE = `/console/setup?request=${REQUEST}`;
+/** The page calls `go` with `to`, and not again a moment later, which a wait that is met does not see. */
+const goesOnce = async (go: Mock<(to: string) => void>, to: string) => {
+	await expect.poll(() => go.mock.calls).toEqual([[to]]);
+	await moment();
+	expect(go).toHaveBeenCalledOnce();
+};
 const approved = { code_expiration: CODE_END };
 const listening = (promise: number) => ({
 	listener: { until: "2026-12-28T12:20:00Z", promise },
@@ -243,9 +258,7 @@ describe("load, signed in", () => {
 	] as const) {
 		test(`redeemed goes to the setup page, ${who}`, async () => {
 			const effects = open({ ...view(OAuthSetupState.Redeemed), ...session });
-			await expect
-				.poll(() => effects.replace.mock.calls)
-				.toEqual([[SETUP_PAGE]]);
+			await goesOnce(effects.replace, SETUP_PAGE);
 			expect(effects.leave).not.toHaveBeenCalled();
 		});
 	}
@@ -411,7 +424,7 @@ describe("load, signed in", () => {
 				return undefined;
 			},
 		});
-		await expect.poll(() => effects.leave.mock.calls).toEqual([[toCli()]]);
+		await goesOnce(effects.leave, toCli());
 		expect(effects.record).toHaveBeenCalledExactlyOnceWith(checkout());
 		expect(effects.code).toHaveBeenCalledOnce();
 		expect(effects.decide).not.toHaveBeenCalled();
@@ -558,9 +571,7 @@ describe("a payment that is not recorded", () => {
 			});
 			await expect.poll(() => order).toEqual(["options", "record", "options"]);
 			if (state === OAuthSetupState.Redeemed) {
-				await expect
-					.poll(() => effects.replace.mock.calls)
-					.toEqual([[SETUP_PAGE]]);
+				await goesOnce(effects.replace, SETUP_PAGE);
 			}
 		});
 	}
@@ -2671,9 +2682,7 @@ test("a request with no setup opens on its own page", async () => {
 		view: async () => ok(plain),
 		options: async () => refused(404, "oauth_request_not_found"),
 	});
-	await expect
-		.poll(() => effects.replace.mock.calls)
-		.toEqual([[`/auth/authorize?request=${REQUEST}`]]);
+	await goesOnce(effects.replace, `/auth/authorize?request=${REQUEST}`);
 	expect(effects.options).not.toHaveBeenCalled();
 	expect(alert().query()).toBeNull();
 });

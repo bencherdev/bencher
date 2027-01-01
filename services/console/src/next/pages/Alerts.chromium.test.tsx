@@ -30,7 +30,7 @@ import { ProjectContext } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { decodeQuery } from "../query/query";
 import { bootstrapOf, linkedBootstrap } from "../settings/testing";
-import { STRESS } from "../ui/testing";
+import { STRESS, moment } from "../ui/testing";
 import { linesDrawn, readLinesTopToBottom } from "../report/testing";
 import Alerts from "./Alerts";
 
@@ -167,7 +167,7 @@ afterEach(() => {
 });
 
 // Kills a dismiss that waits on the API, a refusal that leaves the row, the
-// count, or the badge moved, and one that says nothing.
+// count, or the badge moved or moves one back twice, and one that says nothing.
 test("a refused dismiss puts back the row, the count, and the badge, and says so", async () => {
 	let refuse: (() => void) | undefined;
 	const { api } = fakeApi(
@@ -189,6 +189,7 @@ test("a refused dismiss puts back the row, the count, and the badge, and says so
 	await expect
 		.element(page.getByRole("alert"))
 		.toHaveTextContent("The alerts did not change");
+	await moment();
 	await expect.element(heading()).toHaveTextContent("3 active");
 	expect(badge(client)).toBe(3);
 	expect(rowStates()).toEqual(["Dismiss", "Dismiss", "Dismiss"]);
@@ -660,7 +661,8 @@ test("the project's count is read again after a short change", async () => {
 });
 
 // Kills a recount read while another change is still out, before the API
-// has taken it, so the badge jumps to a count the page then moves again.
+// has taken it, so the badge jumps to a count the page then moves again, and
+// a recount read twice.
 test("the project's count is read again only once no change is in flight", async () => {
 	const answers: ((changed: number) => void)[] = [];
 	const { api, reads, answered } = fakeApi(
@@ -681,11 +683,13 @@ test("the project's count is read again only once no change is in flight", async
 	await expect.poll(() => answers.length).toBe(2);
 	answers[0]?.(0);
 	await expect.poll(answered).toBe(1);
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	await moment();
 	expect(project()).toBe(0);
 	answers[1]?.(1);
 	await expect.poll(answered).toBe(2);
 	await expect.poll(project).toBe(1);
+	await moment();
+	expect(project()).toBe(1);
 });
 
 // Kills a reread that drops the focus with a row it leaves out.

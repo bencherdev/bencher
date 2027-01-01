@@ -1205,11 +1205,13 @@ test("another project's list keeps its own opened runs", async () => {
 	await step(history, -1);
 	await expect.poll(() => window.history.state?.runs).toEqual([mine.uuid]);
 	await expect.poll(expanded).toEqual(["true"]);
-	expect(
-		table()
-			.getByRole("link", { name: /^ubuntu-latest, report 1, / })
-			.elements(),
-	).toHaveLength(1);
+	await expect
+		.poll(() =>
+			table()
+				.getByRole("link", { name: /^ubuntu-latest, report 1, / })
+				.elements(),
+		)
+		.toHaveLength(1);
 });
 
 // Kills an opened run read in the project the list moves to, before the

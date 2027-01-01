@@ -14,7 +14,13 @@ import { axeInBothThemes } from "../axe/testing";
 import { FlushContext } from "../flush";
 import { organizationPath } from "../paths";
 import { consoleUserQuery } from "../queries";
-import { FLOOR_WIDTHS, STRESS, expectFoldAt, nameFloor } from "../ui/testing";
+import {
+	FLOOR_WIDTHS,
+	STRESS,
+	expectFoldAt,
+	moment,
+	nameFloor,
+} from "../ui/testing";
 import Organizations from "./Organizations";
 
 const READER: Reader = {
@@ -473,7 +479,8 @@ describe("New organization", () => {
 	});
 
 	// Kills a second organization made by a second click or Enter while the
-	// first is in flight, and a landing that never follows a slow answer.
+	// first is in flight, and a landing that never follows a slow answer or
+	// follows it twice.
 	test("Create holds while the organization is being made", async () => {
 		let answer: (made: Partial<JsonOrganization>) => void = () => {};
 		const { api, sent } = consoleApi({
@@ -499,6 +506,8 @@ describe("New organization", () => {
 				"flush",
 				"leave /console/organizations/bagge-farm/projects/add",
 			]);
+		await moment();
+		expect(steps).toHaveLength(2);
 		expect(sent).toHaveLength(1);
 	});
 

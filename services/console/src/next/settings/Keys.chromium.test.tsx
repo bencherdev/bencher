@@ -5,7 +5,7 @@ import { ApiError } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import { budget } from "../budget";
 import { screenBatch } from "../list/rows";
-import { expectNameStartsWithText } from "../ui/testing";
+import { expectNameStartsWithText, moment } from "../ui/testing";
 import { KeyTable } from "./KeyList";
 import Keys from "./Keys";
 import { bootstrapOf, fakeApi, mount, watchFallback } from "./testing";
@@ -38,7 +38,8 @@ const cached = (): [unknown[], unknown][] => [
 	],
 ];
 
-// Kills a refused revoke that leaves the key shown as revoked, or says nothing.
+// Kills a refused revoke that leaves the key shown as revoked, or says nothing,
+// and a press that revokes twice.
 test("a refused revoke puts the key back and says why", async () => {
 	let refuse: (error: unknown) => void = () => {};
 	const { api, sent } = fakeApi(
@@ -77,6 +78,8 @@ test("a refused revoke puts the key back and says why", async () => {
 	await expect
 		.element(page.getByRole("radio", { name: "Active 1" }))
 		.toBeInTheDocument();
+	await moment();
+	expect(sent).toHaveLength(1);
 });
 
 // Kills an API reason that grows the toolbar a line at a time, and one cut

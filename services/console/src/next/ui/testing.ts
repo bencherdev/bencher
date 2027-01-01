@@ -284,6 +284,13 @@ export const frames = async (count: number) => {
 	}
 };
 
+/**
+ * Lets a call that the page makes again, or something drawn that goes away
+ * again, happen before the test looks once more: a wait that is met sees neither.
+ */
+export const moment = () =>
+	new Promise<void>((resolve) => setTimeout(resolve, 100));
+
 /** Every ResizeObserver loop error the page reports while `run` runs, and in the 2 frames after it. */
 export const loopErrors = async (run: () => Promise<void>) => {
 	const errors: string[] = [];

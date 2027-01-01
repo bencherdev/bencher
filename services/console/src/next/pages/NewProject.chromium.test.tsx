@@ -10,6 +10,7 @@ import { ApiError } from "../api";
 import { BOOTSTRAP, mount } from "../organization/testing";
 import { consoleUserQuery } from "../queries";
 import { fakeApi } from "../settings/testing";
+import { moment } from "../ui/testing";
 import NewProject from "./NewProject";
 
 let dispose: (() => void) | undefined;
@@ -250,7 +251,8 @@ describe("the form", () => {
 describe("after create", () => {
 	// Kills a bootstrap left without the project, one that guesses its
 	// version, a project at either version sent anywhere but its root in the
-	// console, and one moved before the bootstrap holds it.
+	// console, one moved before the bootstrap holds it, and a bootstrap written
+	// twice.
 	test.each([0, 1])(
 		"a version %i project joins the bootstrap, then lands on its root",
 		async (bmf_version) => {
@@ -261,6 +263,7 @@ describe("after create", () => {
 			await expect
 				.poll(() => history.get())
 				.toBe("/console/projects/hash-brown-x1/setup");
+			await moment();
 			expect(steps).toEqual([`flush ${bmf_version}`]);
 			expect(bootstrap()?.projects).toEqual([
 				...BOOTSTRAP.projects,
