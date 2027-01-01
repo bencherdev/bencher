@@ -15,7 +15,10 @@ use bencher_api_tests::{
         self, Answer, GitHubServer, HOLD, Issuer, Received, github_signature, job_claims, key_set,
         run_out,
     },
-    helpers::{github_client, grant_project_role, seed_ci_token, seed_cli_grant, set_visibility},
+    helpers::{
+        github_client, grant_project_role, seed_ci_token, seed_cli_grant, seed_setup_progress,
+        set_visibility,
+    },
     oci::create_oci_manifest,
     session_cookie,
 };
@@ -36,9 +39,11 @@ use bencher_schema::{
     model::{
         project::{
             ProjectId,
-            ci_access::{CiGrant, InsertCiAccess, NoCiGrant, QueryCiAccess, QueryCiToken},
+            ci_access::{
+                CiGrant, CiGrantRead, InsertCiAccess, NoCiGrant, QueryCiAccess, QueryCiToken,
+            },
             linked_repository::QueryLinkedRepository,
-            project_setup::{QueryProjectSetup, SetupWanted},
+            project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
         },
         stored_json::StoredJson,
         user::{QueryUser, UserId},
@@ -217,13 +222,24 @@ impl Setup {
         self.accesses().pop().expect("No access")
     }
 
+    /// The ID of the repository that holds the project, if it is [`REPOSITORY`].
+    fn held_id(&self) -> Option<GitHubRepositoryId> {
+        let access = self.accesses().pop();
+        let access = access.filter(|access| access.is_live(self.clock.now()));
+        let id = access.map(|access| access.repository_id);
+        id.or_else(|| self.linked().map(|link| link.repository_id))
+            .filter(|id| u64::from(*id) == REPOSITORY)
+    }
+
     /// An approval of [`NAME`], which says everything of it, and `wanted`, if another repository
-    /// was approved since.
+    /// was approved since. It knows the ID of a repository that holds the project. The setup has come
+    /// as far as one can.
     fn approve(&self, wanted: Option<SetupWanted>) -> QueryProjectSetup {
         let setup = QueryProjectSetup {
             project_id: self.project_id(),
             repository: Some(on_github(NAME).key()),
             repository_url: Some(on_github(NAME)),
+            repository_id: self.held_id(),
             default_branch: Some("main".parse().expect("Invalid branch")),
             directory: Some("own".parse().expect("Invalid directory")),
             push: Some(true),
@@ -234,6 +250,7 @@ impl Setup {
             install_requested: Some(self.clock.now()),
             installed: Some(self.clock.now()),
             approved: self.clock.now(),
+            progress: seed_setup_progress(&self.server, &self.project, &self.leader, at(NOW - DAY)),
             modified: self.clock.now(),
         };
         setup
@@ -675,17 +692,33 @@ fn waiting(repository: RepositoryUrl, has_ids: bool) -> SetupWanted {
     }
 }
 
-/// The setup once the repository with this name has the access and nothing else is known of it.
-fn bare(setup: &QueryProjectSetup, full_name: &str, now: DateTime) -> QueryProjectSetup {
+/// The setup's progress after a person gave its own repository the access: all but the refusal.
+fn went_on(setup: &QueryProjectSetup) -> SetupProgress {
+    assert!(setup.progress.refusal.is_some(), "nothing to forget");
+    SetupProgress {
+        refusal: None,
+        ..setup.progress.clone()
+    }
+}
+
+fn repository_id(id: u64) -> GitHubRepositoryId {
+    id.try_into().expect("Invalid repository")
+}
+
+/// The setup once the repository with this ID and this name has the access and nothing else is known
+/// of it. It starts again.
+fn bare(setup: &QueryProjectSetup, id: u64, full_name: &str, now: DateTime) -> QueryProjectSetup {
     QueryProjectSetup {
         repository: Some(on_github(full_name).key()),
         repository_url: Some(on_github(full_name)),
+        repository_id: Some(repository_id(id)),
         default_branch: None,
         directory: None,
         push: None,
         wanted: None,
         install_requested: None,
         installed: None,
+        progress: SetupProgress::start(now),
         modified: now,
         ..setup.clone()
     }
@@ -1129,7 +1162,8 @@ async fn change_repository_gives_the_waiting_repository_the_project() {
                 default_branch: wanted.default_branch,
                 directory: wanted.directory,
                 push: wanted.push,
-                ..bare(&before, OTHER_NAME, setup.clock.now())
+                progress: went_on(&before),
+                ..bare(&before, OTHER_REPOSITORY, OTHER_NAME, setup.clock.now())
             }),
             "{by_link} {is_public}"
         );
@@ -1177,12 +1211,13 @@ async fn the_waiting_repository_is_found_by_its_id() {
 
         setup.put_ok(name_alone(name)).await;
 
-        let bare = bare(&before, name, setup.clock.now());
+        let bare = bare(&before, id, name, setup.clock.now());
         let expected = if is_found {
             QueryProjectSetup {
                 default_branch: wanted.default_branch,
                 directory: wanted.directory,
                 push: wanted.push,
+                progress: went_on(&before),
                 ..bare
             }
         } else {
@@ -1193,27 +1228,51 @@ async fn the_waiting_repository_is_found_by_its_id() {
 }
 
 // Kills a grant that gives a repository what an approval said of another one, that takes it from the
-// setup's own, or that makes a setup nobody approved.
+// setup's own, that goes on with the setup of another one, that starts it again for its own or for
+// the first one that it gets, or that makes a setup nobody approved.
 #[tokio::test]
 async fn a_setup_follows_the_repository_that_gets_the_access() {
     let own = setup(vec![private()]).await;
-    let before = own.approve(Some(waiting(on_github(OTHER_NAME), true)));
+    let before = own.approve(None);
     own.clock.advance(1);
     own.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
     assert_eq!(
         own.approved(),
         Some(QueryProjectSetup {
-            wanted: None,
+            repository_id: Some(repository_id(REPOSITORY)),
+            progress: went_on(&before),
             modified: own.clock.now(),
             ..before
         })
     );
 
-    let third = setup(vec![private()]).await;
-    let before = third.approve(Some(waiting(on_github(OTHER_NAME), true)));
-    third.put_ok(with_ids(RENAMED, 1, OWNER)).await;
-    let expected = bare(&before, RENAMED, third.clock.now());
-    assert_eq!(third.approved(), Some(expected));
+    // The approval that waits is the newest one, so the repository that held the project is another
+    for (name, id) in [(NAME, REPOSITORY), (RENAMED, 1)] {
+        let other = setup(vec![private()]).await;
+        let before = other.approve(Some(waiting(on_github(OTHER_NAME), true)));
+        other.clock.advance(1);
+        other.put_ok(with_ids(name, id, OWNER)).await;
+        let expected = bare(&before, id, name, other.clock.now());
+        assert_eq!(other.approved(), Some(expected), "{name}");
+    }
+
+    // A checkout with no remote, which got one later
+    let first = setup(vec![private()]).await;
+    let before = QueryProjectSetup {
+        repository: None,
+        repository_url: None,
+        ..first.approve(None)
+    };
+    before
+        .replace(&mut first.server.db_conn())
+        .expect("Failed to write the setup");
+    first.clock.advance(1);
+    first.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let expected = QueryProjectSetup {
+        progress: went_on(&before),
+        ..bare(&before, REPOSITORY, NAME, first.clock.now())
+    };
+    assert_eq!(first.approved(), Some(expected));
 
     let none = setup(vec![private()]).await;
     none.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
@@ -1227,7 +1286,7 @@ enum Earlier {
     Used,
     /// It ended after the approval.
     Ended,
-    /// It ended before the approval, so nothing says that it was of the approved repository.
+    /// It ended before the approval, which did not know that it was of the approved repository.
     Older,
 }
 
@@ -1268,11 +1327,13 @@ async fn a_rename_keeps_what_the_setup_says_of_the_repository() {
         setup.put_ok(replacing(name_alone(name))).await;
 
         let now = setup.clock.now();
-        let bare = bare(&before, name, now);
+        let bare = bare(&before, id, name, now);
         let expected = if keeps {
             QueryProjectSetup {
                 repository: bare.repository,
                 repository_url: bare.repository_url,
+                repository_id: bare.repository_id,
+                progress: went_on(&before),
                 modified: now,
                 ..before
             }
@@ -1287,7 +1348,7 @@ async fn a_rename_keeps_what_the_setup_says_of_the_repository() {
     let before = setup.approve(None);
     setup.link(OTHER_REPOSITORY, OTHER_NAME);
     setup.put_ok(name_alone(OTHER_NAME)).await;
-    let expected = bare(&before, OTHER_NAME, setup.clock.now());
+    let expected = bare(&before, OTHER_REPOSITORY, OTHER_NAME, setup.clock.now());
     assert_eq!(setup.approved(), Some(expected));
 }
 
@@ -1302,7 +1363,7 @@ async fn read(
     CiGrant::read(setup.server.context(), project_id, &leader, &approved)
         .await
         .expect("Failed to read")
-        .map(|grant| {
+        .map(|CiGrantRead { grant, .. }| {
             assert_eq!(grant.user_id, setup.leader_id(), "who approved it");
             assert_eq!(
                 &grant.issuer,

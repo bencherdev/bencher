@@ -162,21 +162,23 @@ async fn get_one_inner(
     let (json, query_plan) = auth_conn!(context, |conn| {
         let named = ProjectRepository::of(conn, host, github.issuer(), query_project.id, now)
             .map_err(failed)?;
-        let lookup = if let Some(caller) = &caller {
+        let (lookup, own) = if let Some(caller) = caller {
             let managed = managed(conn, context, auth_user)?;
-            let lookup = query_setup.lookup(conn, host, github.issuer(), &managed, caller, now);
-            Some(lookup.map_err(failed)?)
+            let lookup = query_setup
+                .lookup(conn, host, github.issuer(), &managed, &caller, now)
+                .map_err(failed)?;
+            let own = caller
+                .known_to(conn, host, github.issuer(), query_project.id, now)
+                .map_err(failed)?;
+            (Some(lookup), Some(own))
         } else {
-            None
+            (None, named.clone())
         };
         let linking = context.github_linking(conn)?;
         let ci = QueryCiAccess::setup(
             conn,
             query_project.id,
-            caller
-                .as_ref()
-                .or(named.as_ref())
-                .and_then(|repository| repository.to_setup_repository(host))
+            own.and_then(|repository| repository.to_setup_repository(host))
                 .as_ref(),
             issuer.as_ref(),
             linking,
@@ -189,9 +191,7 @@ async fn get_one_inner(
             wanted,
             approved,
             ..
-        } = query_setup
-            .for_named(conn, github.issuer(), named.as_ref(), now)
-            .map_err(failed)?;
+        } = query_setup.for_named(host, named.as_ref());
         let query_organization = query_project.organization(conn)?;
         let query_plan = QueryPlan::of_organization(conn, query_organization.id).map_err(failed)?;
         let json = JsonProjectSetup {
@@ -320,7 +320,7 @@ pub async fn setups_options(
 ///
 /// List the projects that were set up from the repository and that the user can manage by a role of
 /// their own, the newest approval first and at most 64.
-/// A repository with a new name on GitHub is found by its ID.
+/// A repository with a new name on GitHub is found by its ID, or by the name of the newest approval.
 #[endpoint {
     method = GET,
     path =  "/v0/setups",
@@ -350,10 +350,10 @@ async fn get_ls_inner(
     let reader = auth_user.user.uuid;
     let caller = caller_repository(context, reader, repository, repository_id, now).await;
     let github = &context.github_actions;
-    let issuer = github.issuer();
+    let (host, issuer) = (github.host(), github.issuer());
     auth_conn!(context, |conn| {
         let managed = managed(conn, context, auth_user)?;
-        QueryProjectSetup::of_repository(conn, github.host(), issuer, &managed, &caller, now)
+        QueryProjectSetup::of_repository(conn, host, issuer, &managed, &caller, now)
             .map_err(failed)?
             .into_iter()
             .take(MAX_SETUPS)
@@ -363,9 +363,7 @@ async fn get_ls_inner(
                     directory,
                     approved,
                     ..
-                } = query_setup
-                    .for_named(conn, issuer, Some(&named), now)
-                    .map_err(failed)?;
+                } = query_setup.for_named(host, Some(&named));
                 Ok(JsonSetupSummary {
                     project: query_project.uuid,
                     slug: query_project.slug,

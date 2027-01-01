@@ -18,7 +18,7 @@ use bencher_api_tests::{
 use bencher_json::{OAuthAuthorizationUuid, OAuthCode, OAuthCodeHash, OrganizationUuid};
 use bencher_schema::{
     model::{
-        project::project_setup::QueryProjectSetup,
+        project::project_setup::{QueryProjectSetup, SetupProgress},
         user::{
             UserId,
             oauth_authorization::{OAuthAnswer, QueryOAuthAuthorization},
@@ -446,6 +446,7 @@ fn set_up(server: &TestServer, user: &TestUser, project: &TestProject) {
         project_id,
         repository: None,
         repository_url: None,
+        repository_id: None,
         default_branch: None,
         directory: None,
         push: None,
@@ -456,6 +457,7 @@ fn set_up(server: &TestServer, user: &TestUser, project: &TestProject) {
         install_requested: None,
         installed: None,
         approved: now,
+        progress: SetupProgress::start(now),
         modified: now,
     };
     setup.replace(conn).expect("Failed to set the project up");

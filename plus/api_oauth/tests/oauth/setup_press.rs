@@ -9,14 +9,14 @@
 //! Integration tests for the approval of a setup and what it makes: the press that records the
 //! choices, a new code, and the exchange that makes the project, its setup, and its CI access.
 
-use std::{collections::HashMap, net::Ipv4Addr};
+use std::{collections::HashMap, net::Ipv4Addr, sync::Arc};
 
 use bencher_api_tests::{
     LogCapture, TestOrg, TestProject, TestServerOptions, TestUser, bearer,
-    github::{GitHubByPath, Issuer, key_set},
+    github::{GitHubByPath, Issuer, app, key_set},
     helpers::{
         grant_organization_role, grant_project_role, insert_licensed_plan, insert_metered_plan,
-        set_visibility,
+        seed_setup_progress, set_visibility,
     },
     session_cookie,
     stripe_stub::self_hosted_deal,
@@ -34,7 +34,7 @@ use bencher_schema::{
         project::{
             ProjectId, QueryProject,
             ci_access::QueryCiAccess,
-            project_setup::{QueryProjectSetup, SetupWanted},
+            project_setup::{QueryProjectSetup, SetupProgress, SetupWanted},
         },
         stored_json::StoredJson,
         user::UserId,
@@ -89,6 +89,25 @@ async fn github(repositories: &[(&str, (u16, Value))]) -> GitHubByPath {
         .chain([("/.well-known/jwks".to_owned(), (status, keys))])
         .collect::<HashMap<_, _>>();
     GitHubByPath::start(answers).await
+}
+
+/// GitHub as the GitHub App sees it, which can read 1 private repository of `acme`, whose ID is 3 and
+/// which has this `name` now.
+async fn github_of_app(name: &str) -> GitHubByPath {
+    let (status, keys) = key_set(&[Issuer::new("key").jwk()]);
+    let token = json!({
+        "token": "read_token",
+        "expires_at": "2099-01-01T00:00:00Z",
+        "repositories": [{ "id": 3, "name": name, "owner": { "login": "acme", "id": OWNER } }],
+    });
+    GitHubByPath::start(HashMap::from([
+        ("/.well-known/jwks".to_owned(), (status, keys)),
+        (
+            format!("/app/installations/{INSTALLATION}/access_tokens"),
+            (201, token.to_string()),
+        ),
+    ]))
+    .await
 }
 
 /// The choice of a new project.
@@ -404,6 +423,7 @@ async fn a_press_makes_nothing_and_the_exchange_makes_all() {
             project_id: project.id,
             repository: Some(url(WIDGETS).key()),
             repository_url: Some(url(WIDGETS)),
+            repository_id: Some(1.try_into().unwrap()),
             default_branch: Some("main".parse().unwrap()),
             directory: Some("services/gateway".parse().unwrap()),
             push: Some(true),
@@ -414,6 +434,7 @@ async fn a_press_makes_nothing_and_the_exchange_makes_all() {
             install_requested: None,
             installed: None,
             approved: at(NOW),
+            progress: SetupProgress::start(at(NOW)),
             modified: at(NOW),
         }
     );
@@ -1490,7 +1511,8 @@ async fn a_choice_with_no_organization_takes_the_one_with_the_plan() {
     assert_eq!(organization, licensed.uuid);
 }
 
-// Kills a setup and a project that keep the old name of a repository that was renamed.
+// Kills a setup and a project that keep the old name of a repository that was renamed, and a setup
+// that forgets the one that the person approved.
 #[tokio::test]
 async fn a_renamed_repository_is_set_up_by_its_new_name() {
     let renamed = shown(5, "acme/new");
@@ -1506,7 +1528,7 @@ async fn a_renamed_repository_is_set_up_by_its_new_name() {
     assert_eq!(project.url.unwrap().as_ref(), new_url);
     let row = setup_of(&world, project.id);
     assert_eq!(row.repository_url, Some(url(new_url)));
-    assert_eq!(row.repository, Some(url(new_url).key()));
+    assert_eq!(row.repository, Some(url(old).key()));
 }
 
 // An approval says who the user is, and not that they hold their email, with a setup or without one.
@@ -1892,7 +1914,7 @@ async fn another_repository_keeps_its_project_and_the_approved_one_waits() {
                 ))),
                 approved: at(NOW - DAY),
                 modified: at(NOW - DAY),
-                ..setup_row(&world, project_id, OTHER)
+                ..setup_row(&world, project_id, OTHER, Some(2))
             };
             kept.replace(&mut world.harness.server.db_conn()).unwrap();
             kept
@@ -1904,7 +1926,7 @@ async fn another_repository_keeps_its_project_and_the_approved_one_waits() {
         let accesses = (hold == Hold::Access).then(|| (2, "acme/other".to_owned()));
         assert_eq!(access_of(&world, project_id), accesses, "{name}");
         let row = setup_of(&world, project_id);
-        let kept = kept.unwrap_or_else(|| setup_row(&world, project_id, OTHER));
+        let kept = kept.unwrap_or_else(|| setup_row(&world, project_id, OTHER, Some(2)));
         assert_eq!(
             row,
             QueryProjectSetup {
@@ -1986,12 +2008,18 @@ async fn assert_later_approvals(world: &World, project: &TestProject, row: &Quer
     }
 }
 
-/// A setup of `repository`, which says nothing more and was approved at [`NOW`].
-fn setup_row(world: &World, project_id: ProjectId, repository: &str) -> QueryProjectSetup {
+/// A setup of `repository`, which says nothing more than its ID and was approved at [`NOW`].
+fn setup_row(
+    world: &World,
+    project_id: ProjectId,
+    repository: &str,
+    repository_id: Option<u64>,
+) -> QueryProjectSetup {
     QueryProjectSetup {
         project_id,
         repository: Some(url(repository).key()),
         repository_url: Some(url(repository)),
+        repository_id: repository_id.map(|id| id.try_into().unwrap()),
         default_branch: None,
         directory: None,
         push: None,
@@ -2002,6 +2030,7 @@ fn setup_row(world: &World, project_id: ProjectId, repository: &str) -> QueryPro
         install_requested: None,
         installed: None,
         approved: at(NOW),
+        progress: SetupProgress::start(at(NOW)),
         modified: at(NOW),
     }
 }
@@ -2021,7 +2050,7 @@ async fn a_removed_access_holds_nothing() {
         QueryProjectSetup {
             install_requested: Some(at(NOW)),
             installed: Some(at(NOW)),
-            ..setup_row(&world, project_id, OTHER)
+            ..setup_row(&world, project_id, OTHER, Some(2))
         }
         .replace(&mut world.harness.server.db_conn())
         .unwrap();
@@ -2048,6 +2077,244 @@ async fn a_removed_access_holds_nothing() {
     }
 }
 
+// Kills an approval that starts the setup of its own repository again, that leaves it closed or
+// refused, or that goes on with the setup of an earlier repository of the same name. The access that
+// the approval gives ends the one that tells the two apart.
+#[tokio::test]
+async fn a_later_approval_goes_on_with_the_setup_of_its_own_repository() {
+    let world = world(&[]).await;
+    let org = world.org("Ada Org").await;
+    for (name, id, goes_on) in [("Same", 3, true), ("Made again", 7, false)] {
+        let choice = new(SECRET, &org, name, "public");
+        let project = set_up(&world, &full(SECRET, 3), &choice).await;
+        let row = setup_of(&world, project.id);
+        assert_eq!(row.progress, SetupProgress::start(world.now()), "{name}");
+        let far = seed_setup_progress(
+            &world.harness.server,
+            &TestProject {
+                uuid: project.uuid,
+                name: project.name.clone(),
+                slug: project.slug.clone(),
+            },
+            &world.ada,
+            at(NOW - DAY),
+        );
+        QueryProjectSetup {
+            progress: far.clone(),
+            ..row
+        }
+        .replace(&mut world.harness.server.db_conn())
+        .unwrap();
+        // An access that holds the project would make another repository wait
+        world.harness.advance(1);
+        diesel::update(schema::ci_access::table)
+            .set((
+                schema::ci_access::ended.eq(Some(world.now())),
+                schema::ci_access::end_reason.eq(Some(CiAccessEnd::Removed)),
+            ))
+            .execute(&mut world.harness.server.db_conn())
+            .unwrap();
+
+        let again = json!({ "repository": SECRET, "project": project.uuid });
+        set_up(&world, &full(SECRET, id), &again).await;
+
+        let access = Some((id, "acme/secret".to_owned()));
+        assert_eq!(access_of(&world, project.id), access, "{name}");
+        let after = setup_of(&world, project.id);
+        assert_eq!(after.approved, world.now(), "{name}");
+        let expected = if goes_on {
+            SetupProgress {
+                refusal: None,
+                closed: None,
+                closed_by: None,
+                ..far
+            }
+        } else {
+            SetupProgress::start(world.now())
+        };
+        assert_eq!(after.progress, expected, "{name}");
+    }
+}
+
+// The checkout has the old git remote of a repository, whose new name a row has. Kills an approval that
+// puts the old name back because the GitHub CLI said the ID, and one that gives the new name to another
+// repository.
+#[tokio::test]
+async fn an_approval_by_the_old_name_and_the_id_keeps_the_new_name() {
+    // Nobody can see one of them, and GitHub fails for the other, so only its approval names it
+    let world = world(&[("acme/broken", (500, json!({})))]).await;
+    let org = world.org("Ada Org").await;
+    let renamed = "https://github.com/acme/renamed";
+    for (name, repository, id, keeps_name) in [
+        ("Same", SECRET, 3, true),
+        ("Made again", SECRET, 7, false),
+        ("Same with no access", BROKEN, 3, true),
+        ("Made again with no access", BROKEN, 7, false),
+    ] {
+        let project = world.project(&org, name).await;
+        let project_id = world.project_id(&project);
+        QueryProjectSetup {
+            repository_url: Some(url(renamed)),
+            ..setup_row(&world, project_id, repository, Some(3))
+        }
+        .replace(&mut world.harness.server.db_conn())
+        .unwrap();
+        let newest = if keeps_name { renamed } else { repository };
+        // The first approval gives the access, whose name is the old one
+        for approval in ["first", "second"] {
+            let case = format!("{name} {approval}");
+            let (proposal, choice) = (full(repository, id), existing(repository, &project));
+            set_up(&world, &proposal, &choice).await;
+            let row = setup_of(&world, project_id);
+            assert_eq!(row.repository, Some(url(repository).key()), "{case}");
+            assert_eq!(row.repository_url, Some(url(newest)), "{case}");
+            assert_eq!(row.repository_id, Some(id.try_into().unwrap()), "{case}");
+            assert_eq!(row.wanted, None, "{case}");
+        }
+        world.delete(&project);
+    }
+}
+
+// A repository got its old name back, which GitHub says at the approval, about a public one to anyone and
+// about a private one to the GitHub App. Kills a setup that keeps the name that a row had in between.
+#[tokio::test]
+async fn a_repository_that_got_its_old_name_back_shows_it_at_once() {
+    let public = github(&[("acme/secret", shown(3, "acme/secret"))]).await;
+    let private = github_of_app("secret").await;
+    for (case, github, is_linked) in [("public", public, false), ("private", private, true)] {
+        let options = TestServerOptions {
+            github_app: is_linked.then(|| Arc::new(app(github.base()))),
+            ..TestServerOptions::default()
+        };
+        let world = World::with_github(github, options).await;
+        let org = world.org("Ada Org").await;
+        let project = world.project(&org, "Widgets").await;
+        let project_id = world.project_id(&project);
+        if is_linked {
+            link(&world, &project, 3, "acme/renamed");
+        }
+        for by in [proposal(&[origin(SECRET)]), full(SECRET, 3)] {
+            QueryProjectSetup {
+                repository_url: Some(url("https://github.com/acme/renamed")),
+                ..setup_row(&world, project_id, SECRET, Some(3))
+            }
+            .replace(&mut world.harness.server.db_conn())
+            .unwrap();
+            set_up(&world, &by, &existing(SECRET, &project)).await;
+            let row = setup_of(&world, project_id);
+            assert_eq!(row.repository_url, Some(url(SECRET)), "{case}: {by}");
+            assert_eq!(
+                row.repository_id,
+                Some(3.try_into().unwrap()),
+                "{case}: {by}"
+            );
+        }
+    }
+}
+
+// Nobody knew the ID of the repository at its first approval, and GitHub answers the old name of the git
+// remote with the new one. Kills an approval that takes the two for different repositories and starts the
+// setup again, and one that goes on with the setup of another repository.
+#[tokio::test]
+async fn an_approval_by_the_same_name_goes_on_with_a_setup_that_has_no_id() {
+    let renamed = "https://github.com/acme/new";
+    let world = world(&[
+        ("acme/old", shown(5, "acme/new")),
+        ("acme/new", shown(5, "acme/new")),
+        ("acme/widgets", shown(1, "acme/widgets")),
+    ])
+    .await;
+    let org = world.org("Ada Org").await;
+    let old = "https://github.com/acme/old";
+    let progress = SetupProgress {
+        baseline: Some(at(NOW)),
+        ..SetupProgress::start(at(NOW))
+    };
+    world.harness.advance(1);
+    for (name, approved, newest, goes_on) in [
+        ("Old name", old, renamed, true),
+        // Nothing tells that it is the same repository
+        ("New name", renamed, renamed, false),
+        ("Another one", WIDGETS, WIDGETS, false),
+    ] {
+        let project = world.project(&org, name).await;
+        let project_id = world.project_id(&project);
+        QueryProjectSetup {
+            install_requested: Some(at(NOW)),
+            progress: progress.clone(),
+            ..setup_row(&world, project_id, old, None)
+        }
+        .replace(&mut world.harness.server.db_conn())
+        .unwrap();
+        let by_name = proposal(&[origin(approved)]);
+        set_up(&world, &by_name, &existing(approved, &project)).await;
+        let row = setup_of(&world, project_id);
+        assert_eq!(row.repository, Some(url(approved).key()), "{approved}");
+        assert_eq!(row.repository_url, Some(url(newest)), "{approved}");
+        assert!(row.repository_id.is_some(), "{approved}");
+        assert_eq!(row.install_requested.is_some(), goes_on, "{approved}");
+        let expected = if goes_on {
+            progress.clone()
+        } else {
+            SetupProgress::start(world.now())
+        };
+        assert_eq!(row.progress, expected, "{approved}");
+    }
+}
+
+// GitHub gave a private repository a new name, which the GitHub App tells the first approval by the old
+// git remote. Some approvals have the ID from the GitHub CLI. Kills an approval that stores the name of
+// the answer as the approved one, so that the next one finds no project, waits for its own repository,
+// and starts the setup again.
+#[tokio::test]
+async fn each_approval_by_the_old_name_goes_on_with_the_setup() {
+    for knows_id in [
+        [false, false, false],
+        [true, false, false],
+        [false, true, false],
+    ] {
+        let github = github_of_app("renamed").await;
+        let options = TestServerOptions {
+            github_app: Some(Arc::new(app(github.base()))),
+            ..TestServerOptions::default()
+        };
+        let world = World::with_github(github, options).await;
+        let org = world.org("Ada Org").await;
+        let project = world.project(&org, "Widgets").await;
+        let project_id = world.project_id(&project);
+        link(&world, &project, 3, "acme/secret");
+        let baseline = SetupProgress {
+            baseline: Some(at(NOW)),
+            ..SetupProgress::start(at(NOW))
+        };
+        QueryProjectSetup {
+            progress: baseline.clone(),
+            ..setup_row(&world, project_id, SECRET, Some(3))
+        }
+        .replace(&mut world.harness.server.db_conn())
+        .unwrap();
+
+        for (approval, knows_id) in knows_id.into_iter().enumerate() {
+            let case = format!("{approval} {knows_id}");
+            world.harness.advance(1);
+            let proposal = if knows_id {
+                full(SECRET, 3)
+            } else {
+                proposal(&[origin(SECRET)])
+            };
+            let options = world.options(&proposal).await;
+            assert_eq!(options["projects"][0]["slug"], "widgets", "{case}");
+            set_up(&world, &proposal, &existing(SECRET, &project)).await;
+            let row = setup_of(&world, project_id);
+            assert_eq!(row.approved, world.now(), "{case}");
+            assert_eq!(row.wanted, None, "{case}");
+            assert_eq!(row.repository, Some(url(SECRET).key()), "{case}");
+            assert_eq!(row.repository_id, Some(3.try_into().unwrap()), "{case}");
+            assert_eq!(row.progress, baseline, "{case}");
+        }
+    }
+}
+
 // Kills a checkout with no remote that takes the repository from a setup, and one whose facts are
 // lost.
 #[tokio::test]
@@ -2062,7 +2329,7 @@ async fn a_checkout_with_no_remote_says_nothing_of_the_repository() {
     let row = QueryProjectSetup {
         push: Some(false),
         directory: Some("services/gateway".parse().unwrap()),
-        ..setup_row(&world, project_id, WIDGETS)
+        ..setup_row(&world, project_id, WIDGETS, None)
     };
     row.replace(&mut world.harness.server.db_conn()).unwrap();
     world.harness.advance(1);
@@ -2087,8 +2354,9 @@ async fn a_checkout_with_no_remote_says_nothing_of_the_repository() {
         let expected = QueryProjectSetup {
             grant_id: row.grant_id,
             approved: at(NOW + 1),
+            progress: SetupProgress::start(at(NOW + 1)),
             modified: at(NOW + 1),
-            ..setup_row(&world, project_id, OTHER)
+            ..setup_row(&world, project_id, OTHER, Some(2))
         };
         assert_eq!(row, expected, "{hold:?}");
     }
@@ -2106,7 +2374,8 @@ async fn a_checkout_with_no_remote_says_nothing_of_the_repository() {
 }
 
 // Kills an access that the IDs of the GitHub CLI give while GitHub does not answer, a setup that
-// fails for that, and an access to a repository that somebody else owns now.
+// fails for that or forgets the ID that somebody knew, and an access to a repository that somebody else
+// owns now.
 #[tokio::test]
 async fn a_setup_without_ci_access_is_a_setup() {
     let repositories = [
@@ -2116,42 +2385,50 @@ async fn a_setup_without_ci_access_is_a_setup() {
     ];
     let world = world(&repositories).await;
     let org = world.org("Ada Org").await;
-    for (name, proposal, repository, access) in [
+    for (name, proposal, repository, id, access) in [
         (
             "GitHub fails",
             full("https://github.com/acme/broken", 4),
             "https://github.com/acme/broken",
+            Some(4),
             None,
         ),
         (
             "the old name",
             full("https://github.com/acme/old", 5),
             "https://github.com/acme/old",
+            Some(5),
             None,
         ),
         (
             "the new name",
             full("https://github.com/acme/old", 5),
             "https://github.com/hubot/new",
-            Some((5, "hubot/new".to_owned())),
+            Some(5),
+            Some("hubot/new"),
         ),
         (
             "a private one that the CLI knows",
             full(SECRET, 3),
             SECRET,
-            Some((3, "acme/secret".to_owned())),
+            Some(3),
+            Some("acme/secret"),
         ),
         (
             "a private one that nobody knows",
             proposal(&[origin(SECRET)]),
             SECRET,
             None,
+            None,
         ),
-        ("another host", full(ELSEWHERE, 1), ELSEWHERE, None),
+        // What the CLI says of an ID counts on the server's GitHub alone
+        ("another host", full(ELSEWHERE, 1), ELSEWHERE, None, None),
     ] {
         let project = set_up(&world, &proposal, &new(repository, &org, name, "public")).await;
+        let access = id.zip(access.map(ToOwned::to_owned));
         assert_eq!(access_of(&world, project.id), access, "{name}");
         let row = setup_of(&world, project.id);
+        assert_eq!(row.repository_id.map(u64::from), id, "{name}");
         assert_eq!(row.repository_url, Some(url(repository)), "{name}");
         let has_facts = proposal.get("agent").is_some();
         // The GitHub CLI followed the same redirect, so its word is for the new name too
@@ -2468,6 +2745,25 @@ async fn two_calls_at_once_write_one_after_the_other() {
     let after = counts(&world);
     assert_eq!(after[1], before[1] + 1);
     assert_eq!(after[2], before[2] + 1);
+
+    // A setup that has another person by the time of the write leaves no code for the first one
+    let uuid = world.propose(&proposal).await;
+    let code = approve(&world, uuid, &choice).await;
+    let ask = code_request(&world, uuid).headers(server.fresh_session(ada));
+    let give_away = || {
+        diesel::update(schema::oauth_setup::table)
+            .set(schema::oauth_setup::user_id.eq(world.user_id(&grace)))
+            .execute(&mut server.db_conn())
+            .unwrap();
+    };
+    let resp = send_behind(&world, ask, give_away).await;
+    assert_error(resp, StatusCode::CONFLICT, "oauth_request_answered").await;
+    // Nothing took the place of the code of the press
+    diesel::update(schema::oauth_setup::table)
+        .set(schema::oauth_setup::user_id.eq(world.user_id(ada)))
+        .execute(&mut server.db_conn())
+        .unwrap();
+    redeem(&world, &code).await;
 
     // An exchange between the check of a new code and its write leaves no code
     let uuid = world.propose(&proposal).await;

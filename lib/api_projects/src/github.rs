@@ -512,9 +512,8 @@ async fn webhook_inner(
         })?;
     if let Some(change) = change {
         let now = context.clock.now();
-        let issuer = context.github_actions.issuer();
         write_transaction!(context, |conn| QueryLinkedRepository::apply(
-            conn, issuer, &change, now
+            conn, &change, now
         ))
         .map_err(|e| {
             issue_error(

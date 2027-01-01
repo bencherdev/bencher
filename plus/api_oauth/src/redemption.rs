@@ -9,9 +9,9 @@ use bencher_schema::{
     model::{
         project::{
             QueryProject,
-            ci_access::{CiGrant, OtherRepository, QueryCiAccess},
+            ci_access::{CiGrant, CiGrantRead, OtherRepository, QueryCiAccess},
             project_setup::{
-                ApprovedRepository, ProjectHold, QueryProjectSetup, SetupApproval, github_name,
+                ApprovedRepository, QueryProjectSetup, SetupApproval, SetupBefore, github_name,
                 github_url,
             },
         },
@@ -90,7 +90,7 @@ impl Redemption {
         let ids = claim
             .filter(|_| name.is_some())
             .map(|claim| (claim.id, claim.owner_id));
-        let grant = if let Some(repository) = name {
+        let read = if let Some(repository) = name {
             let (repository_id, owner_id) = ids.unzip();
             let approved = JsonNewCiAccess {
                 repository,
@@ -108,6 +108,8 @@ impl Redemption {
         } else {
             None
         };
+        let is_answered = read.as_ref().is_some_and(|read| read.is_answered);
+        let grant = read.map(|CiGrantRead { grant, .. }| grant);
         // A repository that was renamed under its owner has the access by its new name.
         let url = grant
             .as_ref()
@@ -128,10 +130,12 @@ impl Redemption {
             organization,
             url: shows_url.then(|| web_url(&url)).flatten(),
             repository: Some(ApprovedRepository {
+                approved: chosen.key(),
                 url,
                 id,
                 owner_id,
                 push,
+                is_answered,
             }),
             grant,
         }))
@@ -184,7 +188,14 @@ impl Redemption {
         } = *approval;
         let set_up = self.project(conn, query_user, place)?;
         let project_id = set_up.query_project.id;
-        let other = self.give_access(conn, context, &set_up.query_project, now)?;
+        // The access that this gives can end the one that knows the ID of the setup's repository
+        let actions = &context.github_actions;
+        let (host, issuer) = (actions.host(), actions.issuer());
+        let before = SetupBefore::read(conn, host, project_id)?;
+        if let Some(grant) = &self.grant {
+            // Another repository that holds the project keeps it, and the approved one then waits
+            QueryCiAccess::grant(conn, project_id, grant, OtherRepository::Keep, now).map(drop)?;
+        }
 
         let StoredJson(proposal) = &query_setup.proposal;
         let approval = SetupApproval {
@@ -195,7 +206,7 @@ impl Redemption {
             user_id: query_user.id,
             grant_id: query_grant.id,
         };
-        QueryProjectSetup::approve(conn, project_id, approval, other, now)?;
+        QueryProjectSetup::approve(conn, host, issuer, project_id, approval, before, now)?;
         QueryOAuthSetup::redeem(conn, query_setup.authorization, project_id, now)?.map_err(
             |end| {
                 InsertRefusal::Refused(issue_error(
@@ -250,33 +261,6 @@ impl Redemption {
             is_new_project: true,
             is_new_organization,
         })
-    }
-
-    /// Give the repository CI access to the project, unless another one holds the project, which is
-    /// the answer. The rows say so also where the server can give no access.
-    fn give_access(
-        &self,
-        conn: &mut DbConnection,
-        context: &ApiContext,
-        query_project: &QueryProject,
-        now: DateTime,
-    ) -> diesel::QueryResult<Option<ProjectHold>> {
-        let actions = &context.github_actions;
-        let host = actions.host();
-        let hold = ProjectHold::get(conn, host, actions.issuer(), query_project.id, now)?;
-        let own = self
-            .repository
-            .as_ref()
-            .map(ApprovedRepository::to_project_repository);
-        let other = hold.filter(|hold| own.as_ref().is_none_or(|own| !hold.is_by(own)));
-        let (None, Some(grant)) = (&other, &self.grant) else {
-            return Ok(other);
-        };
-        let granted =
-            QueryCiAccess::grant(conn, query_project.id, grant, OtherRepository::Keep, now)?;
-        Ok(granted
-            .err()
-            .map(|held| ProjectHold::from_refusal(host, &held)))
     }
 }
 

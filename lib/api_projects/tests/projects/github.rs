@@ -23,7 +23,6 @@ use bencher_json::{
     GitHubRepositoryId, Jwt, MeasureUuid, ReportUuid, RepositoryUrl, TestbedUuid,
     project::{
         GitHubLinkStatus, Visibility,
-        ci::CiAccessEnd,
         github::{
             JsonGitHubLinkUrls, JsonGitHubRepositories, JsonLinkedRepository, JsonProjectGitHub,
             LinkedRepositoryReason, LinkedRepositoryStatus,
@@ -34,9 +33,8 @@ use bencher_rbac::project::Role;
 use bencher_schema::{
     model::project::{
         ProjectId,
-        ci_access::{CiGrant, InsertCiAccess},
         linked_repository::QueryLinkedRepository,
-        project_setup::QueryProjectSetup,
+        project_setup::{QueryProjectSetup, SetupProgress},
     },
     schema,
 };
@@ -1742,7 +1740,7 @@ async fn an_install_request_keeps_what_github_said_since_the_trip_started() {
         ..
     } = setup(Vec::new()).await;
     let waiting = Waiting {
-        access: Some((REPOSITORY, NOW - DAY, None)),
+        repository_id: Some(REPOSITORY),
         has_no_request: true,
         ..Waiting::default()
     };
@@ -1786,21 +1784,18 @@ async fn an_install_request_keeps_what_github_said_since_the_trip_started() {
 /// What a project has beside its setup, which waits for an administrator.
 #[derive(Debug, Clone, Copy, Default)]
 struct Waiting {
-    /// The CI access: its repository, when a person gave it, and when a person removed it, if one
-    /// did.
-    access: Option<(u64, i64, Option<i64>)>,
-    /// Whether the access is of another GitHub.
-    is_elsewhere: bool,
+    /// The ID of its repository, if anyone knows it.
+    repository_id: Option<u64>,
     link: Option<LinkedRepositoryStatus>,
     has_no_request: bool,
     is_marked: bool,
 }
 
 // One delivery names the repository of every project here. Kills a mark by the repository's name, a
-// mark of a setup whose project has a link, one by an access of another GitHub or of a repository
-// from before the approval, and one that a second delivery moves.
-// Kills a setup that is not marked before its request arrives, once its access has ended, or after a
-// project that has an access and no setup, and a webhook that makes a link.
+// mark of a setup whose project has a link, one of another repository, and one that a second
+// delivery moves.
+// Kills a setup that is not marked before its request arrives, one that is marked only while its
+// project has CI access, and a webhook that makes a link.
 #[tokio::test]
 async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
     let Setup {
@@ -1809,36 +1804,18 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
         org,
         ..
     } = setup(Vec::new()).await;
-    let live = Waiting {
-        access: Some((REPOSITORY, NOW - DAY, None)),
+    let known = Waiting {
+        repository_id: Some(REPOSITORY),
         ..Waiting::default()
     };
     let marked = at(NOW);
     let cases = [
-        // The access has an old name of the repository, and the delivery has the new one
-        ("Live", live, Some(marked)),
-        (
-            "Removed since",
-            Waiting {
-                access: Some((REPOSITORY, NOW - DAY, Some(NOW - 1))),
-                ..live
-            },
-            Some(marked),
-        ),
-        // An administrator took more than the 7 days that an unused access lasts
-        (
-            "Unused",
-            Waiting {
-                access: Some((REPOSITORY, NOW - 8 * DAY, None)),
-                ..live
-            },
-            Some(marked),
-        ),
+        ("Known", known, Some(marked)),
         (
             "Marked",
             Waiting {
                 is_marked: true,
-                ..live
+                ..known
             },
             Some(at(NOW - 1)),
         ),
@@ -1846,33 +1823,17 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
             "No request",
             Waiting {
                 has_no_request: true,
-                ..live
+                ..known
             },
             Some(marked),
         ),
         // Its name is the one in the delivery
-        ("No access", Waiting::default(), None),
-        (
-            "Removed before",
-            Waiting {
-                access: Some((REPOSITORY, NOW - 12 * DAY, Some(NOW - 11 * DAY))),
-                ..live
-            },
-            None,
-        ),
+        ("No ID", Waiting::default(), None),
         (
             "Another repository",
             Waiting {
-                access: Some((4097, NOW - DAY, None)),
-                ..live
-            },
-            None,
-        ),
-        (
-            "Elsewhere",
-            Waiting {
-                is_elsewhere: true,
-                ..live
+                repository_id: Some(4097),
+                ..known
             },
             None,
         ),
@@ -1880,7 +1841,7 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
             "Connected",
             Waiting {
                 link: Some(LinkedRepositoryStatus::Connected),
-                ..live
+                ..known
             },
             None,
         ),
@@ -1888,7 +1849,7 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
             "Disconnected",
             Waiting {
                 link: Some(LinkedRepositoryStatus::Disconnected),
-                ..live
+                ..known
             },
             None,
         ),
@@ -1910,20 +1871,6 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
         projects.push((name, project, waiting.link, expected));
     }
 
-    // Its access is the newest, so a delivery comes to it before the others
-    let bare = server.create_project(&leader, &org, "No setup").await;
-    let newest = Waiting {
-        access: Some((REPOSITORY, NOW - 1, None)),
-        ..live
-    };
-    wait_for_administrator(&server, &bare, &leader, newest);
-    diesel::delete(
-        schema::project_setup::table
-            .filter(schema::project_setup::project_id.eq(project_id(&server, &bare))),
-    )
-    .execute(&mut server.db_conn())
-    .expect("Failed to delete the setup");
-
     // More repositories than one query takes, the one that matters last
     let many: Vec<u64> = (10_000..11_024).chain([REPOSITORY]).collect();
     for body in [
@@ -1939,7 +1886,6 @@ async fn a_delivery_marks_each_setup_that_waits_for_its_repository() {
             );
             assert_eq!(stored(&server, project).is_some(), link.is_some(), "{name}");
         }
-        assert_eq!(stored_setup(&server, &bare), None);
     }
 }
 
@@ -1953,7 +1899,7 @@ async fn a_delivery_of_github_enterprise_server_marks_a_setup() {
         ..
     } = setup_enterprise(Vec::new()).await;
     let waiting = Waiting {
-        access: Some((REPOSITORY, NOW - DAY, None)),
+        repository_id: Some(REPOSITORY),
         ..Waiting::default()
     };
     wait_for_administrator(&server, &project, &leader, waiting);
@@ -1977,7 +1923,7 @@ async fn a_delivery_that_takes_the_repository_away_ends_the_mark() {
         ..
     } = setup(Vec::new()).await;
     let marked = Waiting {
-        access: Some((REPOSITORY, NOW - DAY, None)),
+        repository_id: Some(REPOSITORY),
         is_marked: true,
         ..Waiting::default()
     };
@@ -2091,7 +2037,7 @@ async fn only_a_delivery_that_brings_the_repository_marks_a_setup() {
         ..
     } = setup(Vec::new()).await;
     let waiting = Waiting {
-        access: Some((REPOSITORY, NOW - DAY, None)),
+        repository_id: Some(REPOSITORY),
         ..Waiting::default()
     };
     let written = wait_for_administrator(&server, &project, &leader, waiting);
@@ -2147,10 +2093,10 @@ async fn only_a_delivery_that_brings_the_repository_marks_a_setup() {
     }
 }
 
-// A private repository that nobody knew the ID of has no access, so no delivery can find its setup.
+// Nobody knew the ID of the private repository, so no delivery can find its setup.
 // Kills a link that needs the mark.
 #[tokio::test]
-async fn a_setup_with_no_access_links_without_the_mark() {
+async fn a_setup_with_no_id_links_without_the_mark() {
     let Setup {
         server,
         leader,
@@ -2606,6 +2552,7 @@ fn approval(server: &TestServer, project: &TestProject, user: &TestUser) -> Quer
         project_id: project_id(server, project),
         repository: Some(url.key()),
         repository_url: Some(url),
+        repository_id: None,
         default_branch: None,
         directory: None,
         push: None,
@@ -2616,6 +2563,7 @@ fn approval(server: &TestServer, project: &TestProject, user: &TestUser) -> Quer
         install_requested: None,
         installed: None,
         approved,
+        progress: SetupProgress::start(approved),
         modified: approved,
     }
 }
@@ -2639,54 +2587,19 @@ fn wait_for_administrator(
     waiting: Waiting,
 ) -> QueryProjectSetup {
     let Waiting {
-        access,
-        is_elsewhere,
+        repository_id,
         link,
         has_no_request,
         is_marked,
     } = waiting;
     let setup = approval(server, project, user);
     let setup = QueryProjectSetup {
+        repository_id: repository_id.map(|id| id.try_into().expect("Invalid repository")),
         install_requested: (!has_no_request).then(|| at(NOW - 2)),
         installed: is_marked.then(|| at(NOW - 1)),
         ..setup
     };
     write_setup(server, &setup);
-    if let Some((repository_id, created, ended)) = access {
-        let issuer = if is_elsewhere {
-            "https://github.example.com/_services/token"
-                .parse()
-                .expect("Invalid issuer")
-        } else {
-            server.context().github_actions.issuer().clone()
-        };
-        let grant = CiGrant {
-            user_id: setup.user_id,
-            issuer,
-            repository_id: repository_id.try_into().expect("Invalid repository"),
-            owner_id: 1u64.try_into().expect("Invalid owner"),
-            full_name: "octo-cat/old-name".parse().expect("Invalid name"),
-        };
-        let conn = &mut server.db_conn();
-        diesel::insert_into(schema::ci_access::table)
-            .values(InsertCiAccess::new(
-                setup.project_id,
-                grant,
-                None,
-                at(created),
-            ))
-            .execute(conn)
-            .expect("Failed to write the access");
-        diesel::update(
-            schema::ci_access::table.filter(schema::ci_access::project_id.eq(setup.project_id)),
-        )
-        .set((
-            schema::ci_access::ended.eq(ended.map(at)),
-            schema::ci_access::end_reason.eq(ended.map(|_| CiAccessEnd::Removed)),
-        ))
-        .execute(conn)
-        .expect("Failed to end the access");
-    }
     if let Some(status) = link {
         insert_link(server, project, user);
         diesel::update(

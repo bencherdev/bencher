@@ -605,16 +605,28 @@ diesel::table! {
         project_id -> Integer,
         repository -> Nullable<Text>,
         repository_url -> Nullable<Text>,
+        repository_id -> Nullable<BigInt>,
         default_branch -> Nullable<Text>,
         directory -> Nullable<Text>,
         push -> Nullable<Bool>,
         agent -> Nullable<Text>,
         user_id -> Integer,
         grant_id -> Nullable<Integer>,
+        project_key_id -> Nullable<Integer>,
+        key_used -> Nullable<BigInt>,
         wanted -> Nullable<Text>,
         install_requested -> Nullable<BigInt>,
         installed -> Nullable<BigInt>,
+        started -> BigInt,
         approved -> BigInt,
+        last_request -> Nullable<BigInt>,
+        refusal -> Nullable<Text>,
+        baseline -> Nullable<BigInt>,
+        baseline_report_id -> Nullable<Integer>,
+        checked -> Nullable<BigInt>,
+        checked_report_id -> Nullable<Integer>,
+        closed -> Nullable<BigInt>,
+        closed_by -> Nullable<Integer>,
         modified -> BigInt,
     }
 }
@@ -1005,7 +1017,7 @@ diesel::joinable!(project_role -> project (project_id));
 diesel::joinable!(project_role -> user (user_id));
 diesel::joinable!(project_setup -> oauth_grant (grant_id));
 diesel::joinable!(project_setup -> project (project_id));
-diesel::joinable!(project_setup -> user (user_id));
+diesel::joinable!(project_setup -> project_key (project_key_id));
 diesel::joinable!(provider_pin -> user (user_id));
 diesel::joinable!(provider_state -> invite (invite_id));
 diesel::joinable!(provider_state -> session (session_id));
