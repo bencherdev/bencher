@@ -364,19 +364,23 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 			go(rest, true);
 		}
 	});
-	// A link to a pin not yet drawn here shows the page's skeleton until the
-	// pin fills the query, so nothing moves as it arrives.
+	// A link to a pin shows the page's skeleton until the pin has answered, and
+	// the shell has said what the reader may do with it, so neither moves the
+	// page as it arrives. A page once drawn stays.
 	const [drawnPin, setDrawnPin] = createSignal<string>();
+	const holding = createMemo<boolean>(
+		(held) =>
+			query().plot !== undefined &&
+			query().plot !== drawnPin() &&
+			!plotResult().isError &&
+			(!drawable(query()) || (held && !(pinned() && bootstrap().data))),
+		true,
+	);
 	createEffect(() => {
-		if (drawable(query())) {
+		if (drawable(query()) && !holding()) {
 			setDrawnPin(query().plot);
 		}
 	});
-	const holding = () =>
-		query().plot !== undefined &&
-		query().plot !== drawnPin() &&
-		!drawable(query()) &&
-		!plotResult().isError;
 	const dirty = () => {
 		const plot = pinned();
 		return (

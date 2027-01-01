@@ -1548,7 +1548,8 @@ for (const [width, viewport] of [
 	});
 }
 
-// A link that names only a pin, at each width the query panel changes at.
+// A link to a pin, at each width the query panel changes at, whichever of its
+// two answers comes first.
 for (const viewport of [
 	{ width: 390, height: 844 },
 	{ width: 767, height: 1024 },
@@ -1556,35 +1557,68 @@ for (const viewport of [
 	{ width: 1024, height: 768 },
 	{ width: 1280, height: 720 },
 ]) {
-	test.describe(`a bare pin at ${viewport.width}`, () => {
+	test.describe(`a pin at ${viewport.width}`, () => {
 		test.use({ viewport });
 
-		// Kills a pin link that paints its header, boxes, or Clear before the
-		// pin's query arrives, which then moves the page.
-		test(`a cold link to a pin alone moves nothing at ${viewport.width}`, async ({
-			page,
-			request,
-		}) => {
-			const pin = (await listPlots(request, hashbrown.slug)).find(
-				({ title }) => title === PINNED,
-			);
-			expect(pin).toBeDefined();
-			const cost = await coldLoad(
+		for (const [order, late] of [
+			["its project answering first", /\/v0\/projects\/[^/]+\/plots\//],
+			["its pin answering first", /\/v0\/console\/projects\/[^/]+$/],
+		] as const) {
+			// Kills a pin link that paints its header, boxes, or Clear before the
+			// pin's query arrives, or the pin's actions after its title, which then
+			// wrap onto a row of their own: each moves the page.
+			test(`a cold link to a pin alone, ${order}, moves nothing at ${viewport.width}`, async ({
 				page,
-				`${EXPLORE}?plot=${pin?.uuid}`,
-				async () => {
-					await expect(
-						page.getByRole("heading", { level: 1, name: PINNED }),
-					).toBeVisible();
-					await twoLinesShown(page);
-				},
-			);
-			report(`bare pin cold load ${viewport.width}`, cost);
-			expect(cost.cls).toBeLessThanOrEqual(ceilings.exploreColdLoad.cls);
-			expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-		});
+				request,
+			}) => {
+				const { uuid } = await seededPin(request);
+				await pinHolds(page, `${EXPLORE}?plot=${uuid}`, late);
+			});
+
+			if (viewport.width === 768) {
+				// Kills a link to a pin and its query, as the address bar and Share
+				// have it, that paints before the pin's title or actions arrive.
+				test(`a cold link to a pin and its query, ${order}, moves nothing at 768`, async ({
+					page,
+					request,
+				}) => {
+					const { uuid } = await seededPin(request);
+					const { query } = await twoLines(request);
+					const link = explore(hashbrown.slug, { ...query, plot: uuid });
+					await pinHolds(page, link, late);
+				});
+			}
+		}
 	});
 }
+
+const seededPin = async (request: APIRequestContext) => {
+	const pin = (await listPlots(request, hashbrown.slug)).find(
+		({ title }) => title === PINNED,
+	);
+	if (!pin) {
+		throw new Error("The seed has no pin");
+	}
+	return pin;
+};
+
+/** Load a link to the seed's pin cold, the answer `late` names after the other, and expect nothing to move. */
+const pinHolds = async (page: Page, link: string, late: RegExp) => {
+	const cost = await coldLoad(
+		page,
+		link,
+		async () => {
+			await expect(
+				page.getByRole("heading", { level: 1, name: PINNED }),
+			).toBeVisible();
+			await twoLinesShown(page);
+		},
+		(url) => (late.test(url) ? 1_000 : 500),
+	);
+	report(`pin cold load ${page.viewportSize()?.width}`, cost);
+	expect(cost.cls).toBeLessThanOrEqual(ceilings.exploreColdLoad.cls);
+	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+};
 
 // Kills a link whose plot code is found only once the page's own code runs, a
 // round later, blank Explore loading the plot it does not draw, and a reader
