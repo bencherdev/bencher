@@ -1,7 +1,7 @@
 import { THEME_ATTRIBUTE } from "@bencherdev/ui/ThemeToggle";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
-import { axeInBothThemes } from "../axe/testing";
+import { axeInBothThemes, setTheme } from "../axe/testing";
 import { STATES, linkTo } from "./cardStates";
 import Connections, { hold } from "./Connections";
 import Frame from "./Frame";
@@ -85,21 +85,6 @@ const covered = () => {
 
 describe("the look of Connections", () => {
 	for (const width of WIDTHS) {
-		// Kills a card that a phone cuts, in any state or theme.
-		test(`nothing is cut or covered at ${width}`, async () => {
-			await page.viewport(width, 900);
-			for (const name of Object.keys(STATES)) {
-				const dispose = await open(name);
-				await document.fonts.ready;
-				for (const theme of ["light", "dark"]) {
-					document.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
-					expect(cut(), `${name} ${theme}`).toEqual([]);
-					expect(covered(), `${name} ${theme}`).toEqual([]);
-				}
-				dispose();
-			}
-		});
-
 		// Kills a name that the reader cannot read before they act on it.
 		test(`a name of any length is there in full at ${width}`, async () => {
 			await page.viewport(width, 900);
@@ -126,27 +111,43 @@ describe("the look of Connections", () => {
 		}
 	});
 
-	// Kills a target that a finger misses.
-	test("every action is at least 44 pixels tall on a phone", async () => {
-		await page.viewport(390, 900);
-		for (const name of Object.keys(STATES)) {
-			const dispose = await open(name);
-			for (const target of document.querySelectorAll(
-				".setcard a, .setcard button, .ui-dialog button",
-			)) {
-				expect(
-					box(target).height,
-					`${name}: ${target.textContent}`,
-				).toBeGreaterThanOrEqual(44);
+	/** Check the layout of `name` at `width`, in both themes. */
+	const look = (name: string, width: number) => {
+		for (const theme of ["light", "dark"] as const) {
+			setTheme(theme);
+			// Kills a card that a phone cuts.
+			expect(cut(), `${name} at ${width}, ${theme}`).toEqual([]);
+			expect(covered(), `${name} at ${width}, ${theme}`).toEqual([]);
+			// Kills a target that a finger misses.
+			if (width === 390) {
+				for (const target of document.querySelectorAll(
+					".setcard a, .setcard button, .ui-dialog button",
+				)) {
+					expect(
+						box(target).height,
+						`${name}, ${theme}: ${target.textContent}`,
+					).toBeGreaterThanOrEqual(44);
+				}
 			}
-			dispose();
 		}
-	});
+	};
 
-	// Kills a name, a role, or a contrast that a reader cannot use.
+	// Kills a name, a role, or a contrast that a reader cannot use. The layout is
+	// checked on the scan's own page, and after it, since a new theme starts
+	// transitions of the colors.
 	for (const name of Object.keys(STATES)) {
-		test(`${name} passes axe in both themes`, async () => {
-			await axeInBothThemes(() => open(name), [1440, 390, 360]);
+		test(`${name} fits, and passes axe, in both themes`, async () => {
+			await axeInBothThemes(async (width) => {
+				const dispose = await open(name);
+				await document.fonts.ready;
+				return () => {
+					try {
+						look(name, width);
+					} finally {
+						dispose();
+					}
+				};
+			}, WIDTHS);
 		});
 	}
 });
