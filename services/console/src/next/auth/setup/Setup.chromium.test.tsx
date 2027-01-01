@@ -847,10 +847,19 @@ describe("a payment that is not recorded", () => {
 		link.textContent = "Docs";
 		document.body.append(link);
 		const effects = waiting(optionsOf, () => false);
+		await expect.element(alert()).toHaveTextContent("Stripe is busy");
+		let answer: (() => void) | undefined;
+		effects.record.mockImplementation(async () => {
+			await new Promise<void>((resolve) => {
+				answer = resolve;
+			});
+			return "Stripe is busy";
+		});
 		await enter("Try again");
 		await expect.element(button("Deny")).toBeDisabled();
 		link.focus();
 		await expect.poll(() => effects.record.mock.calls.length).toBe(2);
+		answer?.();
 		await expect.element(button("Try again")).toBeEnabled();
 		await expect
 			.element(page.getByRole("link", { name: "Docs" }))
