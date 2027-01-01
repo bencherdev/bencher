@@ -5867,3 +5867,82 @@ struct BusyTimeout {
     #[diesel(sql_type = diesel::sql_types::Integer)]
     timeout: i32,
 }
+
+// A newer version can have written a value that this one does not know. Kills a project whose Connections,
+// links, accesses, or jobs fail for that.
+#[tokio::test]
+async fn a_setup_that_does_not_read_fails_only_its_own_page() {
+    let setup = setup(vec![private(), minted(REPOSITORY, OWNER, NAME)]).await;
+    setup.approve(None);
+    diesel::update(schema::project_setup::table)
+        .set(schema::project_setup::refusal.eq(r#"{"request":"unknown"}"#))
+        .execute(&mut setup.server.db_conn())
+        .expect("Failed to break the setup");
+    let get = async |path: &str| {
+        let session = setup.server.fresh_session(&setup.leader);
+        let request = setup.server.client.get(setup.server.api_url(path));
+        answer(request.headers(session)).await
+    };
+    for path in ["/setup", "/setup/steps"] {
+        let (status, json) = get(&path_in(&setup.project, path)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}: {json}");
+    }
+
+    setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+    let list = format!("/v0/setups?repository={}", on_github(NAME));
+    for path in [&path_in(&setup.project, "/ci"), &list] {
+        let (status, json) = get(path).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {json}");
+    }
+    setup.exchange_ok(&[]).await;
+    setup.put_link_ok(REPOSITORY, NAME).await;
+    setup.put_ok(name_alone(NAME)).await;
+    setup.unlink(&setup.leader.token).await;
+    setup.transfer().await;
+    setup.remove().await;
+}
+
+// Kills a press that takes the time of the last request with the refusal, and then sends somebody to an
+// agent that was at work a minute ago.
+#[tokio::test]
+async fn a_press_never_takes_the_last_request_back() {
+    for links in [true, false] {
+        let setup = setup(vec![private(), signing_keys(), private()]).await;
+        let open = setup.approve_open(None);
+        if !links {
+            setup.put_ok(with_ids(NAME, REPOSITORY, OWNER)).await;
+            setup.use_access();
+        }
+        let refused = at(NOW + 540);
+        setup.write(&QueryProjectSetup {
+            progress: SetupProgress {
+                refusal: Some(StoredJson(refused_exchange(
+                    "ci_event_refused",
+                    refused,
+                    None,
+                ))),
+                ..SetupProgress::start(at(NOW))
+            },
+            ..open
+        });
+        setup.clock.advance(600);
+
+        if links {
+            setup.put_link_ok(REPOSITORY, NAME).await;
+        } else {
+            // The access that a job has used stays the project's own
+            setup.put_ok(name_alone(NAME)).await;
+            assert_eq!(setup.accesses().len(), 1);
+        }
+
+        assert_eq!(setup.refusal(), None, "{links}");
+        let path = path_in(&setup.project, "/setup/steps");
+        let session = setup.server.fresh_session(&setup.leader);
+        let request = setup.server.client.get(setup.server.api_url(&path));
+        let (status, json) = answer(request.headers(session)).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let steps = &json["setup"];
+        assert_eq!(steps["last_request"], serde_json::json!(refused), "{links}");
+        assert_eq!(steps["quiet"], false, "{links}");
+    }
+}

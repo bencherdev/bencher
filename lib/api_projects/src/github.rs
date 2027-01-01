@@ -29,7 +29,9 @@ use bencher_schema::{
             QueryProject,
             ci_access::{OtherRepositoryHeld, QueryCiAccess},
             linked_repository::QueryLinkedRepository,
-            project_setup::{Followed, ProjectRepository, QueryProjectSetup, SetupBefore},
+            project_setup::{
+                Followed, ProjectRepository, QueryProjectSetup, SetupBefore, SetupLinks,
+            },
         },
         user::auth::{AuthUser, BearerToken},
     },
@@ -374,6 +376,7 @@ pub async fn github_exchange_options(
 /// push to, in every installation of the app the user can see.
 /// Each repository whose installation has granted the app checks write, pull requests write, and
 /// contents read comes with a grant to link it, which lasts ten minutes.
+/// Each repository also says what a link to it would do to the project's setup.
 /// The state must be from this user, and the user must have `manage` permissions for its project.
 #[endpoint {
     method = POST,
@@ -414,7 +417,7 @@ async fn exchange_inner(
     let query_project = is_allowed(context, &ResourceId::Uuid(state.project), auth_user).await?;
 
     // A code is good for one exchange, so a failure is the client's to start over, not to retry.
-    let repositories = github_client
+    let read = github_client
         .oauth_repositories(json_oauth.code, return_url(context)?)
         .await
         .map_err(|e| {
@@ -422,7 +425,21 @@ async fn exchange_inner(
                 ErrorCode::GitHubRepositoriesUnreadable,
                 format!("Failed to read your GitHub repositories: {e}"),
             )
-        })?
+        })?;
+    let actions = &context.github_actions;
+    let (host, issuer) = (actions.host(), actions.issuer());
+    let links = SetupLinks::read(auth_conn!(context), host, issuer, query_project.id, now)
+        .map_err(|e| {
+            issue_error(
+                "Failed to read the setup of a project",
+                &format!(
+                    "Failed to read the setup of project ({}).",
+                    query_project.uuid
+                ),
+                e,
+            )
+        })?;
+    let repositories = read
         .into_iter()
         .map(
             |GitHubRepository {
@@ -432,6 +449,7 @@ async fn exchange_inner(
                  id,
                  full_name,
              }| {
+                let link = links.link(host, issuer, id, &full_name);
                 let grant = if permission == GitHubInstallationPermission::Granted {
                     let grant = context
                         .token_key
@@ -463,6 +481,7 @@ async fn exchange_inner(
                     installation_url,
                     permission,
                     grant,
+                    link,
                 })
             },
         )

@@ -1,7 +1,7 @@
 #![cfg(feature = "plus")]
 
 use bencher_endpoint::{
-    CorsResponse, Endpoint, Get, Post, ResponseAccepted, ResponseOk, SecretBody,
+    CorsResponse, Endpoint, Get, Patch, Post, ResponseAccepted, ResponseOk, SecretBody, TypedBody,
 };
 use bencher_json::{
     Architecture, DateTime, GitHubRepositoryId, OperatingSystem, PlanLevel, ProjectResourceId,
@@ -9,10 +9,12 @@ use bencher_json::{
     project::{
         github::JsonNewInstallRequest,
         setup::{
-            JsonProjectSetup, JsonSetupBareMetal, JsonSetupPlan, JsonSetupSummary, JsonSetups,
+            JsonProjectSetup, JsonProjectSteps, JsonSetupBareMetal, JsonSetupPlan,
+            JsonSetupSummary, JsonSetups, JsonUpdateProjectSetup,
         },
     },
 };
+use bencher_rbac::project::Permission;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
@@ -23,11 +25,13 @@ use bencher_schema::{
     model::{
         organization::plan::{QueryPlan, billing_unavailable, in_time},
         project::{
+            QueryProject,
             ci_access::{CiGrant, QueryCiAccess},
             project_setup::{
                 ManagedProjects, ProjectRepository, QueryProjectSetup, SetupSender, github_name,
                 read_repository,
             },
+            setup_steps::SetupStepsReader,
         },
         spec::QuerySpec,
         stored_json::StoredJson,
@@ -51,6 +55,7 @@ const FREE_JOBS: u32 = 1;
 /// The platform of an `x86_64` Linux image, as Docker names it.
 const LINUX_AMD64: &str = "linux/amd64";
 const SETUP: &str = "Failed to view the setup of a project";
+const CLOSE: &str = "Failed to close or reopen the setup steps of a project";
 const INSTALL_REQUEST: &str = "Failed to record a request for the GitHub App";
 
 pub(super) fn register(
@@ -59,10 +64,13 @@ pub(super) fn register(
 ) -> Result<(), ApiDescriptionRegisterError> {
     if http_options {
         api_description.register(proj_setup_options)?;
+        api_description.register(proj_setup_steps_options)?;
         api_description.register(proj_setup_install_request_options)?;
         api_description.register(setups_options)?;
     }
     api_description.register(proj_setup_get)?;
+    api_description.register(proj_setup_patch)?;
+    api_description.register(proj_setup_steps_get)?;
     api_description.register(proj_setup_install_request_post)?;
     api_description.register(setups_get)?;
     Ok(())
@@ -102,7 +110,7 @@ pub async fn proj_setup_options(
     _path_params: Path<ProjSetupParams>,
     _query_params: Query<ProjSetupQuery>,
 ) -> Result<CorsResponse, HttpError> {
-    Ok(Endpoint::cors(&[Get.into()]))
+    Ok(Endpoint::cors(&[Get.into(), Patch.into()]))
 }
 
 /// View a project's setup
@@ -220,6 +228,142 @@ async fn get_one_inner(
     Ok(JsonProjectSetup {
         plan: plan(context, query_plan.as_ref()).await?,
         ..json
+    })
+}
+
+/// Close or reopen the steps of a project's setup
+///
+/// Close the steps for everyone who follows them, or reopen them.
+/// Steps that are closed keep the person who closed them first, and a new approval reopens them.
+/// Requires `manage` permission on the project and a user session:
+/// neither a user API key nor a deprecated user API token can close or reopen them.
+#[endpoint {
+    method = PATCH,
+    path =  "/v0/projects/{project}/setup",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_patch(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<ProjSetupParams>,
+    body: TypedBody<JsonUpdateProjectSetup>,
+) -> Result<ResponseOk<JsonProjectSteps>, HttpError> {
+    let body = body.read(&rqctx).await?;
+    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
+    if !auth_user.is_session() {
+        return Err(api_error(
+            ErrorCode::SessionRequired,
+            "Only a user session can close or reopen the steps of a setup.",
+        ));
+    }
+    let json = patch_inner(
+        rqctx.context(),
+        path_params.into_inner(),
+        body.into_inner(),
+        &auth_user,
+    )
+    .await
+    .map_err(with_token_hint)?;
+    Ok(Patch::auth_response_ok(json))
+}
+
+async fn patch_inner(
+    context: &ApiContext,
+    ProjSetupParams { project }: ProjSetupParams,
+    JsonUpdateProjectSetup { closed }: JsonUpdateProjectSetup,
+    auth_user: &AuthUser,
+) -> Result<JsonProjectSteps, HttpError> {
+    let query_project = is_allowed(context, &project, auth_user).await?;
+    let closed_by = closed.then_some(auth_user.user.id);
+    let now = context.clock.now();
+    write_transaction!(context, |conn| QueryProjectSetup::close(
+        conn,
+        query_project.id,
+        closed_by,
+        now
+    ))
+    .map_err(|error| {
+        if error == diesel::result::Error::NotFound {
+            no_setup(&project)
+        } else {
+            issue_error(CLOSE, CLOSE, error)
+        }
+    })?;
+    read_steps(context, &query_project, auth_user).await
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/projects/{project}/setup/steps",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_steps_options(
+    _rqctx: RequestContext<ApiContext>,
+    _path_params: Path<ProjSetupParams>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Get.into()]))
+}
+
+/// View the steps of a project's setup
+///
+/// View how far the project's setup has come: its steps in order,
+/// each with its state, its time, and its run.
+/// A project that nobody set up from a repository has none.
+/// The user must have `view` permissions for the project by a role, also when it is public.
+/// Only a user with `manage` permissions sees the code of a refused request, the setup's key,
+/// and a repository that waits for the project.
+#[endpoint {
+    method = GET,
+    path =  "/v0/projects/{project}/setup/steps",
+    tags = ["setup"]
+}]
+pub async fn proj_setup_steps_get(
+    rqctx: RequestContext<ApiContext>,
+    bearer_token: BearerToken,
+    path_params: Path<ProjSetupParams>,
+) -> Result<ResponseOk<JsonProjectSteps>, HttpError> {
+    let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
+    let json = get_steps_inner(rqctx.context(), path_params.into_inner(), &auth_user)
+        .await
+        .map_err(with_token_hint)?;
+    Ok(Get::auth_response_ok(json))
+}
+
+async fn get_steps_inner(
+    context: &ApiContext,
+    ProjSetupParams { project }: ProjSetupParams,
+    auth_user: &AuthUser,
+) -> Result<JsonProjectSteps, HttpError> {
+    let query_project = QueryProject::is_allowed(
+        auth_conn!(context),
+        &context.rbac,
+        &project,
+        auth_user,
+        Permission::View,
+    )?;
+    QueryProjectSetup::note(context, query_project.id, SetupSender::of_user(auth_user)).await;
+    read_steps(context, &query_project, auth_user).await
+}
+
+/// The steps as the user may see them. The page polls them, so nothing here asks Stripe or GitHub.
+async fn read_steps(
+    context: &ApiContext,
+    query_project: &QueryProject,
+    auth_user: &AuthUser,
+) -> Result<JsonProjectSteps, HttpError> {
+    let issuer = CiGrant::issuer(context).await?.ok();
+    let manages = query_project
+        .try_allowed(&context.rbac, auth_user, Permission::Manage)
+        .is_ok();
+    auth_conn!(context, |conn| {
+        let reader = SetupStepsReader {
+            github: &context.github_actions,
+            issuer: issuer.as_ref(),
+            linking: context.github_linking(conn)?,
+            manages,
+            now: context.clock.now(),
+        };
+        reader.read(conn, query_project)
     })
 }
 

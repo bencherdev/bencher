@@ -4,7 +4,8 @@ use bencher_github_client::{GitHubActions, GitHubActionsClaims, GitHubHost, GitH
 use bencher_json::{
     BranchName, DateTime, GitHubActionsIssuer, GitHubOwnerId, GitHubRepositoryId,
     GitHubRepositoryName, ProjectResourceId, RepositoryKey, RepositoryUrl, SetupAgent,
-    SetupDirectory, Url, UserUuid, project::setup::SetupLookup,
+    SetupDirectory, Url, UserUuid,
+    project::{github::SetupLink, setup::SetupLookup},
 };
 use bencher_rbac::{organization, project};
 use bencher_token::RegistryParent;
@@ -332,6 +333,22 @@ impl QueryProjectSetup {
             .optional()
     }
 
+    /// [`Self::get`], for a read that is not the setup's own. A setup that does not read, as one that a
+    /// newer version wrote, is logged and is none there, so it never fails anything else of its project.
+    pub fn find(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<Option<Self>> {
+        Self::get(conn, project_id).or_else(|error| {
+            if !matches!(error, diesel::result::Error::DeserializationError(_)) {
+                return Err(error);
+            }
+            let _err = issue_error(
+                "Failed to read a setup",
+                &format!("Failed to read the setup of project ({project_id}):"),
+                error,
+            );
+            Ok(None)
+        })
+    }
+
     /// Set up the project, in place of any setup it had.
     pub fn replace(&self, conn: &mut DbConnection) -> QueryResult<usize> {
         diesel::replace_into(schema::project_setup::table)
@@ -488,7 +505,7 @@ impl QueryProjectSetup {
         link: &QueryLinkedRepository,
         now: DateTime,
     ) -> QueryResult<()> {
-        let Some(setup) = Self::get(conn, link.project_id)? else {
+        let Some(setup) = Self::find(conn, link.project_id)? else {
             return Ok(());
         };
         let own = setup.subject(host).repository;
@@ -577,7 +594,7 @@ impl QueryProjectSetup {
             link.write_full_name(conn, host, full_name)?;
         }
 
-        let Some(mut setup) = Self::get(conn, project_id)? else {
+        let Some(mut setup) = Self::find(conn, project_id)? else {
             return Ok(());
         };
         let own = setup.subject(host).repository;
@@ -690,9 +707,8 @@ impl QueryProjectSetup {
         if progress.checked.is_some() || is_before {
             return Ok(());
         }
-        let (host, issuer) = (github.host(), github.issuer());
-        let subject = setup.subject(host);
-        if !subject.sent(conn, host, issuer, report)? {
+        let subject = setup.subject(github.host());
+        if !subject.sent(conn, github, report)? {
             return Ok(());
         }
         let SetupWrite { is_whole, limited } = write;
@@ -721,6 +737,27 @@ impl QueryProjectSetup {
                 .and_then(touched)?;
         }
         Ok(())
+    }
+
+    /// Record the first report that came with the key, if it is that of the project's setup.
+    pub fn use_key(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        key_id: ProjectKeyId,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        diesel::update(
+            schema::project_setup::table
+                .filter(schema::project_setup::project_id.eq(project_id))
+                .filter(schema::project_setup::project_key_id.eq(key_id))
+                .filter(schema::project_setup::key_used.is_null()),
+        )
+        .set((
+            schema::project_setup::key_used.eq(now),
+            schema::project_setup::modified.eq(now),
+        ))
+        .execute(conn)
+        .map(drop)
     }
 
     /// Note that the setup's agent is at work, at most once a minute, unless the setup is over.
@@ -857,8 +894,45 @@ impl QueryProjectSetup {
         }))
     }
 
+    /// Close the steps of the project's setup for everyone, or reopen them. Steps that are closed
+    /// keep who closed them first.
+    pub fn close(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        closed_by: Option<UserId>,
+        now: DateTime,
+    ) -> QueryResult<()> {
+        let setup = Self::get(conn, project_id)?.ok_or(diesel::result::Error::NotFound)?;
+        if setup.progress.closed.is_some() == closed_by.is_some() {
+            return Ok(());
+        }
+        diesel::update(
+            schema::project_setup::table.filter(schema::project_setup::project_id.eq(project_id)),
+        )
+        .set((
+            schema::project_setup::closed.eq(closed_by.map(|_| now)),
+            schema::project_setup::closed_by.eq(closed_by),
+            schema::project_setup::modified.eq(now),
+        ))
+        .execute(conn)
+        .and_then(touched)
+        .map(drop)
+    }
+
+    /// Whether the project has a setup whose steps somebody still follows. Each page of the project
+    /// asks, so it reads nothing else of the setup.
+    pub fn is_open(conn: &mut DbConnection, project_id: ProjectId) -> QueryResult<bool> {
+        diesel::select(exists(
+            schema::project_setup::table
+                .filter(schema::project_setup::project_id.eq(project_id))
+                .filter(schema::project_setup::checked.is_null())
+                .filter(schema::project_setup::closed.is_null()),
+        ))
+        .get_result(conn)
+    }
+
     /// Whether nobody waits for the setup's agent any more.
-    fn is_over(&self) -> bool {
+    pub(super) fn is_over(&self) -> bool {
         self.progress.checked.is_some() || self.progress.closed.is_some()
     }
 
@@ -941,7 +1015,7 @@ impl QueryProjectSetup {
         let mut setups = Vec::new();
         for project in repository.mentions(conn, host, issuer, managed)? {
             if let Some(named) = repository.named_by(conn, host, issuer, project.id, now)?
-                && let Some(setup) = Self::get(conn, project.id)?
+                && let Some(setup) = Self::find(conn, project.id)?
             {
                 setups.push((project, named, setup));
             }
@@ -968,7 +1042,7 @@ impl QueryProjectSetup {
             } else if repository
                 .named_by(conn, host, issuer, project.id, now)?
                 .is_some()
-                && Self::get(conn, project.id)?.is_some()
+                && Self::find(conn, project.id)?.is_some()
             {
                 return Ok(false);
             }
@@ -1031,24 +1105,56 @@ pub struct SetupSubject<'a> {
 }
 
 impl SetupSubject<'_> {
+    pub(super) fn repository(&self) -> Option<&ProjectRepository> {
+        self.repository.as_ref()
+    }
+
+    pub(super) fn default_branch(&self) -> Option<&BranchName> {
+        match &self.setup.wanted {
+            Some(StoredJson(wanted)) => wanted.default_branch.as_ref(),
+            None => self.setup.default_branch.as_ref(),
+        }
+    }
+
+    /// Whether the person who approved the repository said that they can push to it.
+    pub(super) fn push(&self) -> Option<bool> {
+        match &self.setup.wanted {
+            Some(StoredJson(wanted)) => wanted.push,
+            None => self.setup.push,
+        }
+    }
+
     /// Whether the report is of a run of the setup's own repository.
     fn sent(
         &self,
         conn: &mut DbConnection,
-        host: &GitHubHost,
-        issuer: &GitHubActionsIssuer,
+        github: &GitHubActions,
         report: &QueryReport,
     ) -> QueryResult<bool> {
+        let access = report
+            .ci_access_id
+            .map(|ci_access_id| QueryCiAccess::get(conn, ci_access_id))
+            .transpose()?;
+        Ok(self.is_sender(github, report, access.as_ref()))
+    }
+
+    /// [`Self::sent`], for a caller that has read the CI access that sent the report, if one did.
+    pub(super) fn is_sender(
+        &self,
+        github: &GitHubActions,
+        report: &QueryReport,
+        access: Option<&QueryCiAccess>,
+    ) -> bool {
+        let (host, issuer) = (github.host(), github.issuer());
         let Some(own) = &self.repository else {
-            return Ok(true);
+            return true;
         };
-        if let Some(ci_access_id) = report.ci_access_id {
-            let access = QueryCiAccess::get(conn, ci_access_id)?;
-            let sender = ProjectRepository::of_access(host, issuer, &access);
-            return Ok(sender.is_some_and(|sender| own.is(&sender)));
+        if let Some(access) = access {
+            let sender = ProjectRepository::of_access(host, issuer, access);
+            return sender.is_some_and(|sender| own.is(&sender));
         }
         if let Some(repository) = &report.repository {
-            return Ok(self.is_named(host, own, repository));
+            return self.is_named(host, own, repository);
         }
         let QueryProjectSetup {
             wanted,
@@ -1057,7 +1163,7 @@ impl SetupSubject<'_> {
             ..
         } = self.setup;
         let is_by_key = project_key_id.is_some() && report.project_key_id == *project_key_id;
-        Ok(wanted.is_none() || report.user_id == Some(*user_id) || is_by_key)
+        wanted.is_none() || report.user_id == Some(*user_id) || is_by_key
     }
 
     /// Whether the setup knows the sender for its own: the person who approved it, its key, or a job of
@@ -1100,10 +1206,8 @@ impl SetupSubject<'_> {
             Refused::Run { sender, repository } => {
                 // The access of a job says more than the name that its repository had
                 let is_job = matches!(sender, SetupSender::CiAccess(_));
-                let names_other = own
-                    .zip(repository)
-                    .is_some_and(|(own, repository)| !self.is_named(host, own, repository));
-                Ok((is_job || !names_other) && self.is_by(conn, host, issuer, sender)?)
+                Ok((is_job || !self.names_other(host, repository))
+                    && self.is_by(conn, host, issuer, sender)?)
             },
             Refused::Push { sender } => self.is_by(conn, host, issuer, sender),
             Refused::Exchange { job } => {
@@ -1111,6 +1215,15 @@ impl SetupSubject<'_> {
                 Ok(own.zip(job).is_some_and(|(own, job)| own.is(&job)))
             },
         }
+    }
+
+    /// Whether the web URL that CI sent, if it sent one, is of another repository than the setup's
+    /// own.
+    pub(super) fn names_other(&self, host: &GitHubHost, web_url: Option<&Url>) -> bool {
+        self.repository
+            .as_ref()
+            .zip(web_url)
+            .is_some_and(|(own, web_url)| !self.is_named(host, own, web_url))
     }
 
     /// Whether the web URL that CI sent is of the setup's `own` repository. On another host than the
@@ -1130,22 +1243,27 @@ impl SetupSubject<'_> {
         key == own.url.key() || (wanted.is_none() && *repository == Some(key))
     }
 
-    /// Whether the report is on the base branch, over all of its heads. With no known default branch,
-    /// only the start point of a pull request tells it from a base run.
+    /// Whether the report is on the base branch, over all of its heads.
     fn is_base(&self, conn: &mut DbConnection, report: &QueryReport) -> QueryResult<bool> {
         let (branch, start_point) = schema::head::table
             .inner_join(schema::branch::table.on(schema::head::branch_id.eq(schema::branch::id)))
             .filter(schema::head::id.eq(report.head_id))
             .select((schema::branch::name, schema::head::start_point_id))
             .first::<(BranchName, Option<HeadVersionId>)>(conn)?;
-        let default_branch = match &self.setup.wanted {
-            Some(StoredJson(wanted)) => &wanted.default_branch,
-            None => &self.setup.default_branch,
-        };
-        Ok(default_branch.as_ref().map_or_else(
+        Ok(self.is_base_branch(&branch, start_point))
+    }
+
+    /// Whether a head with this start point on this branch is of the base branch. With no known
+    /// default branch, only the start point of a pull request tells it from a base run.
+    pub(super) fn is_base_branch(
+        &self,
+        branch: &BranchName,
+        start_point: Option<HeadVersionId>,
+    ) -> bool {
+        self.default_branch().map_or_else(
             || start_point.is_none(),
-            |default_branch| branch == *default_branch,
-        ))
+            |default_branch| branch == default_branch,
+        )
     }
 }
 
@@ -1166,7 +1284,7 @@ impl SetupBefore {
         project_id: ProjectId,
         now: DateTime,
     ) -> QueryResult<Option<Self>> {
-        let Some(setup) = QueryProjectSetup::get(conn, project_id)? else {
+        let Some(setup) = QueryProjectSetup::find(conn, project_id)? else {
             return Ok(None);
         };
         let own = setup.subject(host).repository;
@@ -1256,6 +1374,63 @@ impl SetupBefore {
             .as_ref()
             .is_some_and(|holder| holder.is_by(repository));
         is_elsewhere || (self.setup.wanted.is_some() && is_holder)
+    }
+}
+
+/// What tells what a link to a repository would do to a project's setup, read once for all of the
+/// repositories that a person can link. The link itself is judged again.
+#[derive(Debug, Clone)]
+pub struct SetupLinks {
+    before: Option<SetupBefore>,
+    /// The project's CI access, while a job can get a token through it.
+    access: Option<QueryCiAccess>,
+}
+
+impl SetupLinks {
+    pub fn read(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        now: DateTime,
+    ) -> QueryResult<Self> {
+        Ok(Self {
+            before: SetupBefore::read(conn, host, issuer, project_id, now)?,
+            access: QueryCiAccess::newest(conn, project_id)?.filter(|access| access.is_live(now)),
+        })
+    }
+
+    /// What a link to the repository would do, or none when it says nothing new of the setup.
+    pub fn link(
+        &self,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        id: GitHubRepositoryId,
+        full_name: &GitHubRepositoryName,
+    ) -> Option<SetupLink> {
+        if self
+            .access
+            .as_ref()
+            .is_some_and(|access| !access.is_of(issuer, id))
+        {
+            return Some(SetupLink::Refused);
+        }
+        let before = self.before.as_ref()?;
+        let own = before.own.as_ref()?;
+        let repository = ProjectRepository::on_github(host, full_name, id)?;
+        let is_held_by_other = before
+            .holder
+            .as_ref()
+            .is_some_and(|holder| !holder.is_by(&repository));
+        if own.is(&repository) {
+            Some(if is_held_by_other {
+                SetupLink::Change
+            } else {
+                SetupLink::Own
+            })
+        } else {
+            (!before.outlives_link(host, &repository)).then_some(SetupLink::Change)
+        }
     }
 }
 
@@ -1470,7 +1645,7 @@ impl ProjectRepository {
         let newest = QueryCiAccess::newest(conn, project_id)?;
         let hold = ProjectHold::by(conn, host, issuer, project_id, newest.as_ref(), now)?;
         let own =
-            QueryProjectSetup::get(conn, project_id)?.and_then(|setup| setup.own_repository(host));
+            QueryProjectSetup::find(conn, project_id)?.and_then(|setup| setup.own_repository(host));
         Ok(match (hold, own) {
             (Some(hold), Some(own)) if own.id.is_some() && hold.is_by(&own) => Some(own),
             (Some(ProjectHold { repository }), _) => repository,
@@ -1487,7 +1662,7 @@ impl ProjectRepository {
     }
 
     /// The repository of an access, unless it is one of another GitHub.
-    fn of_access(
+    pub(super) fn of_access(
         host: &GitHubHost,
         issuer: &GitHubActionsIssuer,
         access: &QueryCiAccess,
@@ -1583,7 +1758,7 @@ impl ProjectRepository {
             return Ok(None);
         };
         let is_named = named.is(self)
-            || QueryProjectSetup::get(conn, project_id)?
+            || QueryProjectSetup::find(conn, project_id)?
                 .and_then(|setup| setup.by_approved_name(host, self))
                 .is_some_and(|own| own.is(&named));
         Ok(is_named.then_some(named))

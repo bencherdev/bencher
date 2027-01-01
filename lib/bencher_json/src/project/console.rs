@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 #[cfg(feature = "plus")]
-use bencher_valid::{Architecture, Cpu, Disk, Memory, OperatingSystem};
+use bencher_valid::{Architecture, Cpu, DateTime, Disk, Memory, OperatingSystem};
 
 use crate::{
     AlertUuid, BenchmarkSlug, BenchmarkUuid, BranchNameId, BranchSlug, BranchUuid, FormulaBinding,
@@ -26,7 +26,7 @@ use crate::{
     urlencoded::{UrlEncodedError, from_urlencoded, from_urlencoded_list},
 };
 #[cfg(feature = "plus")]
-use crate::{ChangepointUuid, JsonArtifact, SpecSlug, SpecUuid};
+use crate::{ChangepointUuid, JobStatus, JsonArtifact, SpecSlug, SpecUuid};
 
 use super::{
     alert::AlertStatus,
@@ -241,6 +241,34 @@ pub struct JsonConsoleJob {
     /// When it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed: Option<DateTimeMillis>,
+}
+
+#[cfg(feature = "plus")]
+impl JsonConsoleJob {
+    /// A runner job as the console shows it, or none once its results are in.
+    pub fn unfinished(
+        status: JobStatus,
+        created: DateTime,
+        started: Option<DateTime>,
+        completed: Option<DateTime>,
+    ) -> Option<Self> {
+        let status = match status {
+            JobStatus::Pending | JobStatus::Claimed => ConsoleJobStatus::Queued,
+            // A job whose runner went quiet still takes its results until its deadline cancels it.
+            JobStatus::Running | JobStatus::Completed | JobStatus::Unknown => {
+                ConsoleJobStatus::Running
+            },
+            JobStatus::Failed => ConsoleJobStatus::Failed,
+            JobStatus::Canceled => ConsoleJobStatus::Canceled,
+            JobStatus::Processed => return None,
+        };
+        Some(Self {
+            status,
+            created: created.into(),
+            started: started.map(Into::into),
+            completed: completed.map(Into::into),
+        })
+    }
 }
 
 /// A run's reports whose runner jobs are not finished, by status.

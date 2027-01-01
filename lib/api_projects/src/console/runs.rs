@@ -643,7 +643,8 @@ fn report_jobs(
         .load::<JobRow>(conn)?
         .into_iter()
         .filter_map(|(report_id, status, created, started, completed)| {
-            Some((report_id, console_job(status, created, started, completed)?))
+            let job = JsonConsoleJob::unfinished(status, created, started, completed)?;
+            Some((report_id, job))
         })
         .collect())
 }
@@ -656,30 +657,6 @@ pub(super) type JobRow = (
     Option<DateTime>,
     Option<DateTime>,
 );
-
-/// A runner job as the console shows it, or none once its results are in.
-#[cfg(feature = "plus")]
-pub(super) fn console_job(
-    status: JobStatus,
-    created: DateTime,
-    started: Option<DateTime>,
-    completed: Option<DateTime>,
-) -> Option<JsonConsoleJob> {
-    let status = match status {
-        JobStatus::Pending | JobStatus::Claimed => ConsoleJobStatus::Queued,
-        // A job whose runner went quiet still takes its results until its deadline cancels it.
-        JobStatus::Running | JobStatus::Completed | JobStatus::Unknown => ConsoleJobStatus::Running,
-        JobStatus::Failed => ConsoleJobStatus::Failed,
-        JobStatus::Canceled => ConsoleJobStatus::Canceled,
-        JobStatus::Processed => return None,
-    };
-    Some(JsonConsoleJob {
-        status,
-        created: created.into(),
-        started: started.map(Into::into),
-        completed: completed.map(Into::into),
-    })
-}
 
 /// A run's reports whose runner jobs are not finished, by status, or none when every one is.
 fn run_jobs(

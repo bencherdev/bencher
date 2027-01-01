@@ -34,6 +34,11 @@ pub struct JsonConsoleProject {
     pub active_changepoints: u32,
     /// The project's pinned plots, which Plots lists.
     pub plots: u32,
+    /// Whether the project has a setup whose steps the reader still follows: nobody has closed
+    /// them, and no pull request was compared. A server without Bencher Plus sends nothing.
+    #[cfg(feature = "plus")]
+    #[serde(default)]
+    pub setup_open: bool,
 }
 
 #[typeshare::typeshare]

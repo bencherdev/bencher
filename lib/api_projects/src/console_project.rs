@@ -16,6 +16,8 @@ use bencher_schema::{
     },
     schema,
 };
+#[cfg(feature = "plus")]
+use bencher_schema::{context::DbConnection, model::project::project_setup::QueryProjectSetup};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
@@ -142,6 +144,9 @@ async fn get_inner(
         let github_linking = context.github_linking(conn)?;
         let github_link = GitHubLink::get(conn, github_linking, query_project.id)?;
         Ok(JsonConsoleProject {
+            // A stranger can open a public project, and cannot read the steps.
+            #[cfg(feature = "plus")]
+            setup_open: allowed(Permission::View) && is_setup_open(conn, &query_project)?,
             #[cfg(feature = "plus")]
             github_repository: github_link.full_name().cloned(),
             #[cfg(feature = "plus")]
@@ -161,5 +166,19 @@ async fn get_inner(
             active_changepoints: u32::try_from(active_changepoints).unwrap_or(u32::MAX),
             plots: u32::try_from(plots).unwrap_or(u32::MAX),
         })
+    })
+}
+
+#[cfg(feature = "plus")]
+fn is_setup_open(conn: &mut DbConnection, query_project: &QueryProject) -> Result<bool, HttpError> {
+    QueryProjectSetup::is_open(conn, query_project.id).map_err(|e| {
+        issue_error(
+            "Failed to read the setup of a project",
+            &format!(
+                "Failed to read the setup of project ({}).",
+                query_project.uuid
+            ),
+            e,
+        )
     })
 }

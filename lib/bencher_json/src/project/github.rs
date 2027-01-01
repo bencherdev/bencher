@@ -52,6 +52,25 @@ pub struct JsonGitHubRepository {
     /// The grant to link this repository, only if its installation has granted the permission.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grant: Option<Jwt>,
+    /// What a link to this repository would do to the project's setup. Absent when it says nothing
+    /// new of the setup, or the project has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<SetupLink>,
+}
+
+/// What a link to a repository would do to a project's setup.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SetupLink {
+    /// It is the setup's own repository.
+    Own,
+    /// The setup would start again with this repository, or this one would take the place of the
+    /// repository that holds the project.
+    Change,
+    /// Another repository has the project's CI access, so the link would be refused.
+    Refused,
 }
 
 #[typeshare::typeshare]

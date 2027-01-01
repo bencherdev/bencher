@@ -15,6 +15,8 @@ use bencher_json::{
     project::console_project::{JsonConsolePermissions, JsonConsoleProject},
 };
 use bencher_rbac::organization::Role as OrganizationRole;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::project_setup::{QueryProjectSetup, SetupProgress};
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -391,4 +393,74 @@ async fn console_project_fails_as_a_server_error_when_the_count_fails() {
 
     let (status, body) = get(&server, &project.slug, Some(&user.token)).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+}
+
+// Kills a console that asks for the steps of a setup that is not there or that is over, one that
+// asks for those that its reader may not see, and one that hides them from a member.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_project_says_whether_its_setup_is_open() {
+    use bencher_api_tests::helpers::setup_approval;
+
+    let server = TestServer::new().await;
+    let admin = server
+        .signup("Admin", "consoleprojsetupadmin@example.com")
+        .await;
+    let owner = server.signup("Owner", "consoleprojsetup@example.com").await;
+    let viewer = server
+        .signup("Viewer", "consoleprojsetupviewer@example.com")
+        .await;
+    let stranger = server
+        .signup("Stranger", "consoleprojsetupstranger@example.com")
+        .await;
+    let org = server.create_org(&owner, "Setup Org").await;
+    let project = server.create_project(&owner, &org, "Setup Project").await;
+    let other = server.create_project(&owner, &org, "Old Project").await;
+    grant(&server, &viewer, &project.slug, "viewer");
+    let open = async || {
+        let mut open = Vec::new();
+        for user in [&owner, &viewer, &admin, &stranger] {
+            open.push(console(&server, &project.slug, user).await.setup_open);
+        }
+        open
+    };
+    assert_eq!(open().await, [false; 4], "no setup");
+
+    let approval = setup_approval(&server, &project, &owner, None);
+    let write = |setup: &QueryProjectSetup| {
+        setup
+            .replace(&mut server.db_conn())
+            .expect("Failed to write the setup");
+    };
+    write(&approval);
+    assert_eq!(open().await, [true, true, true, false], "an open setup");
+    assert!(!console(&server, &other.slug, &owner).await.setup_open);
+
+    let now = approval.approved;
+    let closed_by = Some(approval.user_id);
+    for (checked, closed, closed_by) in [(Some(now), None, None), (None, Some(now), closed_by)] {
+        write(&QueryProjectSetup {
+            progress: SetupProgress {
+                checked,
+                closed,
+                closed_by,
+                ..approval.progress.clone()
+            },
+            ..approval.clone()
+        });
+        assert_eq!(open().await, [false; 4], "{checked:?} {closed:?}");
+        break_setup(&server);
+        assert_eq!(open().await, [false; 4], "{checked:?} {closed:?}");
+    }
+    write(&approval);
+    break_setup(&server);
+    assert_eq!(open().await, [true, true, true, false], "unreadable");
+}
+
+/// Leave a refusal in each setup that this version cannot read.
+fn break_setup(server: &TestServer) {
+    diesel::update(schema::project_setup::table)
+        .set(schema::project_setup::refusal.eq(r#"{"request":"unknown"}"#))
+        .execute(&mut server.db_conn())
+        .expect("Failed to break the setup");
 }

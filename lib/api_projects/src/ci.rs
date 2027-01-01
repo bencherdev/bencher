@@ -224,7 +224,7 @@ fn claims(
     name: &GitHubRepositoryName,
     now: DateTime,
 ) -> QueryResult<Option<(GitHubRepositoryId, GitHubOwnerId)>> {
-    if let Some(setup) = QueryProjectSetup::get(conn, query_project.id)? {
+    if let Some(setup) = QueryProjectSetup::find(conn, query_project.id)? {
         let wanted = setup
             .wanted
             .as_ref()

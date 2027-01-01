@@ -528,7 +528,7 @@ impl QueryCiAccess {
         };
         // An access that ended says something of its own repository alone.
         let own_newest = newest.as_ref().filter(|access| is_own_access(access));
-        let setup = QueryProjectSetup::get(conn, project_id).map_err(failed)?;
+        let setup = QueryProjectSetup::find(conn, project_id).map_err(failed)?;
         let renamed = setup
             .as_ref()
             .zip(own_newest)

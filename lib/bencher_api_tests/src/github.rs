@@ -134,7 +134,7 @@ pub fn actions_on(host: GitHubHost) -> GitHubActions {
 
 /// The app on `host`, sending every request where the host's URLs point.
 #[expect(clippy::expect_used, reason = "test helper")]
-pub(crate) fn app_on(host: GitHubHost) -> GitHubApp {
+pub fn app_on(host: GitHubHost) -> GitHubApp {
     install_crypto_provider();
     let (private_key, _public_key) = app_key();
     GitHubApp::new_with_host(

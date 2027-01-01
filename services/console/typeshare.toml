@@ -73,3 +73,4 @@
 "GitHubOwnerId" = "number"
 "GitHubRepositoryId" = "number"
 "GitHubRepositoryName" = "string"
+"PullRequestNumber" = "number"

@@ -2169,6 +2169,11 @@ export interface JsonConsoleProject {
 	active_changepoints: number;
 	/** The project's pinned plots, which Plots lists. */
 	plots: number;
+	/**
+	 * Whether the project has a setup whose steps the reader still follows: nobody has closed
+	 * them, and no pull request was compared. A server without Bencher Plus sends nothing.
+	 */
+	setup_open?: boolean;
 }
 
 /** The branch of the console's report page. */
@@ -2792,6 +2797,19 @@ export enum GitHubInstallationPermission {
 	ApprovalRequired = "approval_required",
 }
 
+/** What a link to a repository would do to a project's setup. */
+export enum SetupLink {
+	/** It is the setup's own repository. */
+	Own = "own",
+	/**
+	 * The setup would start again with this repository, or this one would take the place of the
+	 * repository that holds the project.
+	 */
+	Change = "change",
+	/** Another repository has the project's CI access, so the link would be refused. */
+	Refused = "refused",
+}
+
 export interface JsonGitHubRepository {
 	full_name: string;
 	installation: number;
@@ -2800,6 +2818,11 @@ export interface JsonGitHubRepository {
 	permission: GitHubInstallationPermission;
 	/** The grant to link this repository, only if its installation has granted the permission. */
 	grant?: Jwt;
+	/**
+	 * What a link to this repository would do to the project's setup. Absent when it says nothing
+	 * new of the setup, or the project has none.
+	 */
+	link?: SetupLink;
 }
 
 /** The repositories the user may link to the project, from a GitHub code exchange. */
@@ -4030,6 +4053,191 @@ export interface JsonProjectSetup {
 	url: Url;
 }
 
+/** Where the repository of a setup is. */
+export enum SetupProvider {
+	/** On github.com, or on the server's GitHub. */
+	GitHub = "github",
+	/** On a host with a name of GitLab. */
+	GitLab = "gitlab",
+	/** On another host, or nowhere. */
+	Other = "other",
+}
+
+export enum SetupStepName {
+	/** A person approved the setup. */
+	Approved = "approved",
+	/** CI has a key. */
+	Key = "key",
+	/** CI needs a person to give it access again. */
+	CiAccess = "ci_access",
+	/** The GitHub App can post to the repository. */
+	RepositoryLinked = "repository_linked",
+	/** The base branch has a result. */
+	Baseline = "baseline",
+	/** A pull request has a result. */
+	PullRequest = "pull_request",
+	/** A result of a pull request was compared with the baseline. */
+	Checked = "checked",
+}
+
+export enum SetupStepState {
+	/** Another step comes first. */
+	Todo = "todo",
+	Active = "active",
+	/** A person who can manage the project must act. */
+	Person = "person",
+	/** Somebody else must act. */
+	Waiting = "waiting",
+	Failed = "failed",
+	Done = "done",
+}
+
+/** Why a step has its state. */
+export enum SetupStepReason {
+	/** Key: the setup has no key that works, and CI has shown no other one. */
+	NotCreated = "not_created",
+	/** Key: no report has come with it yet. */
+	Created = "created",
+	/** Key: the CI access came before anything used the key. */
+	Replaced = "replaced",
+	/** Repository: no link, and nothing says that the GitHub App is there. */
+	NotLinked = "not_linked",
+	/** Repository: an administrator must approve the GitHub App. */
+	Administrator = "administrator",
+	/** Repository: the GitHub App can read it, and nobody has linked it. */
+	Installed = "installed",
+	/** Repository: the GitHub App no longer holds the linked repository, or is suspended. */
+	Disconnected = "disconnected",
+	/** Repository: the person who approved the setup cannot push to it. */
+	NeedsPush = "needs_push",
+	/** Baseline: it comes with the run of a pull request. */
+	InPullRequest = "in_pull_request",
+	/** Baseline and pull request: the run ended with no result. */
+	NoResults = "no_results",
+	/** Pull request: it comes from a fork, whose jobs have no access. */
+	FromFork = "from_fork",
+	/** Checked: the pull request that sets the benchmarks up must be merged first. */
+	AfterMerge = "after_merge",
+	/** Checked: the run of the pull request had nothing to compare its results with. */
+	NotCompared = "not_compared",
+}
+
+/** A run of a setup's own repository. */
+export interface JsonSetupRun {
+	report: Uuid;
+	version: Uuid;
+	branch: BranchName;
+	hash?: GitHash;
+	/** The number of the pull request or merge request. */
+	pull_request?: number;
+	/** The page of the pull request or merge request. */
+	url?: Url;
+	/** The bare metal job of the run, until its results are in. */
+	job?: JsonConsoleJob;
+	/** The active alerts of the run that was compared. */
+	alerts?: number;
+	/** The boundary that all of its thresholds share, if each is a percentage test, such as 0.05. */
+	boundary?: Boundary;
+}
+
+/** One step of a setup. */
+export interface JsonSetupStep {
+	step: SetupStepName;
+	state: SetupStepState;
+	/** Why the step has this state. The CI access of the setup says why its own step is there. */
+	reason?: SetupStepReason;
+	/** Since when the step has this state. */
+	time?: string;
+	/** The run that the state is about. */
+	run?: JsonSetupRun;
+	/**
+	 * The code of the error that the step failed with. The code of a refused request is only for a
+	 * user who can manage the project.
+	 */
+	error?: string;
+}
+
+/** The project key that a setup made. */
+export interface JsonSetupKey {
+	uuid: Uuid;
+	creation: string;
+	/** When a report last came with the key. */
+	last_report?: string;
+}
+
+/** What the workflows of a setup's repository still have to change. */
+export enum SetupChange {
+	/** The repository has CI access, and its jobs still use the key. */
+	DropKey = "drop_key",
+	/** Bencher can post to the repository, and its jobs still wait for the results. */
+	Detach = "detach",
+}
+
+/** Who closed the steps of a setup. */
+export interface JsonSetupClosed {
+	at: string;
+	user: UserName;
+}
+
+/** The steps of a project's setup, and what the setup page shows beside them. */
+export interface JsonSetupSteps {
+	/** The server's time, which each age counts from. */
+	now: string;
+	/**
+	 * The setup's own repository, if it has one. While another repository holds the project, only
+	 * a user who can manage the project sees it.
+	 */
+	repository?: RepositoryUrl;
+	provider: SetupProvider;
+	/**
+	 * Whether the repository is on the server's GitHub, also on a server with no GitHub App. Only
+	 * such a repository can get CI access.
+	 */
+	server_github: boolean;
+	/** The default branch of the repository, if the approval named one. */
+	default_branch?: BranchName;
+	/**
+	 * Whether the person who approved the setup can push to the repository. Absent when nobody
+	 * knows.
+	 */
+	push?: boolean;
+	/** The device that the Bencher CLI signed in on for the approval. */
+	device?: OAuthDevice;
+	/**
+	 * How CI of the repository reaches the project. Its reason and its repository are only for a
+	 * user who can manage the project.
+	 */
+	ci: JsonSetupCi;
+	/**
+	 * The repository that a person approved while another one held the project, for a user who can
+	 * manage the project.
+	 */
+	wanted?: RepositoryUrl;
+	/** The steps in the order of the setup page. */
+	steps: JsonSetupStep[];
+	/** When the setup last heard from the person's agent or from CI. */
+	last_request: string;
+	/** Whether that is five minutes ago or more, and somebody should look after the agent. */
+	quiet: boolean;
+	/** The project key that the setup made, while it works, for a user who can manage the project. */
+	key?: JsonSetupKey;
+	/**
+	 * What the workflows of the repository still have to change, for a user who can manage the
+	 * project.
+	 */
+	change?: SetupChange;
+	/** When a pull request was first compared. */
+	checked?: string;
+	/** Who closed the steps, if a person did. */
+	closed?: JsonSetupClosed;
+}
+
+/** How far a project's setup has come. */
+export interface JsonProjectSteps {
+	/** Absent when nobody has set the project up from a repository. */
+	setup?: JsonSetupSteps;
+}
+
 /** A fresh sign-in, which proved the session again and changed nothing else. */
 export interface JsonProved {
 	proved: string;
@@ -4515,6 +4723,11 @@ export interface JsonUpdateProjectKey {
 	 * Maximum length is 64 characters.
 	 */
 	name?: ResourceName;
+}
+
+/** Close the steps of a project's setup for everyone, or reopen them. */
+export interface JsonUpdateProjectSetup {
+	closed: boolean;
 }
 
 /** Update a runner */

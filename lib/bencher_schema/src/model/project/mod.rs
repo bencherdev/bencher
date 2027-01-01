@@ -63,6 +63,8 @@ pub mod project_setup;
 pub mod registry;
 pub mod report;
 pub mod series;
+#[cfg(feature = "plus")]
+pub mod setup_steps;
 pub mod testbed;
 pub mod threshold;
 pub mod variant;
