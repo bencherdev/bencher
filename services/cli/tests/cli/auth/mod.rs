@@ -61,6 +61,7 @@ const INVALID_ANSWER: &str = "Error Code: server_answer_invalid";
 const UNPARSED: &str = "Failed to parse the sign-in";
 pub const NO_ANSWER: &str = "The OS keychain did not answer within 5 seconds";
 const ENDED: &str = "has ended";
+const OTHER_USER: &str = "Somebody else signed in to";
 const LOGIN_AGAIN: &str = "bencher auth login";
 const CONSOLE_HINT: &str = "in the Bencher Console";
 const NOT_SIGNED_IN: &str = "Not signed in to";
@@ -1220,6 +1221,44 @@ async fn concurrent_refreshes_share_one() {
     let one = api.server.oauth_token_count() - issued - shared;
     assert!(one > 0, "the last run did not refresh");
     assert_eq!(shared, one, "the 2 runs refreshed more than once");
+}
+
+// A run that has to renew its sign-in takes a new one of the same user. When somebody else has signed
+// in meanwhile, it ends and says so, and the sign-in of that person stays.
+#[tokio::test]
+async fn a_run_stays_with_its_user() {
+    let api = Api::new().await;
+    let cli = Cli::new();
+    let ada = api.server.signup("Ada", "ada@example.com").await;
+    let grace = api.server.signup("Grace", "grace@example.com").await;
+    assert_success(&cli.login(&api, &ada, &[]).await);
+    let mut expired = cli.stored(&api);
+    expired["expires_at"] = json!(0);
+
+    for (user, goes_on) in [(&grace, false), (&ada, true)] {
+        let meanwhile = Cli::new();
+        assert_success(&meanwhile.login(&api, user, &[]).await);
+        let meanwhile = meanwhile.stored(&api);
+
+        cli.store(&api, expired.clone());
+        let lock = cli.hold_lock();
+        let mut run = cli.spawn(&api, &["user", "view", user.slug.as_ref()]);
+        wait_at_lock(&mut run).await;
+        cli.store(&api, meanwhile.clone());
+        drop(lock);
+        let output = finish(run).await;
+        assert_eq!(output.status.success(), goes_on, "{}", all(&output));
+        if !goes_on {
+            let printed = all(&output);
+            assert!(printed.contains(OTHER_USER), "{printed}");
+            assert!(printed.contains(LOGIN_AGAIN), "{printed}");
+            assert!(
+                printed.contains("Error Code: cli_sign_in_ended"),
+                "{printed}"
+            );
+        }
+        assert_eq!(cli.stored(&api), meanwhile);
+    }
 }
 
 // A revoked grant ends the sign-in: the CLI forgets it and says to sign in again.

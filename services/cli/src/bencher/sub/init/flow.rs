@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     auth::{
-        AuthError, Kept, OAuth, OAuthError, Pkce, SignIn, browser,
+        AuthError, HostSignIn, Kept, OAuth, OAuthError, Pkce, SignIn, browser,
         loopback::Loopback,
         now,
         oauth::{AuthorizeRequest, device, random_secret},
@@ -683,8 +683,11 @@ impl<'i> Flow<'i> {
             Err(err) => return Ok(Exchanged::Failed(err)),
         };
         let project = tokens.project();
-        let Kept { user, previous, .. } =
-            Kept::keep(&self.init.client, &self.oauth, tokens, end).await?;
+        let Kept {
+            user,
+            sign_in,
+            previous,
+        } = Kept::keep(&self.init.client, &self.oauth, tokens, end).await?;
         let host = self.oauth.host_key();
         cli_eprintln!("Signed in to {host} as {} ({})", user.name, user.slug);
         if previous.iter().any(SignIn::is_admin) {
@@ -695,7 +698,16 @@ impl<'i> Flow<'i> {
         let project = project.ok_or_else(|| InitError::NoProject {
             host: host.to_owned(),
         })?;
-        let said = before(end, self.set_up_now(project))
+        // By now the stored sign-in can be another person's
+        let signed_in = SignedIn::new(
+            &self.init.client,
+            HostSignIn::new(self.oauth.clone(), sign_in),
+            &self.checkout,
+            &self.commands,
+            self.init.limits,
+        )
+        .await;
+        let said = before(end, signed_in.set_up_now(project))
             .await
             .unwrap_or_else(|| Err(self.oauth.no_answer().into()))
             .map_err(|err| {
@@ -821,7 +833,9 @@ impl<'i> Flow<'i> {
                 Ok(None)
                 | Err(
                     InitError::Auth(_)
-                    | InitError::Backend(BackendError::Auth(AuthError::Ended { .. })),
+                    | InitError::Backend(BackendError::Auth(
+                        AuthError::Ended { .. } | AuthError::OtherUser { .. },
+                    )),
                 ) => {},
                 Err(err) => return Err(err),
             }

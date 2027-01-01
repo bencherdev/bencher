@@ -66,6 +66,10 @@ pub enum AuthError {
         "The sign-in to {host} has ended. Run `bencher auth login` to sign in again, or use an API key with `--key` or `BENCHER_API_KEY`."
     )]
     Ended { host: String },
+    #[error(
+        "Somebody else signed in to {host} on this machine while this command ran, so it stopped. Run it again to go on as that person. To go on as yourself, run `bencher auth login` first, or use an API key with `--key` or `BENCHER_API_KEY`."
+    )]
+    OtherUser { host: String },
     #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
@@ -147,7 +151,9 @@ impl AuthError {
 
         use crate::code::CliCode;
         match self {
-            Self::Ended { .. } => CliCode::Cli(CliErrorCode::CliSignInEnded),
+            Self::Ended { .. } | Self::OtherUser { .. } => {
+                CliCode::Cli(CliErrorCode::CliSignInEnded)
+            },
             Self::Store(err) => err.code(),
             Self::OAuth(err) => err.code(),
             Self::Loopback(err) => err.code(),
@@ -183,14 +189,18 @@ pub struct HostSignIn {
 impl HostSignIn {
     /// The sign-in stored for the host `oauth` reaches, if there is one.
     pub fn load(oauth: OAuth) -> Result<Option<Self>, AuthError> {
-        let host = oauth.host_key().to_owned();
-        let store = Store::new(KEYCHAIN_WAIT);
-        Ok(store.get(&host)?.map(|sign_in| Self {
-            host,
-            store,
+        let sign_in = Store::new(KEYCHAIN_WAIT).get(oauth.host_key())?;
+        Ok(sign_in.map(|sign_in| Self::new(oauth, sign_in)))
+    }
+
+    /// The sign-in that is stored for the host `oauth` reaches.
+    pub fn new(oauth: OAuth, sign_in: SignIn) -> Self {
+        Self {
+            host: oauth.host_key().to_owned(),
+            store: Store::new(KEYCHAIN_WAIT),
             oauth,
             current: Mutex::new(sign_in),
-        }))
+        }
     }
 
     pub async fn current(&self) -> SignIn {
@@ -213,7 +223,8 @@ impl HostSignIn {
     ///
     /// The refresh holds a lock across processes and reads the stored sign-in again inside it, so
     /// a sign-in another run already refreshed is taken as it is, and no refresh token is ever
-    /// presented twice, which would revoke the grant.
+    /// presented twice, which would revoke the grant. A new sign-in of the same user is taken too, and
+    /// one of another user never is.
     pub async fn refresh(&self, used: &OAuthAccessToken) -> Result<OAuthAccessToken, AuthError> {
         let mut current = self.current.lock().await;
         if current.access_token != *used {
@@ -223,6 +234,11 @@ impl HostSignIn {
         let Some(stored) = self.store.get(&self.host)? else {
             return Err(self.ended());
         };
+        if stored.user != current.user {
+            return Err(AuthError::OtherUser {
+                host: self.host.clone(),
+            });
+        }
         if stored.access_token != *used {
             let access_token = stored.access_token.clone();
             *current = stored;

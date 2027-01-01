@@ -741,7 +741,7 @@ impl CiHolds {
 
     /// The repository that a person approves for the project, if the server can tell which one it is, by
     /// the project's link and by what `read` says that GitHub shows to anyone. It asks the GitHub App
-    /// nothing, so the link counts by the name that it has in the database.
+    /// nothing, and [`CiGrant::repository`] says when the link counts.
     pub fn repository(
         &self,
         context: &ApiContext,
