@@ -37,14 +37,14 @@ import BaseBranchCode from "../base-branch-code.mdx";
 8. ベンチマークを実行し、結果をファイルに保存します。
    （例: `cargo bench > benchmark_results.txt`）
 9. そのファイルをアーティファクトとしてアップロードします。
-   （例: `uses: actions/upload-artifact@v4`）
+   （例: `uses: actions/upload-artifact@v7`）
 10. 最初のジョブが完了したら結果を送信する、2つ目の`job`を作成します。
     （例: `needs: run_base_benchmarks`）
 11. その権限を、Bencher CLIのサインインに使われる`id-token`と、`checks`に対して`write`に設定します。
     このジョブでコードを実行してはいけません。
     （例: `permissions: checks: write id-token: write`）
 12. アーティファクトをダウンロードします。
-    （例: `uses: actions/download-artifact@v4`）
+    （例: `uses: actions/download-artifact@v8`）
 13. [GitHub Action][bencher cli github action]を使用してBencher CLIをインストールします。
     （例: `uses: bencherdev/bencher@main`）
 14. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して`main`ブランチのベンチマークを追跡します。

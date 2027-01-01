@@ -50,14 +50,14 @@ Ohne ein früheres Ergebnis dort besteht der GitHub Check, ohne dass etwas vergl
 9. Führen Sie Ihre Benchmarks aus und speichern Sie die Ergebnisse in einer Datei.
    (z.B.: `cargo bench > benchmark_results.txt`)
 10. Laden Sie die Datei als Artefakt hoch.
-    (z.B.: `uses: actions/upload-artifact@v4`)
+    (z.B.: `uses: actions/upload-artifact@v7`)
 11. Erstellen Sie einen zweiten `job`, der die Ergebnisse sendet, sobald der erste fertig ist.
     (z.B.: `needs: run_pr_benchmarks`)
 12. Setzen Sie seine Berechtigungen auf `write` für `id-token`, womit sich die Bencher CLI anmeldet, sowie für `checks` und `pull-requests`.
     Dieser Job darf Ihren Code nicht ausführen.
     (z.B.: `permissions: checks: write id-token: write pull-requests: write`)
 13. Laden Sie das Artefakt herunter.
-    (z.B.: `uses: actions/download-artifact@v4`)
+    (z.B.: `uses: actions/download-artifact@v8`)
 14. Installieren Sie die Bencher CLI mithilfe [der GitHub Action][bencher cli github action].
     (z.B.: `uses: bencherdev/bencher@main`)
 15. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl, um Ihre Pull Request-Branch-Benchmarks zu verfolgen.

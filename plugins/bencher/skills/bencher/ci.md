@@ -56,7 +56,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run the benchmarks
         run: cargo bench > benchmark_results.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: benchmark-results
           path: benchmark_results.txt
@@ -71,7 +71,7 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: benchmark-results
       - uses: bencherdev/bencher@main
@@ -119,7 +119,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run the benchmarks
         run: cargo bench > benchmark_results.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: benchmark-results
           path: benchmark_results.txt
@@ -135,7 +135,7 @@ jobs:
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: benchmark-results
       - uses: bencherdev/bencher@main

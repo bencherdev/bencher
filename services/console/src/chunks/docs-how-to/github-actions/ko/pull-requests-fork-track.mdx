@@ -22,7 +22,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (예: `env: ...`)
 9. 캐시된 벤치마크 결과와 `pull_request` 이벤트를 다운로드합니다
    [GitHub Action `download-artifact`][action download artifact]를 사용하여.
-   (예: `uses: actions/download-artifact@v4`)
+   (예: `uses: actions/download-artifact@v8`)
 10. 필요한 데이터를 [중간 환경 변수][github intermediate environment variable]로 내보냅니다.
     헤드 브랜치는 [GitHub Actions `workflow_run` 이벤트][github actions workflow_run]에서 가져옵니다.
     풀 리퀘스트 번호는 첫 번째 워크플로우가 전달한 `pull_request` 이벤트에서 가져옵니다.

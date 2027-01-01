@@ -25,7 +25,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (например, `env: ...`)
 9. Скачайте кешированные результаты бенчмарков и событие `pull_request`
    с помощью [GitHub Action `download-artifact`][action download artifact].
-   (например, `uses: actions/download-artifact@v4`)
+   (например, `uses: actions/download-artifact@v8`)
 10. Экспортируйте необходимые данные как [промежуточные переменные среды][github intermediate environment variable].
     Ветка источника берется из [события `workflow_run` GitHub Actions][github actions workflow_run].
     Номер запроса на вытягивание берется из события `pull_request`, которое передал первый рабочий процесс,

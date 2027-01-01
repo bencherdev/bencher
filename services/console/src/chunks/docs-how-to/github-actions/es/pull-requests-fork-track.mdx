@@ -26,7 +26,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ej: `env: ...`)
 9. Descarga los resultados de pruebas almacenados en caché y el evento `pull_request`
    usando [la acción GitHub `download-artifact`][action download artifact].
-   (ej: `uses: actions/download-artifact@v4`)
+   (ej: `uses: actions/download-artifact@v8`)
 10. Exporta los datos necesarios como [variables de entorno intermedias][github intermediate environment variable].
     La rama head viene del [evento `workflow_run` de GitHub Actions][github actions workflow_run].
     El número de pull request viene del evento `pull_request` que pasó el primer flujo de trabajo,

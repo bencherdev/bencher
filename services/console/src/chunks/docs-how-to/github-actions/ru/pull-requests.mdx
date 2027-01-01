@@ -55,14 +55,14 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 9. Запустите бенчмарки и сохраните результаты в файл.
    (пример: `cargo bench > benchmark_results.txt`)
 10. Загрузите файл как артефакт.
-    (пример: `uses: actions/upload-artifact@v4`)
+    (пример: `uses: actions/upload-artifact@v7`)
 11. Создайте второй `job`, который отправляет результаты, когда первый завершится.
     (пример: `needs: run_pr_benchmarks`)
 12. Установите его разрешения на `write` для `id-token`, с помощью которого Bencher CLI выполняет вход, а также для `checks` и `pull-requests`.
     Это задание не должно запускать ваш код.
     (пример: `permissions: checks: write id-token: write pull-requests: write`)
 13. Скачайте артефакт.
-    (пример: `uses: actions/download-artifact@v4`)
+    (пример: `uses: actions/download-artifact@v8`)
 14. Установите Bencher CLI с использованием [GitHub Action][bencher cli github action].
     (пример: `uses: bencherdev/bencher@main`)
 15. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> CLI подкоманду

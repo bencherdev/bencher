@@ -55,14 +55,14 @@ Without an earlier result there, the GitHub Check passes with nothing compared.
 9. Run your benchmarks and save the results to a file.
    (ex: `cargo bench > benchmark_results.txt`)
 10. Upload the file as an artifact.
-    (ex: `uses: actions/upload-artifact@v4`)
+    (ex: `uses: actions/upload-artifact@v7`)
 11. Create a second `job` that sends the results, once the first one is done.
     (ex: `needs: run_pr_benchmarks`)
 12. Set its permissions to `write` for `id-token`, which signs the Bencher CLI in, and for `checks` and `pull-requests`.
     This job must not run your code.
     (ex: `permissions: checks: write id-token: write pull-requests: write`)
 13. Download the artifact.
-    (ex: `uses: actions/download-artifact@v4`)
+    (ex: `uses: actions/download-artifact@v8`)
 14. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
     (ex: `uses: bencherdev/bencher@main`)
 15. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand

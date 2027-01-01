@@ -26,7 +26,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ex: `env: ...`)
 9. Téléchargez les résultats de benchmark mis en cache et l'événement `pull_request`
    en utilisant [l'Action GitHub `download-artifact`][action download artifact].
-   (ex: `uses: actions/download-artifact@v4`)
+   (ex: `uses: actions/download-artifact@v8`)
 10. Exportez les données nécessaires en tant que [variables d'environnement intermédiaires][github intermediate environment variable].
     La branche head vient de [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
     Le numéro de la pull request vient de l'événement `pull_request` que le premier workflow a transmis,
