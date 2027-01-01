@@ -11,8 +11,13 @@ La clé de la variable doit être `BENCHER_API_KEY` et la valeur de la variable 
 Cochez la case `Mask variable`, et laissez `Protect variable` décochée :
 les pipelines de merge request de branches non protégées ne reçoivent pas de variable protégée.
 
+GitLab exécute le pipeline d'une merge request venant d'un fork dans le projet du fork, sans cette clé.
+Mais un membre de votre projet peut [démarrer un pipeline pour elle dans votre projet][gitlab parent project].
+Celui-ci exécute le `.gitlab-ci.yml` du fork avec vos variables : lisez donc d'abord les modifications du fork.
+
 [bencher init]: /fr/docs/reference/cli/init/
 [continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /fr/docs/guides/claim/#project-api-key
 
 [target branch]: #branche-cible

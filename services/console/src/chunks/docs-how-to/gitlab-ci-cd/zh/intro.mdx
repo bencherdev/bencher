@@ -5,8 +5,11 @@
 
 确保在继续之前已创建[项目 API 密钥][project api key]并将其设置为名为 `BENCHER_API_KEY` 的屏蔽变量！[`bencher init`][bencher init] 会创建项目，项目的 Set up Bencher 页面会为您创建此密钥。导航到 `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`。变量键应为 `BENCHER_API_KEY`，变量值应为您的项目 API 密钥。勾选 `Mask variable`，并保持 `Protect variable` 不勾选：来自未受保护分支的合并请求流水线不会收到受保护的变量。
 
+对于来自 fork 的合并请求，GitLab 会在该 fork 的项目中运行流水线，不带此密钥。但您项目的成员可以[在您的项目中为其启动流水线][gitlab parent project]。该流水线会使用您的变量运行该 fork 的 `.gitlab-ci.yml`，因此请先阅读该 fork 的更改。
+
 [bencher init]: /zh/docs/reference/cli/init/
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /zh/docs/guides/claim/#project-api-key
 
 [target branch]: #目标分支

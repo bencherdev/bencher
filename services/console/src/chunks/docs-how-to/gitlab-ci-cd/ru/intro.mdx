@@ -11,8 +11,13 @@
 Отметьте поле `Mask variable`, а `Protect variable` оставьте выключенным:
 конвейеры мерж-реквестов из незащищенных веток не получают защищенную переменную.
 
+GitLab запускает конвейер мерж-реквеста из форка в проекте форка, без этого ключа.
+Но участник вашего проекта может [запустить конвейер для него в вашем проекте][gitlab parent project].
+Такой конвейер выполняет `.gitlab-ci.yml` форка с вашими переменными, поэтому сначала прочитайте изменения форка.
+
 [bencher init]: /ru/docs/reference/cli/init/
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /ru/docs/guides/claim/#project-api-key
 
 [target branch]: #целевая-ветка

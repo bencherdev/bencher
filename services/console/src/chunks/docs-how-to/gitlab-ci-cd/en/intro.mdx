@@ -11,8 +11,13 @@ The variable key should be `BENCHER_API_KEY` and the variable value should be yo
 Check the `Mask variable` box, and leave `Protect variable` off:
 merge request pipelines from unprotected branches do not receive a protected variable.
 
+GitLab runs the pipeline of a merge request from a fork in the fork's own project, without this key.
+But a member of your project can [start a pipeline for it in your project][gitlab parent project].
+That one runs the fork's `.gitlab-ci.yml` with your variables, so read the fork's changes first.
+
 [bencher init]: /docs/reference/cli/init/
 [continuous benchmarking]: /docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /docs/guides/claim/#project-api-key
 
 [target branch]: #target-branch

@@ -304,8 +304,10 @@ Post it from a `post_mr_report` job in the `report` stage that has the same `if`
 and `when: always`, takes `report.html` from `benchmark_mr`
 through `dependencies:`, sets `GIT_STRATEGY: none` so it never checks out the MR,
 and runs in the `mr-report` environment with `action: prepare`. It exits early when
-`report.html` is missing or empty, and otherwise POSTs `report.html` as the note body
-to the merge request notes endpoint,
+`report.html` is missing or empty. It fails when `grep -q '^[[:space:]]*/' report.html` finds a line
+that starts with `/`, which GitLab would run as a quick action, such as `/close`. Bencher's
+own HTML has no such line. Otherwise it POSTs `report.html` as the note body to the merge request
+notes endpoint,
 `/api/v4/projects/<project id>/merge_requests/<MR iid>/notes` (`CI_PROJECT_ID` and
 `CI_MERGE_REQUEST_IID`, under `CI_API_V4_URL`), with a `PRIVATE-TOKEN` header
 carrying `GITLAB_ACCESS_TOKEN`, and fails the job on an HTTP error.

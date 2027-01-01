@@ -9,6 +9,7 @@
 - The workflows of the [GitHub Actions guide](/docs/guides/github-actions/), each harness page, and a Project's setup page now use `actions/upload-artifact@v7` and `actions/download-artifact@v8`, which run on Node.js 24. A workflow with `v4` of both still works, with a warning of GitHub's in each run
 - A coding agent that sets Bencher up now writes its workflows for an API key when the person makes one after the approval
 - The sample jobs for merge requests in the [GitLab CI/CD guide](/docs/guides/gitlab-ci-cd/) and for pull requests in the [Buildkite guide](/docs/guides/buildkite/) now leave out the default branch, so that its history in Bencher goes on when you open one from it into another branch, such as `release`. Add the same condition to your own job
+- The [GitLab CI/CD guide](/docs/guides/gitlab-ci-cd/) now says what GitLab runs for a merge request from a fork
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs

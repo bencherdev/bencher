@@ -5,8 +5,11 @@ Dependendo do seu caso de uso, você pode configurar [Benchmarking Contínuo][co
 
 Certifique-se de ter criado uma [chave de API de projeto][project api key] e defini-la como uma variável mascarada nomeada `BENCHER_API_KEY` antes de continuar! [`bencher init`][bencher init] cria o Projeto, e a página Set up Bencher dele cria esta chave para você. Navegue para `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`. A chave da variável deve ser `BENCHER_API_KEY` e o valor da variável deve ser a sua chave de API de projeto. Marque a caixa `Mask variable` e deixe `Protect variable` desmarcada: os pipelines de merge request de branches não protegidas não recebem uma variável protegida.
 
+O GitLab executa o pipeline de um merge request vindo de um fork no projeto do fork, sem esta chave. Mas um membro do seu projeto pode [iniciar um pipeline para ele no seu projeto][gitlab parent project]. Esse pipeline executa o `.gitlab-ci.yml` do fork com as suas variáveis, então leia antes as mudanças do fork.
+
 [bencher init]: /pt/docs/reference/cli/init/
 [continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
+[gitlab parent project]: https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#run-pipelines-in-the-parent-project
 [project api key]: /pt/docs/guides/claim/#project-api-key
 
 [target branch]: #branch-de-destino
