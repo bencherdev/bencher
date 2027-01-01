@@ -668,10 +668,11 @@ describe("a press", () => {
 		};
 		// The browser takes the focus from a button that is off a frame later.
 		const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
-		const refuse = async () => {
-			await wait();
-			throw new Error("down");
-		};
+		let fail = () => {};
+		const refuse = () =>
+			new Promise((_, reject) => {
+				fail = () => reject(new Error("down"));
+			});
 		vi.spyOn(away, "to").mockImplementation(() => {});
 		await open(NOT_LINKED, {
 			reads: { [URLS]: refuse },
@@ -680,6 +681,7 @@ describe("a press", () => {
 		for (const name of [INSTALL, CLOSE]) {
 			await enter(name);
 			await expect.poll(() => document.activeElement).toBe(document.body);
+			fail();
 			await expect.element(page.getByRole("alert")).toBeVisible();
 			await expect.element(button(name)).toHaveFocus();
 		}
