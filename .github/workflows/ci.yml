@@ -623,7 +623,7 @@ jobs:
       mold-version: "2.34.1"
     secrets:
       DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
-      DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+      DOCKER_HUB_RELEASE_TOKEN: ${{ secrets.DOCKER_HUB_RELEASE_TOKEN }}
 
   ci-success:
     # A draft runs only Lint and Cargo Test, so its result never reads as the full one once the pull request is ready.
