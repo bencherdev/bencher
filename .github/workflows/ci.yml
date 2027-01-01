@@ -558,7 +558,7 @@ jobs:
     permissions:
       contents: read
     needs: [changes, build_wasm]
-    if: ${{ !failure() && !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
+    if: ${{ !failure() && !cancelled() && needs.changes.result == 'success' && github.ref != 'refs/heads/cloud' }}
     uses: ./.github/workflows/build.yml
     with:
       mold-version: "2.34.1"

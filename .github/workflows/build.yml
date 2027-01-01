@@ -79,7 +79,7 @@ jobs:
   vitest:
     name: vitest
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     needs: build_wasm
     if: ${{ !failure() && !cancelled() }}
     steps:
@@ -110,6 +110,32 @@ jobs:
           # 1 for each core. Vitest keeps 1 core free unless told.
           VITEST_MAX_WORKERS: "4"
         run: npx vitest run
+      # The run above does not count.
+      - name: Measure an Interval of 50 and of 10 ms
+        working-directory: ./services/console
+        env:
+          BENCHER_SPEED_FACTOR: "8"
+          HEGEL_DERANDOMIZE: "true"
+          HEGEL_TEST_CASES: "100"
+          VITEST_MAX_WORKERS: "4"
+        run: |
+          set -o pipefail
+          failed=0
+          # 20 only if another one makes trouble
+          for interval in 50 10 10 50 20; do
+            [ "$interval" != 20 ] || [ "$failed" = 1 ] || continue
+            sed -i -E "s/interval: [0-9]+ \}/interval: $interval }/" vitest.config.ts
+            grep -qF "interval: $interval }" vitest.config.ts
+            # As in a fresh checkout: with the times of an earlier run, Vitest starts the slowest files first.
+            rm -rf node_modules/.vite
+            npx vitest run 2>&1 | tee "$RUNNER_TEMP/run.log" || failed=1
+            summary="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/run.log" | grep -E '^ *(Test Files|Tests|Errors|Duration|FAIL) ' | sort -u || true)"
+            printf 'MEASURE interval %s\n%s\n' "$interval" "$summary" | tee -a "$RUNNER_TEMP/measured.log"
+          done
+          git checkout vitest.config.ts
+          echo "All runs:"
+          cat "$RUNNER_TEMP/measured.log"
+          exit "$failed"
       - name: Build MCP App
         working-directory: ./services/console
         run: npm run mcp
