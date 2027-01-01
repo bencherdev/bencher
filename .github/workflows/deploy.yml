@@ -78,7 +78,8 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --config fly/fly.dev.toml --wait-timeout 300
 
-  # The console deploys beside this test: a failure here turns the run red, but holds nothing back.
+  # The console deploys beside this test: a failure here turns the run red, but holds back no deploy to dev.
+  # A deploy to Bencher Cloud needs this test to have passed (Fetch Devel Builds in `ci.yml`).
   smoke_test_api_fly_dev:
     name: Smoke Test API on Fly.io Dev
     if: ${{ inputs.deploy-dev }}
