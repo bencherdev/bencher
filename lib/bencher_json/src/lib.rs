@@ -73,7 +73,7 @@ pub use oauth::{
     },
     client::{JsonOAuthClientMetadata, OAuthClientMetadata, OAuthClientMetadataError},
     setup::{
-        JsonSetupCheckout, JsonSetupChoice, JsonSetupGitHub, JsonSetupOptions,
+        JsonSetupCheckout, JsonSetupChoice, JsonSetupGitHub, JsonSetupNext, JsonSetupOptions,
         JsonSetupOrganization, JsonSetupProject, JsonSetupProposal, JsonSetupRemote,
         JsonSetupRepository, RepositoryVisibility, SetupMatch, SetupPrivate, SetupRefusalReason,
         SetupTarget, SetupTargetError,

@@ -817,7 +817,10 @@ async fn a_finished_setup_ends_the_choice_of_an_earlier_checkout() {
         let finished = world.propose(&proposal).await;
         world.press(finished, user, &made, false);
         world.redeem(finished, &widgets);
-        assert_eq!(&world.options(&proposal).await["selected"], selected);
+        let options = world.options(&proposal).await;
+        assert_eq!(&options["selected"], selected);
+        // The choice of another request has not been approved on this one
+        assert_eq!(options["next"], Value::Null);
     }
     // As long as the payment can still come
     world.harness.advance(3 * DAY);
@@ -826,6 +829,15 @@ async fn a_finished_setup_ends_the_choice_of_an_earlier_checkout() {
     // A checkout after that is one to go on with
     world.press(world.propose(&proposal).await, ada, &choice, true);
     assert_eq!(world.options(&proposal).await["selected"], choice);
+
+    // Also in place of a choice that is gone, and then nothing says what follows the approved one
+    let gone = world.project(&org, "Gone").await;
+    let uuid = world.propose(&proposal).await;
+    world.press(uuid, ada, &existing(WIDGETS, &gone), false);
+    world.delete(&gone);
+    let options = world.view(uuid, ada).await.json::<Value>().await.unwrap();
+    assert_eq!(options["selected"], choice);
+    assert_eq!(options["next"], Value::Null, "{options}");
 }
 
 // Kills a new project with another name than the page can take: the one that the command names, or

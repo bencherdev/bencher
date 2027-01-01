@@ -31,6 +31,8 @@ const SECOND = 1_000;
 const Held = (props: {
 	authorization: JsonOAuthAuthorization | undefined;
 	repository: string | undefined;
+	/** The steps that come after this one. */
+	steps: string[];
 	/** The code that this browser has. The server keeps none, so a page that loads again has none. */
 	code: string | undefined;
 	/** When that code ends, if the page has read it since. */
@@ -244,7 +246,7 @@ const Held = (props: {
 							<span class="su-state">Waiting for the code</span>
 						</span>
 					</li>
-					<For each={NEXT_STEPS}>
+					<For each={props.steps}>
 						{(name) => (
 							<li class="su-step" data-state="todo">
 								<span class="su-mark" data-state="todo" />
@@ -314,8 +316,6 @@ const Held = (props: {
 };
 
 export default Held;
-
-const NEXT_STEPS = ["Repository linked", "Baseline", "Pull request", "Checked"];
 
 const clockOf = (seconds: number) =>
 	`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

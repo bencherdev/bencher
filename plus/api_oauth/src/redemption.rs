@@ -216,7 +216,7 @@ impl Redemption {
             directory: proposal.directory.clone(),
             agent: proposal.agent.clone(),
             user_id: query_user.id,
-            grant_id: query_grant.id,
+            grant_id: Some(query_grant.id),
         };
         QueryProjectSetup::approve(conn, host, issuer, project_id, approval, before, now)?;
         QueryOAuthSetup::redeem(conn, query_setup.authorization, project_id, now)?.map_err(

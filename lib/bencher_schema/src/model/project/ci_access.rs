@@ -509,13 +509,30 @@ impl QueryCiAccess {
         github: GitHubLinking,
         now: DateTime,
     ) -> Result<JsonSetupCi, HttpError> {
-        let failed = |e| {
-            let message =
-                format!("Failed to query the CI access of project with ID ({project_id})");
-            issue_error(&message, &message, e)
-        };
-        let newest = Self::newest(conn, project_id).map_err(failed)?;
-        let link = QueryLinkedRepository::get(conn, project_id).map_err(failed)?;
+        QueryProjectSetup::find(conn, project_id)
+            .and_then(|setup| {
+                let setup = setup.as_ref();
+                Self::of_setup(conn, project_id, setup, repository, issuer, github, now)
+            })
+            .map_err(|e| {
+                let message =
+                    format!("Failed to query the CI access of project with ID ({project_id})");
+                issue_error(&message, &message, e)
+            })
+    }
+
+    /// [`Self::setup`], for a caller that has the project's setup, or the one that it will have.
+    pub(super) fn of_setup(
+        conn: &mut DbConnection,
+        project_id: ProjectId,
+        setup: Option<&QueryProjectSetup>,
+        repository: Option<&SetupRepository>,
+        issuer: Option<&GitHubActionsIssuer>,
+        github: GitHubLinking,
+        now: DateTime,
+    ) -> QueryResult<JsonSetupCi> {
+        let newest = Self::newest(conn, project_id)?;
+        let link = QueryLinkedRepository::get(conn, project_id)?;
 
         let live = newest.as_ref().filter(|access| access.is_live(now));
         let is_own_link = link.as_ref().is_some_and(|link| {
@@ -527,9 +544,7 @@ impl QueryCiAccess {
         };
         // An access that ended says something of its own repository alone.
         let own_newest = newest.as_ref().filter(|access| is_own_access(access));
-        let setup = QueryProjectSetup::find(conn, project_id).map_err(failed)?;
         let renamed = setup
-            .as_ref()
             .zip(own_newest)
             .and_then(|(setup, access)| setup.renamed(access, now));
         let is_suspended = link
@@ -683,9 +698,9 @@ pub enum HeldBy {
     Access,
 }
 
-/// The rows that tie a project to a repository.
+/// The rows that tie a project to a repository. A project that is not there yet has none.
 #[cfg(feature = "plus")]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CiHolds {
     link: Option<QueryLinkedRepository>,
     /// The access that has not ended, which may have run out unused.
@@ -724,9 +739,23 @@ impl CiHolds {
             .map(|access| held(HeldBy::Access, &access.full_name))
     }
 
-    /// Whether an approval of the repository gives it access to the project, beside what `read` says
-    /// that GitHub shows to anyone. It asks the GitHub App nothing, so the link counts by the name
-    /// that it has in the database.
+    /// The repository that a person approves for the project, if the server can tell which one it is, by
+    /// the project's link and by what `read` says that GitHub shows to anyone. It asks the GitHub App
+    /// nothing, so the link counts by the name that it has in the database.
+    pub fn repository(
+        &self,
+        context: &ApiContext,
+        approved: &JsonNewCiAccess,
+        read: Option<&GitHubRepositoryRead>,
+    ) -> Option<GitHubRepositoryId> {
+        let link = self
+            .link
+            .as_ref()
+            .filter(|link| context.github_app.is_some() && link.is_connected());
+        CiGrant::repository(approved, link, read)
+    }
+
+    /// Whether an approval of [`Self::repository`] gives it access to the project.
     pub fn allow(
         &self,
         context: &ApiContext,
@@ -735,11 +764,7 @@ impl CiHolds {
         read: Option<&GitHubRepositoryRead>,
         now: DateTime,
     ) -> bool {
-        let link = self
-            .link
-            .as_ref()
-            .filter(|link| context.github_app.is_some() && link.is_connected());
-        CiGrant::repository(approved, link, read)
+        self.repository(context, approved, read)
             .is_some_and(|repository_id| self.by_other(issuer, repository_id, now).is_none())
     }
 }

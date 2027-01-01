@@ -8,10 +8,10 @@ use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_github_client::{GitHubHost, GitHubRepositoryRead};
 use bencher_json::{
     DateTime, GitHubActionsIssuer, GitHubRepositoryId, GitHubRepositoryName, JsonSetupChoice,
-    JsonSetupOptions, JsonSetupOrganization, JsonSetupProject, JsonSetupProposal, JsonSetupRemote,
-    JsonSetupRepository, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel, ProjectResourceId,
-    ProjectUuid, RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId, ResourceName,
-    SetupMatch, SetupPrivate, UserUuid,
+    JsonSetupNext, JsonSetupOptions, JsonSetupOrganization, JsonSetupProject, JsonSetupProposal,
+    JsonSetupRemote, JsonSetupRepository, OAuthAuthorizationUuid, OrganizationUuid, PlanLevel,
+    ProjectResourceId, ProjectUuid, RepositoryKey, RepositoryUrl, RepositoryVisibility, ResourceId,
+    ResourceName, SetupMatch, SetupPrivate, UserUuid,
     project::{Visibility, ci::JsonNewCiAccess},
 };
 use bencher_rbac::organization;
@@ -29,8 +29,10 @@ use bencher_schema::{
             ProjectId, QueryProject,
             ci_access::{CiGrant, CiHolds, QueryCiAccess},
             project_setup::{
-                ManagedProjects, ProjectRepository, github_name, github_url, read_repository,
+                ApprovedRepository, ManagedProjects, ProjectRepository, SetupApproval, github_name,
+                github_url, read_repository,
             },
+            setup_steps::SetupStepsReader,
         },
         stored_json::StoredJson,
         user::{
@@ -50,11 +52,13 @@ use futures_concurrency::future::{Join as _, TryJoin as _};
 use crate::{
     authorization::{NOT_FOUND, OAuthAuthorizationParams, with_setup},
     checkout::{Checkout, offered, sessions},
+    judge::{SetupPlace, judge},
 };
 
 const NEEDS_A_SESSION: &str =
     "Only a browser session can see what a setup can be for. Sign in to see it.";
 const PROJECT: &str = "Failed to view a project that a setup names";
+const HOLDS: &str = "Failed to view what holds the CI access of a project";
 /// The git remote that leads to the repository that a fork is of.
 const UPSTREAM: &str = "upstream";
 
@@ -123,6 +127,7 @@ async fn get_inner(
             no_access: Vec::new(),
             new_name: proposal.name.clone(),
             selected: nothing(None),
+            next: None,
             checkout: offered(checkouts, authorization),
             plans,
         });
@@ -167,25 +172,22 @@ async fn get_inner(
     let checkouts = Checkout::list(sessions, &organizations);
 
     let new_name = new_name(proposal, &matches);
-    let selected = if let Some(choice) = chosen {
-        choice
-    } else {
-        let repository = repositories.first();
-        let nothing = nothing(repository.map(|repository| repository.remote.repository.clone()));
-        match matches.selected {
-            Selected::Existing(project) => JsonSetupChoice {
-                project: Some(project),
-                ..nothing
-            },
-            Selected::New => {
-                let is_public = repository.is_some_and(|repository| {
-                    repository.visibility() == RepositoryVisibility::Public
-                });
-                new_project(nothing, new_name.clone(), &organizations, is_public)
-            },
-            Selected::Nothing => nothing,
-        }
+    let selected = chosen.unwrap_or_else(|| {
+        first_choice(
+            repositories.first(),
+            &matches.selected,
+            &new_name,
+            &organizations,
+        )
+    });
+    let forecast = Forecast {
+        context,
+        auth_user,
+        query_setup: &query_setup,
+        access,
+        now,
     };
+    let next = forecast.next(auth_conn!(context), &repositories)?;
     Ok(JsonSetupOptions {
         repositories: repositories
             .into_iter()
@@ -196,6 +198,7 @@ async fn get_inner(
         no_access: matches.no_access,
         new_name,
         selected,
+        next,
         checkout: offered(checkouts, authorization),
         plans,
     })
@@ -218,6 +221,28 @@ fn stored_checkouts(
         .into_iter()
         .chain(others)
         .collect())
+}
+
+/// What is selected for the first `repository` when the reader has chosen nothing yet.
+fn first_choice(
+    repository: Option<&Repository>,
+    selected: &Selected,
+    new_name: &ResourceName,
+    organizations: &[JsonSetupOrganization],
+) -> JsonSetupChoice {
+    let nothing = nothing(repository.map(|repository| repository.remote.repository.clone()));
+    match selected {
+        Selected::Existing(project) => JsonSetupChoice {
+            project: Some(*project),
+            ..nothing
+        },
+        Selected::New => {
+            let is_public = repository
+                .is_some_and(|repository| repository.visibility() == RepositoryVisibility::Public);
+            new_project(nothing, new_name.clone(), organizations, is_public)
+        },
+        Selected::Nothing => nothing,
+    }
 }
 
 /// The choice of `repository`, with no project.
@@ -586,6 +611,26 @@ impl Repository {
         })
     }
 
+    /// What the exchange says of this repository, whose ID is `known` if the server can tell it.
+    fn to_approved(
+        &self,
+        host: &GitHubHost,
+        known: Option<GitHubRepositoryId>,
+    ) -> ApprovedRepository {
+        let Self { remote, name, read } = self;
+        let claimed = remote.github.as_ref().filter(|_| name.is_some());
+        let newest = read.as_ref().filter(|_| known.is_some());
+        let newest = newest.and_then(|read| github_url(host, &read.full_name));
+        ApprovedRepository {
+            approved: remote.repository.key(),
+            is_answered: newest.is_some(),
+            url: newest.unwrap_or_else(|| remote.repository.clone()),
+            id: known.or(claimed.map(|github| github.id)),
+            owner_id: None,
+            push: claimed.and_then(|github| github.push),
+        }
+    }
+
     fn into_json(self, access: ServerAccess<'_>) -> JsonSetupRepository {
         let is_given = access.is_given
             && self.to_approval().is_some_and(|approved| {
@@ -669,6 +714,91 @@ impl ServerAccess<'_> {
             .iter()
             .any(|remote| github_name(host, &remote.repository).is_some());
         Ok(is_on_github && CiGrant::usable_issuer(context, now).await?.is_ok())
+    }
+}
+
+/// What the exchange of an approval's code would do now.
+struct Forecast<'f> {
+    context: &'f ApiContext,
+    auth_user: &'f AuthUser,
+    query_setup: &'f QueryOAuthSetup,
+    access: ServerAccess<'f>,
+    now: DateTime,
+}
+
+impl Forecast<'_> {
+    /// What comes once the code of the setup that the reader chose is used, if the exchange would take
+    /// it. It asks the GitHub App nothing, it expects that GitHub answers at the exchange, and the
+    /// exchange judges again.
+    fn next(
+        &self,
+        conn: &mut DbConnection,
+        repositories: &[Repository],
+    ) -> Result<Option<JsonSetupNext>, HttpError> {
+        let Self {
+            context,
+            auth_user,
+            query_setup,
+            access,
+            now,
+        } = *self;
+        let Some(StoredJson(chosen)) = &query_setup.choice else {
+            return Ok(None);
+        };
+        let listed = chosen.repository.as_ref().map(|chosen| {
+            let is_chosen = |repository: &&Repository| repository.remote.repository == *chosen;
+            repositories.iter().find(is_chosen)
+        });
+        if matches!(listed, Some(None)) {
+            return Ok(None);
+        }
+        let repository = listed.flatten();
+        let reader = auth_user.without_admin(conn)?;
+        let organization = chosen.organization;
+        let place = judge(conn, context, &reader, query_setup, chosen, organization)?;
+        let query_project = match place {
+            Ok(SetupPlace::Existing(query_project)) => Some(query_project),
+            Ok(SetupPlace::New { .. }) => None,
+            Err(_) => return Ok(None),
+        };
+        let holds = if let Some(query_project) = &query_project {
+            CiHolds::read(conn, query_project.id).map_err(failed(HOLDS))?
+        } else {
+            CiHolds::default()
+        };
+
+        let issuer = access.issuer.filter(|_| access.is_given);
+        let approved = repository.zip(issuer).and_then(|(repository, issuer)| {
+            let approved = repository.to_approval()?;
+            let read = repository.read.as_ref();
+            let known = holds.repository(context, &approved, read)?;
+            Some((known, holds.allow(context, issuer, &approved, read, now)))
+        });
+        let (known, is_given) = approved.unzip();
+        let host = context.github_actions.host();
+        let approval = SetupApproval {
+            repository: repository.map(|repository| repository.to_approved(host, known)),
+            default_branch: None,
+            directory: None,
+            agent: None,
+            user_id: reader.user.id,
+            grant_id: None,
+        };
+        let steps = SetupStepsReader {
+            github: &context.github_actions,
+            issuer: access.issuer,
+            linking: context.github_linking(conn)?,
+            manages: true,
+            now,
+        };
+        steps
+            .after(
+                conn,
+                query_project.as_ref(),
+                approval,
+                is_given == Some(true),
+            )
+            .map(Some)
     }
 }
 
@@ -844,9 +974,7 @@ fn ci_repositories(
     let Some(issuer) = access.issuer.filter(|_| access.is_given) else {
         return Ok(Vec::new());
     };
-    let holds = CiHolds::read(conn, project_id).map_err(failed(
-        "Failed to view what holds the CI access of a project",
-    ))?;
+    let holds = CiHolds::read(conn, project_id).map_err(failed(HOLDS))?;
     Ok(repositories
         .iter()
         .filter(|repository| {

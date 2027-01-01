@@ -358,10 +358,6 @@ impl QueryProjectSetup {
 
     /// Record an approval of the project. `before` is the setup from before the first write of the
     /// approval.
-    ///
-    /// The setup never contradicts what holds the project: if another repository does, the setup
-    /// keeps its own, and the approved one waits. An approval with no repository says nothing of the
-    /// one that the setup has.
     pub fn approve(
         conn: &mut DbConnection,
         host: &GitHubHost,
@@ -371,6 +367,25 @@ impl QueryProjectSetup {
         before: Option<SetupBefore>,
         now: DateTime,
     ) -> QueryResult<()> {
+        Self::approved(conn, host, issuer, project_id, approval, before, now)?
+            .replace(conn)
+            .map(drop)
+    }
+
+    /// The setup as an approval of the project leaves it.
+    ///
+    /// The setup never contradicts what holds the project: if another repository does, the setup
+    /// keeps its own, and the approved one waits. An approval with no repository says nothing of the
+    /// one that the setup has.
+    pub(super) fn approved(
+        conn: &mut DbConnection,
+        host: &GitHubHost,
+        issuer: &GitHubActionsIssuer,
+        project_id: ProjectId,
+        approval: SetupApproval,
+        before: Option<SetupBefore>,
+        now: DateTime,
+    ) -> QueryResult<Self> {
         let SetupApproval {
             repository,
             default_branch,
@@ -399,7 +414,7 @@ impl QueryProjectSetup {
             push: None,
             agent,
             user_id,
-            grant_id: Some(grant_id),
+            grant_id,
             wanted: None,
             install_requested: None,
             installed: None,
@@ -408,7 +423,7 @@ impl QueryProjectSetup {
             progress: SetupProgress::next(progress, is_own.unwrap_or(true), now).reopened(),
             modified: now,
         };
-        let setup = match (repository, other) {
+        Ok(match (repository, other) {
             (Some(repository), None) => {
                 // What GitHub said of the app is of the repository that did not wait
                 let (install_requested, installed) = existing
@@ -469,8 +484,7 @@ impl QueryProjectSetup {
                     }
                 }
             },
-        };
-        setup.replace(conn).map(drop)
+        })
     }
 
     /// Record that GitHub asked an administrator to approve the GitHub App, on a trip that `started`
@@ -1486,7 +1500,8 @@ pub struct SetupApproval {
     pub directory: Option<SetupDirectory>,
     pub agent: Option<SetupAgent>,
     pub user_id: UserId,
-    pub grant_id: OAuthGrantId,
+    /// None before the exchange of the approval's code.
+    pub grant_id: Option<OAuthGrantId>,
 }
 
 /// The repository that a person approved.
@@ -2569,7 +2584,7 @@ mod tests {
                 directory: None,
                 agent: None,
                 user_id,
-                grant_id: create_grant(&mut conn, user_id),
+                grant_id: Some(create_grant(&mut conn, user_id)),
             };
             QueryProjectSetup::approve(
                 &mut conn,
@@ -2672,7 +2687,7 @@ mod tests {
             directory: None,
             agent: None,
             user_id,
-            grant_id: create_grant(&mut conn, user_id),
+            grant_id: Some(create_grant(&mut conn, user_id)),
         };
         let now = days(2);
         let host = GitHubHost::default();

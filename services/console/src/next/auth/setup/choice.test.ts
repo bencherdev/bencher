@@ -4,6 +4,8 @@ import {
 	RepositoryVisibility,
 	SetupMatch,
 	SetupPrivate,
+	SetupProvider,
+	type SetupStepName,
 	Visibility,
 } from "../../../types/bencher";
 import { BARE_METAL_RATE } from "../../organization/billing";
@@ -23,6 +25,7 @@ import {
 	repositoryLine,
 	repositoryName,
 	selectionOf,
+	stepsAfter,
 } from "./choice";
 import {
 	ACME,
@@ -550,6 +553,43 @@ describe("the project's row", () => {
 		expect(several(projectOf(), { ...gateway, organization: ADA })).toBe(
 			"2 projects",
 		);
+	});
+});
+
+describe("the steps after the approval", () => {
+	// Kills a step by another name than the setup page has, one that is lost or that the
+	// page adds by itself, and one of a later server that shows as nothing.
+	test("they are those that the server says", () => {
+		const of = (provider: SetupProvider, steps: string[]) =>
+			stepsAfter(
+				optionsOf({ next: { provider, steps: steps as SetupStepName[] } }),
+			);
+		const all = [
+			"key",
+			"ci_access",
+			"repository_linked",
+			"baseline",
+			"pull_request",
+			"checked",
+		];
+		expect(of(SetupProvider.GitHub, all)).toEqual([
+			"Key",
+			"CI access",
+			"Repository linked",
+			"Baseline",
+			"Pull request",
+			"Checked",
+		]);
+		const few = ["baseline", "later", "pull_request"];
+		expect(of(SetupProvider.GitLab, few)).toEqual([
+			"Baseline",
+			"Merge request",
+		]);
+		expect(stepsAfter(optionsOf())).toEqual([
+			"Baseline",
+			"Pull request",
+			"Checked",
+		]);
 	});
 });
 
