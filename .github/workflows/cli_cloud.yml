@@ -17,6 +17,8 @@ jobs:
       matrix:
         os: [ubuntu-22.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
+    # The Bencher CLI tries a failed request again for up to 24 minutes.
+    timeout-minutes: 30
     steps:
       - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
       - name: Run Bencher CLI
@@ -29,6 +31,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Unix CLI Download Install Script
         if: matrix.os != 'windows-2022'

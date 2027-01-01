@@ -51,6 +51,7 @@ jobs:
             platform: linux/arm64
             suffix: arm64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,6 +118,7 @@ jobs:
     # Fork builds do not push per-arch images, so there is nothing to assemble.
     if: ${{ !inputs.is-fork }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -146,6 +148,7 @@ jobs:
             platform: linux/arm64
             suffix: arm64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,6 +204,7 @@ jobs:
     # Fork builds do not push per-arch images, so there is nothing to assemble.
     if: ${{ !inputs.is-fork }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -230,6 +234,7 @@ jobs:
             platform: linux/arm64
             suffix: arm64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,6 +290,7 @@ jobs:
     # Fork builds do not push per-arch images, so there is nothing to assemble.
     if: ${{ !inputs.is-fork }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

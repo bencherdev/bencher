@@ -223,3 +223,8 @@ The sums are in `docker/checksums`, one file for each tool (`services/otel-colle
 ## CI Path Filters
 
 When adding a new crate or changing crate dependencies, update the path filters in `.github/workflows/ci.yml` (`changes` job) for any affected filter (`rust`, `cli`, `runner`, `console`, `action`, `docker`, `nix`).
+
+## CI Time Limits
+
+Give each new job `timeout-minutes`: at least 2 times its longest good run, rounded up to 5 minutes, and never under 10. Without it, GitHub ends a job that hangs only after 6 hours. The time that a job waits for a machine does not count.
+The jobs that deploy to production, publish a release or a runner, or push `cloud` have no limit, because an end halfway leaves the work half done.

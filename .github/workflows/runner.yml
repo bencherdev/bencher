@@ -21,6 +21,7 @@ jobs:
   test_runner_scenarios:
     name: Test Runner Scenarios
     runs-on: ubuntu-22.04
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,9 +32,7 @@ jobs:
           mold-version: ${{ inputs.mold-version }}
           cache-key: test-runner-scenarios
       - name: Install musl toolchain
-        run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
-          rustup target add x86_64-unknown-linux-musl
+        uses: ./.github/actions/setup-musl
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -84,6 +83,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             init-target: aarch64-unknown-linux-musl
     runs-on: ubuntu-22.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
