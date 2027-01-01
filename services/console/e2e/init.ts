@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { send } from "./api";
 import { expect, seed } from "./fixtures";
 
 /** The verifier that the CLI keeps, and the challenge that it sends. */
@@ -67,3 +68,54 @@ export const codeOn = async (page: Page) => {
 		)?.[0] ?? ""
 	);
 };
+
+/** Set a project up as the signed in reader of `page`, whose setup has no key yet, and its slug. */
+export const setUpProject = async (page: Page, request: APIRequestContext) => {
+	const uuid = await setUp(page, `${seed.console_url}${CODE_PAGE}`);
+	await page.getByRole("button", { name: "Approve", exact: true }).click();
+	await redeem(request, await codeOn(page));
+	await page.goto(`/console/setup?request=${uuid}`);
+	await expect(page).toHaveURL(/\/console\/projects\/[^/]+\/setup$/);
+	return new URL(page.url()).pathname.split("/")[3] ?? "";
+};
+
+/** Send a run of the setup's CI, of a pull request when it has a `number`. */
+export const postRun = (
+	request: APIRequestContext,
+	project: string,
+	key: string,
+	{ hash, latency, number }: { hash: string; latency: number; number?: number },
+) =>
+	send(request, "POST", "/v0/run", key, {
+		project,
+		branch: number === undefined ? "main" : "bencher",
+		testbed: "ubuntu-latest",
+		hash: hash.padEnd(40, "0"),
+		start_time: seed.now,
+		end_time: seed.now,
+		results: [
+			JSON.stringify({
+				"parse/large": [{ measures: { latency: { value: latency } } }],
+			}),
+		],
+		settings: { adapter: "json" },
+		...(number === undefined
+			? {}
+			: {
+					context: { "bencher.dev/v0/ci/pull_request": String(number) },
+					start_point: { branch: "main", reset: true },
+					thresholds: {
+						models: [
+							{
+								measure: "latency",
+								metric: "value",
+								model: {
+									test: "percentage",
+									max_sample_size: 1,
+									upper_boundary: 0.05,
+								},
+							},
+						],
+					},
+				}),
+	});

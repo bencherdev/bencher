@@ -15,26 +15,31 @@ import {
 import type {
 	JsonConsoleProject,
 	JsonGitHubLinkUrls,
-	JsonNewCiAccess,
 	JsonProjectKeyCreated,
-	JsonUpdateProjectSetup,
 } from "../../types/bencher";
 import { ORGANIZATIONS_PATH, connectionsPath } from "../paths";
 import { useProject } from "../project";
+import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
 import { relativeTime } from "../reports/format";
 import type { Revoke } from "../settings/KeyList";
 import type { KeyRow } from "../settings/keys";
-import { answerFor, compareAnswer, keepAnswer } from "./answer";
+import { answerFor, compareAnswer } from "./answer";
 import Block from "./Block";
+import { createServerClock } from "./clock";
 import { failureOf } from "./failure";
 import type FirstResult from "./FirstResult";
 import FirstRun from "./FirstRun";
 import Invite from "./Invite";
 import Key from "./Key";
 import LazyHand from "./LazyHand";
-import { away, startTrip, takeLeft } from "./left";
 import Page, { ReadOnly, Wait } from "./Page";
+import {
+	closeSetup,
+	grantAccess,
+	leaveForGitHub,
+	repositoryOf,
+} from "./presses";
 import {
 	type Server,
 	detachPrompt,
@@ -52,6 +57,7 @@ import {
 import { isKeyReplaced, isReplacedKeyOpen } from "./replaced";
 import {
 	type Press,
+	docsOf,
 	failureOfSteps,
 	isKeyLeft,
 	isRunning,
@@ -64,8 +70,6 @@ import {
 import Steps, { Tag } from "./Steps";
 import Tabs, { type Way } from "./Tabs";
 import Unread from "./Unread";
-
-const SECOND = 1_000;
 
 /** A setup that somebody approved: how far it has come, and what it needs now. */
 const After = (props: {
@@ -99,14 +103,10 @@ const After = (props: {
 	const acts = () => manage() && props.setup.closed === undefined;
 	let heading: HTMLHeadingElement | undefined;
 
-	// Each age counts from the server's time, so a wrong clock of the browser shows nothing wrong.
-	// Once a read failed, nobody knows what came since, so each stays as the last answer had it.
-	const [tick, setTick] = createSignal(Date.now());
-	const clock = setInterval(() => setTick(Date.now()), SECOND);
-	onCleanup(() => clearInterval(clock));
-	const now = () =>
-		Date.parse(props.setup.now) +
-		(props.unread ? 0 : Math.max(0, tick() - props.at));
+	const now = createServerClock(
+		() => ({ now: props.setup.now, at: props.at }),
+		() => props.unread !== undefined,
+	);
 	const ago = (time: string) => relativeTime(Date.parse(time), now());
 
 	/** The key that this page made, which nothing else has, and when. */
@@ -253,27 +253,21 @@ const After = (props: {
 			void forgetKeys();
 		});
 	};
-	const repository = () =>
-		props.setup.ci.repository ?? ownName(props.setup) ?? "";
 	const grant = () =>
-		press(`Bencher did not give ${repository()} CI access`, () => {
-			const access: JsonNewCiAccess = { repository: repository() };
-			return api.send("PUT", `${projectPath(slug)}/ci`, access);
-		});
+		press(`Bencher did not give ${repositoryOf(props.setup)} CI access`, () =>
+			grantAccess(api, slug, props.setup),
+		);
 	const leave = (to: keyof JsonGitHubLinkUrls) =>
-		press("Bencher did not start the link", async () => {
-			const url = await startTrip(api, slug, to);
-			if (isLeft) {
-				takeLeft();
-				return;
-			}
-			keepAnswer(slug, undefined);
-			away.to(url);
-		});
+		press("Bencher did not start the link", () =>
+			leaveForGitHub(api, slug, to, () => isLeft),
+		);
 	const reopen = () =>
-		press("Bencher did not reopen the setup", () => {
-			const update: JsonUpdateProjectSetup = { closed: false };
-			return api.send("PATCH", setupPath(slug), update);
+		press("Bencher did not reopen the setup", async () => {
+			await closeSetup(api, slug, false);
+			// Runs has the steps again.
+			void client.invalidateQueries({
+				queryKey: consoleProjectQuery(api, slug).queryKey,
+			});
 		});
 	const PRESSES: Record<Press, (button: HTMLButtonElement) => Promise<void>> = {
 		key: makeKey,
@@ -500,9 +494,3 @@ const After = (props: {
 };
 
 export default After;
-
-/** The page of an error's code. A run with no results has none: its filter, its output, or its adapter is wrong. */
-const docsOf = (code: string | undefined) =>
-	code === undefined
-		? "/docs/concepts/adapters/"
-		: `/docs/reference/errors/${encodeURIComponent(code)}/`;

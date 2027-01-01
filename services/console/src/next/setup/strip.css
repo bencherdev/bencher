@@ -1,0 +1,200 @@
+/* The steps above the runs. The whole row opens the setup page, and its action and its close stand beside that link. */
+.su-strip {
+	display: flex;
+	align-items: center;
+	height: 68px;
+	padding-right: 8px;
+}
+
+.su-strip > .ui-skeleton {
+	height: 100%;
+}
+
+.su-strip > .ui-banner {
+	flex: 1;
+	margin: 0 8px;
+}
+
+.su-strip-link {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	min-width: 0;
+	height: 100%;
+	padding-left: 6px;
+	border-radius: var(--radius-container);
+	color: var(--color-text-primary);
+}
+
+.su-strip-link:hover {
+	background: var(--color-overlay-hover);
+	text-decoration: none;
+}
+
+.su-strip-link > ol {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.su-open {
+	flex: none;
+	margin: 0 12px;
+	color: var(--color-text-muted);
+	transform: rotate(-90deg);
+}
+
+.su-cell,
+.su-strip-now {
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	align-content: center;
+	align-items: center;
+	column-gap: 10px;
+	min-width: 0;
+}
+
+.su-cell {
+	flex: 1 1 0;
+	padding: 0 12px;
+}
+
+.su-cell + .su-cell {
+	border-left: var(--border-width) solid var(--color-border);
+}
+
+.su-strip .su-mark {
+	grid-row: 1 / 3;
+}
+
+.su-strip b,
+.su-strip small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.su-strip small {
+	color: var(--color-text-muted);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+/* The action keeps its place while there is none. */
+.su-strip-act {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	width: 176px;
+	height: 40px;
+	padding-left: 8px;
+	border-left: var(--border-width) solid var(--color-border);
+}
+
+.su-strip-short {
+	display: none;
+}
+
+.su-strip-now {
+	grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+
+.su-strip-now > .muted {
+	grid-area: 1 / 3 / 3 / 4;
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+
+.su-strip-marks {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* Below the width of 6 steps with their longest words, the row has the current step and the marks of all. */
+@media (max-width: 1279px) {
+	.su-strip-link > ol {
+		display: none;
+	}
+
+	.su-strip-short {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: space-between;
+		gap: 24px;
+		min-width: 0;
+		padding: 0 12px;
+	}
+}
+
+/* On a phone the row has 2 lines in every state: the current step, and the marks of all beside the action. */
+@media (max-width: 767px) {
+	.su-strip {
+		position: relative;
+		height: 112px;
+		padding: 0;
+	}
+
+	.su-strip-link {
+		align-items: stretch;
+		padding: 0;
+	}
+
+	.su-open {
+		position: absolute;
+		top: 21px;
+		right: 48px;
+		margin: 0;
+	}
+
+	.su-strip-short {
+		display: grid;
+		grid-template-rows: 56px 48px;
+		align-items: stretch;
+		gap: 0;
+	}
+
+	.su-strip-now {
+		padding-right: 58px;
+	}
+
+	.su-strip > .ui-button {
+		position: absolute;
+		top: 6px;
+		right: 2px;
+	}
+
+	.su-strip-act {
+		position: absolute;
+		right: 10px;
+		bottom: 10px;
+		width: auto;
+		height: auto;
+		padding: 0;
+		border: 0;
+	}
+
+	.su-strip .su-more {
+		display: inline;
+	}
+}
+
+/* Beside the marks of 6 steps a narrow phone has room for the action's first word. */
+@media (max-width: 389px) {
+	.su-strip .su-more {
+		display: none;
+	}
+}
+
+/* The marks below say which step it is, so its words have the room of the count. */
+@media (max-width: 359px) {
+	.su-strip-now > .muted {
+		display: none;
+	}
+}

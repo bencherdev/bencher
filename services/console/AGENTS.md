@@ -264,6 +264,18 @@ the docs' own files in, so a change to one of the samples that it imports with
 `npx vitest run --project unit src/next/setup/commands -u`, read the difference,
 and run what it shows.
 
+While a setup is open, `Runs` has its steps above the list (`setup/Strip.tsx`),
+and keeps them until the document loads again, unless they are closed. It learns
+of the setup from what the shell has read (`bootstrap` of `ProjectContext`), so
+the runs of any other project cost no request more, and it holds the row's room
+from then on. `setup/cells.ts` turns the page's rows into the few words that fit,
+and a new state goes into `setup/stripStates.ts`. The files that load with `Runs`
+are at their speed ceilings, so the setup's views load on their own (`createView`
+in `pages/Runs.tsx`), and say so when they do not. What a reader of any project
+can see, such as "No runs", stays in `Runs`. The Alerts page's lazy
+`alerts/explore.ts` imports no value of `reports/search.ts`, which then shares a
+file with the filters that need it.
+
 Every public page outside the console (the landing page, Pricing, Explore,
 the docs, the learn posts, and the public plot) draws the public bar,
 `src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with

@@ -1,9 +1,9 @@
 import { duration, relativeTime } from "../reports/format";
-import { connectionsPath, reportPath, runPath } from "../paths";
+import { connectionsPath, projectPath, reportPath, runPath } from "../paths";
 import type { SetupSteps } from "./query";
 
-type Step = SetupSteps["steps"][number];
-type StepName = Step["step"];
+export type Step = SetupSteps["steps"][number];
+export type StepName = Step["step"];
 type Run = NonNullable<Step["run"]>;
 type CiReason = NonNullable<SetupSteps["ci"]["reason"]>;
 type StepReason = NonNullable<Step["reason"]>;
@@ -114,6 +114,9 @@ const elapsed = (ms: number) => {
 			? `${minutes}m`
 			: `${Math.floor(minutes / 60)}h`;
 };
+
+/** The setup page of a project. */
+export const setupPagePath = (slug: string) => `${projectPath(slug)}setup`;
 
 /** A repository by its name on the server's own GitHub, and with its host anywhere else. */
 export const repositoryName = (url: string, isServerGitHub: boolean) => {
@@ -357,11 +360,11 @@ const drawLink: Draw = (setup, step, { members, mayInvite, answer }) => {
 		actions: actions[reason],
 	};
 };
-type LinkReason = Extract<
+export type LinkReason = Extract<
 	StepReason,
 	"not_linked" | "installed" | "administrator" | "needs_push" | "disconnected"
 >;
-const LINKS: Record<LinkReason, string> = {
+export const LINKS: Record<LinkReason, string> = {
 	not_linked: "Not linked",
 	installed: "Approved on GitHub",
 	administrator: "Waiting for an administrator",
@@ -446,7 +449,7 @@ const drawChecked: Draw = (setup, step, view) => {
 			alerts > 0
 				? [
 						{
-							text: `${alerts} ${alerts === 1 ? "alert" : "alerts"}`,
+							text: alertsOf(alerts),
 							alerts: true,
 							href,
 						},
@@ -455,6 +458,8 @@ const drawChecked: Draw = (setup, step, view) => {
 				: [{ text: ["0 alerts", ...limit].join(" · "), href }],
 	};
 };
+export const alertsOf = (count: number) =>
+	`${count} ${count === 1 ? "alert" : "alerts"}`;
 const percent = (boundary: number) =>
 	`${Number((boundary * 100).toPrecision(3))}%`;
 
@@ -539,10 +544,10 @@ const waiting = ({ time }: Step, now: number): State => ({
 });
 
 /** What a step says that waits for an agent of which nobody has heard for a while. */
-const quiet = (
+export const quiet = (
 	setup: SetupSteps,
 	{ acts, now, byHand }: View,
-): State | undefined =>
+): Extract<State, { kind: "token" }> | undefined =>
 	setup.quiet && acts && !byHand
 		? {
 				kind: "token",
@@ -551,6 +556,16 @@ const quiet = (
 				after: elapsed(now - Date.parse(setup.last_request)),
 			}
 		: undefined;
+
+/** The words of a pill. */
+export const PILLS: Record<Extract<State, { kind: "pill" }>["status"], string> =
+	{
+		waiting: "Waiting",
+		queued: "Queued",
+		running: "Running",
+		failed: "Failed",
+		canceled: "Canceled",
+	};
 
 /** Whether a runner has a job of the setup, which the page waits for in place of the agent. */
 export const isRunning = ({ steps }: SetupSteps) =>
@@ -568,6 +583,12 @@ export const primaryOf = (
 			)) ||
 		rows.find(({ mark }) => mark === "ask")
 	)?.step;
+
+/** The page of an error's code. A run with no results has none: its filter, its output, or its adapter is wrong. */
+export const docsOf = (code: string | undefined) =>
+	code === undefined
+		? "/docs/concepts/adapters/"
+		: `/docs/reference/errors/${encodeURIComponent(code)}/`;
 
 /** The first step that failed, and what the page says of it. */
 export const failureOfSteps = ({ steps }: SetupSteps, slug: string) => {

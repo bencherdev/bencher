@@ -326,7 +326,7 @@ export const apiOf = ({
 	reads = {},
 	changes = {},
 }: {
-	reads?: Record<string, () => unknown>;
+	reads?: Record<string, (path: string) => unknown>;
 	changes?: Record<string, (body: unknown) => unknown>;
 }) => {
 	const asked: string[] = [];
@@ -340,7 +340,7 @@ export const apiOf = ({
 			asked.push(path);
 			const read = reads[path] ?? reads[path.split("?")[0] ?? ""];
 			return read
-				? (async () => answer<T>(read()))()
+				? (async () => answer<T>(read(path)))()
 				: new Promise<never>(() => {});
 		},
 		send: async <T>(method: Method, path: string, body?: unknown) => {

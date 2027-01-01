@@ -179,21 +179,27 @@ const isDefaultWindow = (window: ReportsWindow) =>
 	DEFAULT_SEARCH.window.kind === "rolling" &&
 	window.days === DEFAULT_SEARCH.window.days;
 
-/** The link's query, defaults left out and keys in a fixed order. */
-export const encodeSearch = (search: ReportsSearch) => {
+const FILTERS = ["branch", "testbed", "adapter"] as const;
+type Filter = (typeof FILTERS)[number];
+
+/** The filters as a link and the list endpoint both carry them, in a fixed order. */
+const filterParams = (search: ReportsSearch) => {
 	const params = new URLSearchParams();
-	if (search.branch) {
-		params.set("branch", search.branch);
-	}
-	if (search.testbed) {
-		params.set("testbed", search.testbed);
-	}
-	if (search.adapter) {
-		params.set("adapter", search.adapter);
+	for (const filter of FILTERS) {
+		const value = search[filter];
+		if (value) {
+			params.set(filter, value);
+		}
 	}
 	if (search.alerts) {
 		params.set("alerts", "active");
 	}
+	return params;
+};
+
+/** The link's query, defaults left out and keys in a fixed order. */
+export const encodeSearch = (search: ReportsSearch) => {
+	const params = filterParams(search);
 	const { window } = search;
 	if (window.kind === "all") {
 		params.set("window", "all");
@@ -208,9 +214,6 @@ export const encodeSearch = (search: ReportsSearch) => {
 	}
 	return params.toString();
 };
-
-const FILTERS = ["branch", "testbed", "adapter"] as const;
-type Filter = (typeof FILTERS)[number];
 
 /** The search with one filter set, or cleared when `value` is undefined. */
 export const withFilter = <K extends Filter>(
@@ -243,19 +246,7 @@ export interface Batch {
 
 /** The list endpoint's query for one batch, a rolling window measured from `now`. */
 export const apiParams = (search: ReportsSearch, now: number, batch: Batch) => {
-	const params = new URLSearchParams();
-	if (search.branch) {
-		params.set("branch", search.branch);
-	}
-	if (search.testbed) {
-		params.set("testbed", search.testbed);
-	}
-	if (search.adapter) {
-		params.set("adapter", search.adapter);
-	}
-	if (search.alerts) {
-		params.set("alerts", "active");
-	}
+	const params = filterParams(search);
 	const { window } = search;
 	if (window.kind === "rolling") {
 		params.set("start_time", String(now - window.days * DAY));

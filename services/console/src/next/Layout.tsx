@@ -133,6 +133,7 @@ const Layout = (
 				slug,
 				host: props.host,
 				route: props.route,
+				bootstrap: data,
 				entity: setEntity,
 			}}
 		>

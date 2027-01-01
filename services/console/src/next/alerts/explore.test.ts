@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { decodeQuery } from "../query/query";
 import { exploreSearchOf } from "./explore";
 import { alertLinesOf } from "./lines";
+import { historyDays } from "./search";
 import { alertsFixture } from "./testing";
 
 const DAY = 86_400_000;
@@ -20,8 +21,8 @@ describe("exploreSearchOf", () => {
 			{ start: NOW - 3 * DAY, end: NOW },
 		],
 	])("over %o, Explore opens over %o", (window, expected) => {
-		expect(decodeQuery(exploreSearchOf(lines, window)).window).toEqual(
-			expected,
-		);
+		expect(
+			decodeQuery(exploreSearchOf(lines, window, historyDays(window))).window,
+		).toEqual(expected);
 	});
 });
