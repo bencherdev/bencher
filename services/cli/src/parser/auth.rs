@@ -16,6 +16,8 @@ pub enum CliAuth {
     /// The CLI keeps 1 sign-in for each host: in the Credential Manager on Windows, in the Secret Service on Linux, and in `bencher/auth.json` in your config directory on macOS, or wherever the other two do not answer.
     ///
     /// The config directory is `$XDG_CONFIG_HOME` or `~/.config`, or `%LOCALAPPDATA%` on Windows. Only your user can read the file.
+    ///
+    /// To set up a repository, run `bencher init` instead.
     Login(CliAuthLogin),
     /// Sign out and revoke the sign-in
     ///
@@ -30,7 +32,6 @@ pub enum CliAuth {
     /// Runs `docker login` with a password that pushes images to this project alone and lasts 30 minutes, so Docker never stores an API key or the CLI's sign-in.
     ///
     /// The password is made with `--key`, or else with the CI access that the project gives a GitHub Actions job, or else with the stored sign-in.
-    #[clap(hide = true)]
     Docker(CliAuthDocker),
 }
 

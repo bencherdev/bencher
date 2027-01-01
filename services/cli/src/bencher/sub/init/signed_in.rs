@@ -6,7 +6,7 @@ use bencher_json::{
     ProjectResourceId, ProjectUuid, ReportUuid, UserResourceId, UserUuid,
     project::{
         ci::{SetupCiAccess, SetupCiReason},
-        setup::{JsonSetupStep, SetupLookup, SetupStepState},
+        setup::{JsonSetupStep, SetupLookup, SetupStepName, SetupStepState},
     },
 };
 use futures_concurrency::future::Join as _;
@@ -16,6 +16,8 @@ use super::{
     error::InitError,
     limits::Limits,
     output::{Access, Choose, Commands, Progress, Ready, Said},
+    programs::Programs,
+    workflow::{Baseline, Ci, Facts, Workflow, has_docker, provider},
 };
 use crate::{
     auth::{AuthError, HostSignIn, OAuth, session::before},
@@ -37,9 +39,9 @@ pub struct SignedIn<'c> {
 }
 
 /// A project's setup, with the checkout's repository that it was read for.
-struct Found {
-    setup: JsonProjectSetup,
-    repository: Option<usize>,
+pub struct Found {
+    pub setup: JsonProjectSetup,
+    pub repository: Option<usize>,
 }
 
 impl<'c> SignedIn<'c> {
@@ -241,6 +243,7 @@ impl<'c> SignedIn<'c> {
         match steps {
             Ok(JsonProjectSteps { setup: None }) => Ok(None),
             Ok(JsonProjectSteps { setup: Some(setup) }) => Ok(Some(Progress {
+                provider: setup.provider,
                 waits: Box::pin(self.waits(found, &setup.steps)).await,
                 steps: setup.steps,
             })),
@@ -296,11 +299,36 @@ impl<'c> SignedIn<'c> {
         report.ok()?.job
     }
 
+    /// How the setup goes on from what the server says, and from what is on this machine.
+    async fn workflow<'steps>(
+        &self,
+        found: &Found,
+        progress: Option<&'steps Progress>,
+    ) -> Workflow<'steps> {
+        let Found { setup, repository } = found;
+        let remote = repository.and_then(|at| self.checkout.proposal.repositories.get(at));
+        let baseline = progress.and_then(|progress| progress.step(SetupStepName::Baseline));
+        let provider = progress.map_or_else(
+            || provider(remote.map(|remote| &remote.repository), setup),
+            |progress| progress.provider,
+        );
+        let facts = Facts {
+            provider,
+            ci: remote.map(|_| Ci::new(&self.checkout.root, provider)),
+            push: remote.and_then(|remote| remote.github.as_ref()?.push),
+            has_bare_metal: setup.bare_metal.is_some(),
+            baseline: Baseline::new(baseline),
+        };
+        let has_docker =
+            facts.needs_docker() && has_docker(&Programs::default(), self.limits.call()).await;
+        Workflow::new(facts, has_docker, setup.url.clone(), progress)
+    }
+
     async fn ready(&self, found: Found) -> Result<Said, InitError> {
         let is_found = self.is_found(&found).await?;
         let progress = self.progress(&found).await?;
-        let Found { setup, repository } = found;
-        let project = &setup.project;
+        let workflow = self.workflow(&found, progress.as_ref()).await;
+        let project = &found.setup.project;
         let command = self
             .commands
             .init((!is_found).then_some(project.slug.as_ref()));
@@ -313,7 +341,7 @@ impl<'c> SignedIn<'c> {
                 async move { client.user_get().user(user).send().await }
             })
             .await?;
-        let projects = if let Some(repository) = repository {
+        let projects = if let Some(repository) = found.repository {
             self.setups(repository).await?.0
         } else {
             Vec::new()
@@ -321,16 +349,12 @@ impl<'c> SignedIn<'c> {
         let ready = Ready::new(
             self.commands,
             self.checkout,
-            repository,
+            found,
             user.slug,
-            setup,
             projects.into_iter().map(|setup| setup.slug).collect(),
             is_found,
+            &workflow,
         );
-        let ready = match progress {
-            Some(progress) => ready.at(&progress),
-            None => ready,
-        };
         Ok(Said::Ready(Box::new(ready.with(credential))))
     }
 }

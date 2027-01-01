@@ -21,6 +21,10 @@ pub enum InitError {
     )]
     OlderServer { host: String },
     #[error(
+        "Bencher Cloud is about to get the release that sets a repository up. Run `bencher init` again in some minutes."
+    )]
+    OlderCloud,
+    #[error(
         "No setup of this directory waits for a code. Run `bencher init` to start one, or run this command where you started it."
     )]
     NoRequest,
@@ -98,7 +102,9 @@ impl InitError {
             },
             Self::Checkout(CheckoutError::Git(..)) => CliCode::Cli(CliErrorCode::RepositoryMissing),
             Self::Checkout(CheckoutError::Name(..)) => CliCode::Cli(CliErrorCode::NameInvalid),
-            Self::OlderServer { .. } => CliCode::Cli(CliErrorCode::SetupNeedsNewerServer),
+            Self::OlderServer { .. } | Self::OlderCloud => {
+                CliCode::Cli(CliErrorCode::SetupNeedsNewerServer)
+            },
             Self::NoRequest => CliCode::Cli(CliErrorCode::SetupRequestMissing),
             Self::Ended => CliCode::Cli(CliErrorCode::SetupRequestEnded),
             Self::Denied => CliCode::Cli(CliErrorCode::SignInDenied),

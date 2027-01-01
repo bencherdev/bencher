@@ -173,17 +173,19 @@ The metric to threshold first for each adapter, and the harness notes, are in
 ## Sign In
 
 ```bash
+bencher init           # sign in and set up the repository of this directory: --project, --no-browser, --code, --wait
 bencher auth login     # sign in through the browser: --no-browser, --admin
 bencher auth status    # who is signed in to --host
 bencher auth logout    # revoke the sign-in to --host and forget it
+bencher auth docker    # sign Docker in to the image registry for 30 minutes: --project
 ```
 
-A key from `--key` or `BENCHER_API_KEY` always wins over the sign-in.
+The CLI takes the first of these: `--key`, `--token`, CI access, the sign-in.
 
 ## Key & Token Management
 
 API keys, both user API keys (`bencher_user_*`) and project API keys (`bencher_run_*`,
-preferred for `bencher run` in CI), are created and managed in the Console.
+for a CI other than GitHub Actions), are created and managed in the Console.
 The plaintext key is shown only once, at creation time.
 
 Deprecated user API tokens can no longer be created; existing ones are listed and

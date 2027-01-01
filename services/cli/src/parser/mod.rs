@@ -158,13 +158,12 @@ pub enum CliSub {
     /// Proposes a project for the repository of the current directory. A person approves it in the browser, which signs the CLI in. The command then prints what comes next, as JSON.
     ///
     /// The exit code is 3 when somebody has to act first, such as to approve the setup. The output says who, and which command goes on.
-    #[clap(hide = true)]
     Init(Box<CliInit>),
     #[cfg(feature = "plus")]
     /// Sign the CLI in to a Bencher server through the browser
     ///
     /// Once you are signed in, each command that calls the API acts as you, without an API key.
-    /// In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.
+    /// In GitHub Actions, a project can give the repository CI access, and the job needs no key. In any other CI, use an API key with `--key` or `BENCHER_API_KEY`. An API key always goes first.
     ///
     /// A sign-in cannot create API keys, invite members, cancel or resume a plan, or change an email or a member's role. Do those in the Bencher Console.
     #[clap(subcommand)]

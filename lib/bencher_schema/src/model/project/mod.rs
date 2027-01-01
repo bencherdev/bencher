@@ -247,6 +247,22 @@ impl QueryProject {
         }
     }
 
+    /// The refusal of a run that comes without a credential. The log of a CI job prints it before
+    /// anybody reads the docs, so it names each way in.
+    pub fn claimed_error(project_slug: &ProjectSlug) -> HttpError {
+        const CI_ACCESS: &str = if cfg!(feature = "plus") {
+            " In GitHub Actions, the project can give the repository CI access, with the CLI v0.6.25 or later."
+        } else {
+            ""
+        };
+        api_error(
+            ErrorCode::AuthenticationRequired,
+            format!(
+                "This project ({project_slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`.{CI_ACCESS}"
+            ),
+        )
+    }
+
     /// Find the project with the slug, or insert it along with its unclaimed organization.
     /// The check and the inserts share one write transaction, so a request that loses the race
     /// to create the project gets the winner's and leaves no row behind.
@@ -279,12 +295,7 @@ impl QueryProject {
             GetOrInsertOrganization::Unclaimed(query_organization) => (query_organization, false),
             GetOrInsertOrganization::Inserted(query_organization) => (query_organization, true),
             GetOrInsertOrganization::Claimed => {
-                return Err(InsertRefusal::Refused(api_error(
-                    ErrorCode::AuthenticationRequired,
-                    format!(
-                        "This project ({project_slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`."
-                    ),
-                )));
+                return Err(InsertRefusal::Refused(Self::claimed_error(project_slug)));
             },
         };
         #[cfg(feature = "plus")]

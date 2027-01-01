@@ -264,7 +264,7 @@ pub struct Shared {
     /// Whether the server says that its answers name it.
     is_named: AtomicBool,
     /// Whether the server says that it is of the first version that gives a job a token.
-    is_new: AtomicBool,
+    version: Mutex<&'static str>,
     /// Where the server sends the browser, if not to its console.
     location: Mutex<Option<String>>,
     /// The console that the server names, if not its own.
@@ -289,7 +289,7 @@ impl Front {
             refused: Mutex::default(),
             is_old: AtomicBool::new(false),
             is_named: AtomicBool::new(false),
-            is_new: AtomicBool::new(false),
+            version: Mutex::new(NEW),
             location: Mutex::default(),
             console: Mutex::default(),
         });
@@ -344,9 +344,9 @@ impl Front {
         self.shared.is_named.store(true, Ordering::SeqCst);
     }
 
-    /// Say that the server gives a job a token, which it does before its version says so.
-    pub fn grow_new(&self) {
-        self.shared.is_new.store(true, Ordering::SeqCst);
+    /// Say that the server has this version, in place of the first one that takes a setup.
+    pub fn have_version(&self, version: &'static str) {
+        *self.shared.version.lock().unwrap() = version;
     }
 
     pub fn send_the_browser_to(&self, location: &str) {
@@ -392,8 +392,8 @@ impl Shared {
     fn said_in_its_place(&self, path: &str) -> Option<(u16, Value)> {
         match path {
             "/v0/server/version" => {
-                let is_new = self.is_new.load(Ordering::SeqCst);
-                is_new.then(|| (200, json!({ "version": NEW })))
+                let version = *self.version.lock().unwrap();
+                Some((200, json!({ "version": version })))
             },
             "/v0/server/config/console" => {
                 let console = self.console.lock().unwrap().clone();

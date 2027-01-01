@@ -2005,6 +2005,29 @@ async fn a_server_that_cannot_set_up_opens_nothing() {
     assert!(machine.has_no_request());
 }
 
+// Kills a page that a person cannot approve, because the server takes a setup before its console
+// has the page for one.
+#[tokio::test]
+async fn a_server_before_the_release_opens_nothing() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    world.front.have_version("0.6.24");
+    for args in [&["--wait", "0"][..], &["--no-browser"]] {
+        let output = machine.init(&world, args).await;
+        assert_fails(&output, "setup_needs_newer_server");
+        assert!(all(&output).contains("Upgrade it"), "{}", all(&output));
+    }
+    assert_eq!((machine.opened(), world.front.asked()), (0, 0));
+    assert!(machine.has_no_request());
+
+    world.front.have_version("0.6.25");
+    let choice = world.new_project(Some(WIDGETS), NAME);
+    said(&machine.set_up(&world, &[], &choice).await, "ready");
+    // What is there needs no page
+    world.front.have_version("0.6.24");
+    said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+}
+
 // Kills an error that says nothing of the server's age to a person who has signed in to it.
 #[tokio::test]
 async fn an_older_server_says_so_to_a_person_who_is_signed_in() {
@@ -2298,7 +2321,6 @@ async fn a_job_reads_its_setup_as_the_person_and_runs_as_itself() {
     );
     let choice = world.new_project(Some(WIDGETS), NAME);
     let ready = said(&machine.set_up(&world, &[], &choice).await, "ready");
-    world.front.grow_new();
     let github = world.github_of_a_job("acme/widgets").await;
     let in_job = async |args: &[&str]| run_in_job(&world, &machine, &github, args).await;
     let exchanges = || {
@@ -2310,15 +2332,7 @@ async fn a_job_reads_its_setup_as_the_person_and_runs_as_itself() {
     assert_eq!(said(&in_job(&init).await, "ready"), ready);
     assert_eq!(exchanges(), (0, 0));
 
-    let mut steps = ready["steps"].as_array().unwrap().iter();
-    let baseline = steps.find(|step| step["step"] == "baseline").unwrap();
-    let command = string(baseline, "command");
-    // The person can run it in a terminal that names no server
-    let host = format!(" --host {} ", world.front.url);
-    assert!(command.contains(&host), "{command}");
-    let command = command.strip_prefix("bencher ").unwrap();
-    let command = command.split_whitespace().collect::<Vec<_>>();
-    let signed_in = in_job(&command).await;
+    let signed_in = in_job(&["auth", "docker", "--project", NAME]).await;
     assert!(signed_in.status.success(), "{}", all(&signed_in));
     let docker = machine.cli.home.path().join("docker");
     assert_eq!(fs::read_to_string(&docker).unwrap(), "widgets\n");
@@ -2364,7 +2378,6 @@ async fn a_refused_job_shows_the_new_name_of_the_repository() {
     machine.gh_says(WIDGETS_ID, "acme/widgets");
     let choice = world.new_project(Some(WIDGETS), NAME);
     said(&machine.set_up(&world, &[], &choice).await, "ready");
-    world.front.grow_new();
     let github = world.github_of_a_job("acme/gadgets").await;
     let run = ["run", "--project", NAME, "--quiet", "--adapter", "json"];
     let run = [&run[..], &["--testbed", "machine", "echo {}"]].concat();
@@ -2425,7 +2438,12 @@ async fn the_steps_say_how_far_the_setup_is() {
     world.advance(MINUTE);
     send(&world, "trunk", None, "no results").await;
     let [baseline, ..] = steps().await;
-    says(&baseline, "error", "adapter_failed", "base commit");
+    says(
+        &baseline,
+        "error",
+        "adapter_failed",
+        "/docs/reference/errors/adapter_failed/",
+    );
     world.advance(MINUTE);
     send(&world, "trunk", None, &result(1.0)).await;
     assert_eq!(
@@ -2462,8 +2480,8 @@ async fn the_steps_say_how_far_the_setup_is() {
     // A server without the endpoint says nothing, and any other refusal is an error
     front.refuse(STEPS, 404, None);
     assert_eq!(steps().await, nothing);
-    front.grow_new();
-    assert_eq!(steps().await, nothing, "from a server of another version");
+    front.have_version(env!("CARGO_PKG_VERSION"));
+    assert_eq!(steps().await, nothing, "from a server of the same version");
     for (status, code, error) in [
         (404, Some("project_not_found"), "project_not_found"),
         (403, None, "api_refused"),
@@ -2490,12 +2508,63 @@ async fn the_steps_say_how_far_the_setup_is() {
 }
 
 #[tokio::test]
-async fn the_help_does_not_name_the_command() {
-    let help = Command::new(BIN).arg("--help").output().await.unwrap();
-    assert!(help.status.success());
-    let help = stdout(&help);
-    assert!(help.contains("  auth"), "{help}");
-    assert!(!help.contains("  init"), "{help}");
+async fn the_help_names_the_commands_of_a_setup() {
+    for (args, command) in [
+        (&["--help"][..], "\n  init "),
+        (&["auth", "--help"], "\n  docker "),
+        (&["auth", "login", "--help"], "run `bencher init` instead"),
+    ] {
+        let help = Command::new(BIN).args(args).output().await.unwrap();
+        assert!(help.status.success());
+        let help = stdout(&help);
+        assert!(help.contains(command), "{help}");
+    }
+}
+
+// Kills a wait for Docker on a server that runs no image, or once the baseline is there, and a way
+// that needs Docker on a machine where it does not answer.
+#[tokio::test]
+async fn the_command_asks_docker_only_for_a_baseline_on_bare_metal() {
+    let world = World::new().await;
+    let machine = Machine::new(&ORIGIN);
+    machine.gh_says(WIDGETS_ID, "acme/widgets");
+    let set_docker = |end: u8| {
+        let calls = "$HOME/docker-calls";
+        machine.set_program("docker", &format!("echo \"$*\" >> \"{calls}\"; exit {end}"));
+    };
+    let calls = || {
+        let calls = machine.cli.home.path().join("docker-calls");
+        let said = fs::read_to_string(&calls).unwrap_or_default();
+        fs::write(calls, "").unwrap();
+        said
+    };
+    let docs = |ready: &Value| {
+        let docs = string(ready, "docs");
+        let skill = format!("{CONSOLE_URL}/.well-known/agent-skills/bencher/");
+        docs.strip_prefix(&skill).unwrap().to_owned()
+    };
+    let init = async || said(&machine.init(&world, &["--wait", "0"]).await, "ready");
+    set_docker(0);
+    let choice = world.new_project(Some(WIDGETS), NAME);
+    let ready = said(&machine.set_up(&world, &[], &choice).await, "ready");
+    assert_eq!(docs(&ready), "setup-ci-runner.md");
+    assert_eq!(calls(), "");
+
+    serve_bare_metal(&world);
+    assert_eq!(docs(&init().await), "setup.md");
+    assert_eq!(calls(), "info\n");
+    set_docker(1);
+    let without = init().await;
+    assert_eq!(docs(&without), "setup-ci-runner.md");
+    assert_eq!(calls(), "info\n");
+    let mut steps = without["steps"].as_array().unwrap().iter();
+    let baseline = steps.find(|step| step["step"] == "baseline").unwrap();
+    assert!(string(baseline, "action").starts_with("Docker does not answer"));
+
+    let latency = json!({ "bench": [{ "measures": { "latency": { "value": 1.0 } } }] });
+    send(&world, "trunk", None, &latency.to_string()).await;
+    assert_eq!(docs(&init().await), "setup.md");
+    assert_eq!(calls(), "");
 }
 
 /// What a run says that does not wait, with these variables in its environment.
