@@ -1282,7 +1282,14 @@ async fn each_kind_of_setup_has_its_steps() {
     world.restart(Some(OTHER_URL));
     assert_eq!(world.kind().await, with_key(other), "another host");
     world.restart(None);
-    assert_eq!(world.kind().await, with_key(other), "no repository");
+    let no_key = kind(&[], key, other, false);
+    assert_eq!(world.kind().await, no_key, "no repository");
+    world.setup_key().await;
+    assert_eq!(
+        world.kind().await,
+        with_key(other),
+        "no repository, with a key"
+    );
 
     world.restart(Some(OLD_URL));
     world.link(OLD);

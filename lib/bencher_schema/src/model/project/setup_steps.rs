@@ -350,8 +350,10 @@ impl<'f> Facts<'f> {
         self.key.as_ref().and(self.setup.progress.key_used)
     }
 
+    /// A setup with no repository yet asks for no key: the CI of its repository may need none.
     fn has_key_step(&self) -> bool {
-        self.ci.access == SetupCiAccess::Key || self.key.is_some()
+        self.key.is_some()
+            || (self.ci.access == SetupCiAccess::Key && self.subject.repository().is_some())
     }
 
     /// A project that another repository holds waits for its change in this step, whatever key its
