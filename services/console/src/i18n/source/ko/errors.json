@@ -198,6 +198,7 @@
 	"The endpoint needs a credential, and the CLI found none.": "엔드포인트에 자격 증명이 필요한데, CLI가 아무것도 찾지 못했습니다.",
 	"The server's Console URL is not valid.": "서버의 Console URL이 유효하지 않습니다.",
 	"In CI, a run names no project, so it would create one on the fly.": "CI에서 실행이 프로젝트를 지정하지 않았으므로 즉석에서 프로젝트를 생성하게 됩니다.",
+	"A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.": "비공개 저장소의 GitHub Actions 작업에 자격 증명이 없고, 실행이 지정한 프로젝트가 존재하지 않습니다.",
 	"A project API key reaches one project, so the run must name it.": "프로젝트 API 키는 하나의 프로젝트에만 닿으므로 실행이 그 프로젝트를 지정해야 합니다.",
 	"Attaching to a job with `--job` needs its project.": "`--job`으로 작업에 연결하려면 그 작업의 프로젝트가 필요합니다.",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "분리된 실행의 콜백이 유효하지 않습니다: URL, 헤더 또는 본문입니다.",

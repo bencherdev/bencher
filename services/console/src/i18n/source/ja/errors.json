@@ -198,6 +198,7 @@
 	"The endpoint needs a credential, and the CLI found none.": "エンドポイントには認証情報が必要ですが、CLIは何も見つけられませんでした。",
 	"The server's Console URL is not valid.": "サーバーのConsole URLが無効です。",
 	"In CI, a run names no project, so it would create one on the fly.": "CIで、実行がプロジェクトを指定していないため、その場でプロジェクトが作成されてしまいます。",
+	"A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.": "プライベートリポジトリのGitHub Actionsジョブに認証情報がなく、実行が指定するプロジェクトが存在しません。",
 	"A project API key reaches one project, so the run must name it.": "プロジェクトのAPIキーは1つのプロジェクトにしか届かないため、実行でそのプロジェクトを指定する必要があります。",
 	"Attaching to a job with `--job` needs its project.": "`--job`でジョブにアタッチするには、そのプロジェクトが必要です。",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "デタッチした実行のコールバックが無効です: そのURL、ヘッダー、またはボディです。",

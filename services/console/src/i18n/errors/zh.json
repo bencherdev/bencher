@@ -198,6 +198,7 @@
 	"credential_missing": "将 [`--key`](/zh/docs/reference/cli/run/#--key) 或 `BENCHER_API_KEY` 设置为一个 API 密钥，或使用 [`bencher auth login`](/zh/docs/reference/cli/auth/login/) 登录。在 GitHub Actions 中，您也可以改为向仓库授予 [CI 访问权限](/zh/docs/guides/github-actions/)，并向作业授予 `id-token: write` 权限。",
 	"console_url_invalid": "在 Bencher Self-Hosted 上，将服务器配置中 [`console`](/zh/docs/reference/server-config/#console) 部分的 `console.url` 设置为有效的 URL。",
 	"ci_on_the_fly": "将 [`--project`](/zh/docs/reference/cli/run/#--project) 或 `BENCHER_PROJECT` 设置为项目 slug 或 UUID，或添加 [`--ci-on-the-fly`](/zh/docs/reference/cli/run/#--ci-on-the-fly) 以即时创建项目。",
+	"ci_project_missing": "先创建项目，例如使用 [`bencher init`](/zh/docs/reference/cli/init/)，或将 [`--key`](/zh/docs/reference/cli/run/#--key) 或 `BENCHER_API_KEY` 设置为一个 API 密钥。如果该项目已存在并向仓库授予了 [CI 访问权限](/zh/docs/guides/github-actions/)，请向作业授予 `id-token: write` 权限。",
 	"project_key_requires_project": "将 [`--project`](/zh/docs/reference/cli/run/#--project) 或 `BENCHER_PROJECT` 设置为该密钥的项目，或在 `--image` 中指定它。要即时创建项目，请使用用户 API 密钥。",
 	"job_requires_project": "将 [`--project`](/zh/docs/reference/cli/run/#--project) 或 `BENCHER_PROJECT` 设置为该 Job 的项目。",
 	"callback_invalid": "将 [`--callback-url`](/zh/docs/reference/cli/run/#--callback-url) 设置为 `https` URL，将每个 `--callback-header` 写成 `NAME: VALUE`，并在 `--callback-body` 中只引用已知的值。",

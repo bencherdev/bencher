@@ -6,6 +6,7 @@ Opcional: Se puede establecer el parámetro `--project` o la variable de entorno
 Una [clave de API de proyecto](#--key-key) y el acceso de CI de un repositorio no pueden usarse para crear un nuevo Proyecto ni para reclamar un Proyecto existente, por lo que ambos requieren que `--project`/`BENCHER_PROJECT` se establezca en un Proyecto existente.
 Si el valor especificado es un slug y el Proyecto no existe aún, se creará por usted cuando se use una clave de API de usuario ([la opción `--key`](#--key-key)), [la opción obsoleta `--token`](#--token-token) o el inicio de sesión de la CLI, o cuando no se proporcionen credenciales.
 Sin embargo, si el valor especificado es un UUID, el Proyecto debe existir previamente.
+En un job de GitHub Actions de un repositorio privado, el Proyecto también debe existir previamente cuando no se proporcionan credenciales; de lo contrario, la ejecución falla con [`ci_project_missing`](/es/docs/reference/errors/ci_project_missing/).
 Si se especifican ambos, la opción `--project` tiene prioridad sobre la variable de entorno `BENCHER_PROJECT`.
 Si no se especifica ninguno, se generará un slug para el Proyecto basado en:
 

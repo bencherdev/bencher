@@ -22,8 +22,11 @@ Andernfalls kann für jede Maschine ein neues On-the-Fly-Projekt erstellt werden
 > 🐰 WICHTIG: Wenn die Umgebungsvariable `CI` auf `true` gesetzt ist,
 > müssen Sie entweder die [Option `--project`][project option] verwenden, um das Projekt anzugeben,
 > oder das [Flag `--ci-on-the-fly`][ci on the fly] setzen.
+>
+> In einem GitHub Actions-Job eines privaten Repositorys muss für einen Lauf ohne Anmeldedaten [das mit `--project` oder `--image` angegebene Projekt bereits existieren][ci project missing].
 
 [project option]: /de/docs/concepts/bencher-run/#--project-project
 [quickstart]: /de/docs/start/bencher-cloud/
 [self-hosted quickstart]: /de/docs/start/bencher-self-hosted/
 [ci on the fly]: /de/docs/concepts/bencher-run/#--ci-on-the-fly
+[ci project missing]: /de/docs/reference/errors/ci_project_missing/

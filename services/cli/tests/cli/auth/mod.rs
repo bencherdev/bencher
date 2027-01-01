@@ -1529,6 +1529,8 @@ impl Cli {
         command
             .env_remove("BENCHER_API_KEY")
             .env_remove("BENCHER_API_TOKEN")
+            // The tests can run in a job of a private repository, whose runs need a project.
+            .env_remove("GITHUB_EVENT_PATH")
             .env("BENCHER_HOST", host)
             .env("HOME", self.home.path())
             .envs([crate::ROOT_CERTS])

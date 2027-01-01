@@ -198,6 +198,7 @@
 	"credential_missing": "[`--key`](/ja/docs/reference/cli/run/#--key)または`BENCHER_API_KEY`にAPIキーを設定するか、[`bencher auth login`](/ja/docs/reference/cli/auth/login/)でサインインしてください。GitHub Actionsでは、代わりにリポジトリに[CIアクセス](/ja/docs/guides/github-actions/)を、ジョブに`id-token: write`権限を付与できます。",
 	"console_url_invalid": "Bencher Self-Hostedでは、サーバー設定の[`console`](/ja/docs/reference/server-config/#console)セクションにある`console.url`を有効なURLに設定してください。",
 	"ci_on_the_fly": "[`--project`](/ja/docs/reference/cli/run/#--project)または`BENCHER_PROJECT`にプロジェクトのスラッグまたはUUIDを設定するか、その場でプロジェクトを作成するには[`--ci-on-the-fly`](/ja/docs/reference/cli/run/#--ci-on-the-fly)を追加してください。",
+	"ci_project_missing": "まず[`bencher init`](/ja/docs/reference/cli/init/)などでプロジェクトを作成するか、[`--key`](/ja/docs/reference/cli/run/#--key)または`BENCHER_API_KEY`にAPIキーを設定してください。プロジェクトが存在し、リポジトリに[CIアクセス](/ja/docs/guides/github-actions/)を付与している場合は、ジョブに`id-token: write`権限を付与してください。",
 	"project_key_requires_project": "[`--project`](/ja/docs/reference/cli/run/#--project)または`BENCHER_PROJECT`にキーのプロジェクトを設定するか、`--image`でプロジェクトを指定してください。その場でプロジェクトを作成するには、ユーザーのAPIキーを使用してください。",
 	"job_requires_project": "[`--project`](/ja/docs/reference/cli/run/#--project)または`BENCHER_PROJECT`にジョブのプロジェクトを設定してください。",
 	"callback_invalid": "[`--callback-url`](/ja/docs/reference/cli/run/#--callback-url)に`https`のURLを設定し、各`--callback-header`を`NAME: VALUE`の形式で記述し、`--callback-body`では既知の値のみを指定してください。",

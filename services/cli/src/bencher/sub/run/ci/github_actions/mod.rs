@@ -794,6 +794,15 @@ fn github_event() -> Result<(String, serde_json::Value), GitHubError> {
     Ok((event_str, event))
 }
 
+/// Whether this is a GitHub Actions job whose event says that its repository is private.
+pub fn is_private_repository() -> bool {
+    is_github_actions()
+        && github_event().is_ok_and(|(_, event)| {
+            let is_private = event.pointer("/repository/private");
+            is_private.and_then(serde_json::Value::as_bool) == Some(true)
+        })
+}
+
 /// The number of the pull request the event is for, if it is for one.
 fn pull_request_number(
     event_str: &str,

@@ -6,6 +6,7 @@
 [项目 API 密钥](#--key-key)和仓库的 CI 访问权限都不能用于创建新项目或认领现有项目，因此两者都需要将 `--project`/`BENCHER_PROJECT` 设置为现有项目。
 如果指定的值是 slug 且该项目不存在，则在使用用户 API 密钥（[`--key` 选项](#--key-key)）、[已弃用的 `--token` 选项](#--token-token)、CLI 的登录信息或完全未提供凭证时会为你创建该项目。
 但如果指定的是 UUID，则该项目必须已存在。
+在私有仓库的 GitHub Actions 作业中，如果未提供凭证，该项目也必须已存在，否则运行会失败，并显示 [`ci_project_missing`](/zh/docs/reference/errors/ci_project_missing/)。
 如果两者都指定，则 `--project` 选项优先于 `BENCHER_PROJECT` 环境变量。
 如果两者都未指定，则会根据以下信息为你生成一个项目 slug：
 

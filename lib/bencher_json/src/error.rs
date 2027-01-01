@@ -549,6 +549,7 @@ cli_error_codes! {
     CredentialMissing = "credential_missing", "The endpoint needs a credential, and the CLI found none.";
     ConsoleUrlInvalid = "console_url_invalid", "The server's Console URL is not valid.";
     CiOnTheFly = "ci_on_the_fly", "In CI, a run names no project, so it would create one on the fly.";
+    CiProjectMissing = "ci_project_missing", "A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.";
     ProjectKeyRequiresProject = "project_key_requires_project", "A project API key reaches one project, so the run must name it.";
     JobRequiresProject = "job_requires_project", "Attaching to a job with `--job` needs its project.";
     CallbackInvalid = "callback_invalid", "The detached run's callback is not valid: its URL, a header, or its body.";

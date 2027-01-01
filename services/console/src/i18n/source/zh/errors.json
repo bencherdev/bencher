@@ -198,6 +198,7 @@
 	"The endpoint needs a credential, and the CLI found none.": "该端点需要凭证，但 CLI 没有找到任何凭证。",
 	"The server's Console URL is not valid.": "服务器的控制台 URL 无效。",
 	"In CI, a run names no project, so it would create one on the fly.": "在 CI 中，该运行没有指定项目，因此它会即时创建一个项目。",
+	"A GitHub Actions job of a private repository has no credential, and the project that its run names does not exist.": "私有仓库的 GitHub Actions 作业没有凭证，并且其运行指定的项目不存在。",
 	"A project API key reaches one project, so the run must name it.": "项目 API 密钥只能用于一个项目，因此运行必须指定该项目。",
 	"Attaching to a job with `--job` needs its project.": "使用 `--job` 连接到 Job 需要其项目。",
 	"The detached run's callback is not valid: its URL, a header, or its body.": "分离运行的回调无效：其 URL、某个请求头或其请求体无效。",
