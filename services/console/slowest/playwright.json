@@ -1,0 +1,170 @@
+{
+	"suites": [
+		{
+			"title": "some.e2e.ts",
+			"file": "some.e2e.ts",
+			"column": 0,
+			"line": 0,
+			"specs": [
+				{
+					"title": "quick",
+					"ok": true,
+					"tags": [],
+					"tests": [
+						{
+							"timeout": 30000,
+							"expectedStatus": "passed",
+							"projectId": "chromium",
+							"projectName": "chromium",
+							"results": [
+								{
+									"workerIndex": 0,
+									"parallelIndex": 0,
+									"status": "passed",
+									"duration": 1,
+									"retry": 0,
+									"startTime": "2027-01-02T05:33:05.415Z"
+								}
+							],
+							"status": "expected"
+						}
+					],
+					"id": "260bab2c62675eb5057d-9dcc681ce274f0d8178f",
+					"file": "some.e2e.ts",
+					"line": 3,
+					"column": 1
+				},
+				{
+					"title": "skipped",
+					"ok": true,
+					"tags": [],
+					"tests": [
+						{
+							"timeout": 30000,
+							"expectedStatus": "skipped",
+							"projectId": "chromium",
+							"projectName": "chromium",
+							"results": [
+								{
+									"workerIndex": -1,
+									"parallelIndex": -1,
+									"status": "skipped",
+									"duration": 0,
+									"retry": 0,
+									"startTime": "2027-01-02T05:33:05.199Z"
+								}
+							],
+							"status": "skipped"
+						}
+					],
+					"id": "260bab2c62675eb5057d-0d65f10c6854cb29c253",
+					"file": "some.e2e.ts",
+					"line": 4,
+					"column": 6
+				},
+				{
+					"title": "bad\n\n::error::x\r\n# `</code><img src=x>|%0A::error::y",
+					"ok": true,
+					"tags": [],
+					"tests": [
+						{
+							"timeout": 30000,
+							"expectedStatus": "passed",
+							"projectId": "chromium",
+							"projectName": "chromium",
+							"results": [
+								{
+									"workerIndex": 2,
+									"parallelIndex": 0,
+									"status": "passed",
+									"duration": 200,
+									"retry": 0,
+									"startTime": "2027-01-02T05:33:05.722Z"
+								}
+							],
+							"status": "expected"
+						}
+					],
+					"id": "260bab2c62675eb5057d-abec31d215dfc9682b11",
+					"file": "some.e2e.ts",
+					"line": 9,
+					"column": 1
+				}
+			],
+			"suites": [
+				{
+					"title": "a group",
+					"file": "some.e2e.ts",
+					"line": 5,
+					"column": 6,
+					"specs": [
+						{
+							"title": "slow",
+							"ok": true,
+							"tags": [],
+							"tests": [
+								{
+									"timeout": 30000,
+									"expectedStatus": "passed",
+									"projectId": "chromium",
+									"projectName": "chromium",
+									"results": [
+										{
+											"workerIndex": 1,
+											"parallelIndex": 1,
+											"status": "passed",
+											"duration": 301,
+											"retry": 0,
+											"startTime": "2027-01-02T05:33:05.428Z"
+										}
+									],
+									"status": "expected"
+								}
+							],
+							"id": "260bab2c62675eb5057d-68baa58ad37d0c43e383",
+							"file": "some.e2e.ts",
+							"line": 6,
+							"column": 2
+						},
+						{
+							"title": "fails",
+							"ok": false,
+							"tags": [],
+							"tests": [
+								{
+									"timeout": 30000,
+									"expectedStatus": "passed",
+									"projectId": "chromium",
+									"projectName": "chromium",
+									"results": [
+										{
+											"workerIndex": 0,
+											"parallelIndex": 0,
+											"status": "failed",
+											"duration": 54,
+											"retry": 0,
+											"startTime": "2027-01-02T05:33:05.430Z"
+										}
+									],
+									"status": "unexpected"
+								}
+							],
+							"id": "260bab2c62675eb5057d-bae03a40d320a10438b0",
+							"file": "some.e2e.ts",
+							"line": 7,
+							"column": 2
+						}
+					]
+				}
+			]
+		}
+	],
+	"stats": {
+		"startTime": "2027-01-02T05:33:05.181Z",
+		"duration": 773.139,
+		"expected": 3,
+		"skipped": 1,
+		"unexpected": 1,
+		"flaky": 0
+	}
+}

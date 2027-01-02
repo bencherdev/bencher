@@ -109,7 +109,17 @@ jobs:
           HEGEL_TEST_CASES: "100"
           # 1 for each core. Vitest keeps 1 core free unless told.
           VITEST_MAX_WORKERS: "4"
-        run: npx vitest run
+        # The first 2 reporters are the ones that Vitest picks in CI by itself.
+        run: >-
+          npx vitest run
+          --reporter=default --reporter=github-actions
+          --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
+      # The steps above decide whether the job fails, never this one.
+      - name: List Slowest Tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: ./services/console
+        run: node slowest/summary.js vitest "$RUNNER_TEMP/vitest.json"
       - name: Build MCP App
         working-directory: ./services/console
         run: npm run mcp

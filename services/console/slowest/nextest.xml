@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="0" failures="1" errors="0" uuid="37ad972d-e7ef-48d6-bcb6-91a7cde3a9dd" timestamp="2027-01-02T05:35:44.560+00:00" time="0.409">
+    <testsuite name="sample" tests="3" skipped="0" errors="0" failures="1">
+        <testcase name="tests::quick" classname="sample" timestamp="2027-01-02T05:35:44.560+00:00" time="0.002"/>
+        <testcase name="tests::fails" classname="sample" timestamp="2027-01-02T05:35:44.560+00:00" time="0.054">
+            <failure message="thread &apos;tests::fails&apos; (4064772) panicked at src/lib.rs:7:60" type="test failure with exit code 101">thread &apos;tests::fails&apos; (4064772) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <rerunFailure timestamp="2027-01-02T05:35:44.616+00:00" time="0.053" message="thread &apos;tests::fails&apos; (4064774) panicked at src/lib.rs:7:60" type="test failure with exit code 101">thread &apos;tests::fails&apos; (4064774) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::fails ... FAILED
+
+failures:
+
+failures:
+    tests::fails
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.05s
+
+</system-out>
+                <system-err>
+thread &apos;tests::fails&apos; (4064774) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </rerunFailure>
+            <rerunFailure timestamp="2027-01-02T05:35:44.670+00:00" time="0.055" message="thread &apos;tests::fails&apos; (4064776) panicked at src/lib.rs:7:60" type="test failure with exit code 101">thread &apos;tests::fails&apos; (4064776) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::fails ... FAILED
+
+failures:
+
+failures:
+    tests::fails
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.05s
+
+</system-out>
+                <system-err>
+thread &apos;tests::fails&apos; (4064776) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </rerunFailure>
+            <system-out>
+running 1 test
+test tests::fails ... FAILED
+
+failures:
+
+failures:
+    tests::fails
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.05s
+
+</system-out>
+            <system-err>
+thread &apos;tests::fails&apos; (4064772) panicked at src/lib.rs:7:60:
+assertion `left == right` failed: never
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="tests::slow" classname="sample" timestamp="2027-01-02T05:35:44.560+00:00" time="0.303"/>
+    </testsuite>
+    <testsuite name="sample::named" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="bad`&lt;/code&gt;&lt;img src=x&gt;|%0A::error::&quot;y&quot; &amp;amp; &apos;z&apos;" classname="sample::named" timestamp="2027-01-02T05:35:44.764+00:00" time="0.204">
+            <flakyFailure timestamp="2027-01-02T05:35:44.560+00:00" time="0.202" type="test failure with exit code 1">
+                <system-out></system-out>
+                <system-err>first &lt;/testcase&gt;&lt;testcase name=&quot;fake&quot; time=&quot;99&quot;&gt;
+</system-err>
+            </flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>

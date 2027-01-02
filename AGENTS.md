@@ -64,6 +64,8 @@ Integration tests rely on nextest running each test in its own process. Under `c
 
 `bencher_schema` tests require the `plus` feature (`cargo nextest run -p bencher_schema --features plus`); some `#[cfg(test)]` modules (e.g., `model/project/metric.rs`) use `plus`-only items without a feature gate, so the default-feature test build fails to compile.
 
+In CI, the summaries of the jobs Cargo Test, vitest, and Console E2E list the 15 slowest tests, and Cargo Test warns of each test that passed only on a retry (`services/console/slowest/summary.js`).
+
 No crate has a runnable doc example, and CI does not run doc tests (`nextest` does not run them).
 A crate that adds a runnable doc example also adds `cargo test --doc --all-features -p <crate>` to `scripts/test.sh` and to `cargo_test_fork` in `.github/workflows/test.yml`.
 
