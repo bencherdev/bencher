@@ -8,25 +8,14 @@ import {
 export const DATA_THEME = "data-theme";
 
 export const BENCHER_THEME_KEY = "BENCHER_THEME";
-export const LIGHT_THEME = "light";
-export const DARK_THEME = "dark";
+const LIGHT_THEME = "light";
+const DARK_THEME = "dark";
 
 export enum Theme {
 	// biome-ignore lint/style/useLiteralEnumMembers: const reuse
 	Light = LIGHT_THEME,
 	// biome-ignore lint/style/useLiteralEnumMembers: const reuse
 	Dark = DARK_THEME,
-}
-
-export const THEME_TOGGLE_ID = "theme-toggle";
-export const LIGHT_THEME_ID = "light-theme";
-export const DARK_THEME_ID = "dark-theme";
-
-export enum ThemeId {
-	// biome-ignore lint/style/useLiteralEnumMembers: const reuse
-	Light = LIGHT_THEME_ID,
-	// biome-ignore lint/style/useLiteralEnumMembers: const reuse
-	Dark = DARK_THEME_ID,
 }
 
 const getColorScheme = () => {
@@ -58,9 +47,6 @@ const getCachedTheme = () => {
 	}
 	return null;
 };
-
-export const storeTheme = (theme: Theme) =>
-	localStorage.setItem(BENCHER_THEME_KEY, theme);
 
 export const removeTheme = () => localStorage.removeItem(BENCHER_THEME_KEY);
 

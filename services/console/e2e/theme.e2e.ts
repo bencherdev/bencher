@@ -13,8 +13,8 @@ const { hashbrown } = seed.projects;
 test.use({ storageState: signedIn(seed.member), colorScheme: "dark" });
 
 // Kills a toggle that does not store the theme, a theme read back from
-// anywhere but the key the classic pages read, and a page that paints before it.
-test("the theme toggle sets the theme, keeps it across a reload, and shares it with the classic pages", async ({
+// anywhere but the key the site's pages read, and a page that paints before it.
+test("the theme toggle sets the theme, keeps it across a reload, and shares it with the site's pages", async ({
 	page,
 }) => {
 	const html = page.locator("html");
@@ -36,7 +36,7 @@ test("the theme toggle sets the theme, keeps it across a reload, and shares it w
 	await page.reload();
 	await expect(html).toHaveAttribute("data-theme", "light");
 
-	await page.goto(`/console/users/${seed.member.user.slug}/help`);
+	await page.goto("/help/");
 	await expect(html).toHaveAttribute("data-theme", "light");
 });
 

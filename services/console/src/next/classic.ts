@@ -32,6 +32,9 @@ export const classicRedirect = ({
 			? CONSOLE_PATH
 			: projectRedirect(owner, rest, search);
 	}
+	if (area === "onboard") {
+		return onboardRedirect(owner, rest, search);
+	}
 	if (owner === undefined || drawnAt(area, owner, rest)) {
 		return undefined;
 	}
@@ -50,7 +53,7 @@ const isSegment = (part: string | undefined): part is string =>
 // Pages of their own that sit where an organization's or a user's slug would.
 const OWN_PAGES: Readonly<Record<string, readonly string[]>> = {
 	organizations: ["add"],
-	users: ["apps", "help"],
+	users: ["apps"],
 };
 
 const drawnAt = (area: string | undefined, owner: string, rest: string[]) =>
@@ -126,9 +129,42 @@ const organizationRedirect = (
 		: undefined;
 };
 
+const ONBOARD_STEPS: readonly (string | undefined)[] = [
+	undefined,
+	"project",
+	"key",
+	"token",
+	"run",
+	"invite",
+	"plan",
+];
+
+const onboardRedirect = (
+	step: string | undefined,
+	rest: string[],
+	search: string,
+) => {
+	if (rest.length > 0 || !ONBOARD_STEPS.includes(step)) {
+		return undefined;
+	}
+	// The setup page sells no plan, and the console's root leads to Billing with one.
+	return new URLSearchParams(search).get("plan") === "pro"
+		? `${CONSOLE_PATH}?plan=pro`
+		: `${CONSOLE_PATH}/setup`;
+};
+
+const HELP = "help";
+
 const userRedirect = (user: string, rest: string[]) => {
 	const base = `${USERS_PATH}/${user}`;
 	const [page, id, ...more] = rest;
+	// The shortcut named no user.
+	if (
+		(page === HELP && id === undefined) ||
+		(user === HELP && page === undefined)
+	) {
+		return "/help/";
+	}
 	if (page === undefined) {
 		return `${base}/settings`;
 	}

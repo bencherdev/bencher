@@ -21,7 +21,9 @@ test("auth and console pages refuse every frame, and the embed takes one", async
 		["/console", 200],
 		["/console/projects", 301],
 		["/console/users/settings", 200],
-		["/console/onboard/token", 200],
+		["/console/onboard/token", 301],
+		["/console/onboard/no-such-step", 404],
+		["/console/onboard/plan/no-such-page", 404],
 		["/console/no-such-page", 404],
 	] as const) {
 		const answer = await request.get(path, { maxRedirects: 0 });
@@ -42,7 +44,11 @@ test("auth and console pages refuse every frame, and the embed takes one", async
 test("a path no auth or console page serves is not found", async ({
 	request,
 }) => {
-	for (const path of ["/auth/no-such-page", "/console/no-such-page"]) {
+	for (const path of [
+		"/auth/no-such-page",
+		"/console/no-such-page",
+		"/console/onboard/no-such-step",
+	]) {
 		const answer = await request.get(path, { maxRedirects: 0 });
 		expect(answer.status(), path).toBe(404);
 		expect(answer.statusText(), path).toBe("Not Found");

@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, seed, signedIn, test, RELAY } from "./fixtures";
+import { continueWithEmail, pasteCode } from "./door";
+import { expect, seed, signedIn, signedOut, test, RELAY } from "./fixtures";
 import { answerPaidUsage } from "./paid";
 
 const billingPath = (organization: string) =>
@@ -104,6 +106,65 @@ const planRequests = async (page: Page, status?: number) => {
 	});
 	return plans;
 };
+
+test.describe("a new account from Pricing", () => {
+	test.use({ storageState: signedOut });
+
+	const press = async (page: Page, name: string) => {
+		await page.goto("/pricing");
+		// The press works once the table's own script has drawn it.
+		await page.waitForLoadState("networkidle");
+		await page.getByRole("button", { name }).click();
+	};
+	const signUpFrom = async (page: Page, name: string) => {
+		await press(page, name);
+		const { code } = await continueWithEmail(
+			page,
+			`plan-${randomUUID().slice(0, 8)}@nowhere.example`,
+		);
+		await pasteCode(page, code);
+	};
+
+	// Kills a reader who chose Free sent to a page about payment.
+	test("Free leads to the setup, and again once signed in", async ({
+		page,
+	}) => {
+		await signUpFrom(page, "Sign up for Free");
+		await expect(page).toHaveURL("/console/setup");
+		await press(page, "Sign up for Free");
+		await expect(page).toHaveURL("/console/setup");
+	});
+
+	// Kills Pro that starts no checkout, or one whose return leaves an account
+	// with no project away from its setup.
+	test("Pro leads to its checkout, and from there to the setup", async ({
+		page,
+	}) => {
+		// As Bencher Cloud answers for an account on Free, which this suite's server has none of.
+		await page.route(`${RELAY}/v0/organizations/*/usage`, async (route) => {
+			const response = await route.fetch();
+			const { "content-length": _, ...headers } = response.headers();
+			const json = { ...(await response.json()), kind: "cloud_free" };
+			await route.fulfill({ response, headers, json });
+		});
+		const checkouts: string[] = [];
+		await page.route(`${RELAY}/v0/checkout`, (route) => {
+			const { organization } = route.request().postDataJSON();
+			checkouts.push(organization);
+			return route.fulfill({
+				json: {
+					session: "cs_test_e2e",
+					url: `${seed.console_url}${checkoutReturn(organization)}`,
+				},
+			});
+		});
+		const plans = await planRequests(page, 201);
+		await signUpFrom(page, "Start 1-month free trial");
+		await expect(page).toHaveURL("/console/setup");
+		expect(checkouts).toHaveLength(1);
+		expect(plans).toEqual([{ checkout: "cs_test_e2e" }]);
+	});
+});
 
 test.describe("Stripe's return", () => {
 	// Kills a classic checkout return that reaches Billing without Stripe's

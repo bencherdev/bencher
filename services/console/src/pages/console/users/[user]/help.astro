@@ -1,13 +1,11 @@
 ---
 export const prerender = false;
 
-import UserLayout from "../../../../layouts/console/UserLayout.astro";
-import HelpPanel from "../../../../components/console/help/HelpPanel";
+import { classicRedirect } from "../../../../next/classic";
 
-const params = Astro.params;
-const title = "View Token";
+const to = classicRedirect(Astro.url);
+if (to) {
+	return Astro.redirect(to, 301);
+}
+return Astro.rewrite("/404");
 ---
-
-<UserLayout params={params} title={title}>
-  <HelpPanel client:only="solid-js" />
-</UserLayout>

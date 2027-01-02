@@ -1,0 +1,16 @@
+---
+export const prerender = false;
+
+import { classicRedirect } from "../../../next/classic";
+import NotFound from "../../404.astro";
+
+const to = classicRedirect(Astro.url);
+if (to) {
+	return Astro.redirect(to, 301);
+}
+// Any path can reach this page, and the server cannot rewrite to a page served as a file.
+Astro.response.status = 404;
+Astro.response.statusText = "Not Found";
+---
+
+<NotFound />

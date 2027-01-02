@@ -24,7 +24,7 @@ const ROOTS = [
 	"plugins/bencher/skills/",
 ];
 /** A docs page or a skill; a published post keeps its samples. */
-const DOCS = /^(?:content|chunks)\/(?:docs-|general|onboard)|^skills\//;
+const DOCS = /^(?:content|chunks)\/(?:docs-|general)|^skills\//;
 
 /** Each docs page, chunk, and skill, by its file. */
 const pages = ROOTS.flatMap((root) => {

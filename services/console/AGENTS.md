@@ -203,8 +203,8 @@ The console for every project lives under `src/next/`, built on the design
 system in [`packages/ui`](../../packages/ui/README.md), not Bulma. Every color
 is a token in `packages/ui/src/styles/theme.css`; a test fails when a color
 literal appears anywhere in `packages/ui/src`, `src/next`, or the console's
-pages under `src/pages/console`, `src/pages/perf`, and `src/pages/auth`. Only
-onboarding (`/console/onboard/*`) and help stay classic.
+pages under `src/pages/console`, `src/pages/perf`, and `src/pages/auth`. No
+console page is classic.
 `src/next/Head.astro` belongs in the head of every new console page: it preloads
 Inter and sets the theme before the first paint.
 

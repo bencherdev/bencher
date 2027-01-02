@@ -2480,25 +2480,6 @@ test("a cold load of consent holds its byte ceilings", async ({ page }) => {
 	holds(cost, ceilings.consentColdLoad);
 });
 
-// Kills code moved onto the pages that stay classic, which every one of them
-// would then load: a shared file the new console's groups fold more into.
-test("a cold load of a classic help page holds its byte ceilings", async ({
-	page,
-}) => {
-	await page.goto(`/console/users/${seed.member.user.slug}/help`);
-	await loadedAndIdle(page);
-	await settle(page, 600);
-
-	const cost = await measure(page, RELAY);
-	report("classic help cold load", cost);
-	const ceiling = ceilings.classicHelpColdLoad;
-	// An island imports its code once it runs, before or after the load event.
-	expect(cost.jsBytes + cost.deferredJsBytes).toBeLessThanOrEqual(
-		ceiling.jsBytes,
-	);
-	expect(cost.cssBytes).toBeLessThanOrEqual(ceiling.cssBytes);
-});
-
 const DOCS_PAGES = [
 	["Concepts page", "/docs/concepts/thresholds/", "docsConceptColdLoad"],
 	["guide", "/docs/guides/github-actions/", "docsGuideColdLoad"],

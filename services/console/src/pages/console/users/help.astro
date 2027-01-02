@@ -1,14 +1,11 @@
 ---
 export const prerender = false;
 
-import BaseLayout from "../../../layouts/BaseLayout.astro";
-import UserRedirect from "../../../components/console/redirects/UserRedirect";
+import { classicRedirect } from "../../../next/classic";
 
-const title = "Bencher Console";
+const to = classicRedirect(Astro.url);
+if (to) {
+	return Astro.redirect(to, 301);
+}
+return Astro.rewrite("/404");
 ---
-
-<BaseLayout title={title} description={title}>
-  <div slot="navbar"></div>
-  <UserRedirect client:only="solid-js" path="help" />
-  <div slot="footer"></div>
-</BaseLayout>

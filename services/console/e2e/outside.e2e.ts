@@ -2,7 +2,7 @@ import { expect, seed, settle, signedIn, test } from "./fixtures";
 import { unchecked } from "./outside";
 
 /** A page that draws one of Font Awesome's icons. */
-const HELP = `/console/users/${seed.member.user.slug}/help`;
+const DOWNLOAD = "/download/";
 const ICONS = /^https:\/\/(use\.fontawesome\.com|cdn\.jsdelivr\.net)\//;
 
 test.use({ storageState: signedIn(seed.member) });
@@ -13,8 +13,8 @@ test.describe("the icons of a classic page", () => {
 	test("draw from files that the browser checked", async ({ page }) => {
 		// Only the real files show that the hashes fit them.
 		await page.route(ICONS, (route) => route.continue());
-		await page.goto(HELP);
-		await expect(page.locator("svg.fa-chevron-left")).toBeVisible();
+		await page.goto(DOWNLOAD);
+		await expect(page.locator("svg.fa-link").first()).toBeVisible();
 
 		// No page has an icon of this one, so the test draws it.
 		const devicon = page.locator(".devicon-rust-original");
@@ -55,8 +55,8 @@ test.describe("the icons of a classic page", () => {
 						}),
 			});
 		});
-		await page.goto(HELP);
-		await expect(page.locator("i.fa-chevron-left")).toBeAttached();
+		await page.goto(DOWNLOAD);
+		await expect(page.locator("i.fa-link").first()).toBeAttached();
 		await settle(page);
 		expect(served).toEqual(expect.arrayContaining(["script", "stylesheet"]));
 		const root = page.locator(":root");
@@ -75,18 +75,18 @@ test("a page that the server renders names the hash of each file of another orig
 	page,
 }) => {
 	const { slug } = seed.projects.hashbrown;
-	for (const path of [
-		HELP,
-		"/auth/login",
-		"/console",
-		"/console/onboard/key",
-		"/explore/",
-		`/console/projects/${slug}/`,
-		`/perf/${slug}`,
-		`/perf/${slug}/embed`,
-	]) {
+	for (const [path, status] of [
+		["/auth/login", 200],
+		["/console", 200],
+		// Not found here is a classic page.
+		["/console/no-such-page", 404],
+		["/explore/", 200],
+		[`/console/projects/${slug}/`, 200],
+		[`/perf/${slug}`, 200],
+		[`/perf/${slug}/embed`, 200],
+	] as const) {
 		const response = await page.request.get(path);
-		expect.soft(response.status(), path).toBe(200);
+		expect.soft(response.status(), path).toBe(status);
 		expect.soft(unchecked(await response.text()), path).toEqual([]);
 	}
 });
