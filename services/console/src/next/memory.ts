@@ -109,7 +109,7 @@ const recent = <T>(projects: Record<string, T>, slug: string, value: T) => {
 };
 
 // A browser can refuse storage; the consoles then work without their memory.
-const write = (
+export const write = (
 	storage: Pick<Storage, "setItem">,
 	key: string,
 	value: unknown,

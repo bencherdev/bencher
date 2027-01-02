@@ -42,12 +42,12 @@ import { changepointLinks } from "../changepoints/links";
 import { changepointPath, changepointsPath } from "../changepoints/paths";
 import { pointsSearch, readPoints } from "../changepoints/points";
 import { projectPath, reportPath } from "../paths";
+import { INPUTS, endReturn } from "../place";
 import Plot from "../plot/Plot";
 import PointsControl from "../plot/PointsControl";
 import type { PlotPoints } from "../plot/types";
 import { formatDate } from "../plot/format";
 import {
-	INPUTS,
 	PROFILE_ID,
 	type ProfileView,
 	parseProfileView,
@@ -121,6 +121,7 @@ const Changepoint = () => {
 			// On Back the browser first scrolls to where the page was left.
 			requestAnimationFrame(() => {
 				if (!isUsed) {
+					endReturn();
 					section.scrollIntoView();
 				}
 			});
