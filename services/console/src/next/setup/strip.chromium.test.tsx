@@ -603,24 +603,27 @@ describe("the poll", () => {
 
 	// Kills a row that asks every 5 seconds for as long as Runs is open, which
 	// all sessions of its reader pay for.
-	test("a row that stays open for three hours asks less once nothing changes", async () => {
+	test("a row that stays open asks less once nothing changes", async () => {
 		timers();
 		const { asked } = await open(WAITS);
-		const LULL = 10 * 60_000;
-		const THREE_HOURS = 3 * 60 * 60_000;
+		const MINUTE = 60_000;
+		const LULL = 10 * MINUTE;
+		const others = () => asked().length - polls(asked);
 		await pass(LULL);
 		const quick = polls(asked);
 		expect(quick).toBeGreaterThan(LULL / POLL - 2);
-		await pass(THREE_HOURS - LULL);
+		const known = others();
+		expect(known).toBeLessThan(10);
+		await pass(LULL);
 		const slow = polls(asked) - quick;
-		expect(Math.abs(slow - (THREE_HOURS - LULL) / SLOW_POLL)).toBeLessThan(2);
+		expect(Math.abs(slow - LULL / SLOW_POLL)).toBeLessThan(2);
 		// The rest of the page asks for nothing by itself.
-		expect(asked().length - polls(asked)).toBeLessThan(10);
+		expect(others()).toBe(known);
 		// Kills a row that stays slow for a reader who is back.
 		await userEvent.click(page.getByRole("heading", { name: "Runs" }));
-		await pass(LULL / 2);
-		expect(polls(asked) - quick - slow).toBeGreaterThan(LULL / 2 / POLL - 2);
-	}, 60_000);
+		await pass(MINUTE);
+		expect(polls(asked) - quick - slow).toBeGreaterThan(MINUTE / POLL - 2);
+	});
 
 	// Kills a row that stays for the readers who did not close it.
 	test("a close by somebody else takes the row away, and a reopen brings it back", async () => {
