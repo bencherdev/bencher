@@ -6,6 +6,9 @@ fail-fast = false
 retries = 2
 slow-timeout = { period = "60s", terminate-after = 2 }
 
+[profile.ci.junit]
+path = "junit.xml"
+
 # For the 4 cores of Cargo Test. The tests of `bencher init` and `bencher auth` mostly sleep through
 # the waits of the CLI, so they start beside the 6 others, which compute.
 [profile.ci-four-cores]

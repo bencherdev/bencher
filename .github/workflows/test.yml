@@ -58,6 +58,11 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           NEXTEST_PROFILE: ci-four-cores
         run: ./scripts/test.sh
+      # The steps above decide whether the job fails, never this one.
+      - name: List Slowest Tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node services/console/slowest/summary.js nextest target/nextest/ci-four-cores/junit.xml
 
   cargo_test_fork:
     name: Cargo Test
@@ -76,6 +81,11 @@ jobs:
           optimize-dependencies: "true"
       - name: cargo nextest run
         run: RUST_BACKTRACE=1 cargo nextest run --all-features --no-capture --profile ci
+      # The steps above decide whether the job fails, never this one.
+      - name: List Slowest Tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node services/console/slowest/summary.js nextest target/nextest/ci/junit.xml
 
   api_smoke_test:
     name: API Smoke Test (${{ matrix.image-store }})

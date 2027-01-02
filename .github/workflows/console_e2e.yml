@@ -38,6 +38,12 @@ jobs:
           working-directory: ./services/console
       - name: Run the console end-to-end suite
         run: cargo test-console e2e
+      # The steps above decide whether the job fails, never this one.
+      - name: List Slowest Tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: ./services/console
+        run: node slowest/summary.js playwright test-results/report.json
       - name: Upload Playwright Traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,71 @@
+{
+	"numTotalTestSuites": 3,
+	"numPassedTestSuites": 0,
+	"numFailedTestSuites": 3,
+	"numPendingTestSuites": 0,
+	"numTotalTests": 5,
+	"numPassedTests": 3,
+	"numFailedTests": 1,
+	"numPendingTests": 1,
+	"numTodoTests": 0,
+	"startTime": 1798867981285,
+	"success": false,
+	"testResults": [
+		{
+			"assertionResults": [],
+			"startTime": 1798867981285,
+			"endTime": 1798867981285,
+			"status": "failed",
+			"message": "no import",
+			"name": "/tmp/console/src/broken.test.ts"
+		},
+		{
+			"assertionResults": [
+				{
+					"ancestorTitles": [],
+					"fullName": "quick",
+					"status": "passed",
+					"title": "quick",
+					"duration": 0.5997059999999976,
+					"failureMessages": []
+				},
+				{
+					"ancestorTitles": [],
+					"fullName": "skipped",
+					"status": "skipped",
+					"title": "skipped",
+					"failureMessages": []
+				},
+				{
+					"ancestorTitles": ["a group"],
+					"fullName": "a group slow",
+					"status": "passed",
+					"title": "slow",
+					"duration": 300.83509300000003,
+					"failureMessages": []
+				},
+				{
+					"ancestorTitles": ["a group"],
+					"fullName": "a group fails",
+					"status": "failed",
+					"title": "fails",
+					"duration": 54.218728999999996,
+					"failureMessages": []
+				},
+				{
+					"ancestorTitles": [],
+					"fullName": "bad\n\n::error::x\r\n# `</code><img src=x>|%0A::error::y",
+					"status": "passed",
+					"title": "bad\n\n::error::x\r\n# `</code><img src=x>|%0A::error::y",
+					"duration": 200.40735799999993,
+					"failureMessages": []
+				}
+			],
+			"startTime": 1798867981387,
+			"endTime": 1798867981943.4075,
+			"status": "failed",
+			"message": "",
+			"name": "/tmp/console/src/some.test.ts"
+		}
+	]
+}

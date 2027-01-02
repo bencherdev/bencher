@@ -18,7 +18,13 @@ export default defineConfig({
 	// 1 for each of a CI runner's cores.
 	workers: process.env.CI ? 4 : "50%",
 	retries: 0,
-	reporter: process.env.CI ? [["list"], ["github"]] : "list",
+	reporter: process.env.CI
+		? [
+				["list"],
+				["github"],
+				["json", { outputFile: "test-results/report.json" }],
+			]
+		: "list",
 	use: {
 		baseURL,
 		trace: "retain-on-failure",
