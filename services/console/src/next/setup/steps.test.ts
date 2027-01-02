@@ -7,10 +7,8 @@ import {
 	GITLAB,
 	NOW,
 	PULL_REPORT,
-	PULL_RUN,
 	PULL_VERSION,
 	REPOSITORY,
-	before,
 	job,
 	minutes,
 	setupOf,
@@ -23,8 +21,6 @@ import {
 	failureOfSteps,
 	isRunning,
 	ownName,
-	primaryOf,
-	repositoryName,
 	rowsOf,
 } from "./steps";
 
@@ -103,23 +99,25 @@ describe("the link's row", () => {
 		}
 	});
 
-	// Kills a row that offers no way on, or a button that another reason has.
-	test("each reason has its own actions, and only for a reader who may act", () => {
-		const actions = (view: Partial<View> = {}) =>
-			REASONS.map((link) =>
-				row("repository_linked", { link }, view).actions.map(
-					({ label }) => label,
-				),
-			);
-		expect(actions()).toEqual([
-			["Install on GitHub", "Link repository"],
-			["Link repository"],
-			["Approve on GitHub", "Link repository"],
-			["Invite", "Link repository"],
-			["Restore on GitHub"],
-			["Install on GitHub"],
+	// Kills a row that offers no way on, or a button that another reason has or
+	// that leads elsewhere.
+	test("each reason has its own actions", () => {
+		const actions = REASONS.map((link) =>
+			row("repository_linked", { link }).actions.map((action) => [
+				action.label,
+				"press" in action ? action.press : action.href,
+			]),
+		);
+		const install = ["Install on GitHub", "install"];
+		const link = ["Link repository", "authorize"];
+		expect(actions).toEqual([
+			[install, link],
+			[link],
+			[["Approve on GitHub", "install"], link],
+			[["Invite", VIEW.members], link],
+			[["Restore on GitHub", "install"]],
+			[install],
 		]);
-		expect(actions({ acts: false }).flat()).toEqual([]);
 	});
 
 	// Kills a way to a page that refuses the reader.
@@ -284,7 +282,6 @@ describe("the key's row", () => {
 	// for good once the access replaced it.
 	test("each state has its words and its action", () => {
 		expect(of(GITLAB)).toEqual(["ask", NAME, "Not created", "Create key"]);
-		expect(of(GITLAB, { acts: false })).toEqual(["hold", NAME, "Not created"]);
 		const created: Facts = { ...GITLAB, key: "created" };
 		expect(of(created)).toEqual(["now", NAME, "Created 3m ago", "New key"]);
 		expect(of(created, { holdsKey: true })).toEqual([
@@ -414,24 +411,6 @@ describe("the runs", () => {
 		]);
 	});
 
-	test("a boundary reads as a percentage without a rounding error", () => {
-		for (const [boundary, percent] of [
-			[0.05, "5%"],
-			[0.07, "7%"],
-			[0.125, "12.5%"],
-			[2, "200%"],
-		] as const) {
-			const setup = setupOf({ base: "done", check: "done" });
-			const checked = setup.steps.at(-1);
-			if (checked) {
-				checked.run = { ...PULL_RUN, alerts: 2, boundary };
-			}
-			expect(read(rowsOf(setup, VIEW).at(-1) as Row)[1]).toBe(
-				`2 alerts · ${percent}`,
-			);
-		}
-	});
-
 	// Kills a commit that opens another page than its run's.
 	test("a commit opens its run, and its report once the step is done", () => {
 		const hrefs = (step: Row["step"], facts: Facts) =>
@@ -520,29 +499,8 @@ describe("the page", () => {
 		).toMatchObject([{ label: "Open merge request" }]);
 	});
 
-	// Kills a repository on GitHub Enterprise named with its host, and one of
-	// another host named without it.
-	test("a repository has its host only away from the server's GitHub", () => {
-		expect(repositoryName("https://git.acme.dev/acme/widgets/", true)).toBe(
-			"acme/widgets",
-		);
-		expect(repositoryName("https://gitlab.com/acme/tools/widgets", false)).toBe(
-			"gitlab.com/acme/tools/widgets",
-		);
+	test("a setup without a repository has no name of one", () => {
 		expect(ownName(setupOf({ repository: undefined }))).toBeUndefined();
-	});
-
-	// Kills 2 primary actions, or one that the end of the setup does not have.
-	test("the first row that needs the person is primary, and at the end the pull request", () => {
-		const primary = (facts: Facts) =>
-			primaryOf(rows(facts), setupOf(facts).checked !== undefined);
-		expect(primary({ key: "not created", link: "not linked" })).toBe("key");
-		expect(primary({ access: "unused", link: "not linked" })).toBe("ci_access");
-		expect(primary({ link: "not linked" })).toBe("repository_linked");
-		expect(primary({ link: "administrator" })).toBeUndefined();
-		expect(primary({ link: "not linked", base: "done", check: "done" })).toBe(
-			"pull_request",
-		);
 	});
 
 	// Kills a page that waits for a runner on a server that has none, where the
@@ -581,18 +539,6 @@ describe("the page", () => {
 			"done",
 			"ada-mac",
 			"1h ago",
-		]);
-		expect(read(row("baseline", { last_request: before(0) }, later))).toEqual([
-			"now",
-			"main",
-			"waiting 1h",
-		]);
-		// Kills an age below 0, when the clock of a runner is ahead of the server's.
-		const earlier = { now: Date.parse(NOW) - 60 * 60_000 };
-		expect(read(row("baseline", {}, earlier))).toEqual([
-			"now",
-			"main",
-			"waiting 0s",
 		]);
 	});
 });

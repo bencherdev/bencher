@@ -1781,6 +1781,8 @@ fn scripted(tc: &TestCase, turns: Vec<Turn>) -> Scripted {
 #[hegel::explicit_test_case(allow_failure = false, iterations = vec![(Turn::Clean, false, false)], profile = (Turn::Lost, false, true), used = 50i64)]
 #[hegel::explicit_test_case(allow_failure = false, iterations = vec![(Turn::Clean, false, false)], profile = (Turn::NotTaken, true, false), used = 99i64)]
 #[hegel::explicit_test_case(allow_failure = false, iterations = vec![(Turn::Clean, false, false)], profile = (Turn::Clean, false, false), used = 100i64)]
+// The last iteration starts with 1 second left.
+#[hegel::explicit_test_case(allow_failure = false, iterations = vec![(Turn::Clean, false, false), (Turn::Clean, false, false)], profile = (Turn::Clean, false, false), used = 99i64)]
 fn a_profile_changes_no_result(
     tc: TestCase,
     runtime: &tokio::runtime::Runtime,

@@ -31,6 +31,8 @@ export interface Case {
 	noRunner?: boolean;
 	/** The one primary action of the page, by its name. */
 	primary: string | undefined;
+	/** What the page says beside its steps: whom it waits for, or the way to another repository. */
+	says?: string;
 }
 
 const INSTALL = "Install on GitHub";
@@ -45,7 +47,11 @@ const APPROVAL: Answer = {
 
 /** Every state of the page after an approval. */
 export const STATES: Record<string, Case> = {
-	"agent at work": { facts: {}, primary: undefined },
+	"agent at work": {
+		facts: {},
+		primary: undefined,
+		says: "Waiting for the agent",
+	},
 	"by hand · the baseline": {
 		facts: { link: "not linked" },
 		byHand: true,
@@ -172,7 +178,11 @@ export const STATES: Record<string, Case> = {
 		byHand: true,
 		primary: undefined,
 	},
-	"the baseline is quiet": { facts: QUIET, primary: PROMPT },
+	"the baseline is quiet": {
+		facts: QUIET,
+		primary: PROMPT,
+		says: "Waiting for the agent",
+	},
 	"the pull request is quiet": {
 		facts: { ...WAITS, ...QUIET },
 		primary: PROMPT,
@@ -182,17 +192,26 @@ export const STATES: Record<string, Case> = {
 		byHand: true,
 		primary: undefined,
 	},
-	"baseline queued": { facts: { base: "queued" }, primary: undefined },
+	"baseline queued": {
+		facts: { base: "queued" },
+		primary: undefined,
+		says: "Waiting for the runner",
+	},
 	"baseline running": {
 		facts: { base: "running", last_request: minutes(1) },
 		primary: undefined,
+		says: "Waiting for the runner",
 	},
 	"baseline running · by hand": {
 		facts: { base: "running", link: "not linked" },
 		byHand: true,
 		primary: INSTALL,
 	},
-	"first result": { facts: WAITS, primary: undefined },
+	"first result": {
+		facts: WAITS,
+		primary: undefined,
+		says: "Waiting for the agent",
+	},
 	"waiting for an administrator": {
 		facts: { ...WAITS, link: "administrator" },
 		primary: undefined,
@@ -213,8 +232,13 @@ export const STATES: Record<string, Case> = {
 	"pull request running": {
 		facts: { base: "done", pull: "running" },
 		primary: undefined,
+		says: "Waiting for the runner",
 	},
-	"the baseline failed": { facts: { base: "failed" }, primary: undefined },
+	"the baseline failed": {
+		facts: { base: "failed" },
+		primary: undefined,
+		says: "Waiting for the agent",
+	},
 	"the baseline was canceled": {
 		facts: { base: "canceled" },
 		primary: undefined,
@@ -240,10 +264,12 @@ export const STATES: Record<string, Case> = {
 	"the baseline failed, and a quiet agent": {
 		facts: { base: "failed", ...QUIET },
 		primary: PROMPT,
+		says: "Check your agent",
 	},
 	"the pull request failed, and a quiet agent": {
 		facts: { base: "done", pull: "failed", ...QUIET },
 		primary: PROMPT,
+		says: "Check your agent",
 	},
 	"the pull request was not compared": {
 		facts: { base: "done", check: "not compared" },
@@ -288,7 +314,9 @@ export const STATES: Record<string, Case> = {
 	},
 	"the app was uninstalled": {
 		facts: { ...WAITS, access: "uninstalled", link: "uninstalled" },
+		answer: MISSING,
 		primary: "Grant CI access",
+		says: "Another repository",
 	},
 	checked: { facts: DONE, primary: OPEN },
 	"checked · 1 alert": {
@@ -312,14 +340,16 @@ export const STATES: Record<string, Case> = {
 		primary: INSTALL,
 	},
 	"GitHub does not offer the repository": {
-		facts: { ...WAITS, link: "not linked" },
+		facts: { ...WAITS, link: "installed" },
 		answer: MISSING,
 		primary: INSTALL,
+		says: "Another repository",
 	},
 	"GitHub does not offer the repository, and an administrator must approve": {
 		facts: { ...WAITS, link: "administrator" },
 		answer: MISSING,
 		primary: undefined,
+		says: "Another repository",
 	},
 	"the installation needs an approval": {
 		facts: { ...WAITS, link: "installed" },
@@ -370,7 +400,9 @@ export const STATES: Record<string, Case> = {
 	},
 	"needs push access": {
 		facts: { ...WAITS, link: "needs push" },
+		answer: MISSING,
 		primary: undefined,
+		says: "Another repository",
 	},
 	"closed in Runs": {
 		facts: { ...WAITS, closed: { at: minutes(120), user: "Lee Moss" } },
@@ -479,6 +511,7 @@ export const STATES: Record<string, Case> = {
 	"no Docker · the pull request makes the baseline": {
 		facts: { base: "in the pull request", pull: "running" },
 		primary: undefined,
+		says: "Waiting for the runner",
 	},
 	"no Docker · by hand": {
 		facts: { base: "in the pull request", pull: "running" },

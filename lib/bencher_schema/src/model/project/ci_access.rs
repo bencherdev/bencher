@@ -1343,6 +1343,8 @@ pub struct InsertCiToken {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
     use bencher_json::{
         CiToken, CiTokenHash, DateTime, GitHubActionsIssuer, GitHubRepositoryName,
         PullRequestNumber,
@@ -1357,11 +1359,13 @@ mod tests {
         SelectableHelper as _, SqliteConnection,
         result::{DatabaseErrorKind, Error},
     };
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
     use super::{
         CiAccessId, CiGrant, CiTokenId, EXPIRED_BATCH, HeldBy, InsertCiAccess, InsertCiToken,
         OtherRepository, OtherRepositoryHeld, QueryCiAccess, QueryCiToken, SetupRepository,
+        is_loopback,
     };
     use crate::{
         macros::sql::last_insert_rowid,
@@ -2663,6 +2667,46 @@ mod tests {
         ] {
             let newest = QueryCiAccess::newest(&mut conn, project_id).unwrap();
             assert_eq!(newest.map(|access| access.id), expected);
+        }
+    }
+
+    // Kills an access on a server whose audience other servers have too, in any spelling of its own
+    // machine, and a refusal of a name that only looks like one.
+    #[hegel::test]
+    fn property_a_loopback_url_names_the_machine_itself(tc: TestCase) {
+        // Shorter than `localhost`, so none is a name of the machine.
+        let label = || gs::from_regex("[a-z][a-z0-9]{0,7}").fullmatch(true);
+        let mut names = tc.draw(gs::vecs(label()).max_size(2));
+        let near = tc.draw(label());
+        let rest = tc.draw(gs::integers::<u32>()) >> 8;
+        let other = tc.draw(gs::integers::<u128>().min_value(1 << 48));
+
+        let mut hosts = Vec::new();
+        for (last, is_local) in [
+            ("localhost".to_owned(), true),
+            (format!("{near}localhost"), false),
+            (format!("localhost.{near}"), false),
+        ] {
+            names.push(last);
+            let name = names.join(".");
+            names.pop();
+            for dots in ["", ".", ".."] {
+                hosts.push((format!("{name}{dots}"), is_local));
+                hosts.push((format!("{}{dots}", name.to_uppercase()), is_local));
+            }
+        }
+        for network in [0, 10, 126, 127, 128] {
+            let ip = Ipv4Addr::from_bits((network << 24) | rest);
+            hosts.push((ip.to_string(), network == 127));
+            hosts.push((format!("[{}]", ip.to_ipv6_mapped()), network == 127));
+        }
+        // Only `::1` is local, and neither the unspecified address nor the old form `::127.0.0.1`.
+        for bits in [0, 1, 2, 0x7f00_0001, other] {
+            hosts.push((format!("[{}]", Ipv6Addr::from_bits(bits)), bits == 1));
+        }
+        for (host, is_local) in hosts {
+            let url = format!("http://{host}:3000").parse().unwrap();
+            assert_eq!(is_loopback(&url), is_local, "{url}");
         }
     }
 }

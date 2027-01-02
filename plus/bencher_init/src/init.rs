@@ -954,6 +954,8 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::process::Command;
 
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
 
     /// No test runs for near as long, so one that hangs fails.
@@ -1356,5 +1358,46 @@ mod tests {
             .unwrap();
             assert_eq!(result.exit_code, 1);
         });
+    }
+
+    // Kills a program that did not start taken for one that ran, and 1 that is there but cannot run taken
+    // for 1 that is missing.
+    #[test]
+    fn a_command_that_does_not_start_says_why_by_its_exit_code() {
+        for (program, exit_code) in [("/", 126), ("/gone", 127), ("go\0ne", 127)] {
+            as_init(|| {
+                let result = run_command(&[program], 1_000, &mut Looks::default());
+                assert_eq!(result.exit_code, exit_code, "{program:?}");
+                assert!(!result.stderr.is_empty(), "{program:?}");
+            });
+        }
+    }
+
+    // Kills an output file that is lost or gets another one's name since one before it is missing or
+    // cannot be read, and files that none of the paths has.
+    #[hegel::test]
+    fn property_only_output_files_that_are_there_are_sent(tc: TestCase) {
+        let files = tc.draw(gs::vecs(gs::optional(gs::binary().max_size(64))).max_size(4));
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut sent = Vec::new();
+        // A directory is there, and cannot be read as a file.
+        let mut paths = vec![dir.to_owned()];
+        for (index, content) in files.into_iter().enumerate() {
+            let path = dir.join(index.to_string());
+            if let Some(content) = content {
+                fs::write(&path, &content).unwrap();
+                sent.push((path.clone(), content));
+            }
+            paths.push(path);
+        }
+
+        let encoded = encode_output_files(&paths);
+
+        assert_eq!(encoded.is_empty(), sent.is_empty());
+        if !encoded.is_empty() {
+            let decoded = bencher_output_protocol::decode(&encoded, u32::MAX, u64::MAX);
+            assert_eq!(decoded.unwrap(), sent);
+        }
     }
 }

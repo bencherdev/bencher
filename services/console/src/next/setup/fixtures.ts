@@ -28,7 +28,7 @@ export const BASE_RUN: Run = {
 	branch: "main",
 	hash: `3f1c2ab${"0".repeat(33)}`,
 };
-export const PULL_RUN: Run = {
+const PULL_RUN: Run = {
 	report: PULL_REPORT,
 	version: PULL_VERSION,
 	branch: "bencher",
@@ -181,6 +181,15 @@ const KEYS = {
 	used: { state: "done", time: minutes(1) },
 	replaced: { state: "done", reason: "replaced", time: minutes(3) },
 } satisfies Record<string, Omit<Step, "step">>;
+
+/** The name of every state of each step, for a property to draw from. */
+export const NAMES = {
+	key: Object.keys(KEYS) as (keyof typeof KEYS)[],
+	link: Object.keys(LINKS) as (keyof typeof LINKS)[],
+	base: Object.keys(BASES) as (keyof typeof BASES)[],
+	pull: Object.keys(PULLS) as (keyof typeof PULLS)[],
+	check: Object.keys(CHECKS) as (keyof typeof CHECKS)[],
+};
 
 type Loose<T> = { [Field in keyof T]?: T[Field] | undefined };
 
