@@ -20,6 +20,7 @@
 - A command that uses the sign-in of `bencher auth login` or `bencher init` now ends with the error code [`cli_sign_in_ended`](/docs/reference/errors/cli_sign_in_ended/) when somebody else signs in to the same server on the same machine while it runs, and it has to renew its access token. Run it again to go on as that person. When the same person signs in again, the command goes on as before
 - Fix `bencher init` when it waits on a machine where another person was signed in, and another run finishes the setup: it now waits for the new sign-in, where before it could end with the error code [`permission_denied`](/docs/reference/errors/permission_denied/)
 - Back and Forward between pages of the Console now return to the place where you left a list, also after a reload of the page in between. Before, a list opened at its top, or only a part of the way down, when the page that you came from was shorter
+- Fix a run that you opened in the Runs list and that closed when you chose a wider window, although the wider list still had it: it now stays open. Before, this happened to a run further down than the first rows that the page loads
 
 ## `v0.6.25` (2027-01-01)
 - The runner minutes in an Organization's usage now include running, failed, and canceled Jobs

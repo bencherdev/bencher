@@ -22,7 +22,7 @@ import { createQueryClient } from "../cache";
 import { ProjectContext } from "../project";
 import { DEFAULT_SEARCH } from "../reports/search";
 import { fakeApi, watchFallback } from "../reports/testing";
-import { screenBatch } from "../list/rows";
+import { ROW_HEIGHT, screenBatch } from "../list/rows";
 import { screenBatch as reportScreenBatch } from "../report/query";
 import { type RunsBatch, batchKey } from "../runs/query";
 import { POLL, runReportsQuery } from "../runs/status";
@@ -889,6 +889,61 @@ test("a new search keeps an opened run it lists open and closes the rest", async
 	await page.getByRole("radio", { name: "4w" }).click();
 	await expect.poll(expanded).toEqual(["true", "false"]);
 	expect(drawn()).toEqual([2, 3, 4]);
+});
+
+// Kills a new search that closes an opened run of a later batch before that
+// batch has loaded, and one that never closes it once the whole list lacks it.
+test("a new search closes an opened run of a later batch only once its whole list lacks it", async () => {
+	const weeks = runs(0, 2 * perPage);
+	const [kept, dropped] = weeks.slice(perPage);
+	const all = runs(0, 3 * perPage).filter(({ uuid }) => uuid !== dropped?.uuid);
+	const { api } = fakeApi((url) => {
+		if (!url.pathname.endsWith("/runs")) {
+			return { data: firstReports(runFixture(0), 1) };
+		}
+		const listed = url.searchParams.has("start_time") ? weeks : all;
+		const from = (Number(url.searchParams.get("page")) - 1) * perPage;
+		return answered(listed.slice(from, from + perPage), listed.length);
+	});
+	/** The toggle of `run`, once `scroll` has loaded its batch and drawn it. */
+	const reach = async (
+		run: JsonConsoleRunSummary | undefined,
+		scroll = () => window.scrollTo({ top: perPage * ROW_HEIGHT[1] }),
+	) => {
+		const toggle = () =>
+			document
+				.querySelector(`a[href$="${run?.uuid}"]`)
+				?.closest("tr")
+				?.querySelector<HTMLElement>(".rn-toggle");
+		await expect
+			.poll(() => {
+				scroll();
+				return toggle();
+			})
+			.toBeTruthy();
+		return toggle();
+	};
+	const isOpen = async (run: JsonConsoleRunSummary | undefined) =>
+		(await reach(run))?.getAttribute("aria-expanded");
+	const searchWindow = async (name: "4w" | "All", total: number) => {
+		await toTop();
+		await page.getByRole("radio", { name }).click();
+		await expect
+			.element(page.getByRole("heading", { level: 1 }))
+			.toHaveTextContent(`${total} runs`);
+	};
+	mount(api, client());
+	await expect.element(table()).toBeVisible();
+	(await reach(kept))?.click();
+	(await reach(dropped))?.click();
+	await expect.poll(() => isOpen(dropped)).toBe("true");
+
+	await searchWindow("All", all.length);
+	expect(await isOpen(kept)).toBe("true");
+	await reach(all.at(-1), toBottom);
+	await searchWindow("4w", weeks.length);
+	expect(await isOpen(kept)).toBe("true");
+	expect(await isOpen(dropped)).toBe("false");
 });
 
 // Kills a report of an opened run whose page is not asked for before the
