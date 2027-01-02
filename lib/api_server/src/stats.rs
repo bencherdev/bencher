@@ -21,7 +21,7 @@ use serde::Deserialize;
 use slog::Logger;
 
 /// The most bytes that the stats of one self-hosted server hold.
-const STATS_MAX_BYTES: usize = 1 << 20;
+const STATS_MAX_BYTES: usize = 1 << 18;
 
 #[endpoint {
     method = OPTIONS,

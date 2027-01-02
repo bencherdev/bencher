@@ -15,9 +15,9 @@ use http::StatusCode;
 /// Where a self-hosted server sends its stats, and where the first ones to send any still do.
 const STATS_PATHS: [&str; 2] = ["/v0/server/stats", "/"];
 /// The most bytes that the stats of one server hold.
-const STATS_MAX_BYTES: usize = 1 << 20;
+const STATS_MAX_BYTES: usize = 1 << 18;
 /// The most reports of stats that one day emails.
-const STATS_EMAILS_PER_DAY: usize = 1 << 6;
+const STATS_EMAILS_PER_DAY: usize = 1 << 8;
 
 // Kills stats that carry an admin's alert digest or usage alert settings, which a self-hosted
 // server sends to Bencher Cloud.
@@ -99,7 +99,7 @@ async fn stats_past_the_days_emails_are_logged_and_not_sent() {
 
         for number in 0..=STATS_EMAILS_PER_DAY {
             let path = STATS_PATHS[number % STATS_PATHS.len()];
-            let address = u8::try_from(number).expect("Invalid address");
+            let address = u16::try_from(number).expect("Invalid address");
             let (code, body) = post_stats(&server, path, address, stats_body(1)).await;
             assert_eq!(code, StatusCode::ACCEPTED, "{number}: {body}");
         }
@@ -159,13 +159,13 @@ fn stats_body(bytes: usize) -> String {
 async fn post_stats(
     server: &TestServer,
     path: &str,
-    address: u8,
+    address: u16,
     stats: String,
 ) -> (StatusCode, String) {
     let resp = server
         .client
         .post(server.api_url(path))
-        .header("Fly-Client-IP", format!("203.0.113.{address}"))
+        .header("Fly-Client-IP", format!("2001:db8:{address:x}::1"))
         .body(stats)
         .send()
         .await
