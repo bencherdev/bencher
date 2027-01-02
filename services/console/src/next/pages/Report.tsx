@@ -36,9 +36,9 @@ import { ApiError } from "../api";
 import Dot from "../dot";
 import { consoleGitHub } from "../github";
 import { alertPath, projectPath, reportPath, runPath } from "../paths";
+import { INPUTS, endReturn } from "../place";
 import { useNarrow } from "../plot/narrow";
 import {
-	INPUTS,
 	PROFILE_ID,
 	type ProfileView,
 	parseProfileView,
@@ -375,6 +375,7 @@ const Report = () => {
 		setAsked();
 		const section = sections()[at()];
 		if (section) {
+			endReturn();
 			section.scrollIntoView();
 			landed = section.getBoundingClientRect().top;
 		}

@@ -8,6 +8,7 @@ import type { Api } from "./api";
 import { FlushContext } from "./flush";
 import Layout from "./Layout";
 import { CONSOLE_PATH, organizationOf } from "./paths";
+import { useReturnToPlace } from "./place";
 import { type Reader, type ReaderOf, readerOf, rememberReader } from "./reader";
 import { CONSOLE_ROUTES, OrganizationLayout, PROJECTS_ROUTE } from "./routes";
 
@@ -21,6 +22,7 @@ const App = (props: {
 	/** The API's URL. */
 	host: string;
 }) => {
+	useReturnToPlace();
 	const [reader, setReader] = createSignal(props.reader);
 	const keepUser = (user: ReaderOf) => {
 		const next = readerOf(user);

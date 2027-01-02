@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
+import { createManyAlerts } from "./api";
 import {
 	consolePath,
 	expect,
+	RELAY,
 	restingScroll,
 	seed,
 	signedIn,
@@ -99,6 +101,126 @@ for (const [input, scroll] of [
 		expect(await restingScroll(page)).toBeGreaterThan(50);
 	});
 }
+
+// Kills a page that Back opens at its top, or only as far down as the page left
+// is long or as the first rows of a list reach, one that does so after a reload
+// alone, and a place that Back or Forward gives to the page it is not of.
+test("Back returns to the reader's place in a list from a shorter page, after a reload too", async ({
+	page,
+}) => {
+	// Low enough that the list's first batch ends above the place.
+	await page.setViewportSize({ width: 1280, height: 300 });
+	const runs = page.getByRole("table", { name: "Runs, newest first" });
+	await page.goto(consolePath(seed.projects.hashbrown.slug));
+	await expect(runs).toBeVisible();
+	const room = () =>
+		page.evaluate(
+			() => document.documentElement.scrollHeight - window.innerHeight,
+		);
+	const first = await room();
+	await page.mouse.move(640, 200);
+	await expect(async () => {
+		await page.mouse.wheel(0, 200);
+		expect(await restingScroll(page)).toBeGreaterThan(first);
+	}).toPass();
+	const left = await scrolled(page);
+
+	// A click by the test could scroll the list first.
+	await runs.getByRole("link").last().dispatchEvent("click");
+	await expect(page).toHaveURL(/\/runs\//);
+	await expect(
+		page.getByRole("table", { name: "Reports in this run, by start" }),
+	).toBeVisible();
+	expect(await restingScroll(page)).toBe(0);
+	expect(await room()).toBeLessThan(left);
+
+	for (const reload of [false, true]) {
+		if (reload) {
+			await page.reload();
+		}
+		await page.goBack();
+		await expect.poll(() => scrolled(page)).toBe(left);
+		expect(await restingScroll(page)).toBe(left);
+		await page.goForward();
+		await expect(page).toHaveURL(/\/runs\//);
+		await expect.poll(() => scrolled(page)).toBe(0);
+		expect(await restingScroll(page)).toBe(0);
+	}
+});
+
+// Kills a way back that takes the browser's own scrolls for the reader's: with
+// nothing stored, the list first shows its shorter loading view. Also one whose
+// place is lost when the reader leaves that view, and one that pulls a reader
+// down who scrolls up in it, a little across as a hand on a trackpad does.
+test("Back returns to the reader's place when nothing of the list is stored", async ({
+	page,
+	request,
+}) => {
+	const project = await createManyAlerts(request, 60);
+	await page.setViewportSize({ width: 1280, height: 600 });
+	await page.goto(consolePath(project.slug, "alerts"));
+	const list = page.getByRole("table");
+	await expect(list).toBeVisible();
+	const left = 1_800;
+	await expect(async () => {
+		await page.evaluate((top) => window.scrollTo({ top }), left);
+		expect(await restingScroll(page)).toBe(left);
+	}).toPass();
+
+	// A click by the test would first scroll the page up to the tab.
+	await tabRow(page)
+		.getByRole("link", { name: "Settings" })
+		.dispatchEvent("click");
+	await expect(page).toHaveURL(/\/settings$/);
+	await expect(list).toHaveCount(0);
+	expect(await restingScroll(page)).toBe(0);
+	await page.addInitScript(() => indexedDB.deleteDatabase("bencher-console"));
+	await page.reload();
+	await expect.poll(() => scrolled(page)).toBe(0);
+	await page.goBack();
+	await expect(list).toBeVisible();
+	await expect.poll(() => scrolled(page)).toBe(left);
+	expect(await restingScroll(page)).toBe(left);
+
+	const lists = `${RELAY}/v0/console/projects/${project.slug}/alerts?*`;
+	/** Back to the list while its rows are held, until the returned call lets them go. */
+	const backToLoading = async () => {
+		await page.goForward();
+		await expect(page).toHaveURL(/\/settings$/);
+		await page.reload();
+		await expect.poll(() => scrolled(page)).toBe(0);
+		const { promise, resolve } = Promise.withResolvers<void>();
+		await page.route(lists, async (route) => {
+			await promise;
+			await route.fallback();
+		});
+		await page.goBack();
+		await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+		expect(await restingScroll(page)).toBeLessThan(left);
+		await expect(list).toHaveCount(0);
+		return resolve;
+	};
+
+	const leave = await backToLoading();
+	await page.goForward();
+	await expect(page).toHaveURL(/\/settings$/);
+	await expect.poll(() => scrolled(page)).toBe(0);
+	leave();
+	await page.goBack();
+	await expect(list).toBeVisible();
+	await expect.poll(() => scrolled(page)).toBe(left);
+	await page.unroute(lists);
+
+	const stay = await backToLoading();
+	await page.mouse.move(640, 300);
+	await expect(async () => {
+		await page.mouse.wheel(3, -60);
+		expect(await restingScroll(page)).toBe(0);
+	}).toPass();
+	stay();
+	await expect(list).toBeVisible();
+	expect(await restingScroll(page)).toBe(0);
+});
 
 const question = (page: Page, id: string) => page.locator(`details#${id}`);
 

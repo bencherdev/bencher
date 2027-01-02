@@ -38,6 +38,3 @@ export const profileViewSearch = ({
 	}
 	return params.toString();
 };
-
-/** What a reader scrolls a page with, a press on its scrollbar included. */
-export const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
