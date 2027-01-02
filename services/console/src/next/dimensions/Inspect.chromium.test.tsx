@@ -24,6 +24,7 @@ import {
 	expectFoldAt,
 	expectNameStartsWithText,
 	expectRowOpens,
+	moment,
 	nameFloor,
 } from "../ui/testing";
 
@@ -610,7 +611,8 @@ test("a branch's recent runs and thresholds open from anywhere on their rows", a
 });
 
 // Kills an archive that waits for the API before the page says so, an Undo
-// that is not offered, and a refused archive left showing as archived.
+// that is not offered, a refused archive left showing as archived or shown so
+// again a moment later, and a refusal that does not stay.
 test("archiving from the page shows it at once, and a refusal puts it back", async () => {
 	let refuse: (error: unknown) => void = () => {};
 	const { api, sent } = branchApi(
@@ -654,10 +656,14 @@ test("archiving from the page shows it at once, and a refusal puts it back", asy
 	await expect
 		.element(page.getByRole("alert"))
 		.toHaveTextContent("Not archived: Busy");
+	await moment();
 	await expect
 		.element(page.getByRole("button", { name: "Archive" }))
 		.toBeVisible();
 	expect(page.getByText("Archived", { exact: true }).elements()).toEqual([]);
+	expect(page.getByRole("alert").element().textContent).toContain(
+		"Not archived: Busy",
+	);
 });
 
 // Kills an archived branch's page that lists its active thresholds (none),

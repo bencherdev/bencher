@@ -8,6 +8,7 @@ import { page, userEvent } from "vitest/browser";
 import { ApiError } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import { VERSION_KEY } from "../memory";
+import { moment } from "../ui/testing";
 import General from "./General";
 import { PROJECT, bootstrapOf, fakeApi, mount, watchFallback } from "./testing";
 
@@ -26,8 +27,8 @@ const save = () => page.getByRole("button", { name: "Save changes" });
 
 describe("a save", () => {
 	// Kills a save that waits for the API before the project changes, an undo
-	// that keeps the refused change, a refusal said nowhere, and a form that
-	// drops the reader's edits when it is refused.
+	// that keeps the refused change, a refusal said nowhere, a form that drops
+	// the reader's edits when it is refused, and a press that saves twice.
 	test("shows at once, and a refusal puts the project back and says why", async () => {
 		let refuse: (error: unknown) => void = () => {};
 		const { api, sent } = fakeApi(
@@ -58,6 +59,8 @@ describe("a save", () => {
 			.element(page.getByRole("textbox", { name: "Name" }))
 			.toHaveValue("Hash Browns");
 		await expect.element(save()).toBeEnabled();
+		await moment();
+		expect(sent).toHaveLength(1);
 	});
 
 	// Kills a form left dirty after the API accepts, one that shows what the

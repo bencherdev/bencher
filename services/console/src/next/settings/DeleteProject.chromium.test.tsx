@@ -9,6 +9,7 @@ import { FlushContext } from "../flush";
 import { VERSION_KEY, rememberedVersion } from "../memory";
 import { projectPath } from "../paths";
 import { READER_KEY } from "../reader";
+import { moment } from "../ui/testing";
 import DeleteProject from "./DeleteProject";
 import { PROJECT, READER, fakeApi, mount } from "./testing";
 
@@ -93,8 +94,8 @@ test("a refused delete says why and stays", async () => {
 });
 
 // Kills a delete that leaves before the cache has written the project's
-// removal, so the browser's store keeps it, and a write made before the
-// removal.
+// removal, so the browser's store keeps it, a write made before the removal,
+// and a delete that leaves twice.
 test("Delete leaves once the cache has written the project's removal", async () => {
 	const { api } = fakeApi();
 	const left: string[] = [];
@@ -129,10 +130,12 @@ test("Delete leaves once the cache has written the project's removal", async () 
 
 	await expect.poll(() => held.length).toBe(1);
 	expect(held[0]?.kept).toBe(0);
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	await moment();
 	expect(left).toEqual([]);
 	held[0]?.write();
 	await expect.poll(() => left).toEqual([ORGANIZATIONS]);
+	await moment();
+	expect(left).toHaveLength(1);
 });
 
 /** Delete hashbrown, with what the cache already holds, by query key. */

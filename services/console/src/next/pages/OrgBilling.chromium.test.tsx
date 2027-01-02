@@ -8,6 +8,7 @@ import { away, manageQuery, usageQuery } from "../organization/billing";
 import { organizationQuery } from "../organization/data";
 import { ORGANIZATION, mount } from "../organization/testing";
 import { fakeApi } from "../settings/testing";
+import { moment } from "../ui/testing";
 import OrgBilling from "./OrgBilling";
 
 let dispose: (() => void) | undefined;
@@ -970,7 +971,7 @@ describe("the Free plan", () => {
 	});
 
 	// Kills the pricing page's Pro link that no longer starts a checkout, or
-	// one that starts it again on the next visit.
+	// one that starts it twice or again on the next visit.
 	test("?plan=pro starts the checkout once", async () => {
 		const { sent, left, history } = open(FREE, {
 			path: "/organizations/pompeii-llc/billing?plan=pro",
@@ -984,6 +985,8 @@ describe("the Free plan", () => {
 		await expect
 			.poll(() => left.mock.calls)
 			.toEqual([["https://checkout.stripe.com/x"]]);
+		await moment();
+		expect(left).toHaveBeenCalledOnce();
 		expect(sent.map(({ path }) => path)).toEqual(["/v0/checkout"]);
 		expect(history.get()).toBe("/organizations/pompeii-llc/billing");
 	});
@@ -1107,8 +1110,8 @@ describe("Stripe's return", () => {
 		expect(page.getByRole("alert").query()).toBeNull();
 	});
 
-	// Kills a person who paid before their first project left on Billing, and one
-	// who has a project taken away from it.
+	// Kills a person who paid before their first project left on Billing or taken
+	// back to it, and one who has a project taken away from it.
 	test("an account with no project goes on to its setup", async () => {
 		const account = (projects: unknown[]) => ({ organizations: [], projects });
 		for (const [projects, path] of [
@@ -1124,6 +1127,9 @@ describe("Stripe's return", () => {
 			});
 			await expect.poll(() => history.get()).toBe(path);
 			await expect.poll(() => sent.length).toBe(1);
+			await moment();
+			expect(history.get()).toBe(path);
+			expect(sent).toHaveLength(1);
 			if (projects.length > 0) {
 				await expect.element(enrolled()).toBeVisible();
 			}
