@@ -72,7 +72,7 @@ Then check 2 limits:
 
 ## 5. Write the Image
 
-Write `bencher.Dockerfile` at the root of the repository. Leave a `Dockerfile` that is there as it is. Start from the example for your language, or the closest one, in [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile). The last stage has only what the benchmarks need to run, and its `ENTRYPOINT` runs them all. Beside it, write `bencher.Dockerfile.dockerignore` with `.git`, the build output, such as `target`, and the files that can hold a secret: `**/.env*` and `**/.npmrc`.
+Write `bencher.Dockerfile` at the root of the repository. Leave a `Dockerfile` that is there as it is. Start from the example for your language, or the closest one, in [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile). The last stage has only what the benchmarks need to run, and its `ENTRYPOINT` runs them all. Beside it, write `bencher.Dockerfile.dockerignore` with `.git`, the build output, such as `target`, and the files that can hold a secret: `**/.env*` and `**/.npmrc`. Add a line for each other file that holds a secret.
 
 Bencher reads what the image prints. If the harness writes its results to a file, let the entrypoint print that file and nothing else, as this one does for pytest-benchmark:
 

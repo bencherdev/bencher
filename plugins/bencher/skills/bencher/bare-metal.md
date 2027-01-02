@@ -50,6 +50,7 @@ bencher run --project my-project --image my-project:latest --spec intel-v1
 
 The image must contain everything needed to run benchmarks, and no secret. Beside the `Dockerfile`,
 write a `.dockerignore` with `.git`, the build output, such as `target`, `**/.env*`, and `**/.npmrc`.
+Add a line for each other file that holds a secret.
 Commit the `Dockerfile` at the root of the repository, where a CI workflow's `docker build` looks for it.
 If the repository has a `Dockerfile` or a `.dockerignore` of its own there, leave both as they are. Write
 `bencher.Dockerfile` and `bencher.Dockerfile.dockerignore`, and add `--file bencher.Dockerfile` to each
