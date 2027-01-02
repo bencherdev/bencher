@@ -23,7 +23,7 @@ const SPECIFICATION: &str = "bombadil/spec.ts";
 /// Where each reader's trace goes, under `services/console`.
 const RESULTS: &str = "bombadil/results";
 /// The pages drawn on the design system, which Bombadil keeps to: not the
-/// classic onboarding and help, the other marketing pages, or a docs page no route names.
+/// other marketing pages, or a docs page no route names.
 const EXPLORED: [&str; 13] = [
     "console/projects/*",
     "console/organizations*",

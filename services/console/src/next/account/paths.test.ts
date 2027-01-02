@@ -46,7 +46,7 @@ describe("accountPage", () => {
 
 describe("shortcutPage", () => {
 	// Kills a shortcut sent to another account page, a user's own path or an
-	// unknown one taken for a shortcut, help, which stays classic, the
+	// unknown one taken for a shortcut, help, which is no account page, the
 	// Organizations list or its New organization form left drawn in place, and
 	// an organization's own page taken for the shortcut.
 	test("names the reader's page a shortcut opens", () => {

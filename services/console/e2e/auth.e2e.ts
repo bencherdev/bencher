@@ -89,18 +89,18 @@ test("a session that ended clears the hint and the cache and asks for a sign in 
 test.describe("signed in to a session that ended", () => {
 	test.use({ storageState: signedIn(ended(seed.member)) });
 
-	// Kills a classic page that reads a 401 as an empty page instead of a
+	// Kills a console root that reads a 401 as a failed read instead of a
 	// reader who must sign in again, or keeps the hint.
-	test("a classic page sends the reader to sign in with the way back", async ({
+	test("the console's root sends the reader to sign in with the way back", async ({
 		allowErrors,
 		page,
 	}) => {
-		// The classic page logs the refusal it then signs the reader out for.
+		// The root logs the refusal it then signs the reader out for.
 		allowErrors(
-			/^401 GET \/api\/v0\/organizations$/,
+			/^401 GET \/api\/v0\/console\/users\/[^/?]+$/,
 			/^console\.error AxiosError: Request failed with status code 401/,
 		);
-		const path = "/console/onboard/project";
+		const path = "/console?plan=pro";
 		await page.goto(path);
 		await expect(page).toHaveURL(logInTo(path));
 		expect(await hint(page)).toBeNull();

@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { JsonReport } from "../src/types/bencher";
 import { createReader } from "./api";
 import { axeInBothThemes } from "./axe";
-import { consolePath, expect, seed, signedIn, test } from "./fixtures";
+import { continueWithEmail, pasteCode } from "./door";
+import {
+	consolePath,
+	expect,
+	seed,
+	signedIn,
+	signedOut,
+	test,
+} from "./fixtures";
 
 // Kills a claim made as the page loads, with no press, one that names
 // another organization, one that leaves a signed-in reader anywhere but the
@@ -68,6 +76,47 @@ test("a signed-in reader who opens a claim link presses Claim and lands on the c
 		{ headers: { Authorization: `Bearer ${reader.key}` } },
 	);
 	expect(claimed.status()).toBe(200);
+});
+
+test.describe("signed out", () => {
+	test.use({ storageState: signedOut });
+
+	// Kills a claim lost on the way through a sign up, or one that lands a new
+	// account on the setup of a project it has.
+	test("a sign up from a claim link lands on the claimed project's Runs", async ({
+		page,
+		request,
+	}) => {
+		const run = await request.post(`${seed.api_url}/v0/run`, {
+			data: {
+				context: {
+					"bencher.dev/v0/repo/name": `joined-${randomUUID().slice(0, 8)}`,
+				},
+				branch: "main",
+				testbed: "ubuntu-latest",
+				start_time: seed.now,
+				end_time: seed.now,
+				results: [
+					JSON.stringify({ hash: [{ measures: { latency: { value: 1 } } }] }),
+				],
+				settings: { adapter: "json" },
+			},
+		});
+		expect(run.status(), await run.text()).toBe(201);
+		const { project } = (await run.json()) as JsonReport;
+		await page.goto(
+			`/auth/signup?${new URLSearchParams({ claim: project.organization })}`,
+		);
+		const { code } = await continueWithEmail(
+			page,
+			`claim-${randomUUID().slice(0, 8)}@nowhere.example`,
+		);
+		await pasteCode(page, code);
+		await expect(page).toHaveURL(consolePath(project.slug));
+		await expect(
+			page.getByRole("table", { name: "Runs, newest first" }),
+		).toBeVisible();
+	});
 });
 
 // Kills a claim press drawn for an organization someone else claimed, which

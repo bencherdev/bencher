@@ -8,10 +8,8 @@ import type { JsonConsoleUser } from "../../../types/bencher";
 import { authUser } from "../../../util/auth";
 import { httpGet } from "../../../util/http";
 import { forwardParams } from "../../../util/notify";
-import { removeOnboardProjectKey } from "../../../util/onboard";
 import { getOrganization, setOrganization } from "../../../util/organization";
 import { useNavigate, useSearchParams } from "../../../util/url";
-import { init_valid, validPlanLevel } from "../../../util/valid";
 import { PLAN_PARAM } from "../../auth/auth";
 import { consoleDestination } from "./destination";
 
@@ -23,12 +21,12 @@ const ConsoleRedirect = () => {
 	const [busy, setBusy] = createSignal(false);
 
 	const pathOf = (reader: JsonConsoleUser) => {
-		// Arriving with a plan, as from Pricing, means the visitor wants to sign up
-		// for that plan, so they go to an organization's billing.
+		// Arriving with Pro, as from Pricing, means the visitor wants to buy it, so
+		// they go to an organization's billing. No other plan has anything to buy there.
 		const destination = consoleDestination(
 			reader,
 			getOrganization()?.slug,
-			validPlanLevel(searchParams[PLAN_PARAM]),
+			searchParams[PLAN_PARAM] === "pro",
 		);
 		switch (destination.kind) {
 			case "project":
@@ -52,7 +50,6 @@ const ConsoleRedirect = () => {
 		}
 		setBusy(true);
 		try {
-			await init_valid();
 			const { data } = await httpGet(`/v0/console/users/${user.uuid}`);
 			const reader: JsonConsoleUser = data;
 			const [only, ...others] = reader.organizations;
@@ -68,10 +65,7 @@ const ConsoleRedirect = () => {
 			setBusy(false);
 		}
 	};
-	onMount(() => {
-		removeOnboardProjectKey();
-		void redirect();
-	});
+	onMount(() => void redirect());
 
 	return (
 		<Show when={failed()}>

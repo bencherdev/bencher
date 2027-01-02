@@ -16,13 +16,6 @@ const { httpGet, navigate } = vi.hoisted(() => ({
 // Each mock names only what this graph imports, so knip still sees the rest unused.
 vi.mock("@sentry/astro", () => ({ captureException: vi.fn() }));
 vi.mock("../../../util/http", () => ({ httpGet }));
-vi.mock("../../../util/valid", () => ({
-	// Any value but undefined: the wasm has loaded.
-	init_valid: async () => ({}),
-	validPlanLevel: (plan: undefined | null | string) => plan === "pro",
-	validEmail: () => true,
-	validUserName: () => true,
-}));
 vi.mock("../../../util/auth", () => ({
 	authUser: () => ({ uuid: "reader-uuid", slug: "reader", name: "Reader" }),
 }));
@@ -123,6 +116,24 @@ test("a reader with a plan lands on their organization's billing", async () => {
 	expect(
 		await redirect({ organizations: [acme], projects: [classic] }, "?plan=pro"),
 	).toBe("/console/organizations/acme/billing?plan=pro");
+});
+
+// Kills a plan with nothing to buy sent to a page about payment.
+test("a reader with any other plan goes on as with none", async () => {
+	for (const plan of ["free", "enterprise", "premium"]) {
+		expect(
+			await redirect({ organizations: [acme], projects: [] }, `?plan=${plan}`),
+			plan,
+		).toBe("/console/setup");
+		dispose?.();
+		vi.clearAllMocks();
+	}
+	expect(
+		await redirect(
+			{ organizations: [acme], projects: [classic] },
+			"?plan=free",
+		),
+	).toBe("/console/projects/classic/");
 });
 
 // Kills several organizations sent to one of them, or to the list's

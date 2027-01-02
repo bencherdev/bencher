@@ -112,7 +112,7 @@ describe("the pages' entries", () => {
 				page("perf/[project]/index.astro"),
 			],
 			["assets/embed.js", [], page("perf/[project]/embed.astro")],
-			["assets/plan.js", [], page("console/onboard/plan.astro")],
+			["assets/plan.js", [], page("pricing.astro")],
 			["assets/bar.js", ["assets/shared.js"], component("astro/BarScript")],
 			["assets/directory.js", [], component("directory/Directory")],
 			["assets/docs.js", [], component("docs/DocsShell")],

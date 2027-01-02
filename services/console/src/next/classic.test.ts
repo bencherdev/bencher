@@ -42,6 +42,7 @@ const drawn = (pathname: string) => {
 		shortcutPage(pathname) !== undefined ||
 		pathname === "/console" ||
 		pathname === "/explore" ||
+		pathname === "/help/" ||
 		/^\/perf\/[^/]+(\/embed)?$/.test(pathname)
 	);
 };
@@ -211,7 +212,6 @@ describe("classicRedirect", () => {
 			"keys",
 			"tokens",
 			"apps",
-			"help",
 			"organizations",
 			"organizations/add",
 		]) {
@@ -232,13 +232,61 @@ describe("classicRedirect", () => {
 		}
 	});
 
-	// Kills a redirect out of the pages the move keeps classic.
-	test("leaves the console's root, onboarding, and help alone", () => {
+	// Kills a classic onboarding step left with no page, a plan to buy that the
+	// setup page would drop, any other plan sent to the page that sells one, and
+	// a deeper or unknown path taken for a step.
+	test("sends onboarding to the setup, and a plan to buy to the console", () => {
+		for (const step of [
+			"",
+			"/",
+			"/project",
+			"/key",
+			"/token",
+			"/run",
+			"/invite",
+			"/plan",
+		]) {
+			const path = `/console/onboard${step}`;
+			for (const query of ["", "?plan=free", "?plan=enterprise", "?plan=x"]) {
+				expect(redirect(`${path}${query}`), `${path}${query}`).toBe(
+					"/console/setup",
+				);
+			}
+			expect(redirect(`${path}?plan=pro&utm_source=github`), path).toBe(
+				"/console?plan=pro",
+			);
+		}
+		for (const path of ["/console/onboard/x", "/console/onboard/plan/x"]) {
+			expect(redirect(path), path).toBeUndefined();
+			expect(redirect(`${path}?plan=pro`), path).toBeUndefined();
+		}
+	});
+
+	// Kills help sent to a user named after it, or to a page that asks a reader
+	// who looks for help to sign in.
+	test("sends help to the site's own", () => {
+		for (const path of [
+			"/console/users/help",
+			"/console/users/help/",
+			"/console/users/muriel-bagge/help",
+			"/console/users/help/help",
+			"/console/users/muriel-bagge/help?plan=pro",
+		]) {
+			expect(redirect(path), path).toBe("/help/");
+		}
+		expect(redirect("/console/users/help/keys/add")).toBe(
+			"/console/users/help/keys",
+		);
+		expect(redirect("/console/users/muriel-bagge/help/x")).toBeUndefined();
+	});
+
+	// Kills a redirect out of a page that is where it was.
+	test("leaves the console's root and the other pages alone", () => {
 		for (const path of [
 			"/console",
-			"/console/onboard/project",
-			"/console/users/help",
-			"/console/users/muriel-bagge/help",
+			"/console?plan=pro",
+			"/console/setup",
+			"/help/",
 			"/explore",
 			"/auth/login",
 		]) {

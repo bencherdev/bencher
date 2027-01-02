@@ -431,10 +431,6 @@
 		"inlineScriptBytes": 592,
 		"lateModules": 14
 	},
-	"classicHelpColdLoad": {
-		"jsBytes": 140072,
-		"cssBytes": 68300
-	},
 	"shellShift": {
 		"390": 0.0013,
 		"767": 0.0006,

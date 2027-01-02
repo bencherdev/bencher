@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { accountPath, shortcutPage } from "../src/next/account/paths";
 import { classicRedirect } from "../src/next/classic";
 import { CLASSIC_ROUTES, classicPath } from "../src/next/classic-routes";
+import { continueWithEmail, pasteCode } from "./door";
 import {
 	consolePath,
 	expect,
@@ -64,7 +66,7 @@ const provenGate = async (page: Page, to: string) => {
 const landing = (path: string, search: string) => {
 	const to = classicRedirect({ pathname: path, search });
 	if (to) {
-		return { to, public: to === "/explore" };
+		return { to, public: to === "/explore" || to === "/help/" };
 	}
 	return {
 		to: `${path}${search}`,
@@ -143,6 +145,66 @@ test.describe("every classic route", () => {
 					)
 					.toEqual(open ? [] : gate);
 			}
+		});
+	});
+});
+
+test.describe("classic onboarding", () => {
+	const ONBOARDING = CLASSIC_ROUTES.filter((route) =>
+		route.startsWith("console/onboard/"),
+	).map((route) => classicPath(route, PARAMS));
+
+	// Kills a server that answers a classic step from anything but its path and
+	// plan, sends any other plan to the page that sells one, or asks who reads.
+	for (const [who, state] of [
+		["signed in", signedIn(seed.member)],
+		["signed out", signedOut],
+	] as const) {
+		test(`each step goes on with its plan, ${who}`, async ({ newContext }) => {
+			const { request } = await newContext({ storageState: state });
+			for (const path of ONBOARDING) {
+				for (const [query, to] of [
+					["", "/console/setup"],
+					["?plan=pro", "/console?plan=pro"],
+					["?plan=free", "/console/setup"],
+					["?plan=premium", "/console/setup"],
+				]) {
+					const from = `${seed.console_url}${path}${query}`;
+					const answer = await request.get(from, { maxRedirects: 0 });
+					expect.soft(answer.status(), from).toBe(301);
+					expect.soft(answer.headers().location, from).toBe(to);
+				}
+			}
+		});
+	}
+
+	test.describe("signed out", () => {
+		test.use({ storageState: signedOut });
+
+		// Kills a plan lost on the way through the sign in, and a way back that
+		// names a step which is gone.
+		test("a new account goes on from a step with its plan, and from an old way back", async ({
+			page,
+			newContext,
+		}) => {
+			const signUpOn = async (page: Page) => {
+				const email = `step-${randomUUID().slice(0, 8)}@nowhere.example`;
+				const { code } = await continueWithEmail(page, email);
+				await pasteCode(page, code);
+			};
+			await page.goto("/console/onboard/plan?plan=pro");
+			await expect(page).toHaveURL(logInTo("/console?plan=pro"));
+			await signUpOn(page);
+			await expect(page).toHaveURL(
+				/\/console\/organizations\/[^/]+\/billing\?plan=pro$/,
+			);
+
+			const other = await (
+				await newContext({ storageState: signedOut })
+			).newPage();
+			await other.goto(logInTo("/console/onboard/key"));
+			await signUpOn(other);
+			await expect(other).toHaveURL("/console/setup");
 		});
 	});
 });
@@ -310,18 +372,6 @@ test.describe("the classic bar", () => {
 				"Sign up",
 			);
 			await expect(page.getByText("Log in", { exact: true })).toHaveCount(0);
-		});
-	});
-
-	test.describe("signed in", () => {
-		test.use({ storageState: signedIn(seed.member) });
-
-		// Kills a classic account menu that signs out in other words.
-		test("signs out with Sign out", async ({ page }) => {
-			await page.goto(`/console/users/${seed.member.user.slug}/help`);
-			await expect(page.locator('a[href="/auth/logout"]')).toHaveText(
-				"Sign out",
-			);
 		});
 	});
 });
