@@ -123,3 +123,7 @@ git commit -m "Release $TAG"
 git tag "$TAG"
 # Both refs move or neither does, so a failed run never leaves devel with an untagged release
 git push --atomic origin devel "$TAG"
+# The push of the tag starts nothing. `release_version.yml` dispatches CI itself
+if [ -z "${GITHUB_ACTIONS:-}" ]; then
+    echo "The release of $TAG starts with: gh workflow run ci.yml --ref $TAG"
+fi

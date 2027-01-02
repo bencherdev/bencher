@@ -7,9 +7,9 @@ on:
         description: On `cloud` only, deploy without a good devel run, and say why. The reason is public, so name no detail that is not.
         type: string
         required: false
+  # A push to `cloud` or of a tag starts nothing: a deploy to Bencher Cloud and a release start only by a dispatch at that ref.
   push:
-    branches: [devel, cloud]
-    tags: [v**]
+    branches: [devel]
   # A draft pull request runs Lint and Cargo Test only. Marking it ready runs everything but macOS.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
