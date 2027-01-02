@@ -7,38 +7,6 @@ $orange: #e26000;
 );
 @use "landing";
 @use "pricing";
-@use "reconnecting";
-
-// https://bulma.io/documentation/start/responsiveness/#breakpoints
-@mixin mobile {
-	@media (max-width: 768px) {
-		@content;
-	}
-}
-
-.columns.is-reverse-mobile {
-	@include mobile {
-		flex-direction: column-reverse;
-		display: flex;
-	}
-}
-
-// https://stackoverflow.com/questions/63262296/how-to-get-a-fixed-sidebar-in-bulma
-.menu.is-sticky {
-	position: sticky;
-	display: inline-block;
-	vertical-align: top;
-	max-height: 100vh;
-	overflow-y: auto;
-	// width: 200px;
-	top: 0;
-	bottom: 0;
-	padding: 1rem 3rem 0rem 2rem;
-}
-
-.content.is-sticky {
-	display: inline-block;
-}
 
 // Mermaid diagrams track Bulma's [data-theme] cascade by overriding the
 // hardcoded hex colors mermaid bakes into each SVG's inline <style> block.

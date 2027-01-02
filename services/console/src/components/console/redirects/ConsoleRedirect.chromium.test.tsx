@@ -25,7 +25,6 @@ vi.mock("../../../util/url", () => ({
 		Object.fromEntries(new URLSearchParams(window.location.search)),
 		() => {},
 	],
-	pathname: () => window.location.pathname,
 }));
 
 const acme: JsonConsoleOrganization = {

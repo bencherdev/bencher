@@ -2,7 +2,6 @@ import { For, Show } from "solid-js";
 import { PlanLevel } from "../../types/bencher";
 
 interface Props {
-	freeCtaText?: string;
 	handleFree: () => void;
 	handlePro: () => void;
 	handleEnterprise: () => void;
@@ -112,14 +111,14 @@ const TIERS: Tier[] = [
 	},
 ];
 
-const ctaTextFor = (plan: PlanLevel, freeCtaText?: string): string => {
+const ctaTextFor = (plan: PlanLevel): string => {
 	switch (plan) {
 		case PlanLevel.Pro:
 			return "Start 1-month free trial";
 		case PlanLevel.Enterprise:
 			return "Contact Us";
 		default:
-			return freeCtaText ?? "Sign up for Free";
+			return "Sign up for Free";
 	}
 };
 
@@ -173,7 +172,7 @@ const InnerPricingTable = (props: Props) => {
 							class={`pricing-cta pricing-cta-${tier.ctaStyle}`}
 							onClick={() => handlerFor(tier.plan, props)()}
 						>
-							{ctaTextFor(tier.plan, props.freeCtaText)}
+							{ctaTextFor(tier.plan)}
 						</button>
 						<ul class="pricing-feature-list">
 							<For each={tier.features}>

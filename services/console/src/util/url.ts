@@ -14,8 +14,6 @@ import {
 	runWithOwner,
 	untrack,
 } from "solid-js";
-import { decodeBase64, encodeBase64 } from "./base64";
-import { sameOriginUrl } from "./webUrl";
 
 export type Params = Record<string, string>;
 export declare type SetParams = Record<
@@ -29,7 +27,7 @@ export interface Path {
 	hash: string;
 }
 
-export interface Location<S = unknown> extends Path {
+interface Location<S = unknown> extends Path {
 	query: Params;
 	state: Readonly<Partial<S>> | null;
 	key: string;
@@ -299,37 +297,6 @@ export const hiddenRedirect = (url: string): void => {
 	window.location.replace(url);
 };
 
-export const pathname = createMemo(() => useLocation().pathname);
+const pathname = createMemo(() => useLocation().pathname);
 
 export const BACK_PARAM = "back";
-
-export const encodePath = (fragment?: string | undefined) => {
-	try {
-		const location = useLocation();
-		const back = encodeBase64(
-			`${location.pathname}${location.search}${fragment ? `#${fragment}` : ""}`,
-		);
-		return back;
-	} catch (e) {
-		console.error(e);
-		Sentry.captureException(e);
-		return "L2hlbHA=";
-	}
-};
-
-export const decodePath = (fallback: string) => {
-	try {
-		const [searchParams, _setSearchParams] = useSearchParams();
-		const back = searchParams[BACK_PARAM];
-		if (back) {
-			return (
-				sameOriginUrl(decodeBase64(back), window.location.origin) ?? fallback
-			);
-		}
-		return fallback;
-	} catch (e) {
-		console.error(e);
-		Sentry.captureException(e);
-		return fallback;
-	}
-};
