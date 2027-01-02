@@ -36,7 +36,7 @@ jobs:
     name: Cargo Test
     if: ${{ !inputs.is-fork }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 80
+    timeout-minutes: 110
     env:
       TEST_BILLING_KEY: ${{ secrets.TEST_BILLING_KEY }}
     steps:
@@ -63,6 +63,33 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: node services/console/slowest/summary.js nextest target/nextest/ci-four-cores/junit.xml
+      # The suite is built, and the run above does not count. A retry shows as FLAKY.
+      # The report is off in a copy of the config without its table: no option of nextest turns it off.
+      - name: Measure Without and With the JUnit Report
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          NEXTEST_PROFILE: ci-four-cores
+        run: |
+          set -o pipefail
+          failed=0
+          report=target/nextest/ci-four-cores/junit.xml
+          cp .config/nextest.toml "$RUNNER_TEMP/with.toml"
+          sed '/^\[profile\.ci\.junit\]$/,/^$/d' .config/nextest.toml > "$RUNNER_TEMP/without.toml"
+          diff "$RUNNER_TEMP/with.toml" "$RUNNER_TEMP/without.toml" || true
+          for setting in without with with without; do
+            cp "$RUNNER_TEMP/$setting.toml" .config/nextest.toml
+            rm -f "$report"
+            start=$SECONDS
+            ./scripts/test.sh 2>&1 | tee "$RUNNER_TEMP/run.log" || failed=1
+            took=$((SECONDS - start))
+            if [ -e "$report" ]; then found=with; else found=without; fi
+            if [ "$found" != "$setting" ]; then failed=1; fi
+            summary="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/run.log" | grep -E '^ *(Summary|FLAKY|TRY [0-9]+ [A-Z]+|TIMEOUT|FAIL) ' | sort -u || true)"
+            printf 'MEASURE %s the report (ran %s it), %s s with the start of cargo\n%s\n' "$setting" "$found" "$took" "$summary" | tee -a "$RUNNER_TEMP/measured.log"
+          done
+          echo "All runs:"
+          cat "$RUNNER_TEMP/measured.log"
+          exit "$failed"
 
   cargo_test_fork:
     name: Cargo Test
