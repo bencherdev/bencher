@@ -303,6 +303,7 @@ async fn a_start_ends_when_the_server_does_not_answer() {
             if is_made {
                 world.front.mend();
                 said(&machine.init(&world, &["--wait", "0"]).await, "waiting");
+                machine.page(&world, 0).await;
                 assert_eq!((machine.opened(), world.front.asked()), (1, 1));
             }
         })
@@ -362,6 +363,7 @@ async fn a_start_goes_on_when_the_trouble_ends() {
                 timeout(Duration::from_secs(20), asks_again).await.unwrap();
                 world.front.mend();
                 said(&finish(run).await, "waiting");
+                machine.page(&world, 0).await;
                 assert_eq!((machine.opened(), world.front.asked()), (1, 1), "{path}");
             }
         })
@@ -634,6 +636,7 @@ async fn a_page_that_did_not_open_opens_in_the_next_run() {
     world.front.hear_late(Duration::ZERO);
     for _ in 0..2 {
         said(&machine.init(&world, &["--wait", "0"]).await, "waiting");
+        machine.page(&world, 0).await;
         assert_eq!((machine.opened(), world.front.asked()), (1, 1));
     }
 }
@@ -756,6 +759,7 @@ async fn a_taken_port_asks_for_the_code() {
     assert_eq!(answer["hold"], true);
     let output = machine.init(&world, &["--code", &code_of(&answer)]).await;
     said(&output, "ready");
+    machine.page(&world, 0).await;
     assert_eq!((machine.opened(), world.front.asked()), (1, 1));
 }
 
@@ -2351,7 +2355,9 @@ async fn a_workflow_project_with_no_access_needs_an_invite() {
         }
         machine.enter(&ORIGIN);
         name_in_a_workflow(&machine, &project);
+        let opened = machine.opened();
         let wait = said(&machine.init(&world, &["--wait", "0"]).await, "waiting");
+        machine.page(&world, opened).await;
         let approve = said(&machine.init(&world, &["--no-browser"]).await, "approve");
         assert_eq!(wait["workflow_projects"], approve["workflow_projects"]);
         for said in [&wait, &approve] {
