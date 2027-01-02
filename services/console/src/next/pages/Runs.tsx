@@ -173,11 +173,18 @@ const Runs = () => {
 			}
 		}),
 	);
-	// Once a new search answers, the runs it no longer lists close.
+	/** Whether more runs follow the loaded ones, unknown while a batch loads or once it failed. */
+	const more = () => {
+		const last = loaded().at(-1)?.data;
+		return last && next() === undefined
+			? hasMore({ ...last, rows: last.runs }, runs().length)
+			: undefined;
+	};
+	// Once the whole list of a new search is loaded, the runs it lacks close.
 	const [searched, setSearched] = createSignal(false);
 	createComputed(on(search, () => setSearched(true), { defer: true }));
 	createEffect(() => {
-		if (searched() && first() && !busy()) {
+		if (searched() && !busy() && more() === false) {
 			setSearched(false);
 			const listed = new Set(runs().map((run) => run.uuid));
 			const kept = [...open()].filter((run) => listed.has(run));
@@ -229,12 +236,9 @@ const Runs = () => {
 	const [range, setRange] = createSignal<Range>();
 	createEffect(() => {
 		const shown = range();
-		const last = loaded().at(-1)?.data;
 		if (
 			shown &&
-			last &&
-			next() === undefined &&
-			hasMore({ ...last, rows: last.runs }, runs().length) &&
+			more() &&
 			loadMore({ end: shown.end, loaded: runs().length, batch: perPage })
 		) {
 			setCount(batches().length + 1);
