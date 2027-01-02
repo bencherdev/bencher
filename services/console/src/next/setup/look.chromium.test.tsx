@@ -82,6 +82,11 @@ const openBefore = async ({
 	}
 	return mounted.dispose;
 };
+/** The names of the page's primary actions. */
+const primary = () =>
+	[...document.querySelectorAll('main [data-variant="primary"]')].map(
+		(action) => action.getAttribute("aria-label") ?? action.textContent,
+	);
 const EVERY: [string, () => Promise<() => void>][] = [
 	...Object.entries(BEFORE).map(([name, state]): (typeof EVERY)[number] => [
 		name,
@@ -272,8 +277,20 @@ describe("each state", () => {
 	beforeAll(() => document.head.append(still));
 	afterAll(() => still.remove());
 
-	/** Check the layout of `name` at `width`, in both themes. */
+	/** Check the page of `name` at `width`, in both themes. */
 	const look = (name: string, width: number) => {
+		const state = STATES[name];
+		if (state) {
+			// Kills a page with 2 primary actions, or with none where the person must act.
+			expect(primary(), name).toEqual(state.primary ? [state.primary] : []);
+			if (state.says) {
+				// Kills a person who waits for an agent while a job runs, or for a runner
+				// once it is over, an agent that only its failed run makes look quiet, and
+				// a repository that GitHub does not offer with no way to another one.
+				const says = page.getByText(state.says, { exact: true });
+				expect(says.elements(), name).toHaveLength(1);
+			}
+		}
 		for (const theme of ["light", "dark"] as const) {
 			setTheme(theme);
 			// Kills a page that a phone cuts, and a state of 2 lines that covers its

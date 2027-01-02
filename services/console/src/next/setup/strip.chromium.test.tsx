@@ -187,77 +187,36 @@ const timers = () =>
 		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
 	});
 
-describe("each state", () => {
-	// Kills a row about another step than the one that needs somebody, 2 actions
-	// in it, and an action for a reader whom the API refuses.
-	for (const [name, state] of Object.entries(STRIPS)) {
-		test(name, async () => {
-			await page.viewport(390, 900);
-			const { slug } = await openCase(state);
-			await expect.poll(now).toEqual(state.current);
-			const actions = [
-				...document.querySelectorAll(".su-strip-act .ui-button"),
-			];
-			const [label, href] = state.action ?? [];
-			expect(
-				actions.map((action) => [
-					action.getAttribute("aria-label") ?? action.textContent,
-					action.getAttribute("href") ?? undefined,
-					action.getAttribute("data-variant"),
-				]),
-			).toEqual(
-				label
-					? [
-							[
-								label,
-								href?.replace("projects/widgets", `projects/${slug}`),
-								state.primary ? "primary" : "secondary",
-							],
-						]
-					: [],
-			);
-			const isManager = state.manage !== false;
-			expect(button(CLOSE).query() !== null).toBe(isManager);
-			expect(strip().getByText("Read only").query() !== null).toBe(
-				!isManager && !state.isUnread,
-			);
-			expect(opener().element().getAttribute("href")).toBe(
-				`/console/projects/${slug}/setup`,
-			);
-		});
-	}
-
-	// Kills a wide row that hides a step, and a narrow one that shows them all.
-	test("a wide screen has every step, and any other the marks of all", async () => {
-		await open({ ...WAITS, link: "not linked" });
-		expect(cells().map((cell) => texts(cell).slice(0, 2))).toEqual([
-			["Approved", "4m ago"],
-			["Repository linked", "Not linked"],
-			["Baseline", "2m ago"],
-			["Pull request", "Waiting 2m"],
-			["Checked", "Not started"],
+// Kills a wide row that hides a step, and a narrow one that shows them all.
+test("a wide screen has every step, and any other the marks of all", async () => {
+	await open({ ...WAITS, link: "not linked" });
+	expect(cells().map((cell) => texts(cell).slice(0, 2))).toEqual([
+		["Approved", "4m ago"],
+		["Repository linked", "Not linked"],
+		["Baseline", "2m ago"],
+		["Pull request", "Waiting 2m"],
+		["Checked", "Not started"],
+	]);
+	// The steps share all the room that there is.
+	const last = cells().at(-1)?.getBoundingClientRect().right ?? 0;
+	const chevron = document.querySelector(".su-open") as Element;
+	expect(chevron.getBoundingClientRect().left - last).toBeLessThan(16);
+	const marks = () =>
+		[...document.querySelectorAll(".su-strip-marks .su-mark")]
+			.filter(isDrawn)
+			.map((mark) => mark.getAttribute("data-state"));
+	expect(marks()).toEqual([]);
+	for (const width of [1279, 768, 390]) {
+		await page.viewport(width, 900);
+		expect(cells()).toEqual([]);
+		expect(marks(), String(width)).toEqual([
+			"done",
+			"ask",
+			"done",
+			"now",
+			"todo",
 		]);
-		// The steps share all the room that there is.
-		const last = cells().at(-1)?.getBoundingClientRect().right ?? 0;
-		const chevron = document.querySelector(".su-open") as Element;
-		expect(chevron.getBoundingClientRect().left - last).toBeLessThan(16);
-		const marks = () =>
-			[...document.querySelectorAll(".su-strip-marks .su-mark")]
-				.filter(isDrawn)
-				.map((mark) => mark.getAttribute("data-state"));
-		expect(marks()).toEqual([]);
-		for (const width of [1279, 768, 390]) {
-			await page.viewport(width, 900);
-			expect(cells()).toEqual([]);
-			expect(marks(), String(width)).toEqual([
-				"done",
-				"ask",
-				"done",
-				"now",
-				"todo",
-			]);
-		}
-	});
+	}
 });
 
 describe("the look", () => {
@@ -340,6 +299,39 @@ describe("the look", () => {
 		}
 	};
 
+	// Kills a row about another step than the one that needs somebody, 2 actions
+	// in it, and an action for a reader whom the API refuses.
+	const saysWhatIsNext = (state: StripCase, slug: string) => {
+		expect(now()).toEqual(state.current);
+		const actions = [...document.querySelectorAll(".su-strip-act .ui-button")];
+		const [label, href] = state.action ?? [];
+		expect(
+			actions.map((action) => [
+				action.getAttribute("aria-label") ?? action.textContent,
+				action.getAttribute("href") ?? undefined,
+				action.getAttribute("data-variant"),
+			]),
+		).toEqual(
+			label
+				? [
+						[
+							label,
+							href?.replace("projects/widgets", `projects/${slug}`),
+							state.primary ? "primary" : "secondary",
+						],
+					]
+				: [],
+		);
+		const isManager = state.manage !== false;
+		expect(button(CLOSE).query() !== null).toBe(isManager);
+		expect(strip().getByText("Read only").query() !== null).toBe(
+			!isManager && !state.isUnread,
+		);
+		expect(opener().element().getAttribute("href")).toBe(
+			`/console/projects/${slug}/setup`,
+		);
+	};
+
 	// Where the first state has its steps, at the widths that compare them.
 	const places = new Map<number, Map<number, unknown>>([
 		[390, new Map()],
@@ -392,13 +384,16 @@ describe("the look", () => {
 		// The layout is checked on the scan's own page, and after it, since a new
 		// theme starts transitions of the colors.
 		for (const [name, state] of Object.entries(STRIPS)) {
-			test(`${name} fits, and passes axe, in both themes`, async () => {
+			test(`${name} says what is next, fits, and passes axe, in both themes`, async () => {
 				await axeInBothThemes(
 					async (width) => {
 						const opened = await openCase(state);
 						await document.fonts.ready;
 						return () => {
 							try {
+								if (width === 390) {
+									saysWhatIsNext(state, opened.slug);
+								}
 								look(name, width);
 							} finally {
 								opened.dispose();

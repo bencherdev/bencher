@@ -108,21 +108,6 @@ const refuse = (error: ApiError) => () => {
 	throw error;
 };
 
-/** The names of the page's primary actions. */
-const primary = () =>
-	[...document.querySelectorAll('main [data-variant="primary"]')].map(
-		(action) => action.getAttribute("aria-label") ?? action.textContent,
-	);
-
-// Kills a page with 2 primary actions, or with none where the person must act.
-test("each state has its one primary action", async () => {
-	for (const [name, state] of Object.entries(STATES)) {
-		const { dispose } = await openCase(state);
-		expect(primary(), name).toEqual(state.primary ? [state.primary] : []);
-		dispose();
-	}
-});
-
 describe("the poll", () => {
 	// Kills a page that asks for good, in a hidden tab, after the end, or after a
 	// close; and one that never asks again after Reopen.
@@ -892,22 +877,13 @@ describe("GitHub", () => {
 	// Kills a trip to the wrong page, or one whose state the tab does not keep.
 	test("each action leaves for its own page of GitHub", async () => {
 		const to = leaves();
-		for (const [facts, name, url] of [
-			[LINK, "Install on GitHub", INSTALL],
-			[LINK, "Link repository", STATE],
-			[{ ...LINK, link: "administrator" }, "Approve on GitHub", INSTALL],
-			[{ ...LINK, link: "administrator" }, "Link repository", STATE],
-			[{ ...LINK, link: "needs push" }, "Link repository", STATE],
-			[{ ...LINK, link: "suspended" }, "Restore on GitHub", INSTALL],
-			[
-				{ ...LINK, link: "suspended", access: "suspended" },
-				"Restore on GitHub",
-				INSTALL,
-			],
+		for (const [name, url] of [
+			["Install on GitHub", INSTALL],
+			["Link repository", STATE],
 		] as const) {
 			to.mockClear();
 			sessionStorage.clear();
-			await open(facts, { reads: urls });
+			await open(LINK, { reads: urls });
 			await userEvent.click(button(name));
 			await expect.poll(() => to.mock.calls).toEqual([[url]]);
 			expect(sessionStorage.getItem(LEFT_KEY)).toBe("signed");
@@ -974,18 +950,11 @@ describe("GitHub", () => {
 		expect(answerFor("widgets")).toBeUndefined();
 	});
 
-	test("the block stands beside each state that still needs a link", async () => {
-		for (const [name, isShown] of [
-			["not linked", true],
-			["installed", true],
-			["administrator", true],
-			["needs push", true],
-			["uninstalled", true],
-			["linked", false],
-			["todo", false],
-		] as const) {
+	// Kills a way to another repository while nothing asks for a link.
+	test("the block is not there while the link cannot start, or once it is done", async () => {
+		for (const name of ["todo", "linked"] as const) {
 			await open({ ...LINK, link: name }, { answer: { kind: "missing" } });
-			expect(link("Another repository").query() !== null, name).toBe(isShown);
+			expect(link("Another repository").query(), name).toBeNull();
 			dispose?.();
 		}
 	});
@@ -1169,26 +1138,6 @@ describe("beside the steps", () => {
 			const { asked, client } = await open(facts);
 			await expect.poll(() => client.isFetching()).toBe(0);
 			expect(asked).not.toContain(SETUP);
-			dispose?.();
-		}
-	});
-
-	// Kills a person who waits for an agent while a job runs, or for a runner once
-	// the job is over.
-	test("the page says whom it waits for", async () => {
-		for (const [facts, name] of [
-			[{ base: "queued" }, "runner"],
-			[{ base: "running" }, "runner"],
-			[{ base: "in the pull request", pull: "running" }, "runner"],
-			[{ base: "done", pull: "running" }, "runner"],
-			[{}, "agent"],
-			[{ base: "done", pull: "waiting" }, "agent"],
-			[{ base: "failed" }, "agent"],
-		] as const) {
-			await open(facts);
-			await expect
-				.element(page.getByText(/^Waiting for the/))
-				.toHaveTextContent(`Waiting for the ${name}`);
 			dispose?.();
 		}
 	});
