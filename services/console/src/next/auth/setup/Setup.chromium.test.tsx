@@ -14,6 +14,7 @@ import {
 	Visibility,
 } from "../../../types/bencher";
 import { scopeText } from "../../../components/auth/authorize/scope";
+import { frames } from "../../ui/testing";
 import type { Reply, SetupEffects } from "./effects";
 import { PROMISE_KEY } from "./promise";
 import { AS_YOU } from "./rows";
@@ -1910,6 +1911,26 @@ describe("a choice that the server refuses", () => {
 });
 
 describe("held", () => {
+	/** How often the page asks how its request stands. */
+	const POLL = 2_000;
+	beforeEach(() => {
+		vi.useFakeTimers({
+			toFake: [
+				"setTimeout",
+				"clearTimeout",
+				"setInterval",
+				"clearInterval",
+				"Date",
+			],
+		});
+	});
+	/** Move the clock, which takes no real time, and give the page `count` frames to act: 6 take 100 ms. */
+	const move = async (ms: number, count = 2) => {
+		await vi.advanceTimersByTimeAsync(ms);
+		await frames(count);
+	};
+	/** Move the clock on to the page's next question, whose answer the page then has. */
+	const next = () => move(POLL);
 	/** A setup that is approved, whose CLI makes the promise `promise` once it is set. */
 	const held = (more: Partial<SetupEffects> = {}) => {
 		const cli: { state: OAuthSetupState; promise?: number } = {
@@ -1937,9 +1958,8 @@ describe("held", () => {
 		});
 		await expect.element(button("Show code")).toBeVisible();
 		cli.promise = 1;
-		await expect
-			.poll(() => effects.leave.mock.calls)
-			.toEqual([[toCli(NEXT_CODE)]]);
+		await next();
+		expect(effects.leave.mock.calls).toEqual([[toCli(NEXT_CODE)]]);
 		expect(effects.code).toHaveBeenCalledOnce();
 		expect(localStorage.getItem(PROMISE_KEY)).toBe(`{"${REQUEST}":1}`);
 	});
@@ -1948,7 +1968,11 @@ describe("held", () => {
 		localStorage.setItem(PROMISE_KEY, JSON.stringify({ [REQUEST]: 1 }));
 		const { cli, effects } = held();
 		cli.promise = 1;
-		await expect.poll(() => effects.view.mock.calls.length).toBeGreaterThan(2);
+		// The page asked twice as it opened, and not again before its time.
+		await move(POLL - 1);
+		expect(effects.view).toHaveBeenCalledTimes(2);
+		await move(1);
+		expect(effects.view).toHaveBeenCalledTimes(3);
 		expect(effects.code).not.toHaveBeenCalled();
 		expect(effects.leave).not.toHaveBeenCalled();
 	});
@@ -1964,15 +1988,14 @@ describe("held", () => {
 		cli.promise = 1;
 		await expect.element(page.getByText(CODE)).toBeVisible();
 		expect(effects.leave).not.toHaveBeenCalled();
-		await expect
-			.poll(() => effects.leave.mock.calls)
-			.toEqual([[toCli(NEXT_CODE)]]);
+		await next();
+		expect(effects.leave.mock.calls).toEqual([[toCli(NEXT_CODE)]]);
 	});
 
-	// Kills a page that waits on for a request that is gone.
+	// Kills a page that waits on for a request that is gone, or still asks for it.
 	test("a request that is gone meanwhile is ended", async () => {
 		let isGone = false;
-		held({
+		const { effects } = held({
 			view: async () =>
 				isGone
 					? refused(404, "oauth_request_not_found")
@@ -1982,7 +2005,12 @@ describe("held", () => {
 		});
 		await expect.element(button("Show code")).toBeVisible();
 		isGone = true;
+		await next();
 		await expect.element(alert()).toHaveTextContent("Request ended");
+		const asked = effects.view.mock.calls.length;
+		await next();
+		await next();
+		expect(effects.view).toHaveBeenCalledTimes(asked);
 	});
 
 	// Kills an approval of another account told as one that ended.
@@ -2004,7 +2032,9 @@ describe("held", () => {
 			code: async () => answers.shift() ?? refused(500, "x"),
 		});
 		cli.promise = 1;
-		await expect.poll(() => effects.leave.mock.calls).toEqual([[toCli()]]);
+		await expect.element(alert()).toBeVisible();
+		await next();
+		expect(effects.leave.mock.calls).toEqual([[toCli()]]);
 	});
 
 	// Kills a code that a limit, or Stripe, holds back for a moment told as a
@@ -2050,20 +2080,17 @@ describe("held", () => {
 				await button("Show code").click();
 			}
 			cli.promise = 1;
-			await expect.poll(() => answers.length).toBe(1);
-			await expect.element(button("Show code")).toBeDisabled();
 			const asked = effects.view.mock.calls.length;
-			if (first === "the person") {
-				await expect
-					.poll(() => effects.view.mock.calls.length)
-					.toBeGreaterThan(asked);
-			}
+			await next();
+			expect(effects.view).toHaveBeenCalledTimes(asked + 1);
+			expect(answers).toHaveLength(1);
+			await expect.element(button("Show code")).toBeDisabled();
 			expect(effects.code).toHaveBeenCalledOnce();
 			expect(effects.leave).not.toHaveBeenCalled();
 		});
 	}
 
-	// Kills a page that is gone and still sends the browser away.
+	// Kills a page that is gone and still sends the browser away, or still asks.
 	test("a code that comes after the page is gone goes nowhere", async () => {
 		let answer: (() => void) | undefined;
 		const { cli, effects } = held({
@@ -2078,8 +2105,10 @@ describe("held", () => {
 		await expect.poll(() => answer).toBeDefined();
 		dispose?.();
 		answer?.();
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		const asked = effects.view.mock.calls.length;
+		await move(POLL, 6);
 		expect(effects.leave).not.toHaveBeenCalled();
+		expect(effects.view).toHaveBeenCalledTimes(asked);
 	});
 
 	// Kills a new code that the page cannot read and says nothing of.
@@ -2108,6 +2137,7 @@ describe("held", () => {
 		await button("Show code").click();
 		await expect.element(page.getByText(CODE)).toBeVisible();
 		end = "2026-12-28T12:09:48Z";
+		await next();
 		await expect.element(page.getByText("Hidden")).toBeVisible();
 		expect(page.getByText(CODE).query()).toBeNull();
 		await expect.element(page.getByText(/^Expires/)).not.toBeInTheDocument();
@@ -2139,12 +2169,13 @@ describe("held", () => {
 			code: async () => ok({ url: toCli(), hold: true }),
 		});
 		await expect.element(button("Show code")).toBeVisible();
-		await expect.poll(() => late).toBeDefined();
+		await next();
+		expect(late).toBeDefined();
 		await button("Show code").click();
 		await expect.element(page.getByText(CODE)).toBeVisible();
 		reads = 3;
 		late?.();
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await move(100, 6);
 		await expect.element(page.getByText(CODE)).toBeVisible();
 	});
 
@@ -2172,9 +2203,12 @@ describe("held", () => {
 			},
 		});
 		await button("Show code").click();
+		await expect.element(page.getByText(CODE)).toBeVisible();
+		await next();
 		await expect.element(page.getByText(/^Expires in 4:4\d$/)).toBeVisible();
 		const asked = reads;
-		await expect.poll(() => reads).toBeGreaterThan(asked);
+		await next();
+		expect(reads).toBe(asked + 1);
 		await expect.element(page.getByText(CODE)).toBeVisible();
 	});
 
@@ -2197,10 +2231,11 @@ describe("held", () => {
 		await expect.element(page.getByText(/^Expires in 4:4\d$/)).toBeVisible();
 		late = 30_000;
 		const asked = effects.view.mock.calls.length;
-		await expect
-			.poll(() => effects.view.mock.calls.length)
-			.toBeGreaterThan(asked + 1);
-		await expect.element(page.getByText(/^Expires in 4:4\d$/)).toBeVisible();
+		await next();
+		await next();
+		expect(effects.view).toHaveBeenCalledTimes(asked + 2);
+		// 1 look, since a countdown that moved back up gets here again in time.
+		expect(page.getByText(/^Expires in 4:4\d$/).query()).not.toBeNull();
 	});
 
 	// Kills a page that nobody asks for any more once its request looked closed.
@@ -2219,7 +2254,10 @@ describe("held", () => {
 			},
 			code: async () => ok({ url: toCli(), hold: true }),
 		});
-		await expect.poll(() => effects.view.mock.calls.length).toBeGreaterThan(4);
+		// The page loads, asks, loads again, and asks again.
+		await expect.poll(() => effects.view.mock.calls.length).toBe(4);
+		await next();
+		expect(effects.view).toHaveBeenCalledTimes(5);
 		await button("Show code").click();
 		await expect.element(page.getByText(CODE)).toBeVisible();
 	});
@@ -2306,6 +2344,8 @@ describe("held", () => {
 			code: async () => ok({ url: toCli(), hold: true }),
 		});
 		await button("Show code").click();
+		await expect.element(page.getByText(CODE)).toBeVisible();
+		await next();
 		await expect.element(page.getByText("Expired")).toBeVisible();
 		expect(page.getByText(CODE).query()).toBeNull();
 		await expect.element(button("Copy the command")).not.toBeInTheDocument();
@@ -2337,17 +2377,25 @@ describe("held", () => {
 		const { cli, effects } = held();
 		await expect.element(button("Show code")).toBeVisible();
 		cli.state = OAuthSetupState.Redeemed;
-		await expect.poll(() => effects.replace.mock.calls).toEqual([[SETUP_PAGE]]);
+		await next();
+		expect(effects.replace.mock.calls).toEqual([[SETUP_PAGE]]);
 		const asked = effects.view.mock.calls.length;
-		await new Promise((resolve) => setTimeout(resolve, 2_500));
-		expect(effects.view.mock.calls.length).toBe(asked);
+		await next();
+		await next();
+		expect(effects.view).toHaveBeenCalledTimes(asked);
 	});
 
+	// Kills a page that asks on after the end.
 	test("an end closes the page", async () => {
-		const { cli } = held();
+		const { cli, effects } = held();
 		await expect.element(button("Show code")).toBeVisible();
 		cli.state = OAuthSetupState.Ended;
+		await next();
 		await expect.element(alert()).toHaveTextContent("Request ended");
+		const asked = effects.view.mock.calls.length;
+		await next();
+		await next();
+		expect(effects.view).toHaveBeenCalledTimes(asked);
 	});
 
 	// Kills a Back to a page that the browser kept, which says for good that it
