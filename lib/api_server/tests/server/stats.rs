@@ -15,7 +15,7 @@ use http::StatusCode;
 /// Where a self-hosted server sends its stats, and where the first ones to send any still do.
 const STATS_PATHS: [&str; 2] = ["/v0/server/stats", "/"];
 /// The most bytes that the stats of one server hold.
-const STATS_MAX_BYTES: usize = 1 << 20;
+const STATS_MAX_BYTES: usize = 1 << 18;
 /// The most reports of stats that one day emails.
 const STATS_EMAILS_PER_DAY: usize = 1 << 8;
 
