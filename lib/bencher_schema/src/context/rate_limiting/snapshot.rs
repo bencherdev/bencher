@@ -546,26 +546,27 @@ mod tests {
     // limits holds them to one.
     #[test]
     fn self_hosted_stats_emails_survive_a_restart() {
-        use crate::context::RateLimiting;
+        use crate::context::{RateLimiting, rate_limiting::SELF_HOSTED_STATS_EMAILS_PER_DAY};
 
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("bencher.db");
         let log = slog::Logger::root(slog::Discard, slog::o!());
+        let tries = SELF_HOSTED_STATS_EMAILS_PER_DAY + 1;
         let sent = |limiter: &RateLimiting| {
-            (0..100)
+            (0..tries)
                 .filter(|_| limiter.self_hosted_stats_email())
                 .count()
         };
 
         let limiter = RateLimiting::default();
-        assert_eq!(sent(&limiter), 64);
+        assert_eq!(sent(&limiter), SELF_HOSTED_STATS_EMAILS_PER_DAY);
         limiter.save(&db_path, &log).unwrap();
 
         let restored = RateLimiting::default();
         restored.load(&db_path, &log).unwrap();
         assert_eq!(sent(&restored), 0);
 
-        assert_eq!(sent(&RateLimiting::max()), 100);
+        assert_eq!(sent(&RateLimiting::max()), tries);
     }
 
     /// A limit that no setting changes: its name in the snapshot, what counts 1 more, and how many

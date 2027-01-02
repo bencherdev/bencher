@@ -64,7 +64,9 @@ const DEFAULT_EMAILS_PER_HOUR_LIMIT: usize = 6;
 const DEFAULT_EMAILS_PER_DAY_LIMIT: usize = 12;
 
 /// The most reports of stats, from every self-hosted server together, that one day emails.
-const SELF_HOSTED_STATS_EMAILS_PER_DAY: usize = 1 << 6;
+/// Servers send at the same time each day by default, so the window also holds the burst of the day
+/// before.
+const SELF_HOSTED_STATS_EMAILS_PER_DAY: usize = 1 << 8;
 
 pub struct RateLimiting {
     // Database-backed rate limits
