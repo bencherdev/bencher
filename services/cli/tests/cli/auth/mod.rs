@@ -1688,11 +1688,15 @@ impl Cli {
         self.write_file(sign_ins.to_string().as_bytes());
     }
 
-    /// Hold the lock a refresh takes until the returned file is dropped.
+    /// Hold the lock a refresh takes until the returned file is dropped. It is open under another
+    /// name: for a moment, a process that the test starts shows the files of the test as its own.
     #[expect(clippy::expect_used, reason = "test helper")]
     fn hold_lock(&self) -> std::fs::File {
-        let lock = std::fs::File::create(self.home.path().join("config/bencher").join(LOCK_FILE))
-            .expect("Failed to open the lock");
+        let lock = self.home.path().join("config/bencher").join(LOCK_FILE);
+        let held = self.home.path().join("held");
+        std::fs::hard_link(lock, &held).expect("Failed to link the lock");
+        let lock = std::fs::File::open(&held).expect("Failed to open the lock");
+        std::fs::remove_file(held).expect("Failed to remove the link");
         lock.lock().expect("Failed to lock");
         lock
     }

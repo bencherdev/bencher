@@ -716,7 +716,8 @@ impl Machine {
         fs::remove_file(self.cli.home.path().join("config/bencher/init.json")).unwrap();
     }
 
-    /// How many pages the browser opened.
+    /// How many pages the browser has written down. A run can end before the one that it opened is
+    /// there: wait for that one with [`Self::page`].
     pub fn opened(&self) -> usize {
         fs::read_to_string(self.cli.home.path().join("opened"))
             .unwrap_or_default()
